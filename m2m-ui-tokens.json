@@ -1,0 +1,598 @@
+{
+  "title": "M2M Studio UI",
+  "specVersion": "openui-1.0",
+  "openuiTheme": {
+    "title": "M2M Studio (Miracles2Motion Cinema & Editorial System)",
+    "brand_color": "#6A3FD0",
+    "secondary_color": "#2BB8E6",
+    "brand_gradient": {
+      "angle_deg": 135,
+      "stops": [
+        { "offset": 0.0, "color": "#8FD7EF", "role": "M2 ribbon ice-cyan peak" },
+        { "offset": 0.5, "color": "#9897FE", "role": "M2 ribbon periwinkle bridge" },
+        { "offset": 1.0, "color": "#6A3FD0", "role": "M2 ribbon deep violet anchor" }
+      ]
+    },
+    "neutral_scale": "cinema-neutral",
+    "corner_profile": "hybrid-studio",
+    "density": "pro-compact",
+    "theme_mode": "DayNight",
+    "default_mode": "dark",
+    "dynamic_colors": false,
+    "radii_dp": {
+      "page": 24,
+      "card": 14,
+      "panel": 12,
+      "button": 10,
+      "capsule": 999,
+      "input": 8,
+      "timeline_clip": 6,
+      "chip": 999,
+      "tag": 6,
+      "callout": 12,
+      "chat": 24,
+      "glass_hud": 999
+    },
+    "metrics_dp": {
+      "topbar_height": 52,
+      "left_rail_width": 264,
+      "right_rail_width": 344,
+      "timeline_dock_height": 228,
+      "screen_pad": 20,
+      "section_gap": 16,
+      "card_pad": 14,
+      "button_height_sm": 28,
+      "button_height": 32,
+      "button_height_lg": 38,
+      "input_height": 30,
+      "chip_height": 26,
+      "row_height": 40,
+      "timeline_lane_height": 34
+    },
+    "light_colors": {
+      "openui_bg": "#F2F3F6",
+      "openui_fg": "#FFFFFF",
+      "openui_sunk": "#E9EBF0",
+      "openui_elevated": "#FFFFFF",
+      "openui_cinema_mat": "#E2E4EA",
+      "openui_glass_surface": "#FFFFFFCC",
+      "openui_highlight": "#ECEDF2",
+      "openui_accent": "#15161A",
+      "openui_accent_pressed": "#2E3038",
+      "openui_accent_subtle": "#E4E6EC",
+      "openui_text_on_accent": "#FFFFFF",
+      "openui_brand": "#6A3FD0",
+      "openui_brand_pressed": "#5730B5",
+      "openui_brand_subtle": "#EFE9FC",
+      "openui_text_on_brand": "#FFFFFF",
+      "openui_secondary": "#0E8AB4",
+      "openui_text_on_secondary": "#FFFFFF",
+      "openui_text_primary": "#0F1014",
+      "openui_text_secondary": "#525560",
+      "openui_text_tertiary": "#8A8E9B",
+      "openui_text_brand": "#6A3FD0",
+      "openui_border_default": "#E2E4EB",
+      "openui_border_subtle": "#ECEEF3",
+      "openui_border_interactive": "#C5C9D6",
+      "openui_border_accent": "#6A3FD0",
+      "openui_info_bg": "#E4F4FB",
+      "openui_info_text": "#095C7A",
+      "openui_info_border": "#2BB8E6",
+      "openui_success_bg": "#E5F7ED",
+      "openui_success_text": "#136C38",
+      "openui_success_border": "#22B562",
+      "openui_alert_bg": "#FEF3DE",
+      "openui_alert_text": "#8A5200",
+      "openui_alert_border": "#F59E0B",
+      "openui_danger_bg": "#FDE8E8",
+      "openui_danger_text": "#A61B26",
+      "openui_danger_border": "#E53945"
+    },
+    "dark_colors": {
+      "openui_bg": "#141519",
+      "openui_fg": "#1C1E24",
+      "openui_sunk": "#101115",
+      "openui_elevated": "#252830",
+      "openui_cinema_mat": "#090A0D",
+      "openui_glass_surface": "#1E2028BF",
+      "openui_highlight": "#2A2D37",
+      "openui_accent": "#F3F4F7",
+      "openui_accent_pressed": "#D5D8E2",
+      "openui_accent_subtle": "#323644",
+      "openui_text_on_accent": "#0F1014",
+      "openui_brand": "#7C4DD4",
+      "openui_brand_pressed": "#6A3BC4",
+      "openui_brand_subtle": "#29203E",
+      "openui_text_on_brand": "#FFFFFF",
+      "openui_secondary": "#8FD7EF",
+      "openui_text_on_secondary": "#091318",
+      "openui_text_primary": "#F5F6F8",
+      "openui_text_secondary": "#9CA1AE",
+      "openui_text_tertiary": "#5E6370",
+      "openui_text_brand": "#B497FF",
+      "openui_border_default": "#2B2E38",
+      "openui_border_subtle": "#22242D",
+      "openui_border_interactive": "#434857",
+      "openui_border_accent": "#9897FE",
+      "openui_info_bg": "#172A34",
+      "openui_info_text": "#8FD7EF",
+      "openui_info_border": "#3BAFDA",
+      "openui_success_bg": "#172E22",
+      "openui_success_text": "#6EE7A0",
+      "openui_success_border": "#2ECC71",
+      "openui_alert_bg": "#332814",
+      "openui_alert_text": "#FCD34D",
+      "openui_alert_border": "#F59E0B",
+      "openui_danger_bg": "#361D20",
+      "openui_danger_text": "#FDA4AF",
+      "openui_danger_border": "#F43F5E"
+    }
+  },
+  "tokens": [
+    {
+      "key": "screen",
+      "label": "Studio workspace shell",
+      "kind": "screen",
+      "props": {
+        "background": "@color/openui_bg",
+        "padding": "0",
+        "gap": "0"
+      }
+    },
+    {
+      "key": "cinema_viewport_mat",
+      "label": "Center OLED-deep letterbox/pillarbox stage surround (from iPhone Pro OLED depth)",
+      "kind": "screen",
+      "props": {
+        "background": "@color/openui_cinema_mat",
+        "padding": "24",
+        "gap": "16"
+      }
+    },
+    {
+      "key": "topbar",
+      "label": "Unified 52dp Studio header bar (from macOS 27 toolbar proportion)",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_fg",
+        "stroke_color": "@color/openui_border_default",
+        "stroke_width": "1",
+        "height": "52",
+        "corner_radius": "0",
+        "padding": "14",
+        "margin": "0"
+      }
+    },
+    {
+      "key": "side_rail",
+      "label": "Left Storyboard & Right Inspector/Agent rail",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_fg",
+        "stroke_color": "@color/openui_border_default",
+        "stroke_width": "1",
+        "corner_radius": "0",
+        "padding": "12",
+        "margin": "0"
+      }
+    },
+    {
+      "key": "glass_hud_bar",
+      "label": "Floating Liquid-Glass viewport pill for Aspect Ratio, Safe-Zones & Zoom (from macOS 27 / iPhone 17)",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_glass_surface",
+        "backdrop_blur": "20",
+        "stroke_color": "@color/openui_border_interactive",
+        "stroke_width": "0.5",
+        "height": "36",
+        "corner_radius": "999",
+        "padding": "6",
+        "elevation": "med"
+      }
+    },
+    {
+      "key": "live_render_island",
+      "label": "Dynamic Island live status pill for AI streaming & WebCodecs MP4 progress (from macOS 27)",
+      "kind": "card",
+      "props": {
+        "background": "#090A0D",
+        "text_color": "#F5F6F8",
+        "stroke_color": "@color/openui_border_accent",
+        "stroke_width": "1",
+        "height": "36",
+        "corner_radius": "999",
+        "padding": "14",
+        "elevation": "high"
+      }
+    },
+    {
+      "key": "card",
+      "label": "Inspector / Gallery surface card (from Astryx flat border discipline)",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_fg",
+        "stroke_color": "@color/openui_border_default",
+        "stroke_width": "1",
+        "corner_radius": "14",
+        "padding": "14",
+        "margin": "6",
+        "elevation": "none"
+      }
+    },
+    {
+      "key": "beat_card_selected",
+      "label": "Selected Storyboard Beat card with M2 3dp vertical accent bar (from Windows 11 + Astryx)",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_highlight",
+        "stroke_color": "@color/openui_border_accent",
+        "stroke_width": "1.5",
+        "indicator_color": "@color/openui_brand",
+        "indicator_width": "3",
+        "indicator_height": "20",
+        "corner_radius": "12",
+        "padding": "12",
+        "margin": "4",
+        "elevation": "low"
+      }
+    },
+    {
+      "key": "sunk_card",
+      "label": "Recessed well for 3D Camera Dial, Bezier Graph & Code Preview",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_sunk",
+        "stroke_color": "@color/openui_border_subtle",
+        "stroke_width": "1",
+        "corner_radius": "10",
+        "padding": "12",
+        "margin": "4"
+      }
+    },
+    {
+      "key": "popover",
+      "label": "Floating dropdown / Format matrix / BYOK provider menu",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_elevated",
+        "stroke_color": "@color/openui_border_interactive",
+        "stroke_width": "1",
+        "corner_radius": "12",
+        "padding": "8",
+        "elevation": "med"
+      }
+    },
+    {
+      "key": "dialog",
+      "label": "Export MP4 & AI Provider Settings modal",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_fg",
+        "stroke_color": "@color/openui_border_default",
+        "stroke_width": "1",
+        "corner_radius": "18",
+        "padding": "24",
+        "elevation": "high"
+      }
+    },
+    {
+      "key": "chat_composer",
+      "label": "OpenUI Agent Rail prompt composer (from Astryx + iPhone capsule softness)",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_sunk",
+        "stroke_color": "@color/openui_border_interactive",
+        "stroke_width": "1",
+        "focus_stroke_color": "@color/openui_border_accent",
+        "corner_radius": "20",
+        "padding": "12",
+        "elevation": "low"
+      }
+    },
+    {
+      "key": "timeline_dock",
+      "label": "Multi-lane bottom precision timeline dock",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_fg",
+        "stroke_color": "@color/openui_border_default",
+        "stroke_width": "1",
+        "height": "228",
+        "corner_radius": "0",
+        "padding": "8"
+      }
+    },
+    {
+      "key": "timeline_clip",
+      "label": "Frame-exact Beat / Camera Shot / Audio region block (from Windows 11 crisp 6dp geometry)",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_brand_subtle",
+        "stroke_color": "@color/openui_brand",
+        "stroke_width": "1",
+        "height": "30",
+        "corner_radius": "6",
+        "padding": "8"
+      }
+    },
+    {
+      "key": "primary_button",
+      "label": "Neutral monochrome primary button (Astryx color-safe studio discipline)",
+      "kind": "button",
+      "props": {
+        "height": "32",
+        "background": "@color/openui_accent",
+        "text_color": "@color/openui_text_on_accent",
+        "font_family": "Figtree",
+        "font_weight": "600",
+        "text_size": "13",
+        "corner_radius": "10",
+        "padding": "14"
+      }
+    },
+    {
+      "key": "brand_cta_button",
+      "label": "Hero M2 Brand Action ('Export MP4' / 'Approve Storyboard')",
+      "kind": "button",
+      "props": {
+        "height": "34",
+        "background": "@color/openui_brand",
+        "gradient_accent": "m2m_ribbon_subtle",
+        "text_color": "@color/openui_text_on_brand",
+        "font_family": "Figtree",
+        "font_weight": "600",
+        "text_size": "13",
+        "corner_radius": "999",
+        "padding": "16",
+        "elevation": "low"
+      }
+    },
+    {
+      "key": "secondary_button",
+      "label": "Secondary studio button",
+      "kind": "button",
+      "props": {
+        "height": "32",
+        "background": "@color/openui_highlight",
+        "stroke_color": "@color/openui_border_default",
+        "stroke_width": "1",
+        "text_color": "@color/openui_text_primary",
+        "font_family": "Figtree",
+        "font_weight": "500",
+        "text_size": "13",
+        "corner_radius": "10",
+        "padding": "12"
+      }
+    },
+    {
+      "key": "icon_button",
+      "label": "Compact 32dp toolbar / transport icon button",
+      "kind": "button",
+      "props": {
+        "width": "32",
+        "height": "32",
+        "background": "#00000000",
+        "hover_background": "@color/openui_highlight",
+        "text_color": "@color/openui_text_primary",
+        "corner_radius": "8",
+        "icon_size": "16"
+      }
+    },
+    {
+      "key": "segmented_control",
+      "label": "Capsule mode switcher ('Inspector | Agent', '2D | 2.5D | 3D Clay')",
+      "kind": "card",
+      "props": {
+        "height": "32",
+        "background": "@color/openui_sunk",
+        "corner_radius": "999",
+        "padding": "3"
+      }
+    },
+    {
+      "key": "segmented_item_selected",
+      "label": "Selected capsule segment",
+      "kind": "button",
+      "props": {
+        "height": "26",
+        "background": "@color/openui_elevated",
+        "text_color": "@color/openui_text_primary",
+        "font_family": "Figtree",
+        "font_weight": "600",
+        "text_size": "12",
+        "corner_radius": "999",
+        "padding": "12",
+        "elevation": "low"
+      }
+    },
+    {
+      "key": "input",
+      "label": "Compact 30dp Inspector input with 2dp bottom focus accent (Astryx + Windows 11 precision)",
+      "kind": "input",
+      "props": {
+        "height": "30",
+        "background": "@color/openui_sunk",
+        "text_color": "@color/openui_text_primary",
+        "hint_color": "@color/openui_text_tertiary",
+        "stroke_color": "@color/openui_border_default",
+        "stroke_width": "1",
+        "focus_bottom_stroke_color": "@color/openui_brand",
+        "focus_bottom_stroke_width": "2",
+        "font_family": "Figtree",
+        "text_size": "13",
+        "corner_radius": "8",
+        "padding": "10"
+      }
+    },
+    {
+      "key": "numeric_scrubber",
+      "label": "Tabular-numeral drag scrubber for X / Y / Z / Zoom / Pitch / Yaw / Duration",
+      "kind": "input",
+      "props": {
+        "height": "28",
+        "background": "@color/openui_sunk",
+        "text_color": "@color/openui_text_primary",
+        "stroke_color": "@color/openui_border_subtle",
+        "stroke_width": "1",
+        "focus_bottom_stroke_color": "@color/openui_secondary",
+        "focus_bottom_stroke_width": "2",
+        "font_family": "JetBrains Mono",
+        "font_variant_numeric": "tabular-nums",
+        "text_size": "12",
+        "corner_radius": "6",
+        "padding": "8"
+      }
+    },
+    {
+      "key": "toggle_on",
+      "label": "Tactile capsule switch ON (36 x 20)",
+      "kind": "button",
+      "props": {
+        "width": "36",
+        "height": "20",
+        "background": "@color/openui_brand",
+        "corner_radius": "999"
+      }
+    },
+    {
+      "key": "chip",
+      "label": "Preset pill chip (Camera Shot, Easing, Aspect Ratio)",
+      "kind": "button",
+      "props": {
+        "height": "26",
+        "background": "@color/openui_highlight",
+        "text_color": "@color/openui_text_secondary",
+        "font_family": "Figtree",
+        "font_weight": "500",
+        "text_size": "12",
+        "corner_radius": "999",
+        "padding": "10"
+      }
+    },
+    {
+      "key": "chip_selected",
+      "label": "Active preset pill chip",
+      "kind": "button",
+      "props": {
+        "height": "26",
+        "background": "@color/openui_brand_subtle",
+        "stroke_color": "@color/openui_border_accent",
+        "stroke_width": "1",
+        "text_color": "@color/openui_text_brand",
+        "font_family": "Figtree",
+        "font_weight": "600",
+        "text_size": "12",
+        "corner_radius": "999",
+        "padding": "10"
+      }
+    },
+    {
+      "key": "callout",
+      "label": "QA / Storyboard status banner",
+      "kind": "card",
+      "props": {
+        "background": "@color/openui_info_bg",
+        "stroke_color": "@color/openui_info_border",
+        "stroke_width": "1",
+        "text_color": "@color/openui_info_text",
+        "corner_radius": "10",
+        "padding": "10"
+      }
+    },
+    {
+      "key": "display_1",
+      "label": "Landing Hero Display",
+      "kind": "text",
+      "props": {
+        "text_size": "42",
+        "font_family": "Figtree",
+        "font_weight": "700",
+        "line_height": "1.12",
+        "letter_spacing": "-0.03em",
+        "text_color": "@color/openui_text_primary"
+      }
+    },
+    {
+      "key": "h1",
+      "label": "Modal / Gallery Title",
+      "kind": "text",
+      "props": {
+        "text_size": "22",
+        "font_family": "Figtree",
+        "font_weight": "600",
+        "line_height": "1.25",
+        "letter_spacing": "-0.02em",
+        "text_color": "@color/openui_text_primary"
+      }
+    },
+    {
+      "key": "section_header",
+      "label": "Inspector Group Header",
+      "kind": "text",
+      "props": {
+        "text_size": "11",
+        "font_family": "Figtree",
+        "font_weight": "600",
+        "line_height": "1.4",
+        "letter_spacing": "0.04em",
+        "text_color": "@color/openui_text_secondary"
+      }
+    },
+    {
+      "key": "body",
+      "label": "Studio UI Body",
+      "kind": "text",
+      "props": {
+        "text_size": "13",
+        "font_family": "Figtree",
+        "font_weight": "400",
+        "line_height": "1.45",
+        "text_color": "@color/openui_text_primary"
+      }
+    },
+    {
+      "key": "timecode",
+      "label": "Frame-exact SMPTE / Beat / FPS Readout",
+      "kind": "text",
+      "props": {
+        "text_size": "12",
+        "font_family": "JetBrains Mono",
+        "font_weight": "500",
+        "font_variant_numeric": "tabular-nums",
+        "line_height": "1.3",
+        "text_color": "@color/openui_text_secondary"
+      }
+    }
+  ],
+  "foundations": {
+    "lineage": {
+      "astryx_core": "Monochrome neutral chrome so UI never biases stage color perception, Figtree 1.2 modular type scale, 1px flat border hierarchy, and cubic-bezier(0.24, 1, 0.4, 1) motion curves.",
+      "macos_27": "28/32/52dp desktop pro control density, floating Liquid-Glass viewport HUD pills, capsule segmented controls, and Dynamic-Island live render/AI status pill.",
+      "iphone_17_pro_max": "True OLED-deep #090A0D Cinema Mat surround behind the video frame, smooth capsule pills, and generous tactile switches.",
+      "windows_11_pro": "Crisp 6dp/8dp geometry on frame-accurate Timeline clips & numeric scrubbers, 3dp vertical active-row accent indicator, and 2dp bottom focus stroke on coordinate inputs.",
+      "m2_brand_dna": "Exact M2 folded-ribbon color harmony (#8FD7EF ice cyan -> #9897FE periwinkle -> #6A3FD0 / #8F62D9 violet) reserved strictly for brand mark, hero Export/Approve actions, playhead, and active selection accents."
+    },
+    "typography": {
+      "families": {
+        "ui": "'Figtree', -apple-system, BlinkMacSystemFont, sans-serif",
+        "mono": "'JetBrains Mono', 'SF Mono', ui-monospace, monospace"
+      },
+      "numeric_rule": "All timecodes, FPS badges, resolution labels, and 3D camera scrubbers enforce font-variant-numeric: tabular-nums."
+    },
+    "motion": {
+      "duration_ms": {
+        "micro": 120,
+        "fast": 175,
+        "medium": 360,
+        "slow": 720
+      },
+      "easing": {
+        "standard": "cubic-bezier(0.24, 1, 0.4, 1)",
+        "exit": "cubic-bezier(0.3, 0, 0.6, 0.6)",
+        "spring_pill": "cubic-bezier(0.16, 1, 0.3, 1)"
+      }
+    },
+    "shell_token_enforcement": "Zero raw hex allowed inside src/shell/, src/inspector/, src/timeline/, or src/rail/ — enforced by scripts/check-tokens.mjs against m2m-ui-tokens.json."
+  }
+}
