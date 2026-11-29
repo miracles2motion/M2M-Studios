@@ -4,6 +4,7 @@ import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
 import { deleteProject, duplicateProject, getProject, listProjects, saveProject } from '../persist/db';
 import { redactSecrets } from '../persist/redactSecrets';
+import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
   AI_PROVIDER_PRESETS,
   motionDocSchema,
@@ -90,9 +91,10 @@ export interface StudioState {
   currentTimeSec: number;
   safeZoneOverlay: 'none' | 'reels' | 'grid';
 
-  // Desktop left rail tab + Mobile pocket studio sheet state
+  // Desktop rails + Mobile pocket studio sheet state
   desktopLeftTab: 'add' | 'director';
-  mobileActiveTab: 'add' | 'beats' | 'director' | 'look' | 'camera';
+  inspectorTab: 'properties' | 'look' | 'camera' | 'format';
+  mobileActiveTab: 'add' | 'properties' | 'beats' | 'director' | 'look' | 'camera';
   mobileSheetSnap: 'peek' | 'half' | 'full';
 
   // Modals
@@ -157,6 +159,7 @@ export interface StudioState {
 
   // Tabs & Modals
   setDesktopLeftTab: (tab: 'add' | 'director') => void;
+  setInspectorTab: (tab: StudioState['inspectorTab']) => void;
   setMobileTab: (tab: StudioState['mobileActiveTab']) => void;
   setMobileSheetSnap: (snap: StudioState['mobileSheetSnap']) => void;
   setProviderModalOpen: (open: boolean) => void;
@@ -191,6 +194,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   safeZoneOverlay: 'none',
 
   desktopLeftTab: 'add',
+  inspectorTab: 'properties',
   mobileActiveTab: 'beats',
   mobileSheetSnap: 'half',
 
@@ -370,8 +374,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   selectLayer: (layerId) => {
-    if (get().selectedLayerId === layerId) return;
-    set({ selectedLayerId: layerId, editingLayerId: null });
+    set((state) => ({
+      selectedLayerId: layerId,
+      editingLayerId: state.selectedLayerId === layerId ? state.editingLayerId : null,
+      inspectorTab: layerId ? 'properties' : state.inspectorTab,
+      mobileActiveTab: layerId ? 'properties' : state.mobileActiveTab,
+    }));
     if (layerId) get().recordUIEvent('select_layer', { layerId });
   },
 
@@ -436,11 +444,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const defaultX = layerInit.x ?? Math.min(82, Math.max(18, 50 + ((count % 3) - 1) * 6));
     const defaultY = layerInit.y ?? Math.min(82, Math.max(20, count === 0 ? 46 : 30 + (count % 4) * 16));
 
+    const defaultWidgetData =
+      layerInit.kind === 'widget' && layerInit.widgetKind
+        ? getDefaultWidgetData(layerInit.widgetKind)
+        : undefined;
+
     const newLayer = stageLayerSchema.parse({
       id: `lyr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
       x: defaultX,
       y: defaultY,
       z: 12 + count * 6,
+      ...(defaultWidgetData ? { widgetData: defaultWidgetData } : {}),
       ...layerInit,
     });
 
@@ -449,7 +463,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       beats: draft.beats.map((b) => (b.id === beat.id ? { ...b, layers: [...b.layers, newLayer] } : b)),
     }));
 
-    set({ selectedLayerId: newLayer.id });
+    set({ selectedLayerId: newLayer.id, inspectorTab: 'properties' });
     return newLayer;
   },
 
@@ -832,6 +846,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setDesktopLeftTab: (tab) => {
     set({ desktopLeftTab: tab });
     get().recordUIEvent('desktop_left_tab', { tab });
+  },
+
+  setInspectorTab: (tab) => {
+    set({ inspectorTab: tab });
+    get().recordUIEvent('inspector_tab', { tab });
   },
 
   setMobileTab: (tab) => {

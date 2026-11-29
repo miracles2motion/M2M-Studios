@@ -7,9 +7,11 @@ import { monotoneSpline, posterizeTime, springEval } from '../stage/physics';
 import { BACKGROUND_PRESETS_BY_FAMILY } from '../stage/StageBackgroundRenderer';
 import { contrastRatio, resolveAccessibleStagePalette } from '../stage/stageContrast';
 import { computeBeatTransitionStyle } from '../stage/transitions';
+import { getDefaultWidgetData, WIDGET_FIELD_CONFIG } from '../stage/widgets/MotionWidgets';
 import { useStudioStore } from '../store/studioStore';
 import {
   backgroundPresetSchema,
+  cardWidgetKindSchema,
   motionDocSchema,
   normalizeMotionDoc,
   stageMoodSchema,
@@ -191,5 +193,52 @@ describe('Milestone 2 — Freeform Stage, WCAG Contrast, 32 Grounds, 13 Transiti
     const upgraded = normalizeMotionDoc(motionDocSchema.parse(legacyM1Doc));
     expect(upgraded.beats[0].layers.length).toBe(2);
     expect(upgraded.beats[0].calloutPill).toBeUndefined();
+  });
+
+  it('provides editable widgetData, 4-corner scale + 4-edge width/heightScale, and auto-activates Properties tab on selection', async () => {
+    await useStudioStore.getState().createBlankProject();
+
+    // Verify all 20 widget kinds expose editable field descriptors & defaults
+    for (const wk of cardWidgetKindSchema.options) {
+      if (wk === 'none') continue;
+      expect(WIDGET_FIELD_CONFIG[wk]).toBeDefined();
+      expect(getDefaultWidgetData(wk)).toBeDefined();
+    }
+
+    const widgetLayer = useStudioStore.getState().addLayerToSelectedBeat({
+      kind: 'widget',
+      name: 'Custom Code Diff',
+      widgetKind: 'CodeDiffWindow',
+    });
+    expect(widgetLayer).not.toBeNull();
+    expect(widgetLayer?.widgetData?.items?.length).toBeGreaterThan(0);
+
+    // Switch away to 'beats' / 'look', then select the widget on canvas -> both desktop & mobile jump to 'properties'!
+    useStudioStore.getState().setInspectorTab('look');
+    useStudioStore.getState().setMobileTab('beats');
+    useStudioStore.getState().selectLayer(widgetLayer!.id);
+
+    expect(useStudioStore.getState().inspectorTab).toBe('properties');
+    expect(useStudioStore.getState().mobileActiveTab).toBe('properties');
+
+    // Update widget inner text, 4-corner scale, horizontal widthPct & vertical heightScale
+    useStudioStore.getState().updateSelectedLayer('Customized widget text & 8-handle dimensions', {
+      widgetTitle: 'billing-engine.ts',
+      scale: 1.35,
+      widthPct: 88,
+      heightScale: 1.25,
+      cardChrome: 'solid',
+      widgetData: {
+        items: ['- legacyInvoiceBatch()', '+ instantStripeWebhook()'],
+      },
+    });
+
+    const updated = useStudioStore.getState().activeProject!.doc.beats[0].layers[0];
+    expect(updated.widgetTitle).toBe('billing-engine.ts');
+    expect(updated.scale).toBe(1.35);
+    expect(updated.widthPct).toBe(88);
+    expect(updated.heightScale).toBe(1.25);
+    expect(updated.cardChrome).toBe('solid');
+    expect(updated.widgetData?.items?.[1]).toBe('+ instantStripeWebhook()');
   });
 });

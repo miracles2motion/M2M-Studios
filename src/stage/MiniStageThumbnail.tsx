@@ -10,17 +10,19 @@ interface MiniStageThumbnailProps {
 }
 
 /**
- * Aspect-accurate live visual stage preview for /projects Template & Project cards.
- * Hovering (desktop) or tapping preview scrubs through the film's beats smoothly!
+ * Aspect-accurate 1:1 optical miniature stage preview for /projects cards.
+ * Renders at a canonical 540px minor-axis virtual stage and scales down via CSS transform
+ * so browser minimum-font clamps never inflate or overlap text/widgets in thumbnails!
  */
-export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: rawDoc, heightPx = 158 }) => {
+export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: rawDoc, heightPx = 162 }) => {
   const doc = normalizeMotionDoc(rawDoc);
   const [hoverPlaying, setHoverPlaying] = useState(false);
-  const [simTime, setSimTime] = useState(0.8);
+  const [simTime, setSimTime] = useState(0.85);
 
   const dims = resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier);
   const ratio = dims.width / dims.height;
-  const maxW = 280;
+
+  const maxW = 272;
   let frameH = heightPx - 20;
   let frameW = frameH * ratio;
   if (frameW > maxW) {
@@ -28,11 +30,18 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
     frameH = frameW / ratio;
   }
 
+  // Canonical virtual stage (540px minor axis -> mu = 5.4, zero sub-pixel font inflation!)
+  const virtualMinor = 540;
+  const virtualW = ratio >= 1 ? Math.round(virtualMinor * ratio) : virtualMinor;
+  const virtualH = ratio >= 1 ? virtualMinor : Math.round(virtualMinor / ratio);
+  const scaleFactor = frameW / virtualW;
+  const mu = virtualMinor / 100;
+
   const totalSec = Math.max(1, doc.beats.reduce((acc, b) => acc + b.durationSec, 0));
 
   useEffect(() => {
     if (!hoverPlaying) {
-      setSimTime(0.8);
+      setSimTime(0.85);
       return;
     }
     let raf = 0;
@@ -63,7 +72,6 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
   const localSec = Math.max(0, simTime - acc);
   const localProgress = Math.min(1, localSec / Math.max(0.1, activeBeat.durationSec));
   const palette = resolveAccessibleStagePalette(doc);
-  const mu = Math.min(frameW, frameH) / 100;
 
   return (
     <div
@@ -83,69 +91,83 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
         overflow: 'hidden',
         cursor: 'pointer',
       }}
-      title="Hover or tap to preview motion"
+      title="Tap or hover to scrub preview"
     >
+      {/* Display-sized viewport wrapper */}
       <div
         style={{
           position: 'relative',
           width: `${Math.round(frameW)}px`,
           height: `${Math.round(frameH)}px`,
-          borderRadius: '6px',
+          borderRadius: '7px',
           overflow: 'hidden',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.48)',
           pointerEvents: 'none',
         }}
       >
-        <StageBackgroundRenderer
-          doc={doc}
-          palette={palette}
-          timeSec={simTime}
-          beatIndex={beatIdx}
-          width={Math.round(frameW)}
-          height={Math.round(frameH)}
-        />
+        {/* Canonical 540p virtual stage scaled uniformly */}
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: `${virtualW}px`,
+            height: `${virtualH}px`,
+            transformOrigin: 'top left',
+            transform: `scale(${scaleFactor.toFixed(4)})`,
+          }}
+        >
+          <StageBackgroundRenderer
+            doc={doc}
+            palette={palette}
+            timeSec={simTime}
+            beatIndex={beatIdx}
+            width={virtualW}
+            height={virtualH}
+          />
 
-        {activeBeat.layers.length === 0 ? (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '10px',
-              color: palette.fgSecondary,
-              fontFamily: 'var(--m2m-font-mono)',
-            }}
-          >
-            BLANK CANVAS
-          </div>
-        ) : (
-          activeBeat.layers.map((layer) => (
+          {activeBeat.layers.length === 0 ? (
             <div
-              key={layer.id}
               style={{
                 position: 'absolute',
-                left: `${layer.x}%`,
-                top: `${layer.y}%`,
-                width: `${layer.widthPct}%`,
-                transform: `translate(-50%, -50%) scale(${layer.scale}) rotate(${layer.rotationDeg}deg)`,
-                opacity: layer.opacity,
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: `${mu * 3.2}px`,
+                color: palette.fgSecondary,
+                fontFamily: 'var(--m2m-font-mono)',
               }}
             >
-              <StageLayerVisual
-                layer={layer}
-                doc={doc}
-                palette={palette}
-                mu={mu}
-                localTimeSec={localSec}
-                localProgress={localProgress}
-                isPlaying={hoverPlaying}
-                isEditing={false}
-              />
+              BLANK CANVAS
             </div>
-          ))
-        )}
+          ) : (
+            activeBeat.layers.map((layer) => (
+              <div
+                key={layer.id}
+                style={{
+                  position: 'absolute',
+                  left: `${layer.x}%`,
+                  top: `${layer.y}%`,
+                  width: `${layer.widthPct}%`,
+                  transform: `translate(-50%, -50%) scale(${layer.scale}) rotate(${layer.rotationDeg}deg)`,
+                  opacity: layer.opacity,
+                }}
+              >
+                <StageLayerVisual
+                  layer={layer}
+                  doc={doc}
+                  palette={palette}
+                  mu={mu}
+                  localTimeSec={localSec}
+                  localProgress={localProgress}
+                  isPlaying={hoverPlaying}
+                  isEditing={false}
+                />
+              </div>
+            ))
+          )}
+        </div>
       </div>
 
       <span

@@ -1,11 +1,183 @@
 import React from 'react';
-import type { CardWidgetKind } from '../../types/motionDoc';
+import type { CardWidgetKind, WidgetData } from '../../types/motionDoc';
 import { clamp, easeOutQuint, springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
+
+export interface WidgetFieldDescriptor {
+  primaryLabel?: string;
+  secondaryLabel?: string;
+  itemsLabel?: string;
+  valuesLabel?: string;
+}
+
+export const WIDGET_FIELD_CONFIG: Record<Exclude<CardWidgetKind, 'none'>, WidgetFieldDescriptor> = {
+  DualRailEasing: {
+    primaryLabel: 'Bottom Track Label (Spring)',
+    secondaryLabel: 'Top Track Label (Linear)',
+  },
+  TimelineKeyframes: {
+    itemsLabel: 'Timeline Track Names (one per line)',
+  },
+  CodeDiffWindow: {
+    itemsLabel: 'Code Lines (start with - or + per line)',
+  },
+  SparklineTrend: {
+    primaryLabel: 'Metric Caption (Left)',
+    secondaryLabel: 'Target Readout (Right)',
+    valuesLabel: 'Curve Heights (comma-separated 0..100)',
+  },
+  BarGrowth: {
+    primaryLabel: 'Axis Caption (Optional)',
+    valuesLabel: 'Bar Heights % (comma-separated, e.g. 38, 56, 48, 78, 96)',
+  },
+  StaggerBars: {
+    primaryLabel: 'Axis Caption (Optional)',
+    valuesLabel: 'Bar Heights % (comma-separated, e.g. 30, 52, 74, 92)',
+  },
+  OdometerStat: {
+    primaryLabel: 'Target Value (e.g. 94% or $1.8M)',
+    secondaryLabel: 'Supporting Label',
+  },
+  BeforeAfterWipe: {
+    primaryLabel: 'Left Reveal Text (After)',
+    secondaryLabel: 'Right Base Text (Before)',
+  },
+  ProcessFlow: {
+    itemsLabel: 'Flow Steps (one pill per line)',
+  },
+  LockSecurity: {
+    primaryLabel: 'Verified Headline',
+    secondaryLabel: 'Badge Subtext',
+  },
+  ToggleChoice: {
+    primaryLabel: 'Active State Text',
+    secondaryLabel: 'Initial State Text',
+  },
+  ChatSequence: {
+    itemsLabel: 'Chat Bubbles (one message per line)',
+  },
+  BentoRevealGrid: {
+    itemsLabel: 'Grid Tile Labels (one tile per line, 2–6 tiles)',
+  },
+  JitterGrid: {
+    itemsLabel: 'Kinetic Tile Labels (one tile per line, 2–6 tiles)',
+  },
+  LayeredStackFan: {
+    primaryLabel: 'Front Card Title',
+    secondaryLabel: 'Front Card Subtitle',
+  },
+  DeviceFrameCard: {
+    primaryLabel: 'Screen Headline',
+    secondaryLabel: 'Top URL / App Bar Label',
+  },
+  ClayDominoChain: {
+    primaryLabel: 'Caption Under Dominoes (Optional)',
+    valuesLabel: 'Domino Count (comma list orheights, e.g. 85, 85, 85, 85, 85)',
+  },
+  ExpressiveClayOrb: {
+    primaryLabel: 'Orb Label / Badge (Optional)',
+  },
+  FocusSpotlight: {
+    primaryLabel: 'Highlighted Focal Signal',
+    secondaryLabel: 'Blurred Background Line',
+  },
+  Text3DMonument: {
+    primaryLabel: '3D Extruded Hero Text',
+    secondaryLabel: 'Optional Subtitle Below',
+  },
+};
+
+export function getDefaultWidgetData(kind: CardWidgetKind): Required<WidgetData> {
+  switch (kind) {
+    case 'DualRailEasing':
+      return { primaryText: 'Spring Physics', secondaryText: 'Linear', items: [], values: [] };
+    case 'TimelineKeyframes':
+      return {
+        primaryText: '',
+        secondaryText: '',
+        items: ['Camera Orbit', 'Headline Mask', 'Foley Transient'],
+        values: [58, 66, 42],
+      };
+    case 'CodeDiffWindow':
+      return {
+        primaryText: '',
+        secondaryText: '',
+        items: [
+          '- await manualDeploy(region);',
+          '+ edgeCanary.rollout({ zeroDowntime: true });',
+          '+ verifyP99Latency("< 18ms");',
+        ],
+        values: [],
+      };
+    case 'SparklineTrend':
+      return {
+        primaryText: 'Global Edge P99',
+        secondaryText: '18ms',
+        items: [],
+        values: [72, 66, 68, 52, 46, 32, 22, 14],
+      };
+    case 'BarGrowth':
+    case 'StaggerBars':
+      return {
+        primaryText: '',
+        secondaryText: '',
+        items: [],
+        values: [38, 56, 48, 78, 96],
+      };
+    case 'OdometerStat':
+      return { primaryText: '94%', secondaryText: 'Measured Lift', items: [], values: [] };
+    case 'BeforeAfterWipe':
+      return { primaryText: 'After', secondaryText: 'Before', items: [], values: [] };
+    case 'ProcessFlow':
+      return { primaryText: '', secondaryText: '', items: ['Ingest', 'Verify', 'Live'], values: [] };
+    case 'LockSecurity':
+      return { primaryText: 'Snapshot Verified', secondaryText: 'SHA-256 · Immutable', items: [], values: [] };
+    case 'ToggleChoice':
+      return { primaryText: 'Zero-Drift Mode Enabled', secondaryText: 'Standard Mode', items: [], values: [] };
+    case 'ChatSequence':
+      return {
+        primaryText: '',
+        secondaryText: '',
+        items: ['Ship hotfix to all edge nodes?', 'Deployed in 1.4s · 0 errors'],
+        values: [],
+      };
+    case 'BentoRevealGrid':
+    case 'JitterGrid':
+      return {
+        primaryText: '',
+        secondaryText: '',
+        items: ['99.98%', '14ms', '4K 60', 'Zero Drift'],
+        values: [],
+      };
+    case 'LayeredStackFan':
+      return { primaryText: 'Active Layer', secondaryText: '', items: [], values: [] };
+    case 'DeviceFrameCard':
+      return { primaryText: 'Interactive Preview', secondaryText: 'app.yourdomain.com', items: [], values: [] };
+    case 'ClayDominoChain':
+      return { primaryText: '', secondaryText: '', items: [], values: [86, 86, 86, 86, 86] };
+    case 'ExpressiveClayOrb':
+      return { primaryText: '', secondaryText: '', items: [], values: [] };
+    case 'FocusSpotlight':
+      return {
+        primaryText: 'One Clear Focal Signal',
+        secondaryText: 'Distracting background noise',
+        items: [],
+        values: [],
+      };
+    case 'Text3DMonument':
+      return { primaryText: 'DEPTH 3D', secondaryText: '', items: [], values: [] };
+    default:
+      return { primaryText: '', secondaryText: '', items: [], values: [] };
+  }
+}
 
 interface MotionWidgetProps {
   kind: CardWidgetKind;
   title?: string;
+  widgetData?: WidgetData;
+  cardChrome?: 'glass' | 'solid' | 'minimal';
+  heightScale?: number;
+  customAccent?: string;
   localProgress: number; // 0..1 across beat
   localTimeSec: number;
   palette: AccessibleStagePalette;
@@ -16,6 +188,10 @@ interface MotionWidgetProps {
 export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   kind,
   title,
+  widgetData,
+  cardChrome = 'glass',
+  heightScale = 1,
+  customAccent,
   localProgress,
   localTimeSec,
   palette,
@@ -24,27 +200,47 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
 }) => {
   if (kind === 'none') return null;
 
+  const defaults = getDefaultWidgetData(kind);
+  const primaryText = widgetData?.primaryText ?? defaults.primaryText;
+  const secondaryText = widgetData?.secondaryText ?? defaults.secondaryText;
+  const items = widgetData?.items && widgetData.items.length > 0 ? widgetData.items : defaults.items;
+  const values = widgetData?.values && widgetData.values.length > 0 ? widgetData.values : defaults.values;
+
   const p = clamp(localProgress * 1.35, 0, 1);
   const eased = easeOutQuint(p);
   const spring = clamp(springEval(localTimeSec, { stiffness: 210, damping: 18 }), 0, 1.12);
-  const accent = palette.fgAccent;
+  const accent = customAccent || palette.fgAccent;
   const accent2 = palette.fgAccent2;
   const trackBg = palette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(11,13,20,0.08)';
-  const radius = Math.max(10, mu * 2.8);
+  const radius = mu * 2.8;
+  const hMul = clamp(heightScale, 0.45, 2.8);
 
-  const shellStyle: React.CSSProperties = {
-    width: '100%',
-    background: palette.cardBg,
-    border: `1px solid ${palette.cardBorder}`,
-    borderRadius: `${radius}px`,
-    padding: `${Math.max(10, mu * 3.2)}px`,
-    boxShadow: palette.isDarkStage
-      ? '0 18px 42px rgba(0,0,0,0.48)'
-      : '0 14px 34px rgba(12,16,28,0.09)',
-    backdropFilter: 'blur(12px)',
-    color: palette.fgPrimary,
-    fontSize: `${Math.max(10, mu * 2.5)}px`,
-  };
+  const shellStyle: React.CSSProperties =
+    cardChrome === 'minimal'
+      ? {
+          width: '100%',
+          padding: `${mu * 1.2 * hMul}px`,
+          color: palette.fgPrimary,
+          fontSize: `${mu * 2.5}px`,
+        }
+      : {
+          width: '100%',
+          background:
+            cardChrome === 'solid'
+              ? palette.isDarkStage
+                ? '#151926'
+                : '#FFFFFF'
+              : palette.cardBg,
+          border: `1px solid ${palette.cardBorder}`,
+          borderRadius: `${radius}px`,
+          padding: `${mu * 2.9 * hMul}px ${mu * 3.1}px`,
+          boxShadow: palette.isDarkStage
+            ? '0 16px 38px rgba(0,0,0,0.46)'
+            : '0 12px 30px rgba(12,16,28,0.09)',
+          backdropFilter: cardChrome === 'glass' ? 'blur(12px)' : undefined,
+          color: palette.fgPrimary,
+          fontSize: `${mu * 2.5}px`,
+        };
 
   const renderBody = () => {
     switch (kind) {
@@ -52,21 +248,21 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         const linearX = clamp(localProgress * 1.25, 0, 1) * 88;
         const springX = clamp(spring, 0, 1.04) * 88;
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 2.2}px` }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 2.1 * hMul}px` }}>
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8em', color: palette.fgSecondary, marginBottom: '4px' }}>
-                <span>Linear</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8em', color: palette.fgSecondary, marginBottom: `${mu * 0.7}px` }}>
+                <span>{secondaryText || 'Linear'}</span>
                 <span style={{ fontFamily: 'var(--m2m-font-mono)' }}>constant</span>
               </div>
-              <div style={{ position: 'relative', height: `${Math.max(10, mu * 2.2)}px`, background: trackBg, borderRadius: '999px' }}>
+              <div style={{ position: 'relative', height: `${mu * 2.2 * hMul}px`, background: trackBg, borderRadius: '999px' }}>
                 <div
                   style={{
                     position: 'absolute',
                     left: `${linearX}%`,
                     top: '50%',
                     transform: 'translate(-50%, -50%)',
-                    width: `${Math.max(12, mu * 2.8)}px`,
-                    height: `${Math.max(12, mu * 2.8)}px`,
+                    width: `${mu * 2.7}px`,
+                    height: `${mu * 2.7}px`,
                     borderRadius: '50%',
                     background: palette.fgSecondary,
                   }}
@@ -75,19 +271,19 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
             </div>
 
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8em', color: accent, fontWeight: 700, marginBottom: '4px' }}>
-                <span>Spring Physics</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8em', color: accent, fontWeight: 700, marginBottom: `${mu * 0.7}px` }}>
+                <span>{primaryText || 'Spring Physics'}</span>
                 <span style={{ fontFamily: 'var(--m2m-font-mono)' }}>ζ = 0.62</span>
               </div>
-              <div style={{ position: 'relative', height: `${Math.max(10, mu * 2.2)}px`, background: trackBg, borderRadius: '999px' }}>
+              <div style={{ position: 'relative', height: `${mu * 2.2 * hMul}px`, background: trackBg, borderRadius: '999px' }}>
                 <div
                   style={{
                     position: 'absolute',
                     left: `${springX}%`,
                     top: '50%',
                     transform: 'translate(-50%, -50%)',
-                    width: `${Math.max(14, mu * 3.1)}px`,
-                    height: `${Math.max(14, mu * 3.1)}px`,
+                    width: `${mu * 3.0}px`,
+                    height: `${mu * 3.0}px`,
                     borderRadius: '50%',
                     background: accent,
                     boxShadow: `0 0 14px ${accent}88`,
@@ -101,58 +297,63 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
 
       case 'TimelineKeyframes': {
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.8}px` }}>
-            {[
-              { label: 'Camera Orbit', start: 6, w: 58 * eased, col: accent },
-              { label: 'Headline Mask', start: 18, w: 66 * eased, col: accent2 },
-              { label: 'Foley Transient', start: 34, w: 42 * eased, col: accent },
-            ].map((lane) => (
-              <div key={lane.label} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ width: '36%', fontSize: '0.78em', color: palette.fgSecondary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {lane.label}
-                </span>
-                <div style={{ flex: 1, position: 'relative', height: `${Math.max(8, mu * 1.9)}px`, background: trackBg, borderRadius: '6px' }}>
-                  <div
-                    style={{
-                      position: 'absolute',
-                      left: `${lane.start}%`,
-                      width: `${lane.w}%`,
-                      top: 0,
-                      bottom: 0,
-                      borderRadius: '6px',
-                      background: lane.col,
-                    }}
-                  />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.7 * hMul}px` }}>
+            {items.map((label, idx) => {
+              const start = (idx * 14) % 45;
+              const widthBase = values[idx] ?? 58;
+              const col = idx % 2 === 0 ? accent : accent2;
+              return (
+                <div key={`${label}-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: `${mu * 1.5}px` }}>
+                  <span style={{ width: '38%', fontSize: '0.78em', color: palette.fgSecondary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {label}
+                  </span>
+                  <div style={{ flex: 1, position: 'relative', height: `${mu * 1.9 * hMul}px`, background: trackBg, borderRadius: '6px' }}>
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: `${start}%`,
+                        width: `${Math.min(100 - start, widthBase * eased)}%`,
+                        top: 0,
+                        bottom: 0,
+                        borderRadius: '6px',
+                        background: col,
+                      }}
+                    />
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
       }
 
       case 'CodeDiffWindow': {
-        const lines = [
-          { sign: '-', text: 'await manualDeploy(region);', color: '#F43F5E', bg: 'rgba(244,63,94,0.12)' },
-          { sign: '+', text: 'edgeCanary.rollout({ zeroDowntime: true });', color: '#10B981', bg: 'rgba(16,185,129,0.14)' },
-          { sign: '+', text: 'verifyP99Latency("< 18ms");', color: '#10B981', bg: 'rgba(16,185,129,0.14)' },
-        ];
         return (
-          <div style={{ fontFamily: 'var(--m2m-font-mono)', fontSize: '0.78em', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-            <div style={{ display: 'flex', gap: '5px', marginBottom: '3px' }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#F43F5E' }} />
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#F59E0B' }} />
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10B981' }} />
+          <div style={{ fontFamily: 'var(--m2m-font-mono)', fontSize: '0.76em', display: 'flex', flexDirection: 'column', gap: `${mu * 0.9 * hMul}px` }}>
+            <div style={{ display: 'flex', gap: `${mu * 0.9}px`, marginBottom: `${mu * 0.4}px` }}>
+              <span style={{ width: `${mu * 1.4}px`, height: `${mu * 1.4}px`, borderRadius: '50%', background: '#F43F5E' }} />
+              <span style={{ width: `${mu * 1.4}px`, height: `${mu * 1.4}px`, borderRadius: '50%', background: '#F59E0B' }} />
+              <span style={{ width: `${mu * 1.4}px`, height: `${mu * 1.4}px`, borderRadius: '50%', background: '#10B981' }} />
             </div>
-            {lines.map((ln, idx) => {
+            {items.map((rawLine, idx) => {
+              const trimmed = rawLine.trim();
+              const isRemove = trimmed.startsWith('-');
+              const isAdd = trimmed.startsWith('+');
+              const color = isRemove ? '#F43F5E' : isAdd ? '#10B981' : palette.fgPrimary;
+              const bg = isRemove
+                ? 'rgba(244,63,94,0.12)'
+                : isAdd
+                ? 'rgba(16,185,129,0.14)'
+                : trackBg;
               const show = clamp((localProgress - idx * 0.14) * 3.2, 0, 1);
               return (
                 <div
                   key={idx}
                   style={{
-                    padding: '4px 7px',
-                    borderRadius: '6px',
-                    background: ln.bg,
-                    color: ln.color,
+                    padding: `${mu * 0.7 * hMul}px ${mu * 1.2}px`,
+                    borderRadius: `${mu * 1.1}px`,
+                    background: bg,
+                    color,
                     opacity: show,
                     transform: `translateX(${(1 - show) * 10}px)`,
                     whiteSpace: 'nowrap',
@@ -160,7 +361,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                     textOverflow: 'ellipsis',
                   }}
                 >
-                  <strong>{ln.sign}</strong> {ln.text}
+                  {trimmed}
                 </div>
               );
             })}
@@ -169,64 +370,86 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'SparklineTrend': {
-        const pts = [72, 66, 68, 52, 46, 32, 22, 14];
+        const pts = values.length >= 2 ? values : [72, 66, 68, 52, 46, 32, 22, 14];
         const pathD = pts
-          .map((y, idx) => `${idx === 0 ? 'M' : 'L'} ${(idx / (pts.length - 1)) * 200} ${y}`)
+          .map((y, idx) => `${idx === 0 ? 'M' : 'L'} ${(idx / (pts.length - 1)) * 200} ${clamp(y, 6, 80)}`)
           .join(' ');
-        const dashOffset = Math.round((1 - eased) * 260);
+        const dashOffset = Math.round((1 - eased) * 280);
         return (
           <div>
-            <svg viewBox="0 0 200 84" style={{ width: '100%', height: `${Math.max(46, mu * 12)}px`, overflow: 'visible' }}>
+            <svg viewBox="0 0 200 84" style={{ width: '100%', height: `${mu * 11.5 * hMul}px`, overflow: 'visible' }}>
               <path
                 d={pathD}
                 fill="none"
                 stroke={accent}
                 strokeWidth="4"
                 strokeLinecap="round"
-                strokeDasharray="260"
+                strokeDasharray="280"
                 strokeDashoffset={dashOffset}
               />
-              <circle cx={200 * eased} cy={pts[Math.min(pts.length - 1, Math.floor(eased * (pts.length - 1)))]} r="5.5" fill={accent2} />
+              <circle
+                cx={200 * eased}
+                cy={clamp(pts[Math.min(pts.length - 1, Math.floor(eased * (pts.length - 1)))], 6, 80)}
+                r="5.5"
+                fill={accent2}
+              />
             </svg>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78em', color: palette.fgSecondary }}>
-              <span>Global Edge P99</span>
-              <strong style={{ color: accent, fontFamily: 'var(--m2m-font-mono)' }}>{Math.round(88 - eased * 70)}ms</strong>
-            </div>
+            {(primaryText || secondaryText) && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78em', color: palette.fgSecondary }}>
+                <span>{primaryText}</span>
+                <strong style={{ color: accent, fontFamily: 'var(--m2m-font-mono)' }}>{secondaryText}</strong>
+              </div>
+            )}
           </div>
         );
       }
 
       case 'BarGrowth':
       case 'StaggerBars': {
-        const heights = [0.38, 0.56, 0.48, 0.78, 0.96];
+        const heights = values.length > 0 ? values : [38, 56, 48, 78, 96];
         return (
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8%', height: `${Math.max(54, mu * 14)}px`, paddingTop: '8px' }}>
-            {heights.map((h, i) => {
-              const barP = clamp((localProgress - i * 0.08) * 2.2, 0, 1);
-              return (
-                <div
-                  key={i}
-                  style={{
-                    flex: 1,
-                    height: `${Math.max(12, Math.round(h * easeOutQuint(barP) * 100))}%`,
-                    borderRadius: '6px 6px 3px 3px',
-                    background: i === heights.length - 1 ? accent : accent2,
-                    opacity: i === heights.length - 1 ? 1 : 0.65,
-                  }}
-                />
-              );
-            })}
+          <div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '7%', height: `${mu * 12.5 * hMul}px`, paddingTop: `${mu * 1}px` }}>
+              {heights.map((hPct, i) => {
+                const norm = clamp(hPct, 5, 100) / 100;
+                const barP = clamp((localProgress - i * 0.08) * 2.2, 0, 1);
+                return (
+                  <div
+                    key={i}
+                    style={{
+                      flex: 1,
+                      height: `${Math.max(10, Math.round(norm * easeOutQuint(barP) * 100))}%`,
+                      borderRadius: `${mu * 1.1}px ${mu * 1.1}px ${mu * 0.5}px ${mu * 0.5}px`,
+                      background: i === heights.length - 1 ? accent : accent2,
+                      opacity: i === heights.length - 1 ? 1 : 0.68,
+                    }}
+                  />
+                );
+              })}
+            </div>
+            {primaryText && (
+              <div style={{ marginTop: `${mu * 1.1}px`, fontSize: '0.76em', color: palette.fgSecondary, textAlign: 'right' }}>
+                {primaryText}
+              </div>
+            )}
           </div>
         );
       }
 
       case 'OdometerStat': {
-        const val = Math.round(eased * 94);
+        const match = (primaryText || '94%').match(/^([^0-9+-]*)([+-]?\d+(?:\.\d+)?)(.*)$/);
+        let renderedVal = primaryText || '94%';
+        if (match) {
+          const [, prefix, numStr, suffix] = match;
+          const num = parseFloat(numStr);
+          const decimals = numStr.includes('.') ? numStr.split('.')[1].length : 0;
+          renderedVal = `${prefix}${(num * eased).toFixed(decimals)}${suffix}`;
+        }
         return (
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: `${mu * 2}px`, padding: `${mu * 0.6 * hMul}px 0` }}>
             <span
               style={{
-                fontSize: '2.35em',
+                fontSize: '2.25em',
                 fontWeight: 800,
                 color: accent,
                 fontFamily: 'var(--m2m-font-mono)',
@@ -234,9 +457,9 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 letterSpacing: '-0.04em',
               }}
             >
-              {val}%
+              {renderedVal}
             </span>
-            <span style={{ fontSize: '0.85em', color: palette.fgSecondary }}>Measured Lift</span>
+            {secondaryText && <span style={{ fontSize: '0.85em', color: palette.fgSecondary }}>{secondaryText}</span>}
           </div>
         );
       }
@@ -247,8 +470,8 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
           <div
             style={{
               position: 'relative',
-              height: `${Math.max(52, mu * 13)}px`,
-              borderRadius: '10px',
+              height: `${mu * 12.5 * hMul}px`,
+              borderRadius: `${mu * 1.8}px`,
               overflow: 'hidden',
               background: trackBg,
             }}
@@ -260,12 +483,12 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'flex-end',
-                paddingRight: '12px',
-                fontSize: '0.82em',
+                paddingRight: `${mu * 2.2}px`,
+                fontSize: '0.84em',
                 color: palette.fgSecondary,
               }}
             >
-              Before
+              {secondaryText || 'Before'}
             </div>
             <div
               style={{
@@ -278,40 +501,42 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 borderRight: `2px solid ${accent}`,
                 display: 'flex',
                 alignItems: 'center',
-                paddingLeft: '12px',
+                paddingLeft: `${mu * 2.2}px`,
                 fontWeight: 700,
                 color: palette.fgPrimary,
-                fontSize: '0.85em',
+                fontSize: '0.86em',
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
               }}
             >
-              After
+              {primaryText || 'After'}
             </div>
           </div>
         );
       }
 
       case 'ProcessFlow': {
-        const steps = ['Ingest', 'Verify', 'Live'];
         return (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-            {steps.map((st, idx) => {
-              const active = localProgress >= idx * 0.25;
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.2}px`, padding: `${mu * 0.8 * hMul}px 0` }}>
+            {items.map((st, idx) => {
+              const active = localProgress >= idx * (0.75 / Math.max(1, items.length));
               return (
-                <React.Fragment key={st}>
+                <React.Fragment key={`${st}-${idx}`}>
                   <div
                     style={{
-                      padding: '6px 10px',
+                      padding: `${mu * 1.1 * hMul}px ${mu * 2.0}px`,
                       borderRadius: '999px',
                       background: active ? `${accent}26` : trackBg,
                       border: `1px solid ${active ? accent : palette.cardBorder}`,
                       color: active ? accent : palette.fgSecondary,
                       fontWeight: 700,
                       fontSize: '0.8em',
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     {st}
                   </div>
-                  {idx < steps.length - 1 && (
+                  {idx < items.length - 1 && (
                     <div style={{ flex: 1, height: '2px', background: active ? accent : trackBg }} />
                   )}
                 </React.Fragment>
@@ -322,14 +547,14 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'LockSecurity': {
-        const locked = localProgress > 0.28;
+        const locked = localProgress > 0.22;
         return (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: `${mu * 2.2}px`, padding: `${mu * 0.6 * hMul}px 0` }}>
             <div
               style={{
-                width: `${Math.max(34, mu * 8)}px`,
-                height: `${Math.max(34, mu * 8)}px`,
-                borderRadius: '10px',
+                width: `${mu * 7.4}px`,
+                height: `${mu * 7.4}px`,
+                borderRadius: `${mu * 1.8}px`,
                 background: `${accent}22`,
                 border: `1.5px solid ${accent}`,
                 display: 'flex',
@@ -337,15 +562,20 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 justifyContent: 'center',
                 fontWeight: 800,
                 color: accent,
+                flexShrink: 0,
               }}
             >
               {locked ? '✓' : '•'}
             </div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '0.92em' }}>{locked ? 'Snapshot Verified' : 'Verifying...'}</div>
-              <div style={{ fontSize: '0.76em', color: palette.fgSecondary, fontFamily: 'var(--m2m-font-mono)' }}>
-                SHA-256 · Immutable
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: '0.92em' }}>
+                {locked ? primaryText || 'Snapshot Verified' : 'Verifying...'}
               </div>
+              {secondaryText && (
+                <div style={{ fontSize: '0.76em', color: palette.fgSecondary, fontFamily: 'var(--m2m-font-mono)' }}>
+                  {secondaryText}
+                </div>
+              )}
             </div>
           </div>
         );
@@ -354,21 +584,21 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       case 'ToggleChoice': {
         const on = localProgress > 0.25;
         return (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontWeight: 600 }}>{on ? 'Zero-Drift Mode Enabled' : 'Standard Mode'}</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 2}px`, padding: `${mu * 0.6 * hMul}px 0` }}>
+            <span style={{ fontWeight: 600 }}>{on ? primaryText || 'Enabled' : secondaryText || 'Disabled'}</span>
             <div
               style={{
-                width: `${Math.max(40, mu * 9.5)}px`,
-                height: `${Math.max(22, mu * 5.2)}px`,
+                width: `${mu * 8.8}px`,
+                height: `${mu * 4.8}px`,
                 borderRadius: '999px',
                 background: on ? accent : trackBg,
-                padding: '3px',
+                padding: `${mu * 0.55}px`,
                 display: 'flex',
                 justifyContent: on ? 'flex-end' : 'flex-start',
-                transition: 'all 180ms ease',
+                flexShrink: 0,
               }}
             >
-              <div style={{ width: `${Math.max(16, mu * 3.8)}px`, height: `${Math.max(16, mu * 3.8)}px`, borderRadius: '50%', background: '#FFF' }} />
+              <div style={{ width: `${mu * 3.7}px`, height: `${mu * 3.7}px`, borderRadius: '50%', background: '#FFF' }} />
             </div>
           </div>
         );
@@ -376,39 +606,46 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
 
       case 'ChatSequence': {
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.82em' }}>
-            <div style={{ alignSelf: 'flex-start', padding: '6px 10px', borderRadius: '10px 10px 10px 2px', background: trackBg }}>
-              Ship hotfix to all edge nodes?
-            </div>
-            <div
-              style={{
-                alignSelf: 'flex-end',
-                padding: '6px 10px',
-                borderRadius: '10px 10px 2px 10px',
-                background: accent,
-                color: '#FFF',
-                opacity: clamp((localProgress - 0.2) * 3, 0, 1),
-              }}
-            >
-              Deployed in 1.4s · 0 errors
-            </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.3 * hMul}px`, fontSize: '0.82em' }}>
+            {items.map((msg, idx) => {
+              const isReply = idx % 2 === 1;
+              const show = idx === 0 ? 1 : clamp((localProgress - idx * 0.18) * 3, 0, 1);
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    alignSelf: isReply ? 'flex-end' : 'flex-start',
+                    maxWidth: '88%',
+                    padding: `${mu * 1.2 * hMul}px ${mu * 2.0}px`,
+                    borderRadius: isReply
+                      ? `${mu * 2}px ${mu * 2}px ${mu * 0.4}px ${mu * 2}px`
+                      : `${mu * 2}px ${mu * 2}px ${mu * 2}px ${mu * 0.4}px`,
+                    background: isReply ? accent : trackBg,
+                    color: isReply ? '#FFF' : palette.fgPrimary,
+                    opacity: show,
+                    transform: `translateY(${(1 - show) * 6}px)`,
+                  }}
+                >
+                  {msg}
+                </div>
+              );
+            })}
           </div>
         );
       }
 
       case 'BentoRevealGrid':
       case 'JitterGrid': {
-        const tiles = ['99.98%', '14ms', '4K 60', 'Zero Drift'];
         return (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}>
-            {tiles.map((tLabel, idx) => {
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: `${mu * 1.4}px` }}>
+            {items.map((tLabel, idx) => {
               const show = clamp((localProgress - idx * 0.1) * 3, 0, 1);
               return (
                 <div
-                  key={tLabel}
+                  key={`${tLabel}-${idx}`}
                   style={{
-                    padding: '8px',
-                    borderRadius: '8px',
+                    padding: `${mu * 1.7 * hMul}px ${mu * 1.4}px`,
+                    borderRadius: `${mu * 1.5}px`,
                     background: idx === 0 ? `${accent}24` : trackBg,
                     border: `1px solid ${idx === 0 ? accent : 'transparent'}`,
                     fontWeight: 700,
@@ -428,28 +665,36 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
 
       case 'LayeredStackFan': {
         return (
-          <div style={{ position: 'relative', height: `${Math.max(58, mu * 14)}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ position: 'relative', height: `${mu * 14 * hMul}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {[-1, 0, 1].map((offset) => (
               <div
                 key={offset}
                 style={{
                   position: 'absolute',
-                  width: '72%',
-                  height: '78%',
-                  borderRadius: '10px',
+                  width: '74%',
+                  height: '80%',
+                  borderRadius: `${mu * 1.8}px`,
                   background: offset === 0 ? accent : trackBg,
                   color: offset === 0 ? '#FFF' : palette.fgPrimary,
                   border: `1px solid ${palette.cardBorder}`,
                   transform: `translateX(${offset * eased * 18}%) rotate(${offset * eased * 6}deg)`,
                   zIndex: offset === 0 ? 3 : 1,
                   display: 'flex',
+                  flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
                   fontWeight: 700,
-                  fontSize: '0.82em',
+                  fontSize: '0.84em',
+                  padding: `${mu * 1}px`,
+                  textAlign: 'center',
                 }}
               >
-                {offset === 0 ? 'Active Layer' : ''}
+                {offset === 0 ? (
+                  <>
+                    <span>{primaryText || 'Active Layer'}</span>
+                    {secondaryText && <span style={{ fontSize: '0.78em', opacity: 0.85, fontWeight: 500 }}>{secondaryText}</span>}
+                  </>
+                ) : null}
               </div>
             ))}
           </div>
@@ -460,68 +705,119 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         return (
           <div
             style={{
-              borderRadius: '12px',
+              borderRadius: `${mu * 2.2}px`,
               border: `2px solid ${palette.cardBorder}`,
-              padding: '8px',
+              padding: `${mu * 1.6}px`,
               background: palette.isDarkStage ? '#0E121B' : '#F7F9FC',
             }}
           >
-            <div style={{ width: '26%', height: '4px', borderRadius: '999px', background: trackBg, margin: '0 auto 8px' }} />
-            <div style={{ height: `${Math.max(38, mu * 9)}px`, borderRadius: '7px', background: `linear-gradient(135deg, ${accent}33, ${accent2}22)`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.82em', color: accent }}>
-              Interactive Preview
+            <div
+              style={{
+                padding: `${mu * 0.5}px ${mu * 1.4}px`,
+                borderRadius: '999px',
+                background: trackBg,
+                margin: `0 auto ${mu * 1.4}px`,
+                fontSize: '0.68em',
+                color: palette.fgSecondary,
+                textAlign: 'center',
+                fontFamily: 'var(--m2m-font-mono)',
+                maxWidth: '75%',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {secondaryText || 'app.yourdomain.com'}
+            </div>
+            <div
+              style={{
+                height: `${mu * 9.5 * hMul}px`,
+                borderRadius: `${mu * 1.4}px`,
+                background: `linear-gradient(135deg, ${accent}33, ${accent2}22)`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 700,
+                fontSize: '0.86em',
+                color: accent,
+                textAlign: 'center',
+                padding: `0 ${mu * 1.5}px`,
+              }}
+            >
+              {primaryText || 'Interactive Preview'}
             </div>
           </div>
         );
       }
 
       case 'ClayDominoChain': {
+        const dominoHeights = values.length > 0 ? values : [86, 86, 86, 86, 86];
         return (
-          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', height: `${Math.max(54, mu * 13)}px` }}>
-            {[0, 1, 2, 3, 4].map((idx) => {
-              const tip = clamp((localProgress - idx * 0.12) * 3.2, 0, 1) * 34;
-              return (
-                <div
-                  key={idx}
-                  style={{
-                    width: `${Math.max(10, mu * 2.5)}px`,
-                    height: '86%',
-                    borderRadius: '6px',
-                    background: idx % 2 === 0 ? accent : accent2,
-                    transformOrigin: 'bottom right',
-                    transform: `rotate(${tip}deg)`,
-                    boxShadow: 'inset 2px 2px 4px rgba(255,255,255,0.35)',
-                  }}
-                />
-              );
-            })}
+          <div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', height: `${mu * 12.5 * hMul}px` }}>
+              {dominoHeights.map((hPct, idx) => {
+                const tip = clamp((localProgress - idx * 0.12) * 3.2, 0, 1) * 34;
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      width: `${mu * 2.5}px`,
+                      height: `${clamp(hPct, 25, 100)}%`,
+                      borderRadius: `${mu * 1.1}px`,
+                      background: idx % 2 === 0 ? accent : accent2,
+                      transformOrigin: 'bottom right',
+                      transform: `rotate(${tip}deg)`,
+                      boxShadow: 'inset 2px 2px 4px rgba(255,255,255,0.35)',
+                    }}
+                  />
+                );
+              })}
+            </div>
+            {primaryText && (
+              <div style={{ marginTop: `${mu * 1.2}px`, textAlign: 'center', fontSize: '0.78em', color: palette.fgSecondary }}>
+                {primaryText}
+              </div>
+            )}
           </div>
         );
       }
 
       case 'ExpressiveClayOrb': {
         const squash = 1 + Math.sin(localTimeSec * 4.5) * 0.08 + puppetWarp * 0.15;
+        const d = mu * 11 * hMul;
         return (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: `${Math.max(60, mu * 14)}px` }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: `${mu * 1.4}px`, padding: `${mu * 1}px 0` }}>
             <div
               style={{
-                width: `${Math.max(46, mu * 11)}px`,
-                height: `${Math.max(46, mu * 11)}px`,
+                width: `${d}px`,
+                height: `${d}px`,
                 borderRadius: '50%',
                 background: `radial-gradient(circle at 32% 28%, #FFFFFF99 0%, ${accent} 58%, #1E1038 100%)`,
                 transform: `scale(${squash.toFixed(3)}, ${(2 - squash).toFixed(3)})`,
                 boxShadow: `0 12px 24px ${accent}44`,
               }}
             />
+            {primaryText && <span style={{ fontWeight: 700, fontSize: '0.84em' }}>{primaryText}</span>}
           </div>
         );
       }
 
       case 'FocusSpotlight': {
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div style={{ opacity: 0.3, filter: 'blur(1.5px)', fontSize: '0.8em' }}> Distracting background noise</div>
-            <div style={{ padding: '6px 10px', borderRadius: '8px', border: `1.5px solid ${accent}`, fontWeight: 700, color: accent }}>
-              One Clear Focal Signal
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.3 * hMul}px` }}>
+            {secondaryText && (
+              <div style={{ opacity: 0.35, filter: 'blur(1.2px)', fontSize: '0.8em' }}>{secondaryText}</div>
+            )}
+            <div
+              style={{
+                padding: `${mu * 1.3 * hMul}px ${mu * 2.0}px`,
+                borderRadius: `${mu * 1.5}px`,
+                border: `1.5px solid ${accent}`,
+                fontWeight: 700,
+                color: accent,
+              }}
+            >
+              {primaryText || 'One Clear Focal Signal'}
             </div>
           </div>
         );
@@ -529,17 +825,23 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
 
       case 'Text3DMonument': {
         return (
-          <div
-            style={{
-              textAlign: 'center',
-              fontSize: '1.7em',
-              fontWeight: 900,
-              letterSpacing: '-0.04em',
-              color: palette.fgPrimary,
-              textShadow: `1px 1px 0 ${accent}, 2px 2px 0 ${accent}, 3px 3px 0 ${accent}, 4px 6px 14px rgba(0,0,0,0.35)`,
-            }}
-          >
-            DEPTH 3D
+          <div style={{ textAlign: 'center', padding: `${mu * 0.8 * hMul}px 0` }}>
+            <div
+              style={{
+                fontSize: '1.75em',
+                fontWeight: 900,
+                letterSpacing: '-0.04em',
+                color: palette.fgPrimary,
+                textShadow: `1px 1px 0 ${accent}, 2px 2px 0 ${accent}, 3px 3px 0 ${accent}, 4px 6px 14px rgba(0,0,0,0.35)`,
+              }}
+            >
+              {primaryText || 'DEPTH 3D'}
+            </div>
+            {secondaryText && (
+              <div style={{ marginTop: `${mu * 1}px`, fontSize: '0.8em', color: palette.fgSecondary }}>
+                {secondaryText}
+              </div>
+            )}
           </div>
         );
       }
@@ -554,7 +856,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
             fontSize: '0.76em',
             fontWeight: 700,
             color: palette.fgSecondary,
-            marginBottom: '8px',
+            marginBottom: `${mu * 1.5}px`,
             letterSpacing: '0.02em',
           }}
         >

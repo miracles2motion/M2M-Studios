@@ -13,6 +13,7 @@ import {
   Plus,
   Redo2,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   Undo2,
 } from 'lucide-react';
@@ -455,9 +456,10 @@ export const StudioEditor: React.FC = () => {
             <ChevronUp size={12} /> Sheet: {mobileSheetSnap.toUpperCase()}
           </button>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '4px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '3px' }}>
             {[
               { id: 'add' as const, label: '+ Add', icon: <Plus size={13} /> },
+              { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={13} /> },
               { id: 'beats' as const, label: 'Beats', icon: <Film size={13} /> },
               { id: 'director' as const, label: 'Director', icon: <Bot size={13} /> },
               { id: 'look' as const, label: 'Style', icon: <Palette size={13} /> },
@@ -478,7 +480,7 @@ export const StudioEditor: React.FC = () => {
                     alignItems: 'center',
                     gap: '2px',
                     padding: '5px 2px',
-                    fontSize: '11px',
+                    fontSize: '10.5px',
                     fontWeight: 600,
                     borderRadius: 'var(--m2m-radius-sm)',
                     border: `1px solid ${active ? 'var(--m2m-border-accent)' : 'transparent'}`,
@@ -497,6 +499,7 @@ export const StudioEditor: React.FC = () => {
 
         <div style={{ flex: 1, overflow: 'hidden' }}>
           {mobileActiveTab === 'add' && <ComponentPalette />}
+          {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" />}
           {mobileActiveTab === 'beats' && <TimelineDock compact />}
           {mobileActiveTab === 'director' && <AgentRailPanel />}
           {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" />}

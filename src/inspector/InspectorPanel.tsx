@@ -1,8 +1,25 @@
-import React, { useRef, useState } from 'react';
-import { Camera, Film, Move, Palette, Upload, Volume2 } from 'lucide-react';
+import React, { useRef } from 'react';
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowDown,
+  ArrowUp,
+  Camera,
+  Copy,
+  Film,
+  Lock,
+  Palette,
+  SlidersHorizontal,
+  Trash2,
+  Unlock,
+  Upload,
+  Volume2,
+} from 'lucide-react';
 import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES } from '../fonts/fontRegistry';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import { BACKGROUND_PRESETS_BY_FAMILY } from '../stage/StageBackgroundRenderer';
+import { getDefaultWidgetData, WIDGET_FIELD_CONFIG } from '../stage/widgets/MotionWidgets';
 import { useStudioStore } from '../store/studioStore';
 import {
   aspectRatioSchema,
@@ -33,7 +50,7 @@ import {
 } from '../types/motionDoc';
 
 interface InspectorPanelProps {
-  forcedSection?: 'layer' | 'look' | 'camera' | 'format';
+  forcedSection?: 'properties' | 'look' | 'camera' | 'format';
 }
 
 const CAMERA_PRESET_ANGLES: Record<CameraAnglePreset, { pitchX: number; yawY: number; rollZ: number; zoom: number }> = {
@@ -49,16 +66,22 @@ const CAMERA_PRESET_ANGLES: Record<CameraAnglePreset, { pitchX: number; yawY: nu
 };
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection }) => {
-  const [tab, setTab] = useState<'layer' | 'look' | 'camera' | 'format'>('layer');
-  const activeTab = forcedSection ?? tab;
+  const inspectorTab = useStudioStore((s) => s.inspectorTab);
+  const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
+  const activeTab = forcedSection ?? inspectorTab;
+
   const fontFileRef = useRef<HTMLInputElement | null>(null);
   const bgPhotoRef = useRef<HTMLInputElement | null>(null);
+  const replaceLogoRef = useRef<HTMLInputElement | null>(null);
 
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const updateSelectedLayer = useStudioStore((s) => s.updateSelectedLayer);
+  const duplicateSelectedLayer = useStudioStore((s) => s.duplicateSelectedLayer);
+  const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
+  const reorderSelectedLayer = useStudioStore((s) => s.reorderSelectedLayer);
   const qaReport = useStudioStore((s) => s.qaReport);
 
   if (!activeProject) return null;
@@ -111,8 +134,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
     reader.readAsDataURL(file);
   };
 
+  const handleReplaceLayerLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      updateSelectedLayer('Replaced layer graphic', { logoDataUrl: dataUrl, name: file.name.slice(0, 24) });
+    };
+    reader.readAsDataURL(file);
+  };
+
   const familyPresets =
     BACKGROUND_PRESETS_BY_FAMILY[doc.background.family] ?? BACKGROUND_PRESETS_BY_FAMILY.grid;
+
+  const activeWidgetKind =
+    selectedLayer?.kind === 'widget' && selectedLayer.widgetKind && selectedLayer.widgetKind !== 'none'
+      ? selectedLayer.widgetKind
+      : 'DualRailEasing';
+  const widgetDefaults = getDefaultWidgetData(activeWidgetKind);
+  const currentWidgetData = selectedLayer?.widgetData ?? widgetDefaults;
+  const widgetFields = WIDGET_FIELD_CONFIG[activeWidgetKind];
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--m2m-bg-surface)' }}>
@@ -127,7 +171,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
           }}
         >
           {[
-            { id: 'layer' as const, label: 'Layer', icon: <Move size={13} /> },
+            { id: 'properties' as const, label: 'Properties', icon: <SlidersHorizontal size={13} /> },
             { id: 'look' as const, label: 'Style', icon: <Palette size={13} /> },
             { id: 'camera' as const, label: 'Camera', icon: <Camera size={13} /> },
             { id: 'format' as const, label: 'Format', icon: <Film size={13} /> },
@@ -137,7 +181,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => setInspectorTab(item.id)}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -172,8 +216,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
           gap: '14px',
         }}
       >
-        {/* 1. FREEFORM LAYER INSPECTOR */}
-        {activeTab === 'layer' && (
+        {/* ===================================================================
+            1. SELECTED ELEMENT PROPERTIES TAB (Text, Metric, All 20 Widgets, Shapes, Logos)
+           =================================================================== */}
+        {activeTab === 'properties' && (
           <>
             {!selectedLayer ? (
               <div
@@ -187,28 +233,91 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   lineHeight: 1.5,
                 }}
               >
-                <strong>No Layer Selected</strong>
+                <strong>No Element Selected</strong>
                 <div style={{ marginTop: '4px' }}>
-                  Click any text, metric, or widget directly on the canvas to inspect or drag it, or use{' '}
-                  <strong>+ Add</strong> to drop new elements onto Beat 0{beatIdx + 1}.
+                  Tap or click any <strong>widget, text, stat, or shape</strong> on Beat 0{beatIdx + 1} to edit its
+                  text, data values, colors, 4-corner scale, and motion properties — or double-tap any element on the
+                  canvas to edit inline.
                 </div>
               </div>
             ) : (
               <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="m2m-label" style={{ marginBottom: 0 }}>
-                    {selectedLayer.kind.toUpperCase()} · {selectedLayer.name}
-                  </span>
-                  <span className="m2m-badge m2m-mono">
-                    ({Math.round(selectedLayer.x)}%, {Math.round(selectedLayer.y)}%)
-                  </span>
+                {/* Layer Identity + Lock / Order / Duplicate / Delete Toolbar */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '6px',
+                    paddingBottom: '8px',
+                    borderBottom: '1px solid var(--m2m-border-subtle)',
+                  }}
+                >
+                  <input
+                    className="m2m-input"
+                    style={{ height: '28px', fontSize: '12px', fontWeight: 700 }}
+                    value={selectedLayer.name}
+                    onChange={(e) => updateSelectedLayer('Renamed layer', { name: e.target.value || 'Layer' })}
+                  />
+
+                  <div style={{ display: 'flex', gap: '3px', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="m2m-icon-btn"
+                      style={{ width: '27px', height: '27px' }}
+                      onClick={() =>
+                        updateSelectedLayer(selectedLayer.locked ? 'Unlocked layer' : 'Locked layer', {
+                          locked: !selectedLayer.locked,
+                        })
+                      }
+                      title={selectedLayer.locked ? 'Unlock Layer' : 'Lock Layer'}
+                    >
+                      {selectedLayer.locked ? <Lock size={13} /> : <Unlock size={13} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="m2m-icon-btn"
+                      style={{ width: '27px', height: '27px' }}
+                      onClick={() => reorderSelectedLayer('backward')}
+                      title="Send Backward"
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="m2m-icon-btn"
+                      style={{ width: '27px', height: '27px' }}
+                      onClick={() => reorderSelectedLayer('forward')}
+                      title="Bring Forward"
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="m2m-icon-btn"
+                      style={{ width: '27px', height: '27px' }}
+                      onClick={duplicateSelectedLayer}
+                      title="Duplicate Element"
+                    >
+                      <Copy size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="m2m-icon-btn"
+                      style={{ width: '27px', height: '27px', color: 'var(--m2m-danger)' }}
+                      onClick={deleteSelectedLayer}
+                      title="Delete Element"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Text Layer Controls */}
+                {/* A. CONTENT & EDITABLE WIDGET TEXT / DATA */}
                 {selectedLayer.kind === 'text' && (
                   <>
                     <div>
-                      <label className="m2m-label">Text (*accent*, ~underline~, / line break)</label>
+                      <label className="m2m-label">Text Copy (*accent*, ~underline~, / line break)</label>
                       <textarea
                         className="m2m-textarea"
                         rows={3}
@@ -223,7 +332,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                         <input
                           type="range"
                           min={1.8}
-                          max={14}
+                          max={16}
                           step={0.2}
                           value={selectedLayer.fontSizeMu}
                           onChange={(e) =>
@@ -231,6 +340,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                           }
                           style={{ width: '100%' }}
                         />
+                      </div>
+
+                      <div>
+                        <label className="m2m-label">Weight</label>
+                        <select
+                          className="m2m-select"
+                          value={selectedLayer.fontWeight}
+                          onChange={(e) =>
+                            updateSelectedLayer('Changed font weight', { fontWeight: Number(e.target.value) })
+                          }
+                        >
+                          <option value={400}>400 Regular</option>
+                          <option value={500}>500 Medium</option>
+                          <option value={600}>600 SemiBold</option>
+                          <option value={700}>700 Bold</option>
+                          <option value={800}>800 ExtraBold</option>
+                        </select>
                       </div>
 
                       <div>
@@ -249,90 +375,205 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                           <option value="right">Right</option>
                         </select>
                       </div>
-
-                      <div>
-                        <label className="m2m-label">Color</label>
-                        <select
-                          className="m2m-select"
-                          value={selectedLayer.colorTone}
-                          onChange={(e) =>
-                            updateSelectedLayer('Changed text color tone', {
-                              colorTone: e.target.value as 'primary' | 'secondary' | 'accent',
-                            })
-                          }
-                        >
-                          <option value="primary">Primary Ink</option>
-                          <option value="accent">Brand Accent</option>
-                          <option value="secondary">Muted Secondary</option>
-                        </select>
-                      </div>
                     </div>
                   </>
                 )}
 
-                {/* Metric Layer Controls */}
                 {selectedLayer.kind === 'metric' && (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: '8px' }}>
-                    <div>
-                      <label className="m2m-label">Metric Value</label>
-                      <input
-                        className="m2m-input m2m-mono"
-                        value={selectedLayer.metricValue ?? ''}
-                        onChange={(e) => updateSelectedLayer('Edited metric value', { metricValue: e.target.value })}
-                      />
+                  <>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: '8px' }}>
+                      <div>
+                        <label className="m2m-label">Stat Value</label>
+                        <input
+                          className="m2m-input m2m-mono"
+                          value={selectedLayer.metricValue ?? ''}
+                          onChange={(e) => updateSelectedLayer('Edited metric value', { metricValue: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <label className="m2m-label">Stat Caption</label>
+                        <input
+                          className="m2m-input"
+                          value={selectedLayer.metricLabel ?? ''}
+                          onChange={(e) => updateSelectedLayer('Edited metric label', { metricLabel: e.target.value })}
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="m2m-label">Metric Label</label>
-                      <input
-                        className="m2m-input"
-                        value={selectedLayer.metricLabel ?? ''}
-                        onChange={(e) => updateSelectedLayer('Edited metric label', { metricLabel: e.target.value })}
-                      />
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', alignItems: 'center' }}>
+                      <div>
+                        <label className="m2m-label">Stat Size ({selectedLayer.fontSizeMu.toFixed(1)}mu)</label>
+                        <input
+                          type="range"
+                          min={4}
+                          max={18}
+                          step={0.3}
+                          value={selectedLayer.fontSizeMu}
+                          onChange={(e) =>
+                            updateSelectedLayer('Adjusted metric font size', { fontSizeMu: Number(e.target.value) })
+                          }
+                          style={{ width: '100%' }}
+                        />
+                      </div>
+
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer', marginTop: '10px' }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedLayer.countUp}
+                          onChange={(e) => updateSelectedLayer('Toggled metric count-up', { countUp: e.target.checked })}
+                        />
+                        <span>Count-Up Animation</span>
+                      </label>
                     </div>
-                  </div>
+                  </>
                 )}
 
-                {/* Widget Layer Controls */}
                 {selectedLayer.kind === 'widget' && (
                   <>
-                    <div>
-                      <label className="m2m-label">Motion Widget Type</label>
-                      <select
-                        className="m2m-select"
-                        value={selectedLayer.widgetKind ?? 'DualRailEasing'}
-                        onChange={(e) =>
-                          updateSelectedLayer('Switched widget type', {
-                            widgetKind: e.target.value as CardWidgetKind,
-                            name: e.target.value,
-                          })
-                        }
-                      >
-                        {cardWidgetKindSchema.options
-                          .filter((k) => k !== 'none')
-                          .map((k) => (
-                            <option key={k} value={k}>
-                              {k}
-                            </option>
-                          ))}
-                      </select>
+                    <span className="m2m-label">WIDGET CONTENT & EDITABLE DATA</span>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px' }}>
+                      <div>
+                        <label className="m2m-label">Widget Type</label>
+                        <select
+                          className="m2m-select"
+                          value={activeWidgetKind}
+                          onChange={(e) => {
+                            const nextKind = e.target.value as CardWidgetKind;
+                            updateSelectedLayer('Switched widget type', {
+                              widgetKind: nextKind,
+                              name: nextKind,
+                              widgetData: getDefaultWidgetData(nextKind),
+                            });
+                          }}
+                        >
+                          {cardWidgetKindSchema.options
+                            .filter((k) => k !== 'none')
+                            .map((k) => (
+                              <option key={k} value={k}>
+                                {k}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="m2m-label">Card Style</label>
+                        <select
+                          className="m2m-select"
+                          value={selectedLayer.cardChrome ?? 'glass'}
+                          onChange={(e) =>
+                            updateSelectedLayer('Changed widget card chrome', {
+                              cardChrome: e.target.value as 'glass' | 'solid' | 'minimal',
+                            })
+                          }
+                        >
+                          <option value="glass">Liquid Glass</option>
+                          <option value="solid">Solid Card</option>
+                          <option value="minimal">Borderless</option>
+                        </select>
+                      </div>
                     </div>
+
                     <div>
-                      <label className="m2m-label">Optional Card Header</label>
+                      <label className="m2m-label">Card Header Title (Optional)</label>
                       <input
                         className="m2m-input"
                         value={selectedLayer.widgetTitle ?? ''}
-                        placeholder="None (clean card)"
+                        placeholder="Leave empty for clean headerless card"
                         onChange={(e) =>
-                          updateSelectedLayer('Updated widget title', {
+                          updateSelectedLayer('Updated widget header', {
                             widgetTitle: e.target.value || undefined,
                           })
                         }
                       />
                     </div>
+
+                    {widgetFields.primaryLabel && (
+                      <div>
+                        <label className="m2m-label">{widgetFields.primaryLabel}</label>
+                        <input
+                          className="m2m-input"
+                          value={currentWidgetData.primaryText ?? widgetDefaults.primaryText}
+                          onChange={(e) =>
+                            updateSelectedLayer('Updated widget primary text', {
+                              widgetData: {
+                                ...widgetDefaults,
+                                ...currentWidgetData,
+                                primaryText: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+
+                    {widgetFields.secondaryLabel && (
+                      <div>
+                        <label className="m2m-label">{widgetFields.secondaryLabel}</label>
+                        <input
+                          className="m2m-input"
+                          value={currentWidgetData.secondaryText ?? widgetDefaults.secondaryText}
+                          onChange={(e) =>
+                            updateSelectedLayer('Updated widget secondary text', {
+                              widgetData: {
+                                ...widgetDefaults,
+                                ...currentWidgetData,
+                                secondaryText: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+
+                    {widgetFields.itemsLabel && (
+                      <div>
+                        <label className="m2m-label">{widgetFields.itemsLabel}</label>
+                        <textarea
+                          className="m2m-textarea m2m-mono"
+                          rows={3}
+                          value={(currentWidgetData.items ?? widgetDefaults.items).join('\n')}
+                          onChange={(e) =>
+                            updateSelectedLayer('Updated widget items list', {
+                              widgetData: {
+                                ...widgetDefaults,
+                                ...currentWidgetData,
+                                items: e.target.value.split('\n'),
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+
+                    {widgetFields.valuesLabel && (
+                      <div>
+                        <label className="m2m-label">{widgetFields.valuesLabel}</label>
+                        <input
+                          key={`${selectedLayer.id}-${activeWidgetKind}-vals`}
+                          className="m2m-input m2m-mono"
+                          defaultValue={(currentWidgetData.values ?? widgetDefaults.values).join(', ')}
+                          onBlur={(e) => {
+                            const nums = e.target.value
+                              .split(',')
+                              .map((s) => parseFloat(s.trim()))
+                              .filter((n) => !Number.isNaN(n));
+                            if (nums.length > 0) {
+                              updateSelectedLayer('Updated widget data numbers', {
+                                widgetData: {
+                                  ...widgetDefaults,
+                                  ...currentWidgetData,
+                                  values: nums,
+                                },
+                              });
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
                   </>
                 )}
 
-                {/* Shape Layer Controls */}
                 {selectedLayer.kind === 'shape' && (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                     <div>
@@ -370,30 +611,146 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   </div>
                 )}
 
-                {/* Freeform Spatial Coordinates (X%, Y%, Z, Width%, Scale, Rotation) */}
-                <span className="m2m-label" style={{ marginTop: '4px' }}>
-                  FREEFORM POSITION & MOTION
+                {selectedLayer.kind === 'logo' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <input
+                      ref={replaceLogoRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      style={{ display: 'none' }}
+                      onChange={handleReplaceLayerLogo}
+                    />
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      onClick={() => replaceLogoRef.current?.click()}
+                    >
+                      <Upload size={13} /> Replace Graphic / Logo
+                    </button>
+                    <div>
+                      <label className="m2m-label">Optional Caption</label>
+                      <input
+                        className="m2m-input"
+                        value={selectedLayer.logoCaption ?? ''}
+                        onChange={(e) => updateSelectedLayer('Updated logo caption', { logoCaption: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* B. COLOR, OPACITY & APPEARANCE */}
+                <span className="m2m-label" style={{ marginTop: '2px' }}>
+                  COLOR & OPACITY
                 </span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px', alignItems: 'end' }}>
+                  <div>
+                    <label className="m2m-label">Color / Accent Source</label>
+                    <select
+                      className="m2m-select"
+                      value={selectedLayer.colorTone}
+                      onChange={(e) =>
+                        updateSelectedLayer('Changed layer color source', {
+                          colorTone: e.target.value as 'primary' | 'secondary' | 'accent' | 'custom',
+                          customColor: selectedLayer.customColor || doc.brandKit.accent,
+                        })
+                      }
+                    >
+                      <option value="primary">Stage Primary Ink</option>
+                      <option value="accent">Brand Primary Accent</option>
+                      <option value="secondary">Stage Secondary</option>
+                      <option value="custom">Custom Color...</option>
+                    </select>
+                  </div>
+
+                  {selectedLayer.colorTone === 'custom' ? (
+                    <div>
+                      <label className="m2m-label">Custom Picker</label>
+                      <input
+                        type="color"
+                        value={selectedLayer.customColor || doc.brandKit.accent}
+                        onChange={(e) =>
+                          updateSelectedLayer('Picked custom layer color', { customColor: e.target.value })
+                        }
+                        style={{ width: '100%', height: '32px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                        <span style={{ color: 'var(--m2m-text-secondary)' }}>Opacity</span>
+                        <span className="m2m-mono">{Math.round(selectedLayer.opacity * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        value={selectedLayer.opacity}
+                        onChange={(e) =>
+                          updateSelectedLayer('Adjusted opacity', { opacity: Number(e.target.value) })
+                        }
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* C. 8-POINT SIZE, POSITION & QUICK STAGE ALIGNMENT */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
+                  <span className="m2m-label" style={{ marginBottom: 0 }}>
+                    SIZE & POSITION (DRAG CORNERS OR EDGES)
+                  </span>
+                  <div style={{ display: 'flex', gap: '3px' }}>
+                    <button
+                      type="button"
+                      className="m2m-icon-btn"
+                      style={{ width: '24px', height: '24px' }}
+                      onClick={() => updateSelectedLayer('Aligned left', { x: 24 })}
+                      title="Snap Left"
+                    >
+                      <AlignLeft size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="m2m-icon-btn"
+                      style={{ width: '24px', height: '24px' }}
+                      onClick={() => updateSelectedLayer('Centered on stage', { x: 50, y: 50 })}
+                      title="Snap Center (50%, 50%)"
+                    >
+                      <AlignCenter size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="m2m-icon-btn"
+                      style={{ width: '24px', height: '24px' }}
+                      onClick={() => updateSelectedLayer('Aligned right', { x: 76 })}
+                      title="Snap Right"
+                    >
+                      <AlignRight size={12} />
+                    </button>
+                  </div>
+                </div>
+
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   {[
-                    { key: 'x' as const, label: 'Pos X (%)', min: 0, max: 100, step: 1 },
-                    { key: 'y' as const, label: 'Pos Y (%)', min: 0, max: 100, step: 1 },
-                    { key: 'widthPct' as const, label: 'Width (%)', min: 12, max: 94, step: 1 },
-                    { key: 'scale' as const, label: 'Scale', min: 0.4, max: 2.2, step: 0.05 },
-                    { key: 'rotationDeg' as const, label: 'Rotate (°)', min: -45, max: 45, step: 1 },
-                    { key: 'z' as const, label: 'Depth Z', min: -120, max: 120, step: 4 },
+                    { key: 'scale' as const, label: 'Corner Scale (×)', min: 0.35, max: 2.8, step: 0.05, val: selectedLayer.scale },
+                    { key: 'widthPct' as const, label: 'Width (%)', min: 12, max: 95, step: 1, val: selectedLayer.widthPct },
+                    { key: 'heightScale' as const, label: 'Height Stretch (×)', min: 0.45, max: 2.6, step: 0.05, val: selectedLayer.heightScale ?? 1 },
+                    { key: 'rotationDeg' as const, label: 'Rotate (°)', min: -90, max: 90, step: 1, val: selectedLayer.rotationDeg },
+                    { key: 'x' as const, label: 'Pos X (%)', min: 0, max: 100, step: 1, val: selectedLayer.x },
+                    { key: 'y' as const, label: 'Pos Y (%)', min: 0, max: 100, step: 1, val: selectedLayer.y },
                   ].map((ctrl) => (
                     <div key={ctrl.key}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
                         <span style={{ color: 'var(--m2m-text-secondary)' }}>{ctrl.label}</span>
-                        <span className="m2m-mono">{selectedLayer[ctrl.key]}</span>
+                        <span className="m2m-mono">{ctrl.val}</span>
                       </div>
                       <input
                         type="range"
                         min={ctrl.min}
                         max={ctrl.max}
                         step={ctrl.step}
-                        value={selectedLayer[ctrl.key]}
+                        value={ctrl.val}
                         onChange={(e) =>
                           updateSelectedLayer(`Adjusted layer ${ctrl.key}`, {
                             [ctrl.key]: Number(e.target.value),
@@ -405,9 +762,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   ))}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '8px' }}>
+                {/* D. ENTRANCE & CONTINUOUS BEAT MOTION */}
+                <span className="m2m-label" style={{ marginTop: '2px' }}>
+                  ENTRANCE & BEAT MOTION
+                </span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: '8px' }}>
                   <div>
-                    <label className="m2m-label">Entrance Choreography</label>
+                    <label className="m2m-label">Entrance</label>
                     <select
                       className="m2m-select"
                       value={selectedLayer.entrance}
@@ -439,12 +800,91 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     />
                   </div>
                 </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>Drift X</span>
+                      <span className="m2m-mono">{selectedLayer.motionTarget?.dxPct ?? 0}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-25}
+                      max={25}
+                      step={1}
+                      value={selectedLayer.motionTarget?.dxPct ?? 0}
+                      onChange={(e) =>
+                        updateSelectedLayer('Adjusted horizontal drift', {
+                          motionTarget: {
+                            dxPct: Number(e.target.value),
+                            dyPct: selectedLayer.motionTarget?.dyPct ?? 0,
+                            dScale: selectedLayer.motionTarget?.dScale ?? 0,
+                            dRotDeg: selectedLayer.motionTarget?.dRotDeg ?? 0,
+                          },
+                        })
+                      }
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>Drift Y</span>
+                      <span className="m2m-mono">{selectedLayer.motionTarget?.dyPct ?? 0}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-25}
+                      max={25}
+                      step={1}
+                      value={selectedLayer.motionTarget?.dyPct ?? 0}
+                      onChange={(e) =>
+                        updateSelectedLayer('Adjusted vertical drift', {
+                          motionTarget: {
+                            dxPct: selectedLayer.motionTarget?.dxPct ?? 0,
+                            dyPct: Number(e.target.value),
+                            dScale: selectedLayer.motionTarget?.dScale ?? 0,
+                            dRotDeg: selectedLayer.motionTarget?.dRotDeg ?? 0,
+                          },
+                        })
+                      }
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>Zoom Drift</span>
+                      <span className="m2m-mono">{selectedLayer.motionTarget?.dScale ?? 0}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-0.3}
+                      max={0.4}
+                      step={0.05}
+                      value={selectedLayer.motionTarget?.dScale ?? 0}
+                      onChange={(e) =>
+                        updateSelectedLayer('Adjusted scale drift', {
+                          motionTarget: {
+                            dxPct: selectedLayer.motionTarget?.dxPct ?? 0,
+                            dyPct: selectedLayer.motionTarget?.dyPct ?? 0,
+                            dScale: Number(e.target.value),
+                            dRotDeg: selectedLayer.motionTarget?.dRotDeg ?? 0,
+                          },
+                        })
+                      }
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                </div>
               </>
             )}
           </>
         )}
 
-        {/* 2. STYLE, LIVE FONTS, LIVE GROUNDS & USER BRAND KIT */}
+        {/* ===================================================================
+            2. STYLE, LIVE FONTS, LIVE GROUNDS & USER BRAND KIT
+           =================================================================== */}
         {activeTab === 'look' && (
           <>
             <span className="m2m-label">TYPOGRAPHY (ALL 6 FAMILIES LIVE)</span>
@@ -608,7 +1048,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               )}
             </div>
 
-            {/* User Brand Palette & Free M2 Watermark Controls */}
             <span className="m2m-label" style={{ marginTop: '4px' }}>
               YOUR BRAND PALETTE & WATERMARK
             </span>
@@ -683,7 +1122,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
           </>
         )}
 
-        {/* 3. CAMERA RIG & BEAT TRANSITIONS */}
+        {/* ===================================================================
+            3. CAMERA RIG & BEAT TRANSITIONS
+           =================================================================== */}
         {activeTab === 'camera' && selectedBeat && (
           <>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -785,7 +1226,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
           </>
         )}
 
-        {/* 4. FORMAT, RENDER MODE, AUDIO & QA REPORT */}
+        {/* ===================================================================
+            4. FORMAT, RENDER MODE, AUDIO & QA REPORT
+           =================================================================== */}
         {activeTab === 'format' && (
           <>
             <span className="m2m-label">PROJECT FORMAT & RENDER SPECTRUM</span>

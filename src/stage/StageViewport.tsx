@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
+  Check,
   Copy,
   Edit3,
   Eye,
@@ -10,6 +11,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
@@ -24,11 +26,17 @@ import { clamp, easeOutQuint, monotoneSpline, posterizeTime, springEval } from '
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, type AccessibleStagePalette } from './stageContrast';
 import { computeBeatTransitionStyle } from './transitions';
-import { MotionWidgetCard } from './widgets/MotionWidgets';
+import {
+  getDefaultWidgetData,
+  MotionWidgetCard,
+  WIDGET_FIELD_CONFIG,
+} from './widgets/MotionWidgets';
 
 interface StageViewportProps {
   compact?: boolean;
 }
+
+type HandleDirection = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w';
 
 export function renderStyledTextMarkup(text: string, accentColor: string): React.ReactNode[] {
   const lines = text.split('/').map((s) => s.trim());
@@ -166,7 +174,7 @@ export function StageLayerVisual({
   localProgress,
   isPlaying,
   isEditing,
-  onCommitInlineText,
+  onPatchLayer,
   onEndInlineEdit,
 }: {
   layer: StageLayer;
@@ -177,7 +185,7 @@ export function StageLayerVisual({
   localProgress: number;
   isPlaying: boolean;
   isEditing: boolean;
-  onCommitInlineText?: (nextText: string) => void;
+  onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
 }) {
   const toneColor =
@@ -189,6 +197,30 @@ export function StageLayerVisual({
       ? layer.customColor
       : palette.fgPrimary;
 
+  const inlinePanelStyle: React.CSSProperties = {
+    width: '100%',
+    background: palette.isDarkStage ? 'rgba(12, 15, 24, 0.95)' : 'rgba(255, 255, 255, 0.96)',
+    border: `2px solid ${palette.fgAccent}`,
+    borderRadius: '10px',
+    padding: '8px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+    color: palette.fgPrimary,
+    boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
+  };
+
+  const inlineInputStyle: React.CSSProperties = {
+    width: '100%',
+    background: palette.isDarkStage ? 'rgba(255,255,255,0.08)' : 'rgba(11,13,20,0.06)',
+    color: palette.fgPrimary,
+    border: `1px solid ${palette.cardBorder}`,
+    borderRadius: '6px',
+    padding: '5px 7px',
+    fontSize: '12px',
+    outline: 'none',
+  };
+
   if (layer.kind === 'text') {
     const roleKind =
       layer.textRole === 'monoLabel'
@@ -197,7 +229,7 @@ export function StageLayerVisual({
         ? 'body'
         : 'display';
     const stack = resolveStageFontStack(doc.typography.archetype, roleKind, doc.brandKit.customFontName);
-    const fontPx = Math.max(11, layer.fontSizeMu * mu);
+    const fontPx = layer.fontSizeMu * mu;
 
     if (isEditing) {
       return (
@@ -206,7 +238,7 @@ export function StageLayerVisual({
           defaultValue={layer.text ?? ''}
           rows={Math.max(2, (layer.text ?? '').split('/').length + 1)}
           onBlur={(e) => {
-            onCommitInlineText?.(e.target.value);
+            onPatchLayer?.('Edited text inline on canvas', { text: e.target.value });
             onEndInlineEdit?.();
           }}
           onKeyDown={(e) => {
@@ -218,10 +250,10 @@ export function StageLayerVisual({
           onPointerDown={(e) => e.stopPropagation()}
           style={{
             width: '100%',
-            background: palette.isDarkStage ? 'rgba(10,12,20,0.82)' : 'rgba(255,255,255,0.92)',
+            background: palette.isDarkStage ? 'rgba(10,12,20,0.88)' : 'rgba(255,255,255,0.94)',
             color: toneColor,
             fontFamily: stack.fontFamily,
-            fontSize: `${fontPx}px`,
+            fontSize: `${Math.max(12, fontPx)}px`,
             fontWeight: layer.fontWeight,
             letterSpacing: stack.letterSpacing,
             lineHeight: stack.lineHeight,
@@ -244,7 +276,7 @@ export function StageLayerVisual({
           fontSize: `${fontPx}px`,
           fontWeight: layer.fontWeight,
           letterSpacing: stack.letterSpacing,
-          lineHeight: stack.lineHeight,
+          lineHeight: Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.7, 1.8),
           textAlign: layer.align,
           color: toneColor,
           textShadow:
@@ -260,9 +292,49 @@ export function StageLayerVisual({
   }
 
   if (layer.kind === 'metric') {
+    if (isEditing) {
+      return (
+        <div
+          style={inlinePanelStyle}
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <input
+            autoFocus
+            style={{ ...inlineInputStyle, fontWeight: 700, fontFamily: 'var(--m2m-font-mono)' }}
+            value={layer.metricValue ?? ''}
+            placeholder="94% or $2.4M"
+            onChange={(e) => onPatchLayer?.('Edited metric value on canvas', { metricValue: e.target.value })}
+          />
+          <input
+            style={inlineInputStyle}
+            value={layer.metricLabel ?? ''}
+            placeholder="Metric label"
+            onChange={(e) => onPatchLayer?.('Edited metric label on canvas', { metricLabel: e.target.value })}
+          />
+          <button
+            type="button"
+            onClick={() => onEndInlineEdit?.()}
+            style={{
+              alignSelf: 'flex-end',
+              padding: '4px 10px',
+              borderRadius: '6px',
+              border: 'none',
+              background: palette.fgAccent,
+              color: '#FFFFFF',
+              fontSize: '11px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Done
+          </button>
+        </div>
+      );
+    }
+
     const stack = resolveStageFontStack(doc.typography.archetype, 'display', doc.brandKit.customFontName);
     const valStr = layer.metricValue || '94%';
-    // Deterministic count-up if playing
     let displayVal = valStr;
     if (isPlaying && layer.countUp) {
       const match = valStr.match(/^([+-]?)(\d+(?:\.\d+)?)(.*)$/);
@@ -279,12 +351,12 @@ export function StageLayerVisual({
         <div
           style={{
             fontFamily: stack.fontFamily,
-            fontSize: `${Math.max(20, layer.fontSizeMu * mu)}px`,
+            fontSize: `${layer.fontSizeMu * mu}px`,
             fontWeight: 800,
             lineHeight: 0.98,
             letterSpacing: '-0.04em',
             fontVariantNumeric: 'tabular-nums',
-            color: palette.fgAccent,
+            color: layer.colorTone === 'custom' && layer.customColor ? layer.customColor : palette.fgAccent,
           }}
         >
           {displayVal}
@@ -292,8 +364,8 @@ export function StageLayerVisual({
         {layer.metricLabel && (
           <div
             style={{
-              marginTop: `${Math.max(4, mu * 1.1)}px`,
-              fontSize: `${Math.max(10, mu * 3.1)}px`,
+              marginTop: `${mu * 1.1}px`,
+              fontSize: `${mu * 3.1}px`,
               color: palette.fgSecondary,
               fontWeight: 500,
             }}
@@ -306,10 +378,124 @@ export function StageLayerVisual({
   }
 
   if (layer.kind === 'widget') {
+    const wk = layer.widgetKind && layer.widgetKind !== 'none' ? layer.widgetKind : 'DualRailEasing';
+    if (isEditing) {
+      const defaults = getDefaultWidgetData(wk);
+      const curData = layer.widgetData ?? defaults;
+      const fields = WIDGET_FIELD_CONFIG[wk];
+      return (
+        <div
+          style={inlinePanelStyle}
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10.5px', fontWeight: 700, color: palette.fgAccent }}>
+            <span>EDIT {wk.toUpperCase()}</span>
+            <button
+              type="button"
+              onClick={() => onEndInlineEdit?.()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                border: 'none',
+                background: palette.fgAccent,
+                color: '#FFF',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <Check size={11} /> Done
+            </button>
+          </div>
+
+          <input
+            style={inlineInputStyle}
+            value={layer.widgetTitle ?? ''}
+            placeholder="Card Header (optional)"
+            onChange={(e) =>
+              onPatchLayer?.('Updated widget header on canvas', { widgetTitle: e.target.value || undefined })
+            }
+          />
+
+          {fields.primaryLabel && (
+            <input
+              autoFocus
+              style={inlineInputStyle}
+              value={curData.primaryText ?? defaults.primaryText}
+              placeholder={fields.primaryLabel}
+              onChange={(e) =>
+                onPatchLayer?.('Edited widget text on canvas', {
+                  widgetData: { ...defaults, ...curData, primaryText: e.target.value },
+                })
+              }
+            />
+          )}
+
+          {fields.secondaryLabel && (
+            <input
+              style={inlineInputStyle}
+              value={curData.secondaryText ?? defaults.secondaryText}
+              placeholder={fields.secondaryLabel}
+              onChange={(e) =>
+                onPatchLayer?.('Edited widget subtext on canvas', {
+                  widgetData: { ...defaults, ...curData, secondaryText: e.target.value },
+                })
+              }
+            />
+          )}
+
+          {fields.itemsLabel && (
+            <textarea
+              rows={3}
+              style={{ ...inlineInputStyle, fontFamily: 'var(--m2m-font-mono)', resize: 'vertical' }}
+              value={(curData.items ?? defaults.items).join('\n')}
+              placeholder={fields.itemsLabel}
+              onChange={(e) =>
+                onPatchLayer?.('Edited widget items on canvas', {
+                  widgetData: {
+                    ...defaults,
+                    ...curData,
+                    items: e.target.value.split('\n'),
+                  },
+                })
+              }
+            />
+          )}
+
+          {fields.valuesLabel && (
+            <input
+              style={{ ...inlineInputStyle, fontFamily: 'var(--m2m-font-mono)' }}
+              defaultValue={(curData.values ?? defaults.values).join(', ')}
+              placeholder={fields.valuesLabel}
+              onBlur={(e) => {
+                const parsed = e.target.value
+                  .split(',')
+                  .map((s) => parseFloat(s.trim()))
+                  .filter((n) => !Number.isNaN(n));
+                if (parsed.length > 0) {
+                  onPatchLayer?.('Edited widget numbers on canvas', {
+                    widgetData: { ...defaults, ...curData, values: parsed },
+                  });
+                }
+              }}
+            />
+          )}
+        </div>
+      );
+    }
+
     return (
       <MotionWidgetCard
-        kind={layer.widgetKind ?? 'DualRailEasing'}
+        kind={wk}
         title={layer.widgetTitle}
+        widgetData={layer.widgetData}
+        cardChrome={layer.cardChrome ?? 'glass'}
+        heightScale={layer.heightScale ?? 1}
+        customAccent={layer.colorTone === 'custom' ? layer.customColor : undefined}
         localProgress={localProgress}
         localTimeSec={localTimeSec}
         palette={palette}
@@ -321,12 +507,13 @@ export function StageLayerVisual({
 
   if (layer.kind === 'shape') {
     const sk = layer.shapeKind ?? 'pillLine';
+    const hMul = clamp(layer.heightScale ?? 1, 0.4, 2.8);
     if (sk === 'pillLine') {
       return (
         <div
           style={{
             width: '100%',
-            height: `${Math.max(4, mu * 1.1)}px`,
+            height: `${mu * 1.15 * hMul}px`,
             borderRadius: '999px',
             background: toneColor,
           }}
@@ -334,7 +521,7 @@ export function StageLayerVisual({
       );
     }
     if (sk === 'circleOrb') {
-      const d = Math.max(36, mu * 18);
+      const d = mu * 18 * hMul;
       return (
         <div
           style={{
@@ -353,7 +540,7 @@ export function StageLayerVisual({
     }
     if (sk === 'arrowRight') {
       return (
-        <svg viewBox="0 0 120 36" style={{ width: '100%', height: `${Math.max(20, mu * 6)}px`, overflow: 'visible' }}>
+        <svg viewBox="0 0 120 36" style={{ width: '100%', height: `${mu * 6 * hMul}px`, overflow: 'visible' }}>
           <line x1="4" y1="18" x2="104" y2="18" stroke={toneColor} strokeWidth="4" strokeLinecap="round" />
           <polyline
             points="90,6 108,18 90,30"
@@ -367,7 +554,7 @@ export function StageLayerVisual({
       );
     }
     if (sk === 'crosshair') {
-      const sz = Math.max(26, mu * 8);
+      const sz = mu * 8 * hMul;
       return (
         <svg viewBox="0 0 40 40" style={{ width: `${sz}px`, height: `${sz}px`, display: 'block', margin: '0 auto' }}>
           <circle cx="20" cy="20" r="14" fill="none" stroke={toneColor} strokeWidth="2" />
@@ -376,13 +563,12 @@ export function StageLayerVisual({
         </svg>
       );
     }
-    // frameBox / highlightBlock
     return (
       <div
         style={{
           width: '100%',
-          minHeight: `${Math.max(44, mu * 14)}px`,
-          borderRadius: `${Math.max(8, mu * 2.4)}px`,
+          minHeight: `${mu * 14 * hMul}px`,
+          borderRadius: `${mu * 2.4}px`,
           background:
             layer.fillMode === 'solid'
               ? `${toneColor}22`
@@ -398,22 +584,23 @@ export function StageLayerVisual({
 
   if (layer.kind === 'logo') {
     const src = layer.logoDataUrl || doc.brandKit.customLogoDataUrl;
+    const hMul = clamp(layer.heightScale ?? 1, 0.4, 2.8);
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
         {src ? (
           <img
             src={src}
             alt={layer.logoCaption || doc.brandKit.name || 'Brand Logo'}
-            style={{ maxHeight: `${Math.max(36, mu * 14)}px`, maxWidth: '100%', objectFit: 'contain' }}
+            style={{ maxHeight: `${mu * 14 * hMul}px`, maxWidth: '100%', objectFit: 'contain' }}
           />
         ) : (
           <div
             style={{
-              padding: '10px 14px',
+              padding: `${mu * 2 * hMul}px ${mu * 2.6}px`,
               borderRadius: '10px',
               border: `1.5px dashed ${palette.fgAccent}`,
               color: palette.fgSecondary,
-              fontSize: `${Math.max(10, mu * 2.6)}px`,
+              fontSize: `${mu * 2.6}px`,
               textAlign: 'center',
             }}
           >
@@ -421,7 +608,7 @@ export function StageLayerVisual({
           </div>
         )}
         {layer.logoCaption && (
-          <span style={{ fontSize: `${Math.max(10, mu * 2.8)}px`, fontWeight: 600, color: palette.fgPrimary }}>
+          <span style={{ fontSize: `${mu * 2.8}px`, fontWeight: 600, color: palette.fgPrimary }}>
             {layer.logoCaption}
           </span>
         )}
@@ -454,27 +641,33 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const seekTo = useStudioStore((s) => s.seekTo);
   const stepPlayback = useStudioStore((s) => s.stepPlayback);
   const setSafeZoneOverlay = useStudioStore((s) => s.setSafeZoneOverlay);
+  const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
+  const setMobileTab = useStudioStore((s) => s.setMobileTab);
+  const setMobileSheetSnap = useStudioStore((s) => s.setMobileSheetSnap);
 
   const stageWellRef = useRef<HTMLDivElement | null>(null);
   const stageCanvasRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 340, h: 604 });
   const [snapGuides, setSnapGuides] = useState<{ x50: boolean; y50: boolean }>({ x50: false, y50: false });
 
-  // Active drag state ref for smooth 60fps pointer tracking
+  // Active 60fps pointer drag state (supports move + 4-corner scale + 4-edge width/height stretch!)
   const dragStateRef = useRef<{
-    mode: 'move' | 'resize';
+    mode: 'move' | HandleDirection;
     beatId: string;
     layerId: string;
     startClientX: number;
     startClientY: number;
+    centerClientX: number;
+    centerClientY: number;
+    startRadiusPx: number;
     startX: number;
     startY: number;
     startWidthPct: number;
+    startHeightScale: number;
     startScale: number;
     moved: boolean;
   } | null>(null);
 
-  // Transport rAF loop
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
@@ -501,14 +694,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     }
   }, [doc?.brandKit.customFontName, doc?.brandKit.customFontDataUrl]);
 
-  // Fit fixed-aspect canvas inside the upper stage well (leaving room for the dedicated bottom transport bar!)
   useEffect(() => {
     const el = stageWellRef.current;
     if (!el) return;
     const computeFit = () => {
       const rect = el.getBoundingClientRect();
       const padX = compact ? 20 : 44;
-      const padY = compact ? 16 : 28;
+      const padY = compact ? 14 : 26;
       const availW = Math.max(140, rect.width - padX);
       const availH = Math.max(140, rect.height - padY);
       const targetRatio = dims.width / dims.height;
@@ -531,7 +723,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const evalTimeSec = posterizeTime(currentTimeSec, doc.format.posterizeFps);
   const totalDuration = doc.beats.reduce((acc, b) => acc + b.durationSec, 0);
 
-  // Locate active beat + beat starts for Fritsch-Carlson camera spline
   const beatMidTimes: number[] = [];
   const pitches: number[] = [];
   const yaws: number[] = [];
@@ -571,7 +762,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const palette = resolveAccessibleStagePalette(doc);
   const mu = Math.min(stageSize.w, stageSize.h) / 100;
 
-  // Monotone spline camera trajectory during playback, exact beat pose while editing
   const camPitch = isPlaying ? monotoneSpline(beatMidTimes, pitches, evalTimeSec) : currentBeat.camera.pitchX;
   const camYaw = isPlaying ? monotoneSpline(beatMidTimes, yaws, evalTimeSec) : currentBeat.camera.yawY;
   const camRoll = isPlaying ? monotoneSpline(beatMidTimes, rolls, evalTimeSec) : currentBeat.camera.rollZ;
@@ -589,8 +779,42 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     : { containerStyle: {}, floodProgress: 0 };
 
   const selectedLayer = currentBeat.layers.find((l) => l.id === selectedLayerId) ?? null;
+  const isLayerEditableInline =
+    selectedLayer && (selectedLayer.kind === 'text' || selectedLayer.kind === 'metric' || selectedLayer.kind === 'widget');
 
-  // Pointer Drag Handlers for Direct On-Canvas Freeform Manipulation
+  const beginHandleResize = (
+    e: React.PointerEvent,
+    layer: StageLayer,
+    handle: HandleDirection
+  ) => {
+    e.stopPropagation();
+    const stageEl = stageCanvasRef.current;
+    if (!stageEl || layer.locked) return;
+    beginLayerDrag();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const rect = stageEl.getBoundingClientRect();
+    const centerClientX = rect.left + (layer.x / 100) * rect.width;
+    const centerClientY = rect.top + (layer.y / 100) * rect.height;
+    const startRadiusPx = Math.max(18, Math.hypot(e.clientX - centerClientX, e.clientY - centerClientY));
+
+    dragStateRef.current = {
+      mode: handle,
+      beatId: currentBeat.id,
+      layerId: layer.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      centerClientX,
+      centerClientY,
+      startRadiusPx,
+      startX: layer.x,
+      startY: layer.y,
+      startWidthPct: layer.widthPct,
+      startHeightScale: layer.heightScale ?? 1,
+      startScale: layer.scale,
+      moved: false,
+    };
+  };
+
   const handleStagePointerMove = (e: React.PointerEvent) => {
     const drag = dragStateRef.current;
     const stageEl = stageCanvasRef.current;
@@ -600,7 +824,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     const dxPct = ((e.clientX - drag.startClientX) / Math.max(1, rect.width)) * 100;
     const dyPct = ((e.clientY - drag.startClientY) / Math.max(1, rect.height)) * 100;
 
-    if (Math.abs(dxPct) > 0.3 || Math.abs(dyPct) > 0.3) {
+    if (Math.abs(dxPct) > 0.25 || Math.abs(dyPct) > 0.25) {
       drag.moved = true;
     }
 
@@ -616,10 +840,36 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         x: Number(nextX.toFixed(1)),
         y: Number(nextY.toFixed(1)),
       });
-    } else {
-      const nextWidth = clamp(drag.startWidthPct + dxPct * 1.6, 12, 95);
+      return;
+    }
+
+    // 4 Corner Handles (NW, NE, SW, SE) -> Proportional 2D Size Scaling!
+    if (drag.mode === 'nw' || drag.mode === 'ne' || drag.mode === 'sw' || drag.mode === 'se') {
+      const curRadius = Math.max(8, Math.hypot(e.clientX - drag.centerClientX, e.clientY - drag.centerClientY));
+      const ratio = curRadius / drag.startRadiusPx;
+      const nextScale = clamp(drag.startScale * ratio, 0.3, 3.2);
+      updateLayerLive(drag.beatId, drag.layerId, {
+        scale: Number(nextScale.toFixed(2)),
+      });
+      return;
+    }
+
+    // East / West Edge Handles -> Horizontal Width Reflow!
+    if (drag.mode === 'e' || drag.mode === 'w') {
+      const sign = drag.mode === 'e' ? 1 : -1;
+      const nextWidth = clamp(drag.startWidthPct + sign * dxPct * 1.8, 12, 95);
       updateLayerLive(drag.beatId, drag.layerId, {
         widthPct: Number(nextWidth.toFixed(1)),
+      });
+      return;
+    }
+
+    // North / South Edge Handles -> Vertical Height Stretch!
+    if (drag.mode === 'n' || drag.mode === 's') {
+      const sign = drag.mode === 's' ? 1 : -1;
+      const nextHeightScale = clamp(drag.startHeightScale + (sign * dyPct) / 28, 0.45, 2.8);
+      updateLayerLive(drag.beatId, drag.layerId, {
+        heightScale: Number(nextHeightScale.toFixed(2)),
       });
     }
   };
@@ -630,7 +880,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     dragStateRef.current = null;
     setSnapGuides({ x50: false, y50: false });
     if (drag.moved) {
-      commitLayerDrag(drag.mode === 'move' ? 'Moved layer on canvas' : 'Resized layer on canvas');
+      commitLayerDrag(
+        drag.mode === 'move'
+          ? 'Moved layer on canvas'
+          : drag.mode.length === 2
+          ? 'Scaled layer size from corner handle'
+          : 'Adjusted layer edge dimensions'
+      );
     } else {
       useStudioStore.setState({ dragStartDocSnapshot: null });
     }
@@ -659,7 +915,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     }
   };
 
-  // Free-tier M2 watermark placement (strictly platform watermark, never injected into user story!)
   const watermarkPosStyle: React.CSSProperties =
     doc.watermark.position === 'bottomLeft'
       ? { bottom: '3.2%', left: '4.2%' }
@@ -681,21 +936,21 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         userSelect: 'none',
       }}
     >
-      {/* Top Non-Overlapping Stage Info Strip */}
+      {/* Top Non-Overlapping Stage Selection & Guides Bar */}
       <div
         style={{
-          height: compact ? '34px' : '40px',
-          padding: compact ? '0 10px' : '0 16px',
+          height: compact ? '36px' : '40px',
+          padding: compact ? '0 8px' : '0 16px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: '6px',
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-          <span className="m2m-badge m2m-mono">
-            {doc.format.aspectRatio} · {dims.width}×{dims.height} · {doc.format.fps}fps
-            {doc.format.posterizeFps > 0 ? ` (${doc.format.posterizeFps}p)` : ''}
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', minWidth: 0 }}>
+          <span className="m2m-badge m2m-mono" style={{ fontSize: compact ? '10px' : '11px' }}>
+            {doc.format.aspectRatio} · {doc.format.fps}fps
           </span>
           {!compact && (
             <span className="m2m-badge">
@@ -704,52 +959,67 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
           {selectedLayer && !isPlaying && (
-            <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-              {(selectedLayer.kind === 'text' || selectedLayer.kind === 'metric') && (
+            <>
+              {isLayerEditableInline && (
                 <button
                   type="button"
                   className="m2m-btn"
                   style={{ height: '26px', padding: '0 8px', fontSize: '11px' }}
                   onClick={() =>
-                    selectedLayer.kind === 'text'
-                      ? setEditingLayerId(selectedLayer.id)
-                      : undefined
+                    setEditingLayerId(editingLayerId === selectedLayer.id ? null : selectedLayer.id)
                   }
-                  title="Edit text directly on canvas"
+                  title="Edit text & values directly on canvas"
                 >
                   <Edit3 size={11} /> Edit
                 </button>
               )}
+
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ height: '26px', padding: '0 7px', fontSize: '11px' }}
+                style={{ height: '26px', padding: '0 8px', fontSize: '11px' }}
+                onClick={() => {
+                  setInspectorTab('properties');
+                  setMobileTab('properties');
+                  if (compact) setMobileSheetSnap('half');
+                }}
+                title="Open Properties Inspector"
+              >
+                <SlidersHorizontal size={11} /> Props
+              </button>
+
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ height: '26px', padding: '0 6px', fontSize: '11px' }}
                 onClick={() => updateSelectedLayer('Centered layer on stage', { x: 50, y: 50 })}
-                title="Snap Layer to Stage Center (50%, 50%)"
+                title="Snap Layer to Stage Center"
               >
                 <AlignCenter size={11} />
               </button>
+
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ height: '26px', padding: '0 7px', fontSize: '11px' }}
+                style={{ height: '26px', padding: '0 6px', fontSize: '11px' }}
                 onClick={duplicateSelectedLayer}
                 title="Duplicate Selected Layer"
               >
                 <Copy size={11} />
               </button>
+
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ height: '26px', padding: '0 7px', fontSize: '11px' }}
+                style={{ height: '26px', padding: '0 6px', fontSize: '11px' }}
                 onClick={deleteSelectedLayer}
                 title="Delete Selected Layer"
               >
                 <Trash2 size={11} />
               </button>
-            </div>
+            </>
           )}
 
           <button
@@ -757,7 +1027,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             className="m2m-btn m2m-btn-ghost"
             style={{
               height: '26px',
-              padding: '0 8px',
+              padding: '0 7px',
               fontSize: '11px',
               background: safeZoneOverlay !== 'none' ? 'var(--m2m-accent-soft)' : 'transparent',
             }}
@@ -766,7 +1036,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             }
           >
             {safeZoneOverlay === 'grid' ? <Grid size={12} /> : <Eye size={12} />}
-            <span>{safeZoneOverlay === 'none' ? 'Guides' : safeZoneOverlay === 'reels' ? 'Safe' : 'Thirds'}</span>
+            {!compact && (
+              <span>{safeZoneOverlay === 'none' ? 'Guides' : safeZoneOverlay === 'reels' ? 'Safe' : 'Thirds'}</span>
+            )}
           </button>
         </div>
       </div>
@@ -810,7 +1082,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             touchAction: 'none',
           }}
         >
-          {/* 1. Live Procedural / Material / Shader / 3D World Ground */}
           <StageBackgroundRenderer
             doc={doc}
             palette={palette}
@@ -820,7 +1091,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             height={stageSize.h}
           />
 
-          {/* 2. Empty Blank Canvas Onboarding Hint (never shown during playback/export) */}
+          {/* Empty Blank Canvas Onboarding Hint */}
           {currentBeat.layers.length === 0 && !isPlaying && (
             <div
               style={{
@@ -882,7 +1153,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             </div>
           )}
 
-          {/* 3. 6-DoF Rigged + Transition-Choreographed Freeform Layer Plane */}
+          {/* 6-DoF Rigged + Transition-Choreographed Freeform Layer Plane */}
           <div
             style={{
               position: 'absolute',
@@ -907,14 +1178,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 const isEditing = !isPlaying && layer.id === editingLayerId;
                 const ent = computeLayerEntranceTransform(layer, localSec, isPlaying);
 
-                // Optional continuous per-layer drift across the beat
                 const driftDx = isPlaying && layer.motionTarget ? layer.motionTarget.dxPct * localProgress : 0;
                 const driftDy = isPlaying && layer.motionTarget ? layer.motionTarget.dyPct * localProgress : 0;
                 const driftScale = isPlaying && layer.motionTarget ? 1 + layer.motionTarget.dScale * localProgress : 1;
                 const driftRot = isPlaying && layer.motionTarget ? layer.motionTarget.dRotDeg * localProgress : 0;
 
-                const finalScale = layer.scale * ent.scaleMul * driftScale;
-                const finalRot = layer.rotationDeg + driftRot;
+                const finalScale = isEditing ? 1 : layer.scale * ent.scaleMul * driftScale;
+                const finalRot = isEditing ? 0 : layer.rotationDeg + driftRot;
+
+                // Counter-scale handle sizes so handles stay crisp regardless of layer.scale!
+                const invScale = 1 / Math.max(0.45, finalScale);
 
                 return (
                   <div
@@ -932,16 +1205,20 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                         layerId: layer.id,
                         startClientX: e.clientX,
                         startClientY: e.clientY,
+                        centerClientX: 0,
+                        centerClientY: 0,
+                        startRadiusPx: 50,
                         startX: layer.x,
                         startY: layer.y,
                         startWidthPct: layer.widthPct,
+                        startHeightScale: layer.heightScale ?? 1,
                         startScale: layer.scale,
                         moved: false,
                       };
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
-                      if (layer.kind === 'text') {
+                      if (layer.kind === 'text' || layer.kind === 'metric' || layer.kind === 'widget') {
                         setEditingLayerId(layer.id);
                       }
                     }}
@@ -949,15 +1226,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       position: 'absolute',
                       left: `${layer.x + driftDx}%`,
                       top: `${layer.y + driftDy}%`,
-                      width: `${layer.widthPct}%`,
+                      width: `${isEditing && layer.kind === 'widget' ? Math.max(layer.widthPct, 78) : layer.widthPct}%`,
+                      zIndex: isEditing ? 40 : isSelected ? 25 : 10,
                       transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(
                         1
                       )}px, ${layer.z}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg)`,
                       opacity: ent.opacity,
                       filter: ent.blurPx > 0.2 ? `blur(${ent.blurPx.toFixed(1)}px)` : undefined,
                       clipPath: ent.clipInsetPct > 0 ? `inset(0 0 ${ent.clipInsetPct}% 0)` : undefined,
-                      outline: isSelected ? `2px solid ${palette.fgAccent}` : undefined,
-                      outlineOffset: '4px',
+                      outline: isSelected && !isEditing ? `${2 * invScale}px solid ${palette.fgAccent}` : undefined,
+                      outlineOffset: `${5 * invScale}px`,
                       borderRadius: '6px',
                       cursor: isPlaying ? 'default' : layer.locked ? 'not-allowed' : 'grab',
                       pointerEvents: 'auto',
@@ -972,47 +1250,81 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       localProgress={localProgress}
                       isPlaying={isPlaying}
                       isEditing={isEditing}
-                      onCommitInlineText={(nextText) =>
-                        updateSelectedLayer('Edited text inline on canvas', { text: nextText })
-                      }
+                      onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />
 
-                    {/* Right-Edge Direct Width Resize Handle when Selected */}
+                    {/* FULL 8-HANDLE BOUNDING BOX: 4 Corners (Scale Size) + 4 Edges (Width & Height)! */}
                     {isSelected && !isEditing && !layer.locked && (
-                      <div
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          beginLayerDrag();
-                          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-                          dragStateRef.current = {
-                            mode: 'resize',
-                            beatId: currentBeat.id,
-                            layerId: layer.id,
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            startX: layer.x,
-                            startY: layer.y,
-                            startWidthPct: layer.widthPct,
-                            startScale: layer.scale,
-                            moved: false,
+                      <>
+                        {(
+                          [
+                            { id: 'nw' as const, left: '-5px', top: '-5px', cursor: 'nwse-resize', corner: true },
+                            { id: 'ne' as const, right: '-5px', top: '-5px', cursor: 'nesw-resize', corner: true },
+                            { id: 'sw' as const, left: '-5px', bottom: '-5px', cursor: 'nesw-resize', corner: true },
+                            { id: 'se' as const, right: '-5px', bottom: '-5px', cursor: 'nwse-resize', corner: true },
+                            { id: 'w' as const, left: '-5px', top: '50%', cursor: 'ew-resize', corner: false, verticalPill: true },
+                            { id: 'e' as const, right: '-5px', top: '50%', cursor: 'ew-resize', corner: false, verticalPill: true },
+                            { id: 'n' as const, left: '50%', top: '-5px', cursor: 'ns-resize', corner: false, verticalPill: false },
+                            { id: 's' as const, left: '50%', bottom: '-5px', cursor: 'ns-resize', corner: false, verticalPill: false },
+                          ] as const
+                        ).map((h) => {
+                          const posStyle: React.CSSProperties = {
+                            position: 'absolute',
+                            ...('left' in h ? { left: h.left } : {}),
+                            ...('right' in h ? { right: h.right } : {}),
+                            ...('top' in h ? { top: h.top } : {}),
+                            ...('bottom' in h ? { bottom: h.bottom } : {}),
+                            width: '26px',
+                            height: '26px',
+                            transform: `translate(${
+                              'left' in h && h.left === '50%' ? '-50%' : 'left' in h ? '-35%' : '35%'
+                            }, ${
+                              'top' in h && h.top === '50%' ? '-50%' : 'top' in h ? '-35%' : '35%'
+                            }) scale(${invScale.toFixed(2)})`,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: h.cursor,
+                            zIndex: 30,
                           };
-                        }}
-                        title="Drag to resize layer width"
-                        style={{
-                          position: 'absolute',
-                          right: '-7px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          width: '12px',
-                          height: '22px',
-                          borderRadius: '999px',
-                          background: palette.fgAccent,
-                          border: '2px solid #FFFFFF',
-                          cursor: 'ew-resize',
-                          boxShadow: '0 2px 6px rgba(0,0,0,0.35)',
-                        }}
-                      />
+
+                          const dotStyle: React.CSSProperties = h.corner
+                            ? {
+                                width: '11px',
+                                height: '11px',
+                                borderRadius: '50%',
+                                background: '#FFFFFF',
+                                border: `2.5px solid ${palette.fgAccent}`,
+                                boxShadow: '0 2px 6px rgba(0,0,0,0.45)',
+                              }
+                            : {
+                                width: h.verticalPill ? '7px' : '18px',
+                                height: h.verticalPill ? '18px' : '7px',
+                                borderRadius: '999px',
+                                background: palette.fgAccent,
+                                border: '1.5px solid #FFFFFF',
+                                boxShadow: '0 2px 6px rgba(0,0,0,0.4)',
+                              };
+
+                          return (
+                            <div
+                              key={h.id}
+                              onPointerDown={(e) => beginHandleResize(e, layer, h.id)}
+                              title={
+                                h.corner
+                                  ? 'Drag corner to scale size'
+                                  : h.verticalPill
+                                  ? 'Drag left/right edge to adjust width'
+                                  : 'Drag top/bottom edge to adjust height'
+                              }
+                              style={posStyle}
+                            >
+                              <div style={dotStyle} />
+                            </div>
+                          );
+                        })}
+                      </>
                     )}
                   </div>
                 );
@@ -1020,7 +1332,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             </div>
           </div>
 
-          {/* 4. Flood Shape-Morph Transition Overlay */}
+          {/* Flood Shape-Morph Transition Overlay */}
           {transitionFrame.floodProgress > 0.01 && (
             <div
               style={{
@@ -1038,7 +1350,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             />
           )}
 
-          {/* 5. Smart Center Alignment Snap Hairlines during Drag */}
+          {/* Smart Center Alignment Snap Hairlines */}
           {snapGuides.x50 && (
             <div
               style={{
@@ -1066,7 +1378,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             />
           )}
 
-          {/* 6. Free-Tier Platform M2 Corner Watermark (Unobstructed; hidden when tier === 'pro') */}
+          {/* Free-Tier Platform M2 Corner Watermark */}
           {doc.watermark.enabled && doc.watermark.tier === 'free' && (
             <img
               src={m2WatermarkSrc}
@@ -1082,7 +1394,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             />
           )}
 
-          {/* 7. Safe-Zone & Rule-of-Thirds Overlays */}
           {safeZoneOverlay === 'reels' && (
             <div
               style={{
@@ -1123,7 +1434,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         </div>
       </div>
 
-      {/* Dedicated Non-Overlapping Bottom Transport Bar (Never covers bottom of stage!) */}
+      {/* Dedicated Non-Overlapping Bottom Transport Bar */}
       <div
         style={{
           height: compact ? '42px' : '48px',

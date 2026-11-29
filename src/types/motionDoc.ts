@@ -224,6 +224,14 @@ export const shapeKindSchema = z.enum([
 ]);
 export type ShapeKind = z.infer<typeof shapeKindSchema>;
 
+export const widgetDataSchema = z.object({
+  primaryText: z.string().max(180).optional(),
+  secondaryText: z.string().max(180).optional(),
+  items: z.array(z.string().max(160)).max(12).optional(),
+  values: z.array(z.number()).max(16).optional(),
+});
+export type WidgetData = z.infer<typeof widgetDataSchema>;
+
 export const stageLayerSchema = z.object({
   id: z.string().min(1),
   kind: layerKindSchema,
@@ -233,9 +241,11 @@ export const stageLayerSchema = z.object({
   y: z.number().min(-30).max(130).default(50),
   z: z.number().min(-240).max(240).default(0),
   widthPct: z.number().min(8).max(96).default(82),
+  heightScale: z.number().min(0.4).max(3.0).default(1),
   scale: z.number().min(0.25).max(3.5).default(1),
   rotationDeg: z.number().min(-180).max(180).default(0),
   opacity: z.number().min(0).max(1).default(1),
+  cardChrome: z.enum(['glass', 'solid', 'minimal']).default('glass'),
   entrance: layerEntranceSchema.default('wordBlurRise'),
   delaySec: z.number().min(0).max(8).default(0),
   morphId: z.string().max(40).optional(),
@@ -267,6 +277,7 @@ export const stageLayerSchema = z.object({
   // Kind === 'widget'
   widgetKind: cardWidgetKindSchema.optional(),
   widgetTitle: z.string().max(80).optional(),
+  widgetData: widgetDataSchema.optional(),
   puppetWarp: z.number().min(-1).max(1).default(0),
 
   // Kind === 'shape'
