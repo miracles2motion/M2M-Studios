@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   Check,
+  CheckSquare,
   Compass,
   Copy,
   Edit3,
@@ -702,6 +703,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
+  const selectedLayerIds = useStudioStore((s) => s.selectedLayerIds);
+  const isMultiSelectMode = useStudioStore((s) => s.isMultiSelectMode);
+  const setMultiSelectMode = useStudioStore((s) => s.setMultiSelectMode);
   const editingLayerId = useStudioStore((s) => s.editingLayerId);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
@@ -711,11 +715,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
 
   const selectLayer = useStudioStore((s) => s.selectLayer);
+  const selectAllSceneLayers = useStudioStore((s) => s.selectAllSceneLayers);
+  const centralizeSelectedLayers = useStudioStore((s) => s.centralizeSelectedLayers);
   const setEditingLayerId = useStudioStore((s) => s.setEditingLayerId);
   const addLayerToSelectedBeat = useStudioStore((s) => s.addLayerToSelectedBeat);
   const updateSelectedLayer = useStudioStore((s) => s.updateSelectedLayer);
   const beginLayerDrag = useStudioStore((s) => s.beginLayerDrag);
   const updateLayerLive = useStudioStore((s) => s.updateLayerLive);
+  const updateLayersLive = useStudioStore((s) => s.updateLayersLive);
   const commitLayerDrag = useStudioStore((s) => s.commitLayerDrag);
   const duplicateSelectedLayer = useStudioStore((s) => s.duplicateSelectedLayer);
   const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
@@ -742,11 +749,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     beatId: string;
   } | null>(null);
 
-  // Active 60fps pointer drag state (supports move + 4-corner scale + 4-edge width/height stretch!)
+  // Active 60fps pointer drag state (supports single/multi group move + 4-corner scale + 4-edge stretch!)
   const dragStateRef = useRef<{
     mode: 'move' | HandleDirection;
     beatId: string;
     layerId: string;
+    groupMembers?: Array<{ id: string; startX: number; startY: number }>;
+    clickedMemberOfMulti?: boolean;
     startClientX: number;
     startClientY: number;
     centerClientX: number;
@@ -963,6 +972,18 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     }
 
     if (drag.mode === 'move') {
+      if (drag.groupMembers && drag.groupMembers.length > 1) {
+        const patches: Record<string, Partial<StageLayer>> = {};
+        for (const m of drag.groupMembers) {
+          patches[m.id] = {
+            x: Number(clamp(m.startX + dxPct, -15, 115).toFixed(1)),
+            y: Number(clamp(m.startY + dyPct, -15, 115).toFixed(1)),
+          };
+        }
+        updateLayersLive(drag.beatId, patches);
+        return;
+      }
+
       let nextX = clamp(drag.startX + dxPct, -15, 115);
       let nextY = clamp(drag.startY + dyPct, -15, 115);
       const snapX = Math.abs(nextX - 50) < 1.4;
@@ -1026,13 +1047,18 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     if (drag.moved) {
       commitLayerDrag(
         drag.mode === 'move'
-          ? 'Moved layer on canvas'
+          ? drag.groupMembers && drag.groupMembers.length > 1
+            ? `Moved ${drag.groupMembers.length} selected layers together`
+            : 'Moved layer on canvas'
           : drag.mode.length === 2
           ? 'Scaled layer size from corner handle'
           : 'Adjusted layer edge dimensions'
       );
     } else {
       useStudioStore.setState({ dragStartDocSnapshot: null });
+      if (drag.clickedMemberOfMulti && !isMultiSelectMode) {
+        selectLayer(drag.layerId);
+      }
     }
   };
 
@@ -1167,65 +1193,134 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             </button>
           )}
 
-          {selectedLayer && !isPlaying && !isOrbitMode && (
+          {!isPlaying && !isOrbitMode && currentBeat.layers.length > 0 && (
             <>
               <button
                 type="button"
-                className="m2m-btn"
+                className="m2m-btn m2m-btn-ghost"
                 style={{
                   height: '26px',
-                  padding: '0 7px',
+                  padding: '0 8px',
                   fontSize: '11px',
-                  background: selectedLayer.locked ? 'var(--m2m-accent-soft)' : undefined,
-                  borderColor: selectedLayer.locked ? 'var(--m2m-border-accent)' : undefined,
+                  background:
+                    isMultiSelectMode || selectedLayerIds.length > 1
+                      ? 'var(--m2m-accent-soft)'
+                      : 'transparent',
+                  border:
+                    isMultiSelectMode || selectedLayerIds.length > 1
+                      ? '1px solid var(--m2m-border-accent)'
+                      : undefined,
                 }}
-                onClick={() =>
-                  updateSelectedLayer(
-                    selectedLayer.locked ? 'Unlocked element position' : 'Locked element position',
-                    { locked: !selectedLayer.locked }
-                  )
-                }
-                title={selectedLayer.locked ? 'Unlock element to move or resize' : 'Lock element position with padlock'}
+                onClick={() => setMultiSelectMode(!isMultiSelectMode)}
+                title="Multi-Select Mode — tap multiple items on canvas (or Shift+Click on desktop)"
               >
-                {selectedLayer.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                <CheckSquare size={11} />
+                <span>
+                  {selectedLayerIds.length > 1 ? `Multi (${selectedLayerIds.length})` : 'Multi'}
+                </span>
               </button>
 
-              {isLayerEditableInline && !selectedLayer.locked && (
+              {(isMultiSelectMode || currentBeat.layers.length > 1) && (
                 <button
                   type="button"
-                  className="m2m-btn"
-                  style={{ height: '26px', padding: '0 8px', fontSize: '11px' }}
-                  onClick={() =>
-                    setEditingLayerId(editingLayerId === selectedLayer.id ? null : selectedLayer.id)
-                  }
-                  title="Edit text & values directly on canvas"
+                  className="m2m-btn m2m-btn-ghost"
+                  style={{ height: '26px', padding: '0 7px', fontSize: '11px' }}
+                  onClick={selectAllSceneLayers}
+                  title="Select all items on this canvas scene"
                 >
-                  <Edit3 size={11} /> Edit
+                  All
                 </button>
+              )}
+            </>
+          )}
+
+          {(selectedLayerIds.length > 0 || selectedLayer) && !isPlaying && !isOrbitMode && (
+            <>
+              {selectedLayerIds.length <= 1 && selectedLayer && (
+                <>
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    style={{
+                      height: '26px',
+                      padding: '0 7px',
+                      fontSize: '11px',
+                      background: selectedLayer.locked ? 'var(--m2m-accent-soft)' : undefined,
+                      borderColor: selectedLayer.locked ? 'var(--m2m-border-accent)' : undefined,
+                    }}
+                    onClick={() =>
+                      updateSelectedLayer(
+                        selectedLayer.locked ? 'Unlocked element position' : 'Locked element position',
+                        { locked: !selectedLayer.locked }
+                      )
+                    }
+                    title={
+                      selectedLayer.locked
+                        ? 'Unlock element to move or resize'
+                        : 'Lock element position with padlock'
+                    }
+                  >
+                    {selectedLayer.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                  </button>
+
+                  {isLayerEditableInline && !selectedLayer.locked && (
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      style={{ height: '26px', padding: '0 8px', fontSize: '11px' }}
+                      onClick={() =>
+                        setEditingLayerId(editingLayerId === selectedLayer.id ? null : selectedLayer.id)
+                      }
+                      title="Edit text & values directly on canvas"
+                    >
+                      <Edit3 size={11} /> {!compact && 'Edit'}
+                    </button>
+                  )}
+
+                  {!compact && (
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      style={{ height: '26px', padding: '0 8px', fontSize: '11px' }}
+                      onClick={() => {
+                        setInspectorTab('properties');
+                        setMobileTab('properties');
+                        if (compact) setMobileSheetSnap('half');
+                      }}
+                      title="Open Properties Inspector"
+                    >
+                      <SlidersHorizontal size={11} /> Props
+                    </button>
+                  )}
+                </>
               )}
 
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ height: '26px', padding: '0 8px', fontSize: '11px' }}
-                onClick={() => {
-                  setInspectorTab('properties');
-                  setMobileTab('properties');
-                  if (compact) setMobileSheetSnap('half');
+                style={{
+                  height: '26px',
+                  padding: '0 8px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  background:
+                    selectedLayerIds.length > 1 ? 'var(--m2m-accent-soft)' : undefined,
+                  borderColor:
+                    selectedLayerIds.length > 1 ? 'var(--m2m-border-accent)' : undefined,
                 }}
-                title="Open Properties Inspector"
-              >
-                <SlidersHorizontal size={11} /> Props
-              </button>
-
-              <button
-                type="button"
-                className="m2m-btn"
-                style={{ height: '26px', padding: '0 6px', fontSize: '11px' }}
-                onClick={() => updateSelectedLayer('Centered layer on stage', { x: 50, y: 50 })}
-                title="Snap Layer to Stage Center"
+                onClick={centralizeSelectedLayers}
+                title={
+                  selectedLayerIds.length > 1
+                    ? `Centralise all ${selectedLayerIds.length} selected items cleanly without overlapping`
+                    : 'Centralise selected item on canvas'
+                }
               >
                 <AlignCenter size={11} />
+                <span>
+                  {selectedLayerIds.length > 1
+                    ? `Centralise (${selectedLayerIds.length})`
+                    : 'Centralise'}
+                </span>
               </button>
 
               <button
@@ -1233,7 +1328,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 className="m2m-btn"
                 style={{ height: '26px', padding: '0 6px', fontSize: '11px' }}
                 onClick={duplicateSelectedLayer}
-                title="Duplicate Selected Layer"
+                title={
+                  selectedLayerIds.length > 1
+                    ? `Duplicate ${selectedLayerIds.length} Selected Layers`
+                    : 'Duplicate Selected Layer'
+                }
               >
                 <Copy size={11} />
               </button>
@@ -1243,7 +1342,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 className="m2m-btn"
                 style={{ height: '26px', padding: '0 6px', fontSize: '11px' }}
                 onClick={deleteSelectedLayer}
-                title="Delete Selected Layer"
+                title={
+                  selectedLayerIds.length > 1
+                    ? `Delete ${selectedLayerIds.length} Selected Layers`
+                    : 'Delete Selected Layer'
+                }
               >
                 <Trash2 size={11} />
               </button>
@@ -1450,7 +1553,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               }}
             >
               {currentBeat.layers.map((layer) => {
-                const isSelected = !isPlaying && layer.id === selectedLayerId;
+                const multiOrderIdx = selectedLayerIds.indexOf(layer.id);
+                const isSelected =
+                  !isPlaying && (multiOrderIdx >= 0 || layer.id === selectedLayerId);
+                const isMultiGroup = !isPlaying && selectedLayerIds.length > 1;
                 const isEditing = !isPlaying && layer.id === editingLayerId;
                 const ent = computeLayerEntranceTransform(layer, localSec, isPlaying);
 
@@ -1471,14 +1577,38 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                     onPointerDown={(e) => {
                       if (isPlaying || isEditing || isOrbitMode) return;
                       e.stopPropagation();
-                      selectLayer(layer.id);
+
+                      const additive =
+                        e.shiftKey || e.metaKey || e.ctrlKey || isMultiSelectMode;
+                      if (additive) {
+                        selectLayer(layer.id, { additive: true });
+                        return;
+                      }
+
+                      const alreadyInMulti =
+                        selectedLayerIds.length > 1 && selectedLayerIds.includes(layer.id);
+                      if (!alreadyInMulti) {
+                        selectLayer(layer.id);
+                      }
+
                       if (layer.locked) return;
                       beginLayerDrag();
                       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+
+                      const activeGroupIds = alreadyInMulti ? selectedLayerIds : [layer.id];
+                      const groupMembers =
+                        activeGroupIds.length > 1
+                          ? currentBeat.layers
+                              .filter((l) => activeGroupIds.includes(l.id) && !l.locked)
+                              .map((l) => ({ id: l.id, startX: l.x, startY: l.y }))
+                          : undefined;
+
                       dragStateRef.current = {
                         mode: 'move',
                         beatId: currentBeat.id,
                         layerId: layer.id,
+                        groupMembers,
+                        clickedMemberOfMulti: alreadyInMulti,
                         startClientX: e.clientX,
                         startClientY: e.clientY,
                         centerClientX: 0,
@@ -1493,7 +1623,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       };
                     }}
                     onDoubleClick={(e) => {
-                      if (isOrbitMode || layer.locked) return;
+                      if (isOrbitMode || layer.locked || isMultiSelectMode) return;
                       e.stopPropagation();
                       if (layer.kind === 'text' || layer.kind === 'metric' || layer.kind === 'widget') {
                         setEditingLayerId(layer.id);
@@ -1535,8 +1665,36 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />
 
+                    {/* Multi-Select Badge Indicator */}
+                    {isSelected && isMultiGroup && !isEditing && !isOrbitMode && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: '-12px',
+                          left: '-10px',
+                          transform: `translate(-35%, -35%) scale(${invScale.toFixed(2)})`,
+                          minWidth: '20px',
+                          height: '20px',
+                          padding: '0 6px',
+                          borderRadius: '999px',
+                          background: palette.fgAccent,
+                          color: '#FFFFFF',
+                          fontSize: '10.5px',
+                          fontWeight: 800,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          boxShadow: '0 2px 8px rgba(0,0,0,0.45)',
+                          pointerEvents: 'none',
+                          zIndex: 36,
+                        }}
+                      >
+                        {multiOrderIdx + 1}
+                      </div>
+                    )}
+
                     {/* Explicit On-Element Padlock Pill when Selected & Locked */}
-                    {isSelected && !isEditing && !isOrbitMode && layer.locked && (
+                    {isSelected && !isMultiGroup && !isEditing && !isOrbitMode && layer.locked && (
                       <button
                         type="button"
                         onPointerDown={(e) => e.stopPropagation()}
@@ -1570,7 +1728,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                     )}
 
                     {/* FULL 8-HANDLE BOUNDING BOX: 4 Corners (Scale Size) + 4 Edges (Width & Height)! */}
-                    {isSelected && !isEditing && !isOrbitMode && !layer.locked && (
+                    {isSelected && !isMultiGroup && !isEditing && !isOrbitMode && !layer.locked && (
                       <>
                         {(
                           [

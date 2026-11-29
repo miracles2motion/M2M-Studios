@@ -1,51 +1,203 @@
-import React, { useState } from 'react';
-import { Activity, Check, KeyRound, ShieldCheck, Trash2, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { discoverProviderModels } from '../ai/discoverModels';
 import { useStudioStore } from '../store/studioStore';
-import { AI_PROVIDER_PRESETS } from '../types/motionDoc';
+import { AI_PROVIDER_PRESETS, type DiscoveredModel } from '../types/motionDoc';
+
+export function filterDiscoveredModels(
+  models: DiscoveredModel[],
+  query: string
+): DiscoveredModel[] {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return models;
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  return models.filter((m) => {
+    const haystack = `${m.id} ${m.label} ${m.ownedBy ?? ''}`.toLowerCase();
+    return tokens.every((tok) => haystack.includes(tok));
+  });
+}
+
+function formatContextBadge(ctx?: number): string | null {
+  if (!ctx || ctx <= 0) return null;
+  if (ctx >= 1_000_000) return `${(ctx / 1_000_000).toFixed(ctx % 1_000_000 === 0 ? 0 : 1)}M ctx`;
+  if (ctx >= 1_000) return `${Math.round(ctx / 1_000)}k ctx`;
+  return `${ctx} ctx`;
+}
 
 export const ProviderSettingsModal: React.FC = () => {
   const isOpen = useStudioStore((s) => s.isProviderModalOpen);
   const setOpen = useStudioStore((s) => s.setProviderModalOpen);
   const byok = useStudioStore((s) => s.byok);
+  const byokProfiles = useStudioStore((s) => s.byokProfiles);
+  const selectByokProvider = useStudioStore((s) => s.selectByokProvider);
   const updateByok = useStudioStore((s) => s.updateByok);
+  const setDiscoveredModelsForProvider = useStudioStore((s) => s.setDiscoveredModelsForProvider);
   const clearByokKey = useStudioStore((s) => s.clearByokKey);
   const recordAIFlight = useStudioStore((s) => s.recordAIFlight);
   const activeProject = useStudioStore((s) => s.activeProject);
 
+  const [showKey, setShowKey] = useState(false);
+  const [modelSearch, setModelSearch] = useState('');
+  const [discoveryState, setDiscoveryState] = useState<{
+    loading: boolean;
+    ok?: boolean;
+    message?: string;
+  }>({ loading: false });
   const [probeState, setProbeState] = useState<{
     loading: boolean;
     ok?: boolean;
     message?: string;
   }>({ loading: false });
 
+  const latestProviderRef = useRef(byok.providerId);
+  latestProviderRef.current = byok.providerId;
+
+  const activePreset = useMemo(
+    () => AI_PROVIDER_PRESETS.find((p) => p.id === byok.providerId) ?? AI_PROVIDER_PRESETS[0],
+    [byok.providerId]
+  );
+
+  const activeProfile = byokProfiles[byok.providerId];
+  const discoveredModels = activeProfile?.discoveredModels ?? [];
+
+  // Reset transient UI state cleanly whenever the user switches AI providers
+  useEffect(() => {
+    setShowKey(false);
+    setModelSearch('');
+    setProbeState({ loading: false });
+    setDiscoveryState({ loading: false });
+  }, [byok.providerId]);
+
+  const runModelDiscovery = useCallback(
+    async (opts?: { silentIfMissingKey?: boolean }) => {
+      const targetProviderId = byok.providerId;
+      const key = byok.apiKey.trim();
+      const isPublic = Boolean(activePreset.publicModelCatalog);
+
+      if (!key && !isPublic) {
+        if (!opts?.silentIfMissingKey) {
+          setDiscoveryState({
+            loading: false,
+            ok: false,
+            message: `Paste your ${activePreset.name} API key above to discover available models.`,
+          });
+        }
+        return;
+      }
+
+      setDiscoveryState({
+        loading: true,
+        message: `Querying live ${activePreset.name} model catalog...`,
+      });
+
+      const res = await discoverProviderModels({
+        providerId: targetProviderId,
+        baseUrl: byok.baseUrl,
+        apiKey: key,
+      });
+
+      // Ignore stale response if user already clicked a different provider
+      if (latestProviderRef.current !== targetProviderId) return;
+
+      if (res.ok) {
+        setDiscoveredModelsForProvider(targetProviderId, res.models);
+        setDiscoveryState({
+          loading: false,
+          ok: true,
+          message:
+            res.models.length > 0
+              ? `Discovered ${res.models.length} live models (${res.ms}ms). Type below to filter & click to select.`
+              : `Connected (${res.ms}ms), but provider returned 0 models. You can type a custom model ID below.`,
+        });
+      } else {
+        setDiscoveryState({
+          loading: false,
+          ok: false,
+          message: res.error || 'Could not fetch live models. Check API key or endpoint.',
+        });
+      }
+    },
+    [
+      activePreset.name,
+      activePreset.publicModelCatalog,
+      byok.apiKey,
+      byok.baseUrl,
+      byok.providerId,
+      setDiscoveredModelsForProvider,
+    ]
+  );
+
+  // Auto-discover live models when modal opens or when pasting a key for a provider with empty catalog
+  useEffect(() => {
+    if (!isOpen) return;
+    const hasKey = byok.apiKey.trim().length >= 8;
+    const canAutoDiscover = hasKey || Boolean(activePreset.publicModelCatalog);
+    if (!canAutoDiscover || discoveredModels.length > 0) return;
+
+    const timer = window.setTimeout(() => {
+      void runModelDiscovery({ silentIfMissingKey: true });
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [
+    isOpen,
+    byok.providerId,
+    byok.apiKey,
+    activePreset.publicModelCatalog,
+    discoveredModels.length,
+    runModelDiscovery,
+  ]);
+
+  const filteredModels = useMemo(
+    () => filterDiscoveredModels(discoveredModels, modelSearch),
+    [discoveredModels, modelSearch]
+  );
+
   if (!isOpen) return null;
 
-  const activePreset = AI_PROVIDER_PRESETS.find((p) => p.id === byok.providerId) ?? AI_PROVIDER_PRESETS[0];
-
   const handleSelectProvider = (providerId: string) => {
-    const preset = AI_PROVIDER_PRESETS.find((p) => p.id === providerId);
-    if (!preset) return;
+    if (providerId === byok.providerId) return;
+    setShowKey(false);
+    setModelSearch('');
     setProbeState({ loading: false });
-    updateByok({
-      providerId: preset.id,
-      baseUrl: preset.baseUrl,
-      model: preset.defaultModels[0],
-    });
+    setDiscoveryState({ loading: false });
+    selectByokProvider(providerId);
   };
 
   const handleTestKey = async () => {
-    if (!byok.apiKey.trim()) {
-      setProbeState({ loading: false, ok: false, message: 'Paste an API key first to test connectivity.' });
+    const key = byok.apiKey.trim();
+    if (!key && !activePreset.publicModelCatalog) {
+      setProbeState({
+        loading: false,
+        ok: false,
+        message: `Paste your ${activePreset.name} API key first to test connectivity.`,
+      });
       return;
     }
-    setProbeState({ loading: true, message: 'Testing key via stateless /api/ai/keytest...' });
+
+    setProbeState({ loading: true, message: 'Testing key & refreshing live models...' });
     const started = performance.now();
+
     try {
+      // Also refresh live models during key verification so the catalog is immediately populated!
+      void runModelDiscovery({ silentIfMissingKey: true });
+
       const r = await fetch('/api/ai/keytest', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-m2m-key': byok.apiKey.trim(),
+          ...(key ? { 'x-m2m-key': key } : {}),
         },
         body: JSON.stringify({
           providerId: byok.providerId,
@@ -65,8 +217,12 @@ export const ProviderSettingsModal: React.FC = () => {
         loading: false,
         ok: Boolean(data.ok),
         message: data.ok
-          ? `Connected (${data.status ?? 200}) in ${elapsed}ms — ${byok.model} ready.`
-          : `HTTP ${data.status ?? r.status} (${data.fault ?? 'error'}): ${data.detail ?? 'Check key or model ID.'}`,
+          ? `Verified ${activePreset.name} (${data.status ?? 200}) in ${elapsed}ms${
+              byok.model ? ` · Active model: ${byok.model}` : ' · Select a model below'
+            }`
+          : `HTTP ${data.status ?? r.status} (${data.fault ?? 'error'}): ${
+              data.detail ?? 'Check API key or endpoint URL.'
+            }`,
       });
 
       recordAIFlight({
@@ -74,7 +230,7 @@ export const ProviderSettingsModal: React.FC = () => {
         at: Date.now(),
         phase: 'keytest',
         provider: byok.providerId,
-        model: byok.model,
+        model: byok.model || '(discovering)',
         httpStatus: data.status ?? r.status,
         timing: { ttftMs: elapsed, totalMs: elapsed, streamChunks: 0, aborted: false },
         promptDigest: {
@@ -84,7 +240,12 @@ export const ProviderSettingsModal: React.FC = () => {
           lockedPaths: [],
         },
         rawModelOutput: '',
-        openUiParse: { validStatements: 0, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [] },
+        openUiParse: {
+          validStatements: 0,
+          recoveredStatements: 0,
+          syntaxWarnings: [],
+          unknownComponents: [],
+        },
         linterReactions: { autoHealed: [], rejectedOps: [], autoRetryTriggered: false },
         error: data.ok
           ? undefined
@@ -101,6 +262,15 @@ export const ProviderSettingsModal: React.FC = () => {
       });
     }
   };
+
+  const configuredCount = Object.values(byokProfiles).filter(
+    (p) => p.apiKey.trim().length > 0
+  ).length;
+  const activeHasKey = byok.apiKey.trim().length > 0;
+  const trimmedSearch = modelSearch.trim();
+  const exactMatchExists = discoveredModels.some(
+    (m) => m.id.toLowerCase() === trimmedSearch.toLowerCase()
+  );
 
   return (
     <div
@@ -121,71 +291,89 @@ export const ProviderSettingsModal: React.FC = () => {
       onClick={() => setOpen(false)}
     >
       <div
-        className="m2m-card m2m-scroll"
+        className="m2m-scroll"
         style={{
           width: '100%',
           maxWidth: '640px',
-          maxHeight: '88dvh',
+          maxHeight: '90dvh',
           overflowY: 'auto',
-          padding: '22px',
-          boxShadow: 'var(--m2m-shadow-floating)',
+          background: 'var(--m2m-bg-elevated)',
+          border: '1px solid var(--m2m-border-strong)',
+          borderRadius: 'var(--m2m-radius-lg)',
+          padding: '20px',
           display: 'flex',
           flexDirection: 'column',
           gap: '16px',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <KeyRound size={18} style={{ color: 'var(--m2m-accent)' }} />
-            <div>
-              <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>Multi-Provider BYOK Vault</h2>
-              <div style={{ fontSize: '12px', color: 'var(--m2m-text-secondary)' }}>
-                100% Pure Uncapped BYOK · Zero server keys · Zero M2M usage limits
-              </div>
-            </div>
+        {/* Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <KeyRound size={18} style={{ color: 'var(--m2m-text-brand)' }} />
+            <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
+              Multi-Provider BYOK Vault
+            </h2>
+            <span className="m2m-badge">Isolated Keys · Live Discovery</span>
+            {configuredCount > 0 && (
+              <span
+                className="m2m-badge m2m-mono"
+                style={{ color: 'var(--m2m-ok)', borderColor: 'var(--m2m-border-subtle)' }}
+              >
+                {configuredCount} saved
+              </span>
+            )}
           </div>
-
-          <button type="button" className="m2m-btn m2m-btn-ghost" onClick={() => setOpen(false)} aria-label="Close">
+          <button
+            type="button"
+            className="m2m-icon-btn"
+            onClick={() => setOpen(false)}
+            aria-label="Close BYOK Vault"
+          >
             <X size={16} />
           </button>
         </div>
 
-        {/* Security & Uncapped Guarantee Banner */}
         <div
           style={{
             padding: '10px 12px',
             borderRadius: 'var(--m2m-radius-md)',
-            background: 'var(--m2m-bg-inset)',
-            border: '1px solid var(--m2m-border-subtle)',
+            background: 'var(--m2m-accent-soft)',
+            border: '1px solid var(--m2m-border-accent)',
             display: 'flex',
-            gap: '10px',
+            gap: '8px',
             alignItems: 'flex-start',
             fontSize: '12px',
-            color: 'var(--m2m-text-secondary)',
+            color: 'var(--m2m-text-primary)',
             lineHeight: 1.45,
           }}
         >
-          <ShieldCheck size={18} style={{ color: 'var(--m2m-ok)', flexShrink: 0, marginTop: '2px' }} />
+          <ShieldCheck
+            size={16}
+            style={{ color: 'var(--m2m-accent-2)', flexShrink: 0, marginTop: '2px' }}
+          />
           <div>
-            Your API key stays strictly in this browser ({byok.rememberKeyLocally ? 'localStorage' : 'sessionStorage'})
-            and is <strong>never</strong> logged, capped, throttled, or written to <code className="m2m-mono">project.json</code>.
-            Use your key freely until upstream provider limits. Keyless Studio mode always remains unlocked.
+            <strong>Strict Per-Provider Isolation:</strong> Each AI provider maintains its own separate API key and live model list. Switching providers never exposes another provider&apos;s key, and keys are redacted from all exports.
           </div>
         </div>
 
-        {/* Provider Preset Grid */}
+        {/* 1. Per-Provider Grid with Independent Key Status */}
         <div>
-          <label className="m2m-label">Select AI Provider Preset (10 Supported)</label>
+          <span className="m2m-label">1. CHOOSE AI PROVIDER (EACH HAS ITS OWN ISOLATED KEY)</span>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))',
-              gap: '8px',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(178px, 1fr))',
+              gap: '6px',
             }}
           >
             {AI_PROVIDER_PRESETS.map((preset) => {
               const selected = preset.id === byok.providerId;
+              const profileHasKey = Boolean(
+                byokProfiles[preset.id]?.apiKey && byokProfiles[preset.id].apiKey.trim().length > 0
+              );
+              const savedModel = byokProfiles[preset.id]?.model || '';
+
               return (
                 <button
                   key={preset.id}
@@ -193,20 +381,61 @@ export const ProviderSettingsModal: React.FC = () => {
                   onClick={() => handleSelectProvider(preset.id)}
                   style={{
                     textAlign: 'left',
-                    padding: '9px 11px',
-                    borderRadius: 'var(--m2m-radius-md)',
-                    border: `1px solid ${selected ? 'var(--m2m-accent)' : 'var(--m2m-border-subtle)'}`,
-                    background: selected ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-elevated)',
+                    padding: '8px 10px',
+                    borderRadius: 'var(--m2m-radius-sm)',
+                    background: selected ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-inset)',
+                    border: `1px solid ${
+                      selected ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)'
+                    }`,
                     color: 'var(--m2m-text-primary)',
                     cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '3px',
                   }}
                 >
-                  <div style={{ fontSize: '12px', fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}>
-                    <span>{preset.name}</span>
-                    {selected && <Check size={13} style={{ color: 'var(--m2m-accent)' }} />}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '6px',
+                      width: '100%',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: selected ? 700 : 600,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {preset.name}
+                    </span>
+                    <span
+                      className="m2m-mono"
+                      style={{
+                        fontSize: '9.5px',
+                        flexShrink: 0,
+                        color: profileHasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-muted)',
+                      }}
+                    >
+                      {profileHasKey ? '● Key set' : '○ Empty'}
+                    </span>
                   </div>
-                  <div className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)', marginTop: '3px' }}>
-                    {preset.defaultModels[0]}
+                  <div
+                    className="m2m-mono"
+                    style={{
+                      fontSize: '10px',
+                      color: 'var(--m2m-text-muted)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {savedModel ? savedModel : preset.publicModelCatalog ? 'Public / Local catalog' : 'No model chosen'}
                   </div>
                 </button>
               );
@@ -214,86 +443,409 @@ export const ProviderSettingsModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Endpoint + Model */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-          <div>
-            <label className="m2m-label">Model ID (Preset or Custom)</label>
-            <input
-              className="m2m-input m2m-mono"
-              list="m2m-provider-models"
-              value={byok.model}
-              onChange={(e) => updateByok({ model: e.target.value })}
-            />
-            <datalist id="m2m-provider-models">
-              {activePreset.defaultModels.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </div>
-
-          <div>
-            <label className="m2m-label">Base URL</label>
-            <input
-              className="m2m-input m2m-mono"
-              value={byok.baseUrl}
-              onChange={(e) => updateByok({ baseUrl: e.target.value })}
-            />
-          </div>
-        </div>
-
-        {/* API Key Input */}
-        <div>
-          <label className="m2m-label">API Key ({activePreset.keyHint})</label>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <input
-              type="password"
-              className="m2m-input m2m-mono"
-              placeholder={`Paste ${activePreset.name} key...`}
-              value={byok.apiKey}
-              onChange={(e) => updateByok({ apiKey: e.target.value })}
-            />
-            <button
-              type="button"
-              className="m2m-btn"
-              disabled={probeState.loading || !byok.apiKey.trim()}
-              onClick={() => void handleTestKey()}
-              title="Send 1-token ping to verify key & model"
-            >
-              <Activity size={14} /> {probeState.loading ? 'Testing...' : 'Test Key'}
-            </button>
-            {byok.apiKey && (
-              <button type="button" className="m2m-btn" onClick={clearByokKey} title="Clear stored key">
-                <Trash2 size={14} /> Clear
-              </button>
-            )}
-          </div>
-          {probeState.message && (
-            <div
+        {/* 2. Isolated Provider Credentials & Endpoint (keyed by providerId so DOM inputs never carry stale state!) */}
+        <div
+          key={byok.providerId}
+          style={{
+            padding: '12px',
+            borderRadius: 'var(--m2m-radius-md)',
+            background: 'var(--m2m-bg-surface)',
+            border: '1px solid var(--m2m-border-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ fontSize: '13px', fontWeight: 700 }}>
+              2. {activePreset.name} Credentials
+            </div>
+            <span
               className="m2m-mono"
               style={{
-                marginTop: '6px',
                 fontSize: '11px',
-                color: probeState.ok ? 'var(--m2m-ok)' : 'var(--m2m-warn)',
+                color: activeHasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-muted)',
               }}
             >
-              {probeState.message}
+              {activeHasKey ? 'API Key Configured for this provider' : 'No API key configured for this provider'}
+            </span>
+          </div>
+
+          <div>
+            <label className="m2m-label" htmlFor="byok-key-input">
+              {activePreset.name.toUpperCase()} API KEY ({activePreset.keyHint})
+            </label>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <input
+                id="byok-key-input"
+                type={showKey ? 'text' : 'password'}
+                autoComplete="off"
+                spellCheck={false}
+                className="m2m-input m2m-mono"
+                value={byok.apiKey}
+                placeholder={`Paste ${activePreset.name} key (${activePreset.keyHint})`}
+                onChange={(e) => updateByok({ apiKey: e.target.value })}
+              />
+              <button
+                type="button"
+                className="m2m-btn"
+                onClick={() => setShowKey((v) => !v)}
+                title={showKey ? 'Hide API Key' : 'Reveal API Key'}
+                aria-label={showKey ? 'Hide API Key' : 'Reveal API Key'}
+              >
+                {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+              {activeHasKey && (
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  style={{ color: 'var(--m2m-danger)' }}
+                  onClick={() => clearByokKey(byok.providerId)}
+                  title={`Clear ${activePreset.name} API key only`}
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
             </div>
-          )}
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'end' }}>
+            <div>
+              <label className="m2m-label" htmlFor="byok-base-url">
+                BASE ENDPOINT URL
+              </label>
+              <input
+                id="byok-base-url"
+                className="m2m-input m2m-mono"
+                value={byok.baseUrl}
+                onChange={(e) => updateByok({ baseUrl: e.target.value })}
+              />
+            </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '7px',
+                fontSize: '11.5px',
+                height: '34px',
+                padding: '0 8px',
+                color: 'var(--m2m-text-secondary)',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+              title="When unchecked, this provider's key lives in sessionStorage and clears when you close the browser tab"
+            >
+              <input
+                type="checkbox"
+                checked={byok.rememberKeyLocally}
+                onChange={(e) => updateByok({ rememberKeyLocally: e.target.checked })}
+              />
+              <span>Remember on device</span>
+            </label>
+          </div>
+
+          {/* 3. Live Model Discovery + Type-to-Search */}
+          <div
+            style={{
+              paddingTop: '8px',
+              borderTop: '1px solid var(--m2m-border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span className="m2m-label" style={{ margin: 0 }}>
+                  3. LIVE MODEL DISCOVERY &amp; TYPE-TO-SEARCH
+                </span>
+                {byok.model ? (
+                  <span
+                    className="m2m-badge m2m-mono"
+                    style={{
+                      background: 'var(--m2m-accent-soft)',
+                      borderColor: 'var(--m2m-border-accent)',
+                      color: 'var(--m2m-text-primary)',
+                    }}
+                  >
+                    <Check size={11} style={{ color: 'var(--m2m-ok)' }} /> {byok.model}
+                  </span>
+                ) : (
+                  <span className="m2m-badge" style={{ color: 'var(--m2m-text-muted)' }}>
+                    None selected
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ height: '28px', padding: '0 10px', fontSize: '11.5px' }}
+                onClick={() => void runModelDiscovery()}
+                disabled={discoveryState.loading}
+              >
+                <RefreshCw size={12} />
+                <span>
+                  {discoveryState.loading
+                    ? 'Discovering...'
+                    : discoveredModels.length > 0
+                    ? `Refresh (${discoveredModels.length})`
+                    : 'Discover Models'}
+                </span>
+              </button>
+            </div>
+
+            {/* Type-to-Search Input */}
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <Search
+                size={14}
+                style={{
+                  position: 'absolute',
+                  left: '10px',
+                  color: 'var(--m2m-text-muted)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <input
+                id="byok-model-search"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                className="m2m-input m2m-mono"
+                style={{ paddingLeft: '32px' }}
+                value={modelSearch}
+                onChange={(e) => setModelSearch(e.target.value)}
+                placeholder={
+                  discoveredModels.length > 0
+                    ? `Type to search ${discoveredModels.length} live ${activePreset.name} models...`
+                    : 'Click "Discover Models" above or type a model ID to search...'
+                }
+              />
+              {modelSearch && (
+                <button
+                  type="button"
+                  className="m2m-icon-btn"
+                  style={{ position: 'absolute', right: '6px', width: '24px', height: '24px' }}
+                  onClick={() => setModelSearch('')}
+                  aria-label="Clear model search"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+
+            {discoveryState.message && (
+              <div
+                style={{
+                  fontSize: '11.5px',
+                  color: discoveryState.loading
+                    ? 'var(--m2m-text-secondary)'
+                    : discoveryState.ok
+                    ? 'var(--m2m-ok)'
+                    : 'var(--m2m-warn)',
+                }}
+              >
+                {discoveryState.message}
+              </div>
+            )}
+
+            {/* Live Searchable Model Results Box */}
+            <div
+              className="m2m-scroll"
+              role="listbox"
+              aria-label="Discovered Provider Models"
+              style={{
+                maxHeight: '192px',
+                overflowY: 'auto',
+                borderRadius: 'var(--m2m-radius-sm)',
+                border: '1px solid var(--m2m-border-subtle)',
+                background: 'var(--m2m-bg-inset)',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              {discoveredModels.length === 0 ? (
+                <div
+                  style={{
+                    padding: '14px 12px',
+                    fontSize: '12px',
+                    color: 'var(--m2m-text-muted)',
+                    textAlign: 'center',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {activeHasKey || activePreset.publicModelCatalog
+                    ? 'Click "Discover Models" to load the live model catalog directly from this provider.'
+                    : `Paste your ${activePreset.name} API key above, then click "Discover Models" so you can search & pick exact live models without typos.`}
+                </div>
+              ) : filteredModels.length === 0 ? (
+                <div
+                  style={{
+                    padding: '12px',
+                    fontSize: '12px',
+                    color: 'var(--m2m-text-muted)',
+                    textAlign: 'center',
+                  }}
+                >
+                  No discovered models match &ldquo;{modelSearch}&rdquo;.
+                </div>
+              ) : (
+                filteredModels.slice(0, 100).map((m) => {
+                  const isChosen = byok.model === m.id;
+                  const ctxBadge = formatContextBadge(m.contextLength);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isChosen}
+                      onClick={() => updateByok({ model: m.id })}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '7px 10px',
+                        border: 'none',
+                        borderBottom: '1px solid var(--m2m-border-subtle)',
+                        background: isChosen ? 'var(--m2m-accent-soft)' : 'transparent',
+                        color: 'var(--m2m-text-primary)',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                        <span
+                          className="m2m-mono"
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: isChosen ? 700 : 600,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {m.id}
+                        </span>
+                        {m.label && m.label !== m.id && (
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              color: 'var(--m2m-text-muted)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {m.label}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                        {ctxBadge && (
+                          <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
+                            {ctxBadge}
+                          </span>
+                        )}
+                        {isChosen && <Check size={14} style={{ color: 'var(--m2m-ok)' }} />}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+
+              {/* Escape hatch for custom fine-tuned / preview model IDs */}
+              {trimmedSearch.length > 0 && !exactMatchExists && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateByok({ model: trimmedSearch });
+                    setModelSearch('');
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 10px',
+                    border: 'none',
+                    background: 'var(--m2m-bg-surface)',
+                    color: 'var(--m2m-text-brand)',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <Sparkles size={13} />
+                  <span>
+                    Use custom typed model ID: <strong className="m2m-mono">{trimmedSearch}</strong>
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* Remember Checkbox + Done */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={byok.rememberKeyLocally}
-              onChange={(e) => updateByok({ rememberKeyLocally: e.target.checked })}
-            />
-            <span>Remember key across browser restarts (localStorage; default is session-only)</span>
-          </label>
+        {/* Connectivity Probe Banner */}
+        {probeState.message && (
+          <div
+            style={{
+              padding: '9px 12px',
+              borderRadius: 'var(--m2m-radius-sm)',
+              background: 'var(--m2m-bg-inset)',
+              border: `1px solid ${
+                probeState.ok
+                  ? 'var(--m2m-ok)'
+                  : probeState.loading
+                  ? 'var(--m2m-border-strong)'
+                  : 'var(--m2m-danger)'
+              }`,
+              color: probeState.ok
+                ? 'var(--m2m-ok)'
+                : probeState.loading
+                ? 'var(--m2m-text-secondary)'
+                : 'var(--m2m-danger)',
+              fontSize: '12px',
+              fontFamily: 'var(--m2m-font-mono)',
+            }}
+          >
+            {probeState.message}
+          </div>
+        )}
+
+        {/* Footer Actions */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <button
+            type="button"
+            className="m2m-btn"
+            onClick={() => void handleTestKey()}
+            disabled={probeState.loading}
+          >
+            <Activity size={14} />
+            <span>{probeState.loading ? 'Testing...' : `Verify ${activePreset.name} Key`}</span>
+          </button>
 
           <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => setOpen(false)}>
-            Save & Close
+            <Check size={14} />
+            <span>Done</span>
           </button>
         </div>
       </div>

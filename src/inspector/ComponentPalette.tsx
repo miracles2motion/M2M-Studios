@@ -1,9 +1,11 @@
 import React, { useRef } from 'react';
 import {
+  AlignCenter,
   ArrowUp,
   ArrowDown,
   BarChart3,
   Box,
+  CheckSquare,
   Cuboid,
   Hash,
   Image as ImageIcon,
@@ -53,7 +55,12 @@ export const ComponentPalette: React.FC = () => {
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
+  const selectedLayerIds = useStudioStore((s) => s.selectedLayerIds);
+  const isMultiSelectMode = useStudioStore((s) => s.isMultiSelectMode);
+  const setMultiSelectMode = useStudioStore((s) => s.setMultiSelectMode);
   const selectLayer = useStudioStore((s) => s.selectLayer);
+  const selectAllSceneLayers = useStudioStore((s) => s.selectAllSceneLayers);
+  const centralizeSelectedLayers = useStudioStore((s) => s.centralizeSelectedLayers);
   const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
   const addLayerToSelectedBeat = useStudioStore((s) => s.addLayerToSelectedBeat);
   const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
@@ -360,9 +367,63 @@ export const ComponentPalette: React.FC = () => {
       {/* 5. Active Beat Scene-Graph Layer Stack */}
       {currentBeat && (
         <div>
-          <span className="m2m-label">
-            <Layers size={11} style={{ verticalAlign: 'middle' }} /> LAYERS ON THIS BEAT ({currentBeat.layers.length})
-          </span>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '6px',
+              marginBottom: '6px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span className="m2m-label" style={{ margin: 0 }}>
+              <Layers size={11} style={{ verticalAlign: 'middle' }} /> LAYERS ON THIS BEAT ({currentBeat.layers.length})
+            </span>
+
+            {currentBeat.layers.length > 0 && (
+              <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  style={{
+                    height: '24px',
+                    padding: '0 7px',
+                    fontSize: '10.5px',
+                    background: isMultiSelectMode ? 'var(--m2m-accent-soft)' : undefined,
+                    borderColor: isMultiSelectMode ? 'var(--m2m-border-accent)' : undefined,
+                  }}
+                  onClick={() => setMultiSelectMode(!isMultiSelectMode)}
+                  title="Toggle Multi-Select mode to pick multiple layers"
+                >
+                  <CheckSquare size={11} /> Multi
+                </button>
+                {currentBeat.layers.length > 1 && (
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    style={{ height: '24px', padding: '0 7px', fontSize: '10.5px' }}
+                    onClick={selectAllSceneLayers}
+                    title="Select all layers on this beat"
+                  >
+                    All
+                  </button>
+                )}
+                {(selectedLayerIds.length > 0 || selectedLayerId) && (
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', fontWeight: 700 }}
+                    onClick={centralizeSelectedLayers}
+                    title="Centralise selected layers cleanly without overlap"
+                  >
+                    <AlignCenter size={11} /> Centralise
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
           {currentBeat.layers.length === 0 ? (
             <div style={{ fontSize: '11.5px', color: 'var(--m2m-text-muted)' }}>
               No layers yet — tap any component above or double-tap the canvas.
@@ -370,11 +431,15 @@ export const ComponentPalette: React.FC = () => {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
               {currentBeat.layers.map((lyr) => {
-                const sel = lyr.id === selectedLayerId;
+                const sel = selectedLayerIds.includes(lyr.id) || lyr.id === selectedLayerId;
                 return (
                   <div
                     key={lyr.id}
-                    onClick={() => selectLayer(lyr.id)}
+                    onClick={(e) =>
+                      selectLayer(lyr.id, {
+                        additive: e.shiftKey || e.metaKey || e.ctrlKey || isMultiSelectMode,
+                      })
+                    }
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -387,13 +452,30 @@ export const ComponentPalette: React.FC = () => {
                       fontSize: '12px',
                     }}
                   >
-                    <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {(isMultiSelectMode || selectedLayerIds.length > 1) && (
+                        <input
+                          type="checkbox"
+                          checked={sel}
+                          readOnly
+                          style={{ pointerEvents: 'none', margin: 0 }}
+                        />
+                      )}
                       <strong className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-muted)' }}>
                         [{lyr.kind}]
                       </strong>{' '}
-                      {lyr.name}
+                      <span>{lyr.name}</span>
                     </div>
-                    {sel && (
+                    {sel && selectedLayerIds.length <= 1 && (
                       <div style={{ display: 'flex', gap: '3px' }} onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"

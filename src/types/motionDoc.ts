@@ -559,56 +559,52 @@ export function normalizeMotionDoc(rawDoc: MotionDoc): MotionDoc {
 }
 
 /* ==========================================================================
-   5. Multi-Provider BYOK Registry (Including Meta AI & Meta Llama API!)
+   5. Multi-Provider BYOK Registry (Isolated Keys + Live Model Discovery)
    ========================================================================== */
+export interface DiscoveredModel {
+  id: string;
+  label: string;
+  contextLength?: number;
+  ownedBy?: string;
+}
+
 export interface ProviderPreset {
   id:
-    | 'meta-ai'
-    | 'meta-llama'
+    | 'openai'
     | 'anthropic'
     | 'gemini'
-    | 'openai'
-    | 'nvidia'
     | 'openrouter'
     | 'groq'
+    | 'meta-llama'
+    | 'meta-ai'
+    | 'deepseek'
+    | 'xai'
+    | 'nvidia'
     | 'mistral'
     | 'ollama';
   name: string;
   keyHint: string;
   baseUrl: string;
-  defaultModels: string[];
+  /** True when the provider exposes a public /models catalog even before pasting an API key */
+  publicModelCatalog?: boolean;
   supportsVision: boolean;
   supportsImageOrTts?: string;
 }
 
 export const AI_PROVIDER_PRESETS: ProviderPreset[] = [
   {
-    id: 'meta-ai',
-    name: 'Meta AI (Muse / api.meta.ai)',
-    keyHint: 'Meta AI API key',
-    baseUrl: 'https://api.meta.ai/v1',
-    defaultModels: ['muse-spark-1.3', 'muse-wonder-1.0', 'muse-image-1.0'],
+    id: 'openai',
+    name: 'OpenAI',
+    keyHint: 'sk-...',
+    baseUrl: 'https://api.openai.com/v1',
     supportsVision: true,
-    supportsImageOrTts: 'muse-image-1.0',
-  },
-  {
-    id: 'meta-llama',
-    name: 'Meta Llama Official API',
-    keyHint: 'LLM|...',
-    baseUrl: 'https://api.llama.com/compat/v1',
-    defaultModels: [
-      'Llama-4-Maverick-17B-128E-Instruct-FP8',
-      'Llama-4-Scout-17B-16E-Instruct-FP8',
-      'Llama-3.3-70B-Instruct',
-    ],
-    supportsVision: true,
+    supportsImageOrTts: 'TTS + Image',
   },
   {
     id: 'anthropic',
     name: 'Anthropic Claude',
     keyHint: 'sk-ant-...',
     baseUrl: 'https://api.anthropic.com/v1',
-    defaultModels: ['claude-sonnet-4-5', 'claude-opus-4-5', 'claude-haiku-4-5'],
     supportsVision: true,
   },
   {
@@ -616,33 +612,15 @@ export const AI_PROVIDER_PRESETS: ProviderPreset[] = [
     name: 'Google Gemini',
     keyHint: 'AIza...',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModels: ['gemini-2.5-pro', 'gemini-2.5-flash'],
     supportsVision: true,
     supportsImageOrTts: 'Gemini TTS + Imagen',
   },
   {
-    id: 'openai',
-    name: 'OpenAI',
-    keyHint: 'sk-...',
-    baseUrl: 'https://api.openai.com/v1',
-    defaultModels: ['gpt-4.1', 'gpt-4o', 'o4-mini'],
-    supportsVision: true,
-    supportsImageOrTts: 'gpt-4o-mini-tts + gpt-image-1',
-  },
-  {
-    id: 'nvidia',
-    name: 'NVIDIA NIM',
-    keyHint: 'nvapi-...',
-    baseUrl: 'https://integrate.api.nvidia.com/v1',
-    defaultModels: ['meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'qwen/qwen2.5-72b-instruct'],
-    supportsVision: true,
-  },
-  {
     id: 'openrouter',
-    name: 'OpenRouter (All Models)',
+    name: 'OpenRouter (All Providers)',
     keyHint: 'sk-or-...',
     baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModels: ['anthropic/claude-sonnet-4.5', 'google/gemini-2.5-pro', 'deepseek/deepseek-r1'],
+    publicModelCatalog: true,
     supportsVision: true,
   },
   {
@@ -650,7 +628,41 @@ export const AI_PROVIDER_PRESETS: ProviderPreset[] = [
     name: 'Groq (Ultra-Fast LPU)',
     keyHint: 'gsk_...',
     baseUrl: 'https://api.groq.com/openai/v1',
-    defaultModels: ['llama-3.3-70b-versatile', 'meta-llama/llama-4-scout-17b-16e-instruct'],
+    supportsVision: true,
+  },
+  {
+    id: 'meta-llama',
+    name: 'Meta Llama Official API',
+    keyHint: 'LLM|...',
+    baseUrl: 'https://api.llama.com/compat/v1',
+    supportsVision: true,
+  },
+  {
+    id: 'meta-ai',
+    name: 'Meta AI (api.meta.ai)',
+    keyHint: 'Meta AI API key',
+    baseUrl: 'https://api.meta.ai/v1',
+    supportsVision: true,
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    keyHint: 'sk-...',
+    baseUrl: 'https://api.deepseek.com/v1',
+    supportsVision: false,
+  },
+  {
+    id: 'xai',
+    name: 'xAI (Grok)',
+    keyHint: 'xai-...',
+    baseUrl: 'https://api.x.ai/v1',
+    supportsVision: true,
+  },
+  {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    keyHint: 'nvapi-...',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
     supportsVision: true,
   },
   {
@@ -658,15 +670,14 @@ export const AI_PROVIDER_PRESETS: ProviderPreset[] = [
     name: 'Mistral AI',
     keyHint: 'Mistral API key',
     baseUrl: 'https://api.mistral.ai/v1',
-    defaultModels: ['mistral-large-latest', 'pixtral-large-latest'],
     supportsVision: true,
   },
   {
     id: 'ollama',
     name: 'Local / Custom (Ollama / LM Studio)',
-    keyHint: 'Optional key',
+    keyHint: 'Optional key for local server',
     baseUrl: 'http://localhost:11434/v1',
-    defaultModels: ['qwen2.5-coder:32b', 'llama3.3:latest'],
+    publicModelCatalog: true,
     supportsVision: false,
   },
 ];

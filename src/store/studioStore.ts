@@ -9,10 +9,12 @@ import {
   AI_PROVIDER_PRESETS,
   motionDocSchema,
   normalizeMotionDoc,
+  resolvePixelDimensions,
   stageLayerSchema,
   type AIFlightEntry,
   type AspectRatio,
   type BeatNode,
+  type DiscoveredModel,
   type MotionDoc,
   type ProjectRecord,
   type RenderDiagnosticEntry,
@@ -23,6 +25,10 @@ import {
 const MAX_UNDO_STEPS = 50;
 const BYOK_META_KEY = 'm2m_byok_config_v1';
 const BYOK_SECRET_KEY = 'm2m_byok_secret_v1';
+const BYOK_PROFILES_META_V2 = 'm2m_byok_profiles_meta_v2';
+const BYOK_PROFILES_LOCAL_SECRETS_V2 = 'm2m_byok_profiles_local_secrets_v2';
+const BYOK_PROFILES_SESSION_SECRETS_V2 = 'm2m_byok_profiles_session_secrets_v2';
+const BYOK_ACTIVE_PROVIDER_V2 = 'm2m_byok_active_provider_v2';
 const THEME_STORAGE_KEY = 'm2m_theme_mode_v1';
 const GLOBAL_BRAND_KEY = 'm2m_global_brand_v1';
 
@@ -86,45 +92,239 @@ export interface ByokConfig {
   apiKey: string;
 }
 
+export interface ByokProviderProfile extends ByokConfig {
+  discoveredModels: DiscoveredModel[];
+}
+
+export function createEmptyProviderProfile(providerId: string): ByokProviderProfile {
+  const preset = AI_PROVIDER_PRESETS.find((p) => p.id === providerId);
+  return {
+    providerId,
+    baseUrl: preset?.baseUrl ?? 'https://api.openai.com/v1',
+    model: '',
+    rememberKeyLocally: false,
+    apiKey: '',
+    discoveredModels: [],
+  };
+}
+
+function buildDefaultByokProfiles(): Record<string, ByokProviderProfile> {
+  const map: Record<string, ByokProviderProfile> = {};
+  for (const preset of AI_PROVIDER_PRESETS) {
+    map[preset.id] = createEmptyProviderProfile(preset.id);
+  }
+  return map;
+}
+
+function persistByokProfiles(
+  activeProviderId: string,
+  profiles: Record<string, ByokProviderProfile>
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const metaOut: Record<
+      string,
+      {
+        baseUrl: string;
+        model: string;
+        rememberKeyLocally: boolean;
+        discoveredModels: DiscoveredModel[];
+      }
+    > = {};
+    const localSecrets: Record<string, string> = {};
+    const sessionSecrets: Record<string, string> = {};
+
+    for (const [pid, prof] of Object.entries(profiles)) {
+      metaOut[pid] = {
+        baseUrl: prof.baseUrl,
+        model: prof.model,
+        rememberKeyLocally: prof.rememberKeyLocally,
+        discoveredModels: prof.discoveredModels.slice(0, 300),
+      };
+      if (prof.apiKey) {
+        if (prof.rememberKeyLocally) {
+          localSecrets[pid] = prof.apiKey;
+        } else {
+          sessionSecrets[pid] = prof.apiKey;
+        }
+      }
+    }
+
+    window.localStorage.setItem(BYOK_ACTIVE_PROVIDER_V2, activeProviderId);
+    window.localStorage.setItem(BYOK_PROFILES_META_V2, JSON.stringify(metaOut));
+    window.localStorage.setItem(BYOK_PROFILES_LOCAL_SECRETS_V2, JSON.stringify(localSecrets));
+    window.sessionStorage.setItem(BYOK_PROFILES_SESSION_SECRETS_V2, JSON.stringify(sessionSecrets));
+  } catch {
+    // Storage quota or private-mode guard
+  }
+}
+
+function loadInitialByokState(): {
+  byok: ByokConfig;
+  byokProfiles: Record<string, ByokProviderProfile>;
+} {
+  const profiles = buildDefaultByokProfiles();
+  const fallbackId = AI_PROVIDER_PRESETS[0].id;
+
+  if (typeof window === 'undefined') {
+    const p = profiles[fallbackId];
+    return {
+      byok: {
+        providerId: p.providerId,
+        baseUrl: p.baseUrl,
+        model: p.model,
+        rememberKeyLocally: p.rememberKeyLocally,
+        apiKey: p.apiKey,
+      },
+      byokProfiles: profiles,
+    };
+  }
+
+  try {
+    const rawV2Meta = window.localStorage.getItem(BYOK_PROFILES_META_V2);
+    if (rawV2Meta) {
+      const parsedMeta = JSON.parse(rawV2Meta) as Record<
+        string,
+        Partial<{
+          baseUrl: string;
+          model: string;
+          rememberKeyLocally: boolean;
+          discoveredModels: DiscoveredModel[];
+        }>
+      >;
+      const localSecrets = JSON.parse(
+        window.localStorage.getItem(BYOK_PROFILES_LOCAL_SECRETS_V2) || '{}'
+      ) as Record<string, string>;
+      const sessionSecrets = JSON.parse(
+        window.sessionStorage.getItem(BYOK_PROFILES_SESSION_SECRETS_V2) || '{}'
+      ) as Record<string, string>;
+
+      for (const [pid, m] of Object.entries(parsedMeta)) {
+        const base = profiles[pid] ?? createEmptyProviderProfile(pid);
+        const remember = Boolean(m.rememberKeyLocally);
+        const isolatedKey = (remember ? localSecrets[pid] : sessionSecrets[pid]) ?? '';
+        profiles[pid] = {
+          providerId: pid,
+          baseUrl: m.baseUrl || base.baseUrl,
+          model: m.model ?? '',
+          rememberKeyLocally: remember,
+          apiKey: isolatedKey,
+          discoveredModels: Array.isArray(m.discoveredModels) ? m.discoveredModels : [],
+        };
+      }
+
+      const activeId = window.localStorage.getItem(BYOK_ACTIVE_PROVIDER_V2) || fallbackId;
+      const activeProf = profiles[activeId] ?? profiles[fallbackId];
+      return {
+        byok: {
+          providerId: activeProf.providerId,
+          baseUrl: activeProf.baseUrl,
+          model: activeProf.model,
+          rememberKeyLocally: activeProf.rememberKeyLocally,
+          apiKey: activeProf.apiKey,
+        },
+        byokProfiles: profiles,
+      };
+    }
+
+    // One-time migration from legacy v1 single-slot storage ONLY into its matching providerId
+    const rawLegacyMeta = window.localStorage.getItem(BYOK_META_KEY);
+    if (rawLegacyMeta) {
+      const legacy = JSON.parse(rawLegacyMeta) as Partial<ByokConfig>;
+      const pid = legacy.providerId && profiles[legacy.providerId] ? legacy.providerId : fallbackId;
+      const remember = Boolean(legacy.rememberKeyLocally);
+      const legacyKey =
+        (remember
+          ? window.localStorage.getItem(BYOK_SECRET_KEY)
+          : window.sessionStorage.getItem(BYOK_SECRET_KEY)) ?? '';
+      profiles[pid] = {
+        ...profiles[pid],
+        baseUrl: legacy.baseUrl || profiles[pid].baseUrl,
+        model: legacy.model ?? '',
+        rememberKeyLocally: remember,
+        apiKey: legacyKey,
+      };
+      window.localStorage.removeItem(BYOK_META_KEY);
+      window.localStorage.removeItem(BYOK_SECRET_KEY);
+      window.sessionStorage.removeItem(BYOK_SECRET_KEY);
+      persistByokProfiles(pid, profiles);
+      const activeProf = profiles[pid];
+      return {
+        byok: {
+          providerId: activeProf.providerId,
+          baseUrl: activeProf.baseUrl,
+          model: activeProf.model,
+          rememberKeyLocally: activeProf.rememberKeyLocally,
+          apiKey: activeProf.apiKey,
+        },
+        byokProfiles: profiles,
+      };
+    }
+  } catch {
+    // Ignore corrupt local storage
+  }
+
+  const p = profiles[fallbackId];
+  return {
+    byok: {
+      providerId: p.providerId,
+      baseUrl: p.baseUrl,
+      model: p.model,
+      rememberKeyLocally: p.rememberKeyLocally,
+      apiKey: p.apiKey,
+    },
+    byokProfiles: profiles,
+  };
+}
+
+/**
+ * Estimates a layer's visual bounding height as a percentage (0..100%) of the canvas height
+ * for any aspect ratio (`9:16`, `16:9`, `1:1`, `4:5`, `5:4`, `4:3`), matching StageViewport's `mu` layout math.
+ */
+export function estimateLayerVisualHeightPct(layer: StageLayer, aspectRatio: AspectRatio): number {
+  const dims = resolvePixelDimensions(aspectRatio, '1080p');
+  const minDim = Math.min(dims.width, dims.height);
+  // 1 mu = min(w, h) / 100 px -> as % of stage height = (min(w, h) / height)%
+  const muPctOfHeight = minDim / dims.height;
+  const hScale = Math.max(0.45, Math.min(2.8, layer.heightScale ?? 1));
+  const scale = Math.max(0.3, Math.min(3.2, layer.scale ?? 1));
+
+  let heightMu = 12;
+
+  if (layer.kind === 'text') {
+    const rawText = (layer.text || 'Text').replace(/[*~]/g, '');
+    const explicitLines = rawText.split('/');
+    const boxWidthInMu = (layer.widthPct / 100) * (dims.width / (minDim / 100));
+    const charsPerLine = Math.max(7, Math.floor(boxWidthInMu / Math.max(1.2, layer.fontSizeMu * 0.56)));
+    let totalLines = 0;
+    for (const seg of explicitLines) {
+      totalLines += Math.max(1, Math.ceil(seg.trim().length / charsPerLine));
+    }
+    heightMu = totalLines * layer.fontSizeMu * 1.24 * hScale + 1.6;
+  } else if (layer.kind === 'metric') {
+    heightMu = (layer.fontSizeMu * 1.06 + (layer.metricLabel ? 4.8 : 1.4)) * hScale;
+  } else if (layer.kind === 'model3d') {
+    heightMu = 22.5 * hScale;
+  } else if (layer.kind === 'widget') {
+    heightMu = 24.5 * hScale;
+  } else if (layer.kind === 'logo') {
+    heightMu = 14 * hScale + (layer.logoCaption ? 4.2 : 0);
+  } else if (layer.kind === 'shape') {
+    const sk = layer.shapeKind ?? 'pillLine';
+    if (sk === 'pillLine') heightMu = 2.4 * hScale;
+    else if (sk === 'arrowRight') heightMu = 6.5 * hScale;
+    else if (sk === 'crosshair') heightMu = 8.5 * hScale;
+    else if (sk === 'circleOrb') heightMu = 18.5 * hScale;
+    else heightMu = 14.5 * hScale;
+  }
+
+  return Math.max(3.2, heightMu * muPctOfHeight * scale);
+}
+
 function loadInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';
   const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
   return saved === 'light' ? 'light' : 'dark';
-}
-
-function loadInitialByok(): ByokConfig {
-  const fallbackPreset = AI_PROVIDER_PRESETS[0];
-  if (typeof window === 'undefined') {
-    return {
-      providerId: fallbackPreset.id,
-      baseUrl: fallbackPreset.baseUrl,
-      model: fallbackPreset.defaultModels[0],
-      rememberKeyLocally: false,
-      apiKey: '',
-    };
-  }
-  try {
-    const rawMeta = window.localStorage.getItem(BYOK_META_KEY);
-    const meta = rawMeta ? (JSON.parse(rawMeta) as Partial<ByokConfig>) : {};
-    const remember = Boolean(meta.rememberKeyLocally);
-    const key =
-      (remember ? window.localStorage.getItem(BYOK_SECRET_KEY) : window.sessionStorage.getItem(BYOK_SECRET_KEY)) ?? '';
-    return {
-      providerId: meta.providerId ?? fallbackPreset.id,
-      baseUrl: meta.baseUrl ?? fallbackPreset.baseUrl,
-      model: meta.model ?? fallbackPreset.defaultModels[0],
-      rememberKeyLocally: remember,
-      apiKey: key,
-    };
-  } catch {
-    return {
-      providerId: fallbackPreset.id,
-      baseUrl: fallbackPreset.baseUrl,
-      model: fallbackPreset.defaultModels[0],
-      rememberKeyLocally: false,
-      apiKey: '',
-    };
-  }
 }
 
 export interface StudioState {
@@ -133,6 +333,8 @@ export interface StudioState {
   activeProject: ProjectRecord | null;
   selectedBeatId: string | null;
   selectedLayerId: string | null;
+  selectedLayerIds: string[];
+  isMultiSelectMode: boolean;
   editingLayerId: string | null;
   dragStartDocSnapshot: MotionDoc | null;
 
@@ -158,8 +360,9 @@ export interface StudioState {
   brandModalState: BrandModalState;
   globalBrand: GlobalBrandProfile;
 
-  // Uncapped Multi-Provider BYOK config
+  // Isolated Per-Provider BYOK Vault
   byok: ByokConfig;
+  byokProfiles: Record<string, ByokProviderProfile>;
 
   // Flight-Recorder Ring Buffers
   uiInteractionLog: UIInteractionEvent[];
@@ -169,6 +372,7 @@ export interface StudioState {
   setTheme: (mode: ThemeMode) => void;
   toggleTheme: () => void;
   setOrbitMode: (enabled: boolean) => void;
+  setMultiSelectMode: (enabled: boolean) => void;
   setBrandModalState: (state: BrandModalState) => void;
   updateGlobalBrand: (patch: Partial<GlobalBrandProfile>) => void;
   resetGlobalBrandToM2: () => void;
@@ -184,7 +388,9 @@ export interface StudioState {
   importProjectRecord: (record: ProjectRecord) => Promise<ProjectRecord>;
 
   selectBeat: (beatId: string) => void;
-  selectLayer: (layerId: string | null) => void;
+  selectLayer: (layerId: string | null, opts?: { additive?: boolean }) => void;
+  selectAllSceneLayers: () => void;
+  centralizeSelectedLayers: () => void;
   setEditingLayerId: (layerId: string | null) => void;
 
   mutateDoc: (
@@ -199,6 +405,7 @@ export interface StudioState {
   updateSelectedLayer: (summary: string, patch: Partial<StageLayer>) => void;
   beginLayerDrag: () => void;
   updateLayerLive: (beatId: string, layerId: string, patch: Partial<StageLayer>) => void;
+  updateLayersLive: (beatId: string, patchesById: Record<string, Partial<StageLayer>>) => void;
   commitLayerDrag: (summary: string) => void;
   duplicateSelectedLayer: () => void;
   deleteSelectedLayer: () => void;
@@ -228,9 +435,11 @@ export interface StudioState {
   setProviderModalOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
 
-  // BYOK Vault
+  // Per-Provider Isolated BYOK Vault
+  selectByokProvider: (providerId: string) => void;
   updateByok: (patch: Partial<ByokConfig>) => void;
-  clearByokKey: () => void;
+  setDiscoveredModelsForProvider: (providerId: string, models: DiscoveredModel[]) => void;
+  clearByokKey: (providerId?: string) => void;
 
   // Co-Director Rail & Flight Recorder
   appendRailMessage: (role: 'user' | 'agent' | 'system', text: string) => void;
@@ -239,12 +448,16 @@ export interface StudioState {
   recordRenderDiagnostic: (entry: RenderDiagnosticEntry) => void;
 }
 
+const initialByokState = loadInitialByokState();
+
 export const useStudioStore = create<StudioState>((set, get) => ({
   theme: loadInitialTheme(),
   projects: [],
   activeProject: null,
   selectedBeatId: null,
   selectedLayerId: null,
+  selectedLayerIds: [],
+  isMultiSelectMode: false,
   editingLayerId: null,
   dragStartDocSnapshot: null,
 
@@ -267,7 +480,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   brandModalState: null,
   globalBrand: loadGlobalBrand(),
 
-  byok: loadInitialByok(),
+  byok: initialByokState.byok,
+  byokProfiles: initialByokState.byokProfiles,
   uiInteractionLog: [],
   renderDiagnostics: [],
 
@@ -288,6 +502,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setOrbitMode: (enabled) => {
     set({ isOrbitMode: enabled, editingLayerId: null });
     get().recordUIEvent('toggle_orbit_mode', { enabled });
+  },
+
+  setMultiSelectMode: (enabled) => {
+    set({ isMultiSelectMode: enabled, editingLayerId: null });
+    get().recordUIEvent('toggle_multi_select_mode', { enabled });
   },
 
   setBrandModalState: (state) => {
@@ -360,11 +579,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     const normalized: ProjectRecord = { ...proj, doc: normalizeMotionDoc(proj.doc) };
     const firstBeat = normalized.doc.beats[0];
+    const firstLayerId = firstBeat?.layers[0]?.id ?? null;
     const qa = lintMotionDoc(normalized.doc);
     set({
       activeProject: normalized,
       selectedBeatId: firstBeat?.id ?? null,
-      selectedLayerId: firstBeat?.layers[0]?.id ?? null,
+      selectedLayerId: firstLayerId,
+      selectedLayerIds: firstLayerId ? [firstLayerId] : [],
+      isMultiSelectMode: false,
       editingLayerId: null,
       undoStack: [],
       redoStack: [],
@@ -426,6 +648,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeProject: saved,
       selectedBeatId: saved.doc.beats[0]?.id ?? null,
       selectedLayerId: null,
+      selectedLayerIds: [],
+      isMultiSelectMode: false,
       editingLayerId: null,
       isOrbitMode: false,
       desktopLeftTab: 'add',
@@ -494,11 +718,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const list = await listProjects();
     const firstBeat = saved.doc.beats[0];
     const qa = lintMotionDoc(saved.doc);
+    const firstLayerId = firstBeat?.layers[0]?.id ?? null;
     set({
       projects: list,
       activeProject: saved,
       selectedBeatId: firstBeat?.id ?? null,
-      selectedLayerId: firstBeat?.layers[0]?.id ?? null,
+      selectedLayerId: firstLayerId,
+      selectedLayerIds: firstLayerId ? [firstLayerId] : [],
+      isMultiSelectMode: false,
       editingLayerId: null,
       isOrbitMode: false,
       undoStack: [],
@@ -548,12 +775,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const saved = await saveProject(record);
     const list = await listProjects();
     const firstBeat = saved.doc.beats[0];
+    const firstLayerId = firstBeat?.layers[0]?.id ?? null;
     const qa = lintMotionDoc(saved.doc);
     set({
       projects: list,
       activeProject: saved,
       selectedBeatId: firstBeat?.id ?? null,
-      selectedLayerId: firstBeat?.layers[0]?.id ?? null,
+      selectedLayerId: firstLayerId,
+      selectedLayerIds: firstLayerId ? [firstLayerId] : [],
+      isMultiSelectMode: false,
       editingLayerId: null,
       undoStack: [],
       redoStack: [],
@@ -577,27 +807,195 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
       offset += b.durationSec;
     }
+    const firstLayerId = chosenBeat?.layers[0]?.id ?? null;
     set({
       selectedBeatId: beatId,
-      selectedLayerId: chosenBeat?.layers[0]?.id ?? null,
+      selectedLayerId: firstLayerId,
+      selectedLayerIds: firstLayerId ? [firstLayerId] : [],
       editingLayerId: null,
       currentTimeSec: Number(offset.toFixed(2)),
     });
     get().recordUIEvent('select_beat', { beatId });
   },
 
-  selectLayer: (layerId) => {
-    set((state) => ({
-      selectedLayerId: layerId,
-      editingLayerId: state.selectedLayerId === layerId ? state.editingLayerId : null,
-      inspectorTab: layerId ? 'properties' : state.inspectorTab,
-      mobileActiveTab: layerId ? 'properties' : state.mobileActiveTab,
+  selectLayer: (layerId, opts) => {
+    if (layerId === null) {
+      set({
+        selectedLayerId: null,
+        selectedLayerIds: [],
+        editingLayerId: null,
+      });
+      return;
+    }
+
+    const additive = Boolean(opts?.additive || get().isMultiSelectMode);
+    set((state) => {
+      if (additive) {
+        const exists = state.selectedLayerIds.includes(layerId);
+        const nextIds = exists
+          ? state.selectedLayerIds.filter((id) => id !== layerId)
+          : [...state.selectedLayerIds, layerId];
+        const nextPrimary = exists
+          ? nextIds[nextIds.length - 1] ?? null
+          : layerId;
+        return {
+          selectedLayerId: nextPrimary,
+          selectedLayerIds: nextIds,
+          editingLayerId: null,
+          inspectorTab: nextPrimary ? 'properties' : state.inspectorTab,
+          mobileActiveTab: nextPrimary ? 'properties' : state.mobileActiveTab,
+        };
+      }
+
+      return {
+        selectedLayerId: layerId,
+        selectedLayerIds: [layerId],
+        editingLayerId: state.selectedLayerId === layerId ? state.editingLayerId : null,
+        inspectorTab: 'properties',
+        mobileActiveTab: 'properties',
+      };
+    });
+    get().recordUIEvent('select_layer', { layerId, additive });
+  },
+
+  selectAllSceneLayers: () => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const beat =
+      proj.doc.beats.find((b) => b.id === get().selectedBeatId) ?? proj.doc.beats[0];
+    if (!beat || beat.layers.length === 0) return;
+    const allIds = beat.layers.map((l) => l.id);
+    set({
+      selectedLayerIds: allIds,
+      selectedLayerId: allIds[0] ?? null,
+      editingLayerId: null,
+    });
+    get().recordUIEvent('select_all_layers', { count: allIds.length });
+  },
+
+  centralizeSelectedLayers: () => {
+    const proj = get().activeProject;
+    const beatId = get().selectedBeatId ?? proj?.doc.beats[0]?.id;
+    if (!proj || !beatId) return;
+
+    const beat = proj.doc.beats.find((b) => b.id === beatId);
+    if (!beat || beat.layers.length === 0) return;
+
+    const rawIds =
+      get().selectedLayerIds.length > 0
+        ? get().selectedLayerIds
+        : get().selectedLayerId
+        ? [get().selectedLayerId as string]
+        : [];
+    const targetIdsSet = new Set(rawIds);
+    const candidates = beat.layers.filter((l) => targetIdsSet.has(l.id) && !l.locked);
+    if (candidates.length === 0) return;
+
+    const aspect = proj.doc.format.aspectRatio;
+
+    if (candidates.length === 1) {
+      const onlyId = candidates[0].id;
+      get().mutateDoc('centralize_layers', 'Centralised layer on canvas', (draft) => ({
+        ...draft,
+        beats: draft.beats.map((b) =>
+          b.id !== beatId
+            ? b
+            : {
+                ...b,
+                layers: b.layers.map((l) =>
+                  l.id !== onlyId
+                    ? l
+                    : stageLayerSchema.parse({
+                        ...l,
+                        x: 50,
+                        y: 50,
+                        ...(l.kind === 'text' || l.kind === 'metric' ? { align: 'center' } : {}),
+                      })
+                ),
+              }
+        ),
+      }));
+      return;
+    }
+
+    // Sort selected layers top-to-bottom by their current Y position (preserving reading order!)
+    const indexed = candidates.map((layer) => ({
+      layer,
+      sceneOrder: beat.layers.findIndex((x) => x.id === layer.id),
+      rawHeightPct: estimateLayerVisualHeightPct(layer, aspect),
     }));
-    if (layerId) get().recordUIEvent('select_layer', { layerId });
+    indexed.sort((a, b) =>
+      Math.abs(a.layer.y - b.layer.y) > 0.5 ? a.layer.y - b.layer.y : a.sceneOrder - b.sceneOrder
+    );
+
+    const n = indexed.length;
+    const sumRawH = indexed.reduce((acc, item) => acc + item.rawHeightPct, 0);
+    const maxCanvasSpan = 84; // Leave clean 8% top & 8% bottom breathing room
+    const minGap = 2.4;
+    const idealGap = 4.2;
+
+    // If oversized elements exceed safe vertical height, gently scale them proportionally so 0% overlap is mathematically guaranteed!
+    const availableForItems = Math.max(24, maxCanvasSpan - minGap * (n - 1));
+    const scaleFit = sumRawH > availableForItems ? Math.max(0.45, availableForItems / sumRawH) : 1;
+
+    const fittedHeights = indexed.map((item) => item.rawHeightPct * scaleFit);
+    const sumFittedH = fittedHeights.reduce((a, b) => a + b, 0);
+    const gapPct = Math.min(
+      idealGap,
+      Math.max(minGap, (maxCanvasSpan - sumFittedH) / Math.max(1, n - 1))
+    );
+    const totalSpan = sumFittedH + gapPct * (n - 1);
+
+    let cursorTop = 50 - totalSpan / 2;
+    const placements = new Map<string, { y: number; scale: number }>();
+
+    indexed.forEach((item, idx) => {
+      const h = fittedHeights[idx];
+      const centerY = cursorTop + h / 2;
+      const nextScale = Number(
+        Math.max(0.3, Math.min(3.2, (item.layer.scale ?? 1) * scaleFit)).toFixed(2)
+      );
+      placements.set(item.layer.id, {
+        y: Number(Math.max(6, Math.min(94, centerY)).toFixed(2)),
+        scale: nextScale,
+      });
+      cursorTop += h + gapPct;
+    });
+
+    get().mutateDoc(
+      'centralize_layers',
+      `Centralised ${n} layers cleanly without overlap`,
+      (draft) => ({
+        ...draft,
+        beats: draft.beats.map((b) =>
+          b.id !== beatId
+            ? b
+            : {
+                ...b,
+                layers: b.layers.map((l) => {
+                  const p = placements.get(l.id);
+                  if (!p) return l;
+                  return stageLayerSchema.parse({
+                    ...l,
+                    x: 50,
+                    y: p.y,
+                    scale: p.scale,
+                    ...(l.kind === 'text' || l.kind === 'metric' ? { align: 'center' } : {}),
+                  });
+                }),
+              }
+        ),
+      })
+    );
   },
 
   setEditingLayerId: (layerId) => {
-    set({ editingLayerId: layerId, selectedLayerId: layerId ?? get().selectedLayerId, isPlaying: false });
+    set({
+      editingLayerId: layerId,
+      selectedLayerId: layerId ?? get().selectedLayerId,
+      selectedLayerIds: layerId ? [layerId] : get().selectedLayerIds,
+      isPlaying: false,
+    });
   },
 
   mutateDoc: (actionName, summary, updater, source = 'user') => {
@@ -630,12 +1028,24 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     const nextBeat =
       nextDoc.beats.find((b) => b.id === get().selectedBeatId) ?? nextDoc.beats[0] ?? null;
-    const layerStillExists = nextBeat?.layers.some((l) => l.id === get().selectedLayerId) ?? false;
+    const validIds = new Set((nextBeat?.layers ?? []).map((l) => l.id));
+    const filteredSelectedIds = get().selectedLayerIds.filter((id) => validIds.has(id));
+    const layerStillExists =
+      get().selectedLayerId !== null && validIds.has(get().selectedLayerId as string);
+    const fallbackPrimary = layerStillExists
+      ? get().selectedLayerId
+      : filteredSelectedIds[0] ?? nextBeat?.layers[0]?.id ?? null;
 
     set({
       activeProject: updatedProject,
       selectedBeatId: nextBeat?.id ?? null,
-      selectedLayerId: layerStillExists ? get().selectedLayerId : nextBeat?.layers[0]?.id ?? null,
+      selectedLayerId: fallbackPrimary,
+      selectedLayerIds:
+        filteredSelectedIds.length > 0
+          ? filteredSelectedIds
+          : fallbackPrimary
+          ? [fallbackPrimary]
+          : [],
       undoStack: nextUndo,
       redoStack: [],
       qaReport: qa,
@@ -694,7 +1104,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       beats: draft.beats.map((b) => (b.id === beat.id ? { ...b, layers: [...b.layers, newLayer] } : b)),
     }));
 
-    set({ selectedLayerId: newLayer.id, inspectorTab: 'properties' });
+    set({
+      selectedLayerId: newLayer.id,
+      selectedLayerIds: [newLayer.id],
+      inspectorTab: 'properties',
+    });
     return newLayer;
   },
 
@@ -731,6 +1145,27 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ? {
             ...b,
             layers: b.layers.map((l) => (l.id === layerId ? { ...l, ...patch } : l)),
+          }
+        : b
+    );
+    set({
+      activeProject: {
+        ...proj,
+        doc: { ...proj.doc, beats: nextBeats },
+      },
+    });
+  },
+
+  updateLayersLive: (beatId, patchesById) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const nextBeats = proj.doc.beats.map((b) =>
+      b.id === beatId
+        ? {
+            ...b,
+            layers: b.layers.map((l) =>
+              patchesById[l.id] ? { ...l, ...patchesById[l.id] } : l
+            ),
           }
         : b
     );
@@ -780,39 +1215,70 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   duplicateSelectedLayer: () => {
     const proj = get().activeProject;
     const beatId = get().selectedBeatId;
-    const layerId = get().selectedLayerId;
-    if (!proj || !beatId || !layerId) return;
+    if (!proj || !beatId) return;
     const beat = proj.doc.beats.find((b) => b.id === beatId);
-    const src = beat?.layers.find((l) => l.id === layerId);
-    if (!src) return;
+    if (!beat) return;
 
-    const copy = stageLayerSchema.parse({
-      ...JSON.parse(JSON.stringify(src)),
-      id: `lyr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-      name: `${src.name} Copy`,
-      x: Math.min(90, src.x + 4),
-      y: Math.min(90, src.y + 5),
-    });
+    const idsToCopy =
+      get().selectedLayerIds.length > 0
+        ? get().selectedLayerIds
+        : get().selectedLayerId
+        ? [get().selectedLayerId as string]
+        : [];
+    const sources = beat.layers.filter((l) => idsToCopy.includes(l.id));
+    if (sources.length === 0) return;
 
-    get().mutateDoc('duplicate_layer', `Duplicated layer "${src.name}"`, (draft) => ({
-      ...draft,
-      beats: draft.beats.map((b) => (b.id === beatId ? { ...b, layers: [...b.layers, copy] } : b)),
-    }));
-    set({ selectedLayerId: copy.id });
+    const nowTag = Date.now().toString(36);
+    const copies = sources.map((src, i) =>
+      stageLayerSchema.parse({
+        ...JSON.parse(JSON.stringify(src)),
+        id: `lyr_${nowTag}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+        name: `${src.name} Copy`,
+        x: Math.min(90, src.x + 4),
+        y: Math.min(90, src.y + 5),
+      })
+    );
+
+    get().mutateDoc(
+      'duplicate_layer',
+      copies.length > 1
+        ? `Duplicated ${copies.length} selected layers`
+        : `Duplicated layer "${sources[0].name}"`,
+      (draft) => ({
+        ...draft,
+        beats: draft.beats.map((b) => (b.id === beatId ? { ...b, layers: [...b.layers, ...copies] } : b)),
+      })
+    );
+    const newIds = copies.map((c) => c.id);
+    set({ selectedLayerId: newIds[0] ?? null, selectedLayerIds: newIds });
   },
 
   deleteSelectedLayer: () => {
     const proj = get().activeProject;
     const beatId = get().selectedBeatId;
-    const layerId = get().selectedLayerId;
-    if (!proj || !beatId || !layerId) return;
-    get().mutateDoc('delete_layer', 'Deleted selected canvas layer', (draft) => ({
-      ...draft,
-      beats: draft.beats.map((b) =>
-        b.id === beatId ? { ...b, layers: b.layers.filter((l) => l.id !== layerId) } : b
-      ),
-    }));
-    set({ editingLayerId: null });
+    if (!proj || !beatId) return;
+    const idsToDelete = new Set(
+      get().selectedLayerIds.length > 0
+        ? get().selectedLayerIds
+        : get().selectedLayerId
+        ? [get().selectedLayerId as string]
+        : []
+    );
+    if (idsToDelete.size === 0) return;
+
+    get().mutateDoc(
+      'delete_layer',
+      idsToDelete.size > 1
+        ? `Deleted ${idsToDelete.size} selected canvas layers`
+        : 'Deleted selected canvas layer',
+      (draft) => ({
+        ...draft,
+        beats: draft.beats.map((b) =>
+          b.id === beatId ? { ...b, layers: b.layers.filter((l) => !idsToDelete.has(l.id)) } : b
+        ),
+      })
+    );
+    set({ editingLayerId: null, selectedLayerIds: [] });
   },
 
   reorderSelectedLayer: (dir) => {
@@ -1104,42 +1570,103 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().recordUIEvent('export_modal', { open });
   },
 
-  updateByok: (patch) => {
-    const next: ByokConfig = { ...get().byok, ...patch };
-    set({ byok: next });
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(
-        BYOK_META_KEY,
-        JSON.stringify({
-          providerId: next.providerId,
-          baseUrl: next.baseUrl,
-          model: next.model,
-          rememberKeyLocally: next.rememberKeyLocally,
-        })
-      );
-      if (next.rememberKeyLocally) {
-        window.localStorage.setItem(BYOK_SECRET_KEY, next.apiKey);
-        window.sessionStorage.removeItem(BYOK_SECRET_KEY);
-      } else {
-        window.sessionStorage.setItem(BYOK_SECRET_KEY, next.apiKey);
-        window.localStorage.removeItem(BYOK_SECRET_KEY);
-      }
-    }
-    get().recordUIEvent('byok_config_updated', {
-      providerId: next.providerId,
-      model: next.model,
-      hasKey: next.apiKey.trim().length > 0,
-      rememberLocally: next.rememberKeyLocally,
+  selectByokProvider: (providerId) => {
+    const profiles = { ...get().byokProfiles };
+    const existing = profiles[providerId] ?? createEmptyProviderProfile(providerId);
+    profiles[providerId] = existing;
+
+    const isolatedByok: ByokConfig = {
+      providerId: existing.providerId,
+      baseUrl: existing.baseUrl,
+      model: existing.model,
+      rememberKeyLocally: existing.rememberKeyLocally,
+      apiKey: existing.apiKey,
+    };
+
+    set({ byok: isolatedByok, byokProfiles: profiles });
+    persistByokProfiles(providerId, profiles);
+    get().recordUIEvent('byok_provider_switched', {
+      providerId,
+      hasConfiguredKey: isolatedByok.apiKey.trim().length > 0,
+      model: isolatedByok.model,
     });
   },
 
-  clearByokKey: () => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(BYOK_SECRET_KEY);
-      window.sessionStorage.removeItem(BYOK_SECRET_KEY);
-    }
-    set({ byok: { ...get().byok, apiKey: '' } });
-    get().recordUIEvent('byok_key_cleared');
+  updateByok: (patch) => {
+    const current = get().byok;
+    const profiles = { ...get().byokProfiles };
+
+    // If switching providerId via updateByok, load that target provider's OWN isolated profile first!
+    const targetProviderId = patch.providerId ?? current.providerId;
+    const baseProfile =
+      targetProviderId !== current.providerId
+        ? profiles[targetProviderId] ?? createEmptyProviderProfile(targetProviderId)
+        : profiles[current.providerId] ?? { ...current, discoveredModels: [] };
+
+    const updatedProfile: ByokProviderProfile = {
+      ...baseProfile,
+      ...(patch.baseUrl !== undefined ? { baseUrl: patch.baseUrl } : {}),
+      ...(patch.model !== undefined ? { model: patch.model } : {}),
+      ...(patch.rememberKeyLocally !== undefined
+        ? { rememberKeyLocally: patch.rememberKeyLocally }
+        : {}),
+      ...(patch.apiKey !== undefined ? { apiKey: patch.apiKey } : {}),
+      providerId: targetProviderId,
+    };
+
+    profiles[targetProviderId] = updatedProfile;
+
+    const nextByok: ByokConfig = {
+      providerId: updatedProfile.providerId,
+      baseUrl: updatedProfile.baseUrl,
+      model: updatedProfile.model,
+      rememberKeyLocally: updatedProfile.rememberKeyLocally,
+      apiKey: updatedProfile.apiKey,
+    };
+
+    set({ byok: nextByok, byokProfiles: profiles });
+    persistByokProfiles(targetProviderId, profiles);
+
+    get().recordUIEvent('byok_config_updated', {
+      providerId: nextByok.providerId,
+      model: nextByok.model,
+      hasKey: nextByok.apiKey.trim().length > 0,
+      rememberLocally: nextByok.rememberKeyLocally,
+    });
+  },
+
+  setDiscoveredModelsForProvider: (providerId, models) => {
+    const profiles = { ...get().byokProfiles };
+    const existing = profiles[providerId] ?? createEmptyProviderProfile(providerId);
+    profiles[providerId] = {
+      ...existing,
+      discoveredModels: models,
+    };
+    set({ byokProfiles: profiles });
+    persistByokProfiles(get().byok.providerId, profiles);
+    get().recordUIEvent('byok_models_discovered', {
+      providerId,
+      count: models.length,
+    });
+  },
+
+  clearByokKey: (providerId) => {
+    const targetId = providerId ?? get().byok.providerId;
+    const profiles = { ...get().byokProfiles };
+    const existing = profiles[targetId] ?? createEmptyProviderProfile(targetId);
+    const preset = AI_PROVIDER_PRESETS.find((p) => p.id === targetId);
+    profiles[targetId] = {
+      ...existing,
+      apiKey: '',
+      discoveredModels: preset?.publicModelCatalog ? existing.discoveredModels : [],
+    };
+    const isActive = targetId === get().byok.providerId;
+    set({
+      byokProfiles: profiles,
+      ...(isActive ? { byok: { ...get().byok, apiKey: '' } } : {}),
+    });
+    persistByokProfiles(get().byok.providerId, profiles);
+    get().recordUIEvent('byok_key_cleared', { providerId: targetId });
   },
 
   appendRailMessage: (role, text) => {

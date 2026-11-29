@@ -30,17 +30,17 @@ describe('Milestone 1 — Core MotionDoc, Persistence, Undo/Redo & Flight-Record
     }
   });
 
-  it('includes first-class Meta AI (api.meta.ai) and Meta Llama Official API presets in uncapped BYOK catalog', () => {
+  it('includes first-class Meta AI (api.meta.ai) and Meta Llama Official API presets with zero hardcoded model lists', () => {
     const metaAi = AI_PROVIDER_PRESETS.find((p) => p.id === 'meta-ai');
     const metaLlama = AI_PROVIDER_PRESETS.find((p) => p.id === 'meta-llama');
 
     expect(metaAi).toBeDefined();
     expect(metaAi?.baseUrl).toBe('https://api.meta.ai/v1');
-    expect(metaAi?.defaultModels).toContain('muse-spark-1.3');
+    expect('defaultModels' in (metaAi ?? {})).toBe(false);
 
     expect(metaLlama).toBeDefined();
     expect(metaLlama?.baseUrl).toBe('https://api.llama.com/compat/v1');
-    expect(metaLlama?.defaultModels).toContain('Llama-4-Maverick-17B-128E-Instruct-FP8');
+    expect('defaultModels' in (metaLlama ?? {})).toBe(false);
   });
 
   it('persists and recovers projects cleanly through IndexedDB', async () => {

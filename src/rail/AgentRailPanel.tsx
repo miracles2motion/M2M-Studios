@@ -12,6 +12,8 @@ export const AgentRailPanel: React.FC = () => {
   const appendRailMessage = useStudioStore((s) => s.appendRailMessage);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
+  const selectAllSceneLayers = useStudioStore((s) => s.selectAllSceneLayers);
+  const centralizeSelectedLayers = useStudioStore((s) => s.centralizeSelectedLayers);
   const recordAIFlight = useStudioStore((s) => s.recordAIFlight);
 
   if (!activeProject) return null;
@@ -191,6 +193,15 @@ export const AgentRailPanel: React.FC = () => {
         'agent'
       );
       appliedNote = 'Placed freeform asymmetric layers at top-left (36%, 22%) and bottom-right (68%, 78%).';
+    } else if (
+      lower.includes('centralise') ||
+      lower.includes('centralize') ||
+      lower.includes('center all') ||
+      lower.includes('centre all')
+    ) {
+      selectAllSceneLayers();
+      centralizeSelectedLayers();
+      appliedNote = 'Centralised all layers on this beat cleanly without overlapping.';
     } else {
       const nowTag = Date.now().toString(36);
       mutateDoc(
@@ -264,7 +275,7 @@ export const AgentRailPanel: React.FC = () => {
       at: Date.now(),
       phase: 'patch',
       provider: hasKey ? byok.providerId : 'keyless-local-director',
-      model: hasKey ? byok.model : 'deterministic-m2-scene-director',
+      model: hasKey ? byok.model || 'live-discovered-model' : 'deterministic-m2-scene-director',
       httpStatus: 200,
       timing: { ttftMs: elapsed, totalMs: elapsed, streamChunks: 1, aborted: false },
       promptDigest: {
@@ -325,7 +336,11 @@ export const AgentRailPanel: React.FC = () => {
           onClick={() => setProviderModalOpen(true)}
         >
           <KeyRound size={12} style={{ color: hasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-muted)' }} />
-          <span>{hasKey ? `${activePreset.id} · Saved` : 'BYOK Vault'}</span>
+          <span>
+            {hasKey
+              ? `${activePreset.id}${byok.model ? ` · ${byok.model.split('/').pop()}` : ' · Key Set'}`
+              : 'BYOK Vault'}
+          </span>
         </button>
       </div>
 

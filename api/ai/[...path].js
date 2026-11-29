@@ -20,6 +20,11 @@ const ALLOWED_UPSTREAM_HOSTS = new Set([
   'api.groq.com',
   'api.mistral.ai',
   'api.x.ai',
+  'api.deepseek.com',
+  'api.together.xyz',
+  'api.fireworks.ai',
+  'api.cerebras.ai',
+  'api.sambanova.ai',
   'api.elevenlabs.io',
 ]);
 
@@ -107,6 +112,127 @@ export async function handleAiProxy(req, res) {
       houseKeyPresent: false,
       usageCap: null,
       allowedHosts: Array.from(ALLOWED_UPSTREAM_HOSTS),
+    });
+  }
+
+  // Live Dynamic Model Discovery across all supported BYOK providers (zero hardcoded stale lists!)
+  if (route === '/models' && req.method === 'POST') {
+    const started = Date.now();
+    const body = await readBody(req);
+    const key = extractUserKey(req, body);
+    const providerId = String(body.providerId || 'openai');
+    const baseUrl = String(body.baseUrl || 'https://api.openai.com/v1');
+    const isPublicCatalog = providerId === 'openrouter' || baseUrl.includes('openrouter.ai');
+
+    if (!key && !isPublicCatalog) {
+      return sendJson(res, 401, {
+        ok: false,
+        code: 'missing_byok_key',
+        detail: 'Enter this provider API key first to discover available models.',
+      });
+    }
+
+    let targetUrl = '';
+    let headers = { Accept: 'application/json' };
+
+    if (providerId === 'anthropic' || baseUrl.includes('api.anthropic.com')) {
+      const root = baseUrl.replace(/\/+$/, '');
+      targetUrl = validateAllowedUrl(
+        root.endsWith('/v1') ? `${root}/models?limit=100` : `${root}/v1/models?limit=100`
+      );
+      headers = {
+        Accept: 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+      };
+    } else if (providerId === 'gemini' || baseUrl.includes('generativelanguage.googleapis.com')) {
+      const root = baseUrl.replace(/\/openai\/?$/, '').replace(/\/+$/, '');
+      targetUrl = validateAllowedUrl(`${root}/models?pageSize=100&key=${encodeURIComponent(key)}`);
+    } else {
+      const root = normalizeOpenAiRoot(baseUrl);
+      targetUrl = validateAllowedUrl(`${root}/models`);
+      if (key) {
+        headers = {
+          Accept: 'application/json',
+          Authorization: `Bearer ${key}`,
+        };
+      }
+    }
+
+    const upstreamRes = await fetch(targetUrl, { method: 'GET', headers });
+    const elapsedMs = Date.now() - started;
+
+    if (!upstreamRes.ok) {
+      const errSnippet = (await upstreamRes.text().catch(() => '')).slice(0, 400);
+      return sendJson(res, upstreamRes.status, {
+        ok: false,
+        status: upstreamRes.status,
+        fault: classifyFault(upstreamRes.status),
+        ms: elapsedMs,
+        detail: errSnippet || `HTTP ${upstreamRes.status} while listing models.`,
+      });
+    }
+
+    const rawJson = await upstreamRes.json();
+    const rawList = Array.isArray(rawJson?.data)
+      ? rawJson.data
+      : Array.isArray(rawJson?.models)
+      ? rawJson.models
+      : Array.isArray(rawJson)
+      ? rawJson
+      : [];
+
+    const nonChatNoise = /^(text-embedding|embedding-|omni-moderation|text-moderation|whisper-|tts-|dall-e-|davinci-|babbage-)/i;
+    const models = [];
+    const seen = new Set();
+
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+
+      // Filter Gemini models that do not support generateContent
+      if (
+        Array.isArray(item.supportedGenerationMethods) &&
+        !item.supportedGenerationMethods.includes('generateContent')
+      ) {
+        continue;
+      }
+
+      const rawId = String(item.id || item.name || '').trim();
+      if (!rawId) continue;
+      const cleanId =
+        providerId === 'gemini' || baseUrl.includes('generativelanguage.googleapis.com')
+          ? rawId.replace(/^models\//, '')
+          : rawId;
+
+      if (!cleanId || seen.has(cleanId) || nonChatNoise.test(cleanId)) continue;
+      seen.add(cleanId);
+
+      const label = String(item.display_name || item.displayName || item.name || cleanId).trim();
+      const contextLength =
+        typeof item.context_length === 'number'
+          ? item.context_length
+          : typeof item.context_window === 'number'
+          ? item.context_window
+          : typeof item.inputTokenLimit === 'number'
+          ? item.inputTokenLimit
+          : undefined;
+
+      models.push({
+        id: cleanId,
+        label: label.replace(/^models\//, ''),
+        contextLength,
+        ownedBy: typeof item.owned_by === 'string' ? item.owned_by : undefined,
+      });
+    }
+
+    models.sort((a, b) => a.id.localeCompare(b.id));
+
+    return sendJson(res, 200, {
+      ok: true,
+      providerId,
+      ms: elapsedMs,
+      count: models.length,
+      models,
     });
   }
 
