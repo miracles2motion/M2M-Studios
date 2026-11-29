@@ -114,22 +114,25 @@ Users are never locked into a single vendor. Opening **Settings -> AI Providers*
 
 ### 3.1 Supported Providers & Preset Catalog
 
-| Provider | Auth Input | Endpoint / Transport | Recommended Default Models | Vision (Ref Video) | Optional TTS |
+| Provider | Auth Input | Endpoint / Transport | Recommended Default Models | Vision (Ref Video) | Optional TTS / Image |
 | :--- | :--- | :--- | :--- | :---: | :---: |
+| **Meta AI (`api.meta.ai`)** | API Key | `/api/ai/stream` -> `api.meta.ai/v1` | `muse-spark-1.3`, `muse-wonder-1.0` | Yes | Image (`muse-image-1.0`) |
+| **Meta Llama API** | `LLM\|...` | `/api/ai/stream` -> `api.llama.com/compat/v1` | `Llama-4-Maverick-17B-128E-Instruct-FP8`, `Llama-4-Scout-17B-16E-Instruct-FP8`, `Llama-3.3-70B-Instruct` | Yes (Llama 4) | — |
 | **Anthropic Claude** | `sk-ant-...` | `/api/ai/stream` -> `api.anthropic.com/v1/messages` | `claude-sonnet-4-5`, `claude-opus-4-5`, `claude-haiku-4-5` | Yes | — |
-| **Google Gemini** | `AIza...` | `/api/ai/stream` -> `generativelanguage.googleapis.com` | `gemini-2.5-pro`, `gemini-2.5-flash` | Yes (Native Video/Frames) | Yes (Gemini Audio) |
-| **OpenAI** | `sk-...` | `/api/ai/stream` -> `api.openai.com/v1/chat/completions` | `gpt-4.1`, `gpt-4o`, `o4-mini` | Yes | Yes (`gpt-4o-mini-tts`) |
-| **NVIDIA NIM** | `nvapi-...` | `/api/ai/stream` -> `integrate.api.nvidia.com/v1` | `meta/llama-3.3-70b-instruct`, `deepseek-ai/deepseek-r1`, `qwen/qwen2.5-72b-instruct` | Yes (Llama Vision / NVLM) | Optional Riva |
+| **Google Gemini** | `AIza...` | `/api/ai/stream` -> `generativelanguage.googleapis.com` | `gemini-2.5-pro`, `gemini-2.5-flash` | Yes (Native Video/Frames) | TTS + Imagen |
+| **OpenAI** | `sk-...` | `/api/ai/stream` -> `api.openai.com/v1/chat/completions` | `gpt-4.1`, `gpt-4o`, `o4-mini` | Yes | `gpt-4o-mini-tts` + `gpt-image-1` |
+| **NVIDIA NIM** | `nvapi-...` | `/api/ai/stream` -> `integrate.api.nvidia.com/v1` | `meta/llama-3.3-70b-instruct`, `deepseek-ai/deepseek-r1`, `qwen/qwen2.5-72b-instruct` | Yes (Llama Vision / NVLM) | Riva / Flux |
 | **OpenRouter** | `sk-or-...` | `/api/ai/stream` -> `openrouter.ai/api/v1` | Any model slug + live model picker | Model-dependent | — |
 | **Groq / Mistral / xAI / Together** | API Key | OpenAI-compatible preset | `llama-3.3-70b-versatile`, `mistral-large-latest`, `grok-3` | Model-dependent | — |
 | **Custom / Local (Ollama / LM Studio)** | Optional Key | Direct browser fetch (`localhost:11434/v1`) or proxy | Any custom model ID | Optional | — |
 | **ElevenLabs (Optional Audio Key)** | `xi-...` | `/api/ai/tts` -> `api.elevenlabs.io` | `eleven_multilingual_v2`, `eleven_flash_v2_5` | — | Studio Voiceover |
 
-### 3.2 Stateless Streaming Proxy & Key Security (`server/aiProxy.ts` -> `api/ai/[...path].js`)
-* **Why a proxy matters:** Calling NVIDIA NIM, Anthropic, or custom endpoints directly from browser `fetch()` triggers CORS errors in production browsers.
-* **Zero Server Persistence:** User API keys live **strictly on the client** (`sessionStorage` by default so closing the tab forgets it, or user-toggled `localStorage` encrypted vault). On a request, the key travels in an ephemeral header over HTTPS to our stateless `/api/ai/stream` function, which normalizes provider SSE chunks (`<think>...</think>` reasoning stripping for DeepSeek R1 / o-series, token usage extraction, error codes) into a single unified OpenUI stream (`@openuidev/react-headless` custom `StreamProtocolAdapter`) and never logs or stores keys.
-* **Live Key Verifier & Model Discovery:** Clicking **"Test Connection"** runs a 5-token ping (`POST /api/ai/keytest`), verifies latency, and (where supported by `/v1/models`) populates available models automatically.
-* **Optional Server House Key:** Just like Museware, if *you* deploy a public demo on Vercel, you can optionally set `HOUSE_PROVIDER` + `HOUSE_API_KEY` + `HOUSE_DAILY_CAP_USD` in `.env`—or leave it unset so visitors use the **Offline Studio Engine** until they paste their own key.
+### 3.2 Pure Unlimited BYOK, Stateless Streaming Proxy & Zero-Env Vercel Deploy (`vercel.json` + `api/ai/[...path].js`)
+* **100% Pure User BYOK — Zero Server Keys, Zero Artificial Caps:** We supply **no server-side keys** and impose **zero usage limits, token budgets, or daily caps** in our code! Users plug in their own key and have unlimited usage until their own upstream key expires (`401/403`), exhausts upstream credits (`402`), or hits upstream provider rate-limits (`429`). Just like `Museware`’s `isKeyFault` classifier, our proxy distinguishes true upstream key/quota statuses (`401/402/403/429`) from payload/model errors (`400/404/5xx`) so a valid key is never falsely blamed.
+* **Why a stateless proxy matters:** Calling Meta AI, NVIDIA NIM, Anthropic, or custom endpoints directly from browser `fetch()` triggers CORS errors in production browsers.
+* **Zero Server Persistence:** User API keys live **strictly on the client** (`sessionStorage` by default so closing the tab forgets it, or user-toggled `localStorage` vault). On a request, the key travels in an ephemeral header over HTTPS to our stateless `/api/ai/stream` Vercel function, which normalizes provider SSE chunks (`<think>...</think>` reasoning stripping for DeepSeek R1 / o-series, token usage extraction, error codes) into a single unified OpenUI stream and never logs or stores keys on the server.
+* **Live Key Verifier (`4s` Deadline Probe) & Model Discovery:** Clicking **"Test Connection"** runs a fast `4000ms`-bounded ping (`POST /api/ai/keytest`), verifies latency, and (where supported by `/v1/models`) populates available models automatically.
+* **Zero-Config Vercel Deployment (`vercel.json` Ready Out of the Box):** Ships with a pre-configured `vercel.json` (`framework: "vite"`, `outputDirectory: "dist"`, `api/**/*.js` `maxDuration: 60`, `no-store` headers on `/api/ai/*`, immutable caching on `/assets/*`, and SPA rewrites so refreshing `/projects` or `/studio/:id` never 404s). Importing `miracles2motion/M2M-Studios` on Vercel deploys in 1 click with **zero environment variables needed**!
 
 ### 3.3 Keyless Offline Studio Engine (First-Run Magic)
 Visitors with **no API key** never hit a paywall or dead screen:
