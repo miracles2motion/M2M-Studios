@@ -16,6 +16,8 @@ coverage/
 .vite/
 .vercel/
 .cache/
+.npm/
+.local/
 
 # Logs & OS files
 *.log

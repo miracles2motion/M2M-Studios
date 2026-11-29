@@ -1,0 +1,104 @@
+import { openDB, type IDBPDatabase } from 'idb';
+import { createStarterProjectRecord } from '../data/starterProjects';
+import { motionDocSchema, projectRecordSchema, type ProjectRecord } from '../types/motionDoc';
+import { redactSecrets } from './redactSecrets';
+
+const DB_NAME = 'm2m-studio-db';
+const DB_VERSION = 1;
+const STORE_PROJECTS = 'projects';
+
+let dbPromise: Promise<IDBPDatabase> | null = null;
+
+function getDb(): Promise<IDBPDatabase> {
+  if (!dbPromise) {
+    dbPromise = openDB(DB_NAME, DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains(STORE_PROJECTS)) {
+          const store = db.createObjectStore(STORE_PROJECTS, { keyPath: 'id' });
+          store.createIndex('updatedAt', 'updatedAt');
+        }
+      },
+    });
+  }
+  return dbPromise;
+}
+
+/**
+ * Non-destructive recovery parser modeled on Museware's recoverProject()
+ */
+export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
+  const strict = projectRecordSchema.safeParse(raw);
+  if (strict.success) return strict.data;
+
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Record<string, unknown>;
+  const id = typeof candidate.id === 'string' && candidate.id.length > 0 ? candidate.id : `proj_${Date.now()}`;
+  const docResult = motionDocSchema.safeParse(candidate.doc);
+  if (!docResult.success) return null;
+
+  const now = Date.now();
+  return {
+    id,
+    createdAt: typeof candidate.createdAt === 'number' ? candidate.createdAt : now,
+    updatedAt: typeof candidate.updatedAt === 'number' ? candidate.updatedAt : now,
+    doc: docResult.data,
+    rail: Array.isArray(candidate.rail) ? (candidate.rail as ProjectRecord['rail']) : [],
+    opLog: Array.isArray(candidate.opLog) ? (candidate.opLog as ProjectRecord['opLog']) : [],
+    aiFlightLog: Array.isArray(candidate.aiFlightLog) ? (candidate.aiFlightLog as ProjectRecord['aiFlightLog']) : [],
+  };
+}
+
+export async function listProjects(): Promise<ProjectRecord[]> {
+  const db = await getDb();
+  const all = await db.getAll(STORE_PROJECTS);
+  const recovered: ProjectRecord[] = [];
+  for (const item of all) {
+    const rec = recoverProjectRecord(item);
+    if (rec) recovered.push(rec);
+  }
+  if (recovered.length === 0) {
+    const starter = createStarterProjectRecord('editorial-explainer-9x16');
+    await saveProject(starter);
+    return [starter];
+  }
+  return recovered.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function getProject(id: string): Promise<ProjectRecord | null> {
+  const db = await getDb();
+  const raw = await db.get(STORE_PROJECTS, id);
+  if (!raw) return null;
+  return recoverProjectRecord(raw);
+}
+
+export async function saveProject(project: ProjectRecord): Promise<ProjectRecord> {
+  const db = await getDb();
+  const sanitized = redactSecrets({
+    ...project,
+    updatedAt: Date.now(),
+  });
+  await db.put(STORE_PROJECTS, sanitized);
+  return sanitized;
+}
+
+export async function deleteProject(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete(STORE_PROJECTS, id);
+}
+
+export async function duplicateProject(id: string): Promise<ProjectRecord | null> {
+  const existing = await getProject(id);
+  if (!existing) return null;
+  const now = Date.now();
+  const copy: ProjectRecord = {
+    ...JSON.parse(JSON.stringify(existing)),
+    id: `proj_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: now,
+    updatedAt: now,
+    doc: {
+      ...existing.doc,
+      title: `${existing.doc.title} (Copy)`,
+    },
+  };
+  return saveProject(copy);
+}
