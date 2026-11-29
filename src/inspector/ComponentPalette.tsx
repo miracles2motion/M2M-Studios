@@ -54,7 +54,6 @@ export const ComponentPalette: React.FC = () => {
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const selectLayer = useStudioStore((s) => s.selectLayer);
-  const setEditingLayerId = useStudioStore((s) => s.setEditingLayerId);
   const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
   const addLayerToSelectedBeat = useStudioStore((s) => s.addLayerToSelectedBeat);
   const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
@@ -72,7 +71,7 @@ export const ComponentPalette: React.FC = () => {
     fontSizeMu: number,
     fontWeight: number
   ) => {
-    const created = addLayerToSelectedBeat({
+    addLayerToSelectedBeat({
       kind: 'text',
       name,
       text,
@@ -83,7 +82,7 @@ export const ComponentPalette: React.FC = () => {
       align: 'left',
       entrance: 'wordBlurRise',
     });
-    if (created) setEditingLayerId(created.id);
+    setInspectorTab('properties');
   };
 
   const handleAddMetric = () => {
@@ -109,15 +108,14 @@ export const ComponentPalette: React.FC = () => {
       name: label,
       assembly3d,
       material3d,
-      text3dContent: assembly3d === 'ExtrudedText3D' ? 'FOCUS' : undefined,
-      widthPct: 60,
-      entrance: 'popSpring',
+      text3dContent: assembly3d === 'ExtrudedText3D' ? 'STUDIO' : undefined,
+      widthPct: 58,
+      spinSpeed: 0,
+      squashIntensity: 0,
+      entrance: 'none',
     });
     if (created) {
       setInspectorTab('properties');
-      if (assembly3d === 'ExtrudedText3D') {
-        setEditingLayerId(created.id);
-      }
     }
   };
 
@@ -135,8 +133,10 @@ export const ComponentPalette: React.FC = () => {
         assembly3d: 'CustomGlb',
         material3d: 'pixarSoftClay',
         glbDataUrl: dataUrl,
-        widthPct: 60,
-        entrance: 'popSpring',
+        widthPct: 58,
+        spinSpeed: 0,
+        squashIntensity: 0,
+        entrance: 'none',
       });
       setInspectorTab('properties');
     };

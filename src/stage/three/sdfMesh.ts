@@ -48,56 +48,43 @@ export function sdTorusXY(x: number, y: number, z: number, majorR: number, minor
   return Math.hypot(q, z) - minorR;
 }
 
-/**
- * Curated smooth boolean SDF hardware & tactile sculpture definitions
- * (ported conceptually from `mesh_from_sdf.py` with curved recessed pockets).
- */
 export function getPresetSdf(preset: SdfSculpturePreset): SdfFn {
   switch (preset) {
     case 'hardwarePod':
       return (x, y, z) => {
-        // Smooth capsule-box audio/hardware pod with recessed acoustic front pocket & base plinth
-        const body = sdRoundBox(x, y, z, 0.72, 0.86, 0.52, 0.28);
-        const topDome = sdSphere(x, y - 0.35, z, 0.66);
-        const hull = smin(body, topDome, 0.24);
-        // Recessed front circular grille pocket sunk smoothly into +Z face
-        const frontPocket = sdSphere(x, y + 0.12, z - 0.56, 0.38);
-        const carved = smaxSubtract(hull, frontPocket, 0.07);
-        // Subtle lower status pill indentation
-        const ledSlot = sdRoundBox(x, y + 0.58, z - 0.5, 0.18, 0.045, 0.1, 0.03);
-        return smaxSubtract(carved, ledSlot, 0.03);
+        const body = sdRoundBox(x, y, z, 0.72, 0.84, 0.5, 0.28);
+        const frontPocket = sdSphere(x, y + 0.08, z - 0.54, 0.34);
+        return smaxSubtract(body, frontPocket, 0.06);
       };
 
     case 'metaballSculpture':
       return (x, y, z) => {
-        const c0 = sdSphere(x, y + 0.05, z, 0.54);
-        const c1 = sdSphere(x - 0.52, y - 0.34, z + 0.16, 0.36);
-        const c2 = sdSphere(x + 0.54, y + 0.32, z - 0.14, 0.38);
-        const c3 = sdTorusXY(x, y, z, 0.68, 0.14);
-        return smin(smin(smin(c0, c1, 0.32), c2, 0.32), c3, 0.22);
+        const c0 = sdSphere(x, y, z, 0.5);
+        const c1 = sdSphere(x - 0.52, y - 0.32, z + 0.14, 0.34);
+        const c2 = sdSphere(x + 0.52, y + 0.3, z - 0.12, 0.36);
+        const c3 = sdTorusXY(x, y, z, 0.66, 0.13);
+        return smin(smin(smin(c0, c1, 0.3), c2, 0.3), c3, 0.2);
       };
 
     case 'monolithDevice':
       return (x, y, z) => {
-        // Chamfered hardware slab with recessed display bezel & side button
-        const slab = sdRoundBox(x, y, z, 0.64, 0.98, 0.18, 0.12);
-        const screenPocket = sdRoundBox(x, y - 0.04, z - 0.17, 0.52, 0.82, 0.08, 0.05);
-        const sideCrown = sdRoundBox(x - 0.67, y - 0.25, z, 0.06, 0.14, 0.06, 0.025);
-        return smin(smaxSubtract(slab, screenPocket, 0.035), sideCrown, 0.04);
+        const slab = sdRoundBox(x, y, z, 0.62, 0.96, 0.18, 0.11);
+        const screenPocket = sdRoundBox(x, y - 0.03, z - 0.17, 0.5, 0.8, 0.07, 0.04);
+        return smaxSubtract(slab, screenPocket, 0.03);
       };
   }
 }
 
 /**
- * Dual-Grid Surface-Nets Iso-Surface Extractor -> Watertight Smooth THREE.BufferGeometry
- * Uses analytical central-difference SDF gradients for silky specular shading!
+ * Dual-Grid Surface-Nets Iso-Surface Extractor with Tangent-Plane SDF Projection
+ * so extracted organic meshes are ultra-smooth with zero voxel staircasing!
  */
 export function extractSurfaceNetsGeometry(
   sdf: SdfFn,
-  resolution = 32,
+  resolution = 38,
   bound = 1.25
 ): THREE.BufferGeometry {
-  const n = Math.max(12, Math.min(48, resolution));
+  const n = Math.max(12, Math.min(52, resolution));
   const step = (bound * 2) / (n - 1);
   const origin = -bound;
 
@@ -115,7 +102,6 @@ export function extractSurfaceNetsGeometry(
     }
   }
 
-  // Dual cell map: each cell (cx, cy, cz) in [0..n-2]^3 that straddles 0 gets a vertex index
   const cellCount = (n - 1) * (n - 1) * (n - 1);
   const cellVertIndex = new Int32Array(cellCount).fill(-1);
   const cellIdx = (cx: number, cy: number, cz: number) => cx + (n - 1) * (cy + (n - 1) * cz);
@@ -138,7 +124,7 @@ export function extractSurfaceNetsGeometry(
     [1, 1, 0, 1, 1, 1],
   ];
 
-  const eps = step * 0.35;
+  const eps = step * 0.3;
 
   for (let cz = 0; cz < n - 1; cz++) {
     for (let cy = 0; cy < n - 1; cy++) {
@@ -173,11 +159,24 @@ export function extractSurfaceNetsGeometry(
         }
 
         if (crossings === 0) continue;
-        const px = sx / crossings;
-        const py = sy / crossings;
-        const pz = sz / crossings;
+        let px = sx / crossings;
+        let py = sy / crossings;
+        let pz = sz / crossings;
 
-        // Analytical central-difference SDF normal
+        // Newton projection step onto the exact f(p) = 0 iso-surface removes grid bumpiness!
+        for (let iter = 0; iter < 2; iter++) {
+          const val = sdf(px, py, pz);
+          const gx = (sdf(px + eps, py, pz) - sdf(px - eps, py, pz)) / (2 * eps);
+          const gy = (sdf(px, py + eps, pz) - sdf(px, py - eps, pz)) / (2 * eps);
+          const gz = (sdf(px, py, pz + eps) - sdf(px, py, pz - eps)) / (2 * eps);
+          const g2 = gx * gx + gy * gy + gz * gz;
+          if (g2 > 1e-6) {
+            px -= (val * gx) / g2;
+            py -= (val * gy) / g2;
+            pz -= (val * gz) / g2;
+          }
+        }
+
         const nx = sdf(px + eps, py, pz) - sdf(px - eps, py, pz);
         const ny = sdf(px, py + eps, pz) - sdf(px, py - eps, pz);
         const nz = sdf(px, py, pz + eps) - sdf(px, py, pz - eps);
@@ -201,13 +200,10 @@ export function extractSurfaceNetsGeometry(
     }
   };
 
-  // Connect 4 dual cells around each interior sign-changing grid edge
   for (let iz = 1; iz < n - 1; iz++) {
     for (let iy = 1; iy < n - 1; iy++) {
       for (let ix = 1; ix < n - 1; ix++) {
         const v0 = grid[idx3(ix, iy, iz)];
-
-        // +X edge
         const vx = grid[idx3(ix + 1, iy, iz)];
         if ((v0 < 0) !== (vx < 0)) {
           emitQuad(
@@ -218,8 +214,6 @@ export function extractSurfaceNetsGeometry(
             v0 > vx
           );
         }
-
-        // +Y edge
         const vy = grid[idx3(ix, iy + 1, iz)];
         if ((v0 < 0) !== (vy < 0)) {
           emitQuad(
@@ -230,8 +224,6 @@ export function extractSurfaceNetsGeometry(
             v0 > vy
           );
         }
-
-        // +Z edge
         const vz = grid[idx3(ix, iy, iz + 1)];
         if ((v0 < 0) !== (vz < 0)) {
           emitQuad(
@@ -259,7 +251,7 @@ const sdfGeometryCache = new Map<SdfSculpturePreset, THREE.BufferGeometry>();
 export function getCachedSdfGeometry(preset: SdfSculpturePreset): THREE.BufferGeometry {
   const existing = sdfGeometryCache.get(preset);
   if (existing) return existing;
-  const built = extractSurfaceNetsGeometry(getPresetSdf(preset), 34, 1.22);
+  const built = extractSurfaceNetsGeometry(getPresetSdf(preset), 40, 1.24);
   sdfGeometryCache.set(preset, built);
   return built;
 }

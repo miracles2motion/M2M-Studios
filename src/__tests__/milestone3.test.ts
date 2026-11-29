@@ -152,4 +152,110 @@ describe('Milestone 3 — Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Silho
     expect(exported.appMilestone).toContain('M3');
     expect(exported.diagnostics?.renderDiagnostics.some((r) => r.kind === 'webgl3d_telemetry')).toBe(true);
   });
+
+  it('enforces rigid-body non-penetration on 3D dominoes/coins and zero forced wobble by default', () => {
+    // True OpenType vector contour extrusion on 'A' and 'START' produces dense smooth Bezier meshes
+    const geoA = getBeveledText3DGeometry('A', 0.45, 0.05);
+    const geoStart = getBeveledText3DGeometry('START', 0.45, 0.05);
+    expect(geoA.getAttribute('position').count).toBeGreaterThan(200);
+    expect(geoStart.getAttribute('position').count).toBeGreaterThan(800);
+
+    // Zero default wobble or spin when spinSpeed = 0 and squashIntensity = 0
+    const pod = buildDioramaAssemblyGroup({
+      assembly: 'SdfHardwarePod',
+      materialPreset: 'glossyVinylToy',
+      primaryHex: '#7C5CFF',
+      secondaryHex: '#23B5D3',
+      silhouetteState: 'normal',
+    });
+    pod.scale.set(1, 1, 1);
+    pod.rotation.set(0, 0, 0);
+    evaluateDioramaPose(pod, 'SdfHardwarePod', 1.5, 0.5, 0, 0, true);
+    expect(pod.scale.x).toBeCloseTo(1, 5);
+    expect(pod.scale.y).toBeCloseTo(1, 5);
+    expect(pod.rotation.y).toBeCloseTo(0, 5);
+
+    // Rigid-body domino contact clamp: domino i lean never exceeds domino i+1 lean + 0.22 rad!
+    const dominoGroup = buildDioramaAssemblyGroup({
+      assembly: 'ClayDominoChain',
+      materialPreset: 'pixarSoftClay',
+      primaryHex: '#7C5CFF',
+      secondaryHex: '#23B5D3',
+      silhouetteState: 'normal',
+    });
+    for (const p of [0.15, 0.35, 0.6, 0.9]) {
+      evaluateDioramaPose(dominoGroup, 'ClayDominoChain', p * 3, p, 0, 0, true);
+      const leans = [0, 1, 2, 3, 4].map((i) => Math.abs(dominoGroup.getObjectByName(`domino_${i}`)!.rotation.z));
+      for (let i = 0; i < 4; i++) {
+        expect(leans[i]).toBeLessThanOrEqual(leans[i + 1] + 0.221);
+      }
+    }
+
+    // Coin stack floor & neighbor non-penetration
+    const coinGroup = buildDioramaAssemblyGroup({
+      assembly: 'CoinStack3D',
+      materialPreset: 'brushedMetal',
+      primaryHex: '#7C5CFF',
+      secondaryHex: '#23B5D3',
+      silhouetteState: 'normal',
+    });
+    evaluateDioramaPose(coinGroup, 'CoinStack3D', 2.5, 0.95, 0, 0, true);
+    for (let i = 1; i < 5; i++) {
+      const yPrev = coinGroup.getObjectByName(`coin_${i - 1}`)!.position.y;
+      const yCurr = coinGroup.getObjectByName(`coin_${i}`)!.position.y;
+      expect(yCurr - yPrev).toBeGreaterThanOrEqual(0.11);
+    }
+  });
+
+  it('supports Top-Toolbar aspect switching (including 5:4 & 1:1), full 360° orbit, and per-project vs global brand palettes', async () => {
+    // 1. Configure a Global Brand Profile
+    useStudioStore.getState().updateGlobalBrand({
+      name: 'Nova Studio',
+      accent: '#FF5A36',
+      secondary: '#00C2A8',
+    });
+
+    // 2. Create Project A inheriting Global Brand
+    const projInherit = await useStudioStore.getState().createBlankProject({
+      title: 'Global Inherited Film',
+      aspectRatio: '5:4',
+      brandChoice: 'inheritGlobal',
+    });
+    expect(projInherit.doc.format.aspectRatio).toBe('5:4');
+    expect(projInherit.doc.brandKit.accent).toBe('#FF5A36');
+
+    // 3. Create Project B with Custom Project-Only Brand (leaves Global Brand untouched!)
+    const projCustom = await useStudioStore.getState().createBlankProject({
+      title: 'Client Spec Film',
+      aspectRatio: '16:9',
+      brandChoice: 'customProject',
+      customBrand: { name: 'Client Co', accent: '#12B886', secondary: '#FAB005' },
+    });
+    expect(projCustom.doc.brandKit.accent).toBe('#12B886');
+    expect(useStudioStore.getState().globalBrand.accent).toBe('#FF5A36');
+
+    // 4. Create Project C with Default M2 Brand
+    const projM2 = await useStudioStore.getState().createBlankProject({
+      title: 'Default M2 Film',
+      brandChoice: 'defaultM2',
+    });
+    expect(projM2.doc.brandKit.accent).toBe('#7C5CFF');
+
+    // 5. Switch aspect ratios via Top Toolbar action & verify full 360° camera yaw validation
+    for (const ar of ['16:9', '1:1', '4:5', '5:4', '9:16'] as const) {
+      useStudioStore.getState().setProjectAspectRatio(ar);
+      expect(useStudioStore.getState().activeProject?.doc.format.aspectRatio).toBe(ar);
+    }
+
+    useStudioStore.getState().setOrbitMode(true);
+    expect(useStudioStore.getState().isOrbitMode).toBe(true);
+
+    useStudioStore.getState().mutateDoc('orbit_360', 'Orbited camera to -168 deg rear view', (d) => ({
+      ...d,
+      beats: d.beats.map((b, i) =>
+        i === 0 ? { ...b, camera: { ...b.camera, pitchX: 42, yawY: -168 } } : b
+      ),
+    }));
+    expect(useStudioStore.getState().activeProject?.doc.beats[0].camera.yawY).toBe(-168);
+  });
 });

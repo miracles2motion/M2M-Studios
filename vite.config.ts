@@ -35,7 +35,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          'three-vendor': ['three', 'three/examples/jsm/loaders/GLTFLoader.js'],
+          'three-vendor': ['three', 'three/examples/jsm/loaders/GLTFLoader.js', 'opentype.js'],
         },
       },
     },

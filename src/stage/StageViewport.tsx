@@ -8,17 +8,21 @@ import {
   Eye,
   Grid,
   Layers,
+  Lock,
   Pause,
   Play,
   Plus,
   RotateCcw,
   SlidersHorizontal,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { useStudioStore } from '../store/studioStore';
 import {
+  aspectRatioSchema,
   resolvePixelDimensions,
+  type AspectRatio,
   type BeatNode,
   type MotionDoc,
   type StageLayer,
@@ -280,17 +284,15 @@ export function StageLayerVisual({
           fontSize: `${fontPx}px`,
           fontWeight: layer.fontWeight,
           letterSpacing: stack.letterSpacing,
-          lineHeight: Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.7, 1.8),
+          lineHeight: Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65),
           textAlign: layer.align,
           color: toneColor,
-          textShadow:
-            doc.typography.enableText3DHero && layer.textRole === 'hero'
-              ? `0 2px 0 ${palette.fgAccent}88, 0 8px 22px rgba(0,0,0,0.3)`
-              : undefined,
+          textWrap: 'balance' as React.CSSProperties['textWrap'],
           wordBreak: 'break-word',
+          WebkitFontSmoothing: 'antialiased',
         }}
       >
-        {renderStyledTextMarkup(layer.text || 'Double-tap to edit text', palette.fgAccent)}
+        {renderStyledTextMarkup(layer.text || 'Tap Edit to change text', palette.fgAccent)}
       </div>
     );
   }
@@ -624,60 +626,8 @@ export function StageLayerVisual({
     const assembly = layer.assembly3d ?? 'FocusCoreDome';
     const hMul = clamp(layer.heightScale ?? 1, 0.45, 2.8);
 
-    if (isEditing) {
-      return (
-        <div
-          style={inlinePanelStyle}
-          onPointerDown={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10.5px', fontWeight: 700, color: palette.fgAccent }}>
-            <span>3D · {assembly}</span>
-            <button
-              type="button"
-              onClick={() => onEndInlineEdit?.()}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '3px',
-                padding: '2px 8px',
-                borderRadius: '999px',
-                border: 'none',
-                background: palette.fgAccent,
-                color: '#FFF',
-                fontSize: '10.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <Check size={11} /> Done
-            </button>
-          </div>
-          {assembly === 'ExtrudedText3D' ? (
-            <input
-              autoFocus
-              style={{ ...inlineInputStyle, fontWeight: 800 }}
-              value={layer.text3dContent ?? '3D CLAY'}
-              placeholder="3D Beveled Text..."
-              onChange={(e) =>
-                onPatchLayer?.('Edited 3D beveled text on canvas', { text3dContent: e.target.value })
-              }
-            />
-          ) : (
-            <input
-              autoFocus
-              style={inlineInputStyle}
-              value={layer.name}
-              placeholder="3D Layer Name"
-              onChange={(e) => onPatchLayer?.('Renamed 3D layer', { name: e.target.value })}
-            />
-          )}
-        </div>
-      );
-    }
-
     // When live ThreeVolumetricStage WebGL2 is mounted, render a clean transparent hit-frame
-    // so pointer drag & all 8 corner/edge handles wrap the 3D mesh seamlessly!
+    // (ZERO inline keyboard popups on 3D objects!)
     if (webGlActive) {
       return (
         <div
@@ -690,27 +640,57 @@ export function StageLayerVisual({
       );
     }
 
-    // Zero-WebGL lightweight vector proxy for /projects MiniStageThumbnail cards!
+    // Crisp zero-WebGL vector preview illustration for /projects MiniStageThumbnail cards
     return (
       <div
         style={{
           width: '100%',
           height: `${mu * 20 * hMul}px`,
-          borderRadius: `${mu * 3.5}px`,
-          background: `radial-gradient(circle at 34% 28%, #FFFFFF88 0%, ${palette.fgAccent}CC 52%, ${palette.fgAccent2}55 100%)`,
-          boxShadow: `0 ${mu * 2.2}px ${mu * 4.5}px rgba(0,0,0,0.32)`,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: '#FFFFFF',
-          fontWeight: 800,
-          fontSize: `${mu * 3.0}px`,
-          letterSpacing: '-0.02em',
-          textAlign: 'center',
-          padding: `0 ${mu * 2}px`,
         }}
       >
-        {assembly === 'ExtrudedText3D' ? layer.text3dContent || '3D TEXT' : `3D · ${assembly}`}
+        {assembly === 'ExtrudedText3D' ? (
+          <div
+            style={{
+              fontSize: `${mu * 7.2}px`,
+              fontWeight: 900,
+              letterSpacing: '-0.03em',
+              color: palette.fgAccent,
+              textShadow: `0 ${mu * 0.6}px 0 ${palette.fgAccent2}`,
+            }}
+          >
+            {layer.text3dContent || 'STUDIO'}
+          </div>
+        ) : assembly === 'ClayDominoChain' ? (
+          <div style={{ display: 'flex', gap: `${mu * 1.4}px`, alignItems: 'flex-end' }}>
+            {[-28, -20, -12, -4, 0].map((deg, idx) => (
+              <div
+                key={idx}
+                style={{
+                  width: `${mu * 2.4}px`,
+                  height: `${mu * 12}px`,
+                  borderRadius: `${mu * 0.7}px`,
+                  background: idx % 2 === 0 ? palette.fgAccent : palette.fgAccent2,
+                  transformOrigin: 'bottom right',
+                  transform: `rotate(${deg}deg)`,
+                  boxShadow: `0 ${mu}px ${mu * 2}px rgba(0,0,0,0.22)`,
+                }}
+              />
+            ))}
+          </div>
+        ) : (
+          <div
+            style={{
+              width: `${mu * 16}px`,
+              height: `${mu * 16}px`,
+              borderRadius: assembly === 'SdfHardwarePod' || assembly === 'SdfMonolithDevice' ? `${mu * 4}px` : '50%',
+              background: `radial-gradient(circle at 32% 28%, #FFFFFFAA 0%, ${palette.fgAccent} 54%, ${palette.fgAccent2} 100%)`,
+              boxShadow: `0 ${mu * 2.4}px ${mu * 5}px rgba(0,0,0,0.34)`,
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -726,6 +706,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
   const safeZoneOverlay = useStudioStore((s) => s.safeZoneOverlay);
+  const isOrbitMode = useStudioStore((s) => s.isOrbitMode);
+  const setOrbitMode = useStudioStore((s) => s.setOrbitMode);
+  const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
 
   const selectLayer = useStudioStore((s) => s.selectLayer);
   const setEditingLayerId = useStudioStore((s) => s.setEditingLayerId);
@@ -750,7 +733,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const stageCanvasRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 340, h: 604 });
   const [snapGuides, setSnapGuides] = useState<{ x50: boolean; y50: boolean }>({ x50: false, y50: false });
-  const [isOrbitMode, setIsOrbitMode] = useState(false);
   const [gpuMs, setGpuMs] = useState<number | null>(null);
   const orbitDragRef = useRef<{
     startX: number;
@@ -891,10 +873,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const selectedLayer = currentBeat.layers.find((l) => l.id === selectedLayerId) ?? null;
   const isLayerEditableInline =
     selectedLayer &&
-    (selectedLayer.kind === 'text' ||
-      selectedLayer.kind === 'metric' ||
-      selectedLayer.kind === 'widget' ||
-      selectedLayer.kind === 'model3d');
+    (selectedLayer.kind === 'text' || selectedLayer.kind === 'metric' || selectedLayer.kind === 'widget');
 
   const hasVolumetric3D =
     doc.renderMode === '3dTactileClay' ||
@@ -940,8 +919,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const handleStagePointerMove = (e: React.PointerEvent) => {
     if (orbitDragRef.current) {
       const od = orbitDragRef.current;
-      const dYaw = clamp(od.yaw0 + (e.clientX - od.startX) * 0.22, -35, 35);
-      const dPitch = clamp(od.pitch0 - (e.clientY - od.startY) * 0.22, -35, 35);
+      // Full continuous 360-degree horizontal yaw wraparound + generous -80..+80 vertical pitch!
+      let rawYaw = od.yaw0 + (e.clientX - od.startX) * 0.55;
+      while (rawYaw > 180) rawYaw -= 360;
+      while (rawYaw < -180) rawYaw += 360;
+      const dPitch = clamp(od.pitch0 + (e.clientY - od.startY) * 0.42, -80, 80);
       const proj = useStudioStore.getState().activeProject;
       if (proj) {
         useStudioStore.setState({
@@ -956,7 +938,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       camera: {
                         ...b.camera,
                         pitchX: Number(dPitch.toFixed(1)),
-                        yawY: Number(dYaw.toFixed(1)),
+                        yawY: Number(rawYaw.toFixed(1)),
                       },
                     }
                   : b
@@ -1055,6 +1037,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   };
 
   const handleCanvasDoubleClick = (e: React.MouseEvent) => {
+    if (isOrbitMode) return;
     const stageEl = stageCanvasRef.current;
     if (!stageEl) return;
     const rect = stageEl.getBoundingClientRect();
@@ -1111,9 +1094,30 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         }}
       >
         <div style={{ display: 'flex', gap: '6px', alignItems: 'center', minWidth: 0 }}>
-          <span className="m2m-badge m2m-mono" style={{ fontSize: compact ? '10px' : '11px' }}>
-            {doc.format.aspectRatio} · {doc.format.fps}fps
-          </span>
+          {/* Direct 1-Tap Top Toolbar Aspect Ratio Switcher */}
+          <select
+            aria-label="Switch Canvas Aspect Ratio"
+            className="m2m-select m2m-mono"
+            value={doc.format.aspectRatio}
+            onChange={(e) => setProjectAspectRatio(e.target.value as AspectRatio, 'user')}
+            style={{
+              height: '26px',
+              padding: '0 22px 0 8px',
+              fontSize: compact ? '10.5px' : '11px',
+              fontWeight: 700,
+              width: 'auto',
+              minWidth: '66px',
+              borderRadius: '999px',
+            }}
+            title="Switch Canvas Aspect Ratio (9:16, 16:9, 1:1, 4:5, 5:4, 4:3)"
+          >
+            {aspectRatioSchema.options.map((ar) => (
+              <option key={ar} value={ar}>
+                {ar === '1:1' ? '1:1 (4:4)' : ar}
+              </option>
+            ))}
+          </select>
+
           {!compact && (
             <span className="m2m-badge">
               <Layers size={11} /> {doc.renderMode}
@@ -1132,20 +1136,61 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             className="m2m-btn m2m-btn-ghost"
             style={{
               height: '26px',
-              padding: '0 7px',
+              padding: '0 8px',
               fontSize: '11px',
               background: isOrbitMode ? 'var(--m2m-accent-soft)' : 'transparent',
               border: isOrbitMode ? '1px solid var(--m2m-border-accent)' : undefined,
             }}
-            onClick={() => setIsOrbitMode((v) => !v)}
-            title="Toggle 1-finger / drag 3D Camera Orbit on stage"
+            onClick={() => setOrbitMode(!isOrbitMode)}
+            title="Full 360° 3D Camera Orbit — locks all elements in place while orbiting"
           >
             <Compass size={12} />
-            <span>Orbit</span>
+            <span>{isOrbitMode ? '360° Orbit (Locked)' : 'Orbit'}</span>
           </button>
-          {selectedLayer && !isPlaying && (
+
+          {isOrbitMode && (
+            <button
+              type="button"
+              className="m2m-btn"
+              style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
+              onClick={() =>
+                mutateDoc('reset_orbit_camera', 'Reset 3D camera to front view', (d) => ({
+                  ...d,
+                  beats: d.beats.map((b) =>
+                    b.id === currentBeat.id ? { ...b, camera: { ...b.camera, pitchX: 0, yawY: 0, rollZ: 0 } } : b
+                  ),
+                }))
+              }
+              title="Reset 3D Camera Angle to Front (0°, 0°)"
+            >
+              <RotateCcw size={11} /> 0°
+            </button>
+          )}
+
+          {selectedLayer && !isPlaying && !isOrbitMode && (
             <>
-              {isLayerEditableInline && (
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{
+                  height: '26px',
+                  padding: '0 7px',
+                  fontSize: '11px',
+                  background: selectedLayer.locked ? 'var(--m2m-accent-soft)' : undefined,
+                  borderColor: selectedLayer.locked ? 'var(--m2m-border-accent)' : undefined,
+                }}
+                onClick={() =>
+                  updateSelectedLayer(
+                    selectedLayer.locked ? 'Unlocked element position' : 'Locked element position',
+                    { locked: !selectedLayer.locked }
+                  )
+                }
+                title={selectedLayer.locked ? 'Unlock element to move or resize' : 'Lock element position with padlock'}
+              >
+                {selectedLayer.locked ? <Lock size={11} /> : <Unlock size={11} />}
+              </button>
+
+              {isLayerEditableInline && !selectedLayer.locked && (
                 <button
                   type="button"
                   className="m2m-btn"
@@ -1296,6 +1341,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               timeSec={evalTimeSec}
               localSec={localSec}
               localProgress={localProgress}
+              isPlaying={isPlaying}
               camPitchDeg={camPitch}
               camYawDeg={camYaw}
               camRollDeg={camRoll}
@@ -1348,7 +1394,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               <button
                 type="button"
                 onClick={() => {
-                  const created = addLayerToSelectedBeat({
+                  addLayerToSelectedBeat({
                     kind: 'text',
                     name: 'Headline',
                     text: 'Click or drag *anywhere*',
@@ -1360,7 +1406,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                     fontSizeMu: 6.4,
                     fontWeight: 700,
                   });
-                  if (created) setEditingLayerId(created.id);
                 }}
                 style={{
                   display: 'inline-flex',
@@ -1381,15 +1426,18 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             </div>
           )}
 
-          {/* 6-DoF Rigged + Transition-Choreographed Freeform Layer Plane */}
+          {/* Crisp Screen-Aligned 2D Typography & Interactive Layer Overlay Plane */}
           <div
             style={{
               position: 'absolute',
               inset: 0,
               transformStyle: 'preserve-3d',
-              transform: `scale(${camZoom.toFixed(3)}) rotateX(${camPitch.toFixed(2)}deg) rotateY(${camYaw.toFixed(
-                2
-              )}deg) rotateZ(${camRoll.toFixed(2)}deg)`,
+              transform:
+                !hasVolumetric3D && isPlaying && doc.renderMode === '2.5dSpatial'
+                  ? `scale(${camZoom.toFixed(3)}) rotateX(${clamp(camPitch * 0.25, -8, 8).toFixed(
+                      2
+                    )}deg) rotateY(${clamp(camYaw * 0.25, -8, 8).toFixed(2)}deg)`
+                  : undefined,
               pointerEvents: 'none',
             }}
           >
@@ -1421,7 +1469,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   <div
                     key={layer.id}
                     onPointerDown={(e) => {
-                      if (isPlaying || isEditing) return;
+                      if (isPlaying || isEditing || isOrbitMode) return;
                       e.stopPropagation();
                       selectLayer(layer.id);
                       if (layer.locked) return;
@@ -1445,13 +1493,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       };
                     }}
                     onDoubleClick={(e) => {
+                      if (isOrbitMode || layer.locked) return;
                       e.stopPropagation();
-                      if (
-                        layer.kind === 'text' ||
-                        layer.kind === 'metric' ||
-                        layer.kind === 'widget' ||
-                        layer.kind === 'model3d'
-                      ) {
+                      if (layer.kind === 'text' || layer.kind === 'metric' || layer.kind === 'widget') {
                         setEditingLayerId(layer.id);
                       }
                     }}
@@ -1467,11 +1511,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       opacity: ent.opacity,
                       filter: ent.blurPx > 0.2 ? `blur(${ent.blurPx.toFixed(1)}px)` : undefined,
                       clipPath: ent.clipInsetPct > 0 ? `inset(0 0 ${ent.clipInsetPct}% 0)` : undefined,
-                      outline: isSelected && !isEditing ? `${2 * invScale}px solid ${palette.fgAccent}` : undefined,
+                      outline:
+                        isSelected && !isEditing && !isOrbitMode
+                          ? `${2 * invScale}px ${layer.locked ? 'dashed' : 'solid'} ${palette.fgAccent}`
+                          : undefined,
                       outlineOffset: `${5 * invScale}px`,
                       borderRadius: '6px',
-                      cursor: isPlaying ? 'default' : layer.locked ? 'not-allowed' : 'grab',
-                      pointerEvents: 'auto',
+                      cursor: isPlaying || isOrbitMode ? 'default' : layer.locked ? 'not-allowed' : 'grab',
+                      pointerEvents: isOrbitMode ? 'none' : 'auto',
                     }}
                   >
                     <StageLayerVisual
@@ -1488,8 +1535,42 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />
 
+                    {/* Explicit On-Element Padlock Pill when Selected & Locked */}
+                    {isSelected && !isEditing && !isOrbitMode && layer.locked && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateSelectedLayer('Unlocked element via on-canvas padlock', { locked: false });
+                        }}
+                        style={{
+                          position: 'absolute',
+                          top: '-14px',
+                          right: '-8px',
+                          transform: `translateY(-50%) scale(${invScale.toFixed(2)})`,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '3px 8px',
+                          borderRadius: '999px',
+                          border: 'none',
+                          background: palette.fgAccent,
+                          color: '#FFFFFF',
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          zIndex: 35,
+                          boxShadow: '0 3px 10px rgba(0,0,0,0.45)',
+                        }}
+                        title="Tap padlock to unlock element movement"
+                      >
+                        <Lock size={11} /> Locked · Tap to Unlock
+                      </button>
+                    )}
+
                     {/* FULL 8-HANDLE BOUNDING BOX: 4 Corners (Scale Size) + 4 Edges (Width & Height)! */}
-                    {isSelected && !isEditing && !layer.locked && (
+                    {isSelected && !isEditing && !isOrbitMode && !layer.locked && (
                       <>
                         {(
                           [

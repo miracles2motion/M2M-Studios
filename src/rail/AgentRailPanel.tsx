@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Bot, KeyRound, Send, Sparkles, Wand2 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
-import { AI_PROVIDER_PRESETS, stageLayerSchema } from '../types/motionDoc';
+import { AI_PROVIDER_PRESETS, aspectRatioSchema, stageLayerSchema, type AspectRatio } from '../types/motionDoc';
 
 export const AgentRailPanel: React.FC = () => {
   const [prompt, setPrompt] = useState('');
@@ -11,6 +11,7 @@ export const AgentRailPanel: React.FC = () => {
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const appendRailMessage = useStudioStore((s) => s.appendRailMessage);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
+  const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
   const recordAIFlight = useStudioStore((s) => s.recordAIFlight);
 
   if (!activeProject) return null;
@@ -22,25 +23,37 @@ export const AgentRailPanel: React.FC = () => {
     const startMs = performance.now();
     appendRailMessage('user', userPrompt);
 
-    const lower = userPrompt.toLowerCase();
+    const lower = userPrompt.toLowerCase().trim();
     let appliedNote = '';
 
-    if (lower.includes('16:9') || lower.includes('widescreen') || lower.includes('landscape')) {
-      mutateDoc(
-        'agent_patch_aspect',
-        'Co-Director switched film to 16:9 widescreen',
-        (d) => ({ ...d, format: { ...d.format, aspectRatio: '16:9' } }),
-        'agent'
-      );
-      appliedNote = 'Reflowed stage to 16:9 (1920×1080) widescreen.';
-    } else if (lower.includes('9:16') || lower.includes('vertical') || lower.includes('reels')) {
-      mutateDoc(
-        'agent_patch_aspect',
-        'Co-Director switched film to 9:16 vertical',
-        (d) => ({ ...d, format: { ...d.format, aspectRatio: '9:16' } }),
-        'agent'
-      );
-      appliedNote = 'Reflowed stage to 9:16 (1080×1920) vertical framing.';
+    // 1. Explicit N:M aspect ratio & orientation intent parser (NEVER creates unwanted beats!)
+    const ratioMatch = lower.match(/\b(\d+)\s*[:x/]\s*(\d+)\b/);
+    if (ratioMatch) {
+      const n = parseInt(ratioMatch[1], 10);
+      const m = parseInt(ratioMatch[2], 10);
+      const rawRatio = `${n}:${m}`;
+      // Equivalent equal-sided ratios like 4:4 or 2:2 map cleanly to 1:1 Square
+      if (n > 0 && n === m) {
+        setProjectAspectRatio('1:1', 'agent');
+        appliedNote =
+          rawRatio === '1:1'
+            ? 'Switched canvas orientation to 1:1 Square (1080×1080).'
+            : `Switched canvas orientation to 1:1 Square (1080×1080 — equivalent to ${rawRatio}).`;
+      } else if ((aspectRatioSchema.options as readonly string[]).includes(rawRatio)) {
+        setProjectAspectRatio(rawRatio as AspectRatio, 'agent');
+        appliedNote = `Switched canvas orientation to ${rawRatio}. You can also switch orientations anytime from the Top Toolbar.`;
+      } else {
+        appliedNote = `Orientation "${rawRatio}" is not available. Supported canvas orientations in the Top Toolbar are: 9:16, 16:9, 1:1 (4:4), 4:5, 5:4, and 4:3 — no new beat was created.`;
+      }
+    } else if (lower.includes('square')) {
+      setProjectAspectRatio('1:1', 'agent');
+      appliedNote = 'Switched canvas orientation to 1:1 Square (1080×1080).';
+    } else if (lower.includes('widescreen') || lower.includes('landscape')) {
+      setProjectAspectRatio('16:9', 'agent');
+      appliedNote = 'Switched canvas orientation to 16:9 Widescreen (1920×1080).';
+    } else if (lower.includes('vertical') || lower.includes('portrait') || lower.includes('reels')) {
+      setProjectAspectRatio('9:16', 'agent');
+      appliedNote = 'Switched canvas orientation to 9:16 Vertical (1080×1920).';
     } else if (lower.includes('globe') || lower.includes('aurora') || lower.includes('silk')) {
       const preset = lower.includes('globe')
         ? 'dottedGlobe3D'
@@ -110,13 +123,15 @@ export const AgentRailPanel: React.FC = () => {
                       name: chosenAssembly,
                       assembly3d: chosenAssembly,
                       material3d: chosenAssembly === 'SdfHardwarePod' ? 'glossyVinylToy' : 'pixarSoftClay',
-                      text3dContent: chosenAssembly === 'ExtrudedText3D' ? 'FOCUS' : undefined,
+                      text3dContent: chosenAssembly === 'ExtrudedText3D' ? 'STUDIO' : undefined,
                       colorTone: 'accent',
                       x: 50,
                       y: 54,
                       z: 30,
-                      widthPct: 60,
-                      entrance: 'popSpring',
+                      widthPct: 58,
+                      spinSpeed: 0,
+                      squashIntensity: 0,
+                      entrance: 'none',
                     }),
                   ],
                 }

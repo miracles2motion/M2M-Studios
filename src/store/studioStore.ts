@@ -11,6 +11,7 @@ import {
   normalizeMotionDoc,
   stageLayerSchema,
   type AIFlightEntry,
+  type AspectRatio,
   type BeatNode,
   type MotionDoc,
   type ProjectRecord,
@@ -23,6 +24,59 @@ const MAX_UNDO_STEPS = 50;
 const BYOK_META_KEY = 'm2m_byok_config_v1';
 const BYOK_SECRET_KEY = 'm2m_byok_secret_v1';
 const THEME_STORAGE_KEY = 'm2m_theme_mode_v1';
+const GLOBAL_BRAND_KEY = 'm2m_global_brand_v1';
+
+export interface GlobalBrandProfile {
+  name: string;
+  accent: string;
+  secondary: string;
+  customLogoDataUrl: string;
+  isConfigured: boolean;
+}
+
+export const DEFAULT_M2_BRAND: GlobalBrandProfile = {
+  name: 'M2 Studio',
+  accent: '#7C5CFF',
+  secondary: '#23B5D3',
+  customLogoDataUrl: '',
+  isConfigured: false,
+};
+
+export interface ProjectCreationOptions {
+  title?: string;
+  aspectRatio?: AspectRatio;
+  brandChoice?: 'defaultM2' | 'inheritGlobal' | 'customProject';
+  customBrand?: {
+    name?: string;
+    accent: string;
+    secondary: string;
+    customLogoDataUrl?: string;
+  };
+}
+
+export type BrandModalState =
+  | null
+  | { mode: 'globalSettings' }
+  | { mode: 'newBlank' }
+  | { mode: 'claimTemplate'; templateId: string };
+
+function loadGlobalBrand(): GlobalBrandProfile {
+  if (typeof window === 'undefined') return { ...DEFAULT_M2_BRAND };
+  try {
+    const raw = window.localStorage.getItem(GLOBAL_BRAND_KEY);
+    if (!raw) return { ...DEFAULT_M2_BRAND };
+    const parsed = JSON.parse(raw) as Partial<GlobalBrandProfile>;
+    return {
+      name: parsed.name || DEFAULT_M2_BRAND.name,
+      accent: parsed.accent || DEFAULT_M2_BRAND.accent,
+      secondary: parsed.secondary || DEFAULT_M2_BRAND.secondary,
+      customLogoDataUrl: parsed.customLogoDataUrl || '',
+      isConfigured: Boolean(parsed.isConfigured),
+    };
+  } catch {
+    return { ...DEFAULT_M2_BRAND };
+  }
+}
 
 export interface ByokConfig {
   providerId: string;
@@ -90,6 +144,7 @@ export interface StudioState {
   isPlaying: boolean;
   currentTimeSec: number;
   safeZoneOverlay: 'none' | 'reels' | 'grid';
+  isOrbitMode: boolean;
 
   // Desktop rails + Mobile pocket studio sheet state
   desktopLeftTab: 'add' | 'director';
@@ -97,9 +152,11 @@ export interface StudioState {
   mobileActiveTab: 'add' | 'properties' | 'beats' | 'director' | 'look' | 'camera';
   mobileSheetSnap: 'peek' | 'half' | 'full';
 
-  // Modals
+  // Modals & Global Brand Profile
   isProviderModalOpen: boolean;
   isExportModalOpen: boolean;
+  brandModalState: BrandModalState;
+  globalBrand: GlobalBrandProfile;
 
   // Uncapped Multi-Provider BYOK config
   byok: ByokConfig;
@@ -111,11 +168,17 @@ export interface StudioState {
   // Actions
   setTheme: (mode: ThemeMode) => void;
   toggleTheme: () => void;
+  setOrbitMode: (enabled: boolean) => void;
+  setBrandModalState: (state: BrandModalState) => void;
+  updateGlobalBrand: (patch: Partial<GlobalBrandProfile>) => void;
+  resetGlobalBrandToM2: () => void;
+  setProjectAspectRatio: (aspect: AspectRatio, source?: 'user' | 'agent') => void;
+
   hydrateProjects: () => Promise<void>;
   openProject: (id: string) => Promise<boolean>;
-  createBlankProject: () => Promise<ProjectRecord>;
-  createNewProject: (templateId?: string) => Promise<ProjectRecord>;
-  claimOrOpenTemplate: (templateId: string) => Promise<ProjectRecord>;
+  createBlankProject: (opts?: ProjectCreationOptions) => Promise<ProjectRecord>;
+  createNewProject: (templateId?: string, opts?: ProjectCreationOptions) => Promise<ProjectRecord>;
+  claimOrOpenTemplate: (templateId: string, opts?: ProjectCreationOptions) => Promise<ProjectRecord>;
   duplicateProjectById: (id: string) => Promise<ProjectRecord | null>;
   deleteProjectById: (id: string) => Promise<void>;
   importProjectRecord: (record: ProjectRecord) => Promise<ProjectRecord>;
@@ -192,6 +255,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   isPlaying: false,
   currentTimeSec: 0,
   safeZoneOverlay: 'none',
+  isOrbitMode: false,
 
   desktopLeftTab: 'add',
   inspectorTab: 'properties',
@@ -200,6 +264,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   isProviderModalOpen: false,
   isExportModalOpen: false,
+  brandModalState: null,
+  globalBrand: loadGlobalBrand(),
 
   byok: loadInitialByok(),
   uiInteractionLog: [],
@@ -217,6 +283,66 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   toggleTheme: () => {
     const next = get().theme === 'dark' ? 'light' : 'dark';
     get().setTheme(next);
+  },
+
+  setOrbitMode: (enabled) => {
+    set({ isOrbitMode: enabled, editingLayerId: null });
+    get().recordUIEvent('toggle_orbit_mode', { enabled });
+  },
+
+  setBrandModalState: (state) => {
+    set({ brandModalState: state });
+  },
+
+  updateGlobalBrand: (patch) => {
+    const next: GlobalBrandProfile = {
+      ...get().globalBrand,
+      ...patch,
+      isConfigured: true,
+    };
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(GLOBAL_BRAND_KEY, JSON.stringify(next));
+    }
+    set({ globalBrand: next });
+    get().recordUIEvent('update_global_brand', { name: next.name, accent: next.accent });
+  },
+
+  resetGlobalBrandToM2: () => {
+    const reset = { ...DEFAULT_M2_BRAND };
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(GLOBAL_BRAND_KEY);
+    }
+    set({ globalBrand: reset });
+    get().recordUIEvent('reset_global_brand_m2');
+  },
+
+  setProjectAspectRatio: (aspect, source = 'user') => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    get().mutateDoc(
+      'switch_aspect_ratio',
+      `Switched canvas aspect ratio to ${aspect}`,
+      (draft) => {
+        const isPortraitTarget = aspect === '9:16' || aspect === '4:5';
+        return {
+          ...draft,
+          format: { ...draft.format, aspectRatio: aspect },
+          beats: draft.beats.map((b) => ({
+            ...b,
+            layers: b.layers.map((l) => {
+              // Gently keep freeform coordinates inside visible safe bounds on orientation switch
+              const safeX = Math.max(18, Math.min(82, l.x));
+              const safeY = Math.max(16, Math.min(84, l.y));
+              const safeW = isPortraitTarget
+                ? Math.min(86, Math.max(l.widthPct, l.kind === 'text' ? 76 : l.widthPct))
+                : Math.min(78, l.widthPct);
+              return { ...l, x: safeX, y: safeY, widthPct: safeW };
+            }),
+          })),
+        };
+      },
+      source
+    );
   },
 
   hydrateProjects: async () => {
@@ -250,8 +376,48 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     return true;
   },
 
-  createBlankProject: async () => {
+  createBlankProject: async (opts) => {
     const record = createBlankProjectRecord();
+    const gb = get().globalBrand;
+    const choice = opts?.brandChoice ?? 'defaultM2';
+    const chosenBrand =
+      choice === 'customProject' && opts?.customBrand
+        ? {
+            name: opts.customBrand.name || 'Custom Brand',
+            accent: opts.customBrand.accent,
+            secondary: opts.customBrand.secondary,
+            customLogoDataUrl: opts.customBrand.customLogoDataUrl ?? '',
+          }
+        : choice === 'inheritGlobal'
+        ? {
+            name: gb.name,
+            accent: gb.accent,
+            secondary: gb.secondary,
+            customLogoDataUrl: gb.customLogoDataUrl,
+          }
+        : {
+            name: DEFAULT_M2_BRAND.name,
+            accent: DEFAULT_M2_BRAND.accent,
+            secondary: DEFAULT_M2_BRAND.secondary,
+            customLogoDataUrl: '',
+          };
+
+    record.doc = {
+      ...record.doc,
+      title: opts?.title?.trim() || record.doc.title,
+      format: {
+        ...record.doc.format,
+        aspectRatio: opts?.aspectRatio ?? record.doc.format.aspectRatio,
+      },
+      brandKit: {
+        ...record.doc.brandKit,
+        name: chosenBrand.name,
+        accent: chosenBrand.accent,
+        secondary: chosenBrand.secondary,
+        customLogoDataUrl: chosenBrand.customLogoDataUrl,
+      },
+    };
+
     const saved = await saveProject(record);
     const list = await listProjects();
     const qa = lintMotionDoc(saved.doc);
@@ -261,6 +427,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       selectedBeatId: saved.doc.beats[0]?.id ?? null,
       selectedLayerId: null,
       editingLayerId: null,
+      isOrbitMode: false,
       desktopLeftTab: 'add',
       mobileActiveTab: 'add',
       undoStack: [],
@@ -269,15 +436,60 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       currentTimeSec: 0,
       isPlaying: false,
     });
-    get().recordUIEvent('create_blank_project', { projectId: saved.id });
+    get().recordUIEvent('create_blank_project', {
+      projectId: saved.id,
+      aspectRatio: saved.doc.format.aspectRatio,
+      brandChoice: choice,
+    });
     return saved;
   },
 
-  createNewProject: async (templateId) => {
+  createNewProject: async (templateId, opts) => {
     if (!templateId || templateId === 'blank') {
-      return get().createBlankProject();
+      return get().createBlankProject(opts);
     }
     const record = createStarterProjectRecord(templateId);
+    const gb = get().globalBrand;
+    const choice = opts?.brandChoice ?? 'defaultM2';
+
+    const chosenBrand =
+      choice === 'customProject' && opts?.customBrand
+        ? {
+            name: opts.customBrand.name || record.doc.brandKit.name,
+            accent: opts.customBrand.accent,
+            secondary: opts.customBrand.secondary,
+            customLogoDataUrl: opts.customBrand.customLogoDataUrl ?? '',
+          }
+        : choice === 'inheritGlobal'
+        ? {
+            name: gb.name,
+            accent: gb.accent,
+            secondary: gb.secondary,
+            customLogoDataUrl: gb.customLogoDataUrl,
+          }
+        : {
+            name: DEFAULT_M2_BRAND.name,
+            accent: DEFAULT_M2_BRAND.accent,
+            secondary: DEFAULT_M2_BRAND.secondary,
+            customLogoDataUrl: '',
+          };
+
+    record.doc = {
+      ...record.doc,
+      title: opts?.title?.trim() || record.doc.title,
+      format: {
+        ...record.doc.format,
+        aspectRatio: opts?.aspectRatio ?? record.doc.format.aspectRatio,
+      },
+      brandKit: {
+        ...record.doc.brandKit,
+        name: chosenBrand.name,
+        accent: chosenBrand.accent,
+        secondary: chosenBrand.secondary,
+        customLogoDataUrl: chosenBrand.customLogoDataUrl,
+      },
+    };
+
     const saved = await saveProject(record);
     const list = await listProjects();
     const firstBeat = saved.doc.beats[0];
@@ -288,26 +500,27 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       selectedBeatId: firstBeat?.id ?? null,
       selectedLayerId: firstBeat?.layers[0]?.id ?? null,
       editingLayerId: null,
+      isOrbitMode: false,
       undoStack: [],
       redoStack: [],
       qaReport: qa,
       currentTimeSec: 0,
       isPlaying: false,
     });
-    get().recordUIEvent('create_template_project', { projectId: saved.id, templateId });
+    get().recordUIEvent('create_template_project', { projectId: saved.id, templateId, brandChoice: choice });
     return saved;
   },
 
-  claimOrOpenTemplate: async (templateId) => {
+  claimOrOpenTemplate: async (templateId, opts) => {
     const list = await listProjects();
     const existing = list.find(
       (p) => p.sourceTemplateId === templateId || p.doc.templateId === templateId
     );
-    if (existing) {
+    if (existing && !opts) {
       await get().openProject(existing.id);
       return existing;
     }
-    return get().createNewProject(templateId);
+    return get().createNewProject(templateId, opts);
   },
 
   duplicateProjectById: async (id) => {

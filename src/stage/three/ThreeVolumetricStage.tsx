@@ -13,6 +13,7 @@ interface ThreeVolumetricStageProps {
   timeSec: number;
   localSec: number;
   localProgress: number;
+  isPlaying: boolean;
   camPitchDeg: number;
   camYawDeg: number;
   camRollDeg: number;
@@ -23,11 +24,10 @@ interface ThreeVolumetricStageProps {
 }
 
 /**
- * Single-Context Deterministic Three.js Volumetric Stage (`M3`):
- *  - Renders GPU-instanced 3D background worlds (`family === 'threeWorld'`)
- *  - Renders all `layer.kind === 'model3d'` volumetric clay, SDF hardware, beveled `Text3D` & `.glb` models
- *  - Maps `(layer.x%, layer.y%, layer.scale, layer.heightScale)` directly onto the PerspectiveCamera frustum
- *    so 8-handle selection boxes & pointer dragging align 1:1 with the rendered 3D object!
+ * Single-Context Deterministic Three.js Volumetric Stage (`M3.1`):
+ *  - Two-pass depth-separated rendering (`bgScene` -> `clearDepth()` -> `fgScene`) so 3D background worlds
+ *    NEVER slice or clip through foreground 3D objects at any camera angle!
+ *  - True full 360° spherical camera orbit (`camYawDeg` -360..+360, `camPitchDeg` -80..+80)!
  */
 export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   doc,
@@ -36,6 +36,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   timeSec,
   localSec,
   localProgress,
+  isPlaying,
   camPitchDeg,
   camYawDeg,
   camRollDeg,
@@ -47,8 +48,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<{
     renderer: THREE.WebGLRenderer;
-    scene: THREE.Scene;
-    camera: THREE.PerspectiveCamera;
+    bgScene: THREE.Scene;
+    fgScene: THREE.Scene;
+    bgCamera: THREE.PerspectiveCamera;
+    fgCamera: THREE.PerspectiveCamera;
     worldBgGroup: THREE.Group;
     layersGroup: THREE.Group;
     shadowFloor: THREE.Mesh;
@@ -60,12 +63,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
   const sampleCounterRef = useRef(0);
 
-  // Initialize ONE single reusable WebGL2 context on mount and dispose cleanly on unmount
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
-    // Guard headless / jsdom test environments where WebGL is absent
     if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) {
       return;
     }
@@ -87,48 +87,57 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
+    renderer.autoClear = false;
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(38, Math.max(0.2, width / Math.max(1, height)), 0.1, 60);
-    camera.position.set(0, 0, 8.5);
+    // Pass 1: Background 3D Worlds (rendered first, then depth buffer cleared so ZERO foreground clipping!)
+    const bgScene = new THREE.Scene();
+    const bgCamera = new THREE.PerspectiveCamera(38, Math.max(0.2, width / Math.max(1, height)), 0.1, 60);
+    bgCamera.position.set(0, 0, 8.5);
+    bgScene.add(new THREE.HemisphereLight('#FFFFFF', '#181B2C', 1.1));
+    const worldBgGroup = new THREE.Group();
+    bgScene.add(worldBgGroup);
 
-    const fillLight = new THREE.HemisphereLight('#FFFFFF', '#1E2235', 0.85);
-    scene.add(fillLight);
+    // Pass 2: Foreground Volumetric 3D Dioramas, SDF Hardware & Beveled Text3D
+    const fgScene = new THREE.Scene();
+    const fgCamera = new THREE.PerspectiveCamera(38, Math.max(0.2, width / Math.max(1, height)), 0.1, 60);
+    fgCamera.position.set(0, 0, 8.5);
 
-    const keyLight = new THREE.DirectionalLight('#FFF8EE', 2.2);
-    keyLight.position.set(3.8, 5.6, 5.2);
+    const fillLight = new THREE.HemisphereLight('#FFFFFF', '#22263A', 0.95);
+    fgScene.add(fillLight);
+
+    const keyLight = new THREE.DirectionalLight('#FFF9F0', 2.15);
+    keyLight.position.set(4.2, 6.2, 5.8);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 20;
-    keyLight.shadow.bias = -0.0008;
-    scene.add(keyLight);
+    keyLight.shadow.camera.far = 24;
+    keyLight.shadow.bias = -0.0006;
+    fgScene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#8FD7EF', 1.25);
-    rimLight.position.set(-4.5, 2.5, -3.2);
-    scene.add(rimLight);
+    const rimLight = new THREE.DirectionalLight('#8FD7EF', 1.2);
+    rimLight.position.set(-4.8, 2.8, -4.2);
+    fgScene.add(rimLight);
 
-    // Transparent contact-shadow studio floor plane
     const shadowFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(24, 24),
-      new THREE.ShadowMaterial({ opacity: 0.22 })
+      new THREE.ShadowMaterial({ opacity: 0.18 })
     );
     shadowFloor.rotation.x = -Math.PI / 2;
-    shadowFloor.position.y = -2.25;
+    shadowFloor.position.y = -2.35;
     shadowFloor.receiveShadow = true;
-    scene.add(shadowFloor);
+    fgScene.add(shadowFloor);
 
-    const worldBgGroup = new THREE.Group();
     const layersGroup = new THREE.Group();
-    scene.add(worldBgGroup);
-    scene.add(layersGroup);
+    fgScene.add(layersGroup);
 
     const layerCache = new Map<string, { sig: string; group: THREE.Group }>();
     engineRef.current = {
       renderer,
-      scene,
-      camera,
+      bgScene,
+      fgScene,
+      bgCamera,
+      fgCamera,
       worldBgGroup,
       layersGroup,
       shadowFloor,
@@ -144,7 +153,6 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     };
   }, []);
 
-  // Deterministic frame update whenever timestamp, camera, size, or MotionDoc changes
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng || width < 16 || height < 16) return;
@@ -152,8 +160,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const t0 = performance.now();
     const {
       renderer,
-      scene,
-      camera,
+      bgScene,
+      fgScene,
+      bgCamera,
+      fgCamera,
       worldBgGroup,
       layersGroup,
       shadowFloor,
@@ -164,25 +174,47 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     } = eng;
 
     renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    camera.fov = 38 / Math.max(0.65, camZoom);
-    camera.updateProjectionMatrix();
+    const aspect = width / height;
+    const fov = 38 / Math.max(0.65, camZoom);
 
-    // Lighting rig switch (`softboxCyclorama` vs high-drama `macroKeyLight`)
+    bgCamera.aspect = aspect;
+    bgCamera.fov = fov;
+    bgCamera.updateProjectionMatrix();
+
+    fgCamera.aspect = aspect;
+    fgCamera.fov = fov;
+    fgCamera.updateProjectionMatrix();
+
+    // True Full 360° Spherical Camera Orbit around scene origin (0, 0, 0)
+    const orbitRadius = 8.5;
+    const pitchRad = THREE.MathUtils.degToRad(Math.max(-80, Math.min(80, camPitchDeg)));
+    const yawRad = THREE.MathUtils.degToRad(camYawDeg);
+    const rollRad = THREE.MathUtils.degToRad(camRollDeg);
+
+    const camX = orbitRadius * Math.cos(pitchRad) * Math.sin(yawRad);
+    const camY = orbitRadius * Math.sin(pitchRad);
+    const camZ = orbitRadius * Math.cos(pitchRad) * Math.cos(yawRad);
+
+    fgCamera.position.set(camX, camY, camZ);
+    fgCamera.up.set(Math.sin(rollRad), Math.cos(rollRad), 0);
+    fgCamera.lookAt(0, 0, 0);
+
+    bgCamera.position.set(camX * 0.45, camY * 0.45, orbitRadius);
+    bgCamera.lookAt(0, 0, -2.5);
+
     if (doc.background.lightingRig === 'macroKeyLight') {
-      fillLight.intensity = 0.26;
-      keyLight.intensity = 3.1;
-      keyLight.position.set(2.6, 6.2, 3.4);
-      rimLight.intensity = 1.65;
+      fillLight.intensity = 0.34;
+      keyLight.intensity = 2.95;
+      keyLight.position.set(2.8, 6.4, 4.2);
+      rimLight.intensity = 1.55;
     } else {
-      fillLight.intensity = 0.92;
+      fillLight.intensity = 0.98;
       keyLight.intensity = 2.05;
-      keyLight.position.set(3.8, 5.4, 5.2);
+      keyLight.position.set(4.2, 5.8, 5.6);
       rimLight.intensity = 1.15;
     }
     rimLight.color.set(palette.fgAccent2);
 
-    // Silhouette / 1-frame negative flash mode (`kit.py` / `blender.md`)
     const silState = resolveSilhouetteState(
       doc.background.flatSilhouetteMode,
       doc.background.silhouetteFlashAtPct ?? 0,
@@ -196,29 +228,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       renderer.setClearColor('#000000', 0);
     }
 
-    // 1. Update GPU-Instanced 3D Background World if family === 'threeWorld'
-    if (doc.background.family === 'threeWorld' && silState === 'normal') {
-      worldBgGroup.visible = true;
-      buildAndUpdateInstancedWorld(worldBgGroup, doc.background.preset, timeSec, palette);
-    } else {
-      worldBgGroup.visible = false;
-    }
+    const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * orbitRadius;
+    const frustumHalfW = frustumHalfH * aspect;
 
-    // 2. Apply beat 6-DoF camera orientation to the volumetric scene root
-    const pitchRad = THREE.MathUtils.degToRad(camPitchDeg * 0.55);
-    const yawRad = THREE.MathUtils.degToRad(camYawDeg * 0.55);
-    const rollRad = THREE.MathUtils.degToRad(camRollDeg * 0.55);
-    worldBgGroup.rotation.set(pitchRad * 0.5, yawRad * 0.5, rollRad * 0.5);
-
-    // Visible world frustum dimensions at z = 0 (`camera.position.z = 8.5`)
-    const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.position.z;
-    const frustumHalfW = frustumHalfH * camera.aspect;
-
-    // Collect 3D layers on active beat (`model3d` layers)
     const active3DLayers = beat.layers.filter((l) => l.kind === 'model3d');
     const activeIds = new Set(active3DLayers.map((l) => l.id));
 
-    // Prune removed layers from scene
     for (const [id, entry] of layerCache.entries()) {
       if (!activeIds.has(id)) {
         layersGroup.remove(entry.group);
@@ -278,21 +293,19 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         layerCache.set(layer.id, entry);
       }
 
-      // Map normalized `(x: 0..100%, y: 0..100%)` directly onto the z=0 world frustum!
       const worldX = ((layer.x - 50) / 50) * frustumHalfW;
       const worldY = ((50 - layer.y) / 50) * frustumHalfH;
-      const worldZ = (layer.z / 120) * 1.2;
+      const worldZ = (layer.z / 140) * 0.8;
 
       entry.group.position.set(worldX, worldY, worldZ);
 
-      // Base scale tied to widthPct & 4-corner `layer.scale` & `heightScale`
-      const baseScale = (layer.widthPct / 58) * layer.scale * 0.92;
+      const baseScale = (layer.widthPct / 62) * layer.scale * 0.86;
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
 
       entry.group.rotation.set(
-        THREE.MathUtils.degToRad(layer.rot3dX) + pitchRad,
-        THREE.MathUtils.degToRad(layer.rot3dY) + yawRad,
-        THREE.MathUtils.degToRad(-layer.rotationDeg) + rollRad
+        THREE.MathUtils.degToRad(layer.rot3dX),
+        THREE.MathUtils.degToRad(layer.rot3dY),
+        THREE.MathUtils.degToRad(-layer.rotationDeg)
       );
 
       evaluateDioramaPose(
@@ -301,11 +314,25 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         localSec,
         localProgress,
         layer.squashIntensity,
-        layer.spinSpeed
+        layer.spinSpeed,
+        isPlaying
       );
     }
 
-    renderer.render(scene, camera);
+    renderer.clear(true, true, true);
+
+    // Pass 1: Render 3D Background World (if active), then clear depth buffer so it NEVER slices foreground 3D!
+    if (doc.background.family === 'threeWorld' && silState === 'normal') {
+      worldBgGroup.visible = true;
+      buildAndUpdateInstancedWorld(worldBgGroup, doc.background.preset, timeSec, palette);
+      renderer.render(bgScene, bgCamera);
+      renderer.clearDepth();
+    } else {
+      worldBgGroup.visible = false;
+    }
+
+    // Pass 2: Render Foreground Volumetric 3D Dioramas & Hardware
+    renderer.render(fgScene, fgCamera);
 
     const frameMs = Number((performance.now() - t0).toFixed(2));
     sampleCounterRef.current += 1;
@@ -319,6 +346,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     timeSec,
     localSec,
     localProgress,
+    isPlaying,
     camPitchDeg,
     camYawDeg,
     camRollDeg,

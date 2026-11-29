@@ -260,12 +260,34 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     borderBottom: '1px solid var(--m2m-border-subtle)',
                   }}
                 >
-                  <input
-                    className="m2m-input"
-                    style={{ height: '28px', fontSize: '12px', fontWeight: 700 }}
-                    value={selectedLayer.name}
-                    onChange={(e) => updateSelectedLayer('Renamed layer', { name: e.target.value || 'Layer' })}
-                  />
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      minWidth: 0,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
+                      {selectedLayer.kind}
+                    </span>
+                    <strong
+                      style={{
+                        fontSize: '12.5px',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {selectedLayer.name}
+                    </strong>
+                    {selectedLayer.locked && (
+                      <span className="m2m-badge" style={{ fontSize: '10px', color: 'var(--m2m-warn)' }}>
+                        Locked
+                      </span>
+                    )}
+                  </div>
 
                   <div style={{ display: 'flex', gap: '3px', flexShrink: 0 }}>
                     <button
@@ -1458,10 +1480,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
             </div>
 
             {[
-              { key: 'pitchX' as const, label: 'Pitch X (Tilt)', min: -28, max: 28, step: 1, unit: '°' },
-              { key: 'yawY' as const, label: 'Yaw Y (Orbit)', min: -28, max: 28, step: 1, unit: '°' },
-              { key: 'rollZ' as const, label: 'Dutch Roll Z', min: -5, max: 5, step: 0.5, unit: '°' },
-              { key: 'zoom' as const, label: 'Focal Zoom', min: 0.8, max: 1.4, step: 0.02, unit: '×' },
+              { key: 'pitchX' as const, label: 'Pitch X (Tilt)', min: -80, max: 80, step: 1, unit: '°' },
+              { key: 'yawY' as const, label: 'Yaw Y (360° Orbit)', min: -180, max: 180, step: 2, unit: '°' },
+              { key: 'rollZ' as const, label: 'Dutch Roll Z', min: -25, max: 25, step: 0.5, unit: '°' },
+              { key: 'zoom' as const, label: 'Focal Zoom', min: 0.7, max: 1.8, step: 0.02, unit: '×' },
             ].map((ctrl) => (
               <div key={ctrl.key}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>

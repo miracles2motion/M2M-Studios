@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { normalizeMotionDoc, resolvePixelDimensions, type MotionDoc } from '../types/motionDoc';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette } from './stageContrast';
@@ -10,28 +10,54 @@ interface MiniStageThumbnailProps {
 }
 
 /**
- * Aspect-accurate 1:1 optical miniature stage preview for /projects cards.
- * Renders at a canonical 540px minor-axis virtual stage and scales down via CSS transform
- * so browser minimum-font clamps never inflate or overlap text/widgets in thumbnails!
+ * Aspect-true showcase preview for /projects cards:
+ *  - Landscape (`16:9`, `4:3`, `5:4`): fills 100% of card width edge-to-edge (zero black letterbox bars!)
+ *  - Portrait & Square (`9:16`, `4:5`, `1:1`): generous 252px studio showcase frame over a soft,
+ *    color-matched ambient backdrop so 9:16 vertical compositions read clearly at a glance!
  */
-export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: rawDoc, heightPx = 162 }) => {
+export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: rawDoc, heightPx = 248 }) => {
   const doc = normalizeMotionDoc(rawDoc);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [boxW, setBoxW] = useState(320);
   const [hoverPlaying, setHoverPlaying] = useState(false);
-  const [simTime, setSimTime] = useState(0.85);
+  const [simTime, setSimTime] = useState(1.1);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (w && w > 80) setBoxW(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const dims = resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier);
   const ratio = dims.width / dims.height;
+  const isLandscape = ratio >= 1.18;
 
-  const maxW = 272;
-  let frameH = heightPx - 20;
-  let frameW = frameH * ratio;
-  if (frameW > maxW) {
-    frameW = maxW;
-    frameH = frameW / ratio;
+  // Landscape fills 100% card width; Portrait/Square gets generous 252px vertical stage!
+  let containerH = heightPx;
+  let frameW: number;
+  let frameH: number;
+
+  if (isLandscape) {
+    frameW = boxW;
+    frameH = Math.round(boxW / ratio);
+    containerH = frameH;
+  } else {
+    containerH = Math.max(heightPx, 248);
+    frameH = containerH - 16;
+    frameW = frameH * ratio;
+    if (frameW > boxW - 16) {
+      frameW = boxW - 16;
+      frameH = frameW / ratio;
+    }
   }
 
-  // Canonical virtual stage (540px minor axis -> mu = 5.4, zero sub-pixel font inflation!)
-  const virtualMinor = 540;
+  // Canonical virtual stage (440px minor axis -> crisp legible miniature typography & zero clipping!)
+  const virtualMinor = 440;
   const virtualW = ratio >= 1 ? Math.round(virtualMinor * ratio) : virtualMinor;
   const virtualH = ratio >= 1 ? virtualMinor : Math.round(virtualMinor / ratio);
   const scaleFactor = frameW / virtualW;
@@ -41,7 +67,7 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
 
   useEffect(() => {
     if (!hoverPlaying) {
-      setSimTime(0.85);
+      setSimTime(1.1);
       return;
     }
     let raf = 0;
@@ -75,14 +101,17 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
 
   return (
     <div
+      ref={containerRef}
       onMouseEnter={() => setHoverPlaying(true)}
       onMouseLeave={() => setHoverPlaying(false)}
       onClick={() => setHoverPlaying((p) => !p)}
       style={{
         width: '100%',
-        height: `${heightPx}px`,
+        height: `${Math.round(containerH)}px`,
         borderRadius: 'var(--m2m-radius-md)',
-        background: 'var(--m2m-cinema-mat)',
+        background: isLandscape
+          ? palette.bgBaseHex
+          : `radial-gradient(circle at 50% 45%, ${palette.fgAccent}26 0%, ${palette.bgBaseHex}EE 78%)`,
         border: '1px solid var(--m2m-border-subtle)',
         display: 'flex',
         alignItems: 'center',
@@ -99,13 +128,13 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
           position: 'relative',
           width: `${Math.round(frameW)}px`,
           height: `${Math.round(frameH)}px`,
-          borderRadius: '7px',
+          borderRadius: isLandscape ? '0px' : '9px',
           overflow: 'hidden',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.48)',
+          boxShadow: isLandscape ? 'none' : '0 10px 28px rgba(0,0,0,0.36)',
+          border: isLandscape ? 'none' : `1px solid ${palette.fgSecondary}28`,
           pointerEvents: 'none',
         }}
       >
-        {/* Canonical 540p virtual stage scaled uniformly */}
         <div
           style={{
             position: 'absolute',
@@ -134,7 +163,8 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: `${mu * 3.2}px`,
+                fontSize: `${mu * 3.4}px`,
+                fontWeight: 700,
                 color: palette.fgSecondary,
                 fontFamily: 'var(--m2m-font-mono)',
               }}
@@ -174,16 +204,16 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
         className="m2m-mono"
         style={{
           position: 'absolute',
-          bottom: '6px',
+          bottom: '7px',
           right: '8px',
           fontSize: '9.5px',
-          padding: '1px 6px',
+          padding: '2px 7px',
           borderRadius: '999px',
           background: 'var(--m2m-liquid-glass)',
           color: 'var(--m2m-text-secondary)',
         }}
       >
-        {hoverPlaying ? `${simTime.toFixed(1)}s` : 'Preview'}
+        {hoverPlaying ? `${simTime.toFixed(1)}s` : `${doc.format.aspectRatio} · Preview`}
       </span>
     </div>
   );

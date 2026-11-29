@@ -6,6 +6,7 @@ import {
   FolderOpen,
   KeyRound,
   Moon,
+  Palette,
   Plus,
   Sparkles,
   Sun,
@@ -17,6 +18,7 @@ import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '..
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { useStudioStore } from '../store/studioStore';
 import { resolvePixelDimensions, type ProjectRecord } from '../types/motionDoc';
+import { BrandSetupModal } from './BrandSetupModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 
 export const ProjectsHub: React.FC = () => {
@@ -29,12 +31,13 @@ export const ProjectsHub: React.FC = () => {
   const toggleTheme = useStudioStore((s) => s.toggleTheme);
   const projects = useStudioStore((s) => s.projects);
   const hydrateProjects = useStudioStore((s) => s.hydrateProjects);
-  const createBlankProject = useStudioStore((s) => s.createBlankProject);
   const claimOrOpenTemplate = useStudioStore((s) => s.claimOrOpenTemplate);
   const duplicateProjectById = useStudioStore((s) => s.duplicateProjectById);
   const deleteProjectById = useStudioStore((s) => s.deleteProjectById);
   const importProjectRecord = useStudioStore((s) => s.importProjectRecord);
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
+  const setBrandModalState = useStudioStore((s) => s.setBrandModalState);
+  const globalBrand = useStudioStore((s) => s.globalBrand);
   const byok = useStudioStore((s) => s.byok);
   const uiInteractionLog = useStudioStore((s) => s.uiInteractionLog);
   const renderDiagnostics = useStudioStore((s) => s.renderDiagnostics);
@@ -52,14 +55,20 @@ export const ProjectsHub: React.FC = () => {
     return STARTER_TEMPLATES.filter((t) => !claimedIds.has(t.id));
   }, [projects, showAllStarters]);
 
-  const handleNewBlankFilm = async () => {
-    const created = await createBlankProject();
-    navigate(`/studio/${created.id}`);
+  const handleNewBlankFilm = () => {
+    setBrandModalState({ mode: 'newBlank' });
   };
 
   const handleUseTemplate = async (templateId: string) => {
-    const openedOrCreated = await claimOrOpenTemplate(templateId);
-    navigate(`/studio/${openedOrCreated.id}`);
+    const existing = projects.find(
+      (p) => p.sourceTemplateId === templateId || p.doc.templateId === templateId
+    );
+    if (existing) {
+      const opened = await claimOrOpenTemplate(templateId);
+      navigate(`/studio/${opened.id}`);
+      return;
+    }
+    setBrandModalState({ mode: 'claimTemplate', templateId });
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -146,6 +155,25 @@ export const ProjectsHub: React.FC = () => {
 
           <button type="button" className="m2m-btn" onClick={() => fileInputRef.current?.click()} title="Import project.json">
             <Upload size={14} /> <span>Import</span>
+          </button>
+
+          <button
+            type="button"
+            className="m2m-btn"
+            onClick={() => setBrandModalState({ mode: 'globalSettings' })}
+            title="Create or edit your default Global Brand Colours"
+          >
+            <Palette size={14} style={{ color: 'var(--m2m-text-brand)' }} />
+            <span>My Brand</span>
+            <span
+              style={{
+                width: '10px',
+                height: '10px',
+                borderRadius: '999px',
+                background: globalBrand.accent,
+                border: '1px solid var(--m2m-border-strong)',
+              }}
+            />
           </button>
 
           <button type="button" className="m2m-btn" onClick={() => setProviderModalOpen(true)}>
@@ -279,7 +307,7 @@ export const ProjectsHub: React.FC = () => {
                     background: 'var(--m2m-bg-surface)',
                   }}
                 >
-                  <MiniStageThumbnail doc={proj.doc} heightPx={156} />
+                  <MiniStageThumbnail doc={proj.doc} heightPx={248} />
 
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
@@ -397,7 +425,7 @@ export const ProjectsHub: React.FC = () => {
                       gap: '12px',
                     }}
                   >
-                    <MiniStageThumbnail doc={tpl.doc} heightPx={156} />
+                    <MiniStageThumbnail doc={tpl.doc} heightPx={248} />
 
                     <div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
@@ -431,6 +459,7 @@ export const ProjectsHub: React.FC = () => {
       </main>
 
       <ProviderSettingsModal />
+      <BrandSetupModal onProjectCreated={(id) => navigate(`/studio/${id}`)} />
     </div>
   );
 };
