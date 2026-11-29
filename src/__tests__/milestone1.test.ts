@@ -48,7 +48,7 @@ describe('Milestone 1 — Core MotionDoc, Persistence, Undo/Redo & Flight-Record
     await saveProject(rec);
     const loaded = await getProject(rec.id);
     expect(loaded).not.toBeNull();
-    expect(loaded?.doc.title).toBe('Zero-Friction Release Pipeline');
+    expect(loaded?.doc.title).toBe('Zero-Friction Edge Deploys');
 
     const all = await listProjects();
     expect(all.some((p) => p.id === rec.id)).toBe(true);
@@ -56,8 +56,8 @@ describe('Milestone 1 — Core MotionDoc, Persistence, Undo/Redo & Flight-Record
 
   it('supports 50-step transactional Undo/Redo without mutating historical snapshots', async () => {
     const store = useStudioStore.getState();
-    const created = await store.createNewProject('editorial-explainer-9x16');
-    expect(created.doc.beats.length).toBe(6);
+    const created = await store.createNewProject('editorial-pacing-9x16');
+    expect(created.doc.beats.length).toBe(5);
 
     for (let i = 1; i <= 55; i++) {
       useStudioStore.getState().mutateDoc('step_title', `Rename ${i}`, (d) => ({
@@ -119,7 +119,7 @@ describe('Milestone 1 — Core MotionDoc, Persistence, Undo/Redo & Flight-Record
     expect(validated.diagnostics?.aiFlightLog.length).toBe(1);
 
     const reimported = importProjectJson(json);
-    expect(reimported.doc.title).toBe('Tactile Ideas That Stick');
+    expect(reimported.doc.title).toBe('Small Habits Compound');
     expect(reimported.aiFlightLog.length).toBe(1);
 
     const directRedaction = redactSecrets({

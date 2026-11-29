@@ -1,14 +1,37 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Grid, Layers, Maximize2, Pause, Play, RotateCcw } from 'lucide-react';
+import {
+  AlignCenter,
+  Copy,
+  Edit3,
+  Eye,
+  Grid,
+  Layers,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
+import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { useStudioStore } from '../store/studioStore';
-import { resolvePixelDimensions, type BeatNode, type MotionDoc } from '../types/motionDoc';
+import {
+  resolvePixelDimensions,
+  type BeatNode,
+  type MotionDoc,
+  type StageLayer,
+} from '../types/motionDoc';
+import { clamp, easeOutQuint, monotoneSpline, posterizeTime, springEval } from './physics';
+import { StageBackgroundRenderer } from './StageBackgroundRenderer';
+import { resolveAccessibleStagePalette, type AccessibleStagePalette } from './stageContrast';
+import { computeBeatTransitionStyle } from './transitions';
+import { MotionWidgetCard } from './widgets/MotionWidgets';
 
 interface StageViewportProps {
   compact?: boolean;
 }
 
-function parseHeadlineMarkup(headline: string, accentColor: string): React.ReactNode[] {
-  const lines = headline.split('/').map((s) => s.trim());
+export function renderStyledTextMarkup(text: string, accentColor: string): React.ReactNode[] {
+  const lines = text.split('/').map((s) => s.trim());
   const out: React.ReactNode[] = [];
 
   lines.forEach((line, lineIdx) => {
@@ -16,7 +39,7 @@ function parseHeadlineMarkup(headline: string, accentColor: string): React.React
     tokens.forEach((tok, tokIdx) => {
       if (tok.startsWith('*') && tok.endsWith('*')) {
         out.push(
-          <span key={`${lineIdx}-${tokIdx}`} style={{ color: accentColor, fontWeight: 700 }}>
+          <span key={`${lineIdx}-${tokIdx}`} style={{ color: accentColor, fontWeight: 'inherit' }}>
             {tok.slice(1, -1)}
           </span>
         );
@@ -27,7 +50,7 @@ function parseHeadlineMarkup(headline: string, accentColor: string): React.React
             style={{
               textDecoration: 'underline',
               textDecorationColor: accentColor,
-              textUnderlineOffset: '0.18em',
+              textUnderlineOffset: '0.16em',
               textDecorationThickness: '0.09em',
             }}
           >
@@ -45,159 +68,411 @@ function parseHeadlineMarkup(headline: string, accentColor: string): React.React
   return out;
 }
 
-function resolveStageGroundStyle(doc: MotionDoc): {
-  bg: string;
-  fg: string;
-  muted: string;
-  cardBg: string;
-  cardBorder: string;
-  isDarkStage: boolean;
-  gridOverlay?: string;
-} {
-  const { stageMood, preset } = doc.background;
-  const { brandKit } = doc;
-  const isDarkStage = stageMood === 'obsidianInk' || stageMood === 'mineralSlate';
-
-  let bg = brandKit.paperWarm;
-  if (stageMood === 'alabasterGrid') bg = '#F4F6FA';
-  if (stageMood === 'editorialIvory') bg = '#FAF7F0';
-  if (stageMood === 'studioCyclorama') bg = '#ECEFF5';
-  if (stageMood === 'brandWash') bg = `linear-gradient(155deg, ${brandKit.paperWarm} 0%, ${brandKit.accent}18 100%)`;
-  if (stageMood === 'obsidianInk') bg = `radial-gradient(circle at 25% 18%, ${brandKit.accent}2B 0%, ${brandKit.stageDark} 68%)`;
-  if (stageMood === 'mineralSlate') bg = 'linear-gradient(160deg, #131722 0%, #0B0D14 100%)';
-
-  const fg = isDarkStage ? brandKit.inkLight : brandKit.inkDark;
-  const muted = isDarkStage ? 'rgba(245,246,248,0.68)' : 'rgba(6,7,12,0.62)';
-  const cardBg = isDarkStage ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.88)';
-  const cardBorder = isDarkStage ? 'rgba(255,255,255,0.14)' : 'rgba(6,7,12,0.10)';
-
-  let gridOverlay: string | undefined;
-  if (preset === 'swissHairlineGrid' || preset === 'crosshairLedger' || preset === 'isometricBlueprint') {
-    const lineCol = isDarkStage ? 'rgba(255,255,255,0.06)' : 'rgba(6,7,12,0.055)';
-    gridOverlay = `linear-gradient(to right, ${lineCol} 1px, transparent 1px), linear-gradient(to bottom, ${lineCol} 1px, transparent 1px)`;
-  } else if (preset === 'dotMatrixMargin' || preset === 'dotTerrainWave') {
-    const dotCol = isDarkStage ? 'rgba(255,255,255,0.14)' : 'rgba(6,7,12,0.14)';
-    gridOverlay = `radial-gradient(${dotCol} 1.25px, transparent 1.25px)`;
+export function computeLayerEntranceTransform(
+  layer: StageLayer,
+  localTimeSec: number,
+  isPlaying: boolean
+): { opacity: number; dxPx: number; dyPx: number; scaleMul: number; blurPx: number; clipInsetPct: number } {
+  if (!isPlaying) {
+    return { opacity: layer.opacity, dxPx: 0, dyPx: 0, scaleMul: 1, blurPx: 0, clipInsetPct: 0 };
+  }
+  const tRel = localTimeSec - layer.delaySec;
+  if (tRel <= 0) {
+    return layer.entrance === 'none'
+      ? { opacity: layer.opacity, dxPx: 0, dyPx: 0, scaleMul: 1, blurPx: 0, clipInsetPct: 0 }
+      : { opacity: 0, dxPx: 0, dyPx: 14, scaleMul: 0.94, blurPx: 6, clipInsetPct: 100 };
   }
 
-  return { bg, fg, muted, cardBg, cardBorder, isDarkStage, gridOverlay };
-}
+  const u = clamp(tRel / 0.52, 0, 1);
+  const eased = easeOutQuint(u);
+  const sp = clamp(springEval(tRel, { stiffness: 230, damping: 19 }), 0, 1.15);
 
-function resolveFontFamily(archetype: MotionDoc['typography']['archetype']): string {
-  switch (archetype) {
-    case 'editorialAuthority':
-      return 'Georgia, "Times New Roman", serif';
-    case 'systemsMono':
-      return 'var(--m2m-font-mono)';
-    default:
-      return 'var(--m2m-font-sans)';
+  switch (layer.entrance) {
+    case 'none':
+      return { opacity: layer.opacity, dxPx: 0, dyPx: 0, scaleMul: 1, blurPx: 0, clipInsetPct: 0 };
+    case 'wordBlurRise':
+      return {
+        opacity: layer.opacity * eased,
+        dxPx: 0,
+        dyPx: (1 - eased) * 18,
+        scaleMul: 1,
+        blurPx: (1 - eased) * 7,
+        clipInsetPct: 0,
+      };
+    case 'editorialMaskSlide':
+      return {
+        opacity: layer.opacity,
+        dxPx: 0,
+        dyPx: (1 - eased) * 22,
+        scaleMul: 1,
+        blurPx: 0,
+        clipInsetPct: Math.round((1 - eased) * 100),
+      };
+    case 'scaleSnapLock':
+    case 'popSpring':
+      return {
+        opacity: layer.opacity * clamp(u * 2.2, 0, 1),
+        dxPx: 0,
+        dyPx: 0,
+        scaleMul: 0.84 + 0.16 * sp,
+        blurPx: 0,
+        clipInsetPct: 0,
+      };
+    case 'focusPull':
+      return {
+        opacity: layer.opacity * clamp(u * 1.6, 0, 1),
+        dxPx: 0,
+        dyPx: 0,
+        scaleMul: 1.04 - 0.04 * eased,
+        blurPx: (1 - eased) * 11,
+        clipInsetPct: 0,
+      };
+    case 'slideLeft':
+      return {
+        opacity: layer.opacity * eased,
+        dxPx: (1 - sp) * -36,
+        dyPx: 0,
+        scaleMul: 1,
+        blurPx: 0,
+        clipInsetPct: 0,
+      };
+    case 'slideRight':
+      return {
+        opacity: layer.opacity * eased,
+        dxPx: (1 - sp) * 36,
+        dyPx: 0,
+        scaleMul: 1,
+        blurPx: 0,
+        clipInsetPct: 0,
+      };
+    case 'slideUp':
+      return {
+        opacity: layer.opacity * eased,
+        dxPx: 0,
+        dyPx: (1 - sp) * 32,
+        scaleMul: 1,
+        blurPx: 0,
+        clipInsetPct: 0,
+      };
   }
 }
 
-function StageCardPreview({
-  beat,
+export function StageLayerVisual({
+  layer,
   doc,
+  palette,
+  mu,
+  localTimeSec,
   localProgress,
-  isDarkStage,
-  cardBg,
-  cardBorder,
-  fg,
-  muted,
+  isPlaying,
+  isEditing,
+  onCommitInlineText,
+  onEndInlineEdit,
 }: {
-  beat: BeatNode;
+  layer: StageLayer;
   doc: MotionDoc;
+  palette: AccessibleStagePalette;
+  mu: number;
+  localTimeSec: number;
   localProgress: number;
-  isDarkStage: boolean;
-  cardBg: string;
-  cardBorder: string;
-  fg: string;
-  muted: string;
+  isPlaying: boolean;
+  isEditing: boolean;
+  onCommitInlineText?: (nextText: string) => void;
+  onEndInlineEdit?: () => void;
 }) {
-  if (beat.cardWidget === 'none') return null;
-  const accent = doc.brandKit.accent;
-  const secondary = doc.brandKit.secondary;
-  const pct = Math.min(1, Math.max(0.15, localProgress * 1.25));
+  const toneColor =
+    layer.colorTone === 'accent'
+      ? palette.fgAccent
+      : layer.colorTone === 'secondary'
+      ? palette.fgSecondary
+      : layer.colorTone === 'custom' && layer.customColor
+      ? layer.customColor
+      : palette.fgPrimary;
 
-  return (
-    <div
-      style={{
-        background: cardBg,
-        border: `1px solid ${cardBorder}`,
-        borderRadius: '18px',
-        padding: '5%',
-        width: '100%',
-        boxShadow: isDarkStage ? '0 22px 44px rgba(0,0,0,0.45)' : '0 18px 36px rgba(10,14,29,0.08)',
-        backdropFilter: 'blur(10px)',
-      }}
-    >
+  if (layer.kind === 'text') {
+    const roleKind =
+      layer.textRole === 'monoLabel'
+        ? 'mono'
+        : layer.textRole === 'subtitle' || layer.textRole === 'caption'
+        ? 'body'
+        : 'display';
+    const stack = resolveStageFontStack(doc.typography.archetype, roleKind, doc.brandKit.customFontName);
+    const fontPx = Math.max(11, layer.fontSizeMu * mu);
+
+    if (isEditing) {
+      return (
+        <textarea
+          autoFocus
+          defaultValue={layer.text ?? ''}
+          rows={Math.max(2, (layer.text ?? '').split('/').length + 1)}
+          onBlur={(e) => {
+            onCommitInlineText?.(e.target.value);
+            onEndInlineEdit?.();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key === 'Enter')) {
+              e.currentTarget.blur();
+            }
+            e.stopPropagation();
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{
+            width: '100%',
+            background: palette.isDarkStage ? 'rgba(10,12,20,0.82)' : 'rgba(255,255,255,0.92)',
+            color: toneColor,
+            fontFamily: stack.fontFamily,
+            fontSize: `${fontPx}px`,
+            fontWeight: layer.fontWeight,
+            letterSpacing: stack.letterSpacing,
+            lineHeight: stack.lineHeight,
+            textAlign: layer.align,
+            border: `2px solid ${palette.fgAccent}`,
+            borderRadius: '8px',
+            padding: '6px 8px',
+            outline: 'none',
+            resize: 'none',
+          }}
+        />
+      );
+    }
+
+    return (
       <div
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '10px',
-          fontSize: '0.72em',
-          fontFamily: 'var(--m2m-font-mono)',
-          color: muted,
+          width: '100%',
+          fontFamily: stack.fontFamily,
+          fontSize: `${fontPx}px`,
+          fontWeight: layer.fontWeight,
+          letterSpacing: stack.letterSpacing,
+          lineHeight: stack.lineHeight,
+          textAlign: layer.align,
+          color: toneColor,
+          textShadow:
+            doc.typography.enableText3DHero && layer.textRole === 'hero'
+              ? `0 2px 0 ${palette.fgAccent}88, 0 8px 22px rgba(0,0,0,0.3)`
+              : undefined,
+          wordBreak: 'break-word',
         }}
       >
-        <span>{beat.cardWidget}</span>
-        <span style={{ color: accent, fontWeight: 600 }}>{Math.round(pct * 100)}%</span>
+        {renderStyledTextMarkup(layer.text || 'Double-tap to edit text', palette.fgAccent)}
       </div>
+    );
+  }
 
-      {beat.metricValue ? (
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', margin: '6px 0' }}>
-          <span style={{ fontSize: '2.1em', fontWeight: 800, color: accent, letterSpacing: '-0.03em' }}>
-            {beat.metricValue}
-          </span>
-          {beat.metricLabel && <span style={{ fontSize: '0.85em', color: muted }}>{beat.metricLabel}</span>}
+  if (layer.kind === 'metric') {
+    const stack = resolveStageFontStack(doc.typography.archetype, 'display', doc.brandKit.customFontName);
+    const valStr = layer.metricValue || '94%';
+    // Deterministic count-up if playing
+    let displayVal = valStr;
+    if (isPlaying && layer.countUp) {
+      const match = valStr.match(/^([+-]?)(\d+(?:\.\d+)?)(.*)$/);
+      if (match) {
+        const [, sign, numPart, suffix] = match;
+        const target = parseFloat(numPart);
+        const decimals = numPart.includes('.') ? numPart.split('.')[1].length : 0;
+        const current = target * easeOutQuint(clamp(localProgress * 1.5, 0, 1));
+        displayVal = `${sign}${current.toFixed(decimals)}${suffix}`;
+      }
+    }
+    return (
+      <div style={{ width: '100%', textAlign: layer.align }}>
+        <div
+          style={{
+            fontFamily: stack.fontFamily,
+            fontSize: `${Math.max(20, layer.fontSizeMu * mu)}px`,
+            fontWeight: 800,
+            lineHeight: 0.98,
+            letterSpacing: '-0.04em',
+            fontVariantNumeric: 'tabular-nums',
+            color: palette.fgAccent,
+          }}
+        >
+          {displayVal}
         </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {[0.88, 0.64, 0.94].map((w, idx) => (
-            <div
-              key={idx}
-              style={{
-                height: '8px',
-                borderRadius: '999px',
-                background: isDarkStage ? 'rgba(255,255,255,0.08)' : 'rgba(6,7,12,0.07)',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  width: `${Math.round(w * pct * 100)}%`,
-                  height: '100%',
-                  borderRadius: '999px',
-                  background: idx === 1 ? secondary : accent,
-                  transition: 'width 90ms linear',
-                }}
-              />
-            </div>
-          ))}
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7em', color: fg, opacity: 0.78 }}>
-            <span>Keyframe Hold</span>
-            <span>Spring Overshoot · {doc.format.fps}fps</span>
+        {layer.metricLabel && (
+          <div
+            style={{
+              marginTop: `${Math.max(4, mu * 1.1)}px`,
+              fontSize: `${Math.max(10, mu * 3.1)}px`,
+              color: palette.fgSecondary,
+              fontWeight: 500,
+            }}
+          >
+            {layer.metricLabel}
           </div>
-        </div>
-      )}
-    </div>
-  );
+        )}
+      </div>
+    );
+  }
+
+  if (layer.kind === 'widget') {
+    return (
+      <MotionWidgetCard
+        kind={layer.widgetKind ?? 'DualRailEasing'}
+        title={layer.widgetTitle}
+        localProgress={localProgress}
+        localTimeSec={localTimeSec}
+        palette={palette}
+        mu={mu}
+        puppetWarp={layer.puppetWarp}
+      />
+    );
+  }
+
+  if (layer.kind === 'shape') {
+    const sk = layer.shapeKind ?? 'pillLine';
+    if (sk === 'pillLine') {
+      return (
+        <div
+          style={{
+            width: '100%',
+            height: `${Math.max(4, mu * 1.1)}px`,
+            borderRadius: '999px',
+            background: toneColor,
+          }}
+        />
+      );
+    }
+    if (sk === 'circleOrb') {
+      const d = Math.max(36, mu * 18);
+      return (
+        <div
+          style={{
+            width: `${d}px`,
+            height: `${d}px`,
+            margin: '0 auto',
+            borderRadius: '50%',
+            background:
+              layer.fillMode === 'outline'
+                ? 'transparent'
+                : `radial-gradient(circle at 35% 30%, ${toneColor}CC, ${toneColor}22)`,
+            border: layer.fillMode === 'outline' ? `2.5px solid ${toneColor}` : undefined,
+          }}
+        />
+      );
+    }
+    if (sk === 'arrowRight') {
+      return (
+        <svg viewBox="0 0 120 36" style={{ width: '100%', height: `${Math.max(20, mu * 6)}px`, overflow: 'visible' }}>
+          <line x1="4" y1="18" x2="104" y2="18" stroke={toneColor} strokeWidth="4" strokeLinecap="round" />
+          <polyline
+            points="90,6 108,18 90,30"
+            fill="none"
+            stroke={toneColor}
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+    }
+    if (sk === 'crosshair') {
+      const sz = Math.max(26, mu * 8);
+      return (
+        <svg viewBox="0 0 40 40" style={{ width: `${sz}px`, height: `${sz}px`, display: 'block', margin: '0 auto' }}>
+          <circle cx="20" cy="20" r="14" fill="none" stroke={toneColor} strokeWidth="2" />
+          <line x1="20" y1="2" x2="20" y2="38" stroke={toneColor} strokeWidth="2" />
+          <line x1="2" y1="20" x2="38" y2="20" stroke={toneColor} strokeWidth="2" />
+        </svg>
+      );
+    }
+    // frameBox / highlightBlock
+    return (
+      <div
+        style={{
+          width: '100%',
+          minHeight: `${Math.max(44, mu * 14)}px`,
+          borderRadius: `${Math.max(8, mu * 2.4)}px`,
+          background:
+            layer.fillMode === 'solid'
+              ? `${toneColor}22`
+              : layer.fillMode === 'glass'
+              ? palette.cardBg
+              : 'transparent',
+          border: `2px solid ${toneColor}`,
+          backdropFilter: layer.fillMode === 'glass' ? 'blur(10px)' : undefined,
+        }}
+      />
+    );
+  }
+
+  if (layer.kind === 'logo') {
+    const src = layer.logoDataUrl || doc.brandKit.customLogoDataUrl;
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+        {src ? (
+          <img
+            src={src}
+            alt={layer.logoCaption || doc.brandKit.name || 'Brand Logo'}
+            style={{ maxHeight: `${Math.max(36, mu * 14)}px`, maxWidth: '100%', objectFit: 'contain' }}
+          />
+        ) : (
+          <div
+            style={{
+              padding: '10px 14px',
+              borderRadius: '10px',
+              border: `1.5px dashed ${palette.fgAccent}`,
+              color: palette.fgSecondary,
+              fontSize: `${Math.max(10, mu * 2.6)}px`,
+              textAlign: 'center',
+            }}
+          >
+            Upload Your Logo in Style Tab
+          </div>
+        )}
+        {layer.logoCaption && (
+          <span style={{ fontSize: `${Math.max(10, mu * 2.8)}px`, fontWeight: 600, color: palette.fgPrimary }}>
+            {layer.logoCaption}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return null;
 }
 
 export const StageViewport: React.FC<StageViewportProps> = ({ compact = false }) => {
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
+  const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
+  const editingLayerId = useStudioStore((s) => s.editingLayerId);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
   const safeZoneOverlay = useStudioStore((s) => s.safeZoneOverlay);
+
+  const selectLayer = useStudioStore((s) => s.selectLayer);
+  const setEditingLayerId = useStudioStore((s) => s.setEditingLayerId);
+  const addLayerToSelectedBeat = useStudioStore((s) => s.addLayerToSelectedBeat);
+  const updateSelectedLayer = useStudioStore((s) => s.updateSelectedLayer);
+  const beginLayerDrag = useStudioStore((s) => s.beginLayerDrag);
+  const updateLayerLive = useStudioStore((s) => s.updateLayerLive);
+  const commitLayerDrag = useStudioStore((s) => s.commitLayerDrag);
+  const duplicateSelectedLayer = useStudioStore((s) => s.duplicateSelectedLayer);
+  const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
   const togglePlaying = useStudioStore((s) => s.togglePlaying);
   const seekTo = useStudioStore((s) => s.seekTo);
   const stepPlayback = useStudioStore((s) => s.stepPlayback);
   const setSafeZoneOverlay = useStudioStore((s) => s.setSafeZoneOverlay);
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 360, h: 640 });
+  const stageWellRef = useRef<HTMLDivElement | null>(null);
+  const stageCanvasRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 340, h: 604 });
+  const [snapGuides, setSnapGuides] = useState<{ x50: boolean; y50: boolean }>({ x50: false, y50: false });
+
+  // Active drag state ref for smooth 60fps pointer tracking
+  const dragStateRef = useRef<{
+    mode: 'move' | 'resize';
+    beatId: string;
+    layerId: string;
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+    startWidthPct: number;
+    startScale: number;
+    moved: boolean;
+  } | null>(null);
 
   // Transport rAF loop
   useEffect(() => {
@@ -220,15 +495,22 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     [doc]
   );
 
-  // Fit fixed-aspect canvas inside cinema mat
   useEffect(() => {
-    const el = containerRef.current;
+    if (doc?.brandKit.customFontName && doc?.brandKit.customFontDataUrl) {
+      void ensureCustomFontLoaded(doc.brandKit.customFontName, doc.brandKit.customFontDataUrl);
+    }
+  }, [doc?.brandKit.customFontName, doc?.brandKit.customFontDataUrl]);
+
+  // Fit fixed-aspect canvas inside the upper stage well (leaving room for the dedicated bottom transport bar!)
+  useEffect(() => {
+    const el = stageWellRef.current;
     if (!el) return;
     const computeFit = () => {
       const rect = el.getBoundingClientRect();
-      const pad = compact ? 20 : 48;
-      const availW = Math.max(160, rect.width - pad);
-      const availH = Math.max(160, rect.height - (compact ? 56 : 76));
+      const padX = compact ? 20 : 44;
+      const padY = compact ? 16 : 28;
+      const availW = Math.max(140, rect.width - padX);
+      const availH = Math.max(140, rect.height - padY);
       const targetRatio = dims.width / dims.height;
       let w = availW;
       let h = w / targetRatio;
@@ -246,348 +528,645 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
 
   if (!doc) return null;
 
+  const evalTimeSec = posterizeTime(currentTimeSec, doc.format.posterizeFps);
   const totalDuration = doc.beats.reduce((acc, b) => acc + b.durationSec, 0);
 
-  // Determine active beat + local progress [0..1]
+  // Locate active beat + beat starts for Fritsch-Carlson camera spline
+  const beatMidTimes: number[] = [];
+  const pitches: number[] = [];
+  const yaws: number[] = [];
+  const rolls: number[] = [];
+  const zooms: number[] = [];
+
+  let accT = 0;
   let beatStart = 0;
   let currentBeat: BeatNode = doc.beats[0];
   let beatIndex = 0;
+
   for (let i = 0; i < doc.beats.length; i++) {
     const b = doc.beats[i];
+    beatMidTimes.push(accT + b.durationSec * 0.5);
+    pitches.push(b.camera.pitchX);
+    yaws.push(b.camera.yawY);
+    rolls.push(b.camera.rollZ);
+    zooms.push(b.camera.zoom);
+
     if (isPlaying) {
-      if (currentTimeSec >= beatStart && currentTimeSec < beatStart + b.durationSec) {
+      if (evalTimeSec >= accT && evalTimeSec < accT + b.durationSec) {
         currentBeat = b;
         beatIndex = i;
-        break;
+        beatStart = accT;
       }
     } else if (b.id === selectedBeatId) {
       currentBeat = b;
       beatIndex = i;
-      break;
+      beatStart = accT;
     }
-    beatStart += b.durationSec;
+    accT += b.durationSec;
   }
 
-  const localSec = isPlaying ? Math.max(0, currentTimeSec - beatStart) : currentBeat.durationSec * 0.55;
-  const localProgress = Math.min(1, localSec / Math.max(0.1, currentBeat.durationSec));
-  const ground = resolveStageGroundStyle(doc);
-  const isWide = dims.width >= dims.height * 1.15;
-  const effectiveSplit =
-    currentBeat.layout === 'split' || (currentBeat.layout === 'autoReflow' && isWide && currentBeat.cardWidget !== 'none');
+  const localSec = isPlaying ? Math.max(0, evalTimeSec - beatStart) : currentBeat.durationSec * 0.55;
+  const localProgress = clamp(localSec / Math.max(0.1, currentBeat.durationSec), 0, 1);
 
-  // Subtle camera drift interpolation when playing
-  const driftFactor = isPlaying ? Math.sin(localProgress * Math.PI) * 0.25 + 0.75 : 1;
-  const pitch = currentBeat.camera.pitchX * driftFactor;
-  const yaw = currentBeat.camera.yawY * driftFactor;
-  const roll = currentBeat.camera.rollZ * driftFactor;
-  const zoom = currentBeat.camera.zoom;
+  const palette = resolveAccessibleStagePalette(doc);
+  const mu = Math.min(stageSize.w, stageSize.h) / 100;
 
-  const baseFontPx = Math.max(12, Math.min(stageSize.w, stageSize.h) * 0.045);
-  const logoSrc = ground.isDarkStage ? doc.brandKit.logos.white : doc.brandKit.logos.gradient;
+  // Monotone spline camera trajectory during playback, exact beat pose while editing
+  const camPitch = isPlaying ? monotoneSpline(beatMidTimes, pitches, evalTimeSec) : currentBeat.camera.pitchX;
+  const camYaw = isPlaying ? monotoneSpline(beatMidTimes, yaws, evalTimeSec) : currentBeat.camera.yawY;
+  const camRoll = isPlaying ? monotoneSpline(beatMidTimes, rolls, evalTimeSec) : currentBeat.camera.rollZ;
+  const camZoom = isPlaying ? monotoneSpline(beatMidTimes, zooms, evalTimeSec) : currentBeat.camera.zoom;
+
+  const prevBeat = beatIndex > 0 ? doc.beats[beatIndex - 1] : null;
+  const isLastBeat = beatIndex === doc.beats.length - 1;
+  const transitionFrame = isPlaying
+    ? computeBeatTransitionStyle(
+        prevBeat ? prevBeat.transitionOut : null,
+        !isLastBeat || doc.format.seamlessLoop ? currentBeat.transitionOut : null,
+        localSec,
+        currentBeat.durationSec
+      )
+    : { containerStyle: {}, floodProgress: 0 };
+
+  const selectedLayer = currentBeat.layers.find((l) => l.id === selectedLayerId) ?? null;
+
+  // Pointer Drag Handlers for Direct On-Canvas Freeform Manipulation
+  const handleStagePointerMove = (e: React.PointerEvent) => {
+    const drag = dragStateRef.current;
+    const stageEl = stageCanvasRef.current;
+    if (!drag || !stageEl) return;
+
+    const rect = stageEl.getBoundingClientRect();
+    const dxPct = ((e.clientX - drag.startClientX) / Math.max(1, rect.width)) * 100;
+    const dyPct = ((e.clientY - drag.startClientY) / Math.max(1, rect.height)) * 100;
+
+    if (Math.abs(dxPct) > 0.3 || Math.abs(dyPct) > 0.3) {
+      drag.moved = true;
+    }
+
+    if (drag.mode === 'move') {
+      let nextX = clamp(drag.startX + dxPct, -15, 115);
+      let nextY = clamp(drag.startY + dyPct, -15, 115);
+      const snapX = Math.abs(nextX - 50) < 1.4;
+      const snapY = Math.abs(nextY - 50) < 1.4;
+      if (snapX) nextX = 50;
+      if (snapY) nextY = 50;
+      setSnapGuides({ x50: snapX, y50: snapY });
+      updateLayerLive(drag.beatId, drag.layerId, {
+        x: Number(nextX.toFixed(1)),
+        y: Number(nextY.toFixed(1)),
+      });
+    } else {
+      const nextWidth = clamp(drag.startWidthPct + dxPct * 1.6, 12, 95);
+      updateLayerLive(drag.beatId, drag.layerId, {
+        widthPct: Number(nextWidth.toFixed(1)),
+      });
+    }
+  };
+
+  const handleStagePointerUp = () => {
+    const drag = dragStateRef.current;
+    if (!drag) return;
+    dragStateRef.current = null;
+    setSnapGuides({ x50: false, y50: false });
+    if (drag.moved) {
+      commitLayerDrag(drag.mode === 'move' ? 'Moved layer on canvas' : 'Resized layer on canvas');
+    } else {
+      useStudioStore.setState({ dragStartDocSnapshot: null });
+    }
+  };
+
+  const handleCanvasDoubleClick = (e: React.MouseEvent) => {
+    const stageEl = stageCanvasRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const clickX = clamp(((e.clientX - rect.left) / rect.width) * 100, 12, 88);
+    const clickY = clamp(((e.clientY - rect.top) / rect.height) * 100, 12, 88);
+    const created = addLayerToSelectedBeat({
+      kind: 'text',
+      name: 'Text Layer',
+      text: 'Your *headline* here',
+      textRole: 'title',
+      x: Number(clickX.toFixed(1)),
+      y: Number(clickY.toFixed(1)),
+      widthPct: 76,
+      align: 'center',
+      fontSizeMu: 6.0,
+      fontWeight: 700,
+    });
+    if (created) {
+      setEditingLayerId(created.id);
+    }
+  };
+
+  // Free-tier M2 watermark placement (strictly platform watermark, never injected into user story!)
+  const watermarkPosStyle: React.CSSProperties =
+    doc.watermark.position === 'bottomLeft'
+      ? { bottom: '3.2%', left: '4.2%' }
+      : doc.watermark.position === 'topRight'
+      ? { top: '3.2%', right: '4.2%' }
+      : { bottom: '3.2%', right: '4.2%' };
+
+  const m2WatermarkSrc = palette.isDarkStage ? doc.brandKit.logos.white : doc.brandKit.logos.gradient;
 
   return (
     <div
-      ref={containerRef}
       style={{
-        position: 'relative',
         width: '100%',
         height: '100%',
         background: 'var(--m2m-cinema-mat)',
         display: 'flex',
         flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
         overflow: 'hidden',
         userSelect: 'none',
       }}
     >
-      {/* Top Stage Pill Telemetry */}
+      {/* Top Non-Overlapping Stage Info Strip */}
       <div
         style={{
-          position: 'absolute',
-          top: compact ? '8px' : '12px',
-          left: compact ? '10px' : '16px',
-          right: compact ? '10px' : '16px',
+          height: compact ? '34px' : '40px',
+          padding: compact ? '0 10px' : '0 16px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          pointerEvents: 'none',
-          zIndex: 5,
+          flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', gap: '6px', pointerEvents: 'auto' }}>
-          <span className="m2m-badge m2m-mono" style={{ background: 'var(--m2m-liquid-glass)', backdropFilter: 'blur(12px)' }}>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+          <span className="m2m-badge m2m-mono">
             {doc.format.aspectRatio} · {dims.width}×{dims.height} · {doc.format.fps}fps
+            {doc.format.posterizeFps > 0 ? ` (${doc.format.posterizeFps}p)` : ''}
           </span>
           {!compact && (
-            <span className="m2m-badge" style={{ background: 'var(--m2m-liquid-glass)', backdropFilter: 'blur(12px)' }}>
-              <Layers size={12} /> {doc.renderMode}
+            <span className="m2m-badge">
+              <Layers size={11} /> {doc.renderMode}
             </span>
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '6px', pointerEvents: 'auto' }}>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+          {selectedLayer && !isPlaying && (
+            <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+              {(selectedLayer.kind === 'text' || selectedLayer.kind === 'metric') && (
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  style={{ height: '26px', padding: '0 8px', fontSize: '11px' }}
+                  onClick={() =>
+                    selectedLayer.kind === 'text'
+                      ? setEditingLayerId(selectedLayer.id)
+                      : undefined
+                  }
+                  title="Edit text directly on canvas"
+                >
+                  <Edit3 size={11} /> Edit
+                </button>
+              )}
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ height: '26px', padding: '0 7px', fontSize: '11px' }}
+                onClick={() => updateSelectedLayer('Centered layer on stage', { x: 50, y: 50 })}
+                title="Snap Layer to Stage Center (50%, 50%)"
+              >
+                <AlignCenter size={11} />
+              </button>
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ height: '26px', padding: '0 7px', fontSize: '11px' }}
+                onClick={duplicateSelectedLayer}
+                title="Duplicate Selected Layer"
+              >
+                <Copy size={11} />
+              </button>
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ height: '26px', padding: '0 7px', fontSize: '11px' }}
+                onClick={deleteSelectedLayer}
+                title="Delete Selected Layer"
+              >
+                <Trash2 size={11} />
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
             style={{
-              padding: '4px 8px',
+              height: '26px',
+              padding: '0 8px',
               fontSize: '11px',
-              background: safeZoneOverlay !== 'none' ? 'var(--m2m-accent-soft)' : 'var(--m2m-liquid-glass)',
-              backdropFilter: 'blur(12px)',
+              background: safeZoneOverlay !== 'none' ? 'var(--m2m-accent-soft)' : 'transparent',
             }}
             onClick={() =>
               setSafeZoneOverlay(safeZoneOverlay === 'none' ? 'reels' : safeZoneOverlay === 'reels' ? 'grid' : 'none')
             }
-            title="Cycle Safe-Zone Overlays (None / Reels 9:16 / Rule of Thirds)"
           >
-            {safeZoneOverlay === 'grid' ? <Grid size={13} /> : <Eye size={13} />}
-            <span>{safeZoneOverlay === 'none' ? 'Safe Zones' : safeZoneOverlay === 'reels' ? 'Reels Safe' : 'Thirds'}</span>
+            {safeZoneOverlay === 'grid' ? <Grid size={12} /> : <Eye size={12} />}
+            <span>{safeZoneOverlay === 'none' ? 'Guides' : safeZoneOverlay === 'reels' ? 'Safe' : 'Thirds'}</span>
           </button>
         </div>
       </div>
 
-      {/* Aspect-Accurate Live Stage Frame */}
+      {/* Center Stage Well */}
       <div
+        ref={stageWellRef}
         style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
           position: 'relative',
-          width: `${stageSize.w}px`,
-          height: `${stageSize.h}px`,
-          background: ground.bg,
-          color: ground.fg,
-          borderRadius: compact ? '12px' : '16px',
-          boxShadow: '0 28px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.1)',
-          overflow: 'hidden',
-          perspective: '1100px',
-          fontSize: `${baseFontPx}px`,
-          fontFamily: resolveFontFamily(doc.typography.archetype),
+        }}
+        onPointerDown={(e) => {
+          if (e.target === e.currentTarget) {
+            selectLayer(null);
+          }
         }}
       >
-        {/* Architectural Grid / Material Pattern Layer */}
-        {ground.gridOverlay && (
+        <div
+          ref={stageCanvasRef}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) {
+              selectLayer(null);
+            }
+          }}
+          onDoubleClick={handleCanvasDoubleClick}
+          onPointerMove={handleStagePointerMove}
+          onPointerUp={handleStagePointerUp}
+          onPointerCancel={handleStagePointerUp}
+          style={{
+            position: 'relative',
+            width: `${stageSize.w}px`,
+            height: `${stageSize.h}px`,
+            borderRadius: compact ? '10px' : '14px',
+            boxShadow: 'var(--m2m-stage-frame-shadow)',
+            overflow: 'hidden',
+            perspective: '1100px',
+            touchAction: 'none',
+          }}
+        >
+          {/* 1. Live Procedural / Material / Shader / 3D World Ground */}
+          <StageBackgroundRenderer
+            doc={doc}
+            palette={palette}
+            timeSec={evalTimeSec}
+            beatIndex={beatIndex}
+            width={stageSize.w}
+            height={stageSize.h}
+          />
+
+          {/* 2. Empty Blank Canvas Onboarding Hint (never shown during playback/export) */}
+          {currentBeat.layers.length === 0 && !isPlaying && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: '12%',
+                border: `1.5px dashed ${palette.fgSecondary}55`,
+                borderRadius: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '10px',
+                padding: '16px',
+                textAlign: 'center',
+                color: palette.fgSecondary,
+                pointerEvents: 'auto',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ fontSize: `${Math.max(12, mu * 3.6)}px`, fontWeight: 700, color: palette.fgPrimary }}>
+                Blank Motion Canvas
+              </div>
+              <div style={{ fontSize: `${Math.max(10.5, mu * 2.8)}px`, maxWidth: '240px', lineHeight: 1.4 }}>
+                Double-tap anywhere to type, or drop Headlines, Metrics, Widgets & Shapes.
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const created = addLayerToSelectedBeat({
+                    kind: 'text',
+                    name: 'Headline',
+                    text: 'Click or drag *anywhere*',
+                    textRole: 'hero',
+                    x: 50,
+                    y: 48,
+                    widthPct: 80,
+                    align: 'center',
+                    fontSizeMu: 6.4,
+                    fontWeight: 700,
+                  });
+                  if (created) setEditingLayerId(created.id);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '7px 13px',
+                  borderRadius: '999px',
+                  border: 'none',
+                  background: palette.fgAccent,
+                  color: '#FFFFFF',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <Plus size={13} /> Add Headline on Stage
+              </button>
+            </div>
+          )}
+
+          {/* 3. 6-DoF Rigged + Transition-Choreographed Freeform Layer Plane */}
           <div
             style={{
               position: 'absolute',
               inset: 0,
-              backgroundImage: ground.gridOverlay,
-              backgroundSize: `${Math.max(18, Math.round(stageSize.w * 0.06))}px ${Math.max(
-                18,
-                Math.round(stageSize.w * 0.06)
-              )}px`,
-              maskImage: doc.background.textZoneClearMask
-                ? 'radial-gradient(circle at 50% 46%, rgba(0,0,0,0.22) 15%, rgba(0,0,0,0.95) 75%)'
-                : undefined,
-              WebkitMaskImage: doc.background.textZoneClearMask
-                ? 'radial-gradient(circle at 50% 46%, rgba(0,0,0,0.22) 15%, rgba(0,0,0,0.95) 75%)'
-                : undefined,
+              transformStyle: 'preserve-3d',
+              transform: `scale(${camZoom.toFixed(3)}) rotateX(${camPitch.toFixed(2)}deg) rotateY(${camYaw.toFixed(
+                2
+              )}deg) rotateZ(${camRoll.toFixed(2)}deg)`,
               pointerEvents: 'none',
             }}
-          />
-        )}
-
-        {/* 6-DoF Rigged Foreground Camera Plane */}
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            padding: isWide ? '7% 8%' : '10% 8%',
-            display: 'flex',
-            flexDirection: effectiveSplit ? 'row' : 'column',
-            alignItems: currentBeat.role === 'cta' ? 'center' : effectiveSplit ? 'center' : 'flex-start',
-            justifyContent: currentBeat.role === 'cta' ? 'center' : 'center',
-            gap: effectiveSplit ? '6%' : '5%',
-            textAlign: currentBeat.role === 'cta' ? 'center' : 'left',
-            transform: `scale(${zoom}) rotateX(${pitch}deg) rotateY(${yaw}deg) rotateZ(${roll}deg)`,
-            transformStyle: 'preserve-3d',
-            transition: isPlaying ? 'transform 80ms linear' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-        >
-          {/* End-Card M2 Monogram Mark */}
-          {currentBeat.role === 'cta' && (
-            <img
-              src={logoSrc}
-              alt={doc.brandKit.name}
+          >
+            <div
               style={{
-                height: `${Math.max(34, Math.round(stageSize.h * 0.09))}px`,
-                width: 'auto',
-                objectFit: 'contain',
-                marginBottom: '6px',
+                position: 'absolute',
+                inset: 0,
+                transformStyle: 'preserve-3d',
+                ...transitionFrame.containerStyle,
+              }}
+            >
+              {currentBeat.layers.map((layer) => {
+                const isSelected = !isPlaying && layer.id === selectedLayerId;
+                const isEditing = !isPlaying && layer.id === editingLayerId;
+                const ent = computeLayerEntranceTransform(layer, localSec, isPlaying);
+
+                // Optional continuous per-layer drift across the beat
+                const driftDx = isPlaying && layer.motionTarget ? layer.motionTarget.dxPct * localProgress : 0;
+                const driftDy = isPlaying && layer.motionTarget ? layer.motionTarget.dyPct * localProgress : 0;
+                const driftScale = isPlaying && layer.motionTarget ? 1 + layer.motionTarget.dScale * localProgress : 1;
+                const driftRot = isPlaying && layer.motionTarget ? layer.motionTarget.dRotDeg * localProgress : 0;
+
+                const finalScale = layer.scale * ent.scaleMul * driftScale;
+                const finalRot = layer.rotationDeg + driftRot;
+
+                return (
+                  <div
+                    key={layer.id}
+                    onPointerDown={(e) => {
+                      if (isPlaying || isEditing) return;
+                      e.stopPropagation();
+                      selectLayer(layer.id);
+                      if (layer.locked) return;
+                      beginLayerDrag();
+                      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                      dragStateRef.current = {
+                        mode: 'move',
+                        beatId: currentBeat.id,
+                        layerId: layer.id,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        startX: layer.x,
+                        startY: layer.y,
+                        startWidthPct: layer.widthPct,
+                        startScale: layer.scale,
+                        moved: false,
+                      };
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      if (layer.kind === 'text') {
+                        setEditingLayerId(layer.id);
+                      }
+                    }}
+                    style={{
+                      position: 'absolute',
+                      left: `${layer.x + driftDx}%`,
+                      top: `${layer.y + driftDy}%`,
+                      width: `${layer.widthPct}%`,
+                      transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(
+                        1
+                      )}px, ${layer.z}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg)`,
+                      opacity: ent.opacity,
+                      filter: ent.blurPx > 0.2 ? `blur(${ent.blurPx.toFixed(1)}px)` : undefined,
+                      clipPath: ent.clipInsetPct > 0 ? `inset(0 0 ${ent.clipInsetPct}% 0)` : undefined,
+                      outline: isSelected ? `2px solid ${palette.fgAccent}` : undefined,
+                      outlineOffset: '4px',
+                      borderRadius: '6px',
+                      cursor: isPlaying ? 'default' : layer.locked ? 'not-allowed' : 'grab',
+                      pointerEvents: 'auto',
+                    }}
+                  >
+                    <StageLayerVisual
+                      layer={layer}
+                      doc={doc}
+                      palette={palette}
+                      mu={mu}
+                      localTimeSec={localSec}
+                      localProgress={localProgress}
+                      isPlaying={isPlaying}
+                      isEditing={isEditing}
+                      onCommitInlineText={(nextText) =>
+                        updateSelectedLayer('Edited text inline on canvas', { text: nextText })
+                      }
+                      onEndInlineEdit={() => setEditingLayerId(null)}
+                    />
+
+                    {/* Right-Edge Direct Width Resize Handle when Selected */}
+                    {isSelected && !isEditing && !layer.locked && (
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          beginLayerDrag();
+                          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                          dragStateRef.current = {
+                            mode: 'resize',
+                            beatId: currentBeat.id,
+                            layerId: layer.id,
+                            startClientX: e.clientX,
+                            startClientY: e.clientY,
+                            startX: layer.x,
+                            startY: layer.y,
+                            startWidthPct: layer.widthPct,
+                            startScale: layer.scale,
+                            moved: false,
+                          };
+                        }}
+                        title="Drag to resize layer width"
+                        style={{
+                          position: 'absolute',
+                          right: '-7px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          width: '12px',
+                          height: '22px',
+                          borderRadius: '999px',
+                          background: palette.fgAccent,
+                          border: '2px solid #FFFFFF',
+                          cursor: 'ew-resize',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.35)',
+                        }}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4. Flood Shape-Morph Transition Overlay */}
+          {transitionFrame.floodProgress > 0.01 && (
+            <div
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: `${Math.hypot(stageSize.w, stageSize.h) * 1.15}px`,
+                height: `${Math.hypot(stageSize.w, stageSize.h) * 1.15}px`,
+                borderRadius: '50%',
+                background: palette.fgAccent,
+                transform: `translate(-50%, -50%) scale(${transitionFrame.floodProgress.toFixed(3)})`,
+                opacity: 0.88,
+                pointerEvents: 'none',
               }}
             />
           )}
 
-          <div
-            style={{
-              flex: effectiveSplit ? '1 1 52%' : '0 0 auto',
-              width: effectiveSplit ? '52%' : '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: currentBeat.role === 'cta' ? 'center' : 'flex-start',
-              gap: '0.65em',
-            }}
-          >
-            {currentBeat.calloutPill && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  padding: '0.28em 0.72em',
-                  borderRadius: '999px',
-                  fontSize: '0.66em',
-                  fontFamily: 'var(--m2m-font-mono)',
-                  fontWeight: 600,
-                  letterSpacing: '0.06em',
-                  background:
-                    currentBeat.layout === 'warning'
-                      ? `${doc.brandKit.warningAmber}22`
-                      : `${doc.brandKit.accent}1E`,
-                  color: currentBeat.layout === 'warning' ? doc.brandKit.warningAmber : doc.brandKit.accent,
-                  border: `1px solid ${
-                    currentBeat.layout === 'warning' ? doc.brandKit.warningAmber : doc.brandKit.accent
-                  }44`,
-                }}
-              >
-                {currentBeat.calloutPill}
-              </span>
-            )}
-
-            <h2
-              style={{
-                margin: 0,
-                fontSize: currentBeat.isHero ? '1.68em' : '1.45em',
-                lineHeight: 1.14,
-                fontWeight: 700,
-                letterSpacing: '-0.025em',
-                textShadow: doc.typography.enableText3DHero && currentBeat.isHero
-                  ? `0 2px 0 ${doc.brandKit.accent}66, 0 8px 20px rgba(0,0,0,0.28)`
-                  : undefined,
-              }}
-            >
-              {parseHeadlineMarkup(currentBeat.headline, doc.brandKit.accent)}
-            </h2>
-          </div>
-
-          {currentBeat.cardWidget !== 'none' && (
-            <div style={{ flex: effectiveSplit ? '1 1 44%' : '0 0 auto', width: effectiveSplit ? '44%' : '100%' }}>
-              <StageCardPreview
-                beat={currentBeat}
-                doc={doc}
-                localProgress={localProgress}
-                isDarkStage={ground.isDarkStage}
-                cardBg={ground.cardBg}
-                cardBorder={ground.cardBorder}
-                fg={ground.fg}
-                muted={ground.muted}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Subtle Corner M2 Watermark on non-CTA beats */}
-        {currentBeat.role !== 'cta' && (
-          <img
-            src={logoSrc}
-            alt=""
-            style={{
-              position: 'absolute',
-              bottom: '3.5%',
-              right: '4.5%',
-              height: `${Math.max(14, Math.round(stageSize.h * 0.028))}px`,
-              width: 'auto',
-              opacity: 0.72,
-              pointerEvents: 'none',
-            }}
-          />
-        )}
-
-        {/* Safe-Zone Guides */}
-        {safeZoneOverlay === 'reels' && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: '11% 7% 18% 7%',
-              border: '1px dashed rgba(43, 184, 230, 0.75)',
-              borderRadius: '8px',
-              pointerEvents: 'none',
-            }}
-          >
-            <span
+          {/* 5. Smart Center Alignment Snap Hairlines during Drag */}
+          {snapGuides.x50 && (
+            <div
               style={{
                 position: 'absolute',
-                top: '4px',
-                left: '6px',
-                fontSize: '10px',
-                fontFamily: 'var(--m2m-font-mono)',
-                color: '#2BB8E6',
+                left: '50%',
+                top: 0,
+                bottom: 0,
+                width: '1px',
+                background: '#2BB8E6',
+                pointerEvents: 'none',
+              }}
+            />
+          )}
+          {snapGuides.y50 && (
+            <div
+              style={{
+                position: 'absolute',
+                top: '50%',
+                left: 0,
+                right: 0,
+                height: '1px',
+                background: '#2BB8E6',
+                pointerEvents: 'none',
+              }}
+            />
+          )}
+
+          {/* 6. Free-Tier Platform M2 Corner Watermark (Unobstructed; hidden when tier === 'pro') */}
+          {doc.watermark.enabled && doc.watermark.tier === 'free' && (
+            <img
+              src={m2WatermarkSrc}
+              alt="M2 Watermark"
+              style={{
+                position: 'absolute',
+                ...watermarkPosStyle,
+                height: `${Math.max(13, Math.round(stageSize.h * 0.026))}px`,
+                width: 'auto',
+                opacity: doc.watermark.opacity,
+                pointerEvents: 'none',
+              }}
+            />
+          )}
+
+          {/* 7. Safe-Zone & Rule-of-Thirds Overlays */}
+          {safeZoneOverlay === 'reels' && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: '11% 7% 18% 7%',
+                border: '1px dashed rgba(43, 184, 230, 0.8)',
+                borderRadius: '8px',
+                pointerEvents: 'none',
               }}
             >
-              9:16 CAPTION & UI SAFE ZONE
-            </span>
-          </div>
-        )}
+              <span
+                style={{
+                  position: 'absolute',
+                  top: '4px',
+                  left: '6px',
+                  fontSize: '9.5px',
+                  fontFamily: 'var(--m2m-font-mono)',
+                  color: '#2BB8E6',
+                }}
+              >
+                SAFE ZONE
+              </span>
+            </div>
+          )}
 
-        {safeZoneOverlay === 'grid' && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              backgroundImage:
-                'linear-gradient(to right, rgba(43,184,230,0.4) 1px, transparent 1px), linear-gradient(to bottom, rgba(43,184,230,0.4) 1px, transparent 1px)',
-              backgroundSize: '33.333% 33.333%',
-              pointerEvents: 'none',
-            }}
-          />
-        )}
+          {safeZoneOverlay === 'grid' && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                backgroundImage:
+                  'linear-gradient(to right, rgba(43,184,230,0.4) 1px, transparent 1px), linear-gradient(to bottom, rgba(43,184,230,0.4) 1px, transparent 1px)',
+                backgroundSize: '33.333% 33.333%',
+                pointerEvents: 'none',
+              }}
+            />
+          )}
+        </div>
       </div>
 
-      {/* Floating Liquid-Glass Transport HUD */}
+      {/* Dedicated Non-Overlapping Bottom Transport Bar (Never covers bottom of stage!) */}
       <div
         style={{
-          position: 'absolute',
-          bottom: compact ? '8px' : '14px',
+          height: compact ? '42px' : '48px',
+          padding: '0 14px',
           display: 'flex',
           alignItems: 'center',
+          justifyContent: 'center',
           gap: '10px',
-          padding: compact ? '5px 12px' : '7px 14px',
-          borderRadius: 'var(--m2m-radius-pill)',
-          background: 'var(--m2m-liquid-glass)',
-          backdropFilter: 'blur(16px)',
-          border: '1px solid var(--m2m-border-strong)',
-          boxShadow: 'var(--m2m-shadow-floating)',
-          zIndex: 5,
+          flexShrink: 0,
         }}
       >
-        <button
-          type="button"
-          className="m2m-btn m2m-btn-primary"
-          style={{ padding: '5px 10px', borderRadius: 'var(--m2m-radius-pill)' }}
-          onClick={togglePlaying}
-          aria-label={isPlaying ? 'Pause' : 'Play'}
-        >
-          {isPlaying ? <Pause size={14} /> : <Play size={14} />}
-          <span style={{ fontSize: '12px' }}>{isPlaying ? 'Pause' : 'Play'}</span>
-        </button>
+        <div className="m2m-glass-hud">
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-primary"
+            style={{ height: '26px', padding: '0 11px', borderRadius: 'var(--m2m-radius-pill)', fontSize: '12px' }}
+            onClick={togglePlaying}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+          >
+            {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
+          </button>
 
-        <button
-          type="button"
-          className="m2m-btn m2m-btn-ghost"
-          style={{ padding: '5px 8px' }}
-          onClick={() => seekTo(0)}
-          title="Restart from 0.0s"
-        >
-          <RotateCcw size={13} />
-        </button>
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            style={{ height: '26px', padding: '0 7px' }}
+            onClick={() => seekTo(0)}
+            title="Restart from 0.0s"
+          >
+            <RotateCcw size={13} />
+          </button>
 
-        <span className="m2m-mono" style={{ fontSize: '12px', color: 'var(--m2m-text-primary)', minWidth: '88px' }}>
-          {currentTimeSec.toFixed(1)}s / {totalDuration.toFixed(1)}s
-        </span>
-
-        {!compact && (
-          <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-muted)' }}>
-            Beat {beatIndex + 1}/{doc.beats.length} · <Maximize2 size={11} style={{ verticalAlign: 'middle' }} />{' '}
-            {currentBeat.camera.preset}
+          <span className="m2m-mono" style={{ fontSize: '11.5px', color: 'var(--m2m-text-primary)', minWidth: '84px' }}>
+            {currentTimeSec.toFixed(1)}s / {totalDuration.toFixed(1)}s
           </span>
-        )}
+
+          {!compact && (
+            <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-muted)' }}>
+              Beat {beatIndex + 1}/{doc.beats.length}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

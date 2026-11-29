@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Bot, CheckCircle2, KeyRound, Send, Sparkles, Wand2 } from 'lucide-react';
+import { Bot, KeyRound, Send, Sparkles, Wand2 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
-import { AI_PROVIDER_PRESETS } from '../types/motionDoc';
+import { AI_PROVIDER_PRESETS, stageLayerSchema } from '../types/motionDoc';
 
 export const AgentRailPanel: React.FC = () => {
   const [prompt, setPrompt] = useState('');
   const activeProject = useStudioStore((s) => s.activeProject);
+  const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const byok = useStudioStore((s) => s.byok);
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const appendRailMessage = useStudioStore((s) => s.appendRailMessage);
@@ -17,7 +18,7 @@ export const AgentRailPanel: React.FC = () => {
   const activePreset = AI_PROVIDER_PRESETS.find((p) => p.id === byok.providerId) ?? AI_PROVIDER_PRESETS[0];
   const hasKey = byok.apiKey.trim().length > 0;
 
-  const runDeterministicLocalCommand = (userPrompt: string) => {
+  const runFreeformSceneCommand = (userPrompt: string) => {
     const startMs = performance.now();
     appendRailMessage('user', userPrompt);
 
@@ -31,7 +32,7 @@ export const AgentRailPanel: React.FC = () => {
         (d) => ({ ...d, format: { ...d.format, aspectRatio: '16:9' } }),
         'agent'
       );
-      appliedNote = 'Reflowed stage to 16:9 (1920×1080) with Split horizontal card layout.';
+      appliedNote = 'Reflowed stage to 16:9 (1920×1080) widescreen.';
     } else if (lower.includes('9:16') || lower.includes('vertical') || lower.includes('reels')) {
       mutateDoc(
         'agent_patch_aspect',
@@ -39,68 +40,140 @@ export const AgentRailPanel: React.FC = () => {
         (d) => ({ ...d, format: { ...d.format, aspectRatio: '9:16' } }),
         'agent'
       );
-      appliedNote = 'Reflowed stage to 9:16 (1080×1920) vertical Reels framing.';
-    } else if (lower.includes('dark') || lower.includes('obsidian')) {
+      appliedNote = 'Reflowed stage to 9:16 (1080×1920) vertical framing.';
+    } else if (lower.includes('globe') || lower.includes('aurora') || lower.includes('silk')) {
+      const preset = lower.includes('globe')
+        ? 'dottedGlobe3D'
+        : lower.includes('aurora')
+        ? 'auroraCurtains'
+        : 'silkFolds';
+      const family = preset === 'dottedGlobe3D' ? 'threeWorld' : 'shader';
       mutateDoc(
-        'agent_patch_mood',
-        'Co-Director applied Obsidian Ink dark stage mood',
-        (d) => ({ ...d, background: { ...d.background, stageMood: 'obsidianInk' } }),
+        'agent_patch_ground',
+        `Co-Director switched stage ground to ${preset}`,
+        (d) => ({
+          ...d,
+          background: { ...d.background, family, preset, stageMood: 'obsidianInk' },
+        }),
         'agent'
       );
-      appliedNote = 'Switched stage ground to Obsidian Ink with crisp white M2 monogram.';
-    } else if (lower.includes('paper') || lower.includes('warm') || lower.includes('light')) {
+      appliedNote = `Switched ground to live "${preset}" on WCAG-verified Obsidian Ink.`;
+    } else if (lower.includes('corner') || lower.includes('diagonal') || lower.includes('asymmetric')) {
+      const targetId = selectedBeatId ?? activeProject.doc.beats[0].id;
+      const nowTag = Date.now().toString(36);
       mutateDoc(
-        'agent_patch_mood',
-        'Co-Director applied Warm Paper stage mood',
-        (d) => ({ ...d, background: { ...d.background, stageMood: 'warmPaper' } }),
+        'agent_freeform_layout',
+        'Co-Director composed asymmetric dual-corner freeform layout',
+        (d) => ({
+          ...d,
+          beats: d.beats.map((b) =>
+            b.id !== targetId
+              ? b
+              : {
+                  ...b,
+                  layers: [
+                    stageLayerSchema.parse({
+                      id: `ai_${nowTag}_tl`,
+                      kind: 'text',
+                      name: 'Top-Left Anchor',
+                      text: 'Precision lives in *open space*.',
+                      textRole: 'hero',
+                      x: 36,
+                      y: 22,
+                      z: 16,
+                      widthPct: 60,
+                      align: 'left',
+                      fontSizeMu: 6.2,
+                      fontWeight: 700,
+                      entrance: 'editorialMaskSlide',
+                    }),
+                    stageLayerSchema.parse({
+                      id: `ai_${nowTag}_br`,
+                      kind: 'metric',
+                      name: 'Bottom-Right Counter',
+                      metricValue: '99.4%',
+                      metricLabel: 'Visual recall lift',
+                      x: 68,
+                      y: 78,
+                      z: 28,
+                      widthPct: 50,
+                      align: 'right',
+                      fontSizeMu: 10.5,
+                      entrance: 'scaleSnapLock',
+                      delaySec: 0.2,
+                    }),
+                  ],
+                }
+          ),
+        }),
         'agent'
       );
-      appliedNote = 'Applied Warm Paper editorial ground with Swiss hairline grid.';
-    } else if (lower.includes('clay') || lower.includes('3d')) {
-      mutateDoc(
-        'agent_patch_3d',
-        'Co-Director upgraded renderMode to 3dTactileClay',
-        (d) => ({ ...d, renderMode: '3dTactileClay', typography: { ...d.typography, enableText3DHero: true } }),
-        'agent'
-      );
-      appliedNote = 'Enabled 3dTactileClay render mode and Hero Text3D depth.';
+      appliedNote = 'Placed freeform asymmetric layers at top-left (36%, 22%) and bottom-right (68%, 78%).';
     } else {
+      const nowTag = Date.now().toString(36);
       mutateDoc(
-        'agent_add_beat',
-        'Co-Director drafted a new beat from prompt',
+        'agent_add_freeform_beat',
+        'Co-Director composed a new freeform scene beat',
         (d) => ({
           ...d,
           beats: [
-            ...d.beats.slice(0, -1),
+            ...d.beats,
             {
-              id: `beat_ai_${Date.now().toString(36)}`,
+              id: `beat_ai_${nowTag}`,
               role: 'mechanism',
-              durationSec: 3.2,
-              headline: userPrompt.length <= 95 ? userPrompt : `${userPrompt.slice(0, 90)}...`,
+              durationSec: 3.4,
+              headline: '',
               voiceoverLine: '',
-              calloutPill: 'DIRECTED BEAT',
               layout: 'autoReflow',
-              cardWidget: 'DualRailEasing',
+              cardWidget: 'none',
               isHero: true,
               transitionOut: 'magicMoveMorph',
               camera: {
                 preset: 'heroTiltReveal',
-                pitchX: 12,
+                pitchX: 10,
                 yawY: -12,
                 rollZ: 0,
-                zoom: 1.06,
-                dof: 0.22,
+                zoom: 1.04,
+                dof: 0.2,
                 shutterBlur: true,
                 locked: false,
               },
               locked: false,
+              layers: [
+                stageLayerSchema.parse({
+                  id: `lyr_ai_${nowTag}_1`,
+                  kind: 'text',
+                  name: 'Directed Statement',
+                  text: userPrompt.length <= 95 ? userPrompt : `${userPrompt.slice(0, 90)}...`,
+                  textRole: 'hero',
+                  x: 50,
+                  y: 34,
+                  z: 18,
+                  widthPct: 82,
+                  align: 'left',
+                  fontSizeMu: 6.2,
+                  fontWeight: 700,
+                  entrance: 'wordBlurRise',
+                }),
+                stageLayerSchema.parse({
+                  id: `lyr_ai_${nowTag}_2`,
+                  kind: 'widget',
+                  name: 'SparklineTrend',
+                  widgetKind: 'SparklineTrend',
+                  x: 50,
+                  y: 70,
+                  z: 28,
+                  widthPct: 82,
+                  entrance: 'slideUp',
+                  delaySec: 0.18,
+                }),
+              ],
             },
-            d.beats[d.beats.length - 1],
           ],
         }),
         'agent'
       );
-      appliedNote = 'Inserted a newly directed Hero beat before the closing CTA card and logged telemetry to project.json.';
+      appliedNote = 'Added a new freeform multi-layer beat (drag any element on stage to refine!).';
     }
 
     const elapsed = Math.max(4, Math.round(performance.now() - startMs));
@@ -109,7 +182,7 @@ export const AgentRailPanel: React.FC = () => {
       at: Date.now(),
       phase: 'patch',
       provider: hasKey ? byok.providerId : 'keyless-local-director',
-      model: hasKey ? byok.model : 'deterministic-m1-preview',
+      model: hasKey ? byok.model : 'deterministic-m2-scene-director',
       httpStatus: 200,
       timing: { ttftMs: elapsed, totalMs: elapsed, streamChunks: 1, aborted: false },
       promptDigest: {
@@ -118,7 +191,7 @@ export const AgentRailPanel: React.FC = () => {
         beatCount: activeProject.doc.beats.length,
         lockedPaths: Object.keys(activeProject.doc.locks),
       },
-      rawModelOutput: `PatchMotionDoc("${appliedNote}")`,
+      rawModelOutput: `PatchStageLayers("${appliedNote}")`,
       openUiParse: {
         validStatements: 1,
         recoveredStatements: 0,
@@ -134,7 +207,7 @@ export const AgentRailPanel: React.FC = () => {
 
     appendRailMessage(
       'agent',
-      `${appliedNote} (Full live SSE streaming across Meta AI, Llama 4, Claude, Gemini & OpenAI comes online in Milestone 6; Flight-Recorder telemetry already captured this turn!)`
+      `${appliedNote} (Live OpenUI BYOK streaming across Meta AI, Llama 4, Claude, Gemini & OpenAI connects in Milestone 4.)`
     );
   };
 
@@ -143,12 +216,11 @@ export const AgentRailPanel: React.FC = () => {
     const trimmed = prompt.trim();
     if (!trimmed) return;
     setPrompt('');
-    runDeterministicLocalCommand(trimmed);
+    runFreeformSceneCommand(trimmed);
   };
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--m2m-bg-surface)' }}>
-      {/* Header + Provider Pill */}
       <div
         style={{
           padding: '10px 14px',
@@ -160,22 +232,22 @@ export const AgentRailPanel: React.FC = () => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-          <Bot size={15} style={{ color: 'var(--m2m-accent)' }} />
+          <Bot size={15} style={{ color: 'var(--m2m-text-brand)' }} />
           <span style={{ fontSize: '13px', fontWeight: 700 }}>AI Co-Director</span>
         </div>
 
         <button
           type="button"
           className="m2m-btn m2m-btn-ghost"
-          style={{ padding: '4px 9px', fontSize: '11px' }}
+          style={{ height: '26px', padding: '0 8px', fontSize: '11px' }}
           onClick={() => setProviderModalOpen(true)}
         >
           <KeyRound size={12} style={{ color: hasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-muted)' }} />
-          <span>{hasKey ? `${activePreset.id} · BYOK Ready` : 'BYOK / Keyless'}</span>
+          <span>{hasKey ? `${activePreset.id} · Saved` : 'BYOK Vault'}</span>
         </button>
       </div>
 
-      {/* Quick Direction Chips */}
+      {/* Quick Freeform & Ground Chips */}
       <div
         style={{
           padding: '8px 12px',
@@ -186,24 +258,23 @@ export const AgentRailPanel: React.FC = () => {
         }}
       >
         {[
-          { label: 'Switch 16:9', cmd: 'Reflow this film to 16:9 widescreen' },
-          { label: 'Obsidian Dark', cmd: 'Switch stage mood to dark Obsidian Ink' },
-          { label: 'Warm Paper', cmd: 'Switch stage mood to Warm Paper' },
-          { label: '3D Tactile Clay', cmd: 'Upgrade render mode to 3D Tactile Clay' },
+          { label: 'Asymmetric Corners', cmd: 'Arrange beat in asymmetric corner layout' },
+          { label: '3D Dotted Globe', cmd: 'Switch ground to 3D Dotted Globe' },
+          { label: 'Aurora Curtains', cmd: 'Switch ground to Aurora Curtains shader' },
+          { label: 'Reflow 16:9', cmd: 'Reflow this film to 16:9 widescreen' },
         ].map((chip) => (
           <button
             key={chip.label}
             type="button"
             className="m2m-btn"
-            style={{ padding: '4px 8px', fontSize: '11px', borderRadius: 'var(--m2m-radius-pill)' }}
-            onClick={() => runDeterministicLocalCommand(chip.cmd)}
+            style={{ height: '26px', padding: '0 9px', fontSize: '11px', borderRadius: 'var(--m2m-radius-pill)' }}
+            onClick={() => runFreeformSceneCommand(chip.cmd)}
           >
             <Wand2 size={11} /> {chip.label}
           </button>
         ))}
       </div>
 
-      {/* Rail Feed */}
       <div
         className="m2m-scroll"
         style={{
@@ -217,7 +288,6 @@ export const AgentRailPanel: React.FC = () => {
       >
         {activeProject.rail.map((entry) => {
           const isUser = entry.role === 'user';
-          const isCard = entry.role === 'card';
           return (
             <div
               key={entry.id}
@@ -226,35 +296,14 @@ export const AgentRailPanel: React.FC = () => {
                 maxWidth: isUser ? '86%' : '100%',
                 padding: '10px 12px',
                 borderRadius: 'var(--m2m-radius-md)',
-                background: isUser
-                  ? 'var(--m2m-accent-soft)'
-                  : isCard
-                  ? 'var(--m2m-bg-elevated)'
-                  : 'var(--m2m-bg-inset)',
-                border: `1px solid ${
-                  isUser ? 'var(--m2m-accent)' : isCard ? 'var(--m2m-border-strong)' : 'var(--m2m-border-subtle)'
-                }`,
+                background: isUser ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-inset)',
+                border: `1px solid ${isUser ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)'}`,
                 fontSize: '12.5px',
                 lineHeight: 1.45,
                 color: 'var(--m2m-text-primary)',
               }}
             >
-              {isCard && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    color: 'var(--m2m-ok)',
-                    marginBottom: '4px',
-                  }}
-                >
-                  <CheckCircle2 size={13} /> STORYBOARD GATE · APPROVED
-                </div>
-              )}
-              {!isUser && !isCard && (
+              {!isUser && (
                 <div
                   style={{
                     display: 'flex',
@@ -276,7 +325,6 @@ export const AgentRailPanel: React.FC = () => {
         })}
       </div>
 
-      {/* Composer */}
       <form
         onSubmit={handleSubmit}
         style={{
@@ -290,7 +338,7 @@ export const AgentRailPanel: React.FC = () => {
           className="m2m-input"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Direct a beat, mood, aspect ratio, or 3D camera..."
+          placeholder="Place text anywhere, switch ground, or add a beat..."
         />
         <button type="submit" className="m2m-btn m2m-btn-primary" aria-label="Send direction">
           <Send size={14} />

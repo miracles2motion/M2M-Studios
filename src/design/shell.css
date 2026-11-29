@@ -482,8 +482,16 @@ button {
 }
 
 /* ==========================================================================
-   Unique Desktop (>= 1024px) vs. Mobile (< 1024px) Studio Layout Mechanics
+   Unique Desktop (>= 900px, incl. Android 980px Desktop Site) vs. Mobile (< 900px)
    ========================================================================== */
+@media (max-width: 1180px) {
+  :root {
+    --m2m-left-rail-w: 236px;
+    --m2m-right-rail-w: 288px;
+    --m2m-timeline-h: 206px;
+  }
+}
+
 .m2m-desktop-studio {
   display: grid;
   grid-template-rows: var(--m2m-topbar-h) 1fr;

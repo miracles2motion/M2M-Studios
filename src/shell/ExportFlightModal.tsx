@@ -22,7 +22,7 @@ export const ExportFlightModal: React.FC = () => {
       includeDiagnostics,
       uiInteractionLog,
       renderDiagnostics,
-      appMilestone: 'M1-Foundation-Shell-FlightRecorder',
+      appMilestone: 'M2-FreeformStage-Components-32Grounds-13Transitions',
     });
   }, [activeProject, isOpen, includeDiagnostics, uiInteractionLog, renderDiagnostics]);
 
@@ -42,7 +42,7 @@ export const ExportFlightModal: React.FC = () => {
       includeDiagnostics,
       uiInteractionLog: useStudioStore.getState().uiInteractionLog,
       renderDiagnostics,
-      appMilestone: 'M1-Foundation-Shell-FlightRecorder',
+      appMilestone: 'M2-FreeformStage-Components-32Grounds-13Transitions',
     });
     triggerJsonDownload(`${slug || 'm2m-film'}.project.json`, content);
   };
@@ -90,7 +90,7 @@ export const ExportFlightModal: React.FC = () => {
           <div>
             <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>Export Studio Deliverables</h2>
             <div style={{ fontSize: '12px', color: 'var(--m2m-text-secondary)' }}>
-              Core deliverables: Diagnostic <code className="m2m-mono">project.json</code> (live in M1) & WebCodecs{' '}
+              Core deliverables: Diagnostic <code className="m2m-mono">project.json</code> (live in M2) & WebCodecs{' '}
               <code className="m2m-mono">.mp4</code> (M5)
             </div>
           </div>
@@ -120,7 +120,7 @@ export const ExportFlightModal: React.FC = () => {
                   <FileCode2 size={16} style={{ color: 'var(--m2m-accent)' }} /> project.json (Flight Recorder)
                 </span>
                 <span className="m2m-badge" style={{ color: 'var(--m2m-ok)' }}>
-                  LIVE · M1
+                  LIVE · M2
                 </span>
               </div>
               <p style={{ margin: 0, fontSize: '12px', color: 'var(--m2m-text-secondary)', lineHeight: 1.45 }}>

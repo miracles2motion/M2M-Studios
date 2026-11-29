@@ -1,0 +1,131 @@
+/**
+ * Deterministic Closed-Form Motion Physics & Splines (src/stage/physics.ts)
+ * Pure functions of `t` (seconds): seeking to any arbitrary timestamp yields
+ * the exact same pose with zero frame-accumulation drift.
+ */
+
+export function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+export function lerp(a: number, b: number, u: number): number {
+  return a + (b - a) * u;
+}
+
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (edge1 === edge0) return x >= edge1 ? 1 : 0;
+  const u = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return u * u * (3 - 2 * u);
+}
+
+export function easeOutQuint(u: number): number {
+  const c = clamp(u, 0, 1);
+  return 1 - Math.pow(1 - c, 5);
+}
+
+export function easeInOutCubic(u: number): number {
+  const c = clamp(u, 0, 1);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+/**
+ * Analytical damped harmonic oscillator from 0 -> 1 at elapsed time `t` seconds.
+ */
+export function springEval(
+  t: number,
+  opts: { stiffness?: number; damping?: number; mass?: number; initialVelocity?: number } = {}
+): number {
+  if (t <= 0) return 0;
+  const k = opts.stiffness ?? 220;
+  const c = opts.damping ?? 21;
+  const m = opts.mass ?? 1;
+  const v0 = opts.initialVelocity ?? 0;
+
+  const omega0 = Math.sqrt(k / m);
+  const zeta = c / (2 * Math.sqrt(k * m));
+
+  if (zeta < 1) {
+    // Underdamped spring
+    const omegaD = omega0 * Math.sqrt(1 - zeta * zeta);
+    const env = Math.exp(-zeta * omega0 * t);
+    const cosTerm = Math.cos(omegaD * t);
+    const sinTerm = ((zeta * omega0 - v0) / omegaD) * Math.sin(omegaD * t);
+    return 1 - env * (cosTerm + sinTerm);
+  }
+
+  if (Math.abs(zeta - 1) < 1e-4) {
+    // Critically damped
+    const env = Math.exp(-omega0 * t);
+    return 1 - env * (1 + (omega0 - v0) * t);
+  }
+
+  // Overdamped
+  const s = Math.sqrt(zeta * zeta - 1);
+  const r1 = -omega0 * (zeta - s);
+  const r2 = -omega0 * (zeta + s);
+  const c2 = (v0 + r1) / (r1 - r2);
+  const c1 = -1 - c2;
+  return 1 + c1 * Math.exp(r1 * t) + c2 * Math.exp(r2 * t);
+}
+
+/**
+ * Fritsch–Carlson Monotone Cubic Hermite Interpolation:
+ * Guarantees smooth C1 curves that NEVER overshoot past control points.
+ */
+export function monotoneSpline(xs: number[], ys: number[], x: number): number {
+  const n = xs.length;
+  if (n === 0) return 0;
+  if (n === 1 || x <= xs[0]) return ys[0];
+  if (x >= xs[n - 1]) return ys[n - 1];
+
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const ms: number[] = [];
+
+  for (let i = 0; i < n - 1; i++) {
+    const h = Math.max(1e-6, xs[i + 1] - xs[i]);
+    const d = ys[i + 1] - ys[i];
+    dx.push(h);
+    dy.push(d);
+    ms.push(d / h);
+  }
+
+  const c1s: number[] = [ms[0]];
+  for (let i = 0; i < dx.length - 1; i++) {
+    const m = ms[i];
+    const mNext = ms[i + 1];
+    if (m * mNext <= 0) {
+      c1s.push(0);
+    } else {
+      const common = dx[i] + dx[i + 1];
+      c1s.push((3 * common) / ((common + dx[i + 1]) / m + (common + dx[i]) / mNext));
+    }
+  }
+  c1s.push(ms[ms.length - 1]);
+
+  // Locate interval
+  let idx = n - 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (x >= xs[i] && x <= xs[i + 1]) {
+      idx = i;
+      break;
+    }
+  }
+
+  const h = dx[idx];
+  const u = (x - xs[idx]) / h;
+  const u2 = u * u;
+  const u3 = u2 * u;
+
+  const h00 = 2 * u3 - 3 * u2 + 1;
+  const h10 = u3 - 2 * u2 + u;
+  const h01 = -2 * u3 + 3 * u2;
+  const h11 = u3 - u2;
+
+  return h00 * ys[idx] + h10 * h * c1s[idx] + h01 * ys[idx + 1] + h11 * h * c1s[idx + 1];
+}
+
+export function posterizeTime(t: number, posterizeFps: 0 | 8 | 12): number {
+  if (!posterizeFps || posterizeFps <= 0) return t;
+  return Math.floor(t * posterizeFps) / posterizeFps;
+}

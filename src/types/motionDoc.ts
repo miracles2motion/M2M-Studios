@@ -89,7 +89,7 @@ export const backgroundPresetSchema = z.enum([
   'wovenBookcloth',
   'obsidianAnodized',
   'brushedTitanium',
-  // Family C: Single-Pass GLSL Shaders
+  // Family C: Single-Pass Procedural / GLSL Shaders
   'silkFolds',
   'auroraCurtains',
   'topographicSeismic',
@@ -99,13 +99,13 @@ export const backgroundPresetSchema = z.enum([
   'bayerOrderedDither',
   'halftoneScreen',
   'lineEngraving',
-  // Family D: Featherweight Three.js Worlds
+  // Family D: Spatial Projected 3D Worlds
   'dotTerrainWave',
   'dottedGlobe3D',
   'architecturalSunlitBlinds',
   'painterlyRidgelines',
   'kineticMonoliths3D',
-  // Family E: Morphing Illustrations & Pictures
+  // Family E: Morphing Horizons & Custom Scrim Photos
   'morphStoryHorizon',
   'customPhoto',
   'aiGeneratedPhoto',
@@ -191,6 +191,94 @@ export const cardWidgetKindSchema = z.enum([
 ]);
 export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
 
+/* ==========================================================================
+   3. Freeform 2D / 2.5D Spatial Scene-Graph Layer Schema (StageLayer)
+      100% Spatial Autonomy for BOTH Direct User Dragging & AI Co-Director
+   ========================================================================== */
+export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'logo']);
+export type LayerKind = z.infer<typeof layerKindSchema>;
+
+export const layerEntranceSchema = z.enum([
+  'wordBlurRise',
+  'editorialMaskSlide',
+  'scaleSnapLock',
+  'focusPull',
+  'slideLeft',
+  'slideRight',
+  'slideUp',
+  'popSpring',
+  'none',
+]);
+export type LayerEntrance = z.infer<typeof layerEntranceSchema>;
+
+export const textRoleSchema = z.enum(['hero', 'title', 'subtitle', 'caption', 'monoLabel']);
+export type TextRole = z.infer<typeof textRoleSchema>;
+
+export const shapeKindSchema = z.enum([
+  'pillLine',
+  'circleOrb',
+  'frameBox',
+  'arrowRight',
+  'crosshair',
+  'highlightBlock',
+]);
+export type ShapeKind = z.infer<typeof shapeKindSchema>;
+
+export const stageLayerSchema = z.object({
+  id: z.string().min(1),
+  kind: layerKindSchema,
+  name: z.string().max(60).default('Layer'),
+  // Normalized freeform stage coordinates: (50, 50) = dead center of frame
+  x: z.number().min(-30).max(130).default(50),
+  y: z.number().min(-30).max(130).default(50),
+  z: z.number().min(-240).max(240).default(0),
+  widthPct: z.number().min(8).max(96).default(82),
+  scale: z.number().min(0.25).max(3.5).default(1),
+  rotationDeg: z.number().min(-180).max(180).default(0),
+  opacity: z.number().min(0).max(1).default(1),
+  entrance: layerEntranceSchema.default('wordBlurRise'),
+  delaySec: z.number().min(0).max(8).default(0),
+  morphId: z.string().max(40).optional(),
+  locked: z.boolean().default(false),
+  // Optional continuous motion drift / keyframe target across the beat
+  motionTarget: z
+    .object({
+      dxPct: z.number().default(0),
+      dyPct: z.number().default(0),
+      dScale: z.number().default(0),
+      dRotDeg: z.number().default(0),
+    })
+    .optional(),
+
+  // Kind === 'text'
+  text: z.string().max(360).optional(),
+  textRole: textRoleSchema.optional(),
+  align: z.enum(['left', 'center', 'right']).default('left'),
+  fontSizeMu: z.number().min(1.4).max(18).default(5.4),
+  fontWeight: z.number().min(300).max(900).default(700),
+  colorTone: z.enum(['primary', 'secondary', 'accent', 'custom']).default('primary'),
+  customColor: z.string().optional(),
+
+  // Kind === 'metric'
+  metricValue: z.string().max(32).optional(),
+  metricLabel: z.string().max(80).optional(),
+  countUp: z.boolean().default(true),
+
+  // Kind === 'widget'
+  widgetKind: cardWidgetKindSchema.optional(),
+  widgetTitle: z.string().max(80).optional(),
+  puppetWarp: z.number().min(-1).max(1).default(0),
+
+  // Kind === 'shape'
+  shapeKind: shapeKindSchema.optional(),
+  fillMode: z.enum(['solid', 'outline', 'glass']).default('solid'),
+
+  // Kind === 'logo'
+  logoDataUrl: z.string().optional(),
+  logoCaption: z.string().max(80).optional(),
+});
+export type StageLayer = z.infer<typeof stageLayerSchema>;
+
 export const cameraRigSchema = z.object({
   preset: cameraAnglePresetSchema.default('gentleDrift'),
   pitchX: z.number().min(-45).max(45).default(0),
@@ -212,8 +300,11 @@ export type BeatLayout = z.infer<typeof beatLayoutSchema>;
 export const beatNodeSchema = z.object({
   id: z.string().min(1),
   role: beatRoleSchema.default('premise'),
-  durationSec: z.number().min(1.0).max(15.0).default(3.0),
-  headline: z.string().max(240).default('Short, *punchy* headline.'),
+  durationSec: z.number().min(1.0).max(15.0).default(3.2),
+  // Freeform spatial layers (primary M2+ representation)
+  layers: z.array(stageLayerSchema).default([]),
+  // Legacy M1 compatibility fields (auto-migrated if layers is absent)
+  headline: z.string().max(240).default(''),
   voiceoverLine: z.string().max(320).default(''),
   calloutPill: z.string().max(90).optional(),
   metricValue: z.string().max(32).optional(),
@@ -222,22 +313,32 @@ export const beatNodeSchema = z.object({
   cardWidget: cardWidgetKindSchema.default('none'),
   isHero: z.boolean().default(false),
   morphId: z.string().max(40).optional(),
-  transitionOut: transitionPresetSchema.default('floodShapeMorph'),
+  transitionOut: transitionPresetSchema.default('blurCrossfade'),
   camera: cameraRigSchema.default({}),
   locked: z.boolean().default(false),
 });
 export type BeatNode = z.infer<typeof beatNodeSchema>;
 
+/* ==========================================================================
+   4. User Brand Kit (Blank/Custom by Default) vs. Free M2 Platform Watermark
+   ========================================================================== */
 export const brandKitSchema = z.object({
-  id: z.string().default('m2'),
-  name: z.string().default('M2M Studio'),
+  id: z.string().default('custom'),
+  name: z.string().default(''),
   accent: z.string().default('#6A3FD0'),
   secondary: z.string().default('#2BB8E6'),
-  inkDark: z.string().default('#06070C'),
-  inkLight: z.string().default('#F5F6F8'),
+  inkDark: z.string().default('#0B0D14'),
+  inkLight: z.string().default('#F5F6FA'),
   paperWarm: z.string().default('#F6F5F0'),
-  stageDark: z.string().default('#090A0F'),
+  stageDark: z.string().default('#090B12'),
   warningAmber: z.string().default('#D97706'),
+  // User's own uploaded logo, font, or background photo (never forces M2 into user content)
+  customLogoDataUrl: z.string().default(''),
+  customFontName: z.string().default(''),
+  customFontDataUrl: z.string().default(''),
+  customBgPhotoDataUrl: z.string().default(''),
+  specAdDisclaimer: z.string().default(''),
+  // Platform asset paths retained strictly for the optional M2 corner watermark
   logos: z
     .object({
       gradient: z.string().default('/brands/m2/logo-gradient.png'),
@@ -245,14 +346,20 @@ export const brandKitSchema = z.object({
       black: z.string().default('/brands/m2/logo-black.png'),
     })
     .default({}),
-  ctaHandle: z.string().default('M2M Studio'),
-  specAdDisclaimer: z.string().default(''),
 });
 export type BrandKit = z.infer<typeof brandKitSchema>;
 
+export const watermarkSchema = z.object({
+  enabled: z.boolean().default(true),
+  tier: z.enum(['free', 'pro']).default('free'),
+  position: z.enum(['bottomRight', 'bottomLeft', 'topRight']).default('bottomRight'),
+  opacity: z.number().min(0.2).max(1).default(0.68),
+});
+export type WatermarkSpec = z.infer<typeof watermarkSchema>;
+
 export const motionDocSchema = z.object({
   title: z.string().min(1).max(90).default('Untitled Motion Film'),
-  templateId: z.string().default('explainer'),
+  templateId: z.string().default('blank'),
   renderMode: renderModeSchema.default('2.5dSpatial'),
   format: z
     .object({
@@ -292,13 +399,101 @@ export const motionDocSchema = z.object({
     })
     .default({}),
   brandKit: brandKitSchema.default({}),
+  watermark: watermarkSchema.default({}),
   beats: z.array(beatNodeSchema).min(1).default([]),
   locks: z.record(z.string(), z.boolean()).default({}),
 });
 export type MotionDoc = z.infer<typeof motionDocSchema>;
 
+/**
+ * Non-destructive M1 -> M2 beat migrator:
+ * If an older M1 saved beat has `layers: []` alongside a legacy `headline` or `cardWidget`,
+ * synthesize clean freeform `StageLayer[]` coordinates automatically while keeping genuinely
+ * blank beats (`headline === '' && cardWidget === 'none'`) completely empty!
+ */
+export function upgradeLegacyBeatIfNeeded(beat: BeatNode, aspect: AspectRatio): BeatNode {
+  if (beat.layers.length > 0) return beat;
+  const hasLegacyHeadline = beat.headline.trim().length > 0;
+  const hasLegacyWidget = beat.cardWidget !== 'none';
+  if (!hasLegacyHeadline && !hasLegacyWidget) return beat;
+
+  const isWide = aspect === '16:9' || aspect === '4:3' || aspect === '5:4';
+  const layers: StageLayer[] = [];
+
+  if (hasLegacyHeadline) {
+    layers.push(
+      stageLayerSchema.parse({
+        id: `${beat.id}_txt`,
+        kind: 'text',
+        name: 'Headline',
+        text: beat.headline,
+        textRole: beat.isHero ? 'hero' : 'title',
+        x: hasLegacyWidget && isWide ? 30 : 50,
+        y: hasLegacyWidget && !isWide ? 30 : 50,
+        z: 16,
+        widthPct: hasLegacyWidget && isWide ? 44 : 82,
+        align: beat.role === 'cta' ? 'center' : 'left',
+        fontSizeMu: beat.isHero ? 6.2 : 5.2,
+        fontWeight: 700,
+        colorTone: 'primary',
+        entrance: 'wordBlurRise',
+        morphId: beat.morphId ? `${beat.morphId}_txt` : undefined,
+      })
+    );
+  }
+
+  if (hasLegacyWidget) {
+    if (beat.metricValue) {
+      layers.push(
+        stageLayerSchema.parse({
+          id: `${beat.id}_metric`,
+          kind: 'metric',
+          name: 'Key Metric',
+          metricValue: beat.metricValue,
+          metricLabel: beat.metricLabel ?? '',
+          x: hasLegacyHeadline && isWide ? 74 : 50,
+          y: hasLegacyHeadline && !isWide ? 66 : 50,
+          z: 28,
+          widthPct: hasLegacyHeadline && isWide ? 40 : 78,
+          align: 'left',
+          fontSizeMu: 9.5,
+          entrance: 'popSpring',
+        })
+      );
+    } else {
+      layers.push(
+        stageLayerSchema.parse({
+          id: `${beat.id}_widget`,
+          kind: 'widget',
+          name: beat.cardWidget,
+          widgetKind: beat.cardWidget,
+          x: hasLegacyHeadline && isWide ? 73 : 50,
+          y: hasLegacyHeadline && !isWide ? 66 : 52,
+          z: 26,
+          widthPct: hasLegacyHeadline && isWide ? 42 : 82,
+          entrance: 'slideUp',
+          morphId: beat.morphId,
+        })
+      );
+    }
+  }
+
+  return {
+    ...beat,
+    calloutPill: undefined, // Strip M1 eyebrow slop on upgrade
+    layers,
+  };
+}
+
+export function normalizeMotionDoc(rawDoc: MotionDoc): MotionDoc {
+  return {
+    ...rawDoc,
+    beats: rawDoc.beats.map((b) => upgradeLegacyBeatIfNeeded(b, rawDoc.format.aspectRatio)),
+  };
+}
+
 /* ==========================================================================
-   3. Multi-Provider BYOK Registry (Including Meta AI & Meta Llama API!)
+   5. Multi-Provider BYOK Registry (Including Meta AI & Meta Llama API!)
    ========================================================================== */
 export interface ProviderPreset {
   id:
@@ -411,7 +606,7 @@ export const AI_PROVIDER_PRESETS: ProviderPreset[] = [
 ];
 
 /* ==========================================================================
-   4. Museware-Style OpLog, Rail & Flight-Recorder Telemetry Schema
+   6. OpLog, Rail & Flight-Recorder Telemetry Schema
    ========================================================================== */
 export const opLogEntrySchema = z.object({
   id: z.string(),
@@ -503,6 +698,7 @@ export type RenderDiagnosticEntry = z.infer<typeof renderDiagnosticEntrySchema>;
 
 export const projectRecordSchema = z.object({
   id: z.string().min(1),
+  sourceTemplateId: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   doc: motionDocSchema,
@@ -521,7 +717,7 @@ export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
 export const m2mProjectExportSchema = z.object({
   format: z.literal('m2m-studio/1'),
-  schemaVersion: z.number().default(1),
+  schemaVersion: z.number().default(2),
   exportedAt: z.string(),
   appMilestone: z.string(),
   projectId: z.string(),

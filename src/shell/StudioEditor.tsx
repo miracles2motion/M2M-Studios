@@ -10,11 +10,13 @@ import {
   KeyRound,
   Moon,
   Palette,
+  Plus,
   Redo2,
   ShieldCheck,
   Sun,
   Undo2,
 } from 'lucide-react';
+import { ComponentPalette } from '../inspector/ComponentPalette';
 import { InspectorPanel } from '../inspector/InspectorPanel';
 import { AgentRailPanel } from '../rail/AgentRailPanel';
 import { StageViewport } from '../stage/StageViewport';
@@ -24,11 +26,12 @@ import { ExportFlightModal } from './ExportFlightModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 
 function useIsDesktop(): boolean {
+  // >= 900px supports both desktop monitors AND Android Chrome "Desktop site" (980px)!
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+    typeof window !== 'undefined' ? window.innerWidth >= 900 : true
   );
   useEffect(() => {
-    const onResize = () => setIsDesktop(window.innerWidth >= 1024);
+    const onResize = () => setIsDesktop(window.innerWidth >= 900);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -44,33 +47,38 @@ export const StudioEditor: React.FC = () => {
   const toggleTheme = useStudioStore((s) => s.toggleTheme);
   const activeProject = useStudioStore((s) => s.activeProject);
   const openProject = useStudioStore((s) => s.openProject);
-  const createNewProject = useStudioStore((s) => s.createNewProject);
+  const createBlankProject = useStudioStore((s) => s.createBlankProject);
   const undoStack = useStudioStore((s) => s.undoStack);
   const redoStack = useStudioStore((s) => s.redoStack);
   const undo = useStudioStore((s) => s.undo);
   const redo = useStudioStore((s) => s.redo);
   const togglePlaying = useStudioStore((s) => s.togglePlaying);
+  const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
+  const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
+  const editingLayerId = useStudioStore((s) => s.editingLayerId);
   const qaReport = useStudioStore((s) => s.qaReport);
   const byok = useStudioStore((s) => s.byok);
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const setExportModalOpen = useStudioStore((s) => s.setExportModalOpen);
+
+  const desktopLeftTab = useStudioStore((s) => s.desktopLeftTab);
+  const setDesktopLeftTab = useStudioStore((s) => s.setDesktopLeftTab);
   const mobileActiveTab = useStudioStore((s) => s.mobileActiveTab);
   const setMobileTab = useStudioStore((s) => s.setMobileTab);
   const mobileSheetSnap = useStudioStore((s) => s.mobileSheetSnap);
   const setMobileSheetSnap = useStudioStore((s) => s.setMobileSheetSnap);
 
-  // Load project by route param
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       if (id) {
         const ok = await openProject(id);
         if (!ok && !cancelled) {
-          const fallback = await createNewProject();
+          const fallback = await createBlankProject();
           navigate(`/studio/${fallback.id}`, { replace: true });
         }
       } else {
-        const fallback = await createNewProject();
+        const fallback = await createBlankProject();
         if (!cancelled) navigate(`/studio/${fallback.id}`, { replace: true });
       }
     };
@@ -78,9 +86,9 @@ export const StudioEditor: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [id, openProject, createNewProject, navigate]);
+  }, [id, openProject, createBlankProject, navigate]);
 
-  // Studio keyboard shortcuts (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Spacebar Play/Pause)
+  // Studio keyboard shortcuts (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Spacebar Play/Pause, Delete/Backspace Layer)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -88,6 +96,7 @@ export const StudioEditor: React.FC = () => {
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        if (inInput) return;
         e.preventDefault();
         if (e.shiftKey) {
           redo();
@@ -97,14 +106,20 @@ export const StudioEditor: React.FC = () => {
         return;
       }
 
-      if (!inInput && e.code === 'Space') {
+      if (!inInput && !editingLayerId && e.code === 'Space') {
         e.preventDefault();
         togglePlaying();
+        return;
+      }
+
+      if (!inInput && !editingLayerId && selectedLayerId && (e.key === 'Delete' || e.key === 'Backspace')) {
+        e.preventDefault();
+        deleteSelectedLayer();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo, togglePlaying]);
+  }, [undo, redo, togglePlaying, deleteSelectedLayer, selectedLayerId, editingLayerId]);
 
   if (!activeProject) {
     return (
@@ -126,12 +141,11 @@ export const StudioEditor: React.FC = () => {
   const hasKey = byok.apiKey.trim().length > 0;
 
   /* ========================================================================
-     LAYOUT A: DESKTOP (>=1024px) — 4-ZONE CINEMA DESK
+     LAYOUT A: DESKTOP (>=900px) — 4-ZONE CINEMA DESK
      ======================================================================== */
   if (isDesktop) {
     return (
       <div className="m2m-desktop-studio">
-        {/* Zone 0: Top Command Bar */}
         <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <button
@@ -147,7 +161,7 @@ export const StudioEditor: React.FC = () => {
             <img
               src="/brands/m2/logo-gradient.png"
               alt="M2"
-              style={{ height: '22px', width: 'auto', objectFit: 'contain' }}
+              style={{ height: '21px', width: 'auto', objectFit: 'contain' }}
             />
 
             <span style={{ fontWeight: 700, fontSize: '14px' }}>{activeProject.doc.title}</span>
@@ -164,7 +178,7 @@ export const StudioEditor: React.FC = () => {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
             <button
               type="button"
               className="m2m-btn"
@@ -216,19 +230,72 @@ export const StudioEditor: React.FC = () => {
               style={{ padding: '6px 12px' }}
               onClick={() => setExportModalOpen(true)}
             >
-              <Download size={14} /> Export (.json / .mp4)
+              <Download size={14} /> Export
             </button>
           </div>
         </header>
 
-        {/* 4-Zone Cinema Desk Body */}
         <div className="m2m-desktop-body">
-          {/* Zone 1: Left AI Co-Director Rail */}
-          <aside className="m2m-zone-rail">
-            <AgentRailPanel />
+          {/* Zone 1: Left Component Palette (+ Add) & AI Co-Director Switcher */}
+          <aside className="m2m-zone-rail" style={{ display: 'flex', flexDirection: 'column' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '4px',
+                padding: '8px 10px',
+                borderBottom: '1px solid var(--m2m-border-subtle)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setDesktopLeftTab('add')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '5px',
+                  padding: '6px 4px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  border: `1px solid ${desktopLeftTab === 'add' ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                  background: desktopLeftTab === 'add' ? 'var(--m2m-accent-soft)' : 'transparent',
+                  color: desktopLeftTab === 'add' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <Plus size={13} /> Add Layers
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDesktopLeftTab('director')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '5px',
+                  padding: '6px 4px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  border: `1px solid ${desktopLeftTab === 'director' ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                  background: desktopLeftTab === 'director' ? 'var(--m2m-accent-soft)' : 'transparent',
+                  color: desktopLeftTab === 'director' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <Bot size={13} /> AI Director
+              </button>
+            </div>
+
+            <div style={{ flex: 1, minHeight: 0 }}>
+              {desktopLeftTab === 'add' ? <ComponentPalette /> : <AgentRailPanel />}
+            </div>
           </aside>
 
-          {/* Center Column: Stage + Bottom Timeline Dock */}
+          {/* Center Column: Interactive Stage + Auto-Scrolling Timeline Dock */}
           <div className="m2m-desktop-center">
             <main className="m2m-zone-stage">
               <StageViewport />
@@ -252,9 +319,9 @@ export const StudioEditor: React.FC = () => {
   }
 
   /* ========================================================================
-     LAYOUT B: MOBILE (<1024px) — POCKET STUDIO + SNAP BOTTOM SHEET
+     LAYOUT B: MOBILE (<900px) — POCKET STUDIO + 5-TAB SNAP BOTTOM SHEET
      ======================================================================== */
-  const sheetHeight = mobileSheetSnap === 'peek' ? '150px' : mobileSheetSnap === 'half' ? '44dvh' : '70dvh';
+  const sheetHeight = mobileSheetSnap === 'peek' ? '156px' : mobileSheetSnap === 'half' ? '44dvh' : '70dvh';
 
   const cycleSnap = () => {
     setMobileSheetSnap(mobileSheetSnap === 'peek' ? 'half' : mobileSheetSnap === 'half' ? 'full' : 'peek');
@@ -262,11 +329,10 @@ export const StudioEditor: React.FC = () => {
 
   return (
     <div className="m2m-mobile-studio">
-      {/* Compact Top Mobile Bar */}
       <header
         style={{
           height: '48px',
-          padding: '0 12px',
+          padding: '0 10px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -275,17 +341,17 @@ export const StudioEditor: React.FC = () => {
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
-            style={{ padding: '4px 7px' }}
+            style={{ padding: '4px 6px' }}
             onClick={() => navigate('/projects')}
             aria-label="Projects"
           >
             <ArrowLeft size={15} />
           </button>
-          <img src="/brands/m2/logo-gradient.png" alt="M2" style={{ height: '19px', width: 'auto' }} />
+          <img src="/brands/m2/logo-gradient.png" alt="M2" style={{ height: '18px', width: 'auto' }} />
           <span
             style={{
               fontWeight: 700,
@@ -299,11 +365,11 @@ export const StudioEditor: React.FC = () => {
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
-            style={{ padding: '5px 7px' }}
+            style={{ padding: '5px 6px' }}
             disabled={undoStack.length === 0}
             onClick={undo}
             aria-label="Undo"
@@ -313,7 +379,16 @@ export const StudioEditor: React.FC = () => {
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
-            style={{ padding: '5px 7px' }}
+            style={{ padding: '5px 6px' }}
+            onClick={() => setProviderModalOpen(true)}
+            aria-label="BYOK Vault"
+          >
+            <KeyRound size={14} style={{ color: hasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-secondary)' }} />
+          </button>
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            style={{ padding: '5px 6px' }}
             onClick={toggleTheme}
             aria-label="Toggle theme"
           >
@@ -322,16 +397,16 @@ export const StudioEditor: React.FC = () => {
           <button
             type="button"
             className="m2m-btn m2m-btn-primary"
-            style={{ padding: '5px 9px', fontSize: '11.5px' }}
+            style={{ height: '28px', padding: '0 9px', fontSize: '11.5px' }}
             onClick={() => setExportModalOpen(true)}
           >
-            <Download size={13} /> Export
+            <Download size={12} /> Export
           </button>
         </div>
       </header>
 
-      {/* Upper Theater Stage */}
-      <main style={{ flex: 1, minHeight: '180px', position: 'relative' }}>
+      {/* Upper Direct-Manipulation Theater Stage */}
+      <main style={{ flex: 1, minHeight: '190px', position: 'relative' }}>
         <StageViewport compact />
       </main>
 
@@ -351,14 +426,13 @@ export const StudioEditor: React.FC = () => {
           flexShrink: 0,
         }}
       >
-        {/* Drag / Tap Snap Handle + 5 Ergonomic Thumb Tabs */}
         <div
           style={{
-            padding: '6px 10px 8px',
+            padding: '5px 10px 7px',
             borderBottom: '1px solid var(--m2m-border-subtle)',
             display: 'flex',
             flexDirection: 'column',
-            gap: '6px',
+            gap: '5px',
           }}
         >
           <button
@@ -372,7 +446,7 @@ export const StudioEditor: React.FC = () => {
               background: 'transparent',
               border: 'none',
               color: 'var(--m2m-text-muted)',
-              fontSize: '10.5px',
+              fontSize: '10px',
               fontFamily: 'var(--m2m-font-mono)',
               cursor: 'pointer',
               padding: '2px 10px',
@@ -383,11 +457,11 @@ export const StudioEditor: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '4px' }}>
             {[
+              { id: 'add' as const, label: '+ Add', icon: <Plus size={13} /> },
               { id: 'beats' as const, label: 'Beats', icon: <Film size={13} /> },
               { id: 'director' as const, label: 'Director', icon: <Bot size={13} /> },
-              { id: 'look' as const, label: 'Look', icon: <Palette size={13} /> },
+              { id: 'look' as const, label: 'Style', icon: <Palette size={13} /> },
               { id: 'camera' as const, label: 'Camera', icon: <Camera size={13} /> },
-              { id: 'export' as const, label: 'Vault', icon: <KeyRound size={13} /> },
             ].map((item) => {
               const active = mobileActiveTab === item.id;
               return (
@@ -402,12 +476,12 @@ export const StudioEditor: React.FC = () => {
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
-                    gap: '3px',
-                    padding: '6px 2px',
+                    gap: '2px',
+                    padding: '5px 2px',
                     fontSize: '11px',
                     fontWeight: 600,
                     borderRadius: 'var(--m2m-radius-sm)',
-                    border: `1px solid ${active ? 'var(--m2m-accent)' : 'transparent'}`,
+                    border: `1px solid ${active ? 'var(--m2m-border-accent)' : 'transparent'}`,
                     background: active ? 'var(--m2m-accent-soft)' : 'transparent',
                     color: active ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
                     cursor: 'pointer',
@@ -421,26 +495,12 @@ export const StudioEditor: React.FC = () => {
           </div>
         </div>
 
-        {/* Active Mobile Tab Content */}
         <div style={{ flex: 1, overflow: 'hidden' }}>
+          {mobileActiveTab === 'add' && <ComponentPalette />}
           {mobileActiveTab === 'beats' && <TimelineDock compact />}
           {mobileActiveTab === 'director' && <AgentRailPanel />}
           {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" />}
           {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" />}
-          {mobileActiveTab === 'export' && (
-            <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <button
-                type="button"
-                className="m2m-btn m2m-btn-primary"
-                onClick={() => setExportModalOpen(true)}
-              >
-                <Download size={14} /> Open Export & Flight-Recorder JSON
-              </button>
-              <button type="button" className="m2m-btn" onClick={() => setProviderModalOpen(true)}>
-                <KeyRound size={14} /> Open Multi-Provider BYOK Vault ({byok.providerId})
-              </button>
-            </div>
-          )}
         </div>
       </section>
 

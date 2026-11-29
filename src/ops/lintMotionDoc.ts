@@ -1,9 +1,15 @@
-import { resolvePixelDimensions, type BeatNode, type MotionDoc } from '../types/motionDoc';
+import { resolveAccessibleStagePalette } from '../stage/stageContrast';
+import {
+  normalizeMotionDoc,
+  resolvePixelDimensions,
+  type BeatNode,
+  type MotionDoc,
+} from '../types/motionDoc';
 
 export interface QACheckItem {
   id: string;
   severity: 'pass' | 'warn' | 'error';
-  category: 'readTime' | 'camera' | 'format' | 'harmony' | 'cta';
+  category: 'readTime' | 'camera' | 'format' | 'harmony' | 'contrast' | 'spatial';
   message: string;
   beatId?: string;
 }
@@ -24,17 +30,35 @@ export function countCleanWords(markup: string): number {
 }
 
 export function computeBeatReadTimeFloorSec(beat: BeatNode): number {
-  const words = countCleanWords(beat.headline);
-  const pillWords = beat.calloutPill ? countCleanWords(beat.calloutPill) : 0;
-  const hasCard = beat.cardWidget !== 'none';
-  const floor = 0.55 + words * 0.2 + pillWords * 0.1 + (hasCard ? 0.45 : 0);
+  let words = 0;
+  let hasWidget = false;
+
+  if (beat.layers.length > 0) {
+    for (const layer of beat.layers) {
+      if (layer.kind === 'text' && layer.text) {
+        words += countCleanWords(layer.text);
+      } else if (layer.kind === 'metric') {
+        words += countCleanWords(`${layer.metricValue ?? ''} ${layer.metricLabel ?? ''}`);
+      } else if (layer.kind === 'widget' && layer.widgetKind && layer.widgetKind !== 'none') {
+        hasWidget = true;
+      }
+    }
+  } else {
+    words = countCleanWords(beat.headline);
+    hasWidget = beat.cardWidget !== 'none';
+  }
+
+  if (words === 0 && !hasWidget) return 1.5; // Blank canvas beat
+  const floor = 0.55 + words * 0.2 + (hasWidget ? 0.45 : 0);
   return Number(Math.max(1.8, floor).toFixed(2));
 }
 
-export function lintMotionDoc(doc: MotionDoc): QAReport {
+export function lintMotionDoc(rawDoc: MotionDoc): QAReport {
+  const doc = normalizeMotionDoc(rawDoc);
   const checks: QACheckItem[] = [];
   let penalty = 0;
 
+  // 1. Even-pixel H.264 format verification
   const { width, height } = resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier);
   if (width % 2 !== 0 || height % 2 !== 0) {
     checks.push({
@@ -53,6 +77,26 @@ export function lintMotionDoc(doc: MotionDoc): QAReport {
     });
   }
 
+  // 2. WCAG AA Stage Contrast Verification
+  const stagePalette = resolveAccessibleStagePalette(doc);
+  if (stagePalette.primaryContrast < 4.5 || stagePalette.accentContrast < 4.5) {
+    checks.push({
+      id: 'stage-wcag',
+      severity: 'warn',
+      category: 'contrast',
+      message: `Stage contrast below WCAG AA (${stagePalette.primaryContrast}:1 primary, ${stagePalette.accentContrast}:1 accent).`,
+    });
+    penalty += 10;
+  } else {
+    checks.push({
+      id: 'stage-wcag',
+      severity: 'pass',
+      category: 'contrast',
+      message: `Stage WCAG AA verified (${stagePalette.primaryContrast}:1 primary · ${stagePalette.accentContrast}:1 accent).`,
+    });
+  }
+
+  // 3. Posterized FPS alignment
   if (doc.format.posterizeFps > 0 && doc.format.fps !== 24) {
     checks.push({
       id: 'posterize-fps',
@@ -63,7 +107,7 @@ export function lintMotionDoc(doc: MotionDoc): QAReport {
     penalty += 8;
   }
 
-  // Taste-Skill One-Loud-Thing Harmony Law
+  // 4. One-Loud-Thing Harmony Law
   if (
     (doc.renderMode === '3dTactileClay' || doc.renderMode === 'hybridCinema') &&
     (doc.background.family === 'shader' || doc.background.family === 'threeWorld')
@@ -72,29 +116,12 @@ export function lintMotionDoc(doc: MotionDoc): QAReport {
       id: 'one-loud-thing',
       severity: 'warn',
       category: 'harmony',
-      message:
-        'One-Loud-Thing Rule: Pairing dense 3D foregrounds with calm material/cyclorama grounds improves clarity.',
+      message: 'One-Loud-Thing Rule: Pair dense 3D foregrounds with calm material or cyclorama grounds.',
     });
     penalty += 8;
-  } else {
-    checks.push({
-      id: 'one-loud-thing',
-      severity: 'pass',
-      category: 'harmony',
-      message: `Ground '${doc.background.preset}' + '${doc.renderMode}' passes One-Loud-Thing visual hierarchy.`,
-    });
   }
 
-  if (!doc.background.textZoneClearMask) {
-    checks.push({
-      id: 'text-zone-mask',
-      severity: 'warn',
-      category: 'harmony',
-      message: 'Text-Zone Auto-Clearance Mask is off; busy ground marks may intersect letters.',
-    });
-    penalty += 5;
-  }
-
+  // 5. Per-Beat Read-Time, Camera Clamps & Spatial Clipping
   let totalDurationSec = 0;
   doc.beats.forEach((beat, idx) => {
     totalDurationSec += beat.durationSec;
@@ -121,16 +148,17 @@ export function lintMotionDoc(doc: MotionDoc): QAReport {
       penalty += 8;
     }
 
-    const isLast = idx === doc.beats.length - 1;
-    if (isLast && beat.role === 'cta' && beat.camera.preset !== 'frontClean') {
-      checks.push({
-        id: `cta-lock-${beat.id}`,
-        severity: 'warn',
-        category: 'cta',
-        beatId: beat.id,
-        message: 'End-card CTA works best with frontClean (zero camera drift) so the M2 mark stays dead-center.',
-      });
-      penalty += 5;
+    for (const layer of beat.layers) {
+      if (layer.x < 4 || layer.x > 96 || layer.y < 4 || layer.y > 96) {
+        checks.push({
+          id: `clip-${layer.id}`,
+          severity: 'warn',
+          category: 'spatial',
+          beatId: beat.id,
+          message: `Beat ${idx + 1} layer "${layer.name}" (${Math.round(layer.x)}%, ${Math.round(layer.y)}%) is near frame bleed edge.`,
+        });
+        penalty += 4;
+      }
     }
   });
 
@@ -139,7 +167,7 @@ export function lintMotionDoc(doc: MotionDoc): QAReport {
       id: 'read-all-ok',
       severity: 'pass',
       category: 'readTime',
-      message: `All ${doc.beats.length} beats meet read-time, camera readability, and CTA centering laws.`,
+      message: `All ${doc.beats.length} beats pass read-time, spatial bounds & WCAG contrast laws.`,
     });
   }
 

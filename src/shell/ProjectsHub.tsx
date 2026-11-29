@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Copy,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { STARTER_TEMPLATES } from '../data/starterProjects';
 import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
+import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { useStudioStore } from '../store/studioStore';
 import { resolvePixelDimensions, type ProjectRecord } from '../types/motionDoc';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
@@ -22,12 +23,14 @@ export const ProjectsHub: React.FC = () => {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [showAllStarters, setShowAllStarters] = useState(false);
 
   const theme = useStudioStore((s) => s.theme);
   const toggleTheme = useStudioStore((s) => s.toggleTheme);
   const projects = useStudioStore((s) => s.projects);
   const hydrateProjects = useStudioStore((s) => s.hydrateProjects);
-  const createNewProject = useStudioStore((s) => s.createNewProject);
+  const createBlankProject = useStudioStore((s) => s.createBlankProject);
+  const claimOrOpenTemplate = useStudioStore((s) => s.claimOrOpenTemplate);
   const duplicateProjectById = useStudioStore((s) => s.duplicateProjectById);
   const deleteProjectById = useStudioStore((s) => s.deleteProjectById);
   const importProjectRecord = useStudioStore((s) => s.importProjectRecord);
@@ -40,9 +43,23 @@ export const ProjectsHub: React.FC = () => {
     void hydrateProjects();
   }, [hydrateProjects]);
 
-  const handleLaunchTemplate = async (templateId: string) => {
-    const created = await createNewProject(templateId);
+  // Hide starter templates that the user has already added into `Your Projects` (no duplicate clutter!)
+  const unclaimedTemplates = useMemo(() => {
+    if (showAllStarters) return STARTER_TEMPLATES;
+    const claimedIds = new Set(
+      projects.flatMap((p) => [p.sourceTemplateId, p.doc.templateId].filter(Boolean) as string[])
+    );
+    return STARTER_TEMPLATES.filter((t) => !claimedIds.has(t.id));
+  }, [projects, showAllStarters]);
+
+  const handleNewBlankFilm = async () => {
+    const created = await createBlankProject();
     navigate(`/studio/${created.id}`);
+  };
+
+  const handleUseTemplate = async (templateId: string) => {
+    const openedOrCreated = await claimOrOpenTemplate(templateId);
+    navigate(`/studio/${openedOrCreated.id}`);
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -66,7 +83,7 @@ export const ProjectsHub: React.FC = () => {
       includeDiagnostics: true,
       uiInteractionLog,
       renderDiagnostics,
-      appMilestone: 'M1-Foundation-Shell-FlightRecorder',
+      appMilestone: 'M2-FreeformStage-Components-32Grounds-13Transitions',
     });
     const slug = proj.doc.title
       .toLowerCase()
@@ -87,7 +104,7 @@ export const ProjectsHub: React.FC = () => {
         flexDirection: 'column',
       }}
     >
-      {/* Hub Top Navigation */}
+      {/* Clean Balanced Responsive Top Header */}
       <header
         style={{
           position: 'sticky',
@@ -96,7 +113,7 @@ export const ProjectsHub: React.FC = () => {
           background: 'var(--m2m-liquid-glass)',
           backdropFilter: 'blur(16px)',
           borderBottom: '1px solid var(--m2m-border-subtle)',
-          padding: '12px 24px',
+          padding: '12px 20px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -104,24 +121,21 @@ export const ProjectsHub: React.FC = () => {
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <img
             src="/brands/m2/logo-gradient.png"
             alt="M2M Studio"
-            style={{ height: '28px', width: 'auto', objectFit: 'contain' }}
+            style={{ height: '26px', width: 'auto', objectFit: 'contain' }}
           />
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '16px', fontWeight: 800, letterSpacing: '-0.02em' }}>M2M Studio</span>
-              <span className="m2m-badge m2m-mono">M1 PREVIEW</span>
-            </div>
-            <div style={{ fontSize: '11.5px', color: 'var(--m2m-text-secondary)' }}>
-              Projects Hub · Motion Explainer Engine & Flight Recorder
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <span style={{ fontSize: '15.5px', fontWeight: 800, letterSpacing: '-0.02em' }}>M2M Studio</span>
+              <span className="m2m-badge m2m-mono">M2 ENGINE</span>
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
           <input
             ref={fileInputRef}
             type="file"
@@ -130,8 +144,8 @@ export const ProjectsHub: React.FC = () => {
             onChange={handleImportFile}
           />
 
-          <button type="button" className="m2m-btn" onClick={() => fileInputRef.current?.click()}>
-            <Upload size={14} /> Import project.json
+          <button type="button" className="m2m-btn" onClick={() => fileInputRef.current?.click()} title="Import project.json">
+            <Upload size={14} /> <span>Import</span>
           </button>
 
           <button type="button" className="m2m-btn" onClick={() => setProviderModalOpen(true)}>
@@ -142,17 +156,14 @@ export const ProjectsHub: React.FC = () => {
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
+            style={{ padding: '0 8px' }}
             onClick={toggleTheme}
             aria-label="Toggle Light/Dark Studio Theme"
           >
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
 
-          <button
-            type="button"
-            className="m2m-btn m2m-btn-primary"
-            onClick={() => handleLaunchTemplate(STARTER_TEMPLATES[0].id)}
-          >
+          <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => void handleNewBlankFilm()}>
             <Plus size={15} /> New Motion Film
           </button>
         </div>
@@ -162,9 +173,9 @@ export const ProjectsHub: React.FC = () => {
       <main
         style={{
           width: '100%',
-          maxWidth: '1240px',
+          maxWidth: '1260px',
           margin: '0 auto',
-          padding: '28px 24px 56px',
+          padding: '24px 20px 56px',
           display: 'flex',
           flexDirection: 'column',
           gap: '32px',
@@ -185,70 +196,18 @@ export const ProjectsHub: React.FC = () => {
           </div>
         )}
 
-        {/* Section 1: Starter Templates across the Render Spectrum */}
+        {/* Section 1: Your Saved IndexedDB Workspace Projects (Primary Focus!) */}
         <section>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-            <div>
-              <span className="m2m-label">START FROM A DIRECTED ARCHETYPE</span>
-              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, letterSpacing: '-0.02em' }}>
-                Motion Spectrum Templates
-              </h2>
-            </div>
-          </div>
-
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
-              gap: '14px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: '12px',
+              gap: '10px',
+              flexWrap: 'wrap',
             }}
           >
-            {STARTER_TEMPLATES.map((tpl) => {
-              const dims = resolvePixelDimensions(tpl.doc.format.aspectRatio, tpl.doc.format.resolutionTier);
-              return (
-                <div
-                  key={tpl.id}
-                  className="m2m-card"
-                  style={{
-                    padding: '18px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '14px',
-                  }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                      <span className="m2m-badge m2m-mono">
-                        {tpl.doc.format.aspectRatio} · {dims.width}×{dims.height}
-                      </span>
-                      <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-accent-2)' }}>
-                        {tpl.doc.renderMode}
-                      </span>
-                    </div>
-                    <h3 style={{ margin: '0 0 6px', fontSize: '15.5px', fontWeight: 700 }}>{tpl.label}</h3>
-                    <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--m2m-text-secondary)', lineHeight: 1.45 }}>
-                      {tpl.tagline}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="m2m-btn m2m-btn-primary"
-                    style={{ width: '100%' }}
-                    onClick={() => handleLaunchTemplate(tpl.id)}
-                  >
-                    <Sparkles size={14} /> Open in Studio
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Section 2: Saved IndexedDB Projects */}
-        <section>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
             <div>
               <span className="m2m-label">LOCAL INDEXEDDB WORKSPACE</span>
               <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, letterSpacing: '-0.02em' }}>
@@ -260,10 +219,50 @@ export const ProjectsHub: React.FC = () => {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(285px, 1fr))',
               gap: '14px',
             }}
           >
+            {/* Dedicated Blank Canvas Quick-Start Card */}
+            <button
+              type="button"
+              onClick={() => void handleNewBlankFilm()}
+              className="m2m-card"
+              style={{
+                padding: '18px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '10px',
+                minHeight: '260px',
+                border: '1.5px dashed var(--m2m-border-strong)',
+                background: 'var(--m2m-bg-inset)',
+                color: 'var(--m2m-text-primary)',
+                cursor: 'pointer',
+                textAlign: 'center',
+              }}
+            >
+              <div
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '50%',
+                  background: 'var(--m2m-accent-soft)',
+                  color: 'var(--m2m-text-brand)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Plus size={22} />
+              </div>
+              <div style={{ fontSize: '15px', fontWeight: 700 }}>Start Blank Canvas</div>
+              <div style={{ fontSize: '12px', color: 'var(--m2m-text-secondary)', maxWidth: '210px', lineHeight: 1.45 }}>
+                Empty stage — place text, numbers, shapes, and widgets freely anywhere on screen.
+              </div>
+            </button>
+
             {projects.map((proj) => {
               const totalSec = proj.doc.beats.reduce((acc, b) => acc + b.durationSec, 0);
               const dims = resolvePixelDimensions(proj.doc.format.aspectRatio, proj.doc.format.resolutionTier);
@@ -272,38 +271,40 @@ export const ProjectsHub: React.FC = () => {
                   key={proj.id}
                   className="m2m-card"
                   style={{
-                    padding: '18px',
+                    padding: '14px',
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
-                    gap: '14px',
+                    gap: '12px',
                     background: 'var(--m2m-bg-surface)',
                   }}
                 >
+                  <MiniStageThumbnail doc={proj.doc} heightPx={156} />
+
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
                       <span className="m2m-badge m2m-mono">
                         {proj.doc.format.aspectRatio} · {proj.doc.format.fps}fps
                       </span>
                       <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-muted)' }}>
-                        {proj.doc.beats.length} beats · {totalSec.toFixed(1)}s
+                        {proj.doc.beats.length} {proj.doc.beats.length === 1 ? 'beat' : 'beats'} · {totalSec.toFixed(1)}s
                       </span>
                     </div>
 
-                    <h3 style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: 700 }}>{proj.doc.title}</h3>
-                    <div className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>
-                      {dims.width}×{dims.height} · {proj.doc.renderMode} · {proj.doc.background.stageMood}
+                    <h3 style={{ margin: '0 0 3px', fontSize: '15px', fontWeight: 700 }}>{proj.doc.title}</h3>
+                    <div className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)' }}>
+                      {dims.width}×{dims.height} · {proj.doc.background.preset}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                     <button
                       type="button"
                       className="m2m-btn m2m-btn-primary"
                       style={{ flex: 1 }}
                       onClick={() => navigate(`/studio/${proj.id}`)}
                     >
-                      <FolderOpen size={14} /> Open Studio
+                      <FolderOpen size={14} /> Open
                     </button>
 
                     <button
@@ -324,21 +325,108 @@ export const ProjectsHub: React.FC = () => {
                       <Copy size={14} />
                     </button>
 
-                    {projects.length > 1 && (
-                      <button
-                        type="button"
-                        className="m2m-btn"
-                        onClick={() => void deleteProjectById(proj.id)}
-                        title="Delete Project"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      onClick={() => void deleteProjectById(proj.id)}
+                      title="Delete Project"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 </div>
               );
             })}
           </div>
+        </section>
+
+        {/* Section 2: Unclaimed Starter Showcase Templates (Auto-hidden once added!) */}
+        <section>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+            <div>
+              <span className="m2m-label">OPTIONAL SHOWCASE STARTERS (HOVER OR TAP PREVIEW)</span>
+              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, letterSpacing: '-0.02em' }}>
+                Starter Templates ({unclaimedTemplates.length} Available)
+              </h2>
+            </div>
+
+            {unclaimedTemplates.length < STARTER_TEMPLATES.length && (
+              <button
+                type="button"
+                className="m2m-btn m2m-btn-ghost"
+                style={{ fontSize: '11.5px' }}
+                onClick={() => setShowAllStarters((v) => !v)}
+              >
+                {showAllStarters ? 'Hide Added Starters' : 'Show All Starters'}
+              </button>
+            )}
+          </div>
+
+          {unclaimedTemplates.length === 0 ? (
+            <div
+              style={{
+                padding: '16px',
+                borderRadius: 'var(--m2m-radius-md)',
+                background: 'var(--m2m-bg-surface)',
+                border: '1px solid var(--m2m-border-subtle)',
+                fontSize: '12.5px',
+                color: 'var(--m2m-text-secondary)',
+              }}
+            >
+              All starter templates are already in <strong>Your Projects</strong> above.
+            </div>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                gap: '14px',
+              }}
+            >
+              {unclaimedTemplates.map((tpl) => {
+                const dims = resolvePixelDimensions(tpl.doc.format.aspectRatio, tpl.doc.format.resolutionTier);
+                return (
+                  <div
+                    key={tpl.id}
+                    className="m2m-card"
+                    style={{
+                      padding: '14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                    }}
+                  >
+                    <MiniStageThumbnail doc={tpl.doc} heightPx={156} />
+
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                        <span className="m2m-badge m2m-mono">
+                          {tpl.doc.format.aspectRatio} · {dims.width}×{dims.height}
+                        </span>
+                        <span className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-accent-2)' }}>
+                          {tpl.doc.typography.archetype}
+                        </span>
+                      </div>
+                      <h3 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 700 }}>{tpl.label}</h3>
+                      <p style={{ margin: 0, fontSize: '12px', color: 'var(--m2m-text-secondary)', lineHeight: 1.4 }}>
+                        {tpl.tagline}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      style={{ width: '100%' }}
+                      onClick={() => void handleUseTemplate(tpl.id)}
+                    >
+                      <Sparkles size={13} /> Use Template
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       </main>
 

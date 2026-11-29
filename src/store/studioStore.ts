@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { createStarterProjectRecord } from '../data/starterProjects';
+import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
 import { deleteProject, duplicateProject, getProject, listProjects, saveProject } from '../persist/db';
@@ -7,11 +7,14 @@ import { redactSecrets } from '../persist/redactSecrets';
 import {
   AI_PROVIDER_PRESETS,
   motionDocSchema,
+  normalizeMotionDoc,
+  stageLayerSchema,
   type AIFlightEntry,
   type BeatNode,
   type MotionDoc,
   type ProjectRecord,
   type RenderDiagnosticEntry,
+  type StageLayer,
   type UIInteractionEvent,
 } from '../types/motionDoc';
 
@@ -35,7 +38,7 @@ function loadInitialTheme(): ThemeMode {
 }
 
 function loadInitialByok(): ByokConfig {
-  const fallbackPreset = AI_PROVIDER_PRESETS[0]; // Meta AI first-class preset
+  const fallbackPreset = AI_PROVIDER_PRESETS[0];
   if (typeof window === 'undefined') {
     return {
       providerId: fallbackPreset.id,
@@ -74,6 +77,10 @@ export interface StudioState {
   projects: ProjectRecord[];
   activeProject: ProjectRecord | null;
   selectedBeatId: string | null;
+  selectedLayerId: string | null;
+  editingLayerId: string | null;
+  dragStartDocSnapshot: MotionDoc | null;
+
   undoStack: MotionDoc[];
   redoStack: MotionDoc[];
   qaReport: QAReport | null;
@@ -83,8 +90,9 @@ export interface StudioState {
   currentTimeSec: number;
   safeZoneOverlay: 'none' | 'reels' | 'grid';
 
-  // Mobile pocket studio sheet state
-  mobileActiveTab: 'beats' | 'director' | 'look' | 'camera' | 'export';
+  // Desktop left rail tab + Mobile pocket studio sheet state
+  desktopLeftTab: 'add' | 'director';
+  mobileActiveTab: 'add' | 'beats' | 'director' | 'look' | 'camera';
   mobileSheetSnap: 'peek' | 'half' | 'full';
 
   // Modals
@@ -103,18 +111,35 @@ export interface StudioState {
   toggleTheme: () => void;
   hydrateProjects: () => Promise<void>;
   openProject: (id: string) => Promise<boolean>;
+  createBlankProject: () => Promise<ProjectRecord>;
   createNewProject: (templateId?: string) => Promise<ProjectRecord>;
+  claimOrOpenTemplate: (templateId: string) => Promise<ProjectRecord>;
   duplicateProjectById: (id: string) => Promise<ProjectRecord | null>;
   deleteProjectById: (id: string) => Promise<void>;
   importProjectRecord: (record: ProjectRecord) => Promise<ProjectRecord>;
 
   selectBeat: (beatId: string) => void;
+  selectLayer: (layerId: string | null) => void;
+  setEditingLayerId: (layerId: string | null) => void;
+
   mutateDoc: (
     actionName: string,
     summary: string,
     updater: (draft: MotionDoc) => MotionDoc,
     source?: 'user' | 'agent' | 'system'
   ) => void;
+
+  // Freeform Layer CRUD & Direct Stage Dragging
+  addLayerToSelectedBeat: (layerInit: Partial<StageLayer> & { kind: StageLayer['kind'] }) => StageLayer | null;
+  updateSelectedLayer: (summary: string, patch: Partial<StageLayer>) => void;
+  beginLayerDrag: () => void;
+  updateLayerLive: (beatId: string, layerId: string, patch: Partial<StageLayer>) => void;
+  commitLayerDrag: (summary: string) => void;
+  duplicateSelectedLayer: () => void;
+  deleteSelectedLayer: () => void;
+  reorderSelectedLayer: (dir: 'forward' | 'backward') => void;
+
+  // Beat CRUD
   addBeatAfterSelected: () => void;
   duplicateSelectedBeat: () => void;
   deleteSelectedBeat: () => void;
@@ -130,7 +155,8 @@ export interface StudioState {
   stepPlayback: (deltaSec: number) => void;
   setSafeZoneOverlay: (mode: 'none' | 'reels' | 'grid') => void;
 
-  // Mobile & Modals
+  // Tabs & Modals
+  setDesktopLeftTab: (tab: 'add' | 'director') => void;
   setMobileTab: (tab: StudioState['mobileActiveTab']) => void;
   setMobileSheetSnap: (snap: StudioState['mobileSheetSnap']) => void;
   setProviderModalOpen: (open: boolean) => void;
@@ -152,6 +178,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   projects: [],
   activeProject: null,
   selectedBeatId: null,
+  selectedLayerId: null,
+  editingLayerId: null,
+  dragStartDocSnapshot: null,
+
   undoStack: [],
   redoStack: [],
   qaReport: null,
@@ -160,6 +190,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   currentTimeSec: 0,
   safeZoneOverlay: 'none',
 
+  desktopLeftTab: 'add',
   mobileActiveTab: 'beats',
   mobileSheetSnap: 'half',
 
@@ -197,22 +228,26 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     if (!proj) return false;
 
-    const qa = lintMotionDoc(proj.doc);
+    const normalized: ProjectRecord = { ...proj, doc: normalizeMotionDoc(proj.doc) };
+    const firstBeat = normalized.doc.beats[0];
+    const qa = lintMotionDoc(normalized.doc);
     set({
-      activeProject: proj,
-      selectedBeatId: proj.doc.beats[0]?.id ?? null,
+      activeProject: normalized,
+      selectedBeatId: firstBeat?.id ?? null,
+      selectedLayerId: firstBeat?.layers[0]?.id ?? null,
+      editingLayerId: null,
       undoStack: [],
       redoStack: [],
       qaReport: qa,
       currentTimeSec: 0,
       isPlaying: false,
     });
-    get().recordUIEvent('open_project', { projectId: proj.id, title: proj.doc.title });
+    get().recordUIEvent('open_project', { projectId: normalized.id, title: normalized.doc.title });
     return true;
   },
 
-  createNewProject: async (templateId) => {
-    const record = createStarterProjectRecord(templateId);
+  createBlankProject: async () => {
+    const record = createBlankProjectRecord();
     const saved = await saveProject(record);
     const list = await listProjects();
     const qa = lintMotionDoc(saved.doc);
@@ -220,14 +255,55 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       projects: list,
       activeProject: saved,
       selectedBeatId: saved.doc.beats[0]?.id ?? null,
+      selectedLayerId: null,
+      editingLayerId: null,
+      desktopLeftTab: 'add',
+      mobileActiveTab: 'add',
       undoStack: [],
       redoStack: [],
       qaReport: qa,
       currentTimeSec: 0,
       isPlaying: false,
     });
-    get().recordUIEvent('create_project', { projectId: saved.id, templateId: templateId ?? 'default' });
+    get().recordUIEvent('create_blank_project', { projectId: saved.id });
     return saved;
+  },
+
+  createNewProject: async (templateId) => {
+    if (!templateId || templateId === 'blank') {
+      return get().createBlankProject();
+    }
+    const record = createStarterProjectRecord(templateId);
+    const saved = await saveProject(record);
+    const list = await listProjects();
+    const firstBeat = saved.doc.beats[0];
+    const qa = lintMotionDoc(saved.doc);
+    set({
+      projects: list,
+      activeProject: saved,
+      selectedBeatId: firstBeat?.id ?? null,
+      selectedLayerId: firstBeat?.layers[0]?.id ?? null,
+      editingLayerId: null,
+      undoStack: [],
+      redoStack: [],
+      qaReport: qa,
+      currentTimeSec: 0,
+      isPlaying: false,
+    });
+    get().recordUIEvent('create_template_project', { projectId: saved.id, templateId });
+    return saved;
+  },
+
+  claimOrOpenTemplate: async (templateId) => {
+    const list = await listProjects();
+    const existing = list.find(
+      (p) => p.sourceTemplateId === templateId || p.doc.templateId === templateId
+    );
+    if (existing) {
+      await get().openProject(existing.id);
+      return existing;
+    }
+    return get().createNewProject(templateId);
   },
 
   duplicateProjectById: async (id) => {
@@ -254,11 +330,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   importProjectRecord: async (record) => {
     const saved = await saveProject(record);
     const list = await listProjects();
+    const firstBeat = saved.doc.beats[0];
     const qa = lintMotionDoc(saved.doc);
     set({
       projects: list,
       activeProject: saved,
-      selectedBeatId: saved.doc.beats[0]?.id ?? null,
+      selectedBeatId: firstBeat?.id ?? null,
+      selectedLayerId: firstBeat?.layers[0]?.id ?? null,
+      editingLayerId: null,
       undoStack: [],
       redoStack: [],
       qaReport: qa,
@@ -273,12 +352,31 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const proj = get().activeProject;
     if (!proj) return;
     let offset = 0;
+    let chosenBeat: BeatNode | undefined;
     for (const b of proj.doc.beats) {
-      if (b.id === beatId) break;
+      if (b.id === beatId) {
+        chosenBeat = b;
+        break;
+      }
       offset += b.durationSec;
     }
-    set({ selectedBeatId: beatId, currentTimeSec: Number(offset.toFixed(2)) });
+    set({
+      selectedBeatId: beatId,
+      selectedLayerId: chosenBeat?.layers[0]?.id ?? null,
+      editingLayerId: null,
+      currentTimeSec: Number(offset.toFixed(2)),
+    });
     get().recordUIEvent('select_beat', { beatId });
+  },
+
+  selectLayer: (layerId) => {
+    if (get().selectedLayerId === layerId) return;
+    set({ selectedLayerId: layerId, editingLayerId: null });
+    if (layerId) get().recordUIEvent('select_layer', { layerId });
+  },
+
+  setEditingLayerId: (layerId) => {
+    set({ editingLayerId: layerId, selectedLayerId: layerId ?? get().selectedLayerId, isPlaying: false });
   },
 
   mutateDoc: (actionName, summary, updater, source = 'user') => {
@@ -287,7 +385,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     const prevSnapshot: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
     const draftClone: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
-    const nextDoc = motionDocSchema.parse(updater(draftClone));
+    const nextDoc = normalizeMotionDoc(motionDocSchema.parse(updater(draftClone)));
     const qa = lintMotionDoc(nextDoc);
 
     const nextUndo = [...get().undoStack, prevSnapshot].slice(-MAX_UNDO_STEPS);
@@ -309,10 +407,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ],
     };
 
-    const selectedStillExists = nextDoc.beats.some((b) => b.id === get().selectedBeatId);
+    const nextBeat =
+      nextDoc.beats.find((b) => b.id === get().selectedBeatId) ?? nextDoc.beats[0] ?? null;
+    const layerStillExists = nextBeat?.layers.some((l) => l.id === get().selectedLayerId) ?? false;
+
     set({
       activeProject: updatedProject,
-      selectedBeatId: selectedStillExists ? get().selectedBeatId : nextDoc.beats[0]?.id ?? null,
+      selectedBeatId: nextBeat?.id ?? null,
+      selectedLayerId: layerStillExists ? get().selectedLayerId : nextBeat?.layers[0]?.id ?? null,
       undoStack: nextUndo,
       redoStack: [],
       qaReport: qa,
@@ -320,6 +422,175 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     void saveProject(updatedProject).then(() => listProjects().then((list) => set({ projects: list })));
     get().recordUIEvent(`doc_${actionName}`, { summary, qaScore: qa.score });
+  },
+
+  addLayerToSelectedBeat: (layerInit) => {
+    const proj = get().activeProject;
+    if (!proj) return null;
+    const beatId = get().selectedBeatId ?? proj.doc.beats[0]?.id;
+    const beat = proj.doc.beats.find((b) => b.id === beatId);
+    if (!beat) return null;
+
+    // Smart non-overlapping placement offset if existing layers sit near (50, 50)
+    const count = beat.layers.length;
+    const defaultX = layerInit.x ?? Math.min(82, Math.max(18, 50 + ((count % 3) - 1) * 6));
+    const defaultY = layerInit.y ?? Math.min(82, Math.max(20, count === 0 ? 46 : 30 + (count % 4) * 16));
+
+    const newLayer = stageLayerSchema.parse({
+      id: `lyr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      x: defaultX,
+      y: defaultY,
+      z: 12 + count * 6,
+      ...layerInit,
+    });
+
+    get().mutateDoc('add_layer', `Added ${newLayer.name} (${newLayer.kind})`, (draft) => ({
+      ...draft,
+      beats: draft.beats.map((b) => (b.id === beat.id ? { ...b, layers: [...b.layers, newLayer] } : b)),
+    }));
+
+    set({ selectedLayerId: newLayer.id });
+    return newLayer;
+  },
+
+  updateSelectedLayer: (summary, patch) => {
+    const proj = get().activeProject;
+    const beatId = get().selectedBeatId;
+    const layerId = get().selectedLayerId;
+    if (!proj || !beatId || !layerId) return;
+
+    get().mutateDoc('update_layer', summary, (draft) => ({
+      ...draft,
+      beats: draft.beats.map((b) =>
+        b.id === beatId
+          ? {
+              ...b,
+              layers: b.layers.map((l) => (l.id === layerId ? stageLayerSchema.parse({ ...l, ...patch }) : l)),
+            }
+          : b
+      ),
+    }));
+  },
+
+  beginLayerDrag: () => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    set({ dragStartDocSnapshot: JSON.parse(JSON.stringify(proj.doc)), isPlaying: false });
+  },
+
+  updateLayerLive: (beatId, layerId, patch) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const nextBeats = proj.doc.beats.map((b) =>
+      b.id === beatId
+        ? {
+            ...b,
+            layers: b.layers.map((l) => (l.id === layerId ? { ...l, ...patch } : l)),
+          }
+        : b
+    );
+    set({
+      activeProject: {
+        ...proj,
+        doc: { ...proj.doc, beats: nextBeats },
+      },
+    });
+  },
+
+  commitLayerDrag: (summary) => {
+    const { dragStartDocSnapshot, activeProject } = get();
+    if (!dragStartDocSnapshot || !activeProject) {
+      set({ dragStartDocSnapshot: null });
+      return;
+    }
+    const qa = lintMotionDoc(activeProject.doc);
+    const nextUndo = [...get().undoStack, dragStartDocSnapshot].slice(-MAX_UNDO_STEPS);
+    const now = Date.now();
+    const updated: ProjectRecord = {
+      ...activeProject,
+      updatedAt: now,
+      opLog: [
+        ...activeProject.opLog.slice(-99),
+        {
+          id: `op_${now}_drag`,
+          at: now,
+          source: 'user',
+          action: 'drag_layer',
+          summary,
+          qaScoreAfter: qa.score,
+        },
+      ],
+    };
+    set({
+      activeProject: updated,
+      dragStartDocSnapshot: null,
+      undoStack: nextUndo,
+      redoStack: [],
+      qaReport: qa,
+    });
+    void saveProject(updated).then(() => listProjects().then((list) => set({ projects: list })));
+    get().recordUIEvent('drag_layer_commit', { summary });
+  },
+
+  duplicateSelectedLayer: () => {
+    const proj = get().activeProject;
+    const beatId = get().selectedBeatId;
+    const layerId = get().selectedLayerId;
+    if (!proj || !beatId || !layerId) return;
+    const beat = proj.doc.beats.find((b) => b.id === beatId);
+    const src = beat?.layers.find((l) => l.id === layerId);
+    if (!src) return;
+
+    const copy = stageLayerSchema.parse({
+      ...JSON.parse(JSON.stringify(src)),
+      id: `lyr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      name: `${src.name} Copy`,
+      x: Math.min(90, src.x + 4),
+      y: Math.min(90, src.y + 5),
+    });
+
+    get().mutateDoc('duplicate_layer', `Duplicated layer "${src.name}"`, (draft) => ({
+      ...draft,
+      beats: draft.beats.map((b) => (b.id === beatId ? { ...b, layers: [...b.layers, copy] } : b)),
+    }));
+    set({ selectedLayerId: copy.id });
+  },
+
+  deleteSelectedLayer: () => {
+    const proj = get().activeProject;
+    const beatId = get().selectedBeatId;
+    const layerId = get().selectedLayerId;
+    if (!proj || !beatId || !layerId) return;
+    get().mutateDoc('delete_layer', 'Deleted selected canvas layer', (draft) => ({
+      ...draft,
+      beats: draft.beats.map((b) =>
+        b.id === beatId ? { ...b, layers: b.layers.filter((l) => l.id !== layerId) } : b
+      ),
+    }));
+    set({ editingLayerId: null });
+  },
+
+  reorderSelectedLayer: (dir) => {
+    const proj = get().activeProject;
+    const beatId = get().selectedBeatId;
+    const layerId = get().selectedLayerId;
+    if (!proj || !beatId || !layerId) return;
+    const beat = proj.doc.beats.find((b) => b.id === beatId);
+    if (!beat) return;
+    const idx = beat.layers.findIndex((l) => l.id === layerId);
+    const target = dir === 'forward' ? idx + 1 : idx - 1;
+    if (idx < 0 || target < 0 || target >= beat.layers.length) return;
+
+    get().mutateDoc('reorder_layer', `Moved layer ${dir}`, (draft) => ({
+      ...draft,
+      beats: draft.beats.map((b) => {
+        if (b.id !== beatId) return b;
+        const layers = [...b.layers];
+        const [moved] = layers.splice(idx, 1);
+        layers.splice(target, 0, moved);
+        return { ...b, layers };
+      }),
+    }));
   },
 
   addBeatAfterSelected: () => {
@@ -334,31 +605,31 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       id: `beat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
       role: 'mechanism',
       durationSec: 3.0,
-      headline: 'New *story beat* ready to direct.',
+      layers: [],
+      headline: '',
       voiceoverLine: '',
-      calloutPill: `0${proj.doc.beats.length + 1} · NEW BEAT`,
       layout: 'autoReflow',
-      cardWidget: 'StaggerBars',
+      cardWidget: 'none',
       isHero: false,
-      transitionOut: 'floodShapeMorph',
+      transitionOut: 'blurCrossfade',
       camera: {
         preset: 'gentleDrift',
-        pitchX: 6,
-        yawY: -8,
+        pitchX: 4,
+        yawY: -6,
         rollZ: 0,
-        zoom: 1.02,
-        dof: 0.18,
+        zoom: 1.0,
+        dof: 0.14,
         shutterBlur: true,
         locked: false,
       },
       locked: false,
     };
-    get().mutateDoc('add_beat', `Added beat after #${idx + 1}`, (doc) => {
+    get().mutateDoc('add_beat', `Added clean beat #${idx + 2}`, (doc) => {
       const beats = [...doc.beats];
       beats.splice(idx + 1, 0, newBeat);
       return { ...doc, beats };
     });
-    set({ selectedBeatId: newBeat.id });
+    set({ selectedBeatId: newBeat.id, selectedLayerId: null, editingLayerId: null });
   },
 
   duplicateSelectedBeat: () => {
@@ -368,16 +639,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const idx = proj.doc.beats.findIndex((b) => b.id === selId);
     if (idx < 0) return;
     const sourceBeat = proj.doc.beats[idx];
+    const nowTag = Date.now().toString(36);
     const copyBeat: BeatNode = {
       ...JSON.parse(JSON.stringify(sourceBeat)),
-      id: `beat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      id: `beat_${nowTag}_${Math.random().toString(36).slice(2, 5)}`,
+      layers: sourceBeat.layers.map((l, li) => ({
+        ...JSON.parse(JSON.stringify(l)),
+        id: `lyr_${nowTag}_${li}`,
+      })),
     };
     get().mutateDoc('duplicate_beat', `Duplicated beat #${idx + 1}`, (doc) => {
       const beats = [...doc.beats];
       beats.splice(idx + 1, 0, copyBeat);
       return { ...doc, beats };
     });
-    set({ selectedBeatId: copyBeat.id });
+    set({ selectedBeatId: copyBeat.id, selectedLayerId: copyBeat.layers[0]?.id ?? null });
   },
 
   deleteSelectedBeat: () => {
@@ -408,7 +684,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   autoFixReadTimeFloors: () => {
-    get().mutateDoc('auto_heal_qa', 'Auto-healed beat read-time floors & camera clamps', (doc) => ({
+    get().mutateDoc('auto_heal_qa', 'Auto-healed beat read-time floors, spatial bounds & camera clamps', (doc) => ({
       ...doc,
       beats: doc.beats.map((b, idx) => {
         const floor = computeBeatReadTimeFloorSec(b);
@@ -416,6 +692,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         return {
           ...b,
           durationSec: Math.max(b.durationSec, floor),
+          layers: b.layers.map((l) => ({
+            ...l,
+            x: Math.max(8, Math.min(92, l.x)),
+            y: Math.max(8, Math.min(92, l.y)),
+          })),
           camera: {
             ...b.camera,
             preset: isLastCta ? 'frontClean' : b.camera.preset,
@@ -453,7 +734,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         },
       ],
     };
-    set({ activeProject: updated, undoStack: nextUndo, redoStack: nextRedo, qaReport: qa });
+    set({ activeProject: updated, undoStack: nextUndo, redoStack: nextRedo, qaReport: qa, editingLayerId: null });
     void saveProject(updated);
     get().recordUIEvent('undo', { remainingUndo: nextUndo.length });
   },
@@ -483,13 +764,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         },
       ],
     };
-    set({ activeProject: updated, undoStack: nextUndo, redoStack: nextRedo, qaReport: qa });
+    set({ activeProject: updated, undoStack: nextUndo, redoStack: nextRedo, qaReport: qa, editingLayerId: null });
     void saveProject(updated);
     get().recordUIEvent('redo', { remainingRedo: nextRedo.length });
   },
 
   setPlaying: (playing) => {
-    set({ isPlaying: playing });
+    set({ isPlaying: playing, editingLayerId: playing ? null : get().editingLayerId });
     get().recordUIEvent(playing ? 'transport_play' : 'transport_pause', { atSec: get().currentTimeSec });
   },
 
@@ -546,6 +827,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setSafeZoneOverlay: (mode) => {
     set({ safeZoneOverlay: mode });
     get().recordUIEvent('safe_zone_toggle', { mode });
+  },
+
+  setDesktopLeftTab: (tab) => {
+    set({ desktopLeftTab: tab });
+    get().recordUIEvent('desktop_left_tab', { tab });
   },
 
   setMobileTab: (tab) => {

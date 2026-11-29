@@ -1,16 +1,34 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ArrowLeft, ArrowRight, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import { useStudioStore } from '../store/studioStore';
+import type { BeatNode } from '../types/motionDoc';
 
 interface TimelineDockProps {
   compact?: boolean;
+}
+
+function summarizeBeatPreview(beat: BeatNode): string {
+  for (const l of beat.layers) {
+    if (l.kind === 'text' && l.text?.trim()) {
+      return l.text.replace(/[*~/]/g, '');
+    }
+    if (l.kind === 'metric' && l.metricValue) {
+      return `${l.metricValue} ${l.metricLabel ?? ''}`.trim();
+    }
+    if (l.kind === 'widget' && l.widgetKind) {
+      return `Widget · ${l.widgetKind}`;
+    }
+  }
+  if (beat.headline?.trim()) return beat.headline.replace(/[*~/]/g, '');
+  return 'Blank canvas — tap + Add';
 }
 
 export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) => {
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
+  const isPlaying = useStudioStore((s) => s.isPlaying);
   const selectBeat = useStudioStore((s) => s.selectBeat);
   const seekTo = useStudioStore((s) => s.seekTo);
   const addBeatAfterSelected = useStudioStore((s) => s.addBeatAfterSelected);
@@ -19,6 +37,21 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
   const moveSelectedBeat = useStudioStore((s) => s.moveSelectedBeat);
   const autoFixReadTimeFloors = useStudioStore((s) => s.autoFixReadTimeFloors);
   const qaReport = useStudioStore((s) => s.qaReport);
+
+  const cardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Smoothly auto-scroll the active beat card into center view whenever selectedBeatId advances!
+  useEffect(() => {
+    if (!selectedBeatId) return;
+    const el = cardRefs.current[selectedBeatId];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({
+        behavior: isPlaying ? 'smooth' : 'auto',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }, [selectedBeatId, isPlaying]);
 
   if (!activeProject) return null;
   const { beats } = activeProject.doc;
@@ -31,36 +64,38 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        padding: compact ? '10px 12px' : '12px 16px',
-        gap: '10px',
+        padding: compact ? '8px 12px' : '10px 16px',
+        gap: '8px',
         background: 'var(--m2m-bg-surface)',
       }}
     >
       {/* Top Timeline Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span className="m2m-label">BEAT TIMELINE ({beats.length} SHOTS)</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span className="m2m-label" style={{ marginBottom: 0 }}>
+            TIMELINE ({beats.length} {beats.length === 1 ? 'BEAT' : 'BEATS'})
+          </span>
           <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-muted)' }}>
-            Total {totalSec.toFixed(1)}s · {activeProject.doc.audio.bpm} BPM
+            {totalSec.toFixed(1)}s · {activeProject.doc.audio.bpm} BPM
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
           {qaReport && qaReport.score < 100 && (
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
-              style={{ padding: '4px 9px', fontSize: '11px', color: 'var(--m2m-warn)', borderColor: 'var(--m2m-warn)' }}
+              style={{ height: '27px', padding: '0 8px', fontSize: '11px', color: 'var(--m2m-warn)', borderColor: 'var(--m2m-warn)' }}
               onClick={autoFixReadTimeFloors}
-              title="Auto-heal beat read-time floors & camera clamps"
+              title="Auto-heal beat read-time floors & spatial bounds"
             >
-              <Sparkles size={12} /> Auto-Heal QA
+              <Sparkles size={12} /> Auto-Heal
             </button>
           )}
           <button
             type="button"
             className="m2m-btn"
-            style={{ padding: '4px 8px', fontSize: '12px' }}
+            style={{ height: '27px', padding: '0 7px' }}
             onClick={() => moveSelectedBeat(-1)}
             title="Move Beat Earlier"
           >
@@ -69,7 +104,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           <button
             type="button"
             className="m2m-btn"
-            style={{ padding: '4px 8px', fontSize: '12px' }}
+            style={{ height: '27px', padding: '0 7px' }}
             onClick={() => moveSelectedBeat(1)}
             title="Move Beat Later"
           >
@@ -78,7 +113,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           <button
             type="button"
             className="m2m-btn"
-            style={{ padding: '4px 9px', fontSize: '12px' }}
+            style={{ height: '27px', padding: '0 8px' }}
             onClick={duplicateSelectedBeat}
             title="Duplicate Selected Beat"
           >
@@ -87,7 +122,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           <button
             type="button"
             className="m2m-btn"
-            style={{ padding: '4px 9px', fontSize: '12px' }}
+            style={{ height: '27px', padding: '0 8px' }}
             onClick={deleteSelectedBeat}
             disabled={beats.length <= 1}
             title="Delete Selected Beat"
@@ -97,7 +132,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           <button
             type="button"
             className="m2m-btn m2m-btn-primary"
-            style={{ padding: '4px 10px', fontSize: '12px' }}
+            style={{ height: '27px', padding: '0 10px', fontSize: '12px' }}
             onClick={addBeatAfterSelected}
           >
             <Plus size={13} /> Beat
@@ -105,15 +140,16 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         </div>
       </div>
 
-      {/* Scrub Ruler */}
+      {/* Interactive Scrub Ruler */}
       <div
         style={{
           position: 'relative',
-          height: '14px',
+          height: '12px',
           borderRadius: 'var(--m2m-radius-pill)',
           background: 'var(--m2m-bg-inset)',
           border: '1px solid var(--m2m-border-subtle)',
           cursor: 'pointer',
+          flexShrink: 0,
         }}
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
@@ -137,7 +173,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           style={{
             position: 'absolute',
             left: `calc(${playheadPct}% - 5px)`,
-            top: '1px',
+            top: '0px',
             width: '10px',
             height: '10px',
             borderRadius: '50%',
@@ -146,7 +182,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         />
       </div>
 
-      {/* Horizontal Beat Strip */}
+      {/* Auto-Scrolling Horizontal Beat Filmstrip */}
       <div
         className="m2m-scroll"
         style={{
@@ -156,21 +192,25 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           overflowX: 'auto',
           overflowY: 'hidden',
           paddingBottom: '4px',
+          scrollBehavior: 'smooth',
         }}
       >
         {beats.map((beat, idx) => {
           const isSelected = beat.id === selectedBeatId;
           const floor = computeBeatReadTimeFloorSec(beat);
           const underFloor = beat.durationSec + 0.05 < floor;
-          const flexWeight = Math.max(1.2, beat.durationSec);
+          const summary = summarizeBeatPreview(beat);
 
           return (
             <button
               key={beat.id}
+              ref={(el) => {
+                cardRefs.current[beat.id] = el;
+              }}
               type="button"
               onClick={() => selectBeat(beat.id)}
               style={{
-                flex: compact ? '0 0 185px' : `${flexWeight} 0 165px`,
+                flex: compact ? '0 0 192px' : '0 0 205px',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
@@ -178,8 +218,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                 padding: '9px 11px',
                 borderRadius: 'var(--m2m-radius-md)',
                 background: isSelected ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-elevated)',
-                border: `1px solid ${
-                  isSelected ? 'var(--m2m-accent)' : underFloor ? 'var(--m2m-warn)' : 'var(--m2m-border-subtle)'
+                border: `1.5px solid ${
+                  isSelected ? 'var(--m2m-border-accent)' : underFloor ? 'var(--m2m-warn)' : 'var(--m2m-border-subtle)'
                 }`,
                 color: 'var(--m2m-text-primary)',
                 cursor: 'pointer',
@@ -187,13 +227,13 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '6px' }}>
-                <span className="m2m-mono" style={{ fontSize: '11px', fontWeight: 700, color: 'var(--m2m-accent)' }}>
+                <span className="m2m-mono" style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--m2m-text-brand)' }}>
                   0{idx + 1} · {beat.role.toUpperCase()}
                 </span>
                 <span
                   className="m2m-mono"
                   style={{
-                    fontSize: '11px',
+                    fontSize: '10.5px',
                     color: underFloor ? 'var(--m2m-warn)' : 'var(--m2m-text-secondary)',
                   }}
                 >
@@ -205,7 +245,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                 style={{
                   fontSize: '12px',
                   lineHeight: 1.32,
-                  color: 'var(--m2m-text-primary)',
+                  color: beat.layers.length === 0 ? 'var(--m2m-text-muted)' : 'var(--m2m-text-primary)',
                   overflow: 'hidden',
                   display: '-webkit-box',
                   WebkitLineClamp: 2,
@@ -213,7 +253,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                   margin: '4px 0',
                 }}
               >
-                {beat.headline.replace(/[*~/]/g, '')}
+                {summary}
               </div>
 
               <div
@@ -221,14 +261,17 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  gap: '6px',
                   width: '100%',
                   fontSize: '10px',
                   color: 'var(--m2m-text-muted)',
                   fontFamily: 'var(--m2m-font-mono)',
                 }}
               >
-                <span>{beat.cardWidget === 'none' ? beat.layout : beat.cardWidget}</span>
-                <span>→ {beat.transitionOut.slice(0, 12)}</span>
+                <span>{beat.layers.length} {beat.layers.length === 1 ? 'layer' : 'layers'}</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  → {beat.transitionOut}
+                </span>
               </div>
             </button>
           );

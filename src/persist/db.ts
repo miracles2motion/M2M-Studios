@@ -1,11 +1,17 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import { createStarterProjectRecord } from '../data/starterProjects';
-import { motionDocSchema, projectRecordSchema, type ProjectRecord } from '../types/motionDoc';
+import {
+  motionDocSchema,
+  normalizeMotionDoc,
+  projectRecordSchema,
+  type ProjectRecord,
+} from '../types/motionDoc';
 import { redactSecrets } from './redactSecrets';
 
 const DB_NAME = 'm2m-studio-db';
 const DB_VERSION = 1;
 const STORE_PROJECTS = 'projects';
+const FIRST_RUN_SEEDED_KEY = 'm2m_first_run_seeded_v2';
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 
@@ -24,11 +30,16 @@ function getDb(): Promise<IDBPDatabase> {
 }
 
 /**
- * Non-destructive recovery parser modeled on Museware's recoverProject()
+ * Non-destructive recovery & M1 -> M2 freeform layer upgrader
  */
 export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
   const strict = projectRecordSchema.safeParse(raw);
-  if (strict.success) return strict.data;
+  if (strict.success) {
+    return {
+      ...strict.data,
+      doc: normalizeMotionDoc(strict.data.doc),
+    };
+  }
 
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Record<string, unknown>;
@@ -39,9 +50,10 @@ export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
   const now = Date.now();
   return {
     id,
+    sourceTemplateId: typeof candidate.sourceTemplateId === 'string' ? candidate.sourceTemplateId : undefined,
     createdAt: typeof candidate.createdAt === 'number' ? candidate.createdAt : now,
     updatedAt: typeof candidate.updatedAt === 'number' ? candidate.updatedAt : now,
-    doc: docResult.data,
+    doc: normalizeMotionDoc(docResult.data),
     rail: Array.isArray(candidate.rail) ? (candidate.rail as ProjectRecord['rail']) : [],
     opLog: Array.isArray(candidate.opLog) ? (candidate.opLog as ProjectRecord['opLog']) : [],
     aiFlightLog: Array.isArray(candidate.aiFlightLog) ? (candidate.aiFlightLog as ProjectRecord['aiFlightLog']) : [],
@@ -57,9 +69,15 @@ export async function listProjects(): Promise<ProjectRecord[]> {
     if (rec) recovered.push(rec);
   }
   if (recovered.length === 0) {
-    const starter = createStarterProjectRecord('editorial-explainer-9x16');
-    await saveProject(starter);
-    return [starter];
+    const alreadySeeded =
+      typeof window !== 'undefined' && window.localStorage.getItem(FIRST_RUN_SEEDED_KEY) === '1';
+    if (!alreadySeeded) {
+      if (typeof window !== 'undefined') window.localStorage.setItem(FIRST_RUN_SEEDED_KEY, '1');
+      const starter = createStarterProjectRecord('editorial-pacing-9x16');
+      await saveProject(starter);
+      return [starter];
+    }
+    return [];
   }
   return recovered.sort((a, b) => b.updatedAt - a.updatedAt);
 }
@@ -75,6 +93,7 @@ export async function saveProject(project: ProjectRecord): Promise<ProjectRecord
   const db = await getDb();
   const sanitized = redactSecrets({
     ...project,
+    doc: normalizeMotionDoc(project.doc),
     updatedAt: Date.now(),
   });
   await db.put(STORE_PROJECTS, sanitized);
@@ -93,6 +112,7 @@ export async function duplicateProject(id: string): Promise<ProjectRecord | null
   const copy: ProjectRecord = {
     ...JSON.parse(JSON.stringify(existing)),
     id: `proj_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    sourceTemplateId: undefined,
     createdAt: now,
     updatedAt: now,
     doc: {

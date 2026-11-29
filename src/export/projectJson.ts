@@ -3,6 +3,7 @@ import { redactSecrets } from '../persist/redactSecrets';
 import {
   m2mProjectExportSchema,
   motionDocSchema,
+  normalizeMotionDoc,
   type M2MProjectExport,
   type ProjectRecord,
   type RenderDiagnosticEntry,
@@ -36,7 +37,7 @@ function detectEnvironment() {
     viewport: {
       width,
       height,
-      layoutMode: (width >= 1024 ? 'desktop' : 'mobile') as 'desktop' | 'mobile',
+      layoutMode: (width >= 900 ? 'desktop' : 'mobile') as 'desktop' | 'mobile',
     },
     userAgent,
     webgl2Available,
@@ -45,14 +46,15 @@ function detectEnvironment() {
 }
 
 export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExport {
+  const normalizedDoc = normalizeMotionDoc(opts.project.doc);
   const rawPayload: M2MProjectExport = {
     format: 'm2m-studio/1',
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
-    appMilestone: opts.appMilestone ?? 'M1-Foundation-Shell-FlightRecorder',
+    appMilestone: opts.appMilestone ?? 'M2-FreeformStage-Components-32Grounds-13Transitions',
     projectId: opts.project.id,
-    name: opts.project.doc.title,
-    doc: opts.project.doc,
+    name: normalizedDoc.title,
+    doc: normalizedDoc,
     tokens: M2M_UI_TOKENS as unknown as Record<string, unknown>,
     blueprint: opts.project.blueprint,
     rail: opts.project.rail,
@@ -84,11 +86,12 @@ export function importProjectJson(jsonText: string): ProjectRecord {
 
   if (strict.success) {
     const data = strict.data;
+    const normalizedDoc = normalizeMotionDoc(data.doc);
     return redactSecrets({
       id: newId,
       createdAt: now,
       updatedAt: now,
-      doc: data.doc,
+      doc: normalizedDoc,
       blueprint: data.blueprint,
       rail: [
         ...data.rail,
@@ -116,7 +119,7 @@ export function importProjectJson(jsonText: string): ProjectRecord {
 
   // Fallback recovery if someone imports a raw MotionDoc JSON
   const docCandidate = parsed.doc ?? parsed;
-  const doc = motionDocSchema.parse(docCandidate);
+  const doc = normalizeMotionDoc(motionDocSchema.parse(docCandidate));
   return redactSecrets({
     id: newId,
     createdAt: now,
