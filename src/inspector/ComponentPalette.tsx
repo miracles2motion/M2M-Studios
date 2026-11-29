@@ -4,23 +4,58 @@ import {
   ArrowDown,
   BarChart3,
   Box,
+  Cuboid,
   Hash,
   Image as ImageIcon,
   Layers,
   Shapes,
   Trash2,
   Type,
+  Upload,
 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
-import { cardWidgetKindSchema, type CardWidgetKind, type ShapeKind } from '../types/motionDoc';
+import {
+  cardWidgetKindSchema,
+  type CardWidgetKind,
+  type DioramaAssemblyKind,
+  type Material3DPreset,
+  type ShapeKind,
+} from '../types/motionDoc';
+
+const FEATURED_3D_ITEMS: Array<{
+  assembly: DioramaAssemblyKind;
+  label: string;
+  material: Material3DPreset;
+}> = [
+  { assembly: 'ExtrudedText3D', label: '3D Beveled Text', material: 'pixarSoftClay' },
+  { assembly: 'FocusCoreDome', label: 'Focus Core Dome', material: 'pixarSoftClay' },
+  { assembly: 'SdfHardwarePod', label: 'SDF Hardware Pod', material: 'glossyVinylToy' },
+  { assembly: 'SdfMetaballSculpture', label: 'SDF Metaballs', material: 'pixarSoftClay' },
+  { assembly: 'SdfMonolithDevice', label: 'SDF Monolith', material: 'brushedMetal' },
+  { assembly: 'ExpressiveClayOrb', label: 'Pixar Clay Mascot', material: 'pixarSoftClay' },
+  { assembly: 'ClayDominoChain', label: '3D Domino Chain', material: 'pixarSoftClay' },
+  { assembly: 'Tower3DBars', label: '3D Bar Towers', material: 'glossyVinylToy' },
+  { assembly: 'BouncingMarblesScatter', label: '3D Marbles', material: 'glossyVinylToy' },
+  { assembly: 'Vault3DSafe', label: '3D Vault Safe', material: 'brushedMetal' },
+  { assembly: 'RocketStage3D', label: '3D Stage Rocket', material: 'pixarSoftClay' },
+  { assembly: 'ClockworkGears3D', label: '3D Clockwork Gears', material: 'brushedMetal' },
+  { assembly: 'CoinStack3D', label: '3D Coin Stack', material: 'brushedMetal' },
+  { assembly: 'ToggleSwitch3D', label: '3D Tactile Toggle', material: 'pixarSoftClay' },
+  { assembly: 'BalanceScale3D', label: '3D Balance Scale', material: 'brushedMetal' },
+  { assembly: 'MagnetAttract3D', label: '3D Magnet Pull', material: 'glossyVinylToy' },
+  { assembly: 'FunnelDrop3D', label: '3D Glass Funnel', material: 'frostedGlass' },
+  { assembly: 'FloatingIslandPedestal', label: '3D Orbit Pedestal', material: 'pixarSoftClay' },
+];
 
 export const ComponentPalette: React.FC = () => {
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const glbInputRef = useRef<HTMLInputElement | null>(null);
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const selectLayer = useStudioStore((s) => s.selectLayer);
   const setEditingLayerId = useStudioStore((s) => s.setEditingLayerId);
+  const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
   const addLayerToSelectedBeat = useStudioStore((s) => s.addLayerToSelectedBeat);
   const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
   const reorderSelectedLayer = useStudioStore((s) => s.reorderSelectedLayer);
@@ -62,6 +97,50 @@ export const ComponentPalette: React.FC = () => {
       align: 'left',
       entrance: 'scaleSnapLock',
     });
+  };
+
+  const handleAdd3D = (
+    assembly3d: DioramaAssemblyKind,
+    label: string,
+    material3d: Material3DPreset
+  ) => {
+    const created = addLayerToSelectedBeat({
+      kind: 'model3d',
+      name: label,
+      assembly3d,
+      material3d,
+      text3dContent: assembly3d === 'ExtrudedText3D' ? 'FOCUS' : undefined,
+      widthPct: 60,
+      entrance: 'popSpring',
+    });
+    if (created) {
+      setInspectorTab('properties');
+      if (assembly3d === 'ExtrudedText3D') {
+        setEditingLayerId(created.id);
+      }
+    }
+  };
+
+  const handleUploadGlbModel = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      addLayerToSelectedBeat({
+        kind: 'model3d',
+        name: file.name.slice(0, 24),
+        assembly3d: 'CustomGlb',
+        material3d: 'pixarSoftClay',
+        glbDataUrl: dataUrl,
+        widthPct: 60,
+        entrance: 'popSpring',
+      });
+      setInspectorTab('properties');
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleAddWidget = (widgetKind: CardWidgetKind) => {
@@ -165,7 +244,50 @@ export const ComponentPalette: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Shapes, Pointers & Custom Brand Image */}
+      {/* 2. Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Custom .glb */}
+      <div>
+        <span className="m2m-label">
+          <Cuboid size={11} style={{ verticalAlign: 'middle' }} /> 3D CLAY, SDF HARDWARE & TEXT3D ({FEATURED_3D_ITEMS.length})
+        </span>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+          {FEATURED_3D_ITEMS.map((item) => (
+            <button
+              key={item.assembly}
+              type="button"
+              className="m2m-btn"
+              style={{
+                justifyContent: 'flex-start',
+                fontSize: '11px',
+                padding: '0 8px',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+              onClick={() => handleAdd3D(item.assembly, item.label, item.material)}
+              title={`Drop ${item.label} onto 3D WebGL2 Stage`}
+            >
+              <Cuboid size={12} /> {item.label}
+            </button>
+          ))}
+        </div>
+
+        <input
+          ref={glbInputRef}
+          type="file"
+          accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+          style={{ display: 'none' }}
+          onChange={handleUploadGlbModel}
+        />
+        <button
+          type="button"
+          className="m2m-btn"
+          style={{ width: '100%', marginTop: '6px', fontSize: '12px' }}
+          onClick={() => glbInputRef.current?.click()}
+        >
+          <Upload size={13} /> Upload Custom .glb / .gltf 3D Model
+        </button>
+      </div>
+
+      {/* 3. Shapes, Pointers & Custom Brand Image */}
       <div>
         <span className="m2m-label">
           <Shapes size={11} style={{ verticalAlign: 'middle' }} /> SHAPES, CALLOUTS & MEDIA
@@ -208,7 +330,7 @@ export const ComponentPalette: React.FC = () => {
         </button>
       </div>
 
-      {/* 3. All 20 Choreographed Motion Widgets */}
+      {/* 4. All 20 Choreographed Motion Widgets */}
       <div>
         <span className="m2m-label">
           <BarChart3 size={11} style={{ verticalAlign: 'middle' }} /> MOTION WIDGETS ({widgetOptions.length})
@@ -235,7 +357,7 @@ export const ComponentPalette: React.FC = () => {
         </div>
       </div>
 
-      {/* 4. Active Beat Scene-Graph Layer Stack */}
+      {/* 5. Active Beat Scene-Graph Layer Stack */}
       {currentBeat && (
         <div>
           <span className="m2m-label">

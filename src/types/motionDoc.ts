@@ -105,6 +105,8 @@ export const backgroundPresetSchema = z.enum([
   'architecturalSunlitBlinds',
   'painterlyRidgelines',
   'kineticMonoliths3D',
+  'orbitalRings3D',
+  'voxelSteps',
   // Family E: Morphing Horizons & Custom Scrim Photos
   'morphStoryHorizon',
   'customPhoto',
@@ -195,8 +197,43 @@ export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
    3. Freeform 2D / 2.5D Spatial Scene-Graph Layer Schema (StageLayer)
       100% Spatial Autonomy for BOTH Direct User Dragging & AI Co-Director
    ========================================================================== */
-export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'logo']);
+export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'logo', 'model3d']);
 export type LayerKind = z.infer<typeof layerKindSchema>;
+
+export const dioramaAssemblySchema = z.enum([
+  'FocusCoreDome',
+  'ClayDominoChain',
+  'ExpressiveClayOrb',
+  'SdfHardwarePod',
+  'SdfMetaballSculpture',
+  'SdfMonolithDevice',
+  'Tower3DBars',
+  'BouncingMarblesScatter',
+  'Vault3DSafe',
+  'BalanceScale3D',
+  'MagnetAttract3D',
+  'RocketStage3D',
+  'ClockworkGears3D',
+  'CoinStack3D',
+  'FunnelDrop3D',
+  'ToggleSwitch3D',
+  'FloatingIslandPedestal',
+  'ExtrudedText3D',
+  'CustomGlb',
+]);
+export type DioramaAssemblyKind = z.infer<typeof dioramaAssemblySchema>;
+
+export const material3dPresetSchema = z.enum([
+  'pixarSoftClay',
+  'glossyVinylToy',
+  'brushedMetal',
+  'frostedGlass',
+  'mattePaperCraft',
+]);
+export type Material3DPreset = z.infer<typeof material3dPresetSchema>;
+
+export const lightingRigSchema = z.enum(['softboxCyclorama', 'macroKeyLight']);
+export type LightingRig = z.infer<typeof lightingRigSchema>;
 
 export const layerEntranceSchema = z.enum([
   'wordBlurRise',
@@ -287,6 +324,22 @@ export const stageLayerSchema = z.object({
   // Kind === 'logo'
   logoDataUrl: z.string().optional(),
   logoCaption: z.string().max(80).optional(),
+
+  // Kind === 'model3d' (Milestone 3 Volumetric 3D Pixar-Clay, SDF Hardware, Beveled Text3D & .glb)
+  assembly3d: dioramaAssemblySchema.optional(),
+  material3d: material3dPresetSchema.default('pixarSoftClay'),
+  extrudeDepth: z.number().min(0.1).max(2.5).default(0.65),
+  bevelSize: z.number().min(0).max(0.4).default(0.12),
+  roughness3d: z.number().min(0).max(1).default(0.46),
+  metalness3d: z.number().min(0).max(1).default(0.08),
+  rot3dX: z.number().min(-180).max(180).default(12),
+  rot3dY: z.number().min(-180).max(180).default(-22),
+  spinSpeed: z.number().min(-3).max(3).default(0.45),
+  squashIntensity: z.number().min(0).max(1).default(0.4),
+  castShadow3d: z.boolean().default(true),
+  rimTint: z.string().optional(),
+  text3dContent: z.string().max(48).optional(),
+  glbDataUrl: z.string().optional(),
 });
 export type StageLayer = z.infer<typeof stageLayerSchema>;
 
@@ -386,10 +439,12 @@ export const motionDocSchema = z.object({
       family: backgroundFamilySchema.default('grid'),
       preset: backgroundPresetSchema.default('swissHairlineGrid'),
       stageMood: stageMoodSchema.default('warmPaper'),
+      lightingRig: lightingRigSchema.default('softboxCyclorama'),
       textZoneClearMask: z.boolean().default(true),
       counterLightTone: z.enum(['sand', 'sky', 'sage', 'brand', 'none']).default('brand'),
       floorReflection: z.boolean().default(false),
       flatSilhouetteMode: z.boolean().default(false),
+      silhouetteFlashAtPct: z.number().min(0).max(1).default(0),
     })
     .default({}),
   typography: z
@@ -697,10 +752,13 @@ export type AIFlightEntry = z.infer<typeof aiFlightEntrySchema>;
 
 export const renderDiagnosticEntrySchema = z.object({
   at: z.number(),
-  kind: z.enum(['audio_sync_audit', 'mp4_export', 'transition_contact_sheet']),
+  kind: z.enum(['audio_sync_audit', 'mp4_export', 'transition_contact_sheet', 'webgl3d_telemetry']),
   fps: z.number(),
   resolution: z.string(),
   durationMs: z.number(),
+  frameTimeMs: z.number().optional(),
+  drawCalls: z.number().optional(),
+  triangles: z.number().optional(),
   worstAudioOffsetMs: z.number().optional(),
   encoderUsed: z.enum(['webcodecs-hw', 'wasm-fallback']).optional(),
   warnings: z.array(z.string()),

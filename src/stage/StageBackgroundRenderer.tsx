@@ -39,6 +39,8 @@ export const BACKGROUND_PRESETS_BY_FAMILY: Record<BackgroundFamily, { id: Backgr
     { id: 'architecturalSunlitBlinds', label: 'Sunlit Window Blinds' },
     { id: 'painterlyRidgelines', label: 'Parallax Mountain Ridges' },
     { id: 'kineticMonoliths3D', label: 'Floating 3D Monoliths' },
+    { id: 'orbitalRings3D', label: '3D Gyroscope Orbital Rings' },
+    { id: 'voxelSteps', label: '3D Isometric Voxel Steps' },
   ],
   morphIllustration: [{ id: 'morphStoryHorizon', label: 'Morphing Story Horizon' }],
   photo: [

@@ -58,6 +58,73 @@ export const AgentRailPanel: React.FC = () => {
         'agent'
       );
       appliedNote = `Switched ground to live "${preset}" on WCAG-verified Obsidian Ink.`;
+    } else if (lower.includes('silhouette') || lower.includes('ipod')) {
+      mutateDoc(
+        'agent_silhouette_flash',
+        'Co-Director enabled iPod Silhouette + 1-frame negative shutter flash',
+        (d) => ({
+          ...d,
+          renderMode: 'hybridCinema',
+          background: {
+            ...d.background,
+            flatSilhouetteMode: true,
+            silhouetteFlashAtPct: 0.45,
+          },
+        }),
+        'agent'
+      );
+      appliedNote = 'Enabled iPod Flat Silhouette mode with a 1-frame negative shutter flash at 45% beat progress!';
+    } else if (
+      lower.includes('3d') ||
+      lower.includes('clay') ||
+      lower.includes('sdf') ||
+      lower.includes('hardware') ||
+      lower.includes('dome')
+    ) {
+      const targetId = selectedBeatId ?? activeProject.doc.beats[0].id;
+      const nowTag = Date.now().toString(36);
+      const chosenAssembly = lower.includes('sdf') || lower.includes('hardware')
+        ? 'SdfHardwarePod'
+        : lower.includes('text')
+        ? 'ExtrudedText3D'
+        : lower.includes('mascot') || lower.includes('orb')
+        ? 'ExpressiveClayOrb'
+        : 'FocusCoreDome';
+
+      mutateDoc(
+        'agent_drop_3d',
+        `Co-Director placed volumetric 3D ${chosenAssembly} on stage`,
+        (d) => ({
+          ...d,
+          renderMode: 'hybridCinema',
+          beats: d.beats.map((b) =>
+            b.id !== targetId
+              ? b
+              : {
+                  ...b,
+                  layers: [
+                    ...b.layers,
+                    stageLayerSchema.parse({
+                      id: `ai_3d_${nowTag}`,
+                      kind: 'model3d',
+                      name: chosenAssembly,
+                      assembly3d: chosenAssembly,
+                      material3d: chosenAssembly === 'SdfHardwarePod' ? 'glossyVinylToy' : 'pixarSoftClay',
+                      text3dContent: chosenAssembly === 'ExtrudedText3D' ? 'FOCUS' : undefined,
+                      colorTone: 'accent',
+                      x: 50,
+                      y: 54,
+                      z: 30,
+                      widthPct: 60,
+                      entrance: 'popSpring',
+                    }),
+                  ],
+                }
+          ),
+        }),
+        'agent'
+      );
+      appliedNote = `Dropped volumetric 3D "${chosenAssembly}" onto the WebGL2 stage (drag or orbit freely!).`;
     } else if (lower.includes('corner') || lower.includes('diagonal') || lower.includes('asymmetric')) {
       const targetId = selectedBeatId ?? activeProject.doc.beats[0].id;
       const nowTag = Date.now().toString(36);
@@ -258,9 +325,11 @@ export const AgentRailPanel: React.FC = () => {
         }}
       >
         {[
-          { label: 'Asymmetric Corners', cmd: 'Arrange beat in asymmetric corner layout' },
+          { label: '+ 3D SDF Pod', cmd: 'Drop 3D SDF Hardware Pod on stage' },
+          { label: '+ 3D Clay Dome', cmd: 'Drop 3D Focus Core Dome on stage' },
+          { label: 'Silhouette Flash', cmd: 'Trigger iPod Silhouette Flash mode' },
           { label: '3D Dotted Globe', cmd: 'Switch ground to 3D Dotted Globe' },
-          { label: 'Aurora Curtains', cmd: 'Switch ground to Aurora Curtains shader' },
+          { label: 'Asymmetric Corners', cmd: 'Arrange beat in asymmetric corner layout' },
           { label: 'Reflow 16:9', cmd: 'Reflow this film to 16:9 widescreen' },
         ].map((chip) => (
           <button

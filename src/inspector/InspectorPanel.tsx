@@ -26,7 +26,10 @@ import {
   backgroundFamilySchema,
   cameraAnglePresetSchema,
   cardWidgetKindSchema,
+  dioramaAssemblySchema,
   layerEntranceSchema,
+  lightingRigSchema,
+  material3dPresetSchema,
   renderModeSchema,
   resolutionTierSchema,
   shapeKindSchema,
@@ -38,8 +41,11 @@ import {
   type BackgroundPreset,
   type CameraAnglePreset,
   type CardWidgetKind,
+  type DioramaAssemblyKind,
   type FrameRate,
   type LayerEntrance,
+  type LightingRig,
+  type Material3DPreset,
   type RenderMode,
   type ResolutionTier,
   type ShapeKind,
@@ -73,6 +79,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
   const fontFileRef = useRef<HTMLInputElement | null>(null);
   const bgPhotoRef = useRef<HTMLInputElement | null>(null);
   const replaceLogoRef = useRef<HTMLInputElement | null>(null);
+  const replaceGlbRef = useRef<HTMLInputElement | null>(null);
 
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
@@ -638,6 +645,200 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   </div>
                 )}
 
+                {selectedLayer.kind === 'model3d' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '8px' }}>
+                      <div>
+                        <label className="m2m-label">3D Assembly / SDF Model</label>
+                        <select
+                          className="m2m-select"
+                          value={selectedLayer.assembly3d ?? 'FocusCoreDome'}
+                          onChange={(e) =>
+                            updateSelectedLayer('Switched 3D diorama assembly', {
+                              assembly3d: e.target.value as DioramaAssemblyKind,
+                              name: e.target.value,
+                            })
+                          }
+                        >
+                          {dioramaAssemblySchema.options.map((a) => (
+                            <option key={a} value={a}>
+                              {a}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="m2m-label">3D PBR Shader</label>
+                        <select
+                          className="m2m-select"
+                          value={selectedLayer.material3d}
+                          onChange={(e) =>
+                            updateSelectedLayer('Switched 3D PBR material', {
+                              material3d: e.target.value as Material3DPreset,
+                            })
+                          }
+                        >
+                          {material3dPresetSchema.options.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {selectedLayer.assembly3d === 'ExtrudedText3D' && (
+                      <>
+                        <div>
+                          <label className="m2m-label">3D Beveled Text String</label>
+                          <input
+                            className="m2m-input"
+                            value={selectedLayer.text3dContent ?? 'FOCUS'}
+                            onChange={(e) =>
+                              updateSelectedLayer('Updated 3D extruded text', {
+                                text3dContent: e.target.value,
+                              })
+                            }
+                          />
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                              <span style={{ color: 'var(--m2m-text-secondary)' }}>Extrude Depth</span>
+                              <span className="m2m-mono">{selectedLayer.extrudeDepth.toFixed(2)}</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0.1}
+                              max={2.4}
+                              step={0.05}
+                              value={selectedLayer.extrudeDepth}
+                              onChange={(e) =>
+                                updateSelectedLayer('Adjusted 3D extrusion depth', {
+                                  extrudeDepth: Number(e.target.value),
+                                })
+                              }
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                          <div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                              <span style={{ color: 'var(--m2m-text-secondary)' }}>Bevel Chamfer</span>
+                              <span className="m2m-mono">{selectedLayer.bevelSize.toFixed(2)}</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={0.35}
+                              step={0.02}
+                              value={selectedLayer.bevelSize}
+                              onChange={(e) =>
+                                updateSelectedLayer('Adjusted 3D bevel chamfer', {
+                                  bevelSize: Number(e.target.value),
+                                })
+                              }
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    <input
+                      ref={replaceGlbRef}
+                      type="file"
+                      accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                          if (!dataUrl) return;
+                          updateSelectedLayer(`Loaded custom 3D model "${file.name}"`, {
+                            assembly3d: 'CustomGlb',
+                            glbDataUrl: dataUrl,
+                            name: file.name.slice(0, 24),
+                          });
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                    {selectedLayer.assembly3d === 'CustomGlb' && (
+                      <button
+                        type="button"
+                        className="m2m-btn"
+                        onClick={() => replaceGlbRef.current?.click()}
+                      >
+                        <Upload size={13} /> Upload / Replace .glb 3D Model
+                      </button>
+                    )}
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      {[
+                        { key: 'roughness3d' as const, label: 'Roughness', min: 0.04, max: 1, step: 0.04, val: selectedLayer.roughness3d },
+                        { key: 'metalness3d' as const, label: 'Metalness', min: 0, max: 1, step: 0.05, val: selectedLayer.metalness3d },
+                        { key: 'rot3dX' as const, label: '3D Tilt X (°)', min: -90, max: 90, step: 2, val: selectedLayer.rot3dX },
+                        { key: 'rot3dY' as const, label: '3D Orbit Y (°)', min: -180, max: 180, step: 4, val: selectedLayer.rot3dY },
+                        { key: 'spinSpeed' as const, label: 'Turntable Spin', min: -3, max: 3, step: 0.1, val: selectedLayer.spinSpeed },
+                        { key: 'squashIntensity' as const, label: 'Disney Squash', min: 0, max: 1, step: 0.05, val: selectedLayer.squashIntensity },
+                      ].map((c3d) => (
+                        <div key={c3d.key}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                            <span style={{ color: 'var(--m2m-text-secondary)' }}>{c3d.label}</span>
+                            <span className="m2m-mono">{c3d.val}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={c3d.min}
+                            max={c3d.max}
+                            step={c3d.step}
+                            value={c3d.val}
+                            onChange={(e) =>
+                              updateSelectedLayer(`Adjusted 3D ${c3d.key}`, {
+                                [c3d.key]: Number(e.target.value),
+                              })
+                            }
+                            style={{ width: '100%' }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: '8px', alignItems: 'center' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedLayer.castShadow3d}
+                          onChange={(e) =>
+                            updateSelectedLayer('Toggled 3D floor shadow', {
+                              castShadow3d: e.target.checked,
+                            })
+                          }
+                        />
+                        Cast Studio Contact Shadow
+                      </label>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Rim Tint</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.rimTint || doc.brandKit.secondary}
+                          onChange={(e) =>
+                            updateSelectedLayer('Updated 3D rim sheen tint', {
+                              rimTint: e.target.value,
+                            })
+                          }
+                          style={{ width: '36px', height: '26px', border: 'none', borderRadius: '5px', cursor: 'pointer' }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* B. COLOR, OPACITY & APPEARANCE */}
                 <span className="m2m-label" style={{ marginTop: '2px' }}>
                   COLOR & OPACITY
@@ -1047,6 +1248,68 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 </>
               )}
             </div>
+
+            <span className="m2m-label" style={{ marginTop: '4px' }}>
+              3D LIGHTING RIG & SILHOUETTE SHUTTER FLASH
+            </span>
+            <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: '8px', alignItems: 'end' }}>
+              <div>
+                <label className="m2m-label">Studio Lighting Rig</label>
+                <select
+                  className="m2m-select"
+                  value={doc.background.lightingRig}
+                  onChange={(e) =>
+                    mutateDoc('change_lighting_rig', `Switched 3D lighting rig to ${e.target.value}`, (d) => ({
+                      ...d,
+                      background: { ...d.background, lightingRig: e.target.value as LightingRig },
+                    }))
+                  }
+                >
+                  {lightingRigSchema.options.map((rig) => (
+                    <option key={rig} value={rig}>
+                      {rig === 'softboxCyclorama' ? 'Softbox Cyclorama' : 'Macro Hardware Key-Light'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                  <span style={{ color: 'var(--m2m-text-secondary)' }}>Shutter Flash @</span>
+                  <span className="m2m-mono">
+                    {Math.round((doc.background.silhouetteFlashAtPct ?? 0) * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.9}
+                  step={0.05}
+                  value={doc.background.silhouetteFlashAtPct ?? 0}
+                  onChange={(e) =>
+                    mutateDoc('change_silhouette_flash', 'Adjusted 1-frame negative silhouette flash timing', (d) => ({
+                      ...d,
+                      background: { ...d.background, silhouetteFlashAtPct: Number(e.target.value) },
+                    }))
+                  }
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={doc.background.flatSilhouetteMode}
+                onChange={(e) =>
+                  mutateDoc('toggle_flat_silhouette', 'Toggled iPod Flat Silhouette mode', (d) => ({
+                    ...d,
+                    background: { ...d.background, flatSilhouetteMode: e.target.checked },
+                  }))
+                }
+              />
+              iPod Flat Silhouette Mode (Pure White Hardware Hull on Obsidian Ground)
+            </label>
 
             <span className="m2m-label" style={{ marginTop: '4px' }}>
               YOUR BRAND PALETTE & WATERMARK

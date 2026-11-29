@@ -118,7 +118,7 @@ describe('Milestone 2 — Freeform Stage, WCAG Contrast, 32 Grounds, 13 Transiti
     for (const preset of backgroundPresetSchema.options) {
       expect(allMapped).toContain(preset);
     }
-    expect(new Set(allMapped).size).toBe(32);
+    expect(new Set(allMapped).size).toBe(backgroundPresetSchema.options.length);
   });
 
   it('resolves distinct bundled font stacks for all 6 TypographyArchetypes plus custom uploaded fonts', () => {

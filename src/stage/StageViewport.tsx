@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   Check,
+  Compass,
   Copy,
   Edit3,
   Eye,
@@ -25,6 +26,7 @@ import {
 import { clamp, easeOutQuint, monotoneSpline, posterizeTime, springEval } from './physics';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, type AccessibleStagePalette } from './stageContrast';
+import { ThreeVolumetricStage } from './three/ThreeVolumetricStage';
 import { computeBeatTransitionStyle } from './transitions';
 import {
   getDefaultWidgetData,
@@ -174,6 +176,7 @@ export function StageLayerVisual({
   localProgress,
   isPlaying,
   isEditing,
+  webGlActive = false,
   onPatchLayer,
   onEndInlineEdit,
 }: {
@@ -185,6 +188,7 @@ export function StageLayerVisual({
   localProgress: number;
   isPlaying: boolean;
   isEditing: boolean;
+  webGlActive?: boolean;
   onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
 }) {
@@ -616,6 +620,101 @@ export function StageLayerVisual({
     );
   }
 
+  if (layer.kind === 'model3d') {
+    const assembly = layer.assembly3d ?? 'FocusCoreDome';
+    const hMul = clamp(layer.heightScale ?? 1, 0.45, 2.8);
+
+    if (isEditing) {
+      return (
+        <div
+          style={inlinePanelStyle}
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10.5px', fontWeight: 700, color: palette.fgAccent }}>
+            <span>3D · {assembly}</span>
+            <button
+              type="button"
+              onClick={() => onEndInlineEdit?.()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                border: 'none',
+                background: palette.fgAccent,
+                color: '#FFF',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <Check size={11} /> Done
+            </button>
+          </div>
+          {assembly === 'ExtrudedText3D' ? (
+            <input
+              autoFocus
+              style={{ ...inlineInputStyle, fontWeight: 800 }}
+              value={layer.text3dContent ?? '3D CLAY'}
+              placeholder="3D Beveled Text..."
+              onChange={(e) =>
+                onPatchLayer?.('Edited 3D beveled text on canvas', { text3dContent: e.target.value })
+              }
+            />
+          ) : (
+            <input
+              autoFocus
+              style={inlineInputStyle}
+              value={layer.name}
+              placeholder="3D Layer Name"
+              onChange={(e) => onPatchLayer?.('Renamed 3D layer', { name: e.target.value })}
+            />
+          )}
+        </div>
+      );
+    }
+
+    // When live ThreeVolumetricStage WebGL2 is mounted, render a clean transparent hit-frame
+    // so pointer drag & all 8 corner/edge handles wrap the 3D mesh seamlessly!
+    if (webGlActive) {
+      return (
+        <div
+          style={{
+            width: '100%',
+            height: `${mu * 22 * hMul}px`,
+            borderRadius: '12px',
+          }}
+        />
+      );
+    }
+
+    // Zero-WebGL lightweight vector proxy for /projects MiniStageThumbnail cards!
+    return (
+      <div
+        style={{
+          width: '100%',
+          height: `${mu * 20 * hMul}px`,
+          borderRadius: `${mu * 3.5}px`,
+          background: `radial-gradient(circle at 34% 28%, #FFFFFF88 0%, ${palette.fgAccent}CC 52%, ${palette.fgAccent2}55 100%)`,
+          boxShadow: `0 ${mu * 2.2}px ${mu * 4.5}px rgba(0,0,0,0.32)`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: '#FFFFFF',
+          fontWeight: 800,
+          fontSize: `${mu * 3.0}px`,
+          letterSpacing: '-0.02em',
+          textAlign: 'center',
+          padding: `0 ${mu * 2}px`,
+        }}
+      >
+        {assembly === 'ExtrudedText3D' ? layer.text3dContent || '3D TEXT' : `3D · ${assembly}`}
+      </div>
+    );
+  }
+
   return null;
 }
 
@@ -644,11 +743,22 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
   const setMobileTab = useStudioStore((s) => s.setMobileTab);
   const setMobileSheetSnap = useStudioStore((s) => s.setMobileSheetSnap);
+  const mutateDoc = useStudioStore((s) => s.mutateDoc);
+  const recordRenderDiagnostic = useStudioStore((s) => s.recordRenderDiagnostic);
 
   const stageWellRef = useRef<HTMLDivElement | null>(null);
   const stageCanvasRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 340, h: 604 });
   const [snapGuides, setSnapGuides] = useState<{ x50: boolean; y50: boolean }>({ x50: false, y50: false });
+  const [isOrbitMode, setIsOrbitMode] = useState(false);
+  const [gpuMs, setGpuMs] = useState<number | null>(null);
+  const orbitDragRef = useRef<{
+    startX: number;
+    startY: number;
+    pitch0: number;
+    yaw0: number;
+    beatId: string;
+  } | null>(null);
 
   // Active 60fps pointer drag state (supports move + 4-corner scale + 4-edge width/height stretch!)
   const dragStateRef = useRef<{
@@ -780,7 +890,19 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
 
   const selectedLayer = currentBeat.layers.find((l) => l.id === selectedLayerId) ?? null;
   const isLayerEditableInline =
-    selectedLayer && (selectedLayer.kind === 'text' || selectedLayer.kind === 'metric' || selectedLayer.kind === 'widget');
+    selectedLayer &&
+    (selectedLayer.kind === 'text' ||
+      selectedLayer.kind === 'metric' ||
+      selectedLayer.kind === 'widget' ||
+      selectedLayer.kind === 'model3d');
+
+  const hasVolumetric3D =
+    doc.renderMode === '3dTactileClay' ||
+    doc.renderMode === 'hybridCinema' ||
+    doc.background.family === 'threeWorld' ||
+    doc.background.flatSilhouetteMode ||
+    (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
+    currentBeat.layers.some((l) => l.kind === 'model3d');
 
   const beginHandleResize = (
     e: React.PointerEvent,
@@ -816,6 +938,36 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   };
 
   const handleStagePointerMove = (e: React.PointerEvent) => {
+    if (orbitDragRef.current) {
+      const od = orbitDragRef.current;
+      const dYaw = clamp(od.yaw0 + (e.clientX - od.startX) * 0.22, -35, 35);
+      const dPitch = clamp(od.pitch0 - (e.clientY - od.startY) * 0.22, -35, 35);
+      const proj = useStudioStore.getState().activeProject;
+      if (proj) {
+        useStudioStore.setState({
+          activeProject: {
+            ...proj,
+            doc: {
+              ...proj.doc,
+              beats: proj.doc.beats.map((b) =>
+                b.id === od.beatId
+                  ? {
+                      ...b,
+                      camera: {
+                        ...b.camera,
+                        pitchX: Number(dPitch.toFixed(1)),
+                        yawY: Number(dYaw.toFixed(1)),
+                      },
+                    }
+                  : b
+              ),
+            },
+          },
+        });
+      }
+      return;
+    }
+
     const drag = dragStateRef.current;
     const stageEl = stageCanvasRef.current;
     if (!drag || !stageEl) return;
@@ -875,6 +1027,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   };
 
   const handleStagePointerUp = () => {
+    if (orbitDragRef.current) {
+      const od = orbitDragRef.current;
+      orbitDragRef.current = null;
+      const b = doc.beats.find((bt) => bt.id === od.beatId);
+      if (b) {
+        mutateDoc('orbit_camera_3d', `Orbited 3D camera (${b.camera.pitchX}°, ${b.camera.yawY}°)`, (d) => d);
+      }
+      return;
+    }
+
     const drag = dragStateRef.current;
     if (!drag) return;
     dragStateRef.current = null;
@@ -957,9 +1119,30 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               <Layers size={11} /> {doc.renderMode}
             </span>
           )}
+          {hasVolumetric3D && gpuMs !== null && !compact && (
+            <span className="m2m-badge m2m-mono" style={{ color: 'var(--m2m-ok)' }}>
+              WebGL2 · {gpuMs}ms
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            style={{
+              height: '26px',
+              padding: '0 7px',
+              fontSize: '11px',
+              background: isOrbitMode ? 'var(--m2m-accent-soft)' : 'transparent',
+              border: isOrbitMode ? '1px solid var(--m2m-border-accent)' : undefined,
+            }}
+            onClick={() => setIsOrbitMode((v) => !v)}
+            title="Toggle 1-finger / drag 3D Camera Orbit on stage"
+          >
+            <Compass size={12} />
+            <span>Orbit</span>
+          </button>
           {selectedLayer && !isPlaying && (
             <>
               {isLayerEditableInline && (
@@ -1063,6 +1246,18 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         <div
           ref={stageCanvasRef}
           onPointerDown={(e) => {
+            if (isOrbitMode || e.altKey) {
+              e.stopPropagation();
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              orbitDragRef.current = {
+                startX: e.clientX,
+                startY: e.clientY,
+                pitch0: currentBeat.camera.pitchX,
+                yaw0: currentBeat.camera.yawY,
+                beatId: currentBeat.id,
+              };
+              return;
+            }
             if (e.target === e.currentTarget) {
               selectLayer(null);
             }
@@ -1080,6 +1275,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             overflow: 'hidden',
             perspective: '1100px',
             touchAction: 'none',
+            cursor: isOrbitMode ? 'move' : undefined,
           }}
         >
           <StageBackgroundRenderer
@@ -1090,6 +1286,38 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             width={stageSize.w}
             height={stageSize.h}
           />
+
+          {/* Volumetric 3D Pixar-Clay, SDF Hardware, Beveled Text3D & Instanced Worlds Pass */}
+          {hasVolumetric3D && (
+            <ThreeVolumetricStage
+              doc={doc}
+              beat={currentBeat}
+              palette={palette}
+              timeSec={evalTimeSec}
+              localSec={localSec}
+              localProgress={localProgress}
+              camPitchDeg={camPitch}
+              camYawDeg={camYaw}
+              camRollDeg={camRoll}
+              camZoom={camZoom}
+              width={stageSize.w}
+              height={stageSize.h}
+              onFrameSample={(frameTimeMs, drawCalls, triangles) => {
+                setGpuMs(frameTimeMs);
+                recordRenderDiagnostic({
+                  at: Date.now(),
+                  kind: 'webgl3d_telemetry',
+                  fps: doc.format.fps,
+                  resolution: `${dims.width}x${dims.height}`,
+                  durationMs: frameTimeMs,
+                  frameTimeMs,
+                  drawCalls,
+                  triangles,
+                  warnings: frameTimeMs > 16 ? ['3D frame exceeded 16ms budget'] : [],
+                });
+              }}
+            />
+          )}
 
           {/* Empty Blank Canvas Onboarding Hint */}
           {currentBeat.layers.length === 0 && !isPlaying && (
@@ -1218,7 +1446,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
-                      if (layer.kind === 'text' || layer.kind === 'metric' || layer.kind === 'widget') {
+                      if (
+                        layer.kind === 'text' ||
+                        layer.kind === 'metric' ||
+                        layer.kind === 'widget' ||
+                        layer.kind === 'model3d'
+                      ) {
                         setEditingLayerId(layer.id);
                       }
                     }}
@@ -1250,6 +1483,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       localProgress={localProgress}
                       isPlaying={isPlaying}
                       isEditing={isEditing}
+                      webGlActive={hasVolumetric3D}
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />

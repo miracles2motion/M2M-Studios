@@ -49,9 +49,9 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
   const normalizedDoc = normalizeMotionDoc(opts.project.doc);
   const rawPayload: M2MProjectExport = {
     format: 'm2m-studio/1',
-    schemaVersion: 2,
+    schemaVersion: 3,
     exportedAt: new Date().toISOString(),
-    appMilestone: opts.appMilestone ?? 'M2-FreeformStage-Components-32Grounds-13Transitions',
+    appMilestone: opts.appMilestone ?? 'M3-Volumetric3D-PixarClay-SdfHardware-Text3D',
     projectId: opts.project.id,
     name: normalizedDoc.title,
     doc: normalizedDoc,

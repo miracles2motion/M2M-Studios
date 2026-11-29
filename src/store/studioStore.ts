@@ -449,17 +449,35 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ? getDefaultWidgetData(layerInit.widgetKind)
         : undefined;
 
+    const model3dDefaults =
+      layerInit.kind === 'model3d'
+        ? {
+            assembly3d: 'FocusCoreDome' as const,
+            material3d: 'pixarSoftClay' as const,
+            colorTone: 'accent' as const,
+            widthPct: 58,
+            x: layerInit.x ?? 50,
+            y: layerInit.y ?? 52,
+          }
+        : {};
+
     const newLayer = stageLayerSchema.parse({
       id: `lyr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
       x: defaultX,
       y: defaultY,
       z: 12 + count * 6,
       ...(defaultWidgetData ? { widgetData: defaultWidgetData } : {}),
+      ...model3dDefaults,
       ...layerInit,
     });
 
     get().mutateDoc('add_layer', `Added ${newLayer.name} (${newLayer.kind})`, (draft) => ({
       ...draft,
+      renderMode:
+        newLayer.kind === 'model3d' &&
+        (draft.renderMode === '2dMinimal' || draft.renderMode === '2.5dSpatial')
+          ? 'hybridCinema'
+          : draft.renderMode,
       beats: draft.beats.map((b) => (b.id === beat.id ? { ...b, layers: [...b.layers, newLayer] } : b)),
     }));
 

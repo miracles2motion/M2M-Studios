@@ -30,6 +30,16 @@ export default defineConfig({
     port: 4173,
     allowedHosts: true,
   },
+  build: {
+    chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'three-vendor': ['three', 'three/examples/jsm/loaders/GLTFLoader.js'],
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,
