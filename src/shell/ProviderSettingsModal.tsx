@@ -1,5 +1,5 @@
-import React from 'react';
-import { Check, KeyRound, ShieldCheck, Trash2, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Activity, Check, KeyRound, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { AI_PROVIDER_PRESETS } from '../types/motionDoc';
 
@@ -9,6 +9,14 @@ export const ProviderSettingsModal: React.FC = () => {
   const byok = useStudioStore((s) => s.byok);
   const updateByok = useStudioStore((s) => s.updateByok);
   const clearByokKey = useStudioStore((s) => s.clearByokKey);
+  const recordAIFlight = useStudioStore((s) => s.recordAIFlight);
+  const activeProject = useStudioStore((s) => s.activeProject);
+
+  const [probeState, setProbeState] = useState<{
+    loading: boolean;
+    ok?: boolean;
+    message?: string;
+  }>({ loading: false });
 
   if (!isOpen) return null;
 
@@ -17,11 +25,81 @@ export const ProviderSettingsModal: React.FC = () => {
   const handleSelectProvider = (providerId: string) => {
     const preset = AI_PROVIDER_PRESETS.find((p) => p.id === providerId);
     if (!preset) return;
+    setProbeState({ loading: false });
     updateByok({
       providerId: preset.id,
       baseUrl: preset.baseUrl,
       model: preset.defaultModels[0],
     });
+  };
+
+  const handleTestKey = async () => {
+    if (!byok.apiKey.trim()) {
+      setProbeState({ loading: false, ok: false, message: 'Paste an API key first to test connectivity.' });
+      return;
+    }
+    setProbeState({ loading: true, message: 'Testing key via stateless /api/ai/keytest...' });
+    const started = performance.now();
+    try {
+      const r = await fetch('/api/ai/keytest', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-m2m-key': byok.apiKey.trim(),
+        },
+        body: JSON.stringify({
+          providerId: byok.providerId,
+          baseUrl: byok.baseUrl,
+          model: byok.model,
+        }),
+      });
+      const data = (await r.json()) as {
+        ok?: boolean;
+        status?: number;
+        fault?: string | null;
+        ms?: number;
+        detail?: string;
+      };
+      const elapsed = data.ms ?? Math.round(performance.now() - started);
+      setProbeState({
+        loading: false,
+        ok: Boolean(data.ok),
+        message: data.ok
+          ? `Connected (${data.status ?? 200}) in ${elapsed}ms — ${byok.model} ready.`
+          : `HTTP ${data.status ?? r.status} (${data.fault ?? 'error'}): ${data.detail ?? 'Check key or model ID.'}`,
+      });
+
+      recordAIFlight({
+        turnId: `keytest_${Date.now().toString(36)}`,
+        at: Date.now(),
+        phase: 'keytest',
+        provider: byok.providerId,
+        model: byok.model,
+        httpStatus: data.status ?? r.status,
+        timing: { ttftMs: elapsed, totalMs: elapsed, streamChunks: 0, aborted: false },
+        promptDigest: {
+          aspectRatio: activeProject?.doc.format.aspectRatio ?? '9:16',
+          renderMode: activeProject?.doc.renderMode ?? '2.5dSpatial',
+          beatCount: activeProject?.doc.beats.length ?? 0,
+          lockedPaths: [],
+        },
+        rawModelOutput: '',
+        openUiParse: { validStatements: 0, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [] },
+        linterReactions: { autoHealed: [], rejectedOps: [], autoRetryTriggered: false },
+        error: data.ok
+          ? undefined
+          : {
+              code: String(data.fault ?? data.status ?? 'KEYTEST_FAILED'),
+              message: String(data.detail ?? 'Key probe failed'),
+            },
+      });
+    } catch (err) {
+      setProbeState({
+        loading: false,
+        ok: false,
+        message: err instanceof Error ? err.message : 'Network error during key test.',
+      });
+    }
   };
 
   return (
@@ -174,12 +252,33 @@ export const ProviderSettingsModal: React.FC = () => {
               value={byok.apiKey}
               onChange={(e) => updateByok({ apiKey: e.target.value })}
             />
+            <button
+              type="button"
+              className="m2m-btn"
+              disabled={probeState.loading || !byok.apiKey.trim()}
+              onClick={() => void handleTestKey()}
+              title="Send 1-token ping to verify key & model"
+            >
+              <Activity size={14} /> {probeState.loading ? 'Testing...' : 'Test Key'}
+            </button>
             {byok.apiKey && (
               <button type="button" className="m2m-btn" onClick={clearByokKey} title="Clear stored key">
                 <Trash2 size={14} /> Clear
               </button>
             )}
           </div>
+          {probeState.message && (
+            <div
+              className="m2m-mono"
+              style={{
+                marginTop: '6px',
+                fontSize: '11px',
+                color: probeState.ok ? 'var(--m2m-ok)' : 'var(--m2m-warn)',
+              }}
+            >
+              {probeState.message}
+            </div>
+          )}
         </div>
 
         {/* Remember Checkbox + Done */}
