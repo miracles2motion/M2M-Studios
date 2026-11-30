@@ -4,7 +4,18 @@ import { createBlankProjectRecord, createStarterProjectRecord } from '../data/st
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
 import { fitDocToSafeZone, transformDocAspectRatio } from '../ops/safeZoneEngine';
-import { deleteProject, duplicateProject, getProject, listProjects, saveProject } from '../persist/db';
+import {
+  deleteProject,
+  duplicateProject,
+  emptyTrashedProjects,
+  getProject,
+  listProjects,
+  listTrashedProjects,
+  moveProjectToTrash,
+  purgeExpiredTrashProjects,
+  restoreProjectFromTrash,
+  saveProject,
+} from '../persist/db';
 import { redactSecrets } from '../persist/redactSecrets';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
@@ -339,6 +350,7 @@ export interface MotionPreviewWindow {
 export interface StudioState {
   theme: ThemeMode;
   projects: ProjectRecord[];
+  trashedProjects: ProjectRecord[];
   activeProject: ProjectRecord | null;
   selectedBeatId: string | null;
   selectedLayerId: string | null;
@@ -399,6 +411,11 @@ export interface StudioState {
   createNewProject: (templateId?: string, opts?: ProjectCreationOptions) => Promise<ProjectRecord>;
   claimOrOpenTemplate: (templateId: string, opts?: ProjectCreationOptions) => Promise<ProjectRecord>;
   duplicateProjectById: (id: string) => Promise<ProjectRecord | null>;
+  trashProjectById: (id: string, trashedAtMs?: number) => Promise<ProjectRecord | null>;
+  restoreProjectById: (id: string) => Promise<ProjectRecord | null>;
+  permanentlyDeleteProjectById: (id: string) => Promise<void>;
+  emptyTrash: () => Promise<number>;
+  purgeExpiredTrash: (nowMs?: number) => Promise<number>;
   deleteProjectById: (id: string) => Promise<void>;
   importProjectRecord: (record: ProjectRecord) => Promise<ProjectRecord>;
 
@@ -497,6 +514,7 @@ const initialByokState = loadInitialByokState();
 export const useStudioStore = create<StudioState>((set, get) => ({
   theme: loadInitialTheme(),
   projects: [],
+  trashedProjects: [],
   activeProject: null,
   selectedBeatId: null,
   selectedLayerId: null,
@@ -631,9 +649,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   hydrateProjects: async () => {
-    const list = await listProjects();
+    const [list, trashed] = await Promise.all([listProjects(), listTrashedProjects()]);
     // Preserve saved project audio (whether enabled via Inspector OR AI Co-Director!)
-    set({ projects: list });
+    set({ projects: list, trashedProjects: trashed });
   },
 
   openProject: async (id) => {
@@ -856,12 +874,71 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     return copy;
   },
 
-  deleteProjectById: async (id) => {
-    await deleteProject(id);
-    const list = await listProjects();
+  trashProjectById: async (id, trashedAtMs = Date.now()) => {
+    const trashedRec = await moveProjectToTrash(id, trashedAtMs);
+    const [list, trashed] = await Promise.all([listProjects(trashedAtMs), listTrashedProjects(trashedAtMs)]);
     const current = get().activeProject;
     set({
       projects: list,
+      trashedProjects: trashed,
+      activeProject: current?.id === id ? list[0] ?? null : current,
+    });
+    if (trashedRec) {
+      get().recordUIEvent('trash_project', { projectId: id, title: trashedRec.doc.title });
+    }
+    return trashedRec;
+  },
+
+  restoreProjectById: async (id) => {
+    const restored = await restoreProjectFromTrash(id);
+    const [list, trashed] = await Promise.all([listProjects(), listTrashedProjects()]);
+    set({
+      projects: list,
+      trashedProjects: trashed,
+    });
+    if (restored) {
+      get().recordUIEvent('restore_project', { projectId: id, title: restored.doc.title });
+    }
+    return restored;
+  },
+
+  permanentlyDeleteProjectById: async (id) => {
+    await deleteProject(id);
+    const [list, trashed] = await Promise.all([listProjects(), listTrashedProjects()]);
+    const current = get().activeProject;
+    set({
+      projects: list,
+      trashedProjects: trashed,
+      activeProject: current?.id === id ? list[0] ?? null : current,
+    });
+    get().recordUIEvent('permanently_delete_project', { projectId: id });
+  },
+
+  emptyTrash: async () => {
+    const count = await emptyTrashedProjects();
+    const [list, trashed] = await Promise.all([listProjects(), listTrashedProjects()]);
+    set({ projects: list, trashedProjects: trashed });
+    get().recordUIEvent('empty_trash', { count });
+    return count;
+  },
+
+  purgeExpiredTrash: async (nowMs = Date.now()) => {
+    const purged = await purgeExpiredTrashProjects(nowMs);
+    const [list, trashed] = await Promise.all([listProjects(nowMs), listTrashedProjects(nowMs)]);
+    set({ projects: list, trashedProjects: trashed });
+    if (purged > 0) {
+      get().recordUIEvent('auto_purge_trash', { purged });
+    }
+    return purged;
+  },
+
+  deleteProjectById: async (id) => {
+    await deleteProject(id);
+    const [list, trashed] = await Promise.all([listProjects(), listTrashedProjects()]);
+    const current = get().activeProject;
+    set({
+      projects: list,
+      trashedProjects: trashed,
       activeProject: current?.id === id ? list[0] ?? null : current,
     });
     get().recordUIEvent('delete_project', { projectId: id });

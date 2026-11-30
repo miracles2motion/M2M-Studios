@@ -36,7 +36,10 @@ function formatContextBadge(ctx?: number): string | null {
   return `${ctx} ctx`;
 }
 
-export const ProviderSettingsModal: React.FC = () => {
+export const ByokSettingsPanel: React.FC<{
+  embedded?: boolean;
+  onClose?: () => void;
+}> = ({ embedded = false, onClose }) => {
   const isOpen = useStudioStore((s) => s.isProviderModalOpen);
   const setOpen = useStudioStore((s) => s.setProviderModalOpen);
   const byok = useStudioStore((s) => s.byok);
@@ -139,9 +142,11 @@ export const ProviderSettingsModal: React.FC = () => {
     ]
   );
 
-  // Auto-discover live models when modal opens or when pasting a key for a provider with empty catalog
+  const isActiveView = embedded || isOpen;
+
+  // Auto-discover live models when panel mounts/opens or when pasting a key for a provider with empty catalog
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isActiveView) return;
     const hasKey = byok.apiKey.trim().length >= 8;
     const canAutoDiscover = hasKey || Boolean(activePreset.publicModelCatalog);
     if (!canAutoDiscover || discoveredModels.length > 0) return;
@@ -151,7 +156,7 @@ export const ProviderSettingsModal: React.FC = () => {
     }, 420);
     return () => window.clearTimeout(timer);
   }, [
-    isOpen,
+    isActiveView,
     byok.providerId,
     byok.apiKey,
     activePreset.publicModelCatalog,
@@ -164,7 +169,7 @@ export const ProviderSettingsModal: React.FC = () => {
     [discoveredModels, modelSearch]
   );
 
-  if (!isOpen) return null;
+  if (!isActiveView) return null;
 
   const handleSelectProvider = (providerId: string) => {
     if (providerId === byok.providerId) return;
@@ -272,67 +277,54 @@ export const ProviderSettingsModal: React.FC = () => {
     (m) => m.id.toLowerCase() === trimmedSearch.toLowerCase()
   );
 
-  return (
+  const closeHandler = onClose ?? (() => setOpen(false));
+
+  const panelBody = (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Multi-Provider BYOK Vault"
+      className={embedded ? undefined : 'm2m-scroll'}
       style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 80,
-        background: 'color-mix(in srgb, var(--m2m-bg-canvas) 78%, transparent)',
-        backdropFilter: 'blur(10px)',
+        width: '100%',
+        maxWidth: embedded ? '100%' : '640px',
+        maxHeight: embedded ? undefined : '90dvh',
+        overflowY: embedded ? undefined : 'auto',
+        background: embedded ? 'var(--m2m-bg-surface)' : 'var(--m2m-bg-elevated)',
+        border: `1px solid ${embedded ? 'var(--m2m-border-subtle)' : 'var(--m2m-border-strong)'}`,
+        borderRadius: 'var(--m2m-radius-lg)',
+        padding: '20px',
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
+        flexDirection: 'column',
+        gap: '16px',
       }}
-      onClick={() => setOpen(false)}
+      onClick={embedded ? undefined : (e) => e.stopPropagation()}
     >
-      <div
-        className="m2m-scroll"
-        style={{
-          width: '100%',
-          maxWidth: '640px',
-          maxHeight: '90dvh',
-          overflowY: 'auto',
-          background: 'var(--m2m-bg-elevated)',
-          border: '1px solid var(--m2m-border-strong)',
-          borderRadius: 'var(--m2m-radius-lg)',
-          padding: '20px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '16px',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <KeyRound size={18} style={{ color: 'var(--m2m-text-brand)' }} />
-            <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-              Multi-Provider BYOK Vault
-            </h2>
-            <span className="m2m-badge">Isolated Keys · Live Discovery</span>
-            {configuredCount > 0 && (
-              <span
-                className="m2m-badge m2m-mono"
-                style={{ color: 'var(--m2m-ok)', borderColor: 'var(--m2m-border-subtle)' }}
-              >
-                {configuredCount} saved
-              </span>
-            )}
-          </div>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <KeyRound size={18} style={{ color: 'var(--m2m-text-brand)' }} />
+          <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
+            Multi-Provider BYOK Vault
+          </h2>
+          <span className="m2m-badge">Isolated Keys · Live Discovery</span>
+          {configuredCount > 0 && (
+            <span
+              className="m2m-badge m2m-mono"
+              style={{ color: 'var(--m2m-ok)', borderColor: 'var(--m2m-border-subtle)' }}
+            >
+              {configuredCount} saved
+            </span>
+          )}
+        </div>
+        {!embedded && (
           <button
             type="button"
             className="m2m-icon-btn"
-            onClick={() => setOpen(false)}
+            onClick={closeHandler}
             aria-label="Close BYOK Vault"
           >
             <X size={16} />
           </button>
-        </div>
+        )}
+      </div>
 
         <div
           style={{
@@ -843,12 +835,41 @@ export const ProviderSettingsModal: React.FC = () => {
             <span>{probeState.loading ? 'Testing...' : `Verify ${activePreset.name} Key`}</span>
           </button>
 
-          <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => setOpen(false)}>
-            <Check size={14} />
-            <span>Done</span>
-          </button>
+          {!embedded && (
+            <button type="button" className="m2m-btn m2m-btn-primary" onClick={closeHandler}>
+              <Check size={14} />
+              <span>Done</span>
+            </button>
+          )}
         </div>
-      </div>
+    </div>
+  );
+
+  if (embedded) {
+    return panelBody;
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Multi-Provider BYOK Vault"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 80,
+        background: 'color-mix(in srgb, var(--m2m-bg-canvas) 78%, transparent)',
+        backdropFilter: 'blur(10px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '16px',
+      }}
+      onClick={closeHandler}
+    >
+      {panelBody}
     </div>
   );
 };
+
+export const ProviderSettingsModal: React.FC = () => <ByokSettingsPanel />;

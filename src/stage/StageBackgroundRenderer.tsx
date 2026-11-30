@@ -815,6 +815,7 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || width < 16 || height < 16) return;
+    if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) return;
     const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     const cw = Math.max(32, Math.round(width * dpr));
     const ch = Math.max(32, Math.round(height * dpr));

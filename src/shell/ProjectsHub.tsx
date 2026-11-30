@@ -1,42 +1,79 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
+  ArrowRight,
   Copy,
   Download,
   FolderOpen,
-  KeyRound,
   Moon,
-  Palette,
   Plus,
+  RotateCcw,
+  Settings,
   Sparkles,
   Sun,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { STARTER_TEMPLATES } from '../data/starterProjects';
 import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { useStudioStore } from '../store/studioStore';
-import { resolvePixelDimensions, type ProjectRecord } from '../types/motionDoc';
+import {
+  PROJECT_TRASH_RETENTION_DAYS,
+  resolvePixelDimensions,
+  type ProjectRecord,
+} from '../types/motionDoc';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { BrandSetupModal } from './BrandSetupModal';
-import { ProviderSettingsModal } from './ProviderSettingsModal';
+import { TrashBinSection } from './SettingsScreen';
+
+export type HubTabId = 'projects' | 'templates';
 
 export const ProjectsHub: React.FC = () => {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pagerViewportRef = useRef<HTMLDivElement | null>(null);
+
+  const [activeTab, setActiveTab] = useState<HubTabId>('projects');
+  const [dragOffsetPx, setDragOffsetPx] = useState(0);
+  const [isSwiping, setIsSwiping] = useState(false);
+
+  const [isFabOpen, setIsFabOpen] = useState(false);
+  const [showInlineTrash, setShowInlineTrash] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
-  const [showAllStarters, setShowAllStarters] = useState(false);
+
+  // Double-confirmation state before moving a project to Trash
+  const [pendingDeleteState, setPendingDeleteState] = useState<{
+    project: ProjectRecord;
+    step: 1 | 2;
+  } | null>(null);
+
+  const touchRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: 'undecided' | 'horizontal' | 'vertical';
+    active: boolean;
+  }>({
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    axis: 'undecided',
+    active: false,
+  });
 
   const theme = useStudioStore((s) => s.theme);
   const toggleTheme = useStudioStore((s) => s.toggleTheme);
   const projects = useStudioStore((s) => s.projects);
+  const trashedProjects = useStudioStore((s) => s.trashedProjects);
   const hydrateProjects = useStudioStore((s) => s.hydrateProjects);
+  const purgeExpiredTrash = useStudioStore((s) => s.purgeExpiredTrash);
   const claimOrOpenTemplate = useStudioStore((s) => s.claimOrOpenTemplate);
   const duplicateProjectById = useStudioStore((s) => s.duplicateProjectById);
-  const deleteProjectById = useStudioStore((s) => s.deleteProjectById);
+  const trashProjectById = useStudioStore((s) => s.trashProjectById);
   const importProjectRecord = useStudioStore((s) => s.importProjectRecord);
-  const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const setBrandModalState = useStudioStore((s) => s.setBrandModalState);
   const globalBrand = useStudioStore((s) => s.globalBrand);
   const byok = useStudioStore((s) => s.byok);
@@ -45,19 +82,43 @@ export const ProjectsHub: React.FC = () => {
 
   useEffect(() => {
     void hydrateProjects();
-  }, [hydrateProjects]);
+    // Periodically sweep >3-day expired trash while the hub stays open
+    const timer = window.setInterval(() => {
+      void purgeExpiredTrash();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [hydrateProjects, purgeExpiredTrash]);
 
-  // Hide starter templates that the user has already added into `Your Projects` (no duplicate clutter!)
-  const unclaimedTemplates = useMemo(() => {
-    if (showAllStarters) return STARTER_TEMPLATES;
-    const claimedIds = new Set(
-      projects.flatMap((p) => [p.sourceTemplateId, p.doc.templateId].filter(Boolean) as string[])
-    );
-    return STARTER_TEMPLATES.filter((t) => !claimedIds.has(t.id));
-  }, [projects, showAllStarters]);
+  // Close FAB or Delete Confirmation on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (pendingDeleteState) setPendingDeleteState(null);
+        else if (isFabOpen) setIsFabOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFabOpen, pendingDeleteState]);
+
+  const claimedTemplateIds = useMemo(
+    () =>
+      new Set(
+        projects.flatMap(
+          (p) => [p.sourceTemplateId, p.doc.templateId].filter(Boolean) as string[]
+        )
+      ),
+    [projects]
+  );
 
   const handleNewBlankFilm = () => {
+    setIsFabOpen(false);
     setBrandModalState({ mode: 'newBlank' });
+  };
+
+  const handleTriggerImport = () => {
+    setIsFabOpen(false);
+    fileInputRef.current?.click();
   };
 
   const handleUseTemplate = async (templateId: string) => {
@@ -69,6 +130,10 @@ export const ProjectsHub: React.FC = () => {
       navigate(`/studio/${opened.id}`);
       return;
     }
+    setBrandModalState({ mode: 'claimTemplate', templateId });
+  };
+
+  const handleStartFreshFromTemplate = (templateId: string) => {
     setBrandModalState({ mode: 'claimTemplate', templateId });
   };
 
@@ -102,7 +167,88 @@ export const ProjectsHub: React.FC = () => {
     triggerJsonDownload(`${slug || 'm2m-film'}.project.json`, content);
   };
 
-  const hasKey = byok.apiKey.trim().length > 0;
+  const handleConfirmMoveToTrash = async () => {
+    if (!pendingDeleteState) return;
+    const targetId = pendingDeleteState.project.id;
+    setPendingDeleteState(null);
+    await trashProjectById(targetId);
+  };
+
+  // Horizontal touch swipe handlers between `Your Projects (x)` and `Templates`
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchRef.current = {
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: Date.now(),
+      axis: 'undecided',
+      active: true,
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const state = touchRef.current;
+    if (!state.active || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - state.startX;
+    const dy = t.clientY - state.startY;
+
+    if (state.axis === 'undecided') {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+        state.axis = 'horizontal';
+        setIsSwiping(true);
+      } else {
+        state.axis = 'vertical';
+        return;
+      }
+    }
+
+    if (state.axis !== 'horizontal') return;
+
+    // Apply soft rubber-band resistance when swiping past the outer tab edges
+    const atLeftEdgeSwipingRight = activeTab === 'projects' && dx > 0;
+    const atRightEdgeSwipingLeft = activeTab === 'templates' && dx < 0;
+    const dampedDx = atLeftEdgeSwipingRight || atRightEdgeSwipingLeft ? dx * 0.24 : dx;
+    setDragOffsetPx(dampedDx);
+  };
+
+  const finishSwipe = (endX?: number) => {
+    const state = touchRef.current;
+    if (!state.active) return;
+    const wasHorizontal = state.axis === 'horizontal';
+    const dx = endX !== undefined ? endX - state.startX : dragOffsetPx;
+    const elapsedMs = Math.max(1, Date.now() - state.startTime);
+    const velocityPxPerMs = Math.abs(dx) / elapsedMs;
+
+    touchRef.current.active = false;
+    touchRef.current.axis = 'undecided';
+    setIsSwiping(false);
+    setDragOffsetPx(0);
+
+    if (!wasHorizontal) return;
+
+    const viewportW = pagerViewportRef.current?.clientWidth || 360;
+    const distanceThreshold = Math.min(96, viewportW * 0.2);
+    const shouldSwitch = Math.abs(dx) >= distanceThreshold || (Math.abs(dx) >= 28 && velocityPxPerMs > 0.42);
+
+    if (shouldSwitch) {
+      if (dx < 0 && activeTab === 'projects') {
+        setActiveTab('templates');
+      } else if (dx > 0 && activeTab === 'templates') {
+        setActiveTab('projects');
+      }
+    }
+  };
+
+  const hasConfiguredSettings = byok.apiKey.trim().length > 0 || globalBrand.isConfigured;
+  const basePercent = activeTab === 'projects' ? 0 : -50;
+  const viewportWidth = pagerViewportRef.current?.clientWidth || 1;
+  const indicatorProgress = Math.max(
+    0,
+    Math.min(1, (activeTab === 'projects' ? 0 : 1) - dragOffsetPx / viewportWidth)
+  );
 
   return (
     <div
@@ -114,358 +260,921 @@ export const ProjectsHub: React.FC = () => {
         flexDirection: 'column',
       }}
     >
-      {/* Clean Balanced Responsive Top Header */}
+      {/* Hidden JSON File Input triggered by the expandable FAB */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        style={{ display: 'none' }}
+        onChange={handleImportFile}
+      />
+
+      {/* Clean Single-Row Top Header: [M2] [M2M Studio] [M2 ENGINE] <--- flex: 1 ---> [Theme] [Settings] */}
       <header
         style={{
           position: 'sticky',
           top: 0,
-          zIndex: 20,
+          zIndex: 30,
           background: 'var(--m2m-liquid-glass)',
           backdropFilter: 'blur(16px)',
           borderBottom: '1px solid var(--m2m-border-subtle)',
-          padding: '12px 20px',
+          padding: '10px 16px',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          flexWrap: 'wrap',
+          gap: '8px',
+          flexWrap: 'nowrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            minWidth: 0,
+            overflow: 'hidden',
+          }}
+        >
           <img
             src="/brands/m2/logo-gradient.png"
             alt="M2M Studio"
-            style={{ height: '26px', width: 'auto', objectFit: 'contain' }}
+            style={{ height: '24px', width: 'auto', objectFit: 'contain', flexShrink: 0 }}
           />
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-              <span style={{ fontSize: '15.5px', fontWeight: 800, letterSpacing: '-0.02em' }}>M2M Studio</span>
-              <span
-                className="m2m-badge m2m-mono"
-                title={M2M_VERSION_TOOLTIP}
-                aria-label={`M2 Engine ${M2M_ENGINE_VERSION}`}
-              >
-                M2 ENGINE {M2M_ENGINE_VERSION}
-              </span>
-            </div>
-          </div>
+          <span
+            style={{
+              fontSize: '15px',
+              fontWeight: 800,
+              letterSpacing: '-0.02em',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            M2M Studio
+          </span>
+          <span
+            className="m2m-badge m2m-mono"
+            title={M2M_VERSION_TOOLTIP}
+            aria-label={`M2 Engine ${M2M_ENGINE_VERSION}`}
+            style={{
+              fontSize: '10px',
+              padding: '2px 7px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            M2 ENGINE {M2M_ENGINE_VERSION}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            style={{ display: 'none' }}
-            onChange={handleImportFile}
-          />
+        {/* Flex Spacer Weight pushing Theme & Settings cleanly to the far right */}
+        <div style={{ flex: 1, minWidth: '8px' }} aria-hidden="true" />
 
-          <button type="button" className="m2m-btn" onClick={() => fileInputRef.current?.click()} title="Import project.json">
-            <Upload size={14} /> <span>Import</span>
-          </button>
-
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
           <button
             type="button"
-            className="m2m-btn"
-            onClick={() => setBrandModalState({ mode: 'globalSettings' })}
-            title="Create or edit your default Global Brand Colours"
-          >
-            <Palette size={14} style={{ color: 'var(--m2m-text-brand)' }} />
-            <span>My Brand</span>
-            <span
-              style={{
-                width: '10px',
-                height: '10px',
-                borderRadius: '999px',
-                background: globalBrand.accent,
-                border: '1px solid var(--m2m-border-strong)',
-              }}
-            />
-          </button>
-
-          <button type="button" className="m2m-btn" onClick={() => setProviderModalOpen(true)}>
-            <KeyRound size={14} style={{ color: hasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-muted)' }} />
-            <span>{hasKey ? `BYOK (${byok.providerId})` : 'BYOK Vault'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="m2m-btn m2m-btn-ghost"
-            style={{ padding: '0 8px' }}
+            className="m2m-icon-btn"
             onClick={toggleTheme}
             aria-label="Toggle Light/Dark Studio Theme"
+            title="Toggle Light/Dark Studio Theme"
           >
-            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
 
-          <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => void handleNewBlankFilm()}>
-            <Plus size={15} /> New Motion Film
+          <button
+            type="button"
+            className="m2m-icon-btn"
+            style={{ position: 'relative' }}
+            onClick={() => navigate('/settings')}
+            aria-label="Open Studio Settings"
+            title="Settings (My Brand, BYOK AI Vault & Trash)"
+          >
+            <Settings size={16} />
+            {hasConfiguredSettings && (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  top: '6px',
+                  right: '6px',
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '999px',
+                  background: 'var(--m2m-ok)',
+                }}
+              />
+            )}
           </button>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main
+      {/* Sticky 2-Tab Menu Bar: Your Projects (x) | Templates */}
+      <nav
+        aria-label="Workspace Navigation"
         style={{
-          width: '100%',
-          maxWidth: '1260px',
-          margin: '0 auto',
-          padding: '24px 20px 56px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '32px',
+          position: 'sticky',
+          top: '53px',
+          zIndex: 25,
+          background: 'var(--m2m-bg-surface)',
+          borderBottom: '1px solid var(--m2m-border-subtle)',
         }}
       >
-        {importError && (
-          <div
-            style={{
-              padding: '12px 16px',
-              borderRadius: 'var(--m2m-radius-md)',
-              border: '1px solid var(--m2m-danger)',
-              background: 'var(--m2m-bg-surface)',
-              color: 'var(--m2m-danger)',
-              fontSize: '13px',
+        <div
+          role="tablist"
+          aria-label="Projects and Templates"
+          style={{
+            maxWidth: '1260px',
+            margin: '0 auto',
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            position: 'relative',
+          }}
+        >
+          <button
+            type="button"
+            role="tab"
+            id="hub-tab-projects"
+            aria-controls="hub-panel-projects"
+            aria-selected={activeTab === 'projects'}
+            onClick={() => {
+              setActiveTab('projects');
+              setDragOffsetPx(0);
             }}
-          >
-            Import failed: {importError}
-          </div>
-        )}
-
-        {/* Section 1: Your Saved IndexedDB Workspace Projects (Primary Focus!) */}
-        <section>
-          <div
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight') setActiveTab('templates');
+            }}
             style={{
+              padding: '13px 12px',
+              background: 'transparent',
+              border: 'none',
+              color:
+                activeTab === 'projects'
+                  ? 'var(--m2m-text-primary)'
+                  : 'var(--m2m-text-secondary)',
+              fontWeight: activeTab === 'projects' ? 700 : 600,
+              fontSize: '13.5px',
+              cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '12px',
-              gap: '10px',
-              flexWrap: 'wrap',
+              justifyContent: 'center',
+              gap: '6px',
             }}
           >
-            <div>
-              <span className="m2m-label">LOCAL INDEXEDDB WORKSPACE</span>
-              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, letterSpacing: '-0.02em' }}>
-                Your Projects ({projects.length})
-              </h2>
-            </div>
-          </div>
+            <span>Your Projects ({projects.length})</span>
+          </button>
 
-          <div
+          <button
+            type="button"
+            role="tab"
+            id="hub-tab-templates"
+            aria-controls="hub-panel-templates"
+            aria-selected={activeTab === 'templates'}
+            onClick={() => {
+              setActiveTab('templates');
+              setDragOffsetPx(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') setActiveTab('projects');
+            }}
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(285px, 1fr))',
-              gap: '14px',
+              padding: '13px 12px',
+              background: 'transparent',
+              border: 'none',
+              color:
+                activeTab === 'templates'
+                  ? 'var(--m2m-text-primary)'
+                  : 'var(--m2m-text-secondary)',
+              fontWeight: activeTab === 'templates' ? 700 : 600,
+              fontSize: '13.5px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
             }}
           >
-            {/* Dedicated Blank Canvas Quick-Start Card */}
-            <button
-              type="button"
-              onClick={() => void handleNewBlankFilm()}
-              className="m2m-card"
+            <span>Templates</span>
+            <span className="m2m-badge m2m-mono" style={{ fontSize: '10px', padding: '1px 6px' }}>
+              {STARTER_TEMPLATES.length}
+            </span>
+          </button>
+
+          {/* Sliding Active Tab Indicator synced with touch swipe */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              bottom: 0,
+              left: 0,
+              width: '50%',
+              height: '2.5px',
+              background: 'var(--m2m-ribbon-gradient)',
+              transform: `translateX(${indicatorProgress * 100}%)`,
+              transition: isSwiping ? 'none' : 'transform 300ms var(--m2m-ease-spring)',
+            }}
+          />
+        </div>
+      </nav>
+
+      {/* Error Banner for Invalid JSON Import */}
+      {importError && (
+        <div
+          style={{
+            maxWidth: '1260px',
+            width: 'calc(100% - 32px)',
+            margin: '16px auto 0',
+            padding: '12px 16px',
+            borderRadius: 'var(--m2m-radius-md)',
+            border: '1px solid var(--m2m-danger-border)',
+            background: 'var(--m2m-danger-bg)',
+            color: 'var(--m2m-danger-text)',
+            fontSize: '13px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
+          <span>Import failed: {importError}</span>
+          <button
+            type="button"
+            className="m2m-icon-btn"
+            onClick={() => setImportError(null)}
+            aria-label="Dismiss import error"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Horizontal Swipeable Pager Viewport */}
+      <div
+        ref={pagerViewportRef}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={(e) => finishSwipe(e.changedTouches[0]?.clientX)}
+        onTouchCancel={() => finishSwipe()}
+        style={{
+          flex: 1,
+          width: '100%',
+          overflowX: 'hidden',
+          touchAction: 'pan-y',
+        }}
+      >
+        <div
+          data-testid="hub-swipe-track"
+          style={{
+            display: 'flex',
+            width: '200%',
+            alignItems: 'flex-start',
+            transform: `translate3d(calc(${basePercent}% + ${dragOffsetPx}px), 0, 0)`,
+            transition: isSwiping ? 'none' : 'transform 320ms var(--m2m-ease-spring)',
+          }}
+        >
+          {/* ================= PANE 1: YOUR PROJECTS (x) ================= */}
+          <section
+            id="hub-panel-projects"
+            role="tabpanel"
+            aria-labelledby="hub-tab-projects"
+            aria-hidden={activeTab !== 'projects'}
+            style={{
+              width: '50%',
+              flexShrink: 0,
+              padding: '20px 16px 96px',
+            }}
+          >
+            <div
               style={{
-                padding: '18px',
+                maxWidth: '1260px',
+                margin: '0 auto',
                 display: 'flex',
                 flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '10px',
-                minHeight: '260px',
-                border: '1.5px dashed var(--m2m-border-strong)',
-                background: 'var(--m2m-bg-inset)',
-                color: 'var(--m2m-text-primary)',
-                cursor: 'pointer',
-                textAlign: 'center',
+                gap: '18px',
               }}
             >
               <div
                 style={{
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '50%',
-                  background: 'var(--m2m-accent-soft)',
-                  color: 'var(--m2m-text-brand)',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap',
                 }}
               >
-                <Plus size={22} />
-              </div>
-              <div style={{ fontSize: '15px', fontWeight: 700 }}>Start Blank Canvas</div>
-              <div style={{ fontSize: '12px', color: 'var(--m2m-text-secondary)', maxWidth: '210px', lineHeight: 1.45 }}>
-                Empty stage — place text, numbers, shapes, and widgets freely anywhere on screen.
-              </div>
-            </button>
-
-            {projects.map((proj) => {
-              const totalSec = proj.doc.beats.reduce((acc, b) => acc + b.durationSec, 0);
-              const dims = resolvePixelDimensions(proj.doc.format.aspectRatio, proj.doc.format.resolutionTier);
-              return (
-                <div
-                  key={proj.id}
-                  className="m2m-card"
-                  style={{
-                    padding: '14px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    background: 'var(--m2m-bg-surface)',
-                  }}
-                >
-                  <MiniStageThumbnail doc={proj.doc} heightPx={248} />
-
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
-                      <span className="m2m-badge m2m-mono">
-                        {proj.doc.format.aspectRatio} · {proj.doc.format.fps}fps
-                      </span>
-                      <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-muted)' }}>
-                        {proj.doc.beats.length} {proj.doc.beats.length === 1 ? 'beat' : 'beats'} · {totalSec.toFixed(1)}s
-                      </span>
-                    </div>
-
-                    <h3 style={{ margin: '0 0 3px', fontSize: '15px', fontWeight: 700 }}>{proj.doc.title}</h3>
-                    <div className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)' }}>
-                      {dims.width}×{dims.height} · {proj.doc.background.preset}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className="m2m-btn m2m-btn-primary"
-                      style={{ flex: 1 }}
-                      onClick={() => navigate(`/studio/${proj.id}`)}
-                    >
-                      <FolderOpen size={14} /> Open
-                    </button>
-
-                    <button
-                      type="button"
-                      className="m2m-btn"
-                      onClick={() => handleQuickExportJson(proj)}
-                      title="Export project.json with Flight Recorder"
-                    >
-                      <Download size={14} />
-                    </button>
-
-                    <button
-                      type="button"
-                      className="m2m-btn"
-                      onClick={() => void duplicateProjectById(proj.id)}
-                      title="Duplicate Project"
-                    >
-                      <Copy size={14} />
-                    </button>
-
-                    <button
-                      type="button"
-                      className="m2m-btn"
-                      onClick={() => void deleteProjectById(proj.id)}
-                      title="Delete Project"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Section 2: Unclaimed Starter Showcase Templates (Auto-hidden once added!) */}
-        <section>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-            <div>
-              <span className="m2m-label">OPTIONAL SHOWCASE STARTERS (HOVER OR TAP PREVIEW)</span>
-              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, letterSpacing: '-0.02em' }}>
-                Starter Templates ({unclaimedTemplates.length} Available)
-              </h2>
-            </div>
-
-            {unclaimedTemplates.length < STARTER_TEMPLATES.length && (
-              <button
-                type="button"
-                className="m2m-btn m2m-btn-ghost"
-                style={{ fontSize: '11.5px' }}
-                onClick={() => setShowAllStarters((v) => !v)}
-              >
-                {showAllStarters ? 'Hide Added Starters' : 'Show All Starters'}
-              </button>
-            )}
-          </div>
-
-          {unclaimedTemplates.length === 0 ? (
-            <div
-              style={{
-                padding: '16px',
-                borderRadius: 'var(--m2m-radius-md)',
-                background: 'var(--m2m-bg-surface)',
-                border: '1px solid var(--m2m-border-subtle)',
-                fontSize: '12.5px',
-                color: 'var(--m2m-text-secondary)',
-              }}
-            >
-              All starter templates are already in <strong>Your Projects</strong> above.
-            </div>
-          ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                gap: '14px',
-              }}
-            >
-              {unclaimedTemplates.map((tpl) => {
-                const dims = resolvePixelDimensions(tpl.doc.format.aspectRatio, tpl.doc.format.resolutionTier);
-                return (
-                  <div
-                    key={tpl.id}
-                    className="m2m-card"
+                <div>
+                  <span className="m2m-label">LOCAL INDEXEDDB WORKSPACE</span>
+                  <h2
                     style={{
-                      padding: '14px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      gap: '12px',
+                      margin: 0,
+                      fontSize: '18px',
+                      fontWeight: 700,
+                      letterSpacing: '-0.02em',
                     }}
                   >
-                    <MiniStageThumbnail doc={tpl.doc} heightPx={248} />
+                    Your Projects ({projects.length})
+                  </h2>
+                </div>
 
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <span className="m2m-badge m2m-mono">
-                          {tpl.doc.format.aspectRatio} · {dims.width}×{dims.height}
-                        </span>
-                        <span className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-accent-2)' }}>
-                          {tpl.doc.typography.archetype}
-                        </span>
-                      </div>
-                      <h3 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 700 }}>{tpl.label}</h3>
-                      <p style={{ margin: 0, fontSize: '12px', color: 'var(--m2m-text-secondary)', lineHeight: 1.4 }}>
-                        {tpl.tagline}
-                      </p>
-                    </div>
+                {/* Quick Trash Pill (always visible when Trash has items, or accessible anytime) */}
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  onClick={() => setShowInlineTrash((v) => !v)}
+                  style={{
+                    fontSize: '12px',
+                    borderColor:
+                      trashedProjects.length > 0
+                        ? 'var(--m2m-alert-border)'
+                        : 'var(--m2m-border-subtle)',
+                  }}
+                >
+                  <Trash2
+                    size={13}
+                    style={{
+                      color:
+                        trashedProjects.length > 0
+                          ? 'var(--m2m-alert-text)'
+                          : 'var(--m2m-text-muted)',
+                    }}
+                  />
+                  <span>
+                    {showInlineTrash
+                      ? 'Hide Trash'
+                      : `Trash (${trashedProjects.length})`}
+                  </span>
+                </button>
+              </div>
 
-                    <button
-                      type="button"
-                      className="m2m-btn"
-                      style={{ width: '100%' }}
-                      onClick={() => void handleUseTemplate(tpl.id)}
-                    >
-                      <Sparkles size={13} /> Use Template
-                    </button>
+              {showInlineTrash && <TrashBinSection />}
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(285px, 1fr))',
+                  gap: '14px',
+                }}
+              >
+                {/* Dedicated Blank Canvas Quick-Start Card */}
+                <button
+                  type="button"
+                  onClick={handleNewBlankFilm}
+                  className="m2m-card"
+                  style={{
+                    padding: '18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '10px',
+                    minHeight: '250px',
+                    border: '1.5px dashed var(--m2m-border-strong)',
+                    background: 'var(--m2m-bg-inset)',
+                    color: 'var(--m2m-text-primary)',
+                    cursor: 'pointer',
+                    textAlign: 'center',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '44px',
+                      height: '44px',
+                      borderRadius: '50%',
+                      background: 'var(--m2m-accent-soft)',
+                      color: 'var(--m2m-text-brand)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Plus size={22} />
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </main>
+                  <div style={{ fontSize: '15px', fontWeight: 700 }}>Start Blank Canvas</div>
+                  <div
+                    style={{
+                      fontSize: '12px',
+                      color: 'var(--m2m-text-secondary)',
+                      maxWidth: '215px',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    Empty stage — place text, numbers, shapes, and widgets freely anywhere on
+                    screen.
+                  </div>
+                </button>
 
-      <ProviderSettingsModal />
+                {projects.map((proj) => {
+                  const totalSec = proj.doc.beats.reduce((acc, b) => acc + b.durationSec, 0);
+                  const dims = resolvePixelDimensions(
+                    proj.doc.format.aspectRatio,
+                    proj.doc.format.resolutionTier
+                  );
+                  return (
+                    <div
+                      key={proj.id}
+                      className="m2m-card"
+                      style={{
+                        padding: '14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        background: 'var(--m2m-bg-surface)',
+                      }}
+                    >
+                      <MiniStageThumbnail doc={proj.doc} heightPx={248} />
+
+                      <div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginBottom: '5px',
+                          }}
+                        >
+                          <span className="m2m-badge m2m-mono">
+                            {proj.doc.format.aspectRatio} · {proj.doc.format.fps}fps
+                          </span>
+                          <span
+                            className="m2m-mono"
+                            style={{ fontSize: '11px', color: 'var(--m2m-text-muted)' }}
+                          >
+                            {proj.doc.beats.length}{' '}
+                            {proj.doc.beats.length === 1 ? 'beat' : 'beats'} ·{' '}
+                            {totalSec.toFixed(1)}s
+                          </span>
+                        </div>
+
+                        <h3 style={{ margin: '0 0 3px', fontSize: '15px', fontWeight: 700 }}>
+                          {proj.doc.title}
+                        </h3>
+                        <div
+                          className="m2m-mono"
+                          style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)' }}
+                        >
+                          {dims.width}×{dims.height} · {proj.doc.background.preset}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          className="m2m-btn m2m-btn-primary"
+                          style={{ flex: 1 }}
+                          onClick={() => navigate(`/studio/${proj.id}`)}
+                        >
+                          <FolderOpen size={14} /> Open
+                        </button>
+
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          onClick={() => handleQuickExportJson(proj)}
+                          title="Export project.json with Flight Recorder"
+                          aria-label={`Export ${proj.doc.title} JSON`}
+                        >
+                          <Download size={14} />
+                        </button>
+
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          onClick={() => void duplicateProjectById(proj.id)}
+                          title="Duplicate Project"
+                          aria-label={`Duplicate ${proj.doc.title}`}
+                        >
+                          <Copy size={14} />
+                        </button>
+
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          onClick={() => setPendingDeleteState({ project: proj, step: 1 })}
+                          title="Move Project to Trash"
+                          aria-label={`Delete ${proj.doc.title}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* ================= PANE 2: TEMPLATES ================= */}
+          <section
+            id="hub-panel-templates"
+            role="tabpanel"
+            aria-labelledby="hub-tab-templates"
+            aria-hidden={activeTab !== 'templates'}
+            style={{
+              width: '50%',
+              flexShrink: 0,
+              padding: '20px 16px 96px',
+            }}
+          >
+            <div
+              style={{
+                maxWidth: '1260px',
+                margin: '0 auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '18px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <span className="m2m-label">CURATED STUDIO TEMPLATES (WITH SOUND)</span>
+                  <h2
+                    style={{
+                      margin: 0,
+                      fontSize: '18px',
+                      fontWeight: 700,
+                      letterSpacing: '-0.02em',
+                    }}
+                  >
+                    Templates ({STARTER_TEMPLATES.length})
+                  </h2>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(285px, 1fr))',
+                  gap: '14px',
+                }}
+              >
+                {STARTER_TEMPLATES.map((tpl) => {
+                  const dims = resolvePixelDimensions(
+                    tpl.doc.format.aspectRatio,
+                    tpl.doc.format.resolutionTier
+                  );
+                  const isAlreadyClaimed = claimedTemplateIds.has(tpl.id);
+                  return (
+                    <div
+                      key={tpl.id}
+                      className="m2m-card"
+                      style={{
+                        padding: '14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        background: 'var(--m2m-bg-surface)',
+                      }}
+                    >
+                      <MiniStageThumbnail doc={tpl.doc} heightPx={248} />
+
+                      <div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '6px',
+                            marginBottom: '6px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span className="m2m-badge m2m-mono">
+                            {tpl.doc.format.aspectRatio} · {dims.width}×{dims.height}
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            {isAlreadyClaimed && (
+                              <span
+                                className="m2m-badge m2m-mono"
+                                style={{
+                                  color: 'var(--m2m-ok)',
+                                  borderColor: 'var(--m2m-border-subtle)',
+                                }}
+                              >
+                                In Projects
+                              </span>
+                            )}
+                            <span
+                              className="m2m-mono"
+                              style={{ fontSize: '10.5px', color: 'var(--m2m-accent-2)' }}
+                            >
+                              {tpl.doc.typography.archetype}
+                            </span>
+                          </div>
+                        </div>
+
+                        <h3 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 700 }}>
+                          {tpl.label}
+                        </h3>
+                        <p
+                          style={{
+                            margin: 0,
+                            fontSize: '12px',
+                            color: 'var(--m2m-text-secondary)',
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {tpl.tagline}
+                        </p>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          className="m2m-btn m2m-btn-primary"
+                          style={{ flex: 1 }}
+                          onClick={() => void handleUseTemplate(tpl.id)}
+                        >
+                          <Sparkles size={13} />{' '}
+                          {isAlreadyClaimed ? 'Open in Studio' : 'Use Template'}
+                        </button>
+                        {isAlreadyClaimed && (
+                          <button
+                            type="button"
+                            className="m2m-btn"
+                            onClick={() => handleStartFreshFromTemplate(tpl.id)}
+                            title="Create a fresh new copy from this template"
+                          >
+                            <Plus size={14} /> New Copy
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* ================= FLOATING ACTION BUTTON (FAB) SPEED DIAL ================= */}
+      {isFabOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setIsFabOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 44,
+            background: 'var(--m2m-overlay-backdrop)',
+            backdropFilter: 'blur(4px)',
+          }}
+        />
+      )}
+
+      <div
+        style={{
+          position: 'fixed',
+          right: '20px',
+          bottom: 'calc(22px + env(safe-area-inset-bottom, 0px))',
+          zIndex: 45,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-end',
+          gap: '10px',
+        }}
+      >
+        {isFabOpen && (
+          <div
+            role="menu"
+            aria-label="Quick Create or Import"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-end',
+              gap: '10px',
+            }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="m2m-btn"
+              onClick={handleTriggerImport}
+              style={{
+                height: '44px',
+                padding: '0 16px',
+                borderRadius: 'var(--m2m-radius-pill)',
+                background: 'var(--m2m-bg-elevated)',
+                border: '1px solid var(--m2m-border-strong)',
+                boxShadow: 'var(--m2m-shadow-high)',
+                fontWeight: 700,
+                fontSize: '13.5px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <Upload size={15} style={{ color: 'var(--m2m-accent-2)' }} />
+              <span>Import</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="m2m-btn m2m-btn-primary"
+              onClick={handleNewBlankFilm}
+              style={{
+                height: '46px',
+                padding: '0 18px',
+                borderRadius: 'var(--m2m-radius-pill)',
+                boxShadow: 'var(--m2m-shadow-high)',
+                fontWeight: 700,
+                fontSize: '13.5px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <Plus size={16} />
+              <span>+ New Motion Film</span>
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          aria-label={isFabOpen ? 'Close Actions Menu' : 'Open Actions Menu'}
+          aria-expanded={isFabOpen}
+          onClick={() => setIsFabOpen((v) => !v)}
+          style={{
+            width: '56px',
+            height: '56px',
+            borderRadius: '999px',
+            border: '1px solid var(--m2m-border-accent)',
+            background: 'var(--m2m-ribbon-gradient)',
+            color: 'var(--m2m-text-on-brand)',
+            boxShadow: 'var(--m2m-shadow-high)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            transition: 'transform 220ms var(--m2m-ease-spring)',
+            transform: isFabOpen ? 'rotate(45deg)' : 'rotate(0deg)',
+          }}
+        >
+          <Plus size={26} />
+        </button>
+      </div>
+
+      {/* ================= DOUBLE-CONFIRMATION MOVE TO TRASH MODAL ================= */}
+      {pendingDeleteState && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Delete Project"
+          onClick={() => setPendingDeleteState(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 85,
+            background: 'var(--m2m-overlay-backdrop)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '430px',
+              background: 'var(--m2m-bg-elevated)',
+              border: `1px solid ${
+                pendingDeleteState.step === 2
+                  ? 'var(--m2m-danger-border)'
+                  : 'var(--m2m-border-strong)'
+              }`,
+              borderRadius: 'var(--m2m-radius-lg)',
+              boxShadow: 'var(--m2m-shadow-high)',
+              padding: '20px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <AlertTriangle
+                  size={18}
+                  style={{
+                    color:
+                      pendingDeleteState.step === 2
+                        ? 'var(--m2m-danger-text)'
+                        : 'var(--m2m-alert-text)',
+                  }}
+                />
+                <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 700 }}>
+                  {pendingDeleteState.step === 1
+                    ? 'Delete Project?'
+                    : 'Final Confirmation — Move to Trash'}
+                </h3>
+              </div>
+              <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
+                Step {pendingDeleteState.step} of 2
+              </span>
+            </div>
+
+            {pendingDeleteState.step === 1 ? (
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: '13px',
+                  color: 'var(--m2m-text-secondary)',
+                  lineHeight: 1.5,
+                }}
+              >
+                Do you want to move{' '}
+                <strong style={{ color: 'var(--m2m-text-primary)' }}>
+                  &ldquo;{pendingDeleteState.project.doc.title}&rdquo;
+                </strong>{' '}
+                to Trash? You can restore it anytime from Trash or Settings within{' '}
+                <strong>{PROJECT_TRASH_RETENTION_DAYS} days</strong>.
+              </p>
+            ) : (
+              <div
+                style={{
+                  padding: '12px',
+                  borderRadius: 'var(--m2m-radius-md)',
+                  background: 'var(--m2m-danger-bg)',
+                  border: '1px solid var(--m2m-danger-border)',
+                  color: 'var(--m2m-danger-text)',
+                  fontSize: '12.5px',
+                  lineHeight: 1.5,
+                }}
+              >
+                Please confirm one more time: <strong>&ldquo;{pendingDeleteState.project.doc.title}&rdquo;</strong>{' '}
+                will move to Trash now and will be{' '}
+                <strong>automatically deleted forever after {PROJECT_TRASH_RETENTION_DAYS} days</strong>{' '}
+                unless you restore it.
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              {pendingDeleteState.step === 1 ? (
+                <>
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    onClick={() => setPendingDeleteState(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="m2m-btn m2m-btn-primary"
+                    onClick={() =>
+                      setPendingDeleteState({
+                        project: pendingDeleteState.project,
+                        step: 2,
+                      })
+                    }
+                  >
+                    <span>Continue</span>
+                    <ArrowRight size={14} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    onClick={() =>
+                      setPendingDeleteState({
+                        project: pendingDeleteState.project,
+                        step: 1,
+                      })
+                    }
+                  >
+                    <RotateCcw size={13} /> Back
+                  </button>
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    style={{
+                      background: 'var(--m2m-danger-border)',
+                      color: 'var(--m2m-text-on-brand)',
+                      borderColor: 'var(--m2m-danger-border)',
+                      fontWeight: 700,
+                    }}
+                    onClick={() => void handleConfirmMoveToTrash()}
+                  >
+                    <Trash2 size={14} /> Move to Trash
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <BrandSetupModal onProjectCreated={(id) => navigate(`/studio/${id}`)} />
     </div>
   );

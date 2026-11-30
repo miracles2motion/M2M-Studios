@@ -1,6 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import { createStarterProjectRecord } from '../data/starterProjects';
 import {
+  PROJECT_TRASH_RETENTION_MS,
   motionDocSchema,
   normalizeMotionDoc,
   projectRecordSchema,
@@ -53,6 +54,12 @@ export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
     sourceTemplateId: typeof candidate.sourceTemplateId === 'string' ? candidate.sourceTemplateId : undefined,
     createdAt: typeof candidate.createdAt === 'number' ? candidate.createdAt : now,
     updatedAt: typeof candidate.updatedAt === 'number' ? candidate.updatedAt : now,
+    trashedAt:
+      typeof candidate.trashedAt === 'number'
+        ? candidate.trashedAt
+        : candidate.trashedAt === null
+        ? null
+        : undefined,
     doc: normalizeMotionDoc(docResult.data),
     rail: Array.isArray(candidate.rail) ? (candidate.rail as ProjectRecord['rail']) : [],
     opLog: Array.isArray(candidate.opLog) ? (candidate.opLog as ProjectRecord['opLog']) : [],
@@ -60,7 +67,30 @@ export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
   };
 }
 
-export async function listProjects(): Promise<ProjectRecord[]> {
+/**
+ * Automatically purges any trashed project whose `trashedAt` age >= 3 days (`PROJECT_TRASH_RETENTION_MS`).
+ */
+export async function purgeExpiredTrashProjects(nowMs = Date.now()): Promise<number> {
+  const db = await getDb();
+  const all = await db.getAll(STORE_PROJECTS);
+  let purgedCount = 0;
+  for (const item of all) {
+    const rec = recoverProjectRecord(item);
+    if (
+      rec &&
+      typeof rec.trashedAt === 'number' &&
+      rec.trashedAt > 0 &&
+      nowMs - rec.trashedAt >= PROJECT_TRASH_RETENTION_MS
+    ) {
+      await db.delete(STORE_PROJECTS, rec.id);
+      purgedCount += 1;
+    }
+  }
+  return purgedCount;
+}
+
+export async function listProjects(nowMs = Date.now()): Promise<ProjectRecord[]> {
+  await purgeExpiredTrashProjects(nowMs);
   const db = await getDb();
   const all = await db.getAll(STORE_PROJECTS);
   const recovered: ProjectRecord[] = [];
@@ -79,7 +109,63 @@ export async function listProjects(): Promise<ProjectRecord[]> {
     }
     return [];
   }
-  return recovered.sort((a, b) => b.updatedAt - a.updatedAt);
+  return recovered
+    .filter((p) => !p.trashedAt)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function listTrashedProjects(nowMs = Date.now()): Promise<ProjectRecord[]> {
+  await purgeExpiredTrashProjects(nowMs);
+  const db = await getDb();
+  const all = await db.getAll(STORE_PROJECTS);
+  const trashed: ProjectRecord[] = [];
+  for (const item of all) {
+    const rec = recoverProjectRecord(item);
+    if (rec && typeof rec.trashedAt === 'number' && rec.trashedAt > 0) {
+      trashed.push(rec);
+    }
+  }
+  return trashed.sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
+}
+
+export async function moveProjectToTrash(
+  id: string,
+  trashedAtMs = Date.now()
+): Promise<ProjectRecord | null> {
+  const existing = await getProject(id);
+  if (!existing) return null;
+  const db = await getDb();
+  const sanitized = redactSecrets({
+    ...existing,
+    doc: normalizeMotionDoc(existing.doc),
+    trashedAt: trashedAtMs,
+  });
+  await db.put(STORE_PROJECTS, sanitized);
+  return sanitized;
+}
+
+export async function restoreProjectFromTrash(id: string): Promise<ProjectRecord | null> {
+  const existing = await getProject(id);
+  if (!existing) return null;
+  const db = await getDb();
+  const restored: ProjectRecord = {
+    ...existing,
+    trashedAt: null,
+    updatedAt: Date.now(),
+    doc: normalizeMotionDoc(existing.doc),
+  };
+  const sanitized = redactSecrets(restored);
+  await db.put(STORE_PROJECTS, sanitized);
+  return sanitized;
+}
+
+export async function emptyTrashedProjects(): Promise<number> {
+  const trashed = await listTrashedProjects();
+  const db = await getDb();
+  for (const rec of trashed) {
+    await db.delete(STORE_PROJECTS, rec.id);
+  }
+  return trashed.length;
 }
 
 export async function getProject(id: string): Promise<ProjectRecord | null> {
@@ -113,6 +199,7 @@ export async function duplicateProject(id: string): Promise<ProjectRecord | null
     ...JSON.parse(JSON.stringify(existing)),
     id: `proj_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     sourceTemplateId: undefined,
+    trashedAt: null,
     createdAt: now,
     updatedAt: now,
     doc: {

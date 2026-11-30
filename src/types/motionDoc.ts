@@ -1018,11 +1018,15 @@ export const renderDiagnosticEntrySchema = z.object({
 });
 export type RenderDiagnosticEntry = z.infer<typeof renderDiagnosticEntrySchema>;
 
+export const PROJECT_TRASH_RETENTION_DAYS = 3;
+export const PROJECT_TRASH_RETENTION_MS = PROJECT_TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
 export const projectRecordSchema = z.object({
   id: z.string().min(1),
   sourceTemplateId: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
+  trashedAt: z.number().nullable().optional(),
   doc: motionDocSchema,
   blueprint: z
     .object({
