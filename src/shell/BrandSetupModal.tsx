@@ -3,6 +3,7 @@ import { Check, Palette, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
 import { STARTER_TEMPLATES } from '../data/starterProjects';
 import { DEFAULT_M2_BRAND, useStudioStore } from '../store/studioStore';
 import { aspectRatioSchema, type AspectRatio } from '../types/motionDoc';
+import { HexColorField } from './HexColorField';
 
 interface BrandSetupModalProps {
   onProjectCreated?: (projectId: string) => void;
@@ -163,35 +164,16 @@ export const BrandSetupModal: React.FC<BrandSetupModalProps> = ({ onProjectCreat
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div>
-                <label className="m2m-label">Primary Brand Colour</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <input
-                    type="color"
-                    value={draftAccent}
-                    onChange={(e) => setDraftAccent(e.target.value)}
-                    style={{ width: '44px', height: '36px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                  />
-                  <span className="m2m-mono" style={{ fontSize: '12px' }}>
-                    {draftAccent.toUpperCase()}
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="m2m-label">Secondary Accent</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <input
-                    type="color"
-                    value={draftSecondary}
-                    onChange={(e) => setDraftSecondary(e.target.value)}
-                    style={{ width: '44px', height: '36px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                  />
-                  <span className="m2m-mono" style={{ fontSize: '12px' }}>
-                    {draftSecondary.toUpperCase()}
-                  </span>
-                </div>
-              </div>
+              <HexColorField
+                label="Primary Brand Colour"
+                value={draftAccent}
+                onChange={(hex) => setDraftAccent(hex)}
+              />
+              <HexColorField
+                label="Secondary Accent"
+                value={draftSecondary}
+                onChange={(hex) => setDraftSecondary(hex)}
+              />
             </div>
 
             <div>
@@ -359,34 +341,26 @@ export const BrandSetupModal: React.FC<BrandSetupModalProps> = ({ onProjectCreat
                   gap: '10px',
                 }}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '8px', alignItems: 'end' }}>
-                  <div>
-                    <label className="m2m-label">Brand Name</label>
-                    <input
-                      className="m2m-input"
-                      value={draftName}
-                      onChange={(e) => setDraftName(e.target.value)}
-                      placeholder="Client / Brand"
-                    />
-                  </div>
-                  <div>
-                    <label className="m2m-label">Primary</label>
-                    <input
-                      type="color"
-                      value={draftAccent}
-                      onChange={(e) => setDraftAccent(e.target.value)}
-                      style={{ width: '100%', height: '34px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                    />
-                  </div>
-                  <div>
-                    <label className="m2m-label">Secondary</label>
-                    <input
-                      type="color"
-                      value={draftSecondary}
-                      onChange={(e) => setDraftSecondary(e.target.value)}
-                      style={{ width: '100%', height: '34px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                    />
-                  </div>
+                <div>
+                  <label className="m2m-label">Brand Name</label>
+                  <input
+                    className="m2m-input"
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    placeholder="Client / Brand"
+                  />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <HexColorField
+                    label="Primary Hex"
+                    value={draftAccent}
+                    onChange={(hex) => setDraftAccent(hex)}
+                  />
+                  <HexColorField
+                    label="Secondary Hex"
+                    value={draftSecondary}
+                    onChange={(hex) => setDraftSecondary(hex)}
+                  />
                 </div>
               </div>
             )}

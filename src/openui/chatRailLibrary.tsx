@@ -833,9 +833,20 @@ export function synthesizeOfflineStageFromStoryboard(opts: {
   shots: Array<Record<string, unknown>>;
 }): string {
   const is3D = opts.renderMode === '3dTactileClay' || opts.renderMode === 'hybridCinema';
-  const mood = is3D ? 'obsidianInk' : 'warmPaper';
-  const bgFamily = is3D ? 'materialStock' : 'grid';
-  const bgPreset = is3D ? 'obsidianAnodized' : 'swissHairlineGrid';
+  const topicText = `${opts.title} ${opts.shots.map((s) => String(s.headline ?? '')).join(' ')}`.toLowerCase();
+  const isSecurityOrWeb3 = /\b(web3|crypto|wallet|key|vault|security|ai|protocol|agent)\b/.test(topicText);
+  const isEditorial = /\b(essay|story|creator|book|pacing|journal|calm|editorial)\b/.test(topicText);
+
+  const mood = isEditorial ? 'warmPaper' : isSecurityOrWeb3 ? 'mineralSlate' : is3D ? 'obsidianInk' : 'warmPaper';
+  const bgFamily = isEditorial ? 'grid' : isSecurityOrWeb3 ? 'grid' : is3D ? 'shader' : 'grid';
+  const bgPreset = isEditorial
+    ? 'swissHairlineGrid'
+    : isSecurityOrWeb3
+    ? 'isometricBlueprint'
+    : is3D
+    ? 'silkFolds'
+    : 'swissHairlineGrid';
+  const fontArch = isEditorial ? 'editorialAuthority' : isSecurityOrWeb3 ? 'systemsMono' : 'precisionGrotesk';
   const isWide = opts.aspectRatio === '16:9' || opts.aspectRatio === '4:3' || opts.aspectRatio === '5:4';
 
   const lines: string[] = [
@@ -843,12 +854,12 @@ export function synthesizeOfflineStageFromStoryboard(opts: {
       opts.renderMode
     )}, ${JSON.stringify(mood)}, ${JSON.stringify(bgFamily)}, ${JSON.stringify(
       bgPreset
-    )}, "geometricModern", "warmTactile", 120, false)`,
+    )}, ${JSON.stringify(fontArch)}, "cleanGlass", 120, false)`,
   ];
 
-  const assemblies = ['FocusCoreDome', 'ClayDominoChain', 'SdfHardwarePod', 'Tower3DBars', 'ExpressiveClayOrb'];
-  const widgets = ['DualRailEasing', 'SparklineTrend', 'ProcessFlow', 'BeforeAfterWipe', 'BentoRevealGrid'];
-  const transitions = ['floodShapeMorph', 'magicMoveMorph', 'whipPanDirectional', 'softScaleThrough', 'blurCrossfade'];
+  const assemblies = ['SdfHardwarePod', 'ClayDominoChain', 'Vault3DSafe', 'Tower3DBars', 'ClockworkGears3D'];
+  const widgets = ['CodeDiffWindow', 'SparklineTrend', 'LockSecurity', 'DualRailEasing', 'ProcessFlow'];
+  const transitions = ['zPortalFlyThrough', 'whipPanDirectional', 'magicMoveMorph', 'focusRackDissolve', 'blurCrossfade'];
 
   const beatRefs: string[] = [];
 
@@ -896,14 +907,16 @@ export function synthesizeOfflineStageFromStoryboard(opts: {
       if (is3D && i % 2 === 0) {
         const asm = assemblies[i % assemblies.length];
         lines.push(
-          `l${n}_2 = Model3DLayer(${JSON.stringify(asm)}, "pixarSoftClay", "", ${propX}, ${propY}, 56, 1.0, "popSpring")`
+          `l${n}_2 = Model3DLayer(${JSON.stringify(asm)}, "pixarSoftClay", "", ${propX}, ${propY}, ${
+            isWide ? 42 : 56
+          }, 1.0, "popSpring", "accent")`
         );
       } else {
         const wk = widgets[i % widgets.length];
         lines.push(
           `l${n}_2 = WidgetLayer(${JSON.stringify(wk)}, "", "", "", [], [], ${propX}, ${propY}, ${
-            isWide ? 44 : 82
-          }, "slideUp")`
+            isWide ? 42 : 82
+          }, ${JSON.stringify(isWide ? 'slideRight' : 'slideUp')})`
         );
       }
 

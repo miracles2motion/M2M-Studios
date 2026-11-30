@@ -22,6 +22,8 @@ import {
   extractOpenUICodeAndReasoning,
 } from '../openui/motionStageLibrary';
 import { healAndLintAIDoc, lintMotionDoc } from '../ops/lintMotionDoc';
+import { normalizeHexInput } from '../shell/HexColorField';
+import { useStudioStore } from '../store/studioStore';
 import { stageLayerSchema } from '../types/motionDoc';
 
 describe('Milestone 4 — OpenUI Lang Compiler, mergeStatements Patcher, Auto-Healer & aiFlightLog', () => {
@@ -309,5 +311,83 @@ root = MotionVideo("Momentum Film", cfg, [b1])
     expect(exportedJson).toContain('"fnv1a_1234abcd"');
     expect(exportedJson).not.toContain('sk-proj-SECRET1234567890ABCDEFGHIJKLMN');
     expect(exportedJson).toContain('[REDACTED]');
+  });
+
+  it('M4.1: supports live 3/6-digit hex colour input, full studio palette prompt, anti-grey-orb healer, vibrant 3D colorTone, clean beat selection & 9:16<->16:9 reflow', async () => {
+    // 1. Live Hex Color Field normalization (3-char shorthand + 6-char with or without `#`)
+    expect(normalizeHexInput('#7c5cff')).toBe('#7C5CFF');
+    expect(normalizeHexInput('00d2b4')).toBe('#00D2B4');
+    expect(normalizeHexInput('#f80')).toBe('#FF8800');
+    expect(normalizeHexInput('75F')).toBe('#7755FF');
+    expect(normalizeHexInput('#7C5C')).toBeNull();
+
+    // 2. Full Studio Palette exposed in OpenUI stage system prompt (zero fake widget names!)
+    const baseDoc = createBlankProjectRecord().doc;
+    const sysPrompt = buildMotionStageSystemPrompt({
+      editMode: false,
+      currentOpenUiProgram: docToOpenUILang(baseDoc),
+      lockedSummary: [],
+    });
+    expect(sysPrompt).toContain('silkFolds');
+    expect(sysPrompt).toContain('isometricBlueprint');
+    expect(sysPrompt).toContain('cottonRagWatercolor');
+    expect(sysPrompt).toContain('LockSecurity');
+    expect(sysPrompt).toContain('zPortalFlyThrough');
+    expect(sysPrompt).not.toContain('WalletKey');
+    expect(sysPrompt).not.toContain('DonutMetric');
+
+    // 3. Synonym widget mapping (`WalletKey` -> `LockSecurity`), vibrant `accent` 3D tone,
+    //    Topic-Driven Atmosphere Diversifier (`obsidianAnodized` -> `isometricBlueprint`),
+    //    and Anti-Grey-Ball CTA cleaner (`circleOrb` -> `pillLine`)
+    const rawWeb3OpenUI = [
+      'cfg = StageConfig("9:16", "hybridCinema", "obsidianInk", "materialStock", "obsidianAnodized", "geometricModern", "warmTactile", 120, false)',
+      'c1 = CameraShot("heroTiltReveal", 8, -10, 0, 1.04, 0.18)',
+      'l1_1 = TextLayer("Your *keys*, your crypto vault.", "hero", 50, 26, 82, "center", 6.2, "primary", "wordBlurRise")',
+      'l1_2 = WidgetLayer("WalletKey", "Private Keys", "Your Seed", "Verified", [], [98, 92, 100], 50, 66, 82, "fadeScaleUp")',
+      'b1 = Beat("hook", 3.2, [l1_1, l1_2], "floodShapeMorph", c1, "Your keys, your crypto vault.")',
+      'c2 = CameraShot("isometricLeft", 8, -10, 0, 1.04, 0.18)',
+      'l2_1 = TextLayer("Hardware *isolation* stops phishing.", "title", 50, 26, 82, "center", 5.8, "primary", "wordBlurRise")',
+      'l2_2 = Model3DLayer("Vault3DSafe", "pixarSoftClay", "", 50, 65, 58, 1.0, "popSpring")',
+      'b2 = Beat("mechanism", 3.2, [l2_1, l2_2], "magicMoveMorph", c2, "Hardware isolation stops phishing.")',
+      'c3 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
+      'l3_1 = TextLayer("Own your *wallet* today.", "hero", 50, 28, 80, "center", 6.2, "primary", "scaleSnapLock")',
+      'l3_2 = ShapeLayer("circleOrb", "primary", "solid", 50, 68, 38)',
+      'b3 = Beat("cta", 2.8, [l3_1, l3_2], "blurCrossfade", c3, "")',
+      'root = MotionVideo("Web3 Self-Custody Vault", cfg, [b1, b2, b3])',
+    ].join('\n');
+
+    const compiled = compileOpenUILangToDoc({
+      rawModelOutput: rawWeb3OpenUI,
+      baseDoc,
+      streaming: false,
+    });
+    expect(compiled.doc).not.toBeNull();
+    expect(compiled.doc!.beats[0].layers[1].widgetKind).toBe('LockSecurity');
+    expect(compiled.doc!.beats[1].layers[1].colorTone).toBe('accent');
+
+    const healed = healAndLintAIDoc(compiled.doc!, undefined);
+    expect(healed.doc.background.preset).toBe('isometricBlueprint');
+    expect(healed.doc.beats[2].layers[1].shapeKind).toBe('pillLine');
+    expect(healed.doc.beats[2].layers[0].y).toBe(48);
+
+    // 4. Clean beat preview (`selectedLayerId === null`) + smart `9:16` -> `16:9` split reflow
+    const created = await useStudioStore.getState().createNewProject('editorial-pacing-9x16');
+    expect(useStudioStore.getState().selectedLayerId).toBeNull();
+    useStudioStore.getState().selectBeat(created.doc.beats[1].id);
+    expect(useStudioStore.getState().selectedLayerId).toBeNull();
+
+    useStudioStore.getState().setProjectAspectRatio('16:9');
+    const reflowedBeat2 = useStudioStore.getState().activeProject!.doc.beats[1];
+    expect(reflowedBeat2.layers[0].x).toBe(30);
+    expect(reflowedBeat2.layers[1].x).toBe(74);
+
+    // 5. Continuous 25.1s dark-stage video segments into ~8 snappy ~3.1s beats (never 5.0s slides!)
+    const smoothSamples = Array.from({ length: 12 }, (_, i) => ({
+      timeSec: Number(((i / 11) * 25.1).toFixed(1)),
+      lumaGrid: [24, 26, 25, 24],
+    }));
+    const smoothShots = segmentShotsFromLumaSamples(smoothSamples, 25.1);
+    expect(smoothShots.length).toBeGreaterThanOrEqual(7);
+    expect(smoothShots[0].durationSec).toBeLessThanOrEqual(3.6);
   });
 });

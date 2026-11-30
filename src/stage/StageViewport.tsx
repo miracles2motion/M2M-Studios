@@ -528,7 +528,8 @@ export function StageLayerVisual({
       );
     }
     if (sk === 'circleOrb') {
-      const d = mu * 18 * hMul;
+      const d = mu * 16 * hMul;
+      const orbTone = layer.colorTone === 'primary' ? palette.fgAccent : toneColor;
       return (
         <div
           style={{
@@ -539,8 +540,10 @@ export function StageLayerVisual({
             background:
               layer.fillMode === 'outline'
                 ? 'transparent'
-                : `radial-gradient(circle at 35% 30%, ${toneColor}CC, ${toneColor}22)`,
-            border: layer.fillMode === 'outline' ? `2.5px solid ${toneColor}` : undefined,
+                : `radial-gradient(circle at 32% 28%, ${orbTone}55, ${orbTone}14 68%, transparent 100%)`,
+            border: `2px solid ${orbTone}99`,
+            boxShadow: `0 0 28px ${orbTone}33, inset 0 0 18px ${orbTone}26`,
+            backdropFilter: 'blur(6px)',
           }}
         />
       );

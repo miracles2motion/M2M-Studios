@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Clapperboard,
@@ -104,6 +104,7 @@ export const AgentRailPanel: React.FC = () => {
 
   const abortRef = useRef<AbortController | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const chatFeedRef = useRef<HTMLDivElement | null>(null);
 
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
@@ -122,6 +123,14 @@ export const AgentRailPanel: React.FC = () => {
   const selectAllSceneLayers = useStudioStore((s) => s.selectAllSceneLayers);
   const centralizeSelectedLayers = useStudioStore((s) => s.centralizeSelectedLayers);
   const recordAIFlight = useStudioStore((s) => s.recordAIFlight);
+
+  const railLen = activeProject?.rail.length ?? 0;
+  useEffect(() => {
+    const el = chatFeedRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [railLen, isStreaming]);
 
   if (!activeProject) return null;
 
@@ -1245,8 +1254,27 @@ export const AgentRailPanel: React.FC = () => {
             color: 'var(--m2m-text-primary)',
           }}
         >
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {statusLabel || 'Streaming OpenUI Lang...'}
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {isStreaming && (
+              <span className="m2m-director-dots" aria-hidden="true">
+                <span className="m2m-director-dot" />
+                <span className="m2m-director-dot" />
+                <span className="m2m-director-dot" />
+                <span className="m2m-director-dot" />
+              </span>
+            )}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {statusLabel || 'Streaming OpenUI Lang...'}
+            </span>
           </span>
           {isStreaming && (
             <button
@@ -1271,6 +1299,7 @@ export const AgentRailPanel: React.FC = () => {
 
       {/* Conversation + Interactive OpenUI `<Renderer>` Cards */}
       <div
+        ref={chatFeedRef}
         className="m2m-scroll"
         style={{
           flex: 1,
@@ -1284,6 +1313,8 @@ export const AgentRailPanel: React.FC = () => {
         {activeProject.rail.map((entry) => {
           const isUser = entry.role === 'user';
           const hasOpenUICard = Boolean(entry.openUiCode && entry.openUiCode.trim().length > 0);
+          const isThisCardWaitingFirstToken =
+            isStreaming && streamingCardId === entry.id && !hasOpenUICard;
           return (
             <div
               key={entry.id}
@@ -1330,6 +1361,32 @@ export const AgentRailPanel: React.FC = () => {
 
               {entry.text && <div>{entry.text}</div>}
 
+              {isThisCardWaitingFirstToken && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '9px',
+                    padding: '8px 10px',
+                    borderRadius: 'var(--m2m-radius-sm)',
+                    background: 'var(--m2m-bg-elevated)',
+                    border: '1px solid var(--m2m-border-accent)',
+                    fontSize: '11.5px',
+                    color: 'var(--m2m-text-secondary)',
+                  }}
+                >
+                  <span className="m2m-director-dots" aria-label="AI Director is thinking">
+                    <span className="m2m-director-dot" />
+                    <span className="m2m-director-dot" />
+                    <span className="m2m-director-dot" />
+                    <span className="m2m-director-dot" />
+                  </span>
+                  <span>{statusLabel || 'Director is drafting shot blueprint...'}</span>
+                </div>
+              )}
+
               {hasOpenUICard && entry.openUiCode && (
                 <OpenUIRailCardRenderer
                   openUiCode={entry.openUiCode}
@@ -1341,6 +1398,50 @@ export const AgentRailPanel: React.FC = () => {
             </div>
           );
         })}
+
+        {/* Dedicated Live Director Working Bubble (Stage Build, Vision Analysis, Backdrop, Direct Edits) */}
+        {isStreaming && !streamingCardId && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="director-thinking-bubble"
+            style={{
+              alignSelf: 'stretch',
+              padding: '10px 12px',
+              borderRadius: 'var(--m2m-radius-md)',
+              background: 'var(--m2m-bg-inset)',
+              border: '1px solid var(--m2m-border-accent)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '7px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: '10.5px',
+                fontFamily: 'var(--m2m-font-mono)',
+                color: 'var(--m2m-text-brand)',
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <Sparkles size={11} style={{ color: 'var(--m2m-accent-2)' }} />
+                <span>DIRECTOR WORKING</span>
+              </span>
+              <span className="m2m-director-dots" aria-label="AI Director is working">
+                <span className="m2m-director-dot" />
+                <span className="m2m-director-dot" />
+                <span className="m2m-director-dot" />
+                <span className="m2m-director-dot" />
+              </span>
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--m2m-text-secondary)' }}>
+              {statusLabel || 'Choreographing stage layers, camera & transitions...'}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Prompt Input */}

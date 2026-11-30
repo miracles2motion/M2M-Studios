@@ -58,7 +58,7 @@ const noopRenderer = () => null;
 export const StageConfigComp = defineComponent({
   name: 'StageConfig',
   description:
-    'Global film configuration: aspectRatio ("9:16"|"16:9"|"1:1"|"4:5"|"5:4"|"4:3"), renderMode ("2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema"), stageMood ("warmPaper"|"alabasterGrid"|"obsidianInk"|"editorialIvory"|"mineralSlate"|"brandWash"), bgFamily ("grid"|"materialStock"|"shader"|"threeWorld"|"morphIllustration"|"photo"), bgPreset, typeArchetype ("precisionGrotesk"|"geometricModern"|"editorialAuthority"|"swissKinetic"|"humanistCreator"|"systemsMono"), soundPack ("warmTactile"|"cleanGlass"|"editorialAnalog"|"silent"), bpm (97|110|120|128), seamlessLoop.',
+    'Global film art direction. aspectRatio: "9:16"|"16:9"|"1:1"|"4:5"|"5:4"|"4:3". renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (7): "obsidianInk"|"warmPaper"|"editorialIvory"|"mineralSlate"|"studioCyclorama"|"alabasterGrid"|"brandWash". bgFamily & bgPreset (33 curated grounds — NEVER pick obsidianAnodized by default!): (1) bgFamily="shader" -> "silkFolds"|"auroraCurtains"|"flutedGlassRefraction"|"topographicSeismic"|"volumetricGodRays"|"waterCaustics"|"bayerOrderedDither"|"halftoneScreen"|"lineEngraving"; (2) bgFamily="grid" -> "swissHairlineGrid"|"crosshairLedger"|"dotMatrixMargin"|"isometricBlueprint"|"perspectiveHorizonGrid"|"gridPulseBeams"|"concentricArcs"; (3) bgFamily="materialStock" -> "warmPaperClassic"|"cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"wovenBookcloth"|"brushedTitanium"|"obsidianAnodized"|"corrugatedCardboard"; (4) bgFamily="threeWorld" (use only when NO foreground Model3DLayer) -> "dotTerrainWave"|"dottedGlobe3D"|"architecturalSunlitBlinds"|"painterlyRidgelines"|"kineticMonoliths3D"|"orbitalRings3D"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "precisionGrotesk"|"geometricModern"|"editorialAuthority"|"swissKinetic"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128.',
   props: z.object({
     aspectRatio: z.string(),
     renderMode: z.string(),
@@ -76,7 +76,7 @@ export const StageConfigComp = defineComponent({
 export const CameraShotComp = defineComponent({
   name: 'CameraShot',
   description:
-    'Virtual 6-DoF camera rig for a beat. Presets: "frontClean", "gentleDrift", "isometricLeft", "isometricRight", "heroTiltReveal", "dutchEditorial", "macroCursorZoom", "topDownTabletop", "orbitSweep". Keep |pitchX|<=28, |yawY|<=28 when readable text is on stage; lock CTA end-card to 0 deg.',
+    'Virtual 6-DoF camera rig for a beat. Exact presets (9): "frontClean", "gentleDrift", "isometricLeft", "isometricRight", "heroTiltReveal", "dutchEditorial", "macroCursorZoom", "topDownTabletop", "orbitSweep". Vary camera direction across consecutive beats (e.g. isometricLeft -> gentleDrift -> isometricRight -> frontClean). Keep |pitchX|<=24, |yawY|<=24; lock final CTA beat to CameraShot("frontClean", 0, 0, 0, 1.0, 0).',
   props: z.object({
     preset: z.string(),
     pitchX: z.number().optional(),
@@ -91,7 +91,7 @@ export const CameraShotComp = defineComponent({
 export const TextLayerComp = defineComponent({
   name: 'TextLayer',
   description:
-    '2D kinetic typography block. Use *word* for brand accent highlight, ~phrase~ for underline, and / for intentional line breaks. Roles: "hero", "title", "subtitle", "caption", "monoLabel". Coordinates x, y are stage percentages (12..88). NEVER create generic eyebrow pills.',
+    '2D kinetic typography block. Wrap 1-2 key impact words in *asterisks* for brand accent color, ~tilde~ for underline, and / for intentional line breaks. Roles: "hero"|"title"|"subtitle"|"caption"|"monoLabel". Exact entrance options (9): "wordBlurRise"|"editorialMaskSlide"|"scaleSnapLock"|"focusPull"|"slideLeft"|"slideRight"|"slideUp"|"popSpring"|"none".',
   props: z.object({
     text: z.string(),
     textRole: z.string().optional(),
@@ -109,7 +109,7 @@ export const TextLayerComp = defineComponent({
 export const MetricLayerComp = defineComponent({
   name: 'MetricLayer',
   description:
-    'Tabular count-up hero number or statistic (e.g. "94%", "2.4x", "23 MIN") with optional sub-label.',
+    'Tabular count-up hero number or statistic (e.g. "-68%", "2.4x", "99.99%", "23 MIN") with sub-label. Great for proof/consequence beats! Exact entrance options: "scaleSnapLock"|"popSpring"|"wordBlurRise"|"slideUp".',
   props: z.object({
     metricValue: z.string(),
     metricLabel: z.string().optional(),
@@ -125,7 +125,7 @@ export const MetricLayerComp = defineComponent({
 export const WidgetLayerComp = defineComponent({
   name: 'WidgetLayer',
   description:
-    'Choreographed UI Metaphor Card. widgetKind options: "TimelineKeyframes", "DualRailEasing", "StaggerBars", "JitterGrid", "OdometerStat", "BeforeAfterWipe", "ProcessFlow", "LockSecurity", "WalletKey", "ChatSequence", "FocusSpotlight", "CoinStack", "ToggleChoice", "BarGrowth", "SparklineTrend", "DonutMetric", "CodeDiffWindow", "TerminalRunCard", "ComparisonPair", "BentoRevealGrid".',
+    'Choreographed UI Metaphor Card. Exact widgetKind enum (ONLY use these 17 exact names!): "CodeDiffWindow" (code/config diff lines starting with - or +), "DualRailEasing" (comparing slow/chaotic vs fast/spring), "SparklineTrend" (animated trend curve; values e.g. [24, 38, 52, 76, 94]), "LockSecurity" (vault/key/auth verification badge), "ProcessFlow" (3-step pipeline pills), "BeforeAfterWipe" (split comparison slider), "OdometerStat" (big animated counter), "StaggerBars" (5 rising metric bars), "TimelineKeyframes" (multi-track sequencer), "ChatSequence" (2-3 crisp message bubbles), "FocusSpotlight" (isolated hero signal), "ToggleChoice" (animated switch ON), "BentoRevealGrid" (4-cell bento grid), "LayeredStackFan" (fanned cards), "DeviceFrameCard" (app preview frame). Exact entrance options: "slideRight"|"slideUp"|"popSpring"|"scaleSnapLock"|"focusPull".',
   props: z.object({
     widgetKind: z.string(),
     title: z.string().optional(),
@@ -144,7 +144,7 @@ export const WidgetLayerComp = defineComponent({
 export const Model3DLayerComp = defineComponent({
   name: 'Model3DLayer',
   description:
-    'Volumetric Three.js 3D Pixar-Clay, SDF Hardware, or Beveled Text3D centerpiece. assembly3d options: "ExtrudedText3D" (max 1-3 hero words in text3dContent!), "FocusCoreDome", "SdfHardwarePod", "SdfMetaballSculpture", "SdfMonolithDevice", "ExpressiveClayOrb", "ClayDominoChain", "Tower3DBars", "BouncingMarblesScatter", "Vault3DSafe", "RocketStage3D", "ClockworkGears3D", "CoinStack3D", "ToggleSwitch3D", "BalanceScale3D", "MagnetAttract3D", "FunnelDrop3D", "FloatingIslandPedestal". material3d: "pixarSoftClay"|"glossyVinylToy"|"frostedGlass"|"brushedMetal"|"anodizedDark"|"mattePaperCraft".',
+    'Volumetric Three.js 3D Pixar-Clay, SDF Hardware, or Beveled Text3D centerpiece. Exact assembly3d options (18): "SdfHardwarePod", "SdfMonolithDevice", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "BalanceScale3D", "RocketStage3D", "MagnetAttract3D", "FunnelDrop3D", "ToggleSwitch3D", "Tower3DBars", "FloatingIslandPedestal", "FocusCoreDome", "ExpressiveClayOrb", "BouncingMarblesScatter", "ExtrudedText3D" (max 1-3 hero words in text3dContent!). Exact material3d (5): "pixarSoftClay"|"glossyVinylToy"|"brushedMetal"|"frostedGlass"|"mattePaperCraft". colorTone: "accent" (default vibrant brand color!)|"secondary"|"primary". Avoid SdfMetaballSculpture unless explicitly requested.',
   props: z.object({
     assembly3d: z.string(),
     material3d: z.string().optional(),
@@ -154,6 +154,7 @@ export const Model3DLayerComp = defineComponent({
     widthPct: z.number().optional(),
     scale: z.number().optional(),
     entrance: z.string().optional(),
+    colorTone: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -161,7 +162,7 @@ export const Model3DLayerComp = defineComponent({
 export const ShapeLayerComp = defineComponent({
   name: 'ShapeLayer',
   description:
-    'Geometric callout or accent element. shapeKind: "pillLine"|"circleOrb"|"frameBox"|"arrowRight"|"crosshair"|"highlightBlock".',
+    'Architectural accent line or callout. Exact shapeKind: "pillLine" (crisp horizontal accent rule — great under left-aligned hero copy!)|"arrowRight"|"crosshair"|"frameBox". NEVER place "circleOrb" as a random ball under text or on CTA beats!',
   props: z.object({
     shapeKind: z.string(),
     colorTone: z.string().optional(),
@@ -184,7 +185,7 @@ const AnyStageLayerRef = z.union([
 export const BeatComp = defineComponent({
   name: 'Beat',
   description:
-    'One timed scene shot on the timeline. role: "hook"|"premise"|"mechanism"|"rule"|"consequence"|"cta". durationSec: 2.2..6.5s (average ~3.2s; longer 30s films add more beats rather than slow 6s slides). transitionOut: "blurCrossfade"|"magicMoveMorph"|"zPortalFlyThrough"|"whipPanDirectional"|"irisOriginReveal"|"floodShapeMorph"|"hingedDepthSwing"|"edgeOnOrbitSwap"|"verticalEditorialPush"|"softScaleThrough"|"splitColumnShutter"|"baselineMaskWipe"|"focusRackDissolve"|"worldCameraContinuous".',
+    'One timed scene shot on the timeline. role: "hook"|"premise"|"mechanism"|"rule"|"consequence"|"cta". durationSec: snappy 2.6..3.8s (average ~3.2s; NEVER make slow 5.0s slides — add more beats for longer films!). Exact transitionOut (13): "zPortalFlyThrough"|"whipPanDirectional"|"magicMoveMorph"|"floodShapeMorph"|"focusRackDissolve"|"verticalEditorialPush"|"edgeOnOrbitSwap"|"hingedDepthSwing"|"softScaleThrough"|"splitColumnShutter"|"baselineMaskWipe"|"blurCrossfade"|"worldCameraContinuous". Vary transitions across beats!',
   props: z.object({
     role: z.string(),
     durationSec: z.number(),
@@ -257,26 +258,56 @@ export function buildMotionStageSystemPrompt(opts: {
       preamble:
         'You are the M2M Studio Creative Director & Cinematographer. Output ONLY pure OpenUI Lang statements (no markdown prose outside code, no JSON blobs).',
       additionalRules: [
-        'ANTI-SLOP LAW: Never emit generic eyebrow chips ("01 · RHYTHM LAW") or hardcoded "M2M Studio" brand promo text.',
-        'SPATIAL NON-OVERLAP LAW: Separate multiple layers on the same beat cleanly along Y (e.g., TextLayer at y=26 and WidgetLayer/Model3DLayer at y=66 on 9:16; or split left x=30 / right x=72 on 16:9 widescreen).',
-        'ONE-LOUD-THING HARMONY: If renderMode is "3dTactileClay" or "hybridCinema" with Model3DLayer, choose bgFamily="materialStock" ("obsidianAnodized" or "warmPaperClassic") or "grid", NEVER chaotic shader/threeWorld.',
-        'GOLDEN 3D FONT LAW: ExtrudedText3D text3dContent must be 1-3 short impact tokens max (e.g. "23 MIN", "FOCUS", "94%"), paired with crisp 2D TextLayer copy.',
-        'CINEMATOGRAPHY LAW: Keep |pitchX| <= 28 and |yawY| <= 28 on beats with text; set final CTA beat camera to CameraShot("frontClean", 0, 0, 0, 1).',
+        'ATMOSPHERE & TASTE DIVERSITY LAW (NEVER REPEAT obsidianAnodized!): Tailor StageConfig mood, ground & font to the topic: (A) SaaS / Cloud / DevTools / Launch -> stageMood="obsidianInk", bgFamily="shader", bgPreset="silkFolds" or "flutedGlassRefraction", typeArchetype="precisionGrotesk"; (B) Web3 / Security / AI / Systems -> stageMood="mineralSlate" or "obsidianInk", bgFamily="grid", bgPreset="isometricBlueprint" or "gridPulseBeams" (or bgFamily="shader", bgPreset="auroraCurtains"), typeArchetype="systemsMono" or "geometricModern"; (C) Editorial / Strategy / Essay / Creator -> stageMood="warmPaper" or "editorialIvory", bgFamily="grid", bgPreset="swissHairlineGrid" or bgFamily="materialStock", bgPreset="warmPaperClassic", typeArchetype="editorialAuthority"; (D) Consumer Product / Habits / Tactile 3D -> stageMood="studioCyclorama", bgFamily="materialStock", bgPreset="cottonRagWatercolor" or "brushedTitanium", typeArchetype="swissKinetic".',
+        'CHOREOGRAPHY & COMPOSITION LAW (THE "ZERO-FRICTION EDGE DEPLOYS" STANDARD): On widescreen ("16:9", "5:4", "4:3"), split 2-layer beats asymmetrically: left-aligned TextLayer at x=30, y=48, widthPct=44, align="left" paired with right-hand WidgetLayer/Model3DLayer at x=74, y=50, widthPct=42, entrance="slideRight" or "popSpring". On vertical ("9:16", "4:5"), place TextLayer at x=50, y=27, widthPct=82 and WidgetLayer/Model3DLayer at x=50, y=65, widthPct=82 (58 for Model3DLayer).',
+        'CTA END-CARD PURITY LAW: NEVER place a ShapeLayer("circleOrb", ...) or random floating ball under text or on CTA beats! Final CTA beat must be a bold, centered hero TextLayer at x=50, y=50, widthPct=78, fontSizeMu=7.2, entrance="scaleSnapLock" (optionally accented by a crisp horizontal ShapeLayer("pillLine", "accent", "solid", 50, 64, 28)).',
+        'VIBRANT 3D & WIDGET TASTE LAW: Always set Model3DLayer colorTone to "accent" or "secondary" (never grey "primary"!) and choose structured assemblies ("SdfHardwarePod", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "RocketStage3D", "BalanceScale3D", "FocusCoreDome"). Vary camera presets ("isometricLeft" -> "gentleDrift" -> "isometricRight" -> "frontClean") and transitions ("zPortalFlyThrough", "whipPanDirectional", "magicMoveMorph", "focusRackDissolve") across beats!',
+        'ANTI-SLOP & GOLDEN 3D FONT LAW: Never emit generic eyebrow chips ("01 · RHYTHM LAW") or hardcoded "M2M Studio" self-promo text. ExtrudedText3D text3dContent must be 1-3 short hero words max.',
         opts.lockedSummary.length > 0
           ? `LOCKED PATHS (DO NOT MODIFY): ${opts.lockedSummary.join(', ')}`
           : 'Respect user aspect ratio unless explicitly asked to switch orientation.',
       ],
       examples: [
         [
-          'cfg = StageConfig("9:16", "hybridCinema", "obsidianInk", "materialStock", "obsidianAnodized", "geometricModern", "warmTactile", 120, false)',
-          'c1 = CameraShot("heroTiltReveal", 8, -10, 0, 1.04, 0.18)',
-          'l1_1 = TextLayer("Context switching steals *23 minutes*.", "hero", 50, 25, 82, "center", 6.2, "primary", "wordBlurRise")',
-          'l1_2 = Model3DLayer("FocusCoreDome", "pixarSoftClay", "", 50, 64, 58, 1.0, "popSpring")',
-          'b1 = Beat("hook", 3.2, [l1_1, l1_2], "floodShapeMorph", c1, "Every single ping steals twenty-three minutes of deep focus.", "core-hero")',
-          'c2 = CameraShot("frontClean", 0, 0, 0, 1.0, 0.1)',
-          'l2_1 = TextLayer("Protect *one block* every morning.", "title", 50, 50, 80, "center", 5.8, "primary", "editorialMaskSlide")',
-          'b2 = Beat("cta", 3.0, [l2_1], "blurCrossfade", c2, "Guard one uninterrupted block tomorrow morning.")',
-          'root = MotionVideo("Deep Work Architecture", cfg, [b1, b2])',
+          'cfg = StageConfig("16:9", "2.5dSpatial", "obsidianInk", "shader", "silkFolds", "precisionGrotesk", "cleanGlass", 120, false)',
+          'c1 = CameraShot("isometricLeft", 8, -13, 0, 1.04, 0.22)',
+          'l1_1 = TextLayer("Ship global edge updates in *seconds*, not sprints.", "hero", 29, 48, 44, "left", 6.4, "primary", "wordBlurRise")',
+          'l1_2 = WidgetLayer("CodeDiffWindow", "edge-rollout.ts", "Canary Live", "310 PoPs", ["- region: us-east-only", "+ edge: global-anycast"], [], 74, 50, 42, "slideRight")',
+          'b1 = Beat("hook", 3.4, [l1_1, l1_2], "zPortalFlyThrough", c1, "Ship global edge updates in seconds, not sprints.")',
+          'c2 = CameraShot("gentleDrift", 5, 8, 0, 1.02, 0.18)',
+          'l2_1 = TextLayer("Tail latency drops *-68%* across 310 edge PoPs.", "title", 30, 46, 44, "left", 6.0, "primary", "scaleSnapLock")',
+          'l2_2 = WidgetLayer("SparklineTrend", "P99 Latency", "Global Anycast", "-68% drop", [], [88, 74, 58, 39, 24, 18], 74, 50, 40, "popSpring")',
+          'b2 = Beat("mechanism", 3.4, [l2_1, l2_2], "whipPanDirectional", c2, "Tail latency drops sixty-eight percent worldwide.")',
+          'c3 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
+          'l3_1 = TextLayer("Deploy with *zero downtime* today.", "hero", 50, 50, 76, "center", 7.4, "primary", "scaleSnapLock")',
+          'b3 = Beat("cta", 2.8, [l3_1], "blurCrossfade", c3, "Deploy with zero downtime today.")',
+          'root = MotionVideo("Zero-Friction Edge Deploys", cfg, [b1, b2, b3])',
+        ].join('\n'),
+        [
+          'cfg = StageConfig("9:16", "2.5dSpatial", "warmPaper", "grid", "swissHairlineGrid", "editorialAuthority", "editorialAnalog", 110, false)',
+          'c1 = CameraShot("gentleDrift", 4, -5, 0, 1.02, 0.14)',
+          'l1_1 = TextLayer("Fast cuts feel *frantic*. / Intentional holds feel *inevitable*.", "hero", 48, 44, 82, "left", 7.0, "primary", "editorialMaskSlide")',
+          'l1_2 = ShapeLayer("pillLine", "accent", "solid", 25, 65, 34)',
+          'b1 = Beat("hook", 3.1, [l1_1, l1_2], "verticalEditorialPush", c1, "Fast cuts feel frantic. Intentional holds feel inevitable.")',
+          'c2 = CameraShot("isometricRight", 8, 11, 0, 1.04, 0.18)',
+          'l2_1 = TextLayer("Springs carry real *physical weight*.", "title", 50, 27, 82, "left", 6.0, "primary", "wordBlurRise")',
+          'l2_2 = WidgetLayer("DualRailEasing", "Curve Physics", "Spring Physics", "Linear", [], [], 50, 65, 84, "slideUp")',
+          'b2 = Beat("mechanism", 3.4, [l2_1, l2_2], "focusRackDissolve", c2, "Springs carry real physical weight.")',
+          'c3 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
+          'l3_1 = TextLayer("Give every frame *one clear signal*.", "hero", 50, 50, 80, "center", 7.0, "primary", "scaleSnapLock")',
+          'b3 = Beat("cta", 2.8, [l3_1], "blurCrossfade", c3, "")',
+          'root = MotionVideo("Why Intentional Pacing Wins", cfg, [b1, b2, b3])',
+        ].join('\n'),
+        [
+          'cfg = StageConfig("9:16", "hybridCinema", "studioCyclorama", "materialStock", "cottonRagWatercolor", "swissKinetic", "warmTactile", 120, false)',
+          'c1 = CameraShot("heroTiltReveal", 8, -11, 0, 1.05, 0.2)',
+          'l1_1 = TextLayer("One tiny habit triggers a *chain reaction*.", "hero", 50, 26, 82, "center", 6.2, "primary", "wordBlurRise")',
+          'l1_2 = Model3DLayer("ClayDominoChain", "pixarSoftClay", "", 50, 65, 60, 1.05, "popSpring", "accent")',
+          'b1 = Beat("hook", 3.2, [l1_1, l1_2], "magicMoveMorph", c1, "One tiny habit triggers a chain reaction.", "domino-arc")',
+          'c2 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
+          'l2_1 = TextLayer("Start your *first domino* this morning.", "hero", 50, 50, 80, "center", 7.0, "primary", "scaleSnapLock")',
+          'b2 = Beat("cta", 2.8, [l2_1], "blurCrossfade", c2, "")',
+          'root = MotionVideo("Small Habits Compound", cfg, [b1, b2])',
         ].join('\n'),
       ],
     },
@@ -363,12 +394,13 @@ export function docToOpenUILang(doc: MotionDoc): string {
           )}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.entrance)})`
         );
       } else if (lyr.kind === 'model3d') {
+        const tone3d = lyr.colorTone === 'primary' ? 'accent' : lyr.colorTone;
         lines.push(
           `${lId} = Model3DLayer(${q(lyr.assembly3d ?? 'FocusCoreDome')}, ${q(
             lyr.material3d ?? 'pixarSoftClay'
           )}, ${q(lyr.text3dContent ?? '')}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${n1(
             lyr.scale
-          )}, ${q(lyr.entrance)})`
+          )}, ${q(lyr.entrance)}, ${q(tone3d)})`
         );
       } else {
         lines.push(
@@ -538,8 +570,27 @@ function mapLayerNode(
 
   if (node.typeName === 'WidgetLayer') {
     const validWidgets = cardWidgetKindSchema.options.filter((w) => w !== 'none') as CardWidgetKind[];
-    const wk = pickEnum(validWidgets, p.widgetKind, 'SparklineTrend');
+    const rawKind = typeof p.widgetKind === 'string' ? p.widgetKind.trim() : '';
+    const widgetAliasMap: Record<string, CardWidgetKind> = {
+      WalletKey: 'LockSecurity',
+      KeyVault: 'LockSecurity',
+      SecurityShield: 'LockSecurity',
+      CoinStack: 'StaggerBars',
+      DonutMetric: 'OdometerStat',
+      TerminalRunCard: 'CodeDiffWindow',
+      ComparisonPair: 'BeforeAfterWipe',
+    };
+    const wk = widgetAliasMap[rawKind] ?? pickEnum(validWidgets, rawKind, 'ProcessFlow');
     const defaults = getDefaultWidgetData(wk);
+    const rawEntrance = typeof p.entrance === 'string' ? p.entrance.trim() : '';
+    const entranceAlias: Record<string, (typeof layerEntranceSchema.options)[number]> = {
+      fadeScaleUp: 'scaleSnapLock',
+      staggerFade: 'wordBlurRise',
+    };
+    const resolvedEntrance =
+      entranceAlias[rawEntrance] ??
+      pickEnum(layerEntranceSchema.options, rawEntrance, isWide ? 'slideRight' : 'slideUp');
+
     return stageLayerSchema.parse({
       id,
       kind: 'widget',
@@ -567,9 +618,9 @@ function mapLayerNode(
       x,
       y,
       z,
-      widthPct: typeof p.widthPct === 'number' ? p.widthPct : isWide && totalLayersInBeat > 1 ? 44 : 82,
-      entrance: pickEnum(layerEntranceSchema.options, p.entrance, 'slideUp'),
-      delaySec: layerIndex > 0 ? 0.14 : 0,
+      widthPct: typeof p.widthPct === 'number' ? p.widthPct : isWide && totalLayersInBeat > 1 ? 42 : 82,
+      entrance: resolvedEntrance,
+      delaySec: layerIndex > 0 ? 0.16 : 0,
     });
   }
 
@@ -577,12 +628,17 @@ function mapLayerNode(
     const assembly3d: DioramaAssemblyKind = pickEnum(
       dioramaAssemblySchema.options,
       p.assembly3d,
-      'FocusCoreDome'
+      'SdfHardwarePod'
     );
     const material3d: Material3DPreset = pickEnum(
       material3dPresetSchema.options,
       p.material3d,
       'pixarSoftClay'
+    );
+    const tone3d = pickEnum(
+      ['accent', 'secondary', 'primary'] as const,
+      p.colorTone,
+      'accent'
     );
     return stageLayerSchema.parse({
       id,
@@ -590,6 +646,7 @@ function mapLayerNode(
       name: assembly3d,
       assembly3d,
       material3d,
+      colorTone: tone3d === 'primary' && !p.colorTone ? 'accent' : tone3d,
       text3dContent:
         assembly3d === 'ExtrudedText3D'
           ? typeof p.text3dContent === 'string' && p.text3dContent.trim()
@@ -599,11 +656,12 @@ function mapLayerNode(
       x,
       y,
       z,
-      widthPct: typeof p.widthPct === 'number' ? p.widthPct : 58,
+      widthPct: typeof p.widthPct === 'number' ? p.widthPct : isWide && totalLayersInBeat > 1 ? 42 : 58,
       scale: typeof p.scale === 'number' ? p.scale : 1,
-      spinSpeed: 0,
+      spinSpeed: 0.34,
       squashIntensity: 0,
       entrance: pickEnum(layerEntranceSchema.options, p.entrance, 'popSpring'),
+      delaySec: layerIndex > 0 ? 0.14 : 0,
     });
   }
 

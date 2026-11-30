@@ -21,6 +21,7 @@ import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import { BACKGROUND_PRESETS_BY_FAMILY } from '../stage/StageBackgroundRenderer';
 import { getDefaultWidgetData, WIDGET_FIELD_CONFIG } from '../stage/widgets/MotionWidgets';
 import { useStudioStore } from '../store/studioStore';
+import { HexColorField } from '../shell/HexColorField';
 import {
   aspectRatioSchema,
   backgroundFamilySchema,
@@ -1337,34 +1338,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               YOUR BRAND PALETTE & WATERMARK
             </span>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              <div>
-                <label className="m2m-label">Primary Accent</label>
-                <input
-                  type="color"
-                  value={doc.brandKit.accent}
-                  onChange={(e) =>
-                    mutateDoc('change_brand_accent', `Updated brand accent to ${e.target.value}`, (d) => ({
-                      ...d,
-                      brandKit: { ...d.brandKit, accent: e.target.value },
-                    }))
-                  }
-                  style={{ width: '100%', height: '32px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                />
-              </div>
-              <div>
-                <label className="m2m-label">Secondary Accent</label>
-                <input
-                  type="color"
-                  value={doc.brandKit.secondary}
-                  onChange={(e) =>
-                    mutateDoc('change_brand_secondary', `Updated secondary color to ${e.target.value}`, (d) => ({
-                      ...d,
-                      brandKit: { ...d.brandKit, secondary: e.target.value },
-                    }))
-                  }
-                  style={{ width: '100%', height: '32px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                />
-              </div>
+              <HexColorField
+                label="Primary Accent"
+                value={doc.brandKit.accent}
+                onChange={(hex) =>
+                  mutateDoc('change_brand_accent', `Updated brand accent to ${hex}`, (d) => ({
+                    ...d,
+                    brandKit: { ...d.brandKit, accent: hex },
+                  }))
+                }
+              />
+              <HexColorField
+                label="Secondary Accent"
+                value={doc.brandKit.secondary}
+                onChange={(hex) =>
+                  mutateDoc('change_brand_secondary', `Updated secondary color to ${hex}`, (d) => ({
+                    ...d,
+                    brandKit: { ...d.brandKit, secondary: hex },
+                  }))
+                }
+              />
             </div>
 
             <div

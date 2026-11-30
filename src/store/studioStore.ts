@@ -557,26 +557,100 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setProjectAspectRatio: (aspect, source = 'user') => {
     const proj = get().activeProject;
     if (!proj) return;
+    const prevAspect = proj.doc.format.aspectRatio;
     get().mutateDoc(
       'switch_aspect_ratio',
       `Switched canvas aspect ratio to ${aspect}`,
       (draft) => {
+        const wasWide =
+          prevAspect === '16:9' || prevAspect === '4:3' || prevAspect === '5:4';
+        const isWideTarget =
+          aspect === '16:9' || aspect === '4:3' || aspect === '5:4';
         const isPortraitTarget = aspect === '9:16' || aspect === '4:5';
+
         return {
           ...draft,
           format: { ...draft.format, aspectRatio: aspect },
-          beats: draft.beats.map((b) => ({
-            ...b,
-            layers: b.layers.map((l) => {
-              // Gently keep freeform coordinates inside visible safe bounds on orientation switch
-              const safeX = Math.max(18, Math.min(82, l.x));
-              const safeY = Math.max(16, Math.min(84, l.y));
-              const safeW = isPortraitTarget
-                ? Math.min(86, Math.max(l.widthPct, l.kind === 'text' ? 76 : l.widthPct))
-                : Math.min(78, l.widthPct);
-              return { ...l, x: safeX, y: safeY, widthPct: safeW };
-            }),
-          })),
+          beats: draft.beats.map((b, beatIdx) => {
+            const isFinalCta = beatIdx === draft.beats.length - 1 && b.role === 'cta';
+
+            // Smart 2-layer Portrait -> Widescreen Split Reflow ("Zero-Friction Edge Deploys" standard)
+            if (
+              !wasWide &&
+              isWideTarget &&
+              !isFinalCta &&
+              b.layers.length === 2 &&
+              b.layers[0].kind === 'text' &&
+              b.layers[1].kind !== 'text' &&
+              b.layers[1].kind !== 'shape' &&
+              Math.abs(b.layers[0].x - 50) <= 12 &&
+              Math.abs(b.layers[1].x - 50) <= 12 &&
+              Math.abs(b.layers[0].y - b.layers[1].y) >= 18
+            ) {
+              return {
+                ...b,
+                layers: [
+                  {
+                    ...b.layers[0],
+                    x: 30,
+                    y: 48,
+                    widthPct: 44,
+                    align: 'left',
+                  },
+                  {
+                    ...b.layers[1],
+                    x: 74,
+                    y: 50,
+                    widthPct: Math.min(42, b.layers[1].widthPct),
+                  },
+                ],
+              };
+            }
+
+            // Smart 2-layer Widescreen -> Portrait Stack Reflow
+            if (
+              wasWide &&
+              isPortraitTarget &&
+              !isFinalCta &&
+              b.layers.length === 2 &&
+              b.layers[0].kind === 'text' &&
+              b.layers[1].kind !== 'text' &&
+              b.layers[1].kind !== 'shape' &&
+              b.layers[0].x <= 40 &&
+              b.layers[1].x >= 60
+            ) {
+              return {
+                ...b,
+                layers: [
+                  {
+                    ...b.layers[0],
+                    x: 50,
+                    y: 27,
+                    widthPct: 82,
+                    align: 'center',
+                  },
+                  {
+                    ...b.layers[1],
+                    x: 50,
+                    y: 65,
+                    widthPct: b.layers[1].kind === 'model3d' ? 58 : 82,
+                  },
+                ],
+              };
+            }
+
+            return {
+              ...b,
+              layers: b.layers.map((l) => {
+                const safeX = Math.max(18, Math.min(82, l.x));
+                const safeY = Math.max(16, Math.min(84, l.y));
+                const safeW = isPortraitTarget
+                  ? Math.min(86, Math.max(l.widthPct, l.kind === 'text' ? 76 : l.widthPct))
+                  : Math.min(78, l.widthPct);
+                return { ...l, x: safeX, y: safeY, widthPct: safeW };
+              }),
+            };
+          }),
         };
       },
       source
@@ -598,13 +672,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     const normalized: ProjectRecord = { ...proj, doc: normalizeMotionDoc(proj.doc) };
     const firstBeat = normalized.doc.beats[0];
-    const firstLayerId = firstBeat?.layers[0]?.id ?? null;
     const qa = lintMotionDoc(normalized.doc);
     set({
       activeProject: normalized,
       selectedBeatId: firstBeat?.id ?? null,
-      selectedLayerId: firstLayerId,
-      selectedLayerIds: firstLayerId ? [firstLayerId] : [],
+      selectedLayerId: null,
+      selectedLayerIds: [],
       isMultiSelectMode: false,
       editingLayerId: null,
       undoStack: [],
@@ -737,13 +810,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const list = await listProjects();
     const firstBeat = saved.doc.beats[0];
     const qa = lintMotionDoc(saved.doc);
-    const firstLayerId = firstBeat?.layers[0]?.id ?? null;
     set({
       projects: list,
       activeProject: saved,
       selectedBeatId: firstBeat?.id ?? null,
-      selectedLayerId: firstLayerId,
-      selectedLayerIds: firstLayerId ? [firstLayerId] : [],
+      selectedLayerId: null,
+      selectedLayerIds: [],
       isMultiSelectMode: false,
       editingLayerId: null,
       isOrbitMode: false,
@@ -794,14 +866,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const saved = await saveProject(record);
     const list = await listProjects();
     const firstBeat = saved.doc.beats[0];
-    const firstLayerId = firstBeat?.layers[0]?.id ?? null;
     const qa = lintMotionDoc(saved.doc);
     set({
       projects: list,
       activeProject: saved,
       selectedBeatId: firstBeat?.id ?? null,
-      selectedLayerId: firstLayerId,
-      selectedLayerIds: firstLayerId ? [firstLayerId] : [],
+      selectedLayerId: null,
+      selectedLayerIds: [],
       isMultiSelectMode: false,
       editingLayerId: null,
       undoStack: [],
@@ -818,19 +889,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const proj = get().activeProject;
     if (!proj) return;
     let offset = 0;
-    let chosenBeat: BeatNode | undefined;
     for (const b of proj.doc.beats) {
       if (b.id === beatId) {
-        chosenBeat = b;
         break;
       }
       offset += b.durationSec;
     }
-    const firstLayerId = chosenBeat?.layers[0]?.id ?? null;
     set({
       selectedBeatId: beatId,
-      selectedLayerId: firstLayerId,
-      selectedLayerIds: firstLayerId ? [firstLayerId] : [],
+      selectedLayerId: null,
+      selectedLayerIds: [],
       editingLayerId: null,
       currentTimeSec: Number(offset.toFixed(2)),
     });
@@ -1747,8 +1815,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({
       activeProject: updatedProject,
       selectedBeatId: nextBeat?.id ?? null,
-      selectedLayerId: nextBeat?.layers[0]?.id ?? null,
-      selectedLayerIds: nextBeat?.layers[0]?.id ? [nextBeat.layers[0].id] : [],
+      selectedLayerId: null,
+      selectedLayerIds: [],
       qaReport: qa,
     });
     void saveProject(updatedProject).then(() =>

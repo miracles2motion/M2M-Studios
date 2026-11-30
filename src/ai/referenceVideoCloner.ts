@@ -70,16 +70,17 @@ export function segmentShotsFromLumaSamples(
     }
     const meanAbsDiff = len > 0 ? diffSum / len : 0;
     const sinceLastCut = samples[i].timeSec - cutTimes[cutTimes.length - 1];
-    if (meanAbsDiff >= 24 && sinceLastCut >= 1.8 && clampedTotal - samples[i].timeSec >= 1.6) {
+    if (meanAbsDiff >= 18 && sinceLastCut >= 1.8 && clampedTotal - samples[i].timeSec >= 1.6) {
       cutTimes.push(Number(samples[i].timeSec.toFixed(1)));
     }
   }
 
-  // Ensure at least 4 clean beats if video was a single continuous camera take
-  if (cutTimes.length < 3) {
-    const step = clampedTotal / 5;
+  // Ensure snappy ~3.1s studio beats (4..9 beats) if video used smooth dark-stage motion transitions
+  if (cutTimes.length < 4) {
+    const targetBeats = Math.max(4, Math.min(9, Math.round(clampedTotal / 3.2)));
+    const step = clampedTotal / targetBeats;
     cutTimes.length = 0;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < targetBeats; i++) {
       cutTimes.push(Number((i * step).toFixed(1)));
     }
   }

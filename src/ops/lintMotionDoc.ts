@@ -107,16 +107,17 @@ export function lintMotionDoc(rawDoc: MotionDoc): QAReport {
     penalty += 8;
   }
 
-  // 4. One-Loud-Thing Harmony Law
-  if (
-    (doc.renderMode === '3dTactileClay' || doc.renderMode === 'hybridCinema') &&
-    (doc.background.family === 'shader' || doc.background.family === 'threeWorld')
-  ) {
+  // 4. One-Loud-Thing Harmony Law (prevent competing 3D worlds or noisy dither behind 3D foregrounds)
+  const noisyGroundBehind3D =
+    doc.background.family === 'threeWorld' ||
+    doc.background.preset === 'bayerOrderedDither' ||
+    doc.background.preset === 'halftoneScreen';
+  if ((doc.renderMode === '3dTactileClay' || doc.renderMode === 'hybridCinema') && noisyGroundBehind3D) {
     checks.push({
       id: 'one-loud-thing',
       severity: 'warn',
       category: 'harmony',
-      message: 'One-Loud-Thing Rule: Pair dense 3D foregrounds with calm material or cyclorama grounds.',
+      message: 'One-Loud-Thing Rule: Avoid competing 3D worlds or heavy dither behind 3D foregrounds.',
     });
     penalty += 8;
   }
@@ -224,26 +225,66 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
     };
   }
 
-  // 2. One-Loud-Thing Harmony Auto-Healer
+  // 2. One-Loud-Thing Harmony & Topic-Driven Atmosphere Diversifier
   const has3DForeground =
     doc.renderMode === '3dTactileClay' ||
     doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d'));
 
-  if (
-    has3DForeground &&
-    (doc.background.family === 'shader' || doc.background.family === 'threeWorld')
-  ) {
+  const isCompeting3DGround =
+    doc.background.family === 'threeWorld' ||
+    doc.background.preset === 'bayerOrderedDither' ||
+    doc.background.preset === 'halftoneScreen';
+
+  if (has3DForeground && isCompeting3DGround) {
     const prevPreset = doc.background.preset;
     const isDarkMood =
       doc.background.stageMood === 'obsidianInk' || doc.background.stageMood === 'mineralSlate';
-    doc.background.family = 'materialStock';
-    doc.background.preset = isDarkMood ? 'obsidianAnodized' : 'warmPaperClassic';
+    doc.background.family = isDarkMood ? 'shader' : 'materialStock';
+    doc.background.preset = isDarkMood ? 'silkFolds' : 'warmPaperClassic';
     autoHealed.push(
-      `One-Loud-Thing Harmony: calmed ground "${prevPreset}" -> "${doc.background.preset}" behind 3D foreground`
+      `One-Loud-Thing Harmony: calmed competing ground "${prevPreset}" -> "${doc.background.preset}" behind 3D foreground`
     );
+  } else if (
+    doc.background.preset === 'obsidianAnodized' &&
+    (!baseDoc || baseDoc.background.preset !== 'obsidianAnodized')
+  ) {
+    // Elevate generic repetitive `obsidianAnodized` scanlines into domain-tailored studio art direction!
+    const topicCorpus = `${doc.title} ${doc.beats
+      .map((b) => `${b.voiceoverLine ?? ''} ${b.layers.map((l) => l.text ?? '').join(' ')}`)
+      .join(' ')}`.toLowerCase();
+
+    if (/\b(web3|crypto|wallet|blockchain|key|vault|security|zero-knowledge|protocol|ai|agent)\b/.test(topicCorpus)) {
+      doc.background.stageMood = 'mineralSlate';
+      doc.background.family = 'grid';
+      doc.background.preset = 'isometricBlueprint';
+      doc.background.counterLightTone = 'sky';
+      autoHealed.push('Taste Diversifier: tailored generic scanlines -> Mineral Slate + Isometric Blueprint');
+    } else if (/\b(essay|story|creator|writing|book|pacing|philosophy|journal|calm|editorial)\b/.test(topicCorpus)) {
+      doc.background.stageMood = 'warmPaper';
+      doc.background.family = 'grid';
+      doc.background.preset = 'swissHairlineGrid';
+      autoHealed.push('Taste Diversifier: tailored generic scanlines -> Warm Paper + Swiss Hairline Grid');
+    } else if (/\b(habit|craft|clay|play|product|tactile|routine|morning)\b/.test(topicCorpus)) {
+      doc.background.stageMood = 'studioCyclorama';
+      doc.background.family = 'materialStock';
+      doc.background.preset = 'cottonRagWatercolor';
+      autoHealed.push('Taste Diversifier: tailored generic scanlines -> Studio Cyclorama + Cotton Rag');
+    } else {
+      doc.background.stageMood = 'obsidianInk';
+      doc.background.family = 'shader';
+      doc.background.preset = 'silkFolds';
+      doc.background.floorReflection = true;
+      doc.background.counterLightTone = 'sky';
+      autoHealed.push('Taste Diversifier: elevated generic scanlines -> Obsidian Silk Folds + Floor Reflection');
+    }
   }
 
-  // 3. Per-beat Locks, Anti-Slop Copy, Golden 3D Font Law, Spatial Bleed & Camera Readability Clamps
+  const isWideFormat =
+    doc.format.aspectRatio === '16:9' ||
+    doc.format.aspectRatio === '4:3' ||
+    doc.format.aspectRatio === '5:4';
+
+  // 3. Per-beat Locks, Anti-Slop Copy, Anti-Grey-Ball CTA, Widescreen Split, Golden 3D Font Law & Clamps
   doc.beats = doc.beats.map((beat, idx) => {
     const priorBeat = baseDoc?.beats.find((b) => b.id === beat.id) ?? baseDoc?.beats[idx];
 
@@ -253,6 +294,7 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
     }
 
     const nextBeat: BeatNode = { ...beat };
+    const isFinalCta = idx === doc.beats.length - 1 && nextBeat.role === 'cta';
 
     if (nextBeat.calloutPill) {
       nextBeat.calloutPill = undefined;
@@ -270,7 +312,6 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
       }
       nextBeat.camera = { ...priorBeat.camera };
     } else {
-      const isFinalCta = idx === doc.beats.length - 1 && nextBeat.role === 'cta';
       if (isFinalCta && (Math.abs(nextBeat.camera.pitchX) > 2 || Math.abs(nextBeat.camera.yawY) > 2)) {
         nextBeat.camera = {
           ...nextBeat.camera,
@@ -304,9 +345,32 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
       }
     }
 
-    // Layer-level typography, Golden 3D Font Law, and safe spatial bounds
+    const hasTextLayer = nextBeat.layers.some((l) => l.kind === 'text');
+
+    // Layer-level typography, Anti-Grey-Orb, Golden 3D Font Law, and safe spatial bounds
     nextBeat.layers = nextBeat.layers.map((lyr) => {
       const patched = { ...lyr };
+
+      // Convert random floating `circleOrb` filler balls under text into crisp architectural `pillLine` accent rules!
+      if (patched.kind === 'shape' && patched.shapeKind === 'circleOrb' && hasTextLayer) {
+        patched.shapeKind = 'pillLine';
+        patched.colorTone = 'accent';
+        patched.fillMode = 'solid';
+        patched.widthPct = 28;
+        patched.x = 50;
+        patched.y = isFinalCta ? 64 : Math.min(82, Math.max(58, patched.y));
+        autoHealed.push(
+          `Beat ${idx + 1}: replaced generic floating circleOrb filler with crisp brand pillLine accent rule`
+        );
+      }
+
+      // Ensure CTA hero text sits cleanly centered around y=48..50 instead of cramped at top y=28
+      if (isFinalCta && patched.kind === 'text' && nextBeat.layers.every((l) => l.kind === 'text' || l.shapeKind === 'pillLine')) {
+        patched.x = 50;
+        patched.y = 48;
+        patched.align = 'center';
+        patched.fontSizeMu = Math.max(6.8, patched.fontSizeMu);
+      }
 
       // Clamp spatial bleed
       const safeX = Math.max(10, Math.min(90, patched.x));
@@ -352,6 +416,37 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
 
       return patched;
     });
+
+    // Widescreen ("Zero-Friction Edge Deploys") Split Auto-Reflow if 2 layers were stacked vertically at x=50
+    if (
+      isWideFormat &&
+      !isFinalCta &&
+      nextBeat.layers.length === 2 &&
+      nextBeat.layers[0].kind === 'text' &&
+      nextBeat.layers[1].kind !== 'text' &&
+      nextBeat.layers[1].kind !== 'shape' &&
+      Math.abs(nextBeat.layers[0].x - 50) <= 6 &&
+      Math.abs(nextBeat.layers[1].x - 50) <= 6 &&
+      nextBeat.layers[0].y < 38 &&
+      nextBeat.layers[1].y > 56
+    ) {
+      nextBeat.layers[0] = {
+        ...nextBeat.layers[0],
+        x: 30,
+        y: 48,
+        widthPct: 44,
+        align: 'left',
+      };
+      nextBeat.layers[1] = {
+        ...nextBeat.layers[1],
+        x: 74,
+        y: 50,
+        widthPct: Math.min(42, nextBeat.layers[1].widthPct),
+      };
+      autoHealed.push(
+        `Beat ${idx + 1}: reflowed vertical stack into widescreen split layout (left copy x=30, right visual x=74)`
+      );
+    }
 
     // Read-time floor auto-extension
     const floor = computeBeatReadTimeFloorSec(nextBeat);

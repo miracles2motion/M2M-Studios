@@ -215,13 +215,15 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const radius = mu * 2.8;
   const hMul = clamp(heightScale, 0.45, 2.8);
 
+  const baseFontPx = Math.max(11, mu * 2.85);
+
   const shellStyle: React.CSSProperties =
     cardChrome === 'minimal'
       ? {
           width: '100%',
           padding: `${mu * 1.2 * hMul}px`,
           color: palette.fgPrimary,
-          fontSize: `${mu * 2.5}px`,
+          fontSize: `${baseFontPx}px`,
         }
       : {
           width: '100%',
@@ -239,7 +241,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
             : '0 12px 30px rgba(12,16,28,0.09)',
           backdropFilter: cardChrome === 'glass' ? 'blur(12px)' : undefined,
           color: palette.fgPrimary,
-          fontSize: `${mu * 2.5}px`,
+          fontSize: `${baseFontPx}px`,
         };
 
   const renderBody = () => {
@@ -370,34 +372,54 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'SparklineTrend': {
-        const pts = values.length >= 2 ? values : [72, 66, 68, 52, 46, 32, 22, 14];
-        const pathD = pts
-          .map((y, idx) => `${idx === 0 ? 'M' : 'L'} ${(idx / (pts.length - 1)) * 200} ${clamp(y, 6, 80)}`)
+        const pts = values.length >= 2 ? values : [18, 34, 29, 54, 62, 78, 86, 96];
+        const minVal = Math.min(...pts);
+        const maxVal = Math.max(...pts);
+        const span = Math.max(maxVal - minVal, 1);
+        // Map higher numeric values cleanly toward top (y=12) and lower values toward bottom (y=68)
+        const svgCoords = pts.map((v, idx) => {
+          const cx = (idx / (pts.length - 1)) * 200;
+          const norm = maxVal === minVal ? 0.55 : (v - minVal) / span;
+          const cy = 68 - norm * 56;
+          return { cx, cy };
+        });
+        const pathD = svgCoords
+          .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.cx.toFixed(1)} ${pt.cy.toFixed(1)}`)
           .join(' ');
-        const dashOffset = Math.round((1 - eased) * 280);
+        const areaD = `${pathD} L 200 78 L 0 78 Z`;
+        const dashOffset = Math.round((1 - eased) * 320);
+        const activeIdx = Math.min(svgCoords.length - 1, Math.floor(eased * (svgCoords.length - 1)));
+        const activePt = svgCoords[activeIdx];
+        const gradId = `m2m-spark-${Math.abs(pts[0] ?? 1)}`;
         return (
           <div>
-            <svg viewBox="0 0 200 84" style={{ width: '100%', height: `${mu * 11.5 * hMul}px`, overflow: 'visible' }}>
+            <svg viewBox="0 0 200 84" style={{ width: '100%', height: `${Math.max(54, mu * 12 * hMul)}px`, overflow: 'visible' }}>
+              <defs>
+                <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={accent} stopOpacity="0.32" />
+                  <stop offset="100%" stopColor={accent} stopOpacity="0.0" />
+                </linearGradient>
+              </defs>
+              <line x1="0" y1="24" x2="200" y2="24" stroke={trackBg} strokeWidth="1" strokeDasharray="3 3" />
+              <line x1="0" y1="52" x2="200" y2="52" stroke={trackBg} strokeWidth="1" strokeDasharray="3 3" />
+              <path d={areaD} fill={`url(#${gradId})`} opacity={eased} />
               <path
                 d={pathD}
                 fill="none"
                 stroke={accent}
-                strokeWidth="4"
+                strokeWidth="3.8"
                 strokeLinecap="round"
-                strokeDasharray="280"
+                strokeLinejoin="round"
+                strokeDasharray="320"
                 strokeDashoffset={dashOffset}
               />
-              <circle
-                cx={200 * eased}
-                cy={clamp(pts[Math.min(pts.length - 1, Math.floor(eased * (pts.length - 1)))], 6, 80)}
-                r="5.5"
-                fill={accent2}
-              />
+              <circle cx={activePt.cx} cy={activePt.cy} r="6" fill={accent2} />
+              <circle cx={activePt.cx} cy={activePt.cy} r="11" fill={accent2} opacity="0.24" />
             </svg>
             {(primaryText || secondaryText) && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78em', color: palette.fgSecondary }}>
-                <span>{primaryText}</span>
-                <strong style={{ color: accent, fontFamily: 'var(--m2m-font-mono)' }}>{secondaryText}</strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.86em', marginTop: `${mu * 0.8}px`, color: palette.fgSecondary }}>
+                <span style={{ fontWeight: 600 }}>{primaryText}</span>
+                <strong style={{ color: accent, fontFamily: 'var(--m2m-font-mono)', fontSize: '1.05em' }}>{secondaryText}</strong>
               </div>
             )}
           </div>
