@@ -12,9 +12,15 @@ import {
 } from 'lucide-react';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import {
+  applyClearScreenReset,
   buildCoDirectorSystemPrompt,
+  buildDurationPacingContract,
+  enforceFreshBackgroundIfNeeded,
   formatRecentRailHistory,
+  isClearScreenCommand,
   parseCoDirectorStream,
+  parseRequestedDurationSec,
+  pickFreshArtDirections,
   runKeylessCoDirectorTurn,
 } from '../ai/coDirectorBrain';
 import {
@@ -41,6 +47,8 @@ import { useStudioStore } from '../store/studioStore';
 import {
   AI_PROVIDER_PRESETS,
   aspectRatioSchema,
+  ensureUniqueStageIds,
+  isDarkStageMood,
   type AspectRatio,
   type RenderMode,
   type StageMood,
@@ -164,10 +172,12 @@ export const AgentRailPanel: React.FC = () => {
     }
 
     const doc = useStudioStore.getState().activeProject?.doc ?? activeProject.doc;
+    const durationDirective = buildDurationPacingContract(parseRequestedDurationSec(topicPrompt));
     const systemPrompt = buildStoryboardSystemPrompt({
       aspectRatio: doc.format.aspectRatio,
       renderMode: doc.renderMode,
       previousSummary: opts?.previousSummary,
+      durationDirective,
     });
     const fullUserPrompt = opts?.revisionNotes
       ? `Original creative brief: ${topicPrompt}\nDirector revision notes to incorporate: ${opts.revisionNotes}\nEmit the updated StoryboardBlueprint.`
@@ -329,15 +339,29 @@ export const AgentRailPanel: React.FC = () => {
     const currentProgram = docToOpenUILang(baseDoc);
     const lockedSummary = Object.keys(baseDoc.locks).filter((k) => baseDoc.locks[k]);
 
+    const freshDirs = pickFreshArtDirections(
+      `${opts.approvedTitle ?? ''} ${opts.instruction} ${baseDoc.title}`,
+      baseDoc.background,
+      `${currentProj.id}_${currentProj.rail.length}`
+    );
+    const artDirectionDirective = freshDirs[0]
+      ? `Recommended non-repeating Studio Atmosphere for this film: stageMood="${freshDirs[0].stageMood}", bgFamily="${freshDirs[0].bgFamily}", bgPreset="${freshDirs[0].bgPreset}", typeArchetype="${freshDirs[0].typeArchetype}" (${freshDirs[0].label}). Avoid repeating "${baseDoc.background.preset}".`
+      : undefined;
+    const durationDirective = buildDurationPacingContract(
+      parseRequestedDurationSec(`${opts.approvedTitle ?? ''} ${opts.instruction}`)
+    );
+
     const systemPrompt = buildMotionStageSystemPrompt({
       editMode: Boolean(opts.isPatch),
       currentOpenUiProgram: currentProgram,
       approvedStoryboardSummary: opts.approvedBlueprintCode,
+      artDirectionDirective,
+      durationDirective,
       lockedSummary,
     });
 
     const userPrompt = opts.approvedBlueprintCode
-      ? `Approved StoryboardBlueprint:\n${opts.approvedBlueprintCode}\n\nCompile this approved storyboard into a complete MotionVideo OpenUI stage with expressive freeform layers, camera shots, and kinetic entrances.`
+      ? `Approved StoryboardBlueprint:\n${opts.approvedBlueprintCode}\n\nCompile EVERY SINGLE BEAT of this approved storyboard into a complete MotionVideo OpenUI stage with expressive freeform layers, camera shots, and kinetic entrances. Put \`root = MotionVideo(...)\` and \`cfg = StageConfig(...)\` FIRST.`
       : opts.instruction;
 
     beginAgentStageStream();
@@ -417,27 +441,64 @@ export const AgentRailPanel: React.FC = () => {
         }
       }
 
-      // Deterministic OpenUI fallback if upstream failed completely on an approved blueprint
-      if ((!compiled.ok || !compiled.doc) && opts.approvedBlueprintCode) {
+      // Deterministic OpenUI fallback & Partial-Build Beat Completion Guarantee!
+      // If an approved Storyboard has N shots (e.g. 9 or 14 shots) and the LLM failed OR stopped early (e.g. built only 2 beats),
+      // guarantee 100% of approved Storyboard shots are built on the timeline!
+      if (opts.approvedBlueprintCode) {
         const parsedBlueprint = extractShotsFromStoryboardOpenUI(opts.approvedBlueprintCode);
-        const fallbackCode = synthesizeOfflineStageFromStoryboard({
-          title: opts.approvedTitle || parsedBlueprint.title,
-          aspectRatio: opts.approvedAspect || parsedBlueprint.aspectRatio,
-          renderMode: opts.approvedRenderMode || parsedBlueprint.renderMode,
-          shots:
-            opts.approvedShots && opts.approvedShots.length > 0
-              ? opts.approvedShots
-              : parsedBlueprint.shots,
-        });
-        compiled = compileOpenUILangToDoc({
-          rawModelOutput: fallbackCode,
-          baseDoc,
-          streaming: false,
-        });
+        const expectedShots =
+          opts.approvedShots && opts.approvedShots.length > 0
+            ? opts.approvedShots
+            : parsedBlueprint.shots;
+
+        if (!compiled.ok || !compiled.doc || compiled.doc.beats.length < expectedShots.length) {
+          const fallbackCode = synthesizeOfflineStageFromStoryboard({
+            title: opts.approvedTitle || parsedBlueprint.title,
+            aspectRatio: opts.approvedAspect || parsedBlueprint.aspectRatio,
+            renderMode: opts.approvedRenderMode || parsedBlueprint.renderMode,
+            shots: expectedShots,
+            artDirection: freshDirs[0]
+              ? {
+                  stageMood: freshDirs[0].stageMood,
+                  bgFamily: freshDirs[0].bgFamily,
+                  bgPreset: freshDirs[0].bgPreset,
+                  typeArchetype: freshDirs[0].typeArchetype,
+                }
+              : undefined,
+          });
+          const fullFallback = compileOpenUILangToDoc({
+            rawModelOutput: fallbackCode,
+            baseDoc,
+            streaming: false,
+          });
+
+          if (!compiled.ok || !compiled.doc) {
+            compiled = fullFallback;
+          } else if (fullFallback.ok && fullFallback.doc) {
+            const missingBeats = fullFallback.doc.beats.slice(compiled.doc.beats.length);
+            const mergedDoc = ensureUniqueStageIds({
+              ...compiled.doc,
+              beats: [...compiled.doc.beats, ...missingBeats],
+            });
+            compiled = {
+              ...compiled,
+              doc: mergedDoc,
+              qa: lintMotionDoc(mergedDoc),
+            };
+          }
+        }
       }
 
-      const finalDoc = compiled.doc ?? baseDoc;
-      const finalQa = compiled.qa ?? lintMotionDoc(finalDoc);
+      const rawBuiltDoc = compiled.doc ?? baseDoc;
+      const finalDoc = ensureUniqueStageIds(
+        enforceFreshBackgroundIfNeeded({
+          compiledDoc: rawBuiltDoc,
+          baseDoc,
+          userPrompt: `${opts.approvedTitle ?? ''} ${opts.instruction}`,
+          turnSalt: String(currentProj.rail.length),
+        })
+      );
+      const finalQa = lintMotionDoc(finalDoc);
 
       commitAgentStageStream(
         opts.phase === 'build' ? 'openui_build_stage' : 'openui_patch_stage',
@@ -638,11 +699,23 @@ export const AgentRailPanel: React.FC = () => {
     }
 
     if (event.type === 'pick_direction') {
-      const label = String(params.label || 'Obsidian Hybrid Cinema');
-      const stageMood = (params.stageMood as StageMood) || 'obsidianInk';
+      const label = String(params.label || 'Midnight Pulse Cinema');
+      const stageMood = (params.stageMood as StageMood) || 'midnightNavy';
       const renderMode = (params.renderMode as RenderMode) || 'hybridCinema';
       const typeArchetype =
         (params.typeArchetype as TypographyArchetype) || 'geometricModern';
+      const presetByMood: Record<string, { family: 'grid' | 'shader' | 'materialStock'; preset: string }> = {
+        midnightNavy: { family: 'grid', preset: 'gridPulseBeams' },
+        espressoVelvet: { family: 'shader', preset: 'lineEngraving' },
+        crimsonNoir: { family: 'shader', preset: 'waterCaustics' },
+        studioCyclorama: { family: 'materialStock', preset: 'cottonRagWatercolor' },
+        emeraldNocturne: { family: 'grid', preset: 'concentricArcs' },
+        cyberViolet: { family: 'shader', preset: 'auroraCurtains' },
+      };
+      const pickedGround = presetByMood[stageMood] ?? {
+        family: isDarkStageMood(stageMood) ? 'shader' : 'materialStock',
+        preset: isDarkStageMood(stageMood) ? 'flutedGlassRefraction' : 'japaneseWashiBacklit',
+      };
       updateRailCard(entryId, { cardState: 'completed' });
       mutateDoc(
         'agent_apply_direction',
@@ -653,8 +726,8 @@ export const AgentRailPanel: React.FC = () => {
           background: {
             ...d.background,
             stageMood,
-            family: stageMood === 'obsidianInk' ? 'materialStock' : 'grid',
-            preset: stageMood === 'obsidianInk' ? 'obsidianAnodized' : 'swissHairlineGrid',
+            family: pickedGround.family,
+            preset: pickedGround.preset as typeof d.background.preset,
           },
           typography: {
             ...d.typography,
@@ -770,9 +843,7 @@ export const AgentRailPanel: React.FC = () => {
     setStatusLabel('Generating Studio Backdrop Plate + WCAG clear-mask scrim...');
     appendRailMessage('user', `Generate AI Studio Backdrop: "${bgPrompt}"`);
 
-    const isDark =
-      currentDoc.background.stageMood === 'obsidianInk' ||
-      currentDoc.background.stageMood === 'mineralSlate';
+    const isDark = isDarkStageMood(currentDoc.background.stageMood);
 
     const res = await generateStudioBackgroundPlate({
       prompt: bgPrompt,
@@ -905,6 +976,21 @@ export const AgentRailPanel: React.FC = () => {
       return;
     }
 
+    if (isClearScreenCommand(trimmed)) {
+      appendRailMessage('user', userPrompt);
+      mutateDoc(
+        'agent_clear_screen',
+        'Cleared stage down to 1 empty beat',
+        (d) => applyClearScreenReset(d),
+        'agent'
+      );
+      appendRailMessage(
+        'agent',
+        'Cleared your stage down to 1 clean, empty beat — zero text or leftover elements on screen.'
+      );
+      return;
+    }
+
     if (lower === 'choose aesthetic direction for this film') {
       appendRailMessage('user', userPrompt);
       appendRailCard({
@@ -935,6 +1021,7 @@ export const AgentRailPanel: React.FC = () => {
         project: currentProj,
         selectedBeatId,
         selectedLayerId,
+        userPrompt: trimmed,
       });
 
       const contextualUserPrompt = [
@@ -1051,7 +1138,8 @@ export const AgentRailPanel: React.FC = () => {
 
         // Non-Destructive Guardrail 1: Never explode a 1-beat canvas into multiple beats unless explicitly requested!
         const userAskedMultiBeat =
-          /\b(\d+\s*beats?|add .*beat|new beat|more beats|extra beat|scenes|storyboard|full (video|film|reel))\b/i.test(
+          Boolean(parseRequestedDurationSec(trimmed)) ||
+          /\b(\d+\s*beats?|add .*beat|new beat|more beats|extra beat|scenes|storyboard|video|film|reel|explainer|launch|promo|trailer|expand)\b/i.test(
             trimmed
           );
         if (baseDoc.beats.length === 1 && !userAskedMultiBeat && finalDoc.beats.length > 1) {
@@ -1089,6 +1177,16 @@ export const AgentRailPanel: React.FC = () => {
             ],
           };
         }
+
+        // Variety Guardrail 3: Guarantee fresh non-repeating background when user asks for a different background or builds a new multi-beat film!
+        finalDoc = ensureUniqueStageIds(
+          enforceFreshBackgroundIfNeeded({
+            compiledDoc: finalDoc,
+            baseDoc,
+            userPrompt: trimmed,
+            turnSalt: String(currentProj.rail.length),
+          })
+        );
 
         const finalQa = lintMotionDoc(finalDoc);
         commitAgentStageStream(

@@ -3,10 +3,15 @@ import { createStreamingParser } from '@openuidev/lang-core';
 import { describe, expect, it } from 'vitest';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import {
+  applyClearScreenReset,
   buildCoDirectorSystemPrompt,
   buildSceneAwarenessSnapshot,
+  enforceFreshBackgroundIfNeeded,
   formatRecentRailHistory,
+  isClearScreenCommand,
   parseCoDirectorStream,
+  parseRequestedDurationSec,
+  pickFreshArtDirections,
   runKeylessCoDirectorTurn,
 } from '../ai/coDirectorBrain';
 import {
@@ -31,7 +36,7 @@ import {
 import { healAndLintAIDoc, lintMotionDoc } from '../ops/lintMotionDoc';
 import { normalizeHexInput } from '../shell/HexColorField';
 import { useStudioStore } from '../store/studioStore';
-import { stageLayerSchema } from '../types/motionDoc';
+import { ensureUniqueStageIds, stageLayerSchema } from '../types/motionDoc';
 
 describe('Milestone 4 — OpenUI Lang Compiler, mergeStatements Patcher, Auto-Healer & aiFlightLog', () => {
   it('generates OpenUI Lang system prompts for both motionStageLibrary and chatRailLibrary', () => {
@@ -495,5 +500,96 @@ root = MotionVideo("Momentum Film", cfg, [b1])
     });
     expect(coDirPrompt).toContain('MODE A: CONVERSATION');
     expect(coDirPrompt).toContain('LIVE SCREEN SNAPSHOT');
+  });
+
+  it('M4.3: prevents duplicate beat IDs (2 selected cards bug), guarantees distinct non-repeating backgrounds across topics, recovers truncated 60s builds, and clears screen cleanly', () => {
+    const blank = createBlankProjectRecord();
+
+    // 1. Exact reproduction of the "2 beat cards selected at the same time" bug:
+    //    Turn 1 creates ["beat-1", "b2", "b3", "b4"], Turn 2 inserts [b1, b2, b3, b5, b6, b4, b7]!
+    const turn1 = compileOpenUILangToDoc({
+      rawModelOutput: [
+        'cfg = StageConfig("16:9", "2.5dSpatial", "midnightNavy", "grid", "gridPulseBeams", "geometricModern", "cleanGlass", 120, false)',
+        'c1 = CameraShot("isometricLeft", 8, -13, 0, 1.04, 0.22)',
+        'l1_1 = TextLayer("Hook one", "hero", 30, 48, 44, "left", 6.4, "primary", "wordBlurRise")',
+        'b1 = Beat("hook", 3.4, [l1_1], "zPortalFlyThrough", c1, "")',
+        'b2 = Beat("mechanism", 3.4, [l1_1], "whipPanDirectional", c1, "")',
+        'b3 = Beat("rule", 3.4, [l1_1], "focusRackDissolve", c1, "")',
+        'b4 = Beat("cta", 2.8, [l1_1], "blurCrossfade", c1, "")',
+        'root = MotionVideo("Cloud Launch", cfg, [b1, b2, b3, b4])',
+      ].join('\n'),
+      baseDoc: blank.doc,
+      isPatch: true,
+    });
+    expect(turn1.ok).toBe(true);
+    expect(turn1.doc!.beats.length).toBe(4);
+
+    const turn2 = compileOpenUILangToDoc({
+      rawModelOutput: [
+        'c5 = CameraShot("orbitSweep", 10, -10, 0, 1.05, 0.22)',
+        'l5_1 = TextLayer("Inserted five", "title", 30, 46, 44, "left", 6.0, "primary", "wordBlurRise")',
+        'b5 = Beat("mechanism", 3.4, [l5_1], "worldCameraContinuous", c5, "")',
+        'b6 = Beat("rule", 3.4, [l5_1], "zPortalFlyThrough", c5, "")',
+        'b7 = Beat("cta", 2.8, [l5_1], "blurCrossfade", c5, "")',
+        'root = MotionVideo("Cloud Launch", cfg, [b1, b2, b3, b5, b6, b4, b7])',
+      ].join('\n'),
+      baseDoc: turn1.doc!,
+      isPatch: true,
+    });
+    expect(turn2.ok).toBe(true);
+    expect(turn2.doc!.beats.length).toBe(7);
+    const beatIds = turn2.doc!.beats.map((b) => b.id);
+    expect(new Set(beatIds).size).toBe(7); // ZERO duplicate "b4" IDs!
+
+    // Also test store-level invariant directly on artificially duplicated beat IDs
+    const forcedDup = ensureUniqueStageIds({
+      ...turn2.doc!,
+      beats: turn2.doc!.beats.map((b) => ({ ...b, id: 'b4' })),
+    });
+    expect(new Set(forcedDup.beats.map((b) => b.id)).size).toBe(7);
+
+    // 2. Distinct Studio Art Directions across War History, Lip Gloss Launch, and SaaS + "Use a different background"
+    const warDirs = pickFreshArtDirections(
+      'Write a 60 seconds explainer video on the longest war ever fought in history',
+      blank.doc.background,
+      't1'
+    );
+    expect(['espressoVelvet', 'editorialIvory']).toContain(warDirs[0].stageMood);
+
+    const glossDirs = pickFreshArtDirections(
+      'Lip gloss launch in 60 seconds',
+      blank.doc.background,
+      't2'
+    );
+    expect(['crimsonNoir', 'studioCyclorama']).toContain(glossDirs[0].stageMood);
+    expect(glossDirs[0].bgPreset).not.toBe(warDirs[0].bgPreset);
+
+    // Even if a lazy LLM outputs the exact same background when user asks "Use a different background",
+    // enforceFreshBackgroundIfNeeded guarantees a visibly distinct mood + preset!
+    const lazySameBgDoc = enforceFreshBackgroundIfNeeded({
+      compiledDoc: turn1.doc!,
+      baseDoc: turn1.doc!,
+      userPrompt: 'Expand the core idea to 60 seconds. Use a different background',
+      turnSalt: 'turn_bg',
+    });
+    expect(lazySameBgDoc.background.preset).not.toBe(turn1.doc!.background.preset);
+    expect(lazySameBgDoc.background.stageMood).not.toBe(turn1.doc!.background.stageMood);
+
+    // 3. 60-second duration parsing & offline 60s storyboard generation (~14 beats totaling ~60s)
+    expect(parseRequestedDurationSec('I need a 60 seconds video for a SaaS cloud launch')).toBe(60);
+    expect(parseRequestedDurationSec('1 minute explainer')).toBe(60);
+    const sb60 = synthesizeOfflineStoryboardOpenUI(
+      'Write a 60 seconds explainer video on the longest war ever fought',
+      blank.doc
+    );
+    const beatRowCount = (sb60.match(/=\s*BeatRow\(/g) ?? []).length;
+    expect(beatRowCount).toBeGreaterThanOrEqual(12);
+
+    // 4. Clean "Clear screen" leaves 1 genuinely empty beat (0 layers, ZERO "Cleared." text!)
+    expect(isClearScreenCommand('Clear screen')).toBe(true);
+    expect(isClearScreenCommand('Clear all beats screen and leave only 1 beat card')).toBe(true);
+    const cleared = applyClearScreenReset(turn2.doc!);
+    expect(cleared.beats.length).toBe(1);
+    expect(cleared.beats[0].layers.length).toBe(0);
   });
 });

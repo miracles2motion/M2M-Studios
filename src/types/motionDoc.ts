@@ -122,8 +122,25 @@ export const stageMoodSchema = z.enum([
   'mineralSlate',
   'brandWash',
   'studioCyclorama',
+  'midnightNavy',
+  'emeraldNocturne',
+  'espressoVelvet',
+  'cyberViolet',
+  'crimsonNoir',
 ]);
 export type StageMood = z.infer<typeof stageMoodSchema>;
+
+export function isDarkStageMood(mood: StageMood): boolean {
+  return (
+    mood === 'obsidianInk' ||
+    mood === 'mineralSlate' ||
+    mood === 'midnightNavy' ||
+    mood === 'emeraldNocturne' ||
+    mood === 'espressoVelvet' ||
+    mood === 'cyberViolet' ||
+    mood === 'crimsonNoir'
+  );
+}
 
 export const typographyArchetypeSchema = z.enum([
   'precisionGrotesk',
@@ -474,6 +491,56 @@ export const motionDocSchema = z.object({
 export type MotionDoc = z.infer<typeof motionDocSchema>;
 
 /**
+ * Hard Invariant Guard: Guarantees that NO two BeatNode cards in `doc.beats` can EVER share
+ * the same `id` (which previously caused 2 timeline beat cards to appear selected simultaneously
+ * when AI inserted/reordered beats like `[b1, b2, b3, b5, b6, b4, b7]`), and NO two StageLayers
+ * inside a beat can share the same `id`.
+ */
+export function ensureUniqueStageIds(doc: MotionDoc): MotionDoc {
+  const seenBeatIds = new Set<string>();
+  let changed = false;
+
+  const nextBeats = doc.beats.map((beat, bIdx) => {
+    let beatId = (beat.id || '').trim() || `beat_${bIdx + 1}`;
+    if (seenBeatIds.has(beatId)) {
+      changed = true;
+      let suffix = bIdx + 1;
+      while (seenBeatIds.has(`${beatId}_${suffix}`)) {
+        suffix++;
+      }
+      beatId = `${beatId}_${suffix}`;
+    }
+    seenBeatIds.add(beatId);
+
+    const seenLayerIds = new Set<string>();
+    let layersChanged = false;
+    const nextLayers = beat.layers.map((layer, lIdx) => {
+      let layerId = (layer.id || '').trim() || `${beatId}_l${lIdx + 1}`;
+      if (seenLayerIds.has(layerId)) {
+        layersChanged = true;
+        let lSuffix = lIdx + 1;
+        while (seenLayerIds.has(`${layerId}_${lSuffix}`)) {
+          lSuffix++;
+        }
+        layerId = `${layerId}_${lSuffix}`;
+      }
+      seenLayerIds.add(layerId);
+      return layerId === layer.id ? layer : { ...layer, id: layerId };
+    });
+
+    if (layersChanged) changed = true;
+    if (beatId === beat.id && !layersChanged) return beat;
+    return {
+      ...beat,
+      id: beatId,
+      layers: layersChanged ? nextLayers : beat.layers,
+    };
+  });
+
+  return changed ? { ...doc, beats: nextBeats } : doc;
+}
+
+/**
  * Non-destructive M1 -> M2 beat migrator:
  * If an older M1 saved beat has `layers: []` alongside a legacy `headline` or `cardWidget`,
  * synthesize clean freeform `StageLayer[]` coordinates automatically while keeping genuinely
@@ -554,10 +621,10 @@ export function upgradeLegacyBeatIfNeeded(beat: BeatNode, aspect: AspectRatio): 
 }
 
 export function normalizeMotionDoc(rawDoc: MotionDoc): MotionDoc {
-  return {
+  return ensureUniqueStageIds({
     ...rawDoc,
     beats: rawDoc.beats.map((b) => upgradeLegacyBeatIfNeeded(b, rawDoc.format.aspectRatio)),
-  };
+  });
 }
 
 /* ==========================================================================

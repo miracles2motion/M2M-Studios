@@ -57,6 +57,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
   const { beats } = activeProject.doc;
   const totalSec = beats.reduce((acc, b) => acc + b.durationSec, 0);
   const playheadPct = totalSec > 0 ? Math.min(100, (currentTimeSec / totalSec) * 100) : 0;
+  const rawSelectedIdx = beats.findIndex((b) => b.id === selectedBeatId);
+  const activeSelectedIdx = rawSelectedIdx >= 0 ? rawSelectedIdx : 0;
 
   return (
     <div
@@ -196,14 +198,14 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         }}
       >
         {beats.map((beat, idx) => {
-          const isSelected = beat.id === selectedBeatId;
+          const isSelected = idx === activeSelectedIdx;
           const floor = computeBeatReadTimeFloorSec(beat);
           const underFloor = beat.durationSec + 0.05 < floor;
           const summary = summarizeBeatPreview(beat);
 
           return (
             <button
-              key={beat.id}
+              key={`${beat.id}_${idx}`}
               ref={(el) => {
                 cardRefs.current[beat.id] = el;
               }}

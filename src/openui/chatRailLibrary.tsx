@@ -608,6 +608,7 @@ export function buildStoryboardSystemPrompt(opts: {
   aspectRatio: AspectRatio;
   renderMode: RenderMode;
   previousSummary?: string;
+  durationDirective?: string;
 }): string {
   const base = generateSystemPrompt({
     library: chatRailLibrary.toSpec(),
@@ -618,29 +619,33 @@ export function buildStoryboardSystemPrompt(opts: {
       bindings: false,
       builtinFunctions: false,
       preamble:
-        'You are the M2M Studio Creative Director. Output ONLY pure OpenUI Lang defining `root = StoryboardBlueprint(...)` with 5-9 `BeatRow(...)` shots. No prose outside OpenUI Lang.',
+        'You are the M2M Studio Creative Director. Output ONLY pure OpenUI Lang defining `root = StoryboardBlueprint(...)` FIRST on line 1, followed by each `BeatRow(...)` shot. No prose outside OpenUI Lang.',
       additionalRules: [
-        `Default aspectRatio="${opts.aspectRatio}" and renderMode="${opts.renderMode}" unless user prompt specifies otherwise (e.g. "3D Pixar" -> "3dTactileClay" or "hybridCinema"; "30s" -> 8-9 beats averaging ~3.3s each, NEVER slow 6s slides!).`,
+        `Default aspectRatio="${opts.aspectRatio}" and renderMode="${opts.renderMode}" unless user prompt specifies otherwise. If the user asks for a specific duration (e.g. "60 seconds" -> 13-15 BeatRow shots at 4.0-4.6s each totaling ~60.0s; "30s" -> 8-9 shots at ~3.5s each), you MUST generate enough shots so their durations sum to the user's requested duration! NEVER write meta-commentary about beat durations — tell the actual story across all shots!`,
         'Cast ONE cohesive hero visual metaphor that evolves across the shots (object permanence) rather than unrelated clip-art nouns.',
         'Every BeatRow must specify: (1) crisp punchy headline with *accent* word, (2) spoken voiceoverLine (~2.2 words/sec), (3) whatMovesAndCamera (specific widget/3D assembly + camera preset), and (4) morphToNext (how Shot k transforms into Shot k+1).',
         'Never invent fake statistics or M2M Studio self-promo copy.',
       ],
       examples: [
         [
-          's1 = BeatRow(1, "hook", 3.0, "Context switching steals *23 minutes*.", "Every single notification steals twenty-three minutes of deep focus.", "FocusCoreDome levitates on obsidian stage; heroTiltReveal 1.04x", "floodShapeMorph into domino chain")',
+          'root = StoryboardBlueprint("Why Multitasking Breaks Deep Work", "9:16", "hybridCinema", 12.4, [s1, s2, s3, s4])',
+          's1 = BeatRow(1, "hook", 3.0, "Context switching steals *23 minutes*.", "Every single notification steals twenty-three minutes of deep focus.", "FocusCoreDome levitates on stage; heroTiltReveal 1.04x", "floodShapeMorph into domino chain")',
           's2 = BeatRow(2, "mechanism", 3.4, "One ping triggers a *chain reaction*.", "One tiny interruption topples your entire mental stack.", "ClayDominoChain topples left-to-right; isometricLeft 1.12x", "magicMoveMorph to glass shield")',
           's3 = BeatRow(3, "rule", 3.2, "Batch checks into *two windows*.", "Batch messages into two intentional windows each day.", "ToggleChoice flips ON with crisp settle; gentleDrift", "blurCrossfade to clean CTA")',
           's4 = BeatRow(4, "cta", 2.8, "Guard your *first 90 minutes*.", "", "Clean centered end card; frontClean locked 0 deg", "End hold")',
-          'root = StoryboardBlueprint("Why Multitasking Breaks Deep Work", "9:16", "hybridCinema", 12.4, [s1, s2, s3, s4])',
         ].join('\n'),
       ],
     },
   });
 
-  if (opts.previousSummary) {
-    return `${base}\n\n## Previous Storyboard to Revise\n${opts.previousSummary}`;
+  const sections = [base];
+  if (opts.durationDirective) {
+    sections.push(`\n## Mandatory Target Duration Contract\n${opts.durationDirective}`);
   }
-  return base;
+  if (opts.previousSummary) {
+    sections.push(`\n## Previous Storyboard to Revise\n${opts.previousSummary}`);
+  }
+  return sections.join('\n');
 }
 
 export function buildQAReportOpenUICode(opts: {
@@ -713,10 +718,22 @@ export function synthesizeOfflineStoryboardOpenUI(
     ? '1:1'
     : doc.format.aspectRatio;
 
-  // Detect explicit duration limit (e.g. "30-second", "30s") -> add more ~3.3s beats, NEVER stretch to 6s!
-  const secMatch = lower.match(/\b(\d{2})\s*(?:-\s*)?(?:sec|second|s)\b/);
-  const targetSec = secMatch ? Math.max(12, Math.min(45, parseInt(secMatch[1], 10))) : 16.5;
-  const shotCount = targetSec >= 26 ? 8 : targetSec >= 20 ? 6 : 5;
+  // Detect explicit duration request (e.g. "60 seconds", "1 minute", "30s") and generate matching beat count!
+  const minMatch = lower.match(/\b(\d+)\s*min(?:ute)?s?\b/);
+  const secMatch = lower.match(/\b(\d{1,3})\s*(?:-\s*)?(?:sec(?:ond)?s?|s)\b/);
+  const targetSec = minMatch
+    ? Math.max(15, Math.min(90, parseInt(minMatch[1], 10) * 60))
+    : secMatch
+    ? Math.max(12, Math.min(90, parseInt(secMatch[1], 10)))
+    : 16.5;
+  const shotCount =
+    targetSec >= 50
+      ? Math.max(12, Math.min(15, Math.round(targetSec / 4.3)))
+      : targetSec >= 26
+      ? Math.max(8, Math.round(targetSec / 3.5))
+      : targetSec >= 20
+      ? 6
+      : 5;
 
   const cleanTopic = userPrompt
     .replace(/^(create|make|build|generate|i want|a|an)\s+/gi, '')
@@ -803,12 +820,23 @@ export function synthesizeOfflineStoryboardOpenUI(
     },
   ];
 
-  const picked =
+  const basePicked =
     shotCount >= 8
       ? templates
       : shotCount === 6
       ? [templates[0], templates[1], templates[2], templates[3], templates[4], templates[7]]
       : [templates[0], templates[1], templates[2], templates[4], templates[7]];
+
+  const picked =
+    shotCount <= basePicked.length
+      ? basePicked
+      : Array.from({ length: shotCount }, (_, idx) => {
+          if (idx === 0) return templates[0];
+          if (idx === shotCount - 1) return templates[7];
+          const mid = templates[1 + ((idx - 1) % 6)];
+          const perBeatDur = Number((targetSec / shotCount).toFixed(1));
+          return { ...mid, dur: Math.max(3.2, Math.min(5.2, perBeatDur)) };
+        });
 
   const totalSec = picked.reduce((a, b) => a + b.dur, 0);
   const lines = picked.map(
@@ -831,22 +859,69 @@ export function synthesizeOfflineStageFromStoryboard(opts: {
   aspectRatio: string;
   renderMode: string;
   shots: Array<Record<string, unknown>>;
+  artDirection?: {
+    stageMood: string;
+    bgFamily: string;
+    bgPreset: string;
+    typeArchetype: string;
+  };
 }): string {
   const is3D = opts.renderMode === '3dTactileClay' || opts.renderMode === 'hybridCinema';
   const topicText = `${opts.title} ${opts.shots.map((s) => String(s.headline ?? '')).join(' ')}`.toLowerCase();
-  const isSecurityOrWeb3 = /\b(web3|crypto|wallet|key|vault|security|ai|protocol|agent)\b/.test(topicText);
-  const isEditorial = /\b(essay|story|creator|book|pacing|journal|calm|editorial)\b/.test(topicText);
+  const isHistory = /\b(war|history|empire|century|king|ancient|treaty|scilly|dutch|era|dynasty)\b/.test(topicText);
+  const isBeauty = /\b(beauty|lip|gloss|fashion|luxury|skin|glow|perfume|cosmetic)\b/.test(topicText);
+  const isSecurityOrWeb3 = /\b(web3|crypto|wallet|key|vault|security|protocol)\b/.test(topicText);
+  const isFinance = /\b(finance|bank|money|wealth|coin|revenue|invest|saving)\b/.test(topicText);
+  const isAiOrCreative = /\b(ai|agent|neural|music|creative|future|synth)\b/.test(topicText);
 
-  const mood = isEditorial ? 'warmPaper' : isSecurityOrWeb3 ? 'mineralSlate' : is3D ? 'obsidianInk' : 'warmPaper';
-  const bgFamily = isEditorial ? 'grid' : isSecurityOrWeb3 ? 'grid' : is3D ? 'shader' : 'grid';
-  const bgPreset = isEditorial
-    ? 'swissHairlineGrid'
-    : isSecurityOrWeb3
-    ? 'isometricBlueprint'
-    : is3D
-    ? 'silkFolds'
-    : 'swissHairlineGrid';
-  const fontArch = isEditorial ? 'editorialAuthority' : isSecurityOrWeb3 ? 'systemsMono' : 'precisionGrotesk';
+  const mood =
+    opts.artDirection?.stageMood ??
+    (isHistory
+      ? 'espressoVelvet'
+      : isBeauty
+      ? 'crimsonNoir'
+      : isFinance
+      ? 'emeraldNocturne'
+      : isAiOrCreative
+      ? 'cyberViolet'
+      : isSecurityOrWeb3
+      ? 'mineralSlate'
+      : 'midnightNavy');
+  const bgFamily =
+    opts.artDirection?.bgFamily ??
+    (isHistory
+      ? 'shader'
+      : isBeauty
+      ? 'shader'
+      : isFinance
+      ? 'grid'
+      : isAiOrCreative
+      ? 'shader'
+      : isSecurityOrWeb3
+      ? 'grid'
+      : 'grid');
+  const bgPreset =
+    opts.artDirection?.bgPreset ??
+    (isHistory
+      ? 'lineEngraving'
+      : isBeauty
+      ? 'waterCaustics'
+      : isFinance
+      ? 'concentricArcs'
+      : isAiOrCreative
+      ? 'auroraCurtains'
+      : isSecurityOrWeb3
+      ? 'isometricBlueprint'
+      : 'gridPulseBeams');
+  const fontArch =
+    opts.artDirection?.typeArchetype ??
+    (isHistory
+      ? 'editorialAuthority'
+      : isBeauty
+      ? 'editorialAuthority'
+      : isSecurityOrWeb3
+      ? 'systemsMono'
+      : 'geometricModern');
   const isWide = opts.aspectRatio === '16:9' || opts.aspectRatio === '4:3' || opts.aspectRatio === '5:4';
 
   const lines: string[] = [
@@ -937,10 +1012,11 @@ export function synthesizeOfflineStageFromStoryboard(opts: {
 export function synthesizeOfflineDirectionPickerOpenUI(promptSummary: string): string {
   const clean = promptSummary.trim().slice(0, 48) || 'Choose Studio Direction';
   return [
-    'd1 = DirectionOption("dir_cinema", "Obsidian Hybrid Cinema", "hybridCinema", "obsidianInk", "geometricModern", "Volumetric Pixar-clay & SDF hardware over deep studio lighting.")',
-    'd2 = DirectionOption("dir_editorial", "Warm Editorial Paper", "2.5dSpatial", "warmPaper", "editorialAuthority", "Tactile Swiss hairline ledger with crisp editorial typography.")',
-    'd3 = DirectionOption("dir_clay", "3D Tactile Studio", "3dTactileClay", "mineralSlate", "precisionGrotesk", "Full soft-clay 3D assemblies with subtle parallax depth.")',
-    `root = DirectionPicker(${JSON.stringify(clean)}, [d1, d2, d3])`,
+    'd1 = DirectionOption("dir_navy", "Midnight Pulse Cinema", "hybridCinema", "midnightNavy", "geometricModern", "Deep sapphire stage with live light-beam grid & isometric 3D depth.")',
+    'd2 = DirectionOption("dir_espresso", "Archival Espresso Engraving", "2.5dSpatial", "espressoVelvet", "editorialAuthority", "Warm bronze-espresso cinema with guilloche line engraving & editorial serif.")',
+    'd3 = DirectionOption("dir_crimson", "Crimson Velvet Caustics", "hybridCinema", "crimsonNoir", "editorialAuthority", "Rich bordeaux stage with shimmering optical water caustics & luxury contrast.")',
+    'd4 = DirectionOption("dir_atelier", "Sunlit Watercolor Atelier", "3dTactileClay", "studioCyclorama", "swissKinetic", "Bright arctic cyclorama with soft cotton-rag wash & tactile Pixar clay.")',
+    `root = DirectionPicker(${JSON.stringify(clean)}, [d1, d2, d3, d4])`,
   ].join('\n');
 }
 

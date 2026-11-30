@@ -412,7 +412,7 @@ export async function handleAiProxy(req, res) {
 
       upstreamPayload = {
         model,
-        max_tokens: body.max_tokens ?? 4096,
+        max_tokens: body.max_tokens ?? 8192,
         temperature: body.temperature ?? 0.3,
         ...(systemPrompt ? { system: systemPrompt } : {}),
         messages: body.messages ?? [{ role: 'user', content: userContent }],
@@ -436,7 +436,7 @@ export async function handleAiProxy(req, res) {
         contents: body.contents ?? [{ role: 'user', parts }],
         generationConfig: {
           temperature: body.temperature ?? 0.3,
-          maxOutputTokens: body.max_tokens ?? 4096,
+          maxOutputTokens: body.max_tokens ?? 16384,
         },
       };
     } else {
@@ -466,9 +466,11 @@ export async function handleAiProxy(req, res) {
         model,
         messages,
         ...(isReasoningSeries ? {} : { temperature: body.temperature ?? 0.3 }),
-        ...(isReasoningSeries
-          ? { max_completion_tokens: body.max_tokens ?? 4096 }
-          : { max_tokens: body.max_tokens ?? 4096 }),
+        ...(typeof body.max_tokens === 'number'
+          ? isReasoningSeries
+            ? { max_completion_tokens: body.max_tokens }
+            : { max_tokens: body.max_tokens }
+          : {}),
         stream: true,
       };
     }
@@ -623,7 +625,7 @@ export async function handleAiProxy(req, res) {
         ? { model, max_tokens: 4, messages: [{ role: 'user', content: 'ping' }] }
         : {
             model,
-            max_tokens: body.max_tokens ?? 4096,
+            max_tokens: body.max_tokens ?? 8192,
             system: body.system,
             messages: body.messages ?? [{ role: 'user', content: 'ping' }],
             stream: Boolean(body.stream),
@@ -656,7 +658,7 @@ export async function handleAiProxy(req, res) {
             model,
             messages: body.messages ?? [{ role: 'user', content: 'ping' }],
             temperature: body.temperature ?? 0.35,
-            max_tokens: body.max_tokens ?? 4096,
+            ...(typeof body.max_tokens === 'number' ? { max_tokens: body.max_tokens } : {}),
             stream: Boolean(body.stream),
           };
     }

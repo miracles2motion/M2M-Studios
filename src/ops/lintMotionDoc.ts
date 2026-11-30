@@ -1,5 +1,6 @@
 import { resolveAccessibleStagePalette } from '../stage/stageContrast';
 import {
+  isDarkStageMood,
   normalizeMotionDoc,
   resolvePixelDimensions,
   type BeatNode,
@@ -237,10 +238,14 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
 
   if (has3DForeground && isCompeting3DGround) {
     const prevPreset = doc.background.preset;
-    const isDarkMood =
-      doc.background.stageMood === 'obsidianInk' || doc.background.stageMood === 'mineralSlate';
+    const isDarkMood = isDarkStageMood(doc.background.stageMood);
+    const seed = doc.title.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+    const calmDarkShaders = ['auroraCurtains', 'flutedGlassRefraction', 'volumetricGodRays', 'silkFolds'] as const;
+    const calmLightStocks = ['cottonRagWatercolor', 'japaneseWashiBacklit', 'warmPaperClassic'] as const;
     doc.background.family = isDarkMood ? 'shader' : 'materialStock';
-    doc.background.preset = isDarkMood ? 'silkFolds' : 'warmPaperClassic';
+    doc.background.preset = isDarkMood
+      ? calmDarkShaders[seed % calmDarkShaders.length]
+      : calmLightStocks[seed % calmLightStocks.length];
     autoHealed.push(
       `One-Loud-Thing Harmony: calmed competing ground "${prevPreset}" -> "${doc.background.preset}" behind 3D foreground`
     );
@@ -259,23 +264,34 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
       doc.background.preset = 'isometricBlueprint';
       doc.background.counterLightTone = 'sky';
       autoHealed.push('Taste Diversifier: tailored generic scanlines -> Mineral Slate + Isometric Blueprint');
+    } else if (/\b(war|history|empire|ancient|century|treaty|archive|kingdom|dynasty)\b/.test(topicCorpus)) {
+      doc.background.stageMood = 'espressoVelvet';
+      doc.background.family = 'shader';
+      doc.background.preset = 'lineEngraving';
+      doc.background.counterLightTone = 'sand';
+      autoHealed.push('Taste Diversifier: tailored generic scanlines -> Espresso Velvet + Guilloché Line Engraving');
+    } else if (/\b(beauty|lip|gloss|fashion|cosmetic|luxury|perfume|glow|skin)\b/.test(topicCorpus)) {
+      doc.background.stageMood = 'crimsonNoir';
+      doc.background.family = 'shader';
+      doc.background.preset = 'waterCaustics';
+      autoHealed.push('Taste Diversifier: tailored generic scanlines -> Crimson Noir + Water Caustics');
     } else if (/\b(essay|story|creator|writing|book|pacing|philosophy|journal|calm|editorial)\b/.test(topicCorpus)) {
-      doc.background.stageMood = 'warmPaper';
-      doc.background.family = 'grid';
-      doc.background.preset = 'swissHairlineGrid';
-      autoHealed.push('Taste Diversifier: tailored generic scanlines -> Warm Paper + Swiss Hairline Grid');
+      doc.background.stageMood = 'editorialIvory';
+      doc.background.family = 'shader';
+      doc.background.preset = 'topographicSeismic';
+      autoHealed.push('Taste Diversifier: tailored generic scanlines -> Editorial Ivory + Topographic Isolines');
     } else if (/\b(habit|craft|clay|play|product|tactile|routine|morning)\b/.test(topicCorpus)) {
       doc.background.stageMood = 'studioCyclorama';
       doc.background.family = 'materialStock';
       doc.background.preset = 'cottonRagWatercolor';
       autoHealed.push('Taste Diversifier: tailored generic scanlines -> Studio Cyclorama + Cotton Rag');
     } else {
-      doc.background.stageMood = 'obsidianInk';
-      doc.background.family = 'shader';
-      doc.background.preset = 'silkFolds';
+      doc.background.stageMood = 'midnightNavy';
+      doc.background.family = 'grid';
+      doc.background.preset = 'gridPulseBeams';
       doc.background.floorReflection = true;
       doc.background.counterLightTone = 'sky';
-      autoHealed.push('Taste Diversifier: elevated generic scanlines -> Obsidian Silk Folds + Floor Reflection');
+      autoHealed.push('Taste Diversifier: elevated generic scanlines -> Midnight Navy + Grid Pulse Beams');
     }
   }
 

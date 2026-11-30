@@ -1,4 +1,4 @@
-import type { MotionDoc } from '../types/motionDoc';
+import { isDarkStageMood, type MotionDoc } from '../types/motionDoc';
 
 export interface AccessibleStagePalette {
   isDarkStage: boolean;
@@ -84,31 +84,31 @@ export function ensureMinContrast(fgHex: string, bgHex: string, minRatio: number
 export function resolveAccessibleStagePalette(doc: MotionDoc): AccessibleStagePalette {
   const { stageMood, counterLightTone } = doc.background;
   const { brandKit } = doc;
-  const isDarkStage = stageMood === 'obsidianInk' || stageMood === 'mineralSlate';
+  const isDarkStage = isDarkStageMood(stageMood);
 
   let bgBaseHex = brandKit.paperWarm || '#F6F5F0';
   let bgGradient = bgBaseHex;
 
   switch (stageMood) {
     case 'warmPaper':
-      bgBaseHex = '#F6F4EC';
-      bgGradient = 'linear-gradient(160deg, #F8F6EF 0%, #EFECE1 100%)';
+      bgBaseHex = '#F4EFE2';
+      bgGradient = 'linear-gradient(160deg, #F8F4E9 0%, #E7DFCA 100%)';
       break;
     case 'alabasterGrid':
-      bgBaseHex = '#F3F5FA';
-      bgGradient = 'linear-gradient(160deg, #F7F9FC 0%, #E9EEF7 100%)';
+      bgBaseHex = '#EAF3EF';
+      bgGradient = 'linear-gradient(160deg, #F2F8F5 0%, #D7E8E1 100%)';
       break;
     case 'editorialIvory':
-      bgBaseHex = '#FAF6ED';
-      bgGradient = 'linear-gradient(155deg, #FCF9F2 0%, #F2EBDC 100%)';
+      bgBaseHex = '#FAF1DC';
+      bgGradient = 'linear-gradient(155deg, #FDF7E8 0%, #EADBC0 100%)';
       break;
     case 'studioCyclorama':
-      bgBaseHex = '#EDF0F6';
-      bgGradient = 'radial-gradient(circle at 50% 35%, #F8FAFD 0%, #DFE5F0 100%)';
+      bgBaseHex = '#E9EFF8';
+      bgGradient = 'radial-gradient(circle at 50% 32%, #F8FAFE 0%, #D4DFEF 100%)';
       break;
     case 'brandWash':
-      bgBaseHex = '#EEF0FA';
-      bgGradient = `linear-gradient(150deg, #F6F5FA 0%, ${brandKit.accent}1A 100%)`;
+      bgBaseHex = '#ECEFFA';
+      bgGradient = `linear-gradient(145deg, #F5F6FC 0%, ${brandKit.accent}24 55%, ${brandKit.secondary}20 100%)`;
       break;
     case 'obsidianInk': {
       bgBaseHex = '#0A0C14';
@@ -124,8 +124,28 @@ export function resolveAccessibleStagePalette(doc: MotionDoc): AccessibleStagePa
       break;
     }
     case 'mineralSlate':
-      bgBaseHex = '#121722';
-      bgGradient = 'linear-gradient(160deg, #181E2C 0%, #0D111A 100%)';
+      bgBaseHex = '#121824';
+      bgGradient = 'linear-gradient(160deg, #1A2334 0%, #0C1019 100%)';
+      break;
+    case 'midnightNavy':
+      bgBaseHex = '#09172C';
+      bgGradient = 'radial-gradient(circle at 76% 20%, #15345E 0%, #071122 76%)';
+      break;
+    case 'emeraldNocturne':
+      bgBaseHex = '#08201A';
+      bgGradient = 'radial-gradient(circle at 25% 22%, #134436 0%, #061713 76%)';
+      break;
+    case 'espressoVelvet':
+      bgBaseHex = '#1E130D';
+      bgGradient = 'radial-gradient(circle at 30% 20%, #3A2316 0%, #140C08 78%)';
+      break;
+    case 'cyberViolet':
+      bgBaseHex = '#140B28';
+      bgGradient = 'radial-gradient(circle at 74% 24%, #2F185C 0%, #0D071B 76%)';
+      break;
+    case 'crimsonNoir':
+      bgBaseHex = '#200A12';
+      bgGradient = 'radial-gradient(circle at 28% 22%, #461426 0%, #14060B 78%)';
       break;
   }
 

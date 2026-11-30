@@ -10,12 +10,347 @@ import {
 } from '../openui/motionStageLibrary';
 import {
   stageLayerSchema,
+  type BackgroundFamily,
+  type BackgroundPreset,
   type DioramaAssemblyKind,
   type MotionDoc,
   type ProjectRecord,
+  type StageMood,
+  type TypographyArchetype,
 } from '../types/motionDoc';
 
 export type CoDirectorActionKind = 'none' | 'stage' | 'storyboard' | 'directions';
+
+export interface CuratedStudioDirection {
+  id: string;
+  label: string;
+  stageMood: StageMood;
+  bgFamily: BackgroundFamily;
+  bgPreset: BackgroundPreset;
+  typeArchetype: TypographyArchetype;
+  domainTags: RegExp;
+}
+
+/**
+ * 16 Distinct Cinema & Editorial Studio Recipes spanning all 12 StageMoods,
+ * 5 Ground Families, and 6 Font Archetypes — eliminating LLM repetition bias!
+ */
+export const CURATED_STUDIO_DIRECTIONS: readonly CuratedStudioDirection[] = [
+  {
+    id: 'midnight-pulse',
+    label: 'Midnight Sapphire Pulse',
+    stageMood: 'midnightNavy',
+    bgFamily: 'grid',
+    bgPreset: 'gridPulseBeams',
+    typeArchetype: 'geometricModern',
+    domainTags: /\b(saas|cloud|api|deploy|network|server|platform|infra|scale|software|tech)\b/i,
+  },
+  {
+    id: 'orbital-globe',
+    label: 'Midnight Orbital Globe',
+    stageMood: 'midnightNavy',
+    bgFamily: 'threeWorld',
+    bgPreset: 'dottedGlobe3D',
+    typeArchetype: 'precisionGrotesk',
+    domainTags: /\b(global|world|planet|edge|satellite|shipping|travel|international|cloud)\b/i,
+  },
+  {
+    id: 'crimson-caustics',
+    label: 'Crimson Velvet Caustics',
+    stageMood: 'crimsonNoir',
+    bgFamily: 'shader',
+    bgPreset: 'waterCaustics',
+    typeArchetype: 'editorialAuthority',
+    domainTags: /\b(lip|gloss|beauty|cosmetic|fashion|luxury|perfume|makeup|jewelry|glamour|velvet)\b/i,
+  },
+  {
+    id: 'sunlit-watercolor',
+    label: 'Sunlit Watercolor Atelier',
+    stageMood: 'studioCyclorama',
+    bgFamily: 'materialStock',
+    bgPreset: 'cottonRagWatercolor',
+    typeArchetype: 'swissKinetic',
+    domainTags: /\b(skin|glow|wellness|care|lifestyle|botanical|serum|consumer|launch|organic)\b/i,
+  },
+  {
+    id: 'espresso-engraving',
+    label: 'Archival Espresso Engraving',
+    stageMood: 'espressoVelvet',
+    bgFamily: 'shader',
+    bgPreset: 'lineEngraving',
+    typeArchetype: 'editorialAuthority',
+    domainTags: /\b(war|history|longest|human|empire|century|king|ancient|treaty|archive|chronicle|dynasty)\b/i,
+  },
+  {
+    id: 'ivory-topographic',
+    label: 'Cartographic Sand Isolines',
+    stageMood: 'editorialIvory',
+    bgFamily: 'shader',
+    bgPreset: 'topographicSeismic',
+    typeArchetype: 'editorialAuthority',
+    domainTags: /\b(map|island|scilly|holland|geography|expedition|history|war|terrain|journey|earth)\b/i,
+  },
+  {
+    id: 'emerald-vault',
+    label: 'Emerald Nocturne Compass',
+    stageMood: 'emeraldNocturne',
+    bgFamily: 'grid',
+    bgPreset: 'concentricArcs',
+    typeArchetype: 'precisionGrotesk',
+    domainTags: /\b(finance|wealth|money|bank|fintech|invest|saving|revenue|capital|treasury|economy)\b/i,
+  },
+  {
+    id: 'emerald-prism',
+    label: 'Emerald Fluted Prism',
+    stageMood: 'emeraldNocturne',
+    bgFamily: 'shader',
+    bgPreset: 'flutedGlassRefraction',
+    typeArchetype: 'geometricModern',
+    domainTags: /\b(growth|climate|energy|clean|fund|card|payment|profit|compound)\b/i,
+  },
+  {
+    id: 'cyber-aurora',
+    label: 'Cyber Violet Aurora',
+    stageMood: 'cyberViolet',
+    bgFamily: 'shader',
+    bgPreset: 'auroraCurtains',
+    typeArchetype: 'geometricModern',
+    domainTags: /\b(ai|agent|neural|llm|model|music|audio|creative|studio|magic|dream)\b/i,
+  },
+  {
+    id: 'violet-horizon',
+    label: 'Violet 3D Horizon Grid',
+    stageMood: 'cyberViolet',
+    bgFamily: 'grid',
+    bgPreset: 'perspectiveHorizonGrid',
+    typeArchetype: 'systemsMono',
+    domainTags: /\b(gaming|cyber|synth|speed|future|robot|compute|gpu|metaverse)\b/i,
+  },
+  {
+    id: 'mineral-blueprint',
+    label: 'Mineral Slate Blueprint',
+    stageMood: 'mineralSlate',
+    bgFamily: 'grid',
+    bgPreset: 'isometricBlueprint',
+    typeArchetype: 'systemsMono',
+    domainTags: /\b(security|vault|crypto|web3|engineering|system|architecture|blueprint|code|protocol)\b/i,
+  },
+  {
+    id: 'brushed-titanium',
+    label: 'Brushed Titanium Industrial',
+    stageMood: 'mineralSlate',
+    bgFamily: 'materialStock',
+    bgPreset: 'brushedTitanium',
+    typeArchetype: 'precisionGrotesk',
+    domainTags: /\b(hardware|device|phone|watch|industrial|metal|automotive|pro|machined)\b/i,
+  },
+  {
+    id: 'alabaster-matrix',
+    label: 'Alabaster Dot Matrix',
+    stageMood: 'alabasterGrid',
+    bgFamily: 'grid',
+    bgPreset: 'dotMatrixMargin',
+    typeArchetype: 'swissKinetic',
+    domainTags: /\b(habit|productivity|health|science|medical|data|research|study|learn)\b/i,
+  },
+  {
+    id: 'washi-sunbeams',
+    label: 'Backlit Japanese Washi',
+    stageMood: 'editorialIvory',
+    bgFamily: 'materialStock',
+    bgPreset: 'japaneseWashiBacklit',
+    typeArchetype: 'humanistCreator',
+    domainTags: /\b(story|book|essay|tea|calm|mindful|philosophy|art|craft|poem)\b/i,
+  },
+  {
+    id: 'risograph-poster',
+    label: 'Risograph Halftone Zine',
+    stageMood: 'brandWash',
+    bgFamily: 'materialStock',
+    bgPreset: 'risographPrint',
+    typeArchetype: 'swissKinetic',
+    domainTags: /\b(creator|social|viral|culture|festival|brand|bold|manifesto|podcast)\b/i,
+  },
+  {
+    id: 'obsidian-godrays',
+    label: 'Obsidian Volumetric Sunbeams',
+    stageMood: 'obsidianInk',
+    bgFamily: 'shader',
+    bgPreset: 'volumetricGodRays',
+    typeArchetype: 'geometricModern',
+    domainTags: /\b(cinema|film|trailer|keynote|reveal|spotlight|premiere|award)\b/i,
+  },
+];
+
+function simpleHash(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+/**
+ * Picks 3 fresh, non-repeating Studio Art Directions tailored to `topicText` while strictly
+ * excluding whatever `currentBg` is already on the canvas!
+ */
+export function pickFreshArtDirections(
+  topicText: string,
+  currentBg: { stageMood: StageMood; preset: BackgroundPreset },
+  turnSalt = ''
+): CuratedStudioDirection[] {
+  const nonRepeating = CURATED_STUDIO_DIRECTIONS.filter(
+    (d) => d.bgPreset !== currentBg.preset && d.stageMood !== currentBg.stageMood
+  );
+  const pool = nonRepeating.length >= 3 ? nonRepeating : [...CURATED_STUDIO_DIRECTIONS];
+  const seed = simpleHash(`${topicText.toLowerCase().trim()}::${turnSalt}`);
+
+  const domainMatches = pool.filter((d) => d.domainTags.test(topicText));
+  const others = pool.filter((d) => !d.domainTags.test(topicText));
+
+  const rotatedMatches =
+    domainMatches.length > 0
+      ? domainMatches.map((_, idx) => domainMatches[(idx + seed) % domainMatches.length])
+      : [];
+  const rotatedOthers =
+    others.length > 0
+      ? others.map((_, idx) => others[(idx + seed) % others.length])
+      : [];
+
+  return [...rotatedMatches, ...rotatedOthers].slice(0, 3);
+}
+
+export function userRequestedDifferentBackground(prompt: string): boolean {
+  return /\b(different|change|switch|another|new|vary|fresh|swap)\s+(the\s+)?(background|backdrop|stage|ground|mood|theme|color\s*world)\b/i.test(
+    prompt
+  );
+}
+
+/**
+ * Post-compile Variety Guard:
+ * 1. If the user explicitly asked for a different background and a lazy LLM still kept the old preset/mood,
+ *    deterministically switch to the #1 fresh curated direction!
+ * 2. If `baseDoc` was an untouched 1-beat blank project and the LLM built a brand-new multi-beat film (`>=2` beats)
+ *    while lazily copying `swissHairlineGrid` or `silkFolds`, upgrade to a domain-matched fresh direction!
+ */
+export function enforceFreshBackgroundIfNeeded(opts: {
+  compiledDoc: MotionDoc;
+  baseDoc: MotionDoc;
+  userPrompt: string;
+  turnSalt?: string;
+}): MotionDoc {
+  const { compiledDoc, baseDoc, userPrompt, turnSalt = '' } = opts;
+  const askedDiffBg = userRequestedDifferentBackground(userPrompt);
+  const wasUntouchedBlank =
+    baseDoc.templateId === 'blank' &&
+    baseDoc.beats.length === 1 &&
+    baseDoc.beats[0].layers.length === 0;
+  const builtNewMultiBeatFilm = wasUntouchedBlank && compiledDoc.beats.length >= 2;
+
+  const repeatedOldBg =
+    compiledDoc.background.preset === baseDoc.background.preset &&
+    compiledDoc.background.stageMood === baseDoc.background.stageMood;
+  const usedOverwornDefault =
+    compiledDoc.background.preset === 'swissHairlineGrid' ||
+    compiledDoc.background.preset === 'silkFolds';
+
+  if (!askedDiffBg && !(builtNewMultiBeatFilm && (repeatedOldBg || usedOverwornDefault))) {
+    return compiledDoc;
+  }
+  if (askedDiffBg && !repeatedOldBg) {
+    return compiledDoc;
+  }
+
+  const has3DForeground = compiledDoc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d'));
+  const candidates = pickFreshArtDirections(
+    `${userPrompt} ${compiledDoc.title}`,
+    baseDoc.background,
+    turnSalt
+  ).filter((c) => !(has3DForeground && c.bgFamily === 'threeWorld'));
+
+  const chosen = candidates[0];
+  if (!chosen) return compiledDoc;
+
+  return {
+    ...compiledDoc,
+    background: {
+      ...compiledDoc.background,
+      stageMood: chosen.stageMood,
+      family: chosen.bgFamily,
+      preset: chosen.bgPreset,
+    },
+    typography: builtNewMultiBeatFilm
+      ? { ...compiledDoc.typography, archetype: chosen.typeArchetype }
+      : compiledDoc.typography,
+  };
+}
+
+/**
+ * Parses explicit duration requests ("60 seconds", "60s", "1 minute", "30 sec", "45s")
+ * and builds a strict beat-count & pacing contract so models NEVER ignore requested durations
+ * or write sarcastic meta-commentary about why beats are 3 seconds!
+ */
+export function parseRequestedDurationSec(prompt: string): number | null {
+  const lower = prompt.toLowerCase();
+  const minMatch = lower.match(/\b(\d+(?:\.\d+)?)\s*min(?:ute)?s?\b/);
+  if (minMatch) {
+    const secs = Math.round(parseFloat(minMatch[1]) * 60);
+    if (secs >= 10 && secs <= 120) return secs;
+  }
+  const secMatch = lower.match(/\b(\d{2,3})\s*(?:-\s*)?(?:sec(?:ond)?s?|s)\b/);
+  if (secMatch) {
+    const secs = parseInt(secMatch[1], 10);
+    if (secs >= 10 && secs <= 120) return secs;
+  }
+  return null;
+}
+
+export function buildDurationPacingContract(targetSec: number | null): string | undefined {
+  if (!targetSec) return undefined;
+  const minBeats = Math.max(4, Math.round(targetSec / 4.6));
+  const maxBeats = Math.min(18, Math.max(minBeats + 1, Math.round(targetSec / 3.8)));
+  const avgSec = (targetSec / ((minBeats + maxBeats) / 2)).toFixed(1);
+  return [
+    `USER EXPLICITLY REQUESTED A ~${targetSec}-SECOND VIDEO:`,
+    `- You MUST generate ${minBeats} to ${maxBeats} real story beats averaging ~${avgSec}s each so the sum of \`durationSec\` across all beats equals ~${targetSec}.0s!`,
+    `- Put \`root = MotionVideo(..., cfg, [b1, ..., b${minBeats}])\` (or \`root = StoryboardBlueprint(..., [s1, ..., s${minBeats}])\`) FIRST on line 1 so every beat streams cleanly.`,
+    `- STRICT BAN ON META-JOKES: NEVER write headlines or voiceover talking about "You asked for ${targetSec} seconds" or "Standard beats average three seconds"! Every single beat must deliver real substantive content about the user's actual topic!`,
+  ].join('\n');
+}
+
+/**
+ * Detects explicit "Clear screen" / "Clear all beats and leave 1 beat" commands so we reset
+ * cleanly to 1 genuinely empty beat (`layers: []`) without putting literal `"Cleared."` text on screen!
+ */
+export function isClearScreenCommand(prompt: string): boolean {
+  const lower = prompt.trim().toLowerCase();
+  return (
+    /^(clear|wipe|reset|empty)\s+(the\s+)?(screen|stage|canvas|beat|beats|all\s+beats)\b/.test(
+      lower
+    ) ||
+    /\bclear\s+all\s+beats\b/.test(lower) ||
+    /\bleave\s+only\s+1\s+beat\b/.test(lower)
+  );
+}
+
+export function applyClearScreenReset(doc: MotionDoc): MotionDoc {
+  const firstBeat = doc.beats[0];
+  return {
+    ...doc,
+    beats: [
+      {
+        ...firstBeat,
+        id: 'beat-1',
+        role: 'hook',
+        durationSec: 3.0,
+        layers: [],
+        headline: '',
+        voiceoverLine: '',
+      },
+    ],
+  };
+}
 
 export interface ParsedCoDirectorTurn {
   /** Clean conversational prose shown directly to the user in the chat bubble */
@@ -163,22 +498,43 @@ export function buildCoDirectorSystemPrompt(opts: {
   project: ProjectRecord;
   selectedBeatId: string | null;
   selectedLayerId: string | null;
+  userPrompt?: string;
 }): string {
-  const { project, selectedBeatId, selectedLayerId } = opts;
+  const { project, selectedBeatId, selectedLayerId, userPrompt = '' } = opts;
   const doc = project.doc;
   const currentProgram = docToOpenUILang(doc);
   const lockedSummary = Object.keys(doc.locks).filter((k) => doc.locks[k]);
   const sceneSnapshot = buildSceneAwarenessSnapshot(doc, selectedBeatId, selectedLayerId);
 
+  const freshCandidates = pickFreshArtDirections(
+    `${userPrompt} ${doc.title}`,
+    doc.background,
+    `${project.id}_${project.rail.length}`
+  );
+  const artDirectionDirective = [
+    `Current canvas atmosphere is stageMood="${doc.background.stageMood}", ground=${doc.background.family}/${doc.background.preset}.`,
+    'When building a new film or when the user asks for a different background, DO NOT repeat the current background or fall back to "silkFolds" / "swissHairlineGrid" out of habit! Pick one of these fresh, non-repeating Studio Directions tailored to this brief:',
+    ...freshCandidates.map(
+      (c, i) =>
+        `  Option ${i + 1} (${c.label}): stageMood="${c.stageMood}", bgFamily="${c.bgFamily}", bgPreset="${c.bgPreset}", typeArchetype="${c.typeArchetype}"`
+    ),
+  ].join('\n');
+
+  const requestedSec = parseRequestedDurationSec(userPrompt);
+  const durationDirective = buildDurationPacingContract(requestedSec);
+
   const stageGrammarReference = buildMotionStageSystemPrompt({
     editMode: true,
     currentOpenUiProgram: currentProgram,
+    artDirectionDirective,
+    durationDirective,
     lockedSummary,
   });
 
   const storyboardGrammarReference = buildStoryboardSystemPrompt({
     aspectRatio: doc.format.aspectRatio,
     renderMode: doc.renderMode,
+    durationDirective,
   });
 
   return [
@@ -481,7 +837,40 @@ export function runKeylessCoDirectorTurn(opts: {
     };
   }
 
-  // 5. Clear screen / delete extra beats
+  // 5. Clear screen / delete extra beats / switch background
+  if (isClearScreenCommand(trimmed)) {
+    return {
+      replyText:
+        'Cleared your stage down to 1 clean, empty beat — zero text or leftover elements on screen.',
+      actionKind: 'stage',
+      mutatedDoc: applyClearScreenReset(doc),
+    };
+  }
+
+  if (userRequestedDifferentBackground(trimmed)) {
+    const has3D = doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d'));
+    const fresh = pickFreshArtDirections(
+      `${trimmed} ${doc.title}`,
+      doc.background,
+      String(Date.now())
+    ).filter((c) => !(has3D && c.bgFamily === 'threeWorld'))[0];
+    if (fresh) {
+      return {
+        replyText: `Switched your stage atmosphere to **${fresh.label}** (\`${fresh.stageMood}\` + \`${fresh.bgPreset}\`) while keeping all ${doc.beats.length} beat${doc.beats.length > 1 ? 's' : ''} intact.`,
+        actionKind: 'stage',
+        mutatedDoc: {
+          ...doc,
+          background: {
+            ...doc.background,
+            stageMood: fresh.stageMood,
+            family: fresh.bgFamily,
+            preset: fresh.bgPreset,
+          },
+        },
+      };
+    }
+  }
+
   if (/\b(delete all beat|leave only (the )?(main|first|one)|keep only 1 beat)\b/.test(lower)) {
     const kept = doc.beats[0];
     return {

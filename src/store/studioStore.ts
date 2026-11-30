@@ -864,7 +864,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   importProjectRecord: async (record) => {
-    const saved = await saveProject(record);
+    const sanitizedRecord: ProjectRecord = {
+      ...record,
+      doc: normalizeMotionDoc(motionDocSchema.parse(record.doc)),
+    };
+    const saved = await saveProject(sanitizedRecord);
     const list = await listProjects();
     const firstBeat = saved.doc.beats[0];
     const qa = lintMotionDoc(saved.doc);

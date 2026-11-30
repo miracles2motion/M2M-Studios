@@ -20,6 +20,7 @@ import {
   cameraAnglePresetSchema,
   cardWidgetKindSchema,
   dioramaAssemblySchema,
+  ensureUniqueStageIds,
   layerEntranceSchema,
   material3dPresetSchema,
   motionDocSchema,
@@ -58,7 +59,7 @@ const noopRenderer = () => null;
 export const StageConfigComp = defineComponent({
   name: 'StageConfig',
   description:
-    'Global film art direction. aspectRatio: "9:16"|"16:9"|"1:1"|"4:5"|"5:4"|"4:3". renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (7): "obsidianInk"|"warmPaper"|"editorialIvory"|"mineralSlate"|"studioCyclorama"|"alabasterGrid"|"brandWash". bgFamily & bgPreset (33 curated grounds — NEVER pick obsidianAnodized by default!): (1) bgFamily="shader" -> "silkFolds"|"auroraCurtains"|"flutedGlassRefraction"|"topographicSeismic"|"volumetricGodRays"|"waterCaustics"|"bayerOrderedDither"|"halftoneScreen"|"lineEngraving"; (2) bgFamily="grid" -> "swissHairlineGrid"|"crosshairLedger"|"dotMatrixMargin"|"isometricBlueprint"|"perspectiveHorizonGrid"|"gridPulseBeams"|"concentricArcs"; (3) bgFamily="materialStock" -> "warmPaperClassic"|"cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"wovenBookcloth"|"brushedTitanium"|"obsidianAnodized"|"corrugatedCardboard"; (4) bgFamily="threeWorld" (use only when NO foreground Model3DLayer) -> "dotTerrainWave"|"dottedGlobe3D"|"architecturalSunlitBlinds"|"painterlyRidgelines"|"kineticMonoliths3D"|"orbitalRings3D"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "precisionGrotesk"|"geometricModern"|"editorialAuthority"|"swissKinetic"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128.',
+    'Global film art direction. aspectRatio: "9:16"|"16:9"|"1:1"|"4:5"|"5:4"|"4:3". renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (12 distinct cinema color worlds — NEVER repeat the same mood across unrelated films!): "midnightNavy"|"emeraldNocturne"|"espressoVelvet"|"cyberViolet"|"crimsonNoir"|"studioCyclorama"|"editorialIvory"|"alabasterGrid"|"brandWash"|"mineralSlate"|"obsidianInk"|"warmPaper". bgFamily & bgPreset (33 curated grounds — NEVER default to silkFolds or swissHairlineGrid out of habit!): (1) bgFamily="shader" -> "auroraCurtains"|"waterCaustics"|"volumetricGodRays"|"topographicSeismic"|"flutedGlassRefraction"|"lineEngraving"|"halftoneScreen"|"bayerOrderedDither"|"silkFolds"; (2) bgFamily="grid" -> "gridPulseBeams"|"perspectiveHorizonGrid"|"isometricBlueprint"|"concentricArcs"|"dotMatrixMargin"|"crosshairLedger"|"swissHairlineGrid"; (3) bgFamily="materialStock" -> "cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"corrugatedCardboard"|"wovenBookcloth"|"brushedTitanium"|"warmPaperClassic"|"obsidianAnodized"; (4) bgFamily="threeWorld" (use when NO foreground Model3DLayer) -> "dottedGlobe3D"|"dotTerrainWave"|"orbitalRings3D"|"kineticMonoliths3D"|"painterlyRidgelines"|"architecturalSunlitBlinds"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "geometricModern"|"editorialAuthority"|"swissKinetic"|"precisionGrotesk"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128.',
   props: z.object({
     aspectRatio: z.string(),
     renderMode: z.string(),
@@ -247,6 +248,8 @@ export function buildMotionStageSystemPrompt(opts: {
   editMode: boolean;
   currentOpenUiProgram: string;
   approvedStoryboardSummary?: string;
+  artDirectionDirective?: string;
+  durationDirective?: string;
   lockedSummary: string[];
 }): string {
   const basePrompt = generateSystemPrompt({
@@ -258,66 +261,57 @@ export function buildMotionStageSystemPrompt(opts: {
       bindings: false,
       builtinFunctions: false,
       preamble:
-        'You are the M2M Studio Creative Director & Cinematographer. Output ONLY pure OpenUI Lang statements (no markdown prose outside code, no JSON blobs).',
+        'You are the M2M Studio Creative Director & Cinematographer. Output ONLY pure OpenUI Lang statements (no markdown prose outside code, no JSON blobs). Put `root = MotionVideo(...)` and `cfg = StageConfig(...)` FIRST at the top of your output so progressive streaming locks the full beat list immediately.',
       additionalRules: [
-        'ATMOSPHERE & TASTE DIVERSITY LAW (NEVER REPEAT obsidianAnodized!): Tailor StageConfig mood, ground & font to the topic: (A) SaaS / Cloud / DevTools / Launch -> stageMood="obsidianInk", bgFamily="shader", bgPreset="silkFolds" or "flutedGlassRefraction", typeArchetype="precisionGrotesk"; (B) Web3 / Security / AI / Systems -> stageMood="mineralSlate" or "obsidianInk", bgFamily="grid", bgPreset="isometricBlueprint" or "gridPulseBeams" (or bgFamily="shader", bgPreset="auroraCurtains"), typeArchetype="systemsMono" or "geometricModern"; (C) Editorial / Strategy / Essay / Creator -> stageMood="warmPaper" or "editorialIvory", bgFamily="grid", bgPreset="swissHairlineGrid" or bgFamily="materialStock", bgPreset="warmPaperClassic", typeArchetype="editorialAuthority"; (D) Consumer Product / Habits / Tactile 3D -> stageMood="studioCyclorama", bgFamily="materialStock", bgPreset="cottonRagWatercolor" or "brushedTitanium", typeArchetype="swissKinetic".',
-        'CHOREOGRAPHY & COMPOSITION LAW (THE "ZERO-FRICTION EDGE DEPLOYS" STANDARD): On widescreen ("16:9", "5:4", "4:3"), split 2-layer beats asymmetrically: left-aligned TextLayer at x=30, y=48, widthPct=44, align="left" paired with right-hand WidgetLayer/Model3DLayer at x=74, y=50, widthPct=42, entrance="slideRight" or "popSpring". On vertical ("9:16", "4:5"), place TextLayer at x=50, y=27, widthPct=82 and WidgetLayer/Model3DLayer at x=50, y=65, widthPct=82 (58 for Model3DLayer).',
+        'ATMOSPHERE & BACKGROUND VARIETY LAW (CRITICAL — NEVER REPEAT THE SAME BACKGROUND TWICE!): We have 12 distinct stageMood color worlds ("midnightNavy", "emeraldNocturne", "espressoVelvet", "cyberViolet", "crimsonNoir", "studioCyclorama", "editorialIvory", "alabasterGrid", "brandWash", "mineralSlate", "obsidianInk", "warmPaper") and 33 backgrounds across 5 families. Match the mood & ground creatively to each specific brief: e.g. History / War / Heritage -> "espressoVelvet" + "lineEngraving" or "editorialIvory" + "topographicSeismic"; Beauty / Fashion / Luxury / Launch -> "crimsonNoir" + "waterCaustics" or "studioCyclorama" + "cottonRagWatercolor"; Global Cloud / Network / Infra -> "midnightNavy" + "dottedGlobe3D" or "gridPulseBeams"; Finance / Wealth / Growth -> "emeraldNocturne" + "concentricArcs" or "flutedGlassRefraction"; AI / Creative / Futurism -> "cyberViolet" + "auroraCurtains" or "perspectiveHorizonGrid". NEVER lazily copy "silkFolds" or "swissHairlineGrid" from an existing blank state!',
+        'CHOREOGRAPHY & COMPOSITION LAW: On widescreen ("16:9", "5:4", "4:3"), split 2-layer beats asymmetrically: left-aligned TextLayer at x=30, y=48, widthPct=44, align="left" paired with right-hand WidgetLayer/Model3DLayer at x=74, y=50, widthPct=42, entrance="slideRight" or "popSpring". On vertical ("9:16", "4:5"), place TextLayer at x=50, y=27, widthPct=82 and WidgetLayer/Model3DLayer at x=50, y=65, widthPct=82 (58 for Model3DLayer).',
         'CTA END-CARD PURITY LAW: NEVER place a ShapeLayer("circleOrb", ...) or random floating ball under text or on CTA beats! Final CTA beat must be a bold, centered hero TextLayer at x=50, y=50, widthPct=78, fontSizeMu=7.2, entrance="scaleSnapLock" (optionally accented by a crisp horizontal ShapeLayer("pillLine", "accent", "solid", 50, 64, 28)).',
         'VIBRANT 3D & WIDGET TASTE LAW: Always set Model3DLayer colorTone to "accent" or "secondary" (never grey "primary"!) and choose structured assemblies ("SdfHardwarePod", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "RocketStage3D", "BalanceScale3D", "FocusCoreDome"). Vary camera presets ("isometricLeft" -> "gentleDrift" -> "isometricRight" -> "frontClean") and transitions ("zPortalFlyThrough", "whipPanDirectional", "magicMoveMorph", "focusRackDissolve") across beats!',
-        'ANTI-SLOP & GOLDEN 3D FONT LAW: Never emit generic eyebrow chips ("01 · RHYTHM LAW") or hardcoded "M2M Studio" self-promo text. ExtrudedText3D text3dContent must be 1-3 short hero words max.',
+        'ANTI-SLOP & DURATION OBEDIENCE LAW: Never emit generic eyebrow chips ("01 · RHYTHM LAW"), never copy placeholder text from syntax examples, and NEVER write meta-jokes about video duration — if an Approved Storyboard Blueprint has N beats, you MUST emit ALL N beats (`b1`..`bN`) faithfully!',
         opts.lockedSummary.length > 0
           ? `LOCKED PATHS (DO NOT MODIFY): ${opts.lockedSummary.join(', ')}`
           : 'Respect user aspect ratio unless explicitly asked to switch orientation.',
       ],
       examples: [
         [
-          'cfg = StageConfig("16:9", "2.5dSpatial", "obsidianInk", "shader", "silkFolds", "precisionGrotesk", "cleanGlass", 120, false)',
+          'root = MotionVideo("Topic Title", cfg, [b1, b2, b3])',
+          'cfg = StageConfig("16:9", "hybridCinema", "midnightNavy", "grid", "gridPulseBeams", "geometricModern", "cleanGlass", 120, false)',
           'c1 = CameraShot("isometricLeft", 8, -13, 0, 1.04, 0.22)',
-          'l1_1 = TextLayer("Ship global edge updates in *seconds*, not sprints.", "hero", 29, 48, 44, "left", 6.4, "primary", "wordBlurRise")',
-          'l1_2 = WidgetLayer("CodeDiffWindow", "edge-rollout.ts", "Canary Live", "310 PoPs", ["- region: us-east-only", "+ edge: global-anycast"], [], 74, 50, 42, "slideRight")',
-          'b1 = Beat("hook", 3.4, [l1_1, l1_2], "zPortalFlyThrough", c1, "Ship global edge updates in seconds, not sprints.")',
-          'c2 = CameraShot("gentleDrift", 5, 8, 0, 1.02, 0.18)',
-          'l2_1 = TextLayer("Tail latency drops *-68%* across 310 edge PoPs.", "title", 30, 46, 44, "left", 6.0, "primary", "scaleSnapLock")',
-          'l2_2 = WidgetLayer("SparklineTrend", "P99 Latency", "Global Anycast", "-68% drop", [], [88, 74, 58, 39, 24, 18], 74, 50, 40, "popSpring")',
-          'b2 = Beat("mechanism", 3.4, [l2_1, l2_2], "whipPanDirectional", c2, "Tail latency drops sixty-eight percent worldwide.")',
+          'l1_1 = TextLayer("Open with a *concrete hook* tailored to the brief.", "hero", 29, 48, 44, "left", 6.4, "primary", "wordBlurRise")',
+          'l1_2 = WidgetLayer("SparklineTrend", "Live Signal", "Momentum", "+142%", [], [18, 31, 49, 68, 86, 94], 74, 50, 42, "slideRight")',
+          'b1 = Beat("hook", 3.6, [l1_1, l1_2], "zPortalFlyThrough", c1, "Spoken voiceover line for beat one.")',
+          'c2 = CameraShot("isometricRight", -6, 12, 0, 1.04, 0.2)',
+          'l2_1 = TextLayer("Show the *core mechanism* in motion.", "title", 30, 46, 44, "left", 6.0, "primary", "scaleSnapLock")',
+          'l2_2 = Model3DLayer("ClockworkGears3D", "brushedMetal", "", 74, 50, 42, 1.05, "popSpring", "accent", 0.6, 0)',
+          'b2 = Beat("mechanism", 3.8, [l2_1, l2_2], "whipPanDirectional", c2, "Spoken voiceover line for beat two.")',
           'c3 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
-          'l3_1 = TextLayer("Deploy with *zero downtime* today.", "hero", 50, 50, 76, "center", 7.4, "primary", "scaleSnapLock")',
-          'b3 = Beat("cta", 2.8, [l3_1], "blurCrossfade", c3, "Deploy with zero downtime today.")',
-          'root = MotionVideo("Zero-Friction Edge Deploys", cfg, [b1, b2, b3])',
+          'l3_1 = TextLayer("Close with *one decisive call*.", "hero", 50, 50, 76, "center", 7.2, "primary", "scaleSnapLock")',
+          'b3 = Beat("cta", 3.2, [l3_1], "blurCrossfade", c3, "Closing voiceover call to action.")',
         ].join('\n'),
         [
-          'cfg = StageConfig("9:16", "2.5dSpatial", "warmPaper", "grid", "swissHairlineGrid", "editorialAuthority", "editorialAnalog", 110, false)',
-          'c1 = CameraShot("gentleDrift", 4, -5, 0, 1.02, 0.14)',
-          'l1_1 = TextLayer("Fast cuts feel *frantic*. / Intentional holds feel *inevitable*.", "hero", 48, 44, 82, "left", 7.0, "primary", "editorialMaskSlide")',
-          'l1_2 = ShapeLayer("pillLine", "accent", "solid", 25, 65, 34)',
-          'b1 = Beat("hook", 3.1, [l1_1, l1_2], "verticalEditorialPush", c1, "Fast cuts feel frantic. Intentional holds feel inevitable.")',
-          'c2 = CameraShot("isometricRight", 8, 11, 0, 1.04, 0.18)',
-          'l2_1 = TextLayer("Springs carry real *physical weight*.", "title", 50, 27, 82, "left", 6.0, "primary", "wordBlurRise")',
-          'l2_2 = WidgetLayer("DualRailEasing", "Curve Physics", "Spring Physics", "Linear", [], [], 50, 65, 84, "slideUp")',
-          'b2 = Beat("mechanism", 3.4, [l2_1, l2_2], "focusRackDissolve", c2, "Springs carry real physical weight.")',
-          'c3 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
-          'l3_1 = TextLayer("Give every frame *one clear signal*.", "hero", 50, 50, 80, "center", 7.0, "primary", "scaleSnapLock")',
-          'b3 = Beat("cta", 2.8, [l3_1], "blurCrossfade", c3, "")',
-          'root = MotionVideo("Why Intentional Pacing Wins", cfg, [b1, b2, b3])',
-        ].join('\n'),
-        [
-          'cfg = StageConfig("9:16", "hybridCinema", "studioCyclorama", "materialStock", "cottonRagWatercolor", "swissKinetic", "warmTactile", 120, false)',
-          'c1 = CameraShot("heroTiltReveal", 8, -11, 0, 1.05, 0.2)',
-          'l1_1 = TextLayer("One tiny habit triggers a *chain reaction*.", "hero", 50, 26, 82, "center", 6.2, "primary", "wordBlurRise")',
-          'l1_2 = Model3DLayer("ClayDominoChain", "pixarSoftClay", "", 50, 65, 60, 1.05, "popSpring", "accent")',
-          'b1 = Beat("hook", 3.2, [l1_1, l1_2], "magicMoveMorph", c1, "One tiny habit triggers a chain reaction.", "domino-arc")',
+          'root = MotionVideo("Archival Chronicle", cfg, [b1, b2])',
+          'cfg = StageConfig("9:16", "2.5dSpatial", "espressoVelvet", "shader", "lineEngraving", "editorialAuthority", "editorialAnalog", 110, false)',
+          'c1 = CameraShot("heroTiltReveal", 6, -8, 0, 1.04, 0.18)',
+          'l1_1 = TextLayer("History turns on *unseen hinges*.", "hero", 50, 27, 82, "left", 6.8, "primary", "editorialMaskSlide")',
+          'l1_2 = WidgetLayer("ProcessFlow", "Chronicle", "Key Era", "Turning Point", ["Origin", "Escalation", "Resolution"], [], 50, 65, 82, "slideUp")',
+          'b1 = Beat("hook", 4.2, [l1_1, l1_2], "verticalEditorialPush", c1, "History turns on unseen hinges.")',
           'c2 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
-          'l2_1 = TextLayer("Start your *first domino* this morning.", "hero", 50, 50, 80, "center", 7.0, "primary", "scaleSnapLock")',
-          'b2 = Beat("cta", 2.8, [l2_1], "blurCrossfade", c2, "")',
-          'root = MotionVideo("Small Habits Compound", cfg, [b1, b2])',
+          'l2_1 = TextLayer("Every era leaves *its mark*.", "hero", 50, 50, 80, "center", 7.0, "primary", "scaleSnapLock")',
+          'b2 = Beat("cta", 3.4, [l2_1], "blurCrossfade", c2, "Every era leaves its mark.")',
         ].join('\n'),
       ],
     },
   });
 
   const contextSections: string[] = [basePrompt];
+  if (opts.artDirectionDirective) {
+    contextSections.push(`\n## Fresh Art Direction Mandate\n${opts.artDirectionDirective}`);
+  }
+  if (opts.durationDirective) {
+    contextSections.push(`\n## Target Duration & Beat Count Contract\n${opts.durationDirective}`);
+  }
   if (opts.approvedStoryboardSummary) {
-    contextSections.push(`\n## Approved Storyboard Blueprint\n${opts.approvedStoryboardSummary}`);
+    contextSections.push(`\n## Approved Storyboard Blueprint (YOU MUST BUILD EVERY SINGLE SHOT BELOW!)\n${opts.approvedStoryboardSummary}`);
   }
   contextSections.push(`\n## Current MotionDoc State (OpenUI Lang)\n\`\`\`openui-lang\n${opts.currentOpenUiProgram}\n\`\`\``);
 
@@ -749,12 +743,15 @@ export function compileOpenUILangToDoc(opts: {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
-        const missingRefs = newBeatMatches.filter((id) => !existingRefs.includes(id));
-        if (missingRefs.length > 0) {
-          const combinedRefs = [...existingRefs, ...missingRefs];
+        // If this is a fresh full-stage build (`!opts.isPatch`) that got cut off before writing `root`,
+        // use ONLY the newly defined beats (`b1..bN`) rather than stale base beats!
+        const combinedRefs = !opts.isPatch
+          ? Array.from(new Set(newBeatMatches))
+          : [...existingRefs, ...newBeatMatches.filter((id) => !existingRefs.includes(id))];
+        if (combinedRefs.length > 0) {
           const patchedWithRoot = `${code}\nroot = MotionVideo(${rootBeatListMatch[1]}, [${combinedRefs.join(', ')}])`;
           mergedSource = mergeStatements(baseProgram, patchedWithRoot, 'root');
-          recoveredStatements += missingRefs.length;
+          recoveredStatements += combinedRefs.length;
         }
       }
     }
@@ -854,12 +851,46 @@ export function compileOpenUILangToDoc(opts: {
     };
   }
 
+  const claimedBeatIds = new Set<string>();
+
   const compiledBeats: BeatNode[] = rawBeats.map((beatEl, bIdx) => {
     const bp = beatEl.props;
-    const priorBeat = opts.baseDoc.beats[bIdx];
+    const stmtId = (beatEl.statementId || '').trim();
+    const stmtNumMatch = stmtId.match(/^b(\d+)$/i);
+    const stmtIdx = stmtNumMatch ? parseInt(stmtNumMatch[1], 10) - 1 : -1;
+
+    // Match priorBeat by statement identity first (`b4` -> exact id `"b4"` or original slot 3)
+    // so inserting `[b1, b2, b3, b5, b6, b4, b7]` NEVER steals `"b4"` onto `b5`!
+    const exactMatch = stmtId ? opts.baseDoc.beats.find((b) => b.id === stmtId) : undefined;
+    const slotMatch =
+      stmtIdx >= 0 && stmtIdx < opts.baseDoc.beats.length
+        ? opts.baseDoc.beats[stmtIdx]
+        : opts.baseDoc.beats[bIdx];
+    const priorBeat = exactMatch ?? slotMatch;
+
+    let resolvedBeatId =
+      exactMatch && !claimedBeatIds.has(exactMatch.id)
+        ? exactMatch.id
+        : stmtId && !claimedBeatIds.has(stmtId) && stmtIdx >= opts.baseDoc.beats.length
+        ? stmtId
+        : priorBeat && !claimedBeatIds.has(priorBeat.id)
+        ? priorBeat.id
+        : stmtId && !claimedBeatIds.has(stmtId)
+        ? stmtId
+        : `beat_${bIdx + 1}`;
+
+    if (claimedBeatIds.has(resolvedBeatId)) {
+      let suffix = bIdx + 1;
+      while (claimedBeatIds.has(`${resolvedBeatId}_${suffix}`)) {
+        suffix++;
+      }
+      resolvedBeatId = `${resolvedBeatId}_${suffix}`;
+    }
+    claimedBeatIds.add(resolvedBeatId);
+
     const role: BeatRole = pickEnum(beatRoleSchema.options, bp.role, priorBeat?.role ?? 'premise');
     const durationSec =
-      typeof bp.durationSec === 'number' && bp.durationSec >= 1.2 && bp.durationSec <= 14
+      typeof bp.durationSec === 'number' && bp.durationSec >= 1.2 && bp.durationSec <= 15
         ? bp.durationSec
         : priorBeat?.durationSec ?? 3.2;
     const transitionOut: TransitionPreset = pickEnum(
@@ -884,7 +915,7 @@ export function compileOpenUILangToDoc(opts: {
     const has3D = layers.some((l) => l.kind === 'model3d');
 
     return {
-      id: priorBeat?.id ?? beatEl.statementId ?? `beat_${bIdx + 1}`,
+      id: resolvedBeatId,
       role,
       durationSec,
       layers,
@@ -948,7 +979,7 @@ export function compileOpenUILangToDoc(opts: {
     beats: compiledBeats,
   });
 
-  const healed = healAndLintAIDoc(candidateDoc, opts.baseDoc);
+  const healed = healAndLintAIDoc(ensureUniqueStageIds(candidateDoc), opts.baseDoc);
 
   return {
     ok: true,
