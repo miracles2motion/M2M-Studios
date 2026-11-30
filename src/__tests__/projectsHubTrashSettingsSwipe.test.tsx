@@ -44,20 +44,26 @@ describe('ProjectsHub Redesign: Clean Header, FAB, Swipeable Tabs, Settings Scre
     expect(screen.getByRole('menuitem', { name: /\+ New Motion Film/i })).toBeTruthy();
   });
 
-  it('2. navigates to the dedicated /settings screen housing My Brand Kit, BYOK AI Vault, and Trash', async () => {
+  it('2. navigates to /settings with Workspace & Appearance first, followed by My Brand Kit, BYOK AI Vault, and Trash', async () => {
     renderHubWithSettings('/projects');
 
     fireEvent.click(screen.getByLabelText('Open Studio Settings'));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /My Brand Kit/i })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: /Workspace & Appearance/i })).toBeTruthy();
     });
-    expect(screen.getByRole('heading', { name: /Multi-Provider BYOK Vault/i })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /Trash/i })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /Workspace & Appearance/i })).toBeTruthy();
+
+    const mainEl = screen.getByRole('main');
+    const headings = within(mainEl)
+      .getAllByRole('heading', { level: 2 })
+      .map((h) => h.textContent?.trim() ?? '');
+    expect(headings[0]).toBe('Workspace & Appearance');
+    expect(headings[1]).toBe('My Brand Kit');
+    expect(headings[2]).toBe('Multi-Provider BYOK Vault');
+    expect(headings[3]).toMatch(/^Trash/);
   });
 
-  it('3. switches between Your Projects (x) and Templates via both tab clicks and horizontal touch swipes', async () => {
+  it('3. switches between Your Projects (x) and Templates with independent scroll containers via clicks & touch swipes', async () => {
     await useStudioStore.getState().createBlankProject({ title: 'Swipe Test Film' });
     renderHubWithSettings('/projects');
 
@@ -65,6 +71,12 @@ describe('ProjectsHub Redesign: Clean Header, FAB, Swipeable Tabs, Settings Scre
     const templatesTab = screen.getByRole('tab', { name: /Templates/i });
     expect(projectsTab.getAttribute('aria-selected')).toBe('true');
     expect(templatesTab.getAttribute('aria-selected')).toBe('false');
+
+    const projectsPanel = document.getElementById('hub-panel-projects')!;
+    const templatesPanel = document.getElementById('hub-panel-templates')!;
+    expect(projectsPanel.style.overflowY).toBe('auto');
+    expect(templatesPanel.style.overflowY).toBe('auto');
+    expect(templatesPanel.style.height).toBe('100%');
 
     const swipeTrack = screen.getByTestId('hub-swipe-track');
     const viewport = swipeTrack.parentElement!;

@@ -433,6 +433,7 @@ export const SettingsScreen: React.FC = () => {
 
   const navItems: Array<{ id: SettingsTabId; label: string; badge?: string }> = [
     { id: 'all', label: 'All' },
+    { id: 'workspace', label: 'Workspace' },
     { id: 'brand', label: 'My Brand' },
     {
       id: 'byok',
@@ -444,7 +445,6 @@ export const SettingsScreen: React.FC = () => {
       label: 'Trash',
       badge: trashedProjects.length > 0 ? String(trashedProjects.length) : undefined,
     },
-    { id: 'workspace', label: 'Workspace' },
   ];
 
   return (
@@ -582,7 +582,136 @@ export const SettingsScreen: React.FC = () => {
           gap: '22px',
         }}
       >
-        {/* 1. MY BRAND KIT */}
+        {/* 1. WORKSPACE, APPEARANCE & BACKUP (First section on Settings) */}
+        {(activeTab === 'all' || activeTab === 'workspace') && (
+          <section
+            aria-label="Workspace Preferences"
+            className="m2m-card"
+            style={{
+              padding: '20px',
+              background: 'var(--m2m-bg-surface)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Sliders size={18} style={{ color: 'var(--m2m-text-brand)' }} />
+              <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
+                Workspace & Appearance
+              </h2>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                gap: '12px',
+              }}
+            >
+              {/* Appearance Switcher */}
+              <div
+                style={{
+                  padding: '14px',
+                  borderRadius: 'var(--m2m-radius-md)',
+                  background: 'var(--m2m-bg-inset)',
+                  border: '1px solid var(--m2m-border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <span className="m2m-label">STUDIO THEME</span>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className={theme === 'dark' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'}
+                    style={{ flex: 1 }}
+                    onClick={() => setTheme('dark')}
+                  >
+                    <Moon size={14} /> Dark Cinema
+                  </button>
+                  <button
+                    type="button"
+                    className={theme === 'light' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'}
+                    style={{ flex: 1 }}
+                    onClick={() => setTheme('light')}
+                  >
+                    <Sun size={14} /> Light Studio
+                  </button>
+                </div>
+              </div>
+
+              {/* Project Backup Import */}
+              <div
+                style={{
+                  padding: '14px',
+                  borderRadius: 'var(--m2m-radius-md)',
+                  background: 'var(--m2m-bg-inset)',
+                  border: '1px solid var(--m2m-border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                }}
+              >
+                <div>
+                  <span className="m2m-label">PROJECT BACKUP</span>
+                  <div style={{ fontSize: '12px', color: 'var(--m2m-text-secondary)' }}>
+                    Import any <span className="m2m-mono">.project.json</span> archive into your
+                    local workspace.
+                  </div>
+                </div>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  style={{ display: 'none' }}
+                  onChange={handleImportBackup}
+                />
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  onClick={() => importInputRef.current?.click()}
+                >
+                  <Upload size={14} /> Import Project JSON
+                </button>
+                {importStatus && (
+                  <div
+                    style={{
+                      fontSize: '11.5px',
+                      color: importStatus.ok ? 'var(--m2m-ok)' : 'var(--m2m-danger)',
+                    }}
+                  >
+                    {importStatus.text}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div
+              className="m2m-mono"
+              style={{
+                fontSize: '11px',
+                color: 'var(--m2m-text-muted)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                paddingTop: '6px',
+                borderTop: '1px solid var(--m2m-border-subtle)',
+              }}
+            >
+              <span>
+                Active Projects: {projects.length} · In Trash: {trashedProjects.length} (auto-purges
+                after {PROJECT_TRASH_RETENTION_DAYS} days)
+              </span>
+              <span>M2 ENGINE {M2M_ENGINE_VERSION}</span>
+            </div>
+          </section>
+        )}
+
+        {/* 2. MY BRAND KIT */}
         {(activeTab === 'all' || activeTab === 'brand') && (
           <section
             aria-label="My Brand Settings"
@@ -793,139 +922,10 @@ export const SettingsScreen: React.FC = () => {
           </section>
         )}
 
-        {/* 3. TRASH BIN (3-DAY AUTO-PURGE) */}
+        {/* 4. TRASH BIN (3-DAY AUTO-PURGE) */}
         {(activeTab === 'all' || activeTab === 'trash') && (
           <section aria-label="Trash Settings">
             <TrashBinSection />
-          </section>
-        )}
-
-        {/* 4. WORKSPACE, APPEARANCE & BACKUP */}
-        {(activeTab === 'all' || activeTab === 'workspace') && (
-          <section
-            aria-label="Workspace Preferences"
-            className="m2m-card"
-            style={{
-              padding: '20px',
-              background: 'var(--m2m-bg-surface)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Sliders size={18} style={{ color: 'var(--m2m-text-brand)' }} />
-              <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-                Workspace & Appearance
-              </h2>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                gap: '12px',
-              }}
-            >
-              {/* Appearance Switcher */}
-              <div
-                style={{
-                  padding: '14px',
-                  borderRadius: 'var(--m2m-radius-md)',
-                  background: 'var(--m2m-bg-inset)',
-                  border: '1px solid var(--m2m-border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                }}
-              >
-                <span className="m2m-label">STUDIO THEME</span>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    className={theme === 'dark' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'}
-                    style={{ flex: 1 }}
-                    onClick={() => setTheme('dark')}
-                  >
-                    <Moon size={14} /> Dark Cinema
-                  </button>
-                  <button
-                    type="button"
-                    className={theme === 'light' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'}
-                    style={{ flex: 1 }}
-                    onClick={() => setTheme('light')}
-                  >
-                    <Sun size={14} /> Light Studio
-                  </button>
-                </div>
-              </div>
-
-              {/* Project Backup Import */}
-              <div
-                style={{
-                  padding: '14px',
-                  borderRadius: 'var(--m2m-radius-md)',
-                  background: 'var(--m2m-bg-inset)',
-                  border: '1px solid var(--m2m-border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                }}
-              >
-                <div>
-                  <span className="m2m-label">PROJECT BACKUP</span>
-                  <div style={{ fontSize: '12px', color: 'var(--m2m-text-secondary)' }}>
-                    Import any <span className="m2m-mono">.project.json</span> archive into your
-                    local workspace.
-                  </div>
-                </div>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  style={{ display: 'none' }}
-                  onChange={handleImportBackup}
-                />
-                <button
-                  type="button"
-                  className="m2m-btn"
-                  onClick={() => importInputRef.current?.click()}
-                >
-                  <Upload size={14} /> Import Project JSON
-                </button>
-                {importStatus && (
-                  <div
-                    style={{
-                      fontSize: '11.5px',
-                      color: importStatus.ok ? 'var(--m2m-ok)' : 'var(--m2m-danger)',
-                    }}
-                  >
-                    {importStatus.text}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div
-              className="m2m-mono"
-              style={{
-                fontSize: '11px',
-                color: 'var(--m2m-text-muted)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '8px',
-                paddingTop: '6px',
-                borderTop: '1px solid var(--m2m-border-subtle)',
-              }}
-            >
-              <span>
-                Active Projects: {projects.length} · In Trash: {trashedProjects.length} (auto-purges
-                after {PROJECT_TRASH_RETENTION_DAYS} days)
-              </span>
-              <span>M2 ENGINE {M2M_ENGINE_VERSION}</span>
-            </div>
           </section>
         )}
       </main>

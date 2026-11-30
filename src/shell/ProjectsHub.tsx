@@ -253,7 +253,9 @@ export const ProjectsHub: React.FC = () => {
   return (
     <div
       style={{
-        minHeight: '100dvh',
+        height: '100dvh',
+        maxHeight: '100dvh',
+        overflow: 'hidden',
         background: 'var(--m2m-bg-canvas)',
         color: 'var(--m2m-text-primary)',
         display: 'flex',
@@ -272,8 +274,7 @@ export const ProjectsHub: React.FC = () => {
       {/* Clean Single-Row Top Header: [M2] [M2M Studio] [M2 ENGINE] <--- flex: 1 ---> [Theme] [Settings] */}
       <header
         style={{
-          position: 'sticky',
-          top: 0,
+          flexShrink: 0,
           zIndex: 30,
           background: 'var(--m2m-liquid-glass)',
           backdropFilter: 'blur(16px)',
@@ -369,8 +370,7 @@ export const ProjectsHub: React.FC = () => {
       <nav
         aria-label="Workspace Navigation"
         style={{
-          position: 'sticky',
-          top: '53px',
+          flexShrink: 0,
           zIndex: 25,
           background: 'var(--m2m-bg-surface)',
           borderBottom: '1px solid var(--m2m-border-subtle)',
@@ -504,7 +504,7 @@ export const ProjectsHub: React.FC = () => {
         </div>
       )}
 
-      {/* Horizontal Swipeable Pager Viewport */}
+      {/* Horizontal Swipeable Pager Viewport — each tab owns an independent vertical scroll container */}
       <div
         ref={pagerViewportRef}
         onTouchStart={handleTouchStart}
@@ -513,9 +513,9 @@ export const ProjectsHub: React.FC = () => {
         onTouchCancel={() => finishSwipe()}
         style={{
           flex: 1,
+          minHeight: 0,
           width: '100%',
-          overflowX: 'hidden',
-          touchAction: 'pan-y',
+          overflow: 'hidden',
         }}
       >
         <div
@@ -523,7 +523,7 @@ export const ProjectsHub: React.FC = () => {
           style={{
             display: 'flex',
             width: '200%',
-            alignItems: 'flex-start',
+            height: '100%',
             transform: `translate3d(calc(${basePercent}% + ${dragOffsetPx}px), 0, 0)`,
             transition: isSwiping ? 'none' : 'transform 320ms var(--m2m-ease-spring)',
           }}
@@ -534,9 +534,15 @@ export const ProjectsHub: React.FC = () => {
             role="tabpanel"
             aria-labelledby="hub-tab-projects"
             aria-hidden={activeTab !== 'projects'}
+            className="m2m-scroll"
             style={{
               width: '50%',
+              height: '100%',
               flexShrink: 0,
+              overflowY: 'auto',
+              overscrollBehaviorY: 'contain',
+              WebkitOverflowScrolling: 'touch',
+              touchAction: 'pan-y',
               padding: '20px 16px 96px',
             }}
           >
@@ -766,9 +772,15 @@ export const ProjectsHub: React.FC = () => {
             role="tabpanel"
             aria-labelledby="hub-tab-templates"
             aria-hidden={activeTab !== 'templates'}
+            className="m2m-scroll"
             style={{
               width: '50%',
+              height: '100%',
               flexShrink: 0,
+              overflowY: 'auto',
+              overscrollBehaviorY: 'contain',
+              WebkitOverflowScrolling: 'touch',
+              touchAction: 'pan-y',
               padding: '20px 16px 96px',
             }}
           >
