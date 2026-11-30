@@ -4,8 +4,10 @@ import {
   Copy,
   Globe,
   Mic,
+  MicOff,
   Music,
   Play,
+  RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -14,13 +16,17 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  Wand2,
 } from 'lucide-react';
 import { computeVoiceoverAutoSyncDoc, estimateVoiceoverDurationSec } from '../audio/eventsBus';
 import {
   auditionSoundPack,
+  auditionStudioVoice,
   decodeAudioDataUrlToPcm,
   getSharedAudioContext,
   loadActiveSndSpriteForPack,
+  playDataUrlPreview,
+  requestAllBeatsTtsVoiceover,
   requestBeatTtsVoiceover,
   stopPreviewAudioUrl,
   togglePreviewAudioUrl,
@@ -36,9 +42,15 @@ import {
   type OpenverseAudioHit,
   type OpenverseSearchCategory,
 } from '../audio/openverseAudioClient';
+import {
+  STUDIO_VOICE_CATALOG,
+  STUDIO_VOICE_GROUPS,
+  recommendStudioVoiceForDoc,
+  resolveStudioVoiceProfile,
+} from '../audio/voiceCatalog';
 import { countCleanWords } from '../ops/lintMotionDoc';
 import { useStudioStore } from '../store/studioStore';
-import { type SoundPack } from '../types/motionDoc';
+import { type SoundPack, type TtsEngineMode, type TtsVoiceId, type VoiceStyle } from '../types/motionDoc';
 
 const SOUND_PACK_LABELS: Record<SoundPack, string> = {
   silent: 'Silent (0 KB — Off)',
@@ -46,8 +58,6 @@ const SOUND_PACK_LABELS: Record<SoundPack, string> = {
   cleanGlass: 'SND02 · Acoustic Piano (230 KB)',
   editorialAnalog: 'SND03 · Industrial Analog (150 KB)',
 };
-
-const TTS_VOICES = ['onyx', 'nova', 'alloy', 'sage', 'coral', 'ash', 'echo', 'fable', 'shimmer'] as const;
 
 export const AudioStudioSection: React.FC = () => {
   const activeProject = useStudioStore((s) => s.activeProject);
@@ -63,6 +73,9 @@ export const AudioStudioSection: React.FC = () => {
 
   const [isRecordingMic, setIsRecordingMic] = useState(false);
   const [isGeneratingTts, setIsGeneratingTts] = useState(false);
+  const [isGeneratingAllTts, setIsGeneratingAllTts] = useState(false);
+  const [isAuditioningVoice, setIsAuditioningVoice] = useState(false);
+  const [ttsBatchProgress, setTtsBatchProgress] = useState<string | null>(null);
   const [showSunoPrompts, setShowSunoPrompts] = useState(false);
   const [showFreeSoundBrowser, setShowFreeSoundBrowser] = useState(false);
   const [ovCategory, setOvCategory] = useState<OpenverseSearchCategory>('loops');
@@ -84,9 +97,21 @@ export const AudioStudioSection: React.FC = () => {
 
   if (!doc) return null;
   const activeBeat = doc.beats[activeBeatIdx] ?? doc.beats[0];
-  const isFinalCta = activeBeatIdx === doc.beats.length - 1 && activeBeat?.role === 'cta';
+  const isFinalBeat = activeBeatIdx === doc.beats.length - 1;
+  const isFinalCta = isFinalBeat && activeBeat?.role === 'cta';
   const voWords = countCleanWords(activeBeat?.voiceoverLine ?? '');
-  const voTargetSec = activeBeat ? estimateVoiceoverDurationSec(activeBeat, isFinalCta) : 3.0;
+  const voTargetSec = activeBeat
+    ? estimateVoiceoverDurationSec(activeBeat, {
+        isFinalBeat,
+        isFinalCta,
+        voiceRate: doc.audio.voiceRate ?? 1.0,
+      })
+    : 3.0;
+  const activeVoiceProfile = resolveStudioVoiceProfile(
+    activeBeat?.beatVoice || doc.audio.ttsVoice || 'onyx'
+  );
+  const scriptedBeatCount = doc.beats.filter((b) => Boolean(b.voiceoverLine?.trim())).length;
+  const synthesizedClipCount = doc.beats.filter((b) => Boolean(b.voiceoverAudioDataUrl)).length;
 
   const handleRunSyncAudit = async () => {
     const spriteClip =
@@ -301,36 +326,122 @@ export const AudioStudioSection: React.FC = () => {
     }
   };
 
+  const handleToggleVoiceoverEnabled = (nextEnabled?: boolean) => {
+    const target = typeof nextEnabled === 'boolean' ? nextEnabled : !doc.audio.voiceoverEnabled;
+    if (!target) {
+      stopPreviewAudioUrl();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    }
+    mutateDoc(
+      'toggle_voiceover_enabled',
+      target ? 'Turned Voiceover ON' : 'Turned Voiceover OFF (clips & script preserved)',
+      (d) => ({
+        ...d,
+        audio: {
+          ...d.audio,
+          voiceoverEnabled: target,
+        },
+      })
+    );
+    setStatusMessage(
+      target
+        ? `Voiceover ON · ${activeVoiceProfile.label} (${(doc.audio.voiceRate ?? 1.0).toFixed(2)}x).`
+        : 'Voiceover OFF — narration is muted while all scripts and clips stay preserved.'
+    );
+  };
+
+  const handleAuditionVoice = async () => {
+    setIsAuditioningVoice(true);
+    const sample = activeBeat?.voiceoverLine?.trim() || undefined;
+    const res = await auditionStudioVoice({
+      voice: activeBeat?.beatVoice || doc.audio.ttsVoice || 'onyx',
+      byok,
+      engine: doc.audio.ttsEngine ?? 'auto',
+      rate: doc.audio.voiceRate ?? 1.0,
+      pitch: doc.audio.voicePitch ?? 0,
+      style: doc.audio.voiceStyle ?? 'natural',
+      volume: doc.audio.voiceoverVolume ?? 0.95,
+      sampleText: sample,
+    });
+    setIsAuditioningVoice(false);
+    setStatusMessage(res.message);
+  };
+
+  const handleMatchVoiceToMood = () => {
+    const rec = recommendStudioVoiceForDoc(doc, '', doc.audio.ttsVoice);
+    mutateDoc(
+      'match_voice_to_mood',
+      `Cast ${rec.voice.label} (${rec.voiceRate}x, ${rec.voicePitch}st) for film mood`,
+      (d) => ({
+        ...d,
+        audio: {
+          ...d.audio,
+          voiceoverEnabled: true,
+          ttsVoice: rec.voice.id,
+          voiceRate: rec.voiceRate,
+          voicePitch: rec.voicePitch,
+          voiceStyle: rec.voiceStyle,
+        },
+      })
+    );
+    setStatusMessage(
+      `Cast ${rec.voice.label} (${rec.voiceRate.toFixed(2)}x, ${
+        rec.voicePitch >= 0 ? `+${rec.voicePitch}` : rec.voicePitch
+      } st) to match ${doc.background.stageMood}.`
+    );
+  };
+
   const handleGenerateBeatTts = async () => {
     if (!activeBeat) return;
     setIsGeneratingTts(true);
-    setStatusMessage(`Synthesizing Beat ${activeBeatIdx + 1} voiceover...`);
+    const chosenVoice = activeBeat.beatVoice || doc.audio.ttsVoice || 'onyx';
+    const profile = resolveStudioVoiceProfile(chosenVoice);
+    setStatusMessage(`Synthesizing Beat ${activeBeatIdx + 1} with ${profile.name}...`);
     const result = await requestBeatTtsVoiceover({
       text: activeBeat.voiceoverLine || '',
-      voice: doc.audio.ttsVoice || 'onyx',
+      voice: chosenVoice,
       byok,
+      engine: doc.audio.ttsEngine ?? 'auto',
+      rate: doc.audio.voiceRate ?? 1.0,
+      pitch: doc.audio.voicePitch ?? 0,
+      style: doc.audio.voiceStyle ?? 'natural',
+      volume: doc.audio.voiceoverVolume ?? 0.95,
     });
     setIsGeneratingTts(false);
 
     if (result.ok) {
       mutateDoc(
         'generate_byok_tts',
-        `Generated AI TTS voiceover for Beat ${activeBeatIdx + 1}`,
+        `Synthesized ${profile.name} voiceover for Beat ${activeBeatIdx + 1}`,
         (d) => ({
           ...d,
           audio: { ...d.audio, voiceoverEnabled: true },
-          beats: d.beats.map((b, idx) =>
-            idx === activeBeatIdx
-              ? {
-                  ...b,
-                  voiceoverAudioDataUrl: result.dataUrl,
-                  voiceoverDurationSec: result.durationSec,
-                }
-              : b
-          ),
+          beats: d.beats.map((b, idx) => {
+            if (idx !== activeBeatIdx) return b;
+            const updatedBeat = {
+              ...b,
+              voiceoverAudioDataUrl: result.dataUrl,
+              voiceoverDurationSec: result.durationSec,
+            };
+            if (b.locked) return updatedBeat;
+            const minRequired = estimateVoiceoverDurationSec(updatedBeat, {
+              isFinalBeat: idx === d.beats.length - 1,
+              isFinalCta: idx === d.beats.length - 1 && b.role === 'cta',
+              voiceRate: d.audio.voiceRate ?? 1.0,
+            });
+            return {
+              ...updatedBeat,
+              durationSec: Math.max(b.durationSec, minRequired),
+            };
+          }),
         })
       );
-      setStatusMessage(`Generated AI TTS for Beat ${activeBeatIdx + 1} (${result.durationSec}s).`);
+      void playDataUrlPreview(result.dataUrl, doc.audio.voiceoverVolume ?? 0.95);
+      setStatusMessage(
+        `Synthesized Beat ${activeBeatIdx + 1} with ${profile.label} (${result.durationSec}s · ${result.engineUsed}).`
+      );
     } else {
       if (result.usedBrowserPreview) {
         mutateDoc(
@@ -341,6 +452,87 @@ export const AudioStudioSection: React.FC = () => {
       }
       setStatusMessage(result.message);
     }
+  };
+
+  const handleGenerateAllBeatsTts = async () => {
+    setIsGeneratingAllTts(true);
+    const profile = resolveStudioVoiceProfile(doc.audio.ttsVoice || 'onyx');
+    setTtsBatchProgress(`0/${scriptedBeatCount}`);
+    setStatusMessage(`Synthesizing all ${scriptedBeatCount} beat(s) with ${profile.name}...`);
+
+    const batch = await requestAllBeatsTtsVoiceover({
+      doc,
+      byok,
+      autoSyncTiming: true,
+      onProgress: (done, total) => setTtsBatchProgress(`${done}/${total}`),
+    });
+
+    setIsGeneratingAllTts(false);
+    setTtsBatchProgress(null);
+
+    mutateDoc(
+      'generate_all_beats_tts',
+      `Synthesized ${batch.synthesizedCount} beat voiceover(s) with ${profile.name} & auto-synced timing`,
+      () => batch.doc
+    );
+
+    setStatusMessage(
+      batch.synthesizedCount > 0
+        ? `Synthesized ${batch.synthesizedCount}/${scriptedBeatCount} beat(s) with ${profile.label} & locked exact durations (final beat hold included).`
+        : `Enabled ${profile.label} live narration & auto-synced ${scriptedBeatCount} beat(s).`
+    );
+  };
+
+  const handleAutoSyncVoiceTiming = async () => {
+    // 1. Immediately sync beat durations (accounting for voiceRate, spoken numbers, and final-beat completion hold!)
+    mutateDoc(
+      'auto_sync_vo_timing',
+      'Auto-synced beat durations to voiceover (with final-beat completion hold)',
+      (d) => computeVoiceoverAutoSyncDoc(d)
+    );
+
+    const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+    const latestDoc = useStudioStore.getState().activeProject?.doc ?? doc;
+    const missingClips = latestDoc.beats.some(
+      (b) => Boolean(b.voiceoverLine?.trim()) && !b.voiceoverAudioDataUrl
+    );
+
+    if (
+      !isJsdom &&
+      missingClips &&
+      (latestDoc.audio.ttsEngine ?? 'auto') !== 'browserSystem' &&
+      !isGeneratingAllTts
+    ) {
+      setIsGeneratingAllTts(true);
+      setStatusMessage(
+        'Synced beat durations & synthesizing neural voice clips to lock exact end-of-beat timing...'
+      );
+      const batch = await requestAllBeatsTtsVoiceover({
+        doc: latestDoc,
+        byok,
+        autoSyncTiming: true,
+        onProgress: (done, total) => setTtsBatchProgress(`${done}/${total}`),
+      });
+      setIsGeneratingAllTts(false);
+      setTtsBatchProgress(null);
+      if (batch.synthesizedCount > 0) {
+        mutateDoc(
+          'auto_sync_vo_exact_clips',
+          `Locked exact neural voiceover durations across ${batch.synthesizedCount} beat(s)`,
+          () => batch.doc
+        );
+        setStatusMessage(
+          `Synced & locked ${batch.synthesizedCount} neural voice clip(s) — final beat holds cleanly after last word (0.0ms cutoff).`
+        );
+        return;
+      }
+    }
+
+    setStatusMessage(
+      `Synced all beat durations to ${(doc.audio.voiceRate ?? 1.0).toFixed(
+        2
+      )}x voice pacing with full final-beat completion hold & 0.0ms Foley lock.`
+    );
   };
 
   return (
@@ -363,7 +555,8 @@ export const AudioStudioSection: React.FC = () => {
           {doc.audio.soundPack === 'silent' &&
           doc.audio.musicBed === 'none' &&
           !doc.audio.customMusicDataUrl &&
-          !doc.audio.openverseMusicUrl ? (
+          !doc.audio.openverseMusicUrl &&
+          !doc.audio.voiceoverEnabled ? (
             <button
               type="button"
               className="m2m-btn m2m-btn-primary"
@@ -405,7 +598,10 @@ export const AudioStudioSection: React.FC = () => {
               style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
               onClick={() => {
                 stopPreviewAudioUrl();
-                mutateDoc('toggle_master_audio', 'Turned off studio Foley & music bed', (d) => ({
+                if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                  window.speechSynthesis.cancel();
+                }
+                mutateDoc('toggle_master_audio', 'Turned off studio Foley, music bed & voiceover', (d) => ({
                   ...d,
                   audio: {
                     ...d.audio,
@@ -413,6 +609,7 @@ export const AudioStudioSection: React.FC = () => {
                     musicBed: 'none',
                     openverseMusicUrl: '',
                     openverseMusicTitle: '',
+                    voiceoverEnabled: false,
                     metronomeEnabled: false,
                   },
                 }));
@@ -421,6 +618,19 @@ export const AudioStudioSection: React.FC = () => {
               <VolumeX size={11} /> Turn Sound Off
             </button>
           )}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(doc.audio.voiceoverEnabled)}
+            aria-label="Voiceover Master Switch"
+            className={doc.audio.voiceoverEnabled ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-mono'}
+            style={{ height: '24px', padding: '0 8px', fontSize: '10.5px' }}
+            onClick={() => handleToggleVoiceoverEnabled()}
+            title="Toggle Track 3 Voiceover ON or OFF without deleting scripts or clips"
+          >
+            {doc.audio.voiceoverEnabled ? <Mic size={11} /> : <MicOff size={11} />}
+            {doc.audio.voiceoverEnabled ? 'Voice ON' : 'Voice OFF'}
+          </button>
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost m2m-mono"
@@ -1038,7 +1248,7 @@ export const AudioStudioSection: React.FC = () => {
         )}
       </div>
 
-      {/* Track 3: Voiceover & ~2.2 words/sec Auto-Sync */}
+      {/* Track 3: Multi-Voice Studio Neural TTS, Prosody & Final-Beat Auto-Sync */}
       {activeBeat && (
         <div
           style={{
@@ -1046,16 +1256,350 @@ export const AudioStudioSection: React.FC = () => {
             borderTop: '1px solid var(--m2m-border-subtle)',
             display: 'flex',
             flexDirection: 'column',
-            gap: '8px',
+            gap: '9px',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-            <label className="m2m-label" style={{ marginBottom: 0 }}>
-              Track 3 · Beat {activeBeatIdx + 1} Voiceover
-            </label>
+          {/* Header Row + Non-Destructive Voiceover ON / OFF Switch */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <label className="m2m-label" style={{ marginBottom: 0 }}>
+                Track 3 · Beat {activeBeatIdx + 1} Voiceover
+              </label>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(doc.audio.voiceoverEnabled)}
+                aria-label="Toggle Voiceover"
+                className={doc.audio.voiceoverEnabled ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-mono'}
+                style={{ height: '22px', padding: '0 8px', fontSize: '10px' }}
+                onClick={() => handleToggleVoiceoverEnabled()}
+                title={
+                  doc.audio.voiceoverEnabled
+                    ? 'Click to turn Voiceover OFF (keeps scripts & clips)'
+                    : 'Click to turn Voiceover ON'
+                }
+              >
+                {doc.audio.voiceoverEnabled ? <Mic size={10} /> : <MicOff size={10} />}
+                {doc.audio.voiceoverEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
             <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-muted)' }}>
-              {voWords}w · ~{voTargetSec.toFixed(1)}s @ 2.2w/s
+              {voWords}w · {activeBeat.voiceoverDurationSec ? `${activeBeat.voiceoverDurationSec.toFixed(1)}s clip` : `~${voTargetSec.toFixed(1)}s`}{' '}
+              {isFinalBeat ? '· final hold' : ''}
             </span>
+          </div>
+
+          {!doc.audio.voiceoverEnabled && (scriptedBeatCount > 0 || synthesizedClipCount > 0) && (
+            <div
+              className="m2m-mono"
+              style={{
+                padding: '5px 8px',
+                borderRadius: 'var(--m2m-radius-xs)',
+                background: 'var(--m2m-bg-elevated)',
+                border: '1px solid var(--m2m-border-subtle)',
+                fontSize: '10px',
+                color: 'var(--m2m-text-muted)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <span>
+                Voiceover is OFF ({scriptedBeatCount} scripted · {synthesizedClipCount} clip
+                {synthesizedClipCount === 1 ? '' : 's'} preserved)
+              </span>
+              <button
+                type="button"
+                className="m2m-btn m2m-mono"
+                style={{ height: '20px', padding: '0 7px', fontSize: '9.5px' }}
+                onClick={() => handleToggleVoiceoverEnabled(true)}
+              >
+                Turn ON
+              </button>
+            </div>
+          )}
+
+          {/* 16-Voice Studio Neural Picker + Engine + Mood Cast + Audition */}
+          <div
+            style={{
+              padding: '8px',
+              borderRadius: 'var(--m2m-radius-sm)',
+              background: 'var(--m2m-bg-elevated)',
+              border: '1px solid var(--m2m-border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '7px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-secondary)' }}>
+                STUDIO NARRATOR (16 NEURAL VOICES)
+              </span>
+              <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="m2m-btn m2m-mono"
+                  style={{ height: '22px', padding: '0 7px', fontSize: '10px' }}
+                  onClick={handleMatchVoiceToMood}
+                  title="Auto-cast the ideal voice, speed & pitch for this film's mood"
+                >
+                  <Wand2 size={10} /> Match Mood
+                </button>
+                <button
+                  type="button"
+                  className="m2m-btn m2m-mono"
+                  disabled={isAuditioningVoice}
+                  style={{ height: '22px', padding: '0 7px', fontSize: '10px' }}
+                  onClick={() => void handleAuditionVoice()}
+                  title="Audition selected narrator at current speed & pitch"
+                >
+                  <Play size={10} /> {isAuditioningVoice ? 'Playing...' : 'Audition'}
+                </button>
+              </div>
+            </div>
+
+            <select
+              aria-label="TTS Voice"
+              className="m2m-select m2m-mono"
+              value={doc.audio.ttsVoice || 'onyx'}
+              onChange={(e) => {
+                const nextVoice = e.target.value as TtsVoiceId;
+                const prof = resolveStudioVoiceProfile(nextVoice);
+                mutateDoc('change_tts_voice', `Selected Studio Voice ${prof.label}`, (d) => ({
+                  ...d,
+                  audio: {
+                    ...d.audio,
+                    ttsVoice: nextVoice,
+                  },
+                }));
+                setStatusMessage(
+                  `Selected ${prof.label} — click "AI Voice · All Beats" or "AI Voice" to synthesize.`
+                );
+              }}
+              style={{ height: '28px', width: '100%', fontSize: '11px', padding: '0 6px' }}
+            >
+              {STUDIO_VOICE_GROUPS.map((groupName) => (
+                <optgroup key={groupName} label={groupName}>
+                  {STUDIO_VOICE_CATALOG.filter((v) => v.group === groupName).map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+              <div>
+                <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-muted)', display: 'block', marginBottom: '2px' }}>
+                  Voice Engine
+                </span>
+                <select
+                  aria-label="TTS Engine"
+                  className="m2m-select m2m-mono"
+                  value={doc.audio.ttsEngine ?? 'auto'}
+                  onChange={(e) =>
+                    mutateDoc(
+                      'change_tts_engine',
+                      `Switched TTS engine to ${e.target.value}`,
+                      (d) => ({
+                        ...d,
+                        audio: {
+                          ...d.audio,
+                          ttsEngine: e.target.value as TtsEngineMode,
+                        },
+                      })
+                    )
+                  }
+                  style={{ height: '25px', width: '100%', fontSize: '10.5px', padding: '0 5px' }}
+                >
+                  <option value="auto">Auto · Studio Neural</option>
+                  <option value="studioNeural">Studio Neural (MP3)</option>
+                  <option value="browserSystem">Browser System Voices</option>
+                  <option value="byokCloud">BYOK OpenAI Cloud</option>
+                </select>
+              </div>
+
+              <div>
+                <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-muted)', display: 'block', marginBottom: '2px' }}>
+                  Delivery Style
+                </span>
+                <select
+                  aria-label="Voice Delivery Style"
+                  className="m2m-select m2m-mono"
+                  value={doc.audio.voiceStyle ?? 'natural'}
+                  onChange={(e) =>
+                    mutateDoc(
+                      'change_voice_style',
+                      `Set voice delivery style to ${e.target.value}`,
+                      (d) => ({
+                        ...d,
+                        audio: {
+                          ...d.audio,
+                          voiceStyle: e.target.value as VoiceStyle,
+                        },
+                      })
+                    )
+                  }
+                  style={{ height: '25px', width: '100%', fontSize: '10.5px', padding: '0 5px' }}
+                >
+                  <option value="natural">Natural Studio</option>
+                  <option value="cinematic">Cinematic Trailer</option>
+                  <option value="documentary">Documentary</option>
+                  <option value="energetic">Energetic Creator</option>
+                  <option value="calm">Calm Editorial</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Speed, Pitch & VO Volume Prosody Controls */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', paddingTop: '2px' }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }} className="m2m-mono">
+                  <span style={{ color: 'var(--m2m-text-muted)' }}>Speed</span>
+                  <span style={{ color: 'var(--m2m-text-primary)' }}>
+                    {(doc.audio.voiceRate ?? 1.0).toFixed(2)}x
+                  </span>
+                </div>
+                <input
+                  aria-label="Voice Speed"
+                  type="range"
+                  min={0.65}
+                  max={1.45}
+                  step={0.05}
+                  value={doc.audio.voiceRate ?? 1.0}
+                  onChange={(e) =>
+                    mutateDoc(
+                      'change_voice_rate',
+                      `Set voice speed to ${Number(e.target.value).toFixed(2)}x`,
+                      (d) => ({
+                        ...d,
+                        audio: {
+                          ...d.audio,
+                          voiceRate: Number(e.target.value),
+                        },
+                      })
+                    )
+                  }
+                  style={{ width: '100%' }}
+                />
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }} className="m2m-mono">
+                  <span style={{ color: 'var(--m2m-text-muted)' }}>Pitch</span>
+                  <span style={{ color: 'var(--m2m-text-primary)' }}>
+                    {(doc.audio.voicePitch ?? 0) >= 0 ? '+' : ''}
+                    {(doc.audio.voicePitch ?? 0).toFixed(1)} st
+                  </span>
+                </div>
+                <input
+                  aria-label="Voice Pitch"
+                  type="range"
+                  min={-6}
+                  max={6}
+                  step={0.5}
+                  value={doc.audio.voicePitch ?? 0}
+                  onChange={(e) =>
+                    mutateDoc(
+                      'change_voice_pitch',
+                      `Set voice pitch to ${Number(e.target.value).toFixed(1)} semitones`,
+                      (d) => ({
+                        ...d,
+                        audio: {
+                          ...d.audio,
+                          voicePitch: Number(e.target.value),
+                        },
+                      })
+                    )
+                  }
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-muted)', whiteSpace: 'nowrap' }}>
+                VO Gain {Math.round((doc.audio.voiceoverVolume ?? 0.95) * 100)}%
+              </span>
+              <input
+                aria-label="Voiceover Volume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={doc.audio.voiceoverVolume ?? 0.95}
+                onChange={(e) =>
+                  mutateDoc(
+                    'change_vo_volume',
+                    `Set voiceover volume to ${Math.round(Number(e.target.value) * 100)}%`,
+                    (d) => ({
+                      ...d,
+                      audio: {
+                        ...d.audio,
+                        voiceoverVolume: Number(e.target.value),
+                      },
+                    })
+                  )
+                }
+                style={{ flex: 1 }}
+              />
+              {(Math.abs((doc.audio.voiceRate ?? 1.0) - 1.0) > 0.01 ||
+                Math.abs(doc.audio.voicePitch ?? 0) > 0.05) && (
+                <button
+                  type="button"
+                  className="m2m-btn m2m-btn-ghost m2m-mono"
+                  style={{ height: '20px', padding: '0 6px', fontSize: '9.5px' }}
+                  onClick={() =>
+                    mutateDoc('reset_voice_prosody', 'Reset voice speed & pitch to neutral', (d) => ({
+                      ...d,
+                      audio: { ...d.audio, voiceRate: 1.0, voicePitch: 0, voiceStyle: 'natural' },
+                    }))
+                  }
+                  title="Reset speed to 1.00x and pitch to 0.0 st"
+                >
+                  <RotateCcw size={9} /> Reset
+                </button>
+              )}
+            </div>
+
+            {/* Optional Per-Beat Character / Narrator Override */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+              <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-muted)' }}>
+                Beat {activeBeatIdx + 1} Narrator:
+              </span>
+              <select
+                aria-label="Beat Voice Override"
+                className="m2m-select m2m-mono"
+                value={activeBeat.beatVoice ?? ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  mutateDoc(
+                    'change_beat_voice',
+                    val
+                      ? `Set Beat ${activeBeatIdx + 1} narrator override to ${val}`
+                      : `Cleared Beat ${activeBeatIdx + 1} narrator override`,
+                    (d) => ({
+                      ...d,
+                      beats: d.beats.map((b, idx) =>
+                        idx === activeBeatIdx
+                          ? { ...b, beatVoice: val ? (val as TtsVoiceId) : undefined }
+                          : b
+                      ),
+                    })
+                  );
+                }}
+                style={{ height: '23px', width: 'auto', maxWidth: '185px', fontSize: '10px', padding: '0 5px' }}
+              >
+                <option value="">Same as Film ({resolveStudioVoiceProfile(doc.audio.ttsVoice).name})</option>
+                {STUDIO_VOICE_CATALOG.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.accent} {v.gender === 'female' ? 'F' : 'M'})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <textarea
@@ -1090,6 +1634,32 @@ export const AudioStudioSection: React.FC = () => {
             <button
               type="button"
               className="m2m-btn"
+              disabled={isGeneratingTts || isGeneratingAllTts || !activeBeat.voiceoverLine?.trim()}
+              style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
+              onClick={() => void handleGenerateBeatTts()}
+              title="Synthesize neural voiceover for this beat at current voice, speed & pitch"
+            >
+              <Sparkles size={11} />{' '}
+              {isGeneratingTts ? 'Synthesizing...' : `AI Voice (Beat ${activeBeatIdx + 1})`}
+            </button>
+
+            <button
+              type="button"
+              className="m2m-btn"
+              disabled={isGeneratingAllTts || isGeneratingTts || scriptedBeatCount === 0}
+              style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
+              onClick={() => void handleGenerateAllBeatsTts()}
+              title="Synthesize Studio Neural voiceover across ALL scripted beats & auto-sync timing"
+            >
+              <Sparkles size={11} />{' '}
+              {isGeneratingAllTts
+                ? `Synthesizing ${ttsBatchProgress ?? '...'}`
+                : `AI Voice · All (${scriptedBeatCount})`}
+            </button>
+
+            <button
+              type="button"
+              className="m2m-btn"
               style={{
                 height: '26px',
                 padding: '0 9px',
@@ -1111,82 +1681,57 @@ export const AudioStudioSection: React.FC = () => {
             >
               <Upload size={11} /> Import VO
             </button>
-
-            <select
-              aria-label="TTS Voice"
-              className="m2m-select m2m-mono"
-              value={doc.audio.ttsVoice || 'onyx'}
-              onChange={(e) =>
-                mutateDoc('change_tts_voice', `Selected TTS voice ${e.target.value}`, (d) => ({
-                  ...d,
-                  audio: {
-                    ...d.audio,
-                    ttsVoice: e.target.value as typeof d.audio.ttsVoice,
-                  },
-                }))
-              }
-              style={{ height: '26px', width: 'auto', fontSize: '11px', padding: '0 6px' }}
-            >
-              {TTS_VOICES.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              className="m2m-btn"
-              disabled={isGeneratingTts || !activeBeat.voiceoverLine?.trim()}
-              style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
-              onClick={() => void handleGenerateBeatTts()}
-              title="Synthesize voiceover via BYOK OpenAI TTS (or live Web Speech preview)"
-            >
-              <Sparkles size={11} /> {isGeneratingTts ? 'Synthesizing...' : 'AI Voice'}
-            </button>
           </div>
 
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
             <button
               type="button"
               className="m2m-btn m2m-btn-primary"
+              disabled={isGeneratingAllTts}
               style={{ height: '27px', padding: '0 10px', fontSize: '11px' }}
-              onClick={() => {
-                mutateDoc(
-                  'auto_sync_vo_timing',
-                  'Auto-synced beat durations to voiceover (~2.2 words/sec + CTA hold)',
-                  (d) => computeVoiceoverAutoSyncDoc(d)
-                );
-                setStatusMessage(
-                  'Synced beat durations to ~2.2 words/sec voiceover pacing (with 2.0s CTA hold) & re-locked all Foley cues (0.0ms drift).'
-                );
-              }}
+              onClick={() => void handleAutoSyncVoiceTiming()}
             >
               <Sparkles size={11} /> Auto-Sync Timing to Voice
             </button>
 
             {activeBeat.voiceoverAudioDataUrl && (
-              <button
-                type="button"
-                className="m2m-btn m2m-btn-ghost"
-                style={{ height: '26px', padding: '0 8px', fontSize: '11px', color: 'var(--m2m-danger)' }}
-                onClick={() =>
-                  mutateDoc(
-                    'clear_beat_vo_clip',
-                    `Cleared Beat ${activeBeatIdx + 1} recorded voice clip`,
-                    (d) => ({
-                      ...d,
-                      beats: d.beats.map((b, idx) =>
-                        idx === activeBeatIdx
-                          ? { ...b, voiceoverAudioDataUrl: undefined, voiceoverDurationSec: undefined }
-                          : b
-                      ),
-                    })
-                  )
-                }
-              >
-                <Trash2 size={11} /> Clear Clip
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="m2m-btn m2m-mono"
+                  style={{ height: '26px', padding: '0 8px', fontSize: '10.5px' }}
+                  onClick={() =>
+                    void playDataUrlPreview(
+                      activeBeat.voiceoverAudioDataUrl!,
+                      doc.audio.voiceoverVolume ?? 0.95
+                    )
+                  }
+                  title="Preview Beat voiceover clip"
+                >
+                  <Play size={10} /> Play Clip
+                </button>
+                <button
+                  type="button"
+                  className="m2m-btn m2m-btn-ghost"
+                  style={{ height: '26px', padding: '0 8px', fontSize: '11px', color: 'var(--m2m-danger)' }}
+                  onClick={() =>
+                    mutateDoc(
+                      'clear_beat_vo_clip',
+                      `Cleared Beat ${activeBeatIdx + 1} recorded voice clip`,
+                      (d) => ({
+                        ...d,
+                        beats: d.beats.map((b, idx) =>
+                          idx === activeBeatIdx
+                            ? { ...b, voiceoverAudioDataUrl: undefined, voiceoverDurationSec: undefined }
+                            : b
+                        ),
+                      })
+                    )
+                  }
+                >
+                  <Trash2 size={11} /> Clear Clip
+                </button>
+              </>
             )}
           </div>
         </div>

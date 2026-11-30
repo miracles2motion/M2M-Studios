@@ -476,10 +476,42 @@ export type BeatRole = z.infer<typeof beatRoleSchema>;
 export const beatLayoutSchema = z.enum(['autoReflow', 'solo', 'stack', 'split', 'warning', 'cta']);
 export type BeatLayout = z.infer<typeof beatLayoutSchema>;
 
+export const ttsVoiceSchema = z.enum([
+  'onyx',
+  'nova',
+  'alloy',
+  'sage',
+  'echo',
+  'coral',
+  'ash',
+  'fable',
+  'shimmer',
+  'aria',
+  'brian',
+  'emma',
+  'ryan',
+  'sonia',
+  'william',
+  'ezinne',
+]);
+export type TtsVoiceId = z.infer<typeof ttsVoiceSchema>;
+
+export const ttsEngineSchema = z.enum(['auto', 'studioNeural', 'browserSystem', 'byokCloud']);
+export type TtsEngineMode = z.infer<typeof ttsEngineSchema>;
+
+export const voiceStyleSchema = z.enum([
+  'natural',
+  'cinematic',
+  'energetic',
+  'calm',
+  'documentary',
+]);
+export type VoiceStyle = z.infer<typeof voiceStyleSchema>;
+
 export const beatNodeSchema = z.object({
   id: z.string().min(1),
   role: beatRoleSchema.default('premise'),
-  durationSec: z.number().min(1.0).max(15.0).default(3.2),
+  durationSec: z.number().min(1.0).max(30.0).default(3.2),
   // Freeform spatial layers (primary M2+ representation)
   layers: z.array(stageLayerSchema).default([]),
   // Legacy M1 compatibility fields (auto-migrated if layers is absent)
@@ -488,6 +520,7 @@ export const beatNodeSchema = z.object({
   voiceoverAudioDataUrl: z.string().optional(),
   voiceoverDurationSec: z.number().min(0).max(60).optional(),
   voiceoverDeliveryNote: z.string().max(120).optional(),
+  beatVoice: ttsVoiceSchema.optional(),
   calloutPill: z.string().max(90).optional(),
   metricValue: z.string().max(32).optional(),
   metricLabel: z.string().max(64).optional(),
@@ -600,9 +633,11 @@ export const motionDocSchema = z.object({
       openverseMusicTitle: z.string().default(''),
       customTransitionSfxUrl: z.string().default(''),
       customTransitionSfxTitle: z.string().default(''),
-      ttsVoice: z
-        .enum(['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'])
-        .default('onyx'),
+      ttsVoice: ttsVoiceSchema.catch('onyx').default('onyx'),
+      ttsEngine: ttsEngineSchema.catch('auto').default('auto'),
+      voiceRate: z.number().min(0.65).max(1.45).default(1.0),
+      voicePitch: z.number().min(-6).max(6).default(0),
+      voiceStyle: voiceStyleSchema.catch('natural').default('natural'),
     })
     .default({}),
   brandKit: brandKitSchema.default({}),

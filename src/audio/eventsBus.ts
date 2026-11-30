@@ -7,6 +7,7 @@ import type {
   TransitionPreset,
 } from '../types/motionDoc';
 import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleySynth';
+import { measureScriptSpeechTiming } from './voiceCatalog';
 
 /**
  * Picks a tailored, cinema-appropriate Studio Sound Pack + CC0 Music Loop for any MotionDoc
@@ -369,38 +370,77 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
   return events;
 }
 
+export interface VoiceoverDurationOptions {
+  isFinalBeat?: boolean;
+  isFinalCta?: boolean;
+  voiceRate?: number;
+}
+
+const VO_LEAD_IN_SEC = 0.08;
+
 /**
- * Estimates voiceover speaking duration using the Golden Voiceover Pacing Law (`~2.2 words/sec`).
+ * Estimates voiceover speaking duration + breathing/end-card hold, honoring:
+ *  - Exact decoded `beat.voiceoverDurationSec` when a neural/recorded clip exists
+ *  - Spoken number/metric/acronym expansion (`"99.99%"` -> ~5 spoken words) & punctuation pauses
+ *  - Studio `voiceRate` (`0.65x..1.45x`)
+ *  - Guaranteed end-of-film completion hold on EVERY final beat (whether `role === 'cta'` or not!)
  */
-export function estimateVoiceoverDurationSec(beat: BeatNode, isFinalCta = false): number {
+export function estimateVoiceoverDurationSec(
+  beat: BeatNode,
+  finalOrOpts: boolean | VoiceoverDurationOptions = false
+): number {
+  const opts: VoiceoverDurationOptions =
+    typeof finalOrOpts === 'boolean'
+      ? { isFinalBeat: finalOrOpts, isFinalCta: finalOrOpts }
+      : finalOrOpts;
+
+  const isFinalBeat = Boolean(opts.isFinalBeat || opts.isFinalCta);
+  const isFinalCta = Boolean(opts.isFinalCta);
+  const safeRate = Math.max(0.65, Math.min(1.45, Number(opts.voiceRate ?? 1.0) || 1.0));
+
   if (typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2) {
-    return Number((beat.voiceoverDurationSec + (isFinalCta ? 2.0 : 0.4)).toFixed(2));
+    const tailSec = isFinalCta ? 2.0 : isFinalBeat ? 1.65 : 0.45;
+    return Number((VO_LEAD_IN_SEC + beat.voiceoverDurationSec + tailSec).toFixed(2));
   }
+
   const script = beat.voiceoverLine?.trim() || '';
   if (!script) return beat.durationSec;
   const words = countCleanWords(script);
   if (words === 0) return beat.durationSec;
-  const spokenSec = words / 2.2;
-  // Leave 0.4s breathing room on story beats, and 2.0s silent hold on the final CTA end card!
-  return Number((spokenSec + (isFinalCta ? 2.0 : 0.4)).toFixed(2));
+
+  const measured = measureScriptSpeechTiming(script, safeRate);
+  const baselineSec = words / (2.15 * safeRate);
+  const spokenSec = Math.max(baselineSec, measured.estimatedSpokenSec);
+
+  // Add startup + breathing tail on story beats, and guaranteed completion + hold tail on ANY final beat!
+  const tailSec = isFinalCta ? 2.15 : isFinalBeat ? 1.85 : 0.48;
+  return Number((VO_LEAD_IN_SEC + spokenSec + tailSec).toFixed(2));
 }
 
 /**
- * Auto-Syncs every beat's `durationSec` to `max(readTimeFloor, voiceoverDuration + breathingTail)`
- * at `~2.2 words/sec`, keeping all `window.EVENTS` sound cues locked with `0.0 ms` drift!
+ * Auto-Syncs every beat's `durationSec` to `max(readTimeFloor, voiceoverDuration + breathingTail)`,
+ * guaranteeing that the final beat NEVER cuts off before completing its voiceover, while keeping
+ * all `window.EVENTS` sound cues locked with `0.0 ms` drift!
  */
 export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
+  const voiceRate = doc.audio.voiceRate ?? 1.0;
+
   const nextBeats = doc.beats.map((beat, idx) => {
     if (beat.locked) return beat;
-    const isFinalCta = idx === doc.beats.length - 1 && beat.role === 'cta';
+    const isFinalBeat = idx === doc.beats.length - 1;
+    const isFinalCta = isFinalBeat && beat.role === 'cta';
     const hasVo =
       Boolean(beat.voiceoverLine && beat.voiceoverLine.trim().length > 0) ||
       Boolean(beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2);
     if (!hasVo) return beat;
 
     const readFloor = computeBeatReadTimeFloorSec(beat);
-    const voFloor = estimateVoiceoverDurationSec(beat, isFinalCta);
-    const syncedSec = Math.min(15.0, Math.max(1.8, readFloor, voFloor));
+    const voFloor = estimateVoiceoverDurationSec(beat, {
+      isFinalBeat,
+      isFinalCta,
+      voiceRate,
+    });
+    const syncedSec = Math.min(28.0, Math.max(1.8, readFloor, voFloor));
 
     return {
       ...beat,
@@ -416,4 +456,36 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
     },
     beats: nextBeats,
   };
+}
+
+/**
+ * Computes the effective timeline end time (`seconds`), extending the final beat hold if
+ * `voiceoverEnabled` is ON and the final beat's voiceover clip or script runs past nominal `durationSec`.
+ */
+export function computeEffectivePlaybackDurationSec(doc: MotionDoc): number {
+  const nominalTotal = doc.beats.reduce((sum, b) => sum + b.durationSec, 0);
+  if (nominalTotal <= 0 || !doc.audio.voiceoverEnabled || doc.beats.length === 0) {
+    return nominalTotal;
+  }
+
+  const lastBeat = doc.beats[doc.beats.length - 1];
+  const lastBeatStart = nominalTotal - lastBeat.durationSec;
+
+  if (typeof lastBeat.voiceoverDurationSec === 'number' && lastBeat.voiceoverDurationSec > 0.2) {
+    const minRequiredEnd = lastBeatStart + VO_LEAD_IN_SEC + lastBeat.voiceoverDurationSec + 0.55;
+    return Number(Math.max(nominalTotal, minRequiredEnd).toFixed(3));
+  }
+
+  if (lastBeat.voiceoverLine?.trim()) {
+    const measured = measureScriptSpeechTiming(
+      lastBeat.voiceoverLine,
+      doc.audio.voiceRate ?? 1.0
+    );
+    if (measured.estimatedSpokenSec > 0.2) {
+      const minRequiredEnd = lastBeatStart + VO_LEAD_IN_SEC + measured.estimatedSpokenSec + 0.75;
+      return Number(Math.max(nominalTotal, minRequiredEnd).toFixed(3));
+    }
+  }
+
+  return nominalTotal;
 }

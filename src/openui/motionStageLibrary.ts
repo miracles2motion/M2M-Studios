@@ -10,6 +10,8 @@ import {
   type ParseResult,
 } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
+import { computeVoiceoverAutoSyncDoc } from '../audio/eventsBus';
+import { resolveStudioVoiceProfile } from '../audio/voiceCatalog';
 import { healAndLintAIDoc, type QAReport } from '../ops/lintMotionDoc';
 import {
   fitDocToSafeZone,
@@ -41,6 +43,7 @@ import {
   stageMoodSchema,
   transitionPresetSchema,
   typographyArchetypeSchema,
+  voiceStyleSchema,
   type AspectRatio,
   type BackgroundFamily,
   type BackgroundPreset,
@@ -57,7 +60,9 @@ import {
   type StageLayer,
   type StageMood,
   type TransitionPreset,
+  type TtsVoiceId,
   type TypographyArchetype,
+  type VoiceStyle,
 } from '../types/motionDoc';
 
 /* ==========================================================================
@@ -114,6 +119,22 @@ export const AudioMixComp = defineComponent({
     fadeOutSec: z.number().optional(),
     fadeCurve: z.string().optional(),
     beatTransitionStyle: z.string().optional(),
+  }),
+  component: noopRenderer,
+});
+
+export const VoiceConfigComp = defineComponent({
+  name: 'VoiceConfig',
+  description:
+    'Studio AI Voiceover, Voice Casting & Prosody Controller! Controls Track 3 voiceover ON/OFF (`voiceoverEnabled`: true|false), selects from 16 distinct Studio Neural Voices (`ttsVoice`) across US/UK/AU/NG accents, tunes speaking speed (`voiceRate`: 0.65..1.45, default 1.0), pitch (`voicePitch`: -6..+6 semitones, default 0), volume (`voiceVolume`: 0..1, default 0.95), auto-syncs beat durations (`autoSync`: true|false), and sets `voiceStyle` ("natural"|"cinematic"|"energetic"|"calm"|"documentary"). 16 Available Voices: "onyx" (Deep Cinema Baritone US Male), "ryan" (British Documentary UK Male), "fable" (Warm Storyteller UK Male), "echo" (Velvet Late-Night US Male), "brian" (Confident Tech Founder US Male), "nova" (Warm Product Lead US Female), "ash" (Industrial Precision US Male), "alloy" (Crisp Systems Guide US Male), "sage" (Calm FinTech Analyst US Female), "emma" (Crisp Studio Anchor US Female), "sonia" (British Editorial UK Female), "shimmer" (Velvet Atelier US Female), "coral" (Energetic Creator US Female), "aria" (Expressive Keynote US Female), "william" (Coastal Studio AU Male), "ezinne" (Warm Global Studio NG Female). Emit `voice = VoiceConfig(false)` to turn voiceover OFF without deleting script/clips, or `voice = VoiceConfig(true, "ryan", 0.95, -1.0, 0.95, true, "documentary")` to cast a voice, adjust speed/pitch, and auto-sync all beats!',
+  props: z.object({
+    voiceoverEnabled: z.boolean(),
+    ttsVoice: z.string().optional(),
+    voiceRate: z.number().optional(),
+    voicePitch: z.number().optional(),
+    voiceVolume: z.number().optional(),
+    autoSync: z.boolean().optional(),
+    voiceStyle: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -284,7 +305,7 @@ export const SafeZoneFitComp = defineComponent({
 export const MotionVideoComp = defineComponent({
   name: 'MotionVideo',
   description:
-    'Root motion graphics film document containing StageConfig, ordered Beat[] shots, optional BrandPalette, optional AudioMix, and optional SafeZoneFit.',
+    'Root motion graphics film document containing StageConfig, ordered Beat[] shots, optional BrandPalette, optional AudioMix, optional SafeZoneFit, and optional VoiceConfig.',
   props: z.object({
     title: z.string(),
     config: StageConfigComp.ref,
@@ -292,6 +313,7 @@ export const MotionVideoComp = defineComponent({
     brandPalette: z.optional(BrandPaletteComp.ref),
     audioMix: z.optional(AudioMixComp.ref),
     safeZoneFit: z.optional(SafeZoneFitComp.ref),
+    voiceConfig: z.optional(VoiceConfigComp.ref),
   }),
   component: noopRenderer,
 });
@@ -304,6 +326,7 @@ export const motionStageLibrary = createLibrary({
     StageConfigComp,
     BrandPaletteComp,
     AudioMixComp,
+    VoiceConfigComp,
     SafeZoneFitComp,
     BeatComp,
     CameraShotComp,
@@ -321,6 +344,7 @@ export const motionStageLibrary = createLibrary({
         'StageConfig',
         'BrandPalette',
         'AudioMix',
+        'VoiceConfig',
         'SafeZoneFit',
         'Beat',
         'CameraShot',
@@ -460,6 +484,16 @@ export function docToOpenUILang(doc: MotionDoc): string {
       doc.audio.musicFadeOutSec ?? 1.6
     )}, ${q(doc.audio.musicFadeCurve ?? 'sCurve')}, ${q(
       doc.audio.beatTransitionStyle ?? 'subtleDip'
+    )})`
+  );
+
+  lines.push(
+    `voice = VoiceConfig(${Boolean(doc.audio.voiceoverEnabled)}, ${q(
+      doc.audio.ttsVoice ?? 'onyx'
+    )}, ${Number((doc.audio.voiceRate ?? 1.0).toFixed(2))}, ${n1(
+      doc.audio.voicePitch ?? 0
+    )}, ${Number((doc.audio.voiceoverVolume ?? 0.95).toFixed(2))}, false, ${q(
+      doc.audio.voiceStyle ?? 'natural'
     )})`
   );
 
@@ -1137,6 +1171,62 @@ export function compileOpenUILangToDoc(opts: {
   const musicBedExplicitlyChanged = musicBed !== opts.baseDoc.audio.musicBed && !musicSearchQuery;
   const preservedOpenverseUrl = musicBedExplicitlyChanged ? '' : opts.baseDoc.audio.openverseMusicUrl;
   const preservedOpenverseTitle = musicBedExplicitlyChanged ? '' : opts.baseDoc.audio.openverseMusicTitle;
+
+  // Resolve VoiceConfig either from MotionVideo's 7th argument OR a standalone `VoiceConfig(...)` statement
+  // (scan both `mergedSource` AND raw `code` because `mergeStatements(..., 'root')` tree-shakes unreferenced top-level vars!)
+  const rawPatchHasExplicitVoiceConfig = /\bVoiceConfig\s*\(/.test(code);
+  const voiceNode = isElementNode(rootProps.voiceConfig) ? rootProps.voiceConfig : null;
+  let vp: Record<string, unknown> = voiceNode?.props ? { ...voiceNode.props } : {};
+  if (!voiceNode || rawPatchHasExplicitVoiceConfig) {
+    const voiceRegex =
+      /\bVoiceConfig\(\s*(true|false)(?:\s*,\s*"([^"]*)")?(?:\s*,\s*(-?[0-9.]+))?(?:\s*,\s*(-?[0-9.]+))?(?:\s*,\s*([0-9.]+))?(?:\s*,\s*(true|false))?(?:\s*,\s*"([^"]*)")?\s*\)/g;
+    const voiceMatches = [...mergedSource.matchAll(voiceRegex), ...code.matchAll(voiceRegex)];
+    const latestVoice = voiceMatches[voiceMatches.length - 1];
+    if (latestVoice) {
+      vp = {
+        voiceoverEnabled: latestVoice[1] === 'true',
+        ttsVoice: latestVoice[2],
+        voiceRate: latestVoice[3] !== undefined ? Number(latestVoice[3]) : undefined,
+        voicePitch: latestVoice[4] !== undefined ? Number(latestVoice[4]) : undefined,
+        voiceVolume: latestVoice[5] !== undefined ? Number(latestVoice[5]) : undefined,
+        autoSync: latestVoice[6] !== undefined ? latestVoice[6] === 'true' : undefined,
+        voiceStyle: latestVoice[7],
+      };
+    }
+  }
+
+  const resolvedVoiceoverEnabled =
+    rawPatchHasExplicitVoiceConfig && typeof vp.voiceoverEnabled === 'boolean'
+      ? vp.voiceoverEnabled
+      : opts.baseDoc.audio.voiceoverEnabled;
+
+  const resolvedTtsVoice: TtsVoiceId =
+    rawPatchHasExplicitVoiceConfig && typeof vp.ttsVoice === 'string' && vp.ttsVoice.trim()
+      ? resolveStudioVoiceProfile(vp.ttsVoice).id
+      : opts.baseDoc.audio.ttsVoice ?? 'onyx';
+
+  const resolvedVoiceRate =
+    rawPatchHasExplicitVoiceConfig && typeof vp.voiceRate === 'number' && Number.isFinite(vp.voiceRate)
+      ? Number(Math.max(0.65, Math.min(1.45, vp.voiceRate)).toFixed(2))
+      : opts.baseDoc.audio.voiceRate ?? 1.0;
+
+  const resolvedVoicePitch =
+    rawPatchHasExplicitVoiceConfig && typeof vp.voicePitch === 'number' && Number.isFinite(vp.voicePitch)
+      ? Number(Math.max(-6, Math.min(6, vp.voicePitch)).toFixed(1))
+      : opts.baseDoc.audio.voicePitch ?? 0;
+
+  const resolvedVoiceVolume =
+    rawPatchHasExplicitVoiceConfig && typeof vp.voiceVolume === 'number' && Number.isFinite(vp.voiceVolume)
+      ? Number(Math.max(0, Math.min(1, vp.voiceVolume)).toFixed(2))
+      : opts.baseDoc.audio.voiceoverVolume ?? 0.95;
+
+  const resolvedVoiceStyle: VoiceStyle =
+    rawPatchHasExplicitVoiceConfig && typeof vp.voiceStyle === 'string'
+      ? pickEnum(voiceStyleSchema.options, vp.voiceStyle, opts.baseDoc.audio.voiceStyle ?? 'natural')
+      : opts.baseDoc.audio.voiceStyle ?? 'natural';
+
+  const explicitVoiceAutoSync =
+    rawPatchHasExplicitVoiceConfig && vp.autoSync === true && resolvedVoiceoverEnabled;
   const bpm =
     cfgProps.bpm === 97 || cfgProps.bpm === 110 || cfgProps.bpm === 120 || cfgProps.bpm === 128
       ? cfgProps.bpm
@@ -1417,9 +1507,19 @@ export function compileOpenUILangToDoc(opts: {
       sfxSearchQuery,
       openverseMusicUrl: preservedOpenverseUrl,
       openverseMusicTitle: preservedOpenverseTitle,
+      voiceoverEnabled: resolvedVoiceoverEnabled,
+      ttsVoice: resolvedTtsVoice,
+      voiceRate: resolvedVoiceRate,
+      voicePitch: resolvedVoicePitch,
+      voiceoverVolume: resolvedVoiceVolume,
+      voiceStyle: resolvedVoiceStyle,
     },
     beats: aspectReflowedBeats,
   });
+
+  if (explicitVoiceAutoSync) {
+    candidateDoc = computeVoiceoverAutoSyncDoc(candidateDoc);
+  }
 
   // Check if AI explicitly invoked `SafeZoneFit(scope, allowResize)`
   const safeFitNode = isElementNode(rootProps.safeZoneFit) ? rootProps.safeZoneFit : null;

@@ -43,7 +43,12 @@ import {
   extractOpenUICodeAndReasoning,
 } from '../openui/motionStageLibrary';
 import { ensureActiveDocAudio, userPromptRequestsAudioSilence } from '../audio/eventsBus';
-import { getSharedAudioContext, loadActiveSndSpriteForPack } from '../audio/liveStudioAudioPlayer';
+import {
+  getSharedAudioContext,
+  loadActiveSndSpriteForPack,
+  requestAllBeatsTtsVoiceover,
+} from '../audio/liveStudioAudioPlayer';
+import { resolveStudioVoiceProfile } from '../audio/voiceCatalog';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 import {
   fetchCachedAudioBytes,
@@ -350,6 +355,40 @@ export const AgentRailPanel: React.FC = () => {
     getSharedAudioContext();
     if (nextDoc.audio.soundPack !== 'silent') {
       void loadActiveSndSpriteForPack(nextDoc.audio.soundPack);
+    }
+
+    // If Co-Director enabled voiceover or changed narrator/prosody on scripted beats, synthesize Studio Neural VO & lock timing!
+    const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+    const voTurnedOn = nextDoc.audio.voiceoverEnabled && !opts.baseDoc.audio.voiceoverEnabled;
+    const voProsodyChanged =
+      nextDoc.audio.voiceoverEnabled &&
+      (nextDoc.audio.ttsVoice !== opts.baseDoc.audio.ttsVoice ||
+        Math.abs((nextDoc.audio.voiceRate ?? 1.0) - (opts.baseDoc.audio.voiceRate ?? 1.0)) > 0.01 ||
+        Math.abs((nextDoc.audio.voicePitch ?? 0) - (opts.baseDoc.audio.voicePitch ?? 0)) > 0.05);
+    const hasScriptedBeats = nextDoc.beats.some((b) => Boolean(b.voiceoverLine?.trim()));
+
+    if (!isJsdom && hasScriptedBeats && (voTurnedOn || voProsodyChanged)) {
+      const voiceProfile = resolveStudioVoiceProfile(nextDoc.audio.ttsVoice);
+      setStatusLabel(`Synthesizing ${voiceProfile.name} studio voiceover & syncing beats...`);
+      try {
+        const batch = await requestAllBeatsTtsVoiceover({
+          doc: nextDoc,
+          byok,
+          autoSyncTiming: true,
+        });
+        nextDoc = batch.doc;
+        if (batch.synthesizedCount > 0) {
+          notes.push(
+            `Synthesized ${batch.synthesizedCount} beat(s) with ${voiceProfile.label} (${(
+              nextDoc.audio.voiceRate ?? 1.0
+            ).toFixed(2)}x, ${(nextDoc.audio.voicePitch ?? 0) >= 0 ? '+' : ''}${(
+              nextDoc.audio.voicePitch ?? 0
+            ).toFixed(1)} st) & locked final-beat sync`
+          );
+        }
+      } catch {
+        // Keep estimated auto-sync timing if offline
+      }
     }
 
     return { doc: nextDoc, audioNote: notes.join(' · ') };
@@ -1660,6 +1699,32 @@ export const AgentRailPanel: React.FC = () => {
           offline.mutatedDoc.beats.length > 1 ? 's' : ''
         } · QA ${nextQa.score}/100`
       );
+
+      // Background Studio Neural synthesis when keyless Co-Director turns ON or changes voiceover!
+      const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+      const offlineVoActivatedOrChanged =
+        offline.mutatedDoc.audio.voiceoverEnabled &&
+        (!baseDoc.audio.voiceoverEnabled ||
+          offline.mutatedDoc.audio.ttsVoice !== baseDoc.audio.ttsVoice ||
+          offline.mutatedDoc.audio.voiceRate !== baseDoc.audio.voiceRate ||
+          offline.mutatedDoc.audio.voicePitch !== baseDoc.audio.voicePitch);
+      if (!isJsdom && offlineVoActivatedOrChanged) {
+        const targetSnapshot = offline.mutatedDoc;
+        void requestAllBeatsTtsVoiceover({
+          doc: targetSnapshot,
+          byok,
+          autoSyncTiming: true,
+        }).then((batch) => {
+          if (batch.synthesizedCount > 0) {
+            mutateDoc(
+              'agent_synthesize_vo',
+              `Synthesized ${batch.synthesizedCount} studio voiceover clip(s) & locked timing`,
+              () => batch.doc,
+              'agent'
+            );
+          }
+        });
+      }
     } else {
       appendRailMessage('agent', offline.replyText);
     }

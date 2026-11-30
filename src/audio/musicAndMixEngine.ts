@@ -265,40 +265,62 @@ export function renderMasterMixBuffer(
   opts: MasterMixOptions = {}
 ): MasterMixResult {
   const sampleRate = opts.sampleRate ?? 48000;
-  const durationSec = Math.max(
+  const nominalDurationSec = Math.max(
     0.5,
     doc.beats.reduce((sum, b) => sum + b.durationSec, 0)
   );
+
+  // Guarantee the final beat's decoded voiceover is NEVER sliced off if its PCM extends past nominal beat duration!
+  let requiredVoEndSec = nominalDurationSec;
+  if (doc.audio.voiceoverEnabled && opts.decodedVoiceovers && doc.beats.length > 0) {
+    let cursor = 0;
+    for (const beat of doc.beats) {
+      const clip = opts.decodedVoiceovers[beat.id];
+      if (clip && clip.length > 0) {
+        const clipEndSec = cursor + 0.08 + clip.length / sampleRate + 0.45;
+        if (clipEndSec > requiredVoEndSec) {
+          requiredVoEndSec = clipEndSec;
+        }
+      }
+      cursor += beat.durationSec;
+    }
+  }
+
+  const durationSec = Math.max(nominalDurationSec, Number(requiredVoEndSec.toFixed(3)));
   const totalSamples = Math.max(1, Math.ceil(durationSec * sampleRate));
 
   const left = new Float32Array(totalSamples);
   const right = new Float32Array(totalSamples);
   const voEnvelope = new Float32Array(totalSamples);
 
-  // 1. Track 3 — Voiceover Stem & Sidechain Ducking Envelope
+  // 1. Track 3 — Voiceover Stem & Sidechain Ducking Envelope (strictly gated by `doc.audio.voiceoverEnabled`!)
   let beatStartCursor = 0;
   doc.beats.forEach((beat, bIdx) => {
-    const isFinalCta = bIdx === doc.beats.length - 1 && beat.role === 'cta';
-    const decodedVo = opts.decodedVoiceovers?.[beat.id];
+    const isFinalBeat = bIdx === doc.beats.length - 1;
+    const isFinalCta = isFinalBeat && beat.role === 'cta';
+    const decodedVo = doc.audio.voiceoverEnabled ? opts.decodedVoiceovers?.[beat.id] : undefined;
     const hasScriptVo =
       doc.audio.voiceoverEnabled && Boolean(beat.voiceoverLine && beat.voiceoverLine.trim());
 
-    if (decodedVo && decodedVo.length > 0) {
+    if (decodedVo && decodedVo.length > 0 && (doc.audio.voiceoverVolume ?? 0.95) > 0.001) {
       const startSample = Math.round((beatStartCursor + 0.08) * sampleRate);
-      const maxLen = Math.min(decodedVo.length, totalSamples - startSample);
+      const maxLen = Math.max(0, Math.min(decodedVo.length, totalSamples - startSample));
       const voVol = doc.audio.voiceoverVolume ?? 0.95;
+      const fadeSamples = Math.min(Math.round(0.018 * sampleRate), Math.floor(maxLen / 4));
       for (let i = 0; i < maxLen; i++) {
         const idx = startSample + i;
-        const s = decodedVo[i] * voVol;
+        let edgeGain = 1.0;
+        if (fadeSamples > 0 && i >= maxLen - fadeSamples) {
+          edgeGain = (maxLen - 1 - i) / fadeSamples;
+        }
+        const s = decodedVo[i] * voVol * edgeGain;
         left[idx] += s;
         right[idx] += s;
         voEnvelope[idx] = 1.0;
       }
-    } else if (hasScriptVo) {
-      const activeDur = Math.max(
-        0.4,
-        isFinalCta ? Math.max(0.5, beat.durationSec - 2.0) : beat.durationSec - 0.35
-      );
+    } else if (hasScriptVo && (doc.audio.voiceoverVolume ?? 0.95) > 0.001) {
+      const tailHold = isFinalCta ? 2.0 : isFinalBeat ? 1.6 : 0.35;
+      const activeDur = Math.max(0.4, beat.durationSec - tailHold);
       const s0 = Math.round((beatStartCursor + 0.08) * sampleRate);
       const s1 = Math.min(totalSamples, Math.round((beatStartCursor + 0.08 + activeDur) * sampleRate));
       for (let i = s0; i < s1; i++) {

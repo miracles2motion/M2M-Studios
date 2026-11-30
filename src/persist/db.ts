@@ -176,12 +176,15 @@ export async function getProject(id: string): Promise<ProjectRecord | null> {
 }
 
 export async function saveProject(project: ProjectRecord): Promise<ProjectRecord> {
-  const db = await getDb();
   const sanitized = redactSecrets({
     ...project,
     doc: normalizeMotionDoc(project.doc),
     updatedAt: Date.now(),
   });
+  if (typeof indexedDB === 'undefined') {
+    return sanitized;
+  }
+  const db = await getDb();
   await db.put(STORE_PROJECTS, sanitized);
   return sanitized;
 }

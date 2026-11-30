@@ -3,7 +3,12 @@ import {
   synthesizeOfflineDirectionPickerOpenUI,
   synthesizeOfflineStoryboardOpenUI,
 } from '../openui/chatRailLibrary';
-import { ensureActiveDocAudio } from '../audio/eventsBus';
+import { computeVoiceoverAutoSyncDoc, ensureActiveDocAudio } from '../audio/eventsBus';
+import {
+  STUDIO_VOICE_CATALOG,
+  recommendStudioVoiceForDoc,
+  resolveStudioVoiceProfile,
+} from '../audio/voiceCatalog';
 import {
   buildMotionStageSystemPrompt,
   docToOpenUILang,
@@ -394,6 +399,10 @@ export function buildSceneAwarenessSnapshot(
 
   const safeEnv = getSafeZoneEnvelope(doc.format.aspectRatio);
   const safeAudit = auditDocSafeZone(doc);
+  const activeVoice = resolveStudioVoiceProfile(doc.audio.ttsVoice);
+  const recommendedVoice = recommendStudioVoiceForDoc(doc);
+  const scriptedBeatCount = doc.beats.filter((b) => Boolean(b.voiceoverLine?.trim())).length;
+  const synthesizedClipCount = doc.beats.filter((b) => Boolean(b.voiceoverAudioDataUrl)).length;
 
   const lines: string[] = [
     `Project Title: "${doc.title}"`,
@@ -405,6 +414,7 @@ export function buildSceneAwarenessSnapshot(
     }`,
     `Atmosphere & Lighting: stageMood="${doc.background.stageMood}", ground=${doc.background.family}/${doc.background.preset}, lightingRig="${doc.background.lightingRig}", counterLight="${doc.background.counterLightTone}", floorReflection=${doc.background.floorReflection}, font="${doc.typography.archetype}"`,
     `Audio Mix State: soundPack="${doc.audio.soundPack}", music=${audioTrackDesc}, bpm=${doc.audio.bpm}, fadeIn=${doc.audio.musicFadeInSec ?? 0.8}s, fadeOut=${doc.audio.musicFadeOutSec ?? 1.6}s, fadeCurve="${doc.audio.musicFadeCurve ?? 'sCurve'}", beatTransition="${doc.audio.beatTransitionStyle ?? 'subtleDip'}"`,
+    `Voiceover & Narrator State: voiceoverEnabled=${Boolean(doc.audio.voiceoverEnabled)}, activeVoice="${activeVoice.id}" (${activeVoice.label}), speed=${(doc.audio.voiceRate ?? 1.0).toFixed(2)}x, pitch=${(doc.audio.voicePitch ?? 0).toFixed(1)}st, volume=${(doc.audio.voiceoverVolume ?? 0.95).toFixed(2)}, style="${doc.audio.voiceStyle ?? 'natural'}", scriptedBeats=${scriptedBeatCount}/${doc.beats.length}, synthesizedClips=${synthesizedClipCount}/${doc.beats.length} (Recommended film fit: "${recommendedVoice.voice.id}" — ${recommendedVoice.reason})`,
     `Brand Palette: "${doc.brandKit.name}" (accent=${doc.brandKit.accent}, secondary=${doc.brandKit.secondary})`,
     `Total Beats on Timeline: ${doc.beats.length} (Currently viewing Beat ${activeIdx + 1} of ${doc.beats.length}, id="${activeBeat?.id ?? 'b1'}", role="${activeBeat?.role ?? 'hook'}", duration=${activeBeat?.durationSec ?? 3}s, camera=${activeBeat?.camera.preset} pitch=${activeBeat?.camera.pitchX}° yaw=${activeBeat?.camera.yawY}°, transitionOut=${activeBeat?.transitionOut ?? 'blurCrossfade'})`,
   ];
@@ -664,6 +674,14 @@ export function buildCoDirectorSystemPrompt(opts: {
     '          - ACTIVE STUDIO AUDIO BY DEFAULT RULE: Always enable a mood-tailored `soundPack` (`"warmTactile"` | `"cleanGlass"` | `"editorialAnalog"`) AND `musicBed` (`"warmPulse"` | `"pianoChord"` | `"minimalPluck"` | `"acousticMarimba"` | `"editorialDrone"` | `"electricChill"` | `"lofiChord"` | `"analogGroove"`) on new builds and storyboards — NEVER set `soundPack="silent"` or `musicBed="none"` unless the user explicitly asks to mute or turn off audio!',
     '          - BACKGROUND-INDEPENDENT AUDIO RULE: When the user ONLY asks to change the background/colors, NEVER alter `soundPack` or `musicBed`!',
     '          - NEVER REPEAT DISLIKED SOUNDS: You have 8 distinct curated music loops (`"warmPulse"`, `"pianoChord"`, `"minimalPluck"`, `"acousticMarimba"`, `"editorialDrone"`, `"electricChill"`, `"lofiChord"`, `"analogGroove"`) PLUS live Openverse CC0 search via `AudioMix(..., musicSearchQuery="ambient synth pad", ...)`. Whenever the user dislikes the current sound/music or asks for a custom vibe (e.g. "cinematic pulse", "acoustic guitar", "chill synth", "deep tech beat"), emit `audio = AudioMix(soundPack, musicBed, "<descriptive CC0 search query>", "", 1.0, 1.8, "sCurve", "subtleDip")` so M2M Studio fetches a brand-new CC0 track and automatically excludes previously played tracks!',
+    '        * STUDIO AI VOICEOVER CASTING, ON/OFF SWITCH, SPEED, PITCH & AUTO-SYNC (`VoiceConfig`):',
+    '          - You have 16 built-in Studio Neural Voices across US, UK, AU, and NG accents via `voice = VoiceConfig(voiceoverEnabled, ttsVoice, voiceRate, voicePitch, voiceVolume, autoSync, voiceStyle)`:',
+    '            * Cinema & Documentary: `"onyx"` (Deep Cinema Baritone US Male), `"ryan"` (British Documentary UK Male — ideal for history/essays), `"fable"` (Warm Storyteller UK Male), `"echo"` (Velvet Late-Night US Male).',
+    '            * Founder & Tech: `"brian"` (Confident Tech Founder US Male — ideal for SaaS/AI/cloud), `"nova"` (Warm Product Lead US Female), `"ash"` (Industrial Precision US Male — hardware/engineering), `"alloy"` (Crisp Systems Guide US Male).',
+    '            * Editorial & FinTech: `"sage"` (Calm FinTech Analyst US Female), `"emma"` (Crisp Studio Anchor US Female), `"sonia"` (British Editorial UK Female — luxury/culture), `"shimmer"` (Velvet Atelier US Female — beauty/wellness).',
+    '            * Global & Creator: `"coral"` (Energetic Creator US Female — Reels/TikTok), `"aria"` (Expressive Keynote US Female), `"william"` (Coastal Studio AU Male), `"ezinne"` (Warm Global Studio NG Female).',
+    '          - SMART VOICE DIRECTION: Never default blindly to `"onyx"` for every project! Cast the voice that best fits the film\'s mood, topic, or user request, and dial in `voiceRate` (`0.65..1.45`, e.g. `0.94` for calm/documentary, `1.08` for punchy social reels), `voicePitch` (`-6..+6` semitones, e.g. `-1.5` for deeper authority, `+1.0` for brighter warmth), `voiceVolume` (`0..1`), `autoSync` (`true` whenever enabling voiceover or changing `voiceRate`/script so beats never cut off!), and `voiceStyle` (`"natural"`|`"cinematic"`|`"energetic"`|`"calm"`|`"documentary"`).',
+    '          - TURN VOICEOVER OFF / ON: When the user asks to turn off, mute, or disable the voice/narrator, emit `voice = VoiceConfig(false)` (preserves script & clips non-destructively!). When asked to turn on, change, or sync voiceover, emit `voice = VoiceConfig(true, "<bestVoiceId>", <rate>, <pitch>, 0.95, true, "<style>")` — M2M Studio will automatically synthesize real neural audio across all scripted beats and lock beat durations (including the final beat hold)!',
     '        * KINETIC TEXT, PER-ELEMENT MOTION CURVES, BEAT CHOREOGRAPHY ("ALL AT ONCE" VS "ONE AT A TIME"), EXITS & CUSTOM BEAT BACKGROUNDS:',
     '          - KINETIC TEXT ENTRANCES on `TextLayer`: `"typewriter"` (character typing reveal + cursor), `"wordStagger"` (word-by-word pop rise), `"letterWave"` (letter wave cascade), `"scrambleDecode"` (cipher decode), `"highlightSweep"` (accent marker sweep), `"wordBlurRise"`, `"editorialMaskSlide"`, `"marqueeScroll"`.',
     '          - CURVES & EXITS: Every layer supports `easing` (`"auto"`|`"easeOut"`|`"easeIn"`|`"easeInOut"`|`"springGentle"`|`"springBouncy"`|`"overshootSnap"`|`"elasticBounce"`|`"linear"`), `loopMotion` (`"none"`|`"marqueeLeft"`|`"marqueeRight"`|`"floatIdle"`|`"pulseBreath"`|`"pendulumSway"`), `exitAnimation` (`"none"`|`"fadeOut"`|`"slideUpOut"`|`"slideDownOut"`|`"scaleShrinkOut"`|`"blurDissolveOut"`|`"zoomPopOut"`), `entranceDurationSec` (`0.15..2.5`), `delaySec` (`0..3.0`), and `loopSpeed` (`0.2..3.5`).',
@@ -717,7 +735,7 @@ function classifyOpenUiBlock(tagHint: string, code: string): CoDirectorActionKin
   if (
     hint.includes('stage') ||
     hint.includes('openui') ||
-    /\b(MotionVideo|StageConfig|BrandPalette|AudioMix|Beat|TextLayer|Model3DLayer|WidgetLayer|MetricLayer|ShapeLayer|CameraShot)\s*\(/.test(
+    /\b(MotionVideo|StageConfig|BrandPalette|AudioMix|VoiceConfig|SafeZoneFit|Beat|TextLayer|Model3DLayer|WidgetLayer|MetricLayer|ShapeLayer|CameraShot)\s*\(/.test(
       code
     )
   ) {
@@ -966,6 +984,92 @@ export function runKeylessCoDirectorTurn(opts: {
         'Cleared your stage down to 1 clean, empty beat — zero text or leftover elements on screen.',
       actionKind: 'stage',
       mutatedDoc: applyClearScreenReset(doc),
+    };
+  }
+
+  // Voiceover ON/OFF, Voice Casting, Speed/Pitch Prosody & Auto-Sync Commands
+  if (
+    /\b(voiceover|voice\s*over|voice|narrat(?:or|ion)|tts|pitch|speaking\s+speed|auto[-\s]?sync)\b/.test(
+      lower
+    )
+  ) {
+    const wantsOff =
+      /\b(turn\s+off|switch\s+off|mute|disable|stop|no\s+voice|without\s+voice|remove\s+voice)\b/.test(
+        lower
+      );
+    if (wantsOff) {
+      return {
+        replyText:
+          'Turned **Voiceover OFF** while keeping all beat scripts and recorded/synthesized clips safely preserved. You can flip **Voiceover ON** anytime from the Audio tab or ask me to re-enable it.',
+        actionKind: 'stage',
+        mutatedDoc: {
+          ...doc,
+          audio: {
+            ...doc.audio,
+            voiceoverEnabled: false,
+          },
+        },
+      };
+    }
+
+    const askedDifferentVoice =
+      /\b(change|different|another|better|new|switch|british|uk|australian|nigerian|female|woman|male|man|deep|warm|energetic|calm|documentary)\b/.test(
+        lower
+      );
+
+    // Check if user named one of our 16 voices explicitly
+    const explicitNamedVoice = STUDIO_VOICE_CATALOG.find((v) =>
+      new RegExp(`\\b${v.id}\\b`, 'i').test(lower)
+    );
+    const recommendation = recommendStudioVoiceForDoc(
+      doc,
+      trimmed,
+      askedDifferentVoice && !explicitNamedVoice ? doc.audio.ttsVoice : undefined
+    );
+    const chosenVoice = explicitNamedVoice ?? (askedDifferentVoice || !doc.audio.voiceoverEnabled ? recommendation.voice : resolveStudioVoiceProfile(doc.audio.ttsVoice));
+
+    let nextRate = doc.audio.voiceRate ?? recommendation.voiceRate;
+    const explicitRateMatch = lower.match(/([0-9]+(?:\.[0-9]+)?)\s*x\b/);
+    if (explicitRateMatch) {
+      nextRate = Math.max(0.65, Math.min(1.45, Number(explicitRateMatch[1])));
+    } else if (/\b(faster|speed\s+up|quicker|snappier)\b/.test(lower)) {
+      nextRate = Math.min(1.45, Number(((doc.audio.voiceRate ?? 1.0) + 0.12).toFixed(2)));
+    } else if (/\b(slower|slow\s+down|calmer|unhurried)\b/.test(lower)) {
+      nextRate = Math.max(0.65, Number(((doc.audio.voiceRate ?? 1.0) - 0.1).toFixed(2)));
+    } else if (askedDifferentVoice) {
+      nextRate = recommendation.voiceRate;
+    }
+
+    let nextPitch = doc.audio.voicePitch ?? recommendation.voicePitch;
+    const explicitPitchMatch = lower.match(/([+-]?\d+(?:\.\d+)?)\s*(?:st|semitone|hz)/);
+    if (explicitPitchMatch) {
+      nextPitch = Math.max(-6, Math.min(6, Number(explicitPitchMatch[1])));
+    } else if (/\b(deeper|lower\s+pitch|bass|baritone)\b/.test(lower)) {
+      nextPitch = Math.max(-6, Number(((doc.audio.voicePitch ?? 0) - 1.5).toFixed(1)));
+    } else if (/\b(higher\s+pitch|brighter)\b/.test(lower)) {
+      nextPitch = Math.min(6, Number(((doc.audio.voicePitch ?? 0) + 1.5).toFixed(1)));
+    } else if (askedDifferentVoice) {
+      nextPitch = recommendation.voicePitch;
+    }
+
+    const updatedWithVoice: MotionDoc = computeVoiceoverAutoSyncDoc({
+      ...doc,
+      audio: {
+        ...doc.audio,
+        voiceoverEnabled: true,
+        ttsVoice: chosenVoice.id,
+        voiceRate: Number(nextRate.toFixed(2)),
+        voicePitch: Number(nextPitch.toFixed(1)),
+        voiceStyle: recommendation.voiceStyle,
+      },
+    });
+
+    return {
+      replyText: `Enabled **${chosenVoice.label}** at **${nextRate.toFixed(2)}x** speed and **${
+        nextPitch >= 0 ? `+${nextPitch.toFixed(1)}` : nextPitch.toFixed(1)
+      } st** pitch, and auto-synced all ${updatedWithVoice.beats.length} beat(s) (with full final-beat completion hold).`,
+      actionKind: 'stage',
+      mutatedDoc: updatedWithVoice,
     };
   }
 

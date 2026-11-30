@@ -1,5 +1,8 @@
 import { create } from 'zustand';
-import { ensureActiveDocAudio } from '../audio/eventsBus';
+import {
+  computeEffectivePlaybackDurationSec,
+  ensureActiveDocAudio,
+} from '../audio/eventsBus';
 import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
@@ -1879,7 +1882,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   stepPlayback: (deltaSec) => {
     const proj = get().activeProject;
     if (!proj || !get().isPlaying) return;
-    const total = proj.doc.beats.reduce((acc, b) => acc + b.durationSec, 0);
+    const total = computeEffectivePlaybackDurationSec(proj.doc);
     if (total <= 0) return;
 
     let next = get().currentTimeSec + deltaSec;
@@ -1893,7 +1896,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
 
     let acc = 0;
-    let activeBeat = proj.doc.beats[0]?.id ?? null;
+    let activeBeat = proj.doc.beats[proj.doc.beats.length - 1]?.id ?? null;
     for (const b of proj.doc.beats) {
       if (next >= acc && next < acc + b.durationSec) {
         activeBeat = b.id;

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { computeEffectivePlaybackDurationSec } from '../audio/eventsBus';
 import { useLiveStudioAudioSync } from '../audio/liveStudioAudioPlayer';
 import {
   normalizeMotionDoc,
@@ -45,7 +46,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
   const [currentTimeSec, setCurrentTimeSec] = useState(0.35);
 
   const totalDurationSec = useMemo(
-    () => Math.max(0.5, doc.beats.reduce((sum, b) => sum + b.durationSec, 0)),
+    () => Math.max(0.5, computeEffectivePlaybackDurationSec(doc)),
     [doc]
   );
 

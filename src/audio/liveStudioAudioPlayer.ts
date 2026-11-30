@@ -1,6 +1,14 @@
 import { useEffect, useRef } from 'react';
 import type { ByokConfig } from '../store/studioStore';
-import type { LayerSoundCue, MotionDoc, SoundPack, StageLayer } from '../types/motionDoc';
+import type {
+  LayerSoundCue,
+  MotionDoc,
+  SoundPack,
+  StageLayer,
+  TtsEngineMode,
+  VoiceStyle,
+} from '../types/motionDoc';
+import { computeVoiceoverAutoSyncDoc } from './eventsBus';
 import { extractRealCueFromSprite, mapLayerSoundCueToSpriteSlice } from './foleySynth';
 import { computeWaveformPeaks, renderMasterMixBuffer } from './musicAndMixEngine';
 import {
@@ -11,6 +19,12 @@ import {
   resolveSndSpriteUrls,
   type DecodedStereoClip,
 } from './openverseAudioClient';
+import {
+  measureScriptSpeechTiming,
+  pickBestBrowserSpeechVoice,
+  resolveStudioVoiceProfile,
+  semitonesToWebSpeechPitch,
+} from './voiceCatalog';
 
 let sharedAudioCtx: AudioContext | null = null;
 let activePreviewSource: AudioBufferSourceNode | null = null;
@@ -327,75 +341,512 @@ export async function auditionLayerSoundCue(opts: {
 }
 
 /**
- * Explicit user-triggered BYOK TTS request (`/api/ai/tts`), falling back cleanly to browser Web Speech preview
- * if no OpenAI-compatible TTS key is configured.
+ * Speaks a line via Browser/OS `window.speechSynthesis` using smart multi-voice matching,
+ * `voiceRate` (0.65..1.45), `voicePitch` (-6..+6 st), and `volume` (0..1).
+ */
+export function speakBrowserSystemUtterance(opts: {
+  text: string;
+  voice?: string;
+  rate?: number;
+  pitch?: number;
+  volume?: number;
+}): { ok: boolean; voiceName: string } {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return { ok: false, voiceName: '' };
+  }
+  const clean = opts.text.replace(/[*~/]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return { ok: false, voiceName: '' };
+
+  const profile = resolveStudioVoiceProfile(opts.voice);
+  const voices = window.speechSynthesis.getVoices?.() ?? [];
+  const matchedVoice = pickBestBrowserSpeechVoice(voices, profile);
+
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(clean);
+  if (matchedVoice) {
+    utter.voice = matchedVoice;
+    utter.lang = matchedVoice.lang || profile.locale;
+  } else {
+    utter.lang = profile.locale;
+  }
+  utter.rate = Math.max(0.65, Math.min(1.45, Number(opts.rate ?? 1.0) || 1.0));
+  utter.pitch = semitonesToWebSpeechPitch(opts.pitch ?? 0);
+  utter.volume = Math.max(0, Math.min(1, Number(opts.volume ?? 0.95)));
+  window.speechSynthesis.speak(utter);
+
+  return { ok: true, voiceName: matchedVoice?.name || profile.name };
+}
+
+function resampleMonoLinear(samples: Float32Array, playbackSpeed: number): Float32Array {
+  const ratio = Math.max(0.5, Math.min(2.0, playbackSpeed));
+  if (Math.abs(ratio - 1.0) < 0.015 || samples.length < 4) return samples;
+  const outLen = Math.max(1, Math.round(samples.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const srcPos = i * ratio;
+    const idx0 = Math.min(samples.length - 1, Math.floor(srcPos));
+    const idx1 = Math.min(samples.length - 1, idx0 + 1);
+    const frac = srcPos - idx0;
+    out[i] = samples[idx0] * (1 - frac) + samples[idx1] * frac;
+  }
+  return out;
+}
+
+function encodeMonoWavDataUrl(samples: Float32Array, sampleRate = 48000): string {
+  const numSamples = samples.length;
+  const byteRate = sampleRate * 2;
+  const dataSize = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeAscii = (off: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+  };
+
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let i = 0; i < numSamples; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    offset += 2;
+  }
+
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return `data:audio/wav;base64,${btoa(binary)}`;
+}
+
+async function fetchDirectCorsWeilnetTts(
+  cleanText: string,
+  weilnetVoice: string
+): Promise<string | null> {
+  if (typeof fetch === 'undefined') return null;
+  // Weilnet endpoint accepts <= 260 bytes per chunk with CORS `*`
+  const words = cleanText.split(/\s+/).filter(Boolean);
+  const chunks: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w;
+    if (next.length <= 240) {
+      cur = next;
+    } else {
+      if (cur) chunks.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) chunks.push(cur);
+  if (chunks.length === 0) return null;
+
+  const byteParts: Uint8Array[] = [];
+  let totalBytes = 0;
+  for (const chunk of chunks) {
+    const res = await fetch('https://tiktok-tts.weilnet.workers.dev/api/generation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: chunk, voice: weilnetVoice }),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json().catch(() => null)) as {
+      success?: boolean;
+      data?: string;
+    } | null;
+    if (!json?.success || !json.data) return null;
+    const binStr = atob(json.data);
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+    byteParts.push(bytes);
+    totalBytes += bytes.length;
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let off = 0;
+  for (const part of byteParts) {
+    merged.set(part, off);
+    off += part.length;
+  }
+  let binary = '';
+  const step = 0x8000;
+  for (let i = 0; i < merged.length; i += step) {
+    binary += String.fromCharCode(...merged.subarray(i, i + step));
+  }
+  return `data:audio/mpeg;base64,${btoa(binary)}`;
+}
+
+export async function playDataUrlPreview(dataUrl: string, volume = 0.95): Promise<boolean> {
+  const ctx = getSharedAudioContext();
+  if (!ctx || !dataUrl) return false;
+  stopPreviewAudioUrl();
+  const decoded = await decodeAudioDataUrlToPcm(dataUrl);
+  if (!decoded || decoded.left.length === 0) return false;
+
+  const buf = ctx.createBuffer(2, decoded.left.length, 48000);
+  const gain = Math.max(0, Math.min(1, volume));
+  const l = new Float32Array(decoded.left.length);
+  const r = new Float32Array(decoded.right.length);
+  for (let i = 0; i < l.length; i++) l[i] = decoded.left[i] * gain;
+  for (let i = 0; i < r.length; i++) r[i] = decoded.right[i] * gain;
+  buf.getChannelData(0).set(l);
+  buf.getChannelData(1).set(r);
+
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  activePreviewSource = src;
+  activePreviewUrl = 'vo_audition';
+  src.onended = () => {
+    if (activePreviewSource === src) {
+      activePreviewSource = null;
+      activePreviewUrl = null;
+    }
+  };
+  src.start();
+  return true;
+}
+
+export type TtsSynthesisResult =
+  | {
+      ok: true;
+      dataUrl: string;
+      durationSec: number;
+      engineUsed: string;
+      voiceLabel: string;
+    }
+  | {
+      ok: false;
+      usedBrowserPreview: boolean;
+      engineUsed: string;
+      message: string;
+    };
+
+/**
+ * Multi-Voice Studio Neural + BYOK + Browser System TTS Engine:
+ *  1. Studio Neural (`/api/ai/tts` -> 16 Edge v2 Neural voices w/ SSML pitch/rate + Weilnet fallback) — ZERO API key needed!
+ *  2. BYOK Cloud (`/api/ai/tts` -> OpenAI `/v1/audio/speech` when user selects `byokCloud` or OpenAI key)
+ *  3. Direct CORS Neural fallback (for purely static deployments with no `/api/ai` route)
+ *  4. Offline Browser System Multi-Voice (`window.speechSynthesis.getVoices()` w/ matched locale, gender, rate, pitch)
  */
 export async function requestBeatTtsVoiceover(opts: {
   text: string;
   voice: string;
   byok: ByokConfig;
-}): Promise<
-  | { ok: true; dataUrl: string; durationSec: number }
-  | { ok: false; usedBrowserPreview: boolean; message: string }
-> {
-  const cleanText = opts.text.replace(/[*~/]/g, '').trim();
+  engine?: TtsEngineMode;
+  rate?: number;
+  pitch?: number;
+  style?: VoiceStyle;
+  volume?: number;
+}): Promise<TtsSynthesisResult> {
+  const cleanText = opts.text.replace(/[*~/]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!cleanText) {
-    return { ok: false, usedBrowserPreview: false, message: 'Enter voiceover script text first.' };
+    return {
+      ok: false,
+      usedBrowserPreview: false,
+      engineUsed: 'none',
+      message: 'Enter voiceover script text first.',
+    };
   }
 
-  if (opts.byok.apiKey.trim()) {
-    try {
-      const res = await fetch('/api/ai/tts', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-M2M-Api-Key': opts.byok.apiKey.trim(),
-        },
-        body: JSON.stringify({
-          providerId: opts.byok.providerId,
-          baseUrl: opts.byok.baseUrl,
-          text: cleanText,
-          voice: opts.voice || 'onyx',
-        }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        dataUrl?: string;
-        detail?: string;
+  const profile = resolveStudioVoiceProfile(opts.voice);
+  const engine: TtsEngineMode = opts.engine ?? 'auto';
+  const rate = Math.max(0.65, Math.min(1.45, Number(opts.rate ?? 1.0) || 1.0));
+  const pitch = Math.max(-6, Math.min(6, Number(opts.pitch ?? 0) || 0));
+  const style: VoiceStyle = opts.style ?? 'natural';
+  const volume = Math.max(0, Math.min(1, Number(opts.volume ?? 0.95)));
+
+  if (engine === 'browserSystem') {
+    const spoken = speakBrowserSystemUtterance({
+      text: cleanText,
+      voice: profile.id,
+      rate,
+      pitch,
+      volume,
+    });
+    if (spoken.ok) {
+      return {
+        ok: false,
+        usedBrowserPreview: true,
+        engineUsed: 'browser-system',
+        message: `Enabled Browser System voice "${spoken.voiceName}" (${rate.toFixed(2)}x, ${
+          pitch >= 0 ? `+${pitch}` : pitch
+        } st) for live playback.`,
       };
-      if (res.ok && json.ok && json.dataUrl) {
-        const decoded = await decodeAudioDataUrlToPcm(json.dataUrl);
-        const estSec =
-          decoded?.durationSec ??
-          Number(Math.max(1.2, cleanText.split(/\s+/).length / 2.2).toFixed(2));
-        return {
-          ok: true,
-          dataUrl: json.dataUrl,
-          durationSec: estSec,
-        };
-      }
-    } catch {
-      // Fall through to Web Speech preview
     }
   }
 
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(cleanText);
-    utter.rate = 1.0;
-    window.speechSynthesis.speak(utter);
+  // 1. Call `/api/ai/tts` (supports zero-key Studio Neural + optional BYOK OpenAI Cloud!)
+  let rawDataUrl: string | null = null;
+  let rateBaked = false;
+  let prosodyBaked = false;
+  let engineUsed = 'studio-neural';
+  let durationHintSec: number | undefined;
+  let explicitErrorDetail = '';
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (opts.byok.apiKey.trim()) {
+      headers['X-M2M-Key'] = opts.byok.apiKey.trim();
+    }
+    const res = await fetch('/api/ai/tts', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        providerId: opts.byok.providerId,
+        baseUrl: opts.byok.baseUrl,
+        engine,
+        text: cleanText,
+        voice: profile.id,
+        rate,
+        pitch,
+        style,
+      }),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      dataUrl?: string;
+      engineUsed?: string;
+      prosodyBaked?: boolean;
+      rateBaked?: boolean;
+      durationHintSec?: number;
+      detail?: string;
+    };
+    if (res.ok && json.ok && json.dataUrl) {
+      rawDataUrl = json.dataUrl;
+      engineUsed = json.engineUsed || 'studio-neural';
+      prosodyBaked = Boolean(json.prosodyBaked);
+      rateBaked = Boolean(json.rateBaked || json.prosodyBaked);
+      durationHintSec = json.durationHintSec;
+    } else if (json.detail) {
+      explicitErrorDetail = json.detail;
+    }
+  } catch {
+    // Static build or offline — try direct CORS Neural next
+  }
+
+  // 2. Direct Browser CORS Neural fallback (if `/api/ai/tts` wasn't mounted in static preview)
+  if (!rawDataUrl && engine !== 'byokCloud') {
+    try {
+      const directDataUrl = await fetchDirectCorsWeilnetTts(cleanText, profile.weilnetVoice);
+      if (directDataUrl) {
+        rawDataUrl = directDataUrl;
+        engineUsed = 'weilnet-cors-neural';
+        prosodyBaked = false;
+        rateBaked = false;
+      }
+    } catch {
+      // Fall through to Browser System Speech
+    }
+  }
+
+  if (rawDataUrl) {
+    let finalDataUrl = rawDataUrl;
+    let decoded = await decodeAudioDataUrlToPcm(rawDataUrl);
+
+    // If engine didn't bake rate/pitch natively, apply clean linear varispeed resampling into 48kHz WAV!
+    const pitchRatio = !prosodyBaked && Math.abs(pitch) >= 0.25 ? Math.pow(2, pitch / 12) : 1.0;
+    const speedRatio = (!rateBaked ? rate : 1.0) * pitchRatio;
+    if (decoded && Math.abs(speedRatio - 1.0) >= 0.03) {
+      const adjusted = resampleMonoLinear(decoded.left, speedRatio);
+      finalDataUrl = encodeMonoWavDataUrl(adjusted, 48000);
+      decoded = {
+        left: adjusted,
+        right: adjusted,
+        durationSec: Number((adjusted.length / 48000).toFixed(2)),
+        peaks: computeWaveformPeaks(adjusted, adjusted, 72),
+      };
+    }
+
+    const timingFallback = measureScriptSpeechTiming(cleanText, rate);
+    const resolvedDurationSec =
+      decoded?.durationSec ??
+      durationHintSec ??
+      Number(Math.max(1.2, timingFallback.estimatedSpokenSec).toFixed(2));
+
+    return {
+      ok: true,
+      dataUrl: finalDataUrl,
+      durationSec: resolvedDurationSec,
+      engineUsed,
+      voiceLabel: profile.label,
+    };
+  }
+
+  if (engine === 'byokCloud' && explicitErrorDetail) {
+    return {
+      ok: false,
+      usedBrowserPreview: false,
+      engineUsed: 'byok-error',
+      message: explicitErrorDetail,
+    };
+  }
+
+  // 3. Offline System Multi-Voice Web Speech fallback
+  const spoken = speakBrowserSystemUtterance({
+    text: cleanText,
+    voice: profile.id,
+    rate,
+    pitch,
+    volume,
+  });
+  if (spoken.ok) {
     return {
       ok: false,
       usedBrowserPreview: true,
-      message:
-        'Previewed via browser Web Speech (connect an OpenAI BYOK key in Vault to bake downloadable MP3 TTS audio, or use Mic Record).',
+      engineUsed: 'browser-system',
+      message: `Previewed with "${spoken.voiceName}" via Browser Speech (offline fallback).`,
     };
   }
 
   return {
     ok: false,
     usedBrowserPreview: false,
-    message: 'Connect an OpenAI BYOK key for AI TTS or use the Mic / Upload voice controls.',
+    engineUsed: 'unavailable',
+    message: explicitErrorDetail || 'Voice synthesis unavailable in this browser environment.',
+  };
+}
+
+/**
+ * Batch-synthesizes Studio Neural / BYOK voiceovers across all scripted beats in `doc`
+ * and auto-syncs every beat (including the final beat hold!) to the exact decoded clip duration.
+ */
+export async function requestAllBeatsTtsVoiceover(opts: {
+  doc: MotionDoc;
+  byok: ByokConfig;
+  autoSyncTiming?: boolean;
+  onProgress?: (completed: number, total: number, beatIndex: number) => void;
+}): Promise<{
+  doc: MotionDoc;
+  synthesizedCount: number;
+  usedBrowserFallback: boolean;
+  engineUsed: string;
+}> {
+  const { doc, byok, autoSyncTiming = true, onProgress } = opts;
+  const scriptedIndices = doc.beats
+    .map((b, idx) => (b.voiceoverLine?.trim() ? idx : -1))
+    .filter((idx) => idx >= 0);
+
+  if (scriptedIndices.length === 0) {
+    return {
+      doc,
+      synthesizedCount: 0,
+      usedBrowserFallback: false,
+      engineUsed: 'none',
+    };
+  }
+
+  const nextBeats = [...doc.beats];
+  let synthesizedCount = 0;
+  let usedBrowserFallback = false;
+  let lastEngine = 'studio-neural';
+
+  for (let i = 0; i < scriptedIndices.length; i++) {
+    const bIdx = scriptedIndices[i];
+    const beat = nextBeats[bIdx];
+    onProgress?.(i, scriptedIndices.length, bIdx);
+
+    const res = await requestBeatTtsVoiceover({
+      text: beat.voiceoverLine || '',
+      voice: beat.beatVoice || doc.audio.ttsVoice || 'onyx',
+      byok,
+      engine: doc.audio.ttsEngine ?? 'auto',
+      rate: doc.audio.voiceRate ?? 1.0,
+      pitch: doc.audio.voicePitch ?? 0,
+      style: doc.audio.voiceStyle ?? 'natural',
+      volume: doc.audio.voiceoverVolume ?? 0.95,
+    });
+
+    if (res.ok) {
+      synthesizedCount++;
+      lastEngine = res.engineUsed;
+      nextBeats[bIdx] = {
+        ...beat,
+        voiceoverAudioDataUrl: res.dataUrl,
+        voiceoverDurationSec: res.durationSec,
+      };
+    } else if (res.usedBrowserPreview) {
+      usedBrowserFallback = true;
+      lastEngine = res.engineUsed;
+      break;
+    }
+  }
+
+  onProgress?.(scriptedIndices.length, scriptedIndices.length, scriptedIndices[scriptedIndices.length - 1]);
+
+  let updatedDoc: MotionDoc = {
+    ...doc,
+    audio: {
+      ...doc.audio,
+      voiceoverEnabled: true,
+    },
+    beats: nextBeats,
+  };
+
+  if (autoSyncTiming) {
+    updatedDoc = computeVoiceoverAutoSyncDoc(updatedDoc);
+  }
+
+  return {
+    doc: updatedDoc,
+    synthesizedCount,
+    usedBrowserFallback,
+    engineUsed: lastEngine,
+  };
+}
+
+/**
+ * Auditions a Studio Voice immediately with a crisp 1-line sample.
+ */
+export async function auditionStudioVoice(opts: {
+  voice: string;
+  byok: ByokConfig;
+  engine?: TtsEngineMode;
+  rate?: number;
+  pitch?: number;
+  style?: VoiceStyle;
+  volume?: number;
+  sampleText?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const profile = resolveStudioVoiceProfile(opts.voice);
+  const text =
+    opts.sampleText?.trim() ||
+    `${profile.name} studio narrator ready. Crisp timing and clean audio ducking.`;
+
+  const res = await requestBeatTtsVoiceover({
+    text,
+    voice: profile.id,
+    byok: opts.byok,
+    engine: opts.engine ?? 'auto',
+    rate: opts.rate ?? 1.0,
+    pitch: opts.pitch ?? 0,
+    style: opts.style ?? 'natural',
+    volume: opts.volume ?? 0.95,
+  });
+
+  if (res.ok) {
+    await playDataUrlPreview(res.dataUrl, opts.volume ?? 0.95);
+    return {
+      ok: true,
+      message: `Auditioning ${profile.label} (${res.engineUsed}, ${res.durationSec}s).`,
+    };
+  }
+  return {
+    ok: res.usedBrowserPreview,
+    message: res.message,
   };
 }
 
@@ -430,8 +881,7 @@ export function useLiveStudioAudioSync(
         Boolean(doc.audio.customMusicDataUrl) ||
         Boolean(doc.audio.openverseMusicUrl) ||
         doc.audio.voiceoverEnabled ||
-        doc.audio.metronomeEnabled ||
-        doc.beats.some((b) => Boolean(b.voiceoverAudioDataUrl)))
+        doc.audio.metronomeEnabled)
   );
 
   const audioSignature = doc
@@ -447,6 +897,11 @@ export function useLiveStudioAudioSync(
         beatTransitionStyle: doc.audio.beatTransitionStyle,
         voiceoverEnabled: doc.audio.voiceoverEnabled,
         voiceoverVolume: doc.audio.voiceoverVolume,
+        ttsVoice: doc.audio.ttsVoice,
+        ttsEngine: doc.audio.ttsEngine,
+        voiceRate: doc.audio.voiceRate,
+        voicePitch: doc.audio.voicePitch,
+        voiceStyle: doc.audio.voiceStyle,
         metronomeEnabled: doc.audio.metronomeEnabled,
         customMusicLen: doc.audio.customMusicDataUrl?.length ?? 0,
         openverseMusicUrl: doc.audio.openverseMusicUrl ?? '',
@@ -458,7 +913,8 @@ export function useLiveStudioAudioSync(
           r: b.role,
           t: b.transitionOut,
           vo: b.voiceoverLine,
-          voClipLen: b.voiceoverAudioDataUrl?.length ?? 0,
+          bv: b.beatVoice ?? '',
+          voClipLen: doc.audio.voiceoverEnabled ? b.voiceoverAudioDataUrl?.length ?? 0 : 0,
           layers: b.layers.map(
             (l) =>
               `${l.id}:${l.kind}:${l.delaySec}:${l.entrance}:${l.widgetKind ?? ''}:${
@@ -529,13 +985,16 @@ export function useLiveStudioAudioSync(
         }
       }
 
-      // 3. Decode any recorded/uploaded/TTS per-beat voiceovers
+      // 3. Decode any recorded/uploaded/TTS per-beat voiceovers ONLY when Voiceover is ON
+      //    (and not forced into Browser System live speech mode)
       const decodedVoiceovers: Record<string, Float32Array> = {};
-      for (const beat of doc.beats) {
-        if (beat.voiceoverAudioDataUrl) {
-          const decodedVo = await decodeAudioDataUrlToPcm(beat.voiceoverAudioDataUrl);
-          if (decodedVo) {
-            decodedVoiceovers[beat.id] = decodedVo.left;
+      if (doc.audio.voiceoverEnabled && doc.audio.ttsEngine !== 'browserSystem') {
+        for (const beat of doc.beats) {
+          if (beat.voiceoverAudioDataUrl) {
+            const decodedVo = await decodeAudioDataUrlToPcm(beat.voiceoverAudioDataUrl);
+            if (decodedVo) {
+              decodedVoiceovers[beat.id] = decodedVo.left;
+            }
           }
         }
       }
@@ -578,6 +1037,15 @@ export function useLiveStudioAudioSync(
     }
   };
 
+  // Immediately cancel any live browser speech when the user flips Voiceover OFF
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (!doc?.audio.voiceoverEnabled) {
+      lastSpokenBeatIdRef.current = null;
+      window.speechSynthesis.cancel();
+    }
+  }, [doc?.audio.voiceoverEnabled]);
+
   useEffect(() => {
     if (typeof window === 'undefined' || /jsdom/i.test(navigator.userAgent)) {
       return;
@@ -585,8 +1053,15 @@ export function useLiveStudioAudioSync(
 
     if (!doc || !isPlaying || !hasAnyActiveAudio) {
       stopActiveSource();
+      const finishedAtEndOfFilm =
+        Boolean(doc) &&
+        !isPlaying &&
+        currentTimeSec <= 0.01 &&
+        lastSpokenBeatIdRef.current === doc?.beats[doc.beats.length - 1]?.id;
       lastSpokenBeatIdRef.current = null;
-      if ('speechSynthesis' in window) {
+      // Only hard-cancel live Web Speech when user manually pauses mid-film or Voiceover is OFF;
+      // at natural end-of-film reset (`currentTimeSec === 0`), let any final syllable finish cleanly!
+      if ('speechSynthesis' in window && (!finishedAtEndOfFilm || !doc?.audio.voiceoverEnabled)) {
         window.speechSynthesis.cancel();
       }
       return;
@@ -615,7 +1090,7 @@ export function useLiveStudioAudioSync(
 
     if (doc.audio.voiceoverEnabled && 'speechSynthesis' in window) {
       let acc = 0;
-      let currentBeat = doc.beats[0];
+      let currentBeat = doc.beats[doc.beats.length - 1];
       for (const b of doc.beats) {
         if (currentTimeSec >= acc && currentTimeSec < acc + b.durationSec) {
           currentBeat = b;
@@ -625,13 +1100,16 @@ export function useLiveStudioAudioSync(
       }
       if (currentBeat && lastSpokenBeatIdRef.current !== currentBeat.id) {
         lastSpokenBeatIdRef.current = currentBeat.id;
-        if (!currentBeat.voiceoverAudioDataUrl && currentBeat.voiceoverLine?.trim()) {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(
-            currentBeat.voiceoverLine.replace(/[*~/]/g, '').trim()
-          );
-          utter.volume = doc.audio.voiceoverVolume ?? 0.95;
-          window.speechSynthesis.speak(utter);
+        const useLiveWebSpeech =
+          doc.audio.ttsEngine === 'browserSystem' || !currentBeat.voiceoverAudioDataUrl;
+        if (useLiveWebSpeech && currentBeat.voiceoverLine?.trim()) {
+          speakBrowserSystemUtterance({
+            text: currentBeat.voiceoverLine,
+            voice: currentBeat.beatVoice || doc.audio.ttsVoice || 'onyx',
+            rate: doc.audio.voiceRate ?? 1.0,
+            pitch: doc.audio.voicePitch ?? 0,
+            volume: doc.audio.voiceoverVolume ?? 0.95,
+          });
         }
       }
     }

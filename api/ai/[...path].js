@@ -9,6 +9,12 @@
  *    Anthropic, Google Gemini, OpenAI, NVIDIA NIM, OpenRouter, Groq, and Mistral.
  */
 
+import {
+  STUDIO_VOICE_SERVER_MAP,
+  synthesizeEdgeNeuralMp3,
+  synthesizeWeilnetFallbackMp3,
+} from './edgeNeuralTts.js';
+
 const ALLOWED_UPSTREAM_HOSTS = new Set([
   'api.meta.ai',
   'api.llama.com',
@@ -72,7 +78,8 @@ function normalizeOpenAiRoot(baseUrl) {
 }
 
 function extractUserKey(req, body) {
-  const headerKey = req.headers['x-m2m-key'] || req.headers['x-api-key'];
+  const headerKey =
+    req.headers['x-m2m-key'] || req.headers['x-m2m-api-key'] || req.headers['x-api-key'];
   const val = Array.isArray(headerKey) ? headerKey[0] : headerKey;
   if (typeof val === 'string' && val.trim()) return val.trim();
   if (body && typeof body.apiKey === 'string' && body.apiKey.trim()) return body.apiKey.trim();
@@ -584,7 +591,7 @@ export async function handleAiProxy(req, res) {
     });
   }
 
-  // Optional BYOK AI Text-to-Speech Voiceover (`/api/ai/tts`)
+  // Studio Multi-Voice Neural + BYOK AI Text-to-Speech Voiceover (`/api/ai/tts`)
   if (route === '/tts' && req.method === 'POST') {
     const started = Date.now();
     const body = await readBody(req);
@@ -592,7 +599,11 @@ export async function handleAiProxy(req, res) {
     const providerId = String(body.providerId || 'openai');
     const baseUrl = String(body.baseUrl || 'https://api.openai.com/v1');
     const text = String(body.text || '').trim().slice(0, 1200);
-    const voice = String(body.voice || 'onyx').trim();
+    const voice = String(body.voice || 'onyx').trim().toLowerCase();
+    const engine = String(body.engine || 'auto').trim();
+    const rate = Math.max(0.65, Math.min(1.45, Number(body.rate ?? 1.0) || 1.0));
+    const pitch = Math.max(-6, Math.min(6, Number(body.pitch ?? 0) || 0));
+    const style = String(body.style || 'natural').trim();
 
     if (!text) {
       return sendJson(res, 400, {
@@ -602,57 +613,152 @@ export async function handleAiProxy(req, res) {
       });
     }
 
-    if (!key) {
-      return sendJson(res, 401, {
-        ok: false,
-        code: 'missing_byok_key',
-        detail: 'No API key configured for BYOK TTS.',
-      });
-    }
+    const OPENAI_NATIVE_VOICES = new Set([
+      'alloy',
+      'ash',
+      'coral',
+      'echo',
+      'fable',
+      'nova',
+      'onyx',
+      'sage',
+      'shimmer',
+    ]);
+    const openAiVoiceFallbackMap = {
+      ryan: 'fable',
+      brian: 'ash',
+      emma: 'coral',
+      sonia: 'shimmer',
+      aria: 'nova',
+      william: 'echo',
+      ezinne: 'nova',
+    };
 
-    if (providerId === 'openai' || baseUrl.includes('api.openai.com')) {
-      const root = normalizeOpenAiRoot(baseUrl);
-      const targetUrl = validateAllowedUrl(`${root}/audio/speech`);
-      const ttsRes = await fetch(targetUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${key}`,
-        },
-        body: JSON.stringify({
-          model: body.ttsModel || 'tts-1',
-          input: text,
-          voice,
-          response_format: 'mp3',
-        }),
-      });
+    const wantsByokCloud =
+      engine === 'byokCloud' ||
+      (engine === 'auto' &&
+        Boolean(key) &&
+        (providerId === 'openai' || baseUrl.includes('api.openai.com')) &&
+        OPENAI_NATIVE_VOICES.has(voice) &&
+        Math.abs(pitch) < 0.05);
 
-      if (!ttsRes.ok) {
-        const errText = (await ttsRes.text().catch(() => '')).slice(0, 500);
-        return sendJson(res, ttsRes.status, {
+    if (wantsByokCloud) {
+      if (!key) {
+        if (engine === 'byokCloud') {
+          return sendJson(res, 401, {
+            ok: false,
+            code: 'missing_byok_key',
+            detail: 'No OpenAI API key configured for BYOK Cloud TTS.',
+          });
+        }
+      } else if (providerId === 'openai' || baseUrl.includes('api.openai.com')) {
+        try {
+          const root = normalizeOpenAiRoot(baseUrl);
+          const targetUrl = validateAllowedUrl(`${root}/audio/speech`);
+          const resolvedOpenAiVoice = OPENAI_NATIVE_VOICES.has(voice)
+            ? voice
+            : openAiVoiceFallbackMap[voice] || 'onyx';
+          const ttsRes = await fetch(targetUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+              model: body.ttsModel || 'tts-1',
+              input: text,
+              voice: resolvedOpenAiVoice,
+              speed: rate,
+              response_format: 'mp3',
+            }),
+          });
+
+          if (ttsRes.ok) {
+            const arrBuf = await ttsRes.arrayBuffer();
+            const b64 = Buffer.from(arrBuf).toString('base64');
+            return sendJson(res, 200, {
+              ok: true,
+              providerId,
+              engineUsed: 'openai-byok',
+              voiceResolved: resolvedOpenAiVoice,
+              prosodyBaked: false,
+              rateBaked: true,
+              ms: Date.now() - started,
+              dataUrl: `data:audio/mpeg;base64,${b64}`,
+            });
+          }
+
+          if (engine === 'byokCloud') {
+            const errText = (await ttsRes.text().catch(() => '')).slice(0, 500);
+            return sendJson(res, ttsRes.status, {
+              ok: false,
+              status: ttsRes.status,
+              fault: classifyFault(ttsRes.status),
+              ms: Date.now() - started,
+              detail: errText,
+            });
+          }
+        } catch (byokErr) {
+          if (engine === 'byokCloud') {
+            return sendJson(res, 502, {
+              ok: false,
+              code: 'byok_tts_failed',
+              detail: byokErr instanceof Error ? byokErr.message : String(byokErr),
+            });
+          }
+        }
+      } else if (engine === 'byokCloud') {
+        return sendJson(res, 422, {
           ok: false,
-          status: ttsRes.status,
-          fault: classifyFault(ttsRes.status),
-          ms: Date.now() - started,
-          detail: errText,
+          code: 'provider_no_tts_endpoint',
+          detail: 'Active BYOK provider does not expose /v1/audio/speech — switch Voice Engine to Auto / Studio Neural.',
         });
       }
-
-      const arrBuf = await ttsRes.arrayBuffer();
-      const b64 = Buffer.from(arrBuf).toString('base64');
-      return sendJson(res, 200, {
-        ok: true,
-        providerId,
-        ms: Date.now() - started,
-        dataUrl: `data:audio/mpeg;base64,${b64}`,
-      });
     }
 
-    return sendJson(res, 422, {
-      ok: false,
-      code: 'provider_no_tts_endpoint',
-      detail: 'Active BYOK provider does not expose /audio/speech — using in-browser studio speech preview.',
-    });
+    // Built-in Zero-Key Studio Neural TTS (Edge Read-Aloud v2 `Sec-MS-GEC` v2 -> Weilnet Multi-Voice Neural fallback)
+    try {
+      const edgeRes = await synthesizeEdgeNeuralMp3({
+        text,
+        voice: STUDIO_VOICE_SERVER_MAP[voice] ? voice : body.voice || 'onyx',
+        rate,
+        pitch,
+        style,
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        providerId: 'studio-neural',
+        engineUsed: edgeRes.engineUsed,
+        voiceResolved: edgeRes.voiceResolved,
+        prosodyBaked: true,
+        rateBaked: true,
+        durationHintSec: edgeRes.durationSec,
+        ms: Date.now() - started,
+        dataUrl: `data:${edgeRes.mimeType};base64,${edgeRes.buffer.toString('base64')}`,
+      });
+    } catch (edgeErr) {
+      try {
+        const fallbackRes = await synthesizeWeilnetFallbackMp3({ text, voice });
+        return sendJson(res, 200, {
+          ok: true,
+          providerId: 'studio-neural-fallback',
+          engineUsed: fallbackRes.engineUsed,
+          voiceResolved: fallbackRes.voiceResolved,
+          prosodyBaked: false,
+          rateBaked: false,
+          ms: Date.now() - started,
+          dataUrl: `data:${fallbackRes.mimeType};base64,${fallbackRes.buffer.toString('base64')}`,
+        });
+      } catch (fallbackErr) {
+        return sendJson(res, 502, {
+          ok: false,
+          code: 'studio_neural_unavailable',
+          detail: `Studio Neural TTS temporarily unavailable (${
+            edgeErr instanceof Error ? edgeErr.message : 'edge_err'
+          }; ${fallbackErr instanceof Error ? fallbackErr.message : 'fallback_err'}).`,
+        });
+      }
+    }
   }
 
   if ((route === '/keytest' || route === '/chat') && req.method === 'POST') {
