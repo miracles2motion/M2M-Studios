@@ -3,6 +3,7 @@ import {
   synthesizeOfflineDirectionPickerOpenUI,
   synthesizeOfflineStoryboardOpenUI,
 } from '../openui/chatRailLibrary';
+import { ensureActiveDocAudio } from '../audio/eventsBus';
 import {
   buildMotionStageSystemPrompt,
   docToOpenUILang,
@@ -660,7 +661,7 @@ export function buildCoDirectorSystemPrompt(opts: {
     '     -> FULL STUDIO DESIGN ACCESS IN MODE B:',
     '        * BRAND PALETTE: `palette = BrandPalette(accentHex, secondaryHex, name)` updates the project\'s brand accent & secondary hex colors! When the user asks to improve colors, contrast, or design taste (especially if the current accent hex has low contrast against the mood), upgrade `palette = BrandPalette(...)` alongside `cfg = StageConfig(...)`!',
     '        * LIGHTING, REFLECTIONS, AUDIO MIX & LIVE CC0 SOUND SEARCH: `cfg = StageConfig(aspectRatio, renderMode, stageMood, bgFamily, bgPreset, typeArchetype, soundPack, bpm, seamlessLoop, lightingRig, counterLightTone, floorReflection, musicBed, posterizeFps)` and `audio = AudioMix(soundPack, musicBed, musicSearchQuery, sfxSearchQuery, fadeInSec, fadeOutSec, fadeCurve, beatTransitionStyle)`.',
-    '          - DEFAULT SILENCE RULE: Keep `soundPack="silent"` and `musicBed="none"` on new builds UNLESS the user asks for sound, music, audio, SFX, or voiceover (or already enabled audio on the project)!',
+    '          - ACTIVE STUDIO AUDIO BY DEFAULT RULE: Always enable a mood-tailored `soundPack` (`"warmTactile"` | `"cleanGlass"` | `"editorialAnalog"`) AND `musicBed` (`"warmPulse"` | `"pianoChord"` | `"minimalPluck"` | `"acousticMarimba"` | `"editorialDrone"` | `"electricChill"` | `"lofiChord"` | `"analogGroove"`) on new builds and storyboards — NEVER set `soundPack="silent"` or `musicBed="none"` unless the user explicitly asks to mute or turn off audio!',
     '          - BACKGROUND-INDEPENDENT AUDIO RULE: When the user ONLY asks to change the background/colors, NEVER alter `soundPack` or `musicBed`!',
     '          - NEVER REPEAT DISLIKED SOUNDS: You have 8 distinct curated music loops (`"warmPulse"`, `"pianoChord"`, `"minimalPluck"`, `"acousticMarimba"`, `"editorialDrone"`, `"electricChill"`, `"lofiChord"`, `"analogGroove"`) PLUS live Openverse CC0 search via `AudioMix(..., musicSearchQuery="ambient synth pad", ...)`. Whenever the user dislikes the current sound/music or asks for a custom vibe (e.g. "cinematic pulse", "acoustic guitar", "chill synth", "deep tech beat"), emit `audio = AudioMix(soundPack, musicBed, "<descriptive CC0 search query>", "", 1.0, 1.8, "sCurve", "subtleDip")` so M2M Studio fetches a brand-new CC0 track and automatically excludes previously played tracks!',
     '        * KINETIC TEXT, PER-ELEMENT MOTION CURVES, BEAT CHOREOGRAPHY ("ALL AT ONCE" VS "ONE AT A TIME"), EXITS & CUSTOM BEAT BACKGROUNDS:',
@@ -842,7 +843,8 @@ export function runKeylessCoDirectorTurn(opts: {
   mutatedDoc?: MotionDoc;
   openUiCardCode?: string;
 } {
-  const { userPrompt, doc, selectedBeatId, hasKey } = opts;
+  const { userPrompt, selectedBeatId, hasKey } = opts;
+  const doc = ensureActiveDocAudio(opts.doc, userPrompt);
   const trimmed = userPrompt.trim();
   const lower = trimmed.toLowerCase();
   const activeIdx = Math.max(

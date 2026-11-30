@@ -66,6 +66,740 @@ function hexWithAlpha(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
 }
 
+export function getStockBgOverride(
+  preset: BackgroundPreset,
+  isDarkStage: boolean
+): string | null {
+  if (preset === 'corrugatedCardboard') {
+    return isDarkStage ? '#261D15' : '#DFC7A7';
+  }
+  if (preset === 'obsidianAnodized') {
+    return '#0D1017';
+  }
+  if (preset === 'brushedTitanium') {
+    return isDarkStage ? '#1B202B' : '#DCE1EA';
+  }
+  if (preset === 'japaneseWashiBacklit') {
+    return isDarkStage ? '#1E1B16' : '#F8F2E4';
+  }
+  return null;
+}
+
+/**
+ * Paints the exact stage mood base gradient (`palette.bgGradient` / `stockBgOverride`) onto a 2D canvas
+ * so exported `.mp4` / `.png` frames match CSS `StageBackgroundRenderer` 1:1.
+ */
+function paintMoodBaseGradient(
+  ctx: CanvasRenderingContext2D,
+  doc: MotionDoc,
+  palette: AccessibleStagePalette,
+  width: number,
+  height: number
+): void {
+  const stockOverride = getStockBgOverride(doc.background.preset, palette.isDarkStage);
+  if (stockOverride) {
+    ctx.fillStyle = stockOverride;
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+
+  ctx.fillStyle = palette.bgBaseHex;
+  ctx.fillRect(0, 0, width, height);
+
+  const { stageMood, counterLightTone } = doc.background;
+  const maxDim = Math.max(width, height);
+
+  const paintRadial = (cxPct: number, cyPct: number, innerColor: string, outerColor: string, stopPct = 0.78) => {
+    const cx = width * cxPct;
+    const cy = height * cyPct;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxDim * stopPct);
+    g.addColorStop(0, innerColor);
+    g.addColorStop(1, outerColor);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, width, height);
+  };
+
+  const paintLinear = (x0: number, y0: number, x1: number, y1: number, stops: Array<[number, string]>) => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    for (const [pos, col] of stops) {
+      g.addColorStop(pos, col);
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, width, height);
+  };
+
+  switch (stageMood) {
+    case 'warmPaper':
+      paintLinear(width * 0.3, 0, width * 0.7, height, [
+        [0, '#F8F4E9'],
+        [1, '#E7DFCA'],
+      ]);
+      break;
+    case 'alabasterGrid':
+      paintLinear(width * 0.3, 0, width * 0.7, height, [
+        [0, '#F2F8F5'],
+        [1, '#D7E8E1'],
+      ]);
+      break;
+    case 'editorialIvory':
+      paintLinear(width * 0.25, 0, width * 0.75, height, [
+        [0, '#FDF7E8'],
+        [1, '#EADBC0'],
+      ]);
+      break;
+    case 'studioCyclorama':
+      paintRadial(0.5, 0.32, '#F8FAFE', '#D4DFEF', 0.85);
+      break;
+    case 'brandWash':
+      paintLinear(0, 0, width, height, [
+        [0, '#F5F6FC'],
+        [0.55, hexWithAlpha(doc.brandKit.accent, 0.14)],
+        [1, hexWithAlpha(doc.brandKit.secondary, 0.125)],
+      ]);
+      break;
+    case 'obsidianInk': {
+      const counter =
+        counterLightTone === 'sky'
+          ? '#1A3448'
+          : counterLightTone === 'sand'
+          ? '#2C2318'
+          : counterLightTone === 'sage'
+          ? '#172C24'
+          : hexWithAlpha(doc.brandKit.accent, 0.2);
+      paintRadial(0.22, 0.18, '#090B12', '#090B12', 0.95);
+      paintRadial(0.22, 0.18, counter, '#090B12', 0.72);
+      break;
+    }
+    case 'mineralSlate':
+      paintLinear(width * 0.3, 0, width * 0.7, height, [
+        [0, '#1A2334'],
+        [1, '#0C1019'],
+      ]);
+      break;
+    case 'midnightNavy':
+      ctx.fillStyle = '#071122';
+      ctx.fillRect(0, 0, width, height);
+      paintRadial(0.76, 0.2, '#15345E', '#071122', 0.76);
+      break;
+    case 'emeraldNocturne':
+      ctx.fillStyle = '#061713';
+      ctx.fillRect(0, 0, width, height);
+      paintRadial(0.25, 0.22, '#134436', '#061713', 0.76);
+      break;
+    case 'espressoVelvet':
+      ctx.fillStyle = '#140C08';
+      ctx.fillRect(0, 0, width, height);
+      paintRadial(0.3, 0.2, '#3A2316', '#140C08', 0.78);
+      break;
+    case 'cyberViolet':
+      ctx.fillStyle = '#0D071B';
+      ctx.fillRect(0, 0, width, height);
+      paintRadial(0.74, 0.24, '#2F185C', '#0D071B', 0.76);
+      break;
+    case 'crimsonNoir':
+      ctx.fillStyle = '#14060B';
+      ctx.fillRect(0, 0, width, height);
+      paintRadial(0.28, 0.22, '#461426', '#14060B', 0.78);
+      break;
+  }
+}
+
+export function paintBackgroundPatternLayer(
+  ctx: CanvasRenderingContext2D,
+  preset: BackgroundPreset,
+  palette: AccessibleStagePalette,
+  timeSec: number,
+  beatIndex: number,
+  width: number,
+  height: number
+): void {
+  const minDim = Math.min(width, height);
+  const mu = minDim / 100;
+  const strokeMain = palette.isDarkStage ? 'rgba(255,255,255,0.12)' : 'rgba(11,13,20,0.11)';
+  const strokeSoft = palette.isDarkStage ? 'rgba(255,255,255,0.065)' : 'rgba(11,13,20,0.06)';
+  const accentA = palette.fgAccent;
+  const accentB = palette.fgAccent2;
+  const t = timeSec;
+
+  switch (preset) {
+    /* ---------------- FAMILY A: ARCHITECTURAL GRIDS ---------------- */
+    case 'swissHairlineGrid': {
+      const step = Math.max(18, mu * 7.5);
+      ctx.strokeStyle = strokeMain;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = (width % step) * 0.5; x < width; x += step) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+      }
+      for (let y = (height % step) * 0.5; y < height; y += step) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+      }
+      ctx.stroke();
+      break;
+    }
+
+    case 'crosshairLedger': {
+      const step = Math.max(24, mu * 10);
+      const arm = Math.max(3.5, mu * 0.9);
+      ctx.strokeStyle = strokeMain;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (let x = step * 0.5; x < width; x += step) {
+        for (let y = step * 0.5; y < height; y += step) {
+          ctx.moveTo(x - arm, y);
+          ctx.lineTo(x + arm, y);
+          ctx.moveTo(x, y - arm);
+          ctx.lineTo(x, y + arm);
+        }
+      }
+      ctx.stroke();
+      break;
+    }
+
+    case 'dotMatrixMargin': {
+      const step = Math.max(16, mu * 6);
+      for (let x = step * 0.5; x < width; x += step) {
+        for (let y = step * 0.5; y < height; y += step) {
+          const wave = 0.5 + 0.5 * Math.sin(x * 0.03 + y * 0.03 + t * 1.8);
+          const r = Math.max(1.1, mu * (0.22 + wave * 0.22));
+          ctx.fillStyle = wave > 0.78 ? hexWithAlpha(accentA, 0.35) : strokeMain;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+
+    case 'isometricBlueprint': {
+      const step = Math.max(22, mu * 8.5);
+      ctx.strokeStyle = hexWithAlpha(accentB, palette.isDarkStage ? 0.18 : 0.16);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let offset = -height; offset < width + height; offset += step) {
+        ctx.moveTo(offset, 0);
+        ctx.lineTo(offset + height * 0.866, height);
+        ctx.moveTo(offset, 0);
+        ctx.lineTo(offset - height * 0.866, height);
+      }
+      ctx.stroke();
+      break;
+    }
+
+    case 'perspectiveHorizonGrid': {
+      const horizonY = height * 0.56;
+      ctx.strokeStyle = hexWithAlpha(accentA, 0.26);
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      const cols = 14;
+      for (let i = -cols; i <= cols; i++) {
+        const topX = width * 0.5 + i * (width * 0.03);
+        const botX = width * 0.5 + i * (width * 0.18);
+        ctx.moveTo(topX, horizonY);
+        ctx.lineTo(botX, height);
+      }
+      const phase = (t * 0.55) % 1;
+      for (let r = 0; r < 10; r++) {
+        const u = Math.pow((r + phase) / 10, 1.85);
+        const y = horizonY + u * (height - horizonY);
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+      }
+      ctx.stroke();
+      break;
+    }
+
+    case 'gridPulseBeams': {
+      const step = Math.max(24, mu * 9);
+      ctx.strokeStyle = strokeSoft;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = step; x < width; x += step) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+      }
+      for (let y = step; y < height; y += step) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+      }
+      ctx.stroke();
+
+      for (let i = 0; i < 4; i++) {
+        const yLine = Math.floor(((i + 1) * height) / 5 / step) * step;
+        const beamX = ((t * (95 + i * 28) + i * 140) % (width + 160)) - 80;
+        const grad = ctx.createLinearGradient(beamX - 70, yLine, beamX + 70, yLine);
+        grad.addColorStop(0, 'transparent');
+        grad.addColorStop(0.5, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.72));
+        grad.addColorStop(1, 'transparent');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(beamX - 70, yLine);
+        ctx.lineTo(beamX + 70, yLine);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'concentricArcs': {
+      const step = Math.max(24, mu * 9);
+      ctx.strokeStyle = strokeMain;
+      ctx.lineWidth = 1.1;
+      for (let r = step; r < Math.hypot(width, height); r += step) {
+        ctx.beginPath();
+        ctx.arc(width * 0.88, height * 0.14, r + Math.sin(t + r * 0.02) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    /* ---------------- FAMILY B: PHYSICAL MATERIAL STOCKS ---------------- */
+    case 'warmPaperClassic':
+    case 'japaneseWashiBacklit': {
+      const count = preset === 'japaneseWashiBacklit' ? 110 : 75;
+      ctx.lineWidth = 0.9;
+      for (let i = 0; i < count; i++) {
+        const sx = ((i * 73.13) % 1) * width;
+        const sy = ((i * 41.77) % 1) * height;
+        const angle = (i * 1.91) % Math.PI;
+        const len = preset === 'japaneseWashiBacklit' ? mu * 5.5 : mu * 2.2;
+        ctx.strokeStyle = palette.isDarkStage ? 'rgba(255,248,230,0.06)' : 'rgba(95,75,45,0.085)';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(angle) * len, sy + Math.sin(angle) * len);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'corrugatedCardboard': {
+      const fluteW = Math.max(8, mu * 2.4);
+      for (let x = 0; x < width; x += fluteW) {
+        const grad = ctx.createLinearGradient(x, 0, x + fluteW, 0);
+        grad.addColorStop(0, 'rgba(0,0,0,0.11)');
+        grad.addColorStop(0.45, 'rgba(255,255,255,0.10)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.11)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, 0, fluteW, height);
+      }
+      break;
+    }
+
+    case 'cottonRagWatercolor': {
+      for (let i = 0; i < 3; i++) {
+        const cx = width * (0.22 + i * 0.3) + Math.sin(t * 0.4 + i) * mu * 3;
+        const cy = height * (0.28 + (i % 2) * 0.42);
+        const rad = minDim * 0.48;
+        const g = ctx.createRadialGradient(cx, cy, rad * 0.05, cx, cy, rad);
+        g.addColorStop(0, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.2));
+        g.addColorStop(1, 'transparent');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, width, height);
+      }
+      break;
+    }
+
+    case 'risographPrint': {
+      const step = Math.max(8, mu * 2.5);
+      for (let x = step * 0.5; x < width; x += step) {
+        for (let y = step * 0.5; y < height; y += step) {
+          const d = Math.hypot(x - width * 0.25, y - height * 0.25) / Math.hypot(width, height);
+          const r = Math.max(0.7, (1 - d) * mu * 0.75);
+          ctx.fillStyle = hexWithAlpha(accentA, 0.16);
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+
+    case 'wovenBookcloth': {
+      const pitch = Math.max(6, mu * 1.8);
+      ctx.strokeStyle = strokeSoft;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 0; x < width; x += pitch) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+      }
+      for (let y = 0; y < height; y += pitch) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+      }
+      ctx.stroke();
+      break;
+    }
+
+    case 'obsidianAnodized':
+    case 'brushedTitanium': {
+      const lines = preset === 'brushedTitanium' ? 95 : 55;
+      for (let i = 0; i < lines; i++) {
+        const y = (i / lines) * height;
+        ctx.strokeStyle =
+          preset === 'brushedTitanium'
+            ? i % 2 === 0
+              ? 'rgba(255,255,255,0.09)'
+              : 'rgba(0,0,0,0.07)'
+            : 'rgba(255,255,255,0.04)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+      const sheenX = width * (0.5 + 0.35 * Math.sin(t * 0.45));
+      const sheen = ctx.createLinearGradient(sheenX - width * 0.35, 0, sheenX + width * 0.35, height);
+      sheen.addColorStop(0, 'transparent');
+      sheen.addColorStop(0.5, hexWithAlpha(accentB, 0.16));
+      sheen.addColorStop(1, 'transparent');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(0, 0, width, height);
+      break;
+    }
+
+    /* ---------------- FAMILY C: PROCEDURAL SHADER FIELDS ---------------- */
+    case 'silkFolds': {
+      for (let band = 0; band < 7; band++) {
+        ctx.beginPath();
+        const baseY = height * (0.14 + band * 0.12);
+        for (let x = 0; x <= width; x += 8) {
+          const y =
+            baseY +
+            Math.sin(x * 0.012 + t * 1.1 + band * 0.8) * (mu * 4.5) +
+            Math.cos(x * 0.006 - t * 0.7 + band) * (mu * 2.5);
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = hexWithAlpha(band % 2 === 0 ? accentA : accentB, 0.28);
+        ctx.lineWidth = mu * 1.8;
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'auroraCurtains': {
+      const cols = 22;
+      const colW = width / cols;
+      for (let i = 0; i < cols; i++) {
+        const wave = 0.5 + 0.5 * Math.sin(i * 0.55 + t * 1.35);
+        const h = height * (0.35 + wave * 0.45);
+        const g = ctx.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.32 * wave));
+        g.addColorStop(1, 'transparent');
+        ctx.fillStyle = g;
+        ctx.fillRect(i * colW, 0, colW + 1, h);
+      }
+      break;
+    }
+
+    case 'topographicSeismic':
+    case 'lineEngraving': {
+      const rows = preset === 'lineEngraving' ? 28 : 14;
+      ctx.lineWidth = preset === 'lineEngraving' ? Math.max(0.9, mu * 0.14) : Math.max(1.3, mu * 0.19);
+      for (let r = 0; r < rows; r++) {
+        ctx.beginPath();
+        const baseY = ((r + 0.5) / rows) * height;
+        for (let x = 0; x <= width; x += 8) {
+          const disp =
+            Math.sin(x * 0.015 + r * 0.55 + t * 0.9) * (mu * 2.8) +
+            Math.sin(x * 0.032 - t * 0.6 + r) * (mu * 1.4);
+          if (x === 0) ctx.moveTo(x, baseY + disp);
+          else ctx.lineTo(x, baseY + disp);
+        }
+        ctx.strokeStyle = r % 3 === 0 ? hexWithAlpha(accentA, 0.3) : strokeMain;
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'flutedGlassRefraction': {
+      const orbX = width * (0.5 + 0.28 * Math.cos(t * 0.8));
+      const orbY = height * (0.48 + 0.22 * Math.sin(t * 0.65));
+      const g = ctx.createRadialGradient(orbX, orbY, 4, orbX, orbY, minDim * 0.45);
+      g.addColorStop(0, hexWithAlpha(accentA, 0.36));
+      g.addColorStop(0.6, hexWithAlpha(accentB, 0.2));
+      g.addColorStop(1, 'transparent');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
+
+      const fluteW = Math.max(10, mu * 3.2);
+      for (let x = 0; x < width; x += fluteW) {
+        ctx.fillStyle = 'rgba(255,255,255,0.045)';
+        ctx.fillRect(x, 0, fluteW * 0.45, height);
+        ctx.strokeStyle = strokeSoft;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'volumetricGodRays': {
+      for (let i = 0; i < 6; i++) {
+        ctx.save();
+        ctx.translate(width * 0.1, -height * 0.1);
+        ctx.rotate(0.28 + i * 0.14 + Math.sin(t * 0.5 + i) * 0.03);
+        const rayGrad = ctx.createLinearGradient(0, 0, 0, height * 1.5);
+        rayGrad.addColorStop(0, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.22));
+        rayGrad.addColorStop(1, 'transparent');
+        ctx.fillStyle = rayGrad;
+        ctx.fillRect(-mu * 4, 0, mu * 9, height * 1.5);
+        ctx.restore();
+      }
+      break;
+    }
+
+    case 'waterCaustics': {
+      for (let i = 0; i < 16; i++) {
+        const cx = width * ((Math.sin(i * 2.1 + t * 0.45) + 1) * 0.5);
+        const cy = height * ((Math.cos(i * 1.7 + t * 0.38) + 1) * 0.5);
+        ctx.strokeStyle = hexWithAlpha(i % 2 === 0 ? accentB : accentA, 0.22);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, mu * (6 + (i % 5) * 2.5), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'bayerOrderedDither':
+    case 'halftoneScreen': {
+      const step = Math.max(10, mu * 3.4);
+      for (let x = step * 0.5; x < width; x += step) {
+        for (let y = step * 0.5; y < height; y += step) {
+          const v = 0.5 + 0.5 * Math.sin((x / width) * 4 + (y / height) * 3 + t * 1.2);
+          ctx.fillStyle = hexWithAlpha(accentA, 0.24);
+          if (preset === 'bayerOrderedDither') {
+            const sz = v * step * 0.55;
+            ctx.fillRect(x - sz * 0.5, y - sz * 0.5, sz, sz);
+          } else {
+            ctx.beginPath();
+            ctx.arc(x, y, Math.max(0.6, v * step * 0.34), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      break;
+    }
+
+    /* ---------------- FAMILY D: SPATIAL 3D PROJECTED WORLDS ---------------- */
+    case 'dotTerrainWave': {
+      const rows = 16;
+      const cols = 22;
+      for (let rz = 1; rz <= rows; rz++) {
+        const depth = rz / rows;
+        const projYBase = height * (0.48 + depth * 0.5);
+        for (let cx = 0; cx <= cols; cx++) {
+          const nx = (cx / cols - 0.5) * 2;
+          const spread = 0.35 + depth * 0.85;
+          const px = width * 0.5 + nx * width * 0.55 * spread;
+          const elev = Math.sin(nx * 3.5 + t * 1.6 + rz * 0.45) * mu * 3.2 * depth;
+          const py = projYBase - elev;
+          ctx.fillStyle = hexWithAlpha(cx % 3 === 0 ? accentB : accentA, 0.2 + depth * 0.45);
+          ctx.beginPath();
+          ctx.arc(px, py, Math.max(1, mu * 0.42 * (0.5 + depth)), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+
+    case 'dottedGlobe3D': {
+      const R = minDim * 0.36;
+      const cx = width * 0.5;
+      const cy = height * 0.5;
+      const yaw = t * 0.45;
+      for (let lat = -75; lat <= 75; lat += 15) {
+        const phi = (lat * Math.PI) / 180;
+        for (let lon = 0; lon < 360; lon += 15) {
+          const theta = (lon * Math.PI) / 180 + yaw;
+          const x3 = R * Math.cos(phi) * Math.sin(theta);
+          const y3 = R * Math.sin(phi);
+          const z3 = R * Math.cos(phi) * Math.cos(theta);
+          if (z3 > -R * 0.15) {
+            const alpha = 0.12 + 0.5 * ((z3 + R) / (2 * R));
+            ctx.fillStyle = hexWithAlpha(lat === 0 ? accentB : accentA, alpha);
+            ctx.beginPath();
+            ctx.arc(cx + x3, cy + y3, z3 > 0 ? Math.max(1.3, mu * 0.38) : 1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      break;
+    }
+
+    case 'architecturalSunlitBlinds': {
+      ctx.save();
+      ctx.rotate(-0.26);
+      const slatH = Math.max(16, mu * 5.2);
+      const drift = Math.sin(t * 0.6) * mu * 1.5;
+      for (let y = -height * 0.5; y < height * 1.5; y += slatH * 2) {
+        ctx.fillStyle = palette.isDarkStage ? 'rgba(255,235,195,0.065)' : 'rgba(18,22,36,0.065)';
+        ctx.fillRect(-width * 0.5, y + drift, width * 2, slatH);
+      }
+      ctx.restore();
+      break;
+    }
+
+    case 'painterlyRidgelines': {
+      for (let layer = 0; layer < 4; layer++) {
+        const baseY = height * (0.55 + layer * 0.11);
+        ctx.beginPath();
+        ctx.moveTo(0, height);
+        for (let x = 0; x <= width; x += 10) {
+          const y =
+            baseY -
+            Math.abs(Math.sin(x * 0.008 + layer * 1.4 + t * (0.12 * (layer + 1)))) * (mu * (8 - layer * 1.2));
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(width, height);
+        ctx.closePath();
+        ctx.fillStyle = hexWithAlpha(layer % 2 === 0 ? accentA : accentB, 0.1 + layer * 0.05);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'kineticMonoliths3D': {
+      for (let i = 0; i < 6; i++) {
+        const bx = width * (0.14 + i * 0.15);
+        const by = height * (0.35 + ((i * 0.27) % 0.4)) + Math.sin(t * 0.9 + i) * mu * 3.2;
+        const bw = mu * 7;
+        const bh = mu * 18;
+        ctx.fillStyle = hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.16);
+        ctx.strokeStyle = hexWithAlpha(accentA, 0.3);
+        ctx.lineWidth = 1;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeRect(bx, by, bw, bh);
+      }
+      break;
+    }
+
+    /* ---------------- FAMILY E: MORPHING HORIZONS & PHOTOS ---------------- */
+    case 'morphStoryHorizon': {
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      const hBase = height * (0.64 - (beatIndex % 3) * 0.06);
+      for (let x = 0; x <= width; x += 10) {
+        const y = hBase + Math.sin(x * 0.01 + t * 0.9 + beatIndex * 1.1) * (mu * 5.2);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(width, height);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(0, hBase - mu * 8, 0, height);
+      g.addColorStop(0, hexWithAlpha(accentA, 0.26));
+      g.addColorStop(1, hexWithAlpha(accentB, 0.08));
+      ctx.fillStyle = g;
+      ctx.fill();
+      break;
+    }
+
+    case 'customPhoto':
+    case 'aiGeneratedPhoto': {
+      for (let i = 0; i < 7; i++) {
+        const bx = width * ((0.15 + i * 0.17 + Math.sin(t * 0.3 + i) * 0.05) % 1);
+        const by = height * ((0.2 + i * 0.23 + Math.cos(t * 0.25 + i) * 0.05) % 1);
+        const rad = mu * (10 + (i % 4) * 6);
+        const g = ctx.createRadialGradient(bx, by, 2, bx, by, rad);
+        g.addColorStop(0, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.28));
+        g.addColorStop(1, 'transparent');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, width, height);
+      }
+      break;
+    }
+  }
+}
+
+let exportPatternScratchCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * Full 1:1 WYSIWYG Background Composer for `.mp4` / `.webm` / `.png` Export:
+ * Paints the exact Stage mood gradient, custom photo scrim, all 28 procedural presets
+ * (with `textZoneClearMask` radial mask), and `floorReflection` horizon sheen!
+ */
+export function paintFullStageBackgroundToCanvas(
+  ctx: CanvasRenderingContext2D,
+  doc: MotionDoc,
+  palette: AccessibleStagePalette,
+  timeSec: number,
+  beatIndex: number,
+  width: number,
+  height: number,
+  loadedImages: Map<string, HTMLImageElement>
+): void {
+  const { preset, textZoneClearMask, floorReflection } = doc.background;
+
+  // 1. Exact Mood Base Gradient / Stock Override
+  paintMoodBaseGradient(ctx, doc, palette, width, height);
+
+  // 2. Optional Uploaded / AI Background Photo at 0.42 opacity
+  if ((preset === 'customPhoto' || preset === 'aiGeneratedPhoto') && doc.brandKit.customBgPhotoDataUrl) {
+    const img = loadedImages.get(doc.brandKit.customBgPhotoDataUrl);
+    if (img && img.width > 0 && img.height > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.42;
+      const scale = Math.max(width / img.width, height / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.drawImage(img, (width - dw) * 0.5, (height - dh) * 0.5, dw, dh);
+      ctx.restore();
+    }
+  }
+
+  // 3. Procedural Pattern Layer (with CSS-identical textZoneClearMask radial mask when enabled)
+  const isJsdomEnv = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '');
+  if (textZoneClearMask && typeof document !== 'undefined' && !isJsdomEnv) {
+    if (!exportPatternScratchCanvas) {
+      exportPatternScratchCanvas = document.createElement('canvas');
+    }
+    if (exportPatternScratchCanvas.width !== width || exportPatternScratchCanvas.height !== height) {
+      exportPatternScratchCanvas.width = width;
+      exportPatternScratchCanvas.height = height;
+    }
+    const pCtx = exportPatternScratchCanvas.getContext('2d');
+    if (pCtx) {
+      pCtx.clearRect(0, 0, width, height);
+      pCtx.save();
+      paintBackgroundPatternLayer(pCtx, preset, palette, timeSec, beatIndex, width, height);
+      pCtx.globalCompositeOperation = 'destination-in';
+      const maxR = Math.hypot(width * 0.5, height * 0.5);
+      const maskGrad = pCtx.createRadialGradient(
+        width * 0.5,
+        height * 0.48,
+        maxR * 0.12,
+        width * 0.5,
+        height * 0.48,
+        maxR * 0.85
+      );
+      maskGrad.addColorStop(0, 'rgba(0,0,0,0.32)');
+      maskGrad.addColorStop(1, 'rgba(0,0,0,0.96)');
+      pCtx.fillStyle = maskGrad;
+      pCtx.fillRect(0, 0, width, height);
+      pCtx.restore();
+      ctx.drawImage(exportPatternScratchCanvas, 0, 0, width, height);
+    } else {
+      paintBackgroundPatternLayer(ctx, preset, palette, timeSec, beatIndex, width, height);
+    }
+  } else {
+    paintBackgroundPatternLayer(ctx, preset, palette, timeSec, beatIndex, width, height);
+  }
+
+  // 4. Optional Glossy Studio Floor Horizon Reflection
+  if (floorReflection) {
+    const floorTop = height * 0.76;
+    const fg = ctx.createLinearGradient(0, height, 0, floorTop);
+    fg.addColorStop(0, palette.isDarkStage ? 'rgba(255,255,255,0.065)' : 'rgba(11,13,20,0.055)');
+    fg.addColorStop(1, 'transparent');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, floorTop, width, height - floorTop);
+  }
+}
+
 export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = ({
   doc,
   palette,
@@ -76,19 +810,7 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { preset, textZoneClearMask } = doc.background;
-
-  // Material stock override base tones so selecting e.g. Corrugated Cardboard or Brushed Titanium
-  // immediately looks unmistakably like that tactile stock!
-  let stockBgOverride: string | null = null;
-  if (preset === 'corrugatedCardboard') {
-    stockBgOverride = palette.isDarkStage ? '#261D15' : '#DFC7A7';
-  } else if (preset === 'obsidianAnodized') {
-    stockBgOverride = '#0D1017';
-  } else if (preset === 'brushedTitanium') {
-    stockBgOverride = palette.isDarkStage ? '#1B202B' : '#DCE1EA';
-  } else if (preset === 'japaneseWashiBacklit') {
-    stockBgOverride = palette.isDarkStage ? '#1E1B16' : '#F8F2E4';
-  }
+  const stockBgOverride = getStockBgOverride(preset, palette.isDarkStage);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -106,510 +828,7 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
-
-    const minDim = Math.min(width, height);
-    const mu = minDim / 100;
-    const strokeMain = palette.isDarkStage ? 'rgba(255,255,255,0.12)' : 'rgba(11,13,20,0.11)';
-    const strokeSoft = palette.isDarkStage ? 'rgba(255,255,255,0.065)' : 'rgba(11,13,20,0.06)';
-    const accentA = palette.fgAccent;
-    const accentB = palette.fgAccent2;
-    const t = timeSec;
-
-    switch (preset) {
-      /* ---------------- FAMILY A: ARCHITECTURAL GRIDS ---------------- */
-      case 'swissHairlineGrid': {
-        const step = Math.max(18, mu * 7.5);
-        ctx.strokeStyle = strokeMain;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = (width % step) * 0.5; x < width; x += step) {
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, height);
-        }
-        for (let y = (height % step) * 0.5; y < height; y += step) {
-          ctx.moveTo(0, y);
-          ctx.lineTo(width, y);
-        }
-        ctx.stroke();
-        break;
-      }
-
-      case 'crosshairLedger': {
-        const step = Math.max(24, mu * 10);
-        const arm = Math.max(3.5, mu * 0.9);
-        ctx.strokeStyle = strokeMain;
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        for (let x = step * 0.5; x < width; x += step) {
-          for (let y = step * 0.5; y < height; y += step) {
-            ctx.moveTo(x - arm, y);
-            ctx.lineTo(x + arm, y);
-            ctx.moveTo(x, y - arm);
-            ctx.lineTo(x, y + arm);
-          }
-        }
-        ctx.stroke();
-        break;
-      }
-
-      case 'dotMatrixMargin': {
-        const step = Math.max(16, mu * 6);
-        for (let x = step * 0.5; x < width; x += step) {
-          for (let y = step * 0.5; y < height; y += step) {
-            const wave = 0.5 + 0.5 * Math.sin(x * 0.03 + y * 0.03 + t * 1.8);
-            const r = Math.max(1.1, mu * (0.22 + wave * 0.22));
-            ctx.fillStyle = wave > 0.78 ? hexWithAlpha(accentA, 0.35) : strokeMain;
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-        break;
-      }
-
-      case 'isometricBlueprint': {
-        const step = Math.max(22, mu * 8.5);
-        ctx.strokeStyle = hexWithAlpha(accentB, palette.isDarkStage ? 0.18 : 0.16);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let offset = -height; offset < width + height; offset += step) {
-          ctx.moveTo(offset, 0);
-          ctx.lineTo(offset + height * 0.866, height);
-          ctx.moveTo(offset, 0);
-          ctx.lineTo(offset - height * 0.866, height);
-        }
-        ctx.stroke();
-        break;
-      }
-
-      case 'perspectiveHorizonGrid': {
-        const horizonY = height * 0.56;
-        ctx.strokeStyle = hexWithAlpha(accentA, 0.26);
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        const cols = 14;
-        for (let i = -cols; i <= cols; i++) {
-          const topX = width * 0.5 + i * (width * 0.03);
-          const botX = width * 0.5 + i * (width * 0.18);
-          ctx.moveTo(topX, horizonY);
-          ctx.lineTo(botX, height);
-        }
-        const phase = (t * 0.55) % 1;
-        for (let r = 0; r < 10; r++) {
-          const u = Math.pow((r + phase) / 10, 1.85);
-          const y = horizonY + u * (height - horizonY);
-          ctx.moveTo(0, y);
-          ctx.lineTo(width, y);
-        }
-        ctx.stroke();
-        break;
-      }
-
-      case 'gridPulseBeams': {
-        const step = Math.max(24, mu * 9);
-        ctx.strokeStyle = strokeSoft;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = step; x < width; x += step) {
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, height);
-        }
-        for (let y = step; y < height; y += step) {
-          ctx.moveTo(0, y);
-          ctx.lineTo(width, y);
-        }
-        ctx.stroke();
-
-        // Glowing pulses traveling along grid lines
-        for (let i = 0; i < 4; i++) {
-          const yLine = Math.floor(((i + 1) * height) / 5 / step) * step;
-          const beamX = ((t * (95 + i * 28) + i * 140) % (width + 160)) - 80;
-          const grad = ctx.createLinearGradient(beamX - 70, yLine, beamX + 70, yLine);
-          grad.addColorStop(0, 'transparent');
-          grad.addColorStop(0.5, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.72));
-          grad.addColorStop(1, 'transparent');
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.moveTo(beamX - 70, yLine);
-          ctx.lineTo(beamX + 70, yLine);
-          ctx.stroke();
-        }
-        break;
-      }
-
-      case 'concentricArcs': {
-        const step = Math.max(24, mu * 9);
-        ctx.strokeStyle = strokeMain;
-        ctx.lineWidth = 1.1;
-        for (let r = step; r < Math.hypot(width, height); r += step) {
-          ctx.beginPath();
-          ctx.arc(width * 0.88, height * 0.14, r + Math.sin(t + r * 0.02) * 3, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        break;
-      }
-
-      /* ---------------- FAMILY B: PHYSICAL MATERIAL STOCKS ---------------- */
-      case 'warmPaperClassic':
-      case 'japaneseWashiBacklit': {
-        const count = preset === 'japaneseWashiBacklit' ? 110 : 75;
-        ctx.lineWidth = 0.9;
-        for (let i = 0; i < count; i++) {
-          const sx = ((i * 73.13) % 1) * width;
-          const sy = ((i * 41.77) % 1) * height;
-          const angle = (i * 1.91) % Math.PI;
-          const len = preset === 'japaneseWashiBacklit' ? mu * 5.5 : mu * 2.2;
-          ctx.strokeStyle = palette.isDarkStage ? 'rgba(255,248,230,0.06)' : 'rgba(95,75,45,0.085)';
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(sx + Math.cos(angle) * len, sy + Math.sin(angle) * len);
-          ctx.stroke();
-        }
-        break;
-      }
-
-      case 'corrugatedCardboard': {
-        const fluteW = Math.max(8, mu * 2.4);
-        for (let x = 0; x < width; x += fluteW) {
-          const grad = ctx.createLinearGradient(x, 0, x + fluteW, 0);
-          grad.addColorStop(0, 'rgba(0,0,0,0.11)');
-          grad.addColorStop(0.45, 'rgba(255,255,255,0.10)');
-          grad.addColorStop(1, 'rgba(0,0,0,0.11)');
-          ctx.fillStyle = grad;
-          ctx.fillRect(x, 0, fluteW, height);
-        }
-        break;
-      }
-
-      case 'cottonRagWatercolor': {
-        for (let i = 0; i < 3; i++) {
-          const cx = width * (0.22 + i * 0.3) + Math.sin(t * 0.4 + i) * mu * 3;
-          const cy = height * (0.28 + (i % 2) * 0.42);
-          const rad = minDim * 0.48;
-          const g = ctx.createRadialGradient(cx, cy, rad * 0.05, cx, cy, rad);
-          g.addColorStop(0, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.2));
-          g.addColorStop(1, 'transparent');
-          ctx.fillStyle = g;
-          ctx.fillRect(0, 0, width, height);
-        }
-        break;
-      }
-
-      case 'risographPrint': {
-        const step = Math.max(8, mu * 2.5);
-        for (let x = step * 0.5; x < width; x += step) {
-          for (let y = step * 0.5; y < height; y += step) {
-            const d = Math.hypot(x - width * 0.25, y - height * 0.25) / Math.hypot(width, height);
-            const r = Math.max(0.7, (1 - d) * mu * 0.75);
-            ctx.fillStyle = hexWithAlpha(accentA, 0.16);
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-        break;
-      }
-
-      case 'wovenBookcloth': {
-        const pitch = Math.max(6, mu * 1.8);
-        ctx.strokeStyle = strokeSoft;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = 0; x < width; x += pitch) {
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, height);
-        }
-        for (let y = 0; y < height; y += pitch) {
-          ctx.moveTo(0, y);
-          ctx.lineTo(width, y);
-        }
-        ctx.stroke();
-        break;
-      }
-
-      case 'obsidianAnodized':
-      case 'brushedTitanium': {
-        const lines = preset === 'brushedTitanium' ? 95 : 55;
-        for (let i = 0; i < lines; i++) {
-          const y = (i / lines) * height;
-          ctx.strokeStyle =
-            preset === 'brushedTitanium'
-              ? i % 2 === 0
-                ? 'rgba(255,255,255,0.09)'
-                : 'rgba(0,0,0,0.07)'
-              : 'rgba(255,255,255,0.04)';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(width, y);
-          ctx.stroke();
-        }
-        const sheenX = width * (0.5 + 0.35 * Math.sin(t * 0.45));
-        const sheen = ctx.createLinearGradient(sheenX - width * 0.35, 0, sheenX + width * 0.35, height);
-        sheen.addColorStop(0, 'transparent');
-        sheen.addColorStop(0.5, hexWithAlpha(accentB, 0.16));
-        sheen.addColorStop(1, 'transparent');
-        ctx.fillStyle = sheen;
-        ctx.fillRect(0, 0, width, height);
-        break;
-      }
-
-      /* ---------------- FAMILY C: PROCEDURAL SHADER FIELDS ---------------- */
-      case 'silkFolds': {
-        for (let band = 0; band < 7; band++) {
-          ctx.beginPath();
-          const baseY = height * (0.14 + band * 0.12);
-          for (let x = 0; x <= width; x += 8) {
-            const y =
-              baseY +
-              Math.sin(x * 0.012 + t * 1.1 + band * 0.8) * (mu * 4.5) +
-              Math.cos(x * 0.006 - t * 0.7 + band) * (mu * 2.5);
-            if (x === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.strokeStyle = hexWithAlpha(band % 2 === 0 ? accentA : accentB, 0.28);
-          ctx.lineWidth = mu * 1.8;
-          ctx.stroke();
-        }
-        break;
-      }
-
-      case 'auroraCurtains': {
-        const cols = 22;
-        const colW = width / cols;
-        for (let i = 0; i < cols; i++) {
-          const wave = 0.5 + 0.5 * Math.sin(i * 0.55 + t * 1.35);
-          const h = height * (0.35 + wave * 0.45);
-          const g = ctx.createLinearGradient(0, 0, 0, h);
-          g.addColorStop(0, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.32 * wave));
-          g.addColorStop(1, 'transparent');
-          ctx.fillStyle = g;
-          ctx.fillRect(i * colW, 0, colW + 1, h);
-        }
-        break;
-      }
-
-      case 'topographicSeismic':
-      case 'lineEngraving': {
-        const rows = preset === 'lineEngraving' ? 28 : 14;
-        ctx.lineWidth = preset === 'lineEngraving' ? 0.9 : 1.3;
-        for (let r = 0; r < rows; r++) {
-          ctx.beginPath();
-          const baseY = ((r + 0.5) / rows) * height;
-          for (let x = 0; x <= width; x += 8) {
-            const disp =
-              Math.sin(x * 0.015 + r * 0.55 + t * 0.9) * (mu * 2.8) +
-              Math.sin(x * 0.032 - t * 0.6 + r) * (mu * 1.4);
-            if (x === 0) ctx.moveTo(x, baseY + disp);
-            else ctx.lineTo(x, baseY + disp);
-          }
-          ctx.strokeStyle = r % 3 === 0 ? hexWithAlpha(accentA, 0.3) : strokeMain;
-          ctx.stroke();
-        }
-        break;
-      }
-
-      case 'flutedGlassRefraction': {
-        // Glowing orbs behind vertical glass flutes
-        const orbX = width * (0.5 + 0.28 * Math.cos(t * 0.8));
-        const orbY = height * (0.48 + 0.22 * Math.sin(t * 0.65));
-        const g = ctx.createRadialGradient(orbX, orbY, 4, orbX, orbY, minDim * 0.45);
-        g.addColorStop(0, hexWithAlpha(accentA, 0.36));
-        g.addColorStop(0.6, hexWithAlpha(accentB, 0.2));
-        g.addColorStop(1, 'transparent');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, width, height);
-
-        const fluteW = Math.max(10, mu * 3.2);
-        for (let x = 0; x < width; x += fluteW) {
-          ctx.fillStyle = 'rgba(255,255,255,0.045)';
-          ctx.fillRect(x, 0, fluteW * 0.45, height);
-          ctx.strokeStyle = strokeSoft;
-          ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, height);
-          ctx.stroke();
-        }
-        break;
-      }
-
-      case 'volumetricGodRays': {
-        for (let i = 0; i < 6; i++) {
-          ctx.save();
-          ctx.translate(width * 0.1, -height * 0.1);
-          ctx.rotate(0.28 + i * 0.14 + Math.sin(t * 0.5 + i) * 0.03);
-          const rayGrad = ctx.createLinearGradient(0, 0, 0, height * 1.5);
-          rayGrad.addColorStop(0, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.22));
-          rayGrad.addColorStop(1, 'transparent');
-          ctx.fillStyle = rayGrad;
-          ctx.fillRect(-mu * 4, 0, mu * 9, height * 1.5);
-          ctx.restore();
-        }
-        break;
-      }
-
-      case 'waterCaustics': {
-        for (let i = 0; i < 16; i++) {
-          const cx = width * ((Math.sin(i * 2.1 + t * 0.45) + 1) * 0.5);
-          const cy = height * ((Math.cos(i * 1.7 + t * 0.38) + 1) * 0.5);
-          ctx.strokeStyle = hexWithAlpha(i % 2 === 0 ? accentB : accentA, 0.22);
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(cx, cy, mu * (6 + (i % 5) * 2.5), 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        break;
-      }
-
-      case 'bayerOrderedDither':
-      case 'halftoneScreen': {
-        const step = Math.max(10, mu * 3.4);
-        for (let x = step * 0.5; x < width; x += step) {
-          for (let y = step * 0.5; y < height; y += step) {
-            const v = 0.5 + 0.5 * Math.sin((x / width) * 4 + (y / height) * 3 + t * 1.2);
-            ctx.fillStyle = hexWithAlpha(accentA, 0.24);
-            if (preset === 'bayerOrderedDither') {
-              const sz = v * step * 0.55;
-              ctx.fillRect(x - sz * 0.5, y - sz * 0.5, sz, sz);
-            } else {
-              ctx.beginPath();
-              ctx.arc(x, y, Math.max(0.6, v * step * 0.34), 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-        }
-        break;
-      }
-
-      /* ---------------- FAMILY D: SPATIAL 3D PROJECTED WORLDS ---------------- */
-      case 'dotTerrainWave': {
-        const rows = 16;
-        const cols = 22;
-        for (let rz = 1; rz <= rows; rz++) {
-          const depth = rz / rows;
-          const projYBase = height * (0.48 + depth * 0.5);
-          for (let cx = 0; cx <= cols; cx++) {
-            const nx = (cx / cols - 0.5) * 2;
-            const spread = 0.35 + depth * 0.85;
-            const px = width * 0.5 + nx * width * 0.55 * spread;
-            const elev = Math.sin(nx * 3.5 + t * 1.6 + rz * 0.45) * mu * 3.2 * depth;
-            const py = projYBase - elev;
-            ctx.fillStyle = hexWithAlpha(cx % 3 === 0 ? accentB : accentA, 0.2 + depth * 0.45);
-            ctx.beginPath();
-            ctx.arc(px, py, Math.max(1, mu * 0.42 * (0.5 + depth)), 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-        break;
-      }
-
-      case 'dottedGlobe3D': {
-        const R = minDim * 0.36;
-        const cx = width * 0.5;
-        const cy = height * 0.5;
-        const yaw = t * 0.45;
-        for (let lat = -75; lat <= 75; lat += 15) {
-          const phi = (lat * Math.PI) / 180;
-          for (let lon = 0; lon < 360; lon += 15) {
-            const theta = (lon * Math.PI) / 180 + yaw;
-            const x3 = R * Math.cos(phi) * Math.sin(theta);
-            const y3 = R * Math.sin(phi);
-            const z3 = R * Math.cos(phi) * Math.cos(theta);
-            if (z3 > -R * 0.15) {
-              const alpha = 0.12 + 0.5 * ((z3 + R) / (2 * R));
-              ctx.fillStyle = hexWithAlpha(lat === 0 ? accentB : accentA, alpha);
-              ctx.beginPath();
-              ctx.arc(cx + x3, cy + y3, z3 > 0 ? Math.max(1.3, mu * 0.38) : 1, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-        }
-        break;
-      }
-
-      case 'architecturalSunlitBlinds': {
-        ctx.save();
-        ctx.rotate(-0.26);
-        const slatH = Math.max(16, mu * 5.2);
-        const drift = Math.sin(t * 0.6) * mu * 1.5;
-        for (let y = -height * 0.5; y < height * 1.5; y += slatH * 2) {
-          ctx.fillStyle = palette.isDarkStage ? 'rgba(255,235,195,0.065)' : 'rgba(18,22,36,0.065)';
-          ctx.fillRect(-width * 0.5, y + drift, width * 2, slatH);
-        }
-        ctx.restore();
-        break;
-      }
-
-      case 'painterlyRidgelines': {
-        for (let layer = 0; layer < 4; layer++) {
-          const baseY = height * (0.55 + layer * 0.11);
-          ctx.beginPath();
-          ctx.moveTo(0, height);
-          for (let x = 0; x <= width; x += 10) {
-            const y =
-              baseY -
-              Math.abs(Math.sin(x * 0.008 + layer * 1.4 + t * (0.12 * (layer + 1)))) * (mu * (8 - layer * 1.2));
-            ctx.lineTo(x, y);
-          }
-          ctx.lineTo(width, height);
-          ctx.closePath();
-          ctx.fillStyle = hexWithAlpha(layer % 2 === 0 ? accentA : accentB, 0.1 + layer * 0.05);
-          ctx.fill();
-        }
-        break;
-      }
-
-      case 'kineticMonoliths3D': {
-        for (let i = 0; i < 6; i++) {
-          const bx = width * (0.14 + i * 0.15);
-          const by = height * (0.35 + ((i * 0.27) % 0.4)) + Math.sin(t * 0.9 + i) * mu * 3.2;
-          const bw = mu * 7;
-          const bh = mu * 18;
-          ctx.fillStyle = hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.16);
-          ctx.strokeStyle = hexWithAlpha(accentA, 0.3);
-          ctx.lineWidth = 1;
-          ctx.fillRect(bx, by, bw, bh);
-          ctx.strokeRect(bx, by, bw, bh);
-        }
-        break;
-      }
-
-      /* ---------------- FAMILY E: MORPHING HORIZONS & PHOTOS ---------------- */
-      case 'morphStoryHorizon': {
-        ctx.beginPath();
-        ctx.moveTo(0, height);
-        const hBase = height * (0.64 - (beatIndex % 3) * 0.06);
-        for (let x = 0; x <= width; x += 10) {
-          const y = hBase + Math.sin(x * 0.01 + t * 0.9 + beatIndex * 1.1) * (mu * 5.2);
-          ctx.lineTo(x, y);
-        }
-        ctx.lineTo(width, height);
-        ctx.closePath();
-        const g = ctx.createLinearGradient(0, hBase - mu * 8, 0, height);
-        g.addColorStop(0, hexWithAlpha(accentA, 0.26));
-        g.addColorStop(1, hexWithAlpha(accentB, 0.08));
-        ctx.fillStyle = g;
-        ctx.fill();
-        break;
-      }
-
-      case 'customPhoto':
-      case 'aiGeneratedPhoto': {
-        for (let i = 0; i < 7; i++) {
-          const bx = width * ((0.15 + i * 0.17 + Math.sin(t * 0.3 + i) * 0.05) % 1);
-          const by = height * ((0.2 + i * 0.23 + Math.cos(t * 0.25 + i) * 0.05) % 1);
-          const rad = mu * (10 + (i % 4) * 6);
-          const g = ctx.createRadialGradient(bx, by, 2, bx, by, rad);
-          g.addColorStop(0, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.28));
-          g.addColorStop(1, 'transparent');
-          ctx.fillStyle = g;
-          ctx.fillRect(0, 0, width, height);
-        }
-        break;
-      }
-    }
-
+    paintBackgroundPatternLayer(ctx, preset, palette, timeSec, beatIndex, width, height);
     ctx.restore();
   }, [preset, palette, timeSec, beatIndex, width, height]);
 

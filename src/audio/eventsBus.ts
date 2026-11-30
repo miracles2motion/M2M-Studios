@@ -1,6 +1,81 @@
 import { computeBeatReadTimeFloorSec, countCleanWords } from '../ops/lintMotionDoc';
-import type { BeatNode, MotionDoc, TransitionPreset } from '../types/motionDoc';
+import type {
+  BeatNode,
+  MotionDoc,
+  MusicBedPreset,
+  SoundPack,
+  TransitionPreset,
+} from '../types/motionDoc';
 import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleySynth';
+
+/**
+ * Picks a tailored, cinema-appropriate Studio Sound Pack + CC0 Music Loop for any MotionDoc
+ * based on its `stageMood`, `renderMode`, and `typography.archetype`.
+ */
+export function pickTailoredAudioForDoc(doc: Pick<MotionDoc, 'background' | 'renderMode' | 'typography'>): {
+  soundPack: Exclude<SoundPack, 'silent'>;
+  musicBed: Exclude<MusicBedPreset, 'none'>;
+} {
+  const mood = doc.background.stageMood;
+  if (mood === 'espressoVelvet') {
+    return { soundPack: 'editorialAnalog', musicBed: 'editorialDrone' };
+  }
+  if (mood === 'editorialIvory' || mood === 'warmPaper') {
+    return {
+      soundPack: doc.typography.archetype === 'editorialAuthority' ? 'editorialAnalog' : 'warmTactile',
+      musicBed: doc.typography.archetype === 'editorialAuthority' ? 'pianoChord' : 'warmPulse',
+    };
+  }
+  if (doc.renderMode === '3dTactileClay' || mood === 'studioCyclorama') {
+    return { soundPack: 'warmTactile', musicBed: 'acousticMarimba' };
+  }
+  if (mood === 'mineralSlate') {
+    return { soundPack: 'cleanGlass', musicBed: 'analogGroove' };
+  }
+  if (mood === 'obsidianInk' && doc.renderMode === 'hybridCinema') {
+    return { soundPack: 'cleanGlass', musicBed: 'electricChill' };
+  }
+  if (mood === 'obsidianInk' || mood === 'midnightNavy' || mood === 'cyberViolet') {
+    return { soundPack: 'cleanGlass', musicBed: 'minimalPluck' };
+  }
+  if (mood === 'crimsonNoir') {
+    return { soundPack: 'warmTactile', musicBed: 'lofiChord' };
+  }
+  return { soundPack: 'warmTactile', musicBed: 'warmPulse' };
+}
+
+export function userPromptRequestsAudioSilence(prompt: string): boolean {
+  return /\b(mute|silent|silence|no\s+sound|no\s+music|no\s+audio|without\s+(?:sound|music|audio)|turn\s+off\s+(?:the\s+)?(?:sound|music|audio))\b/i.test(
+    prompt
+  );
+}
+
+export function ensureActiveDocAudio(doc: MotionDoc, userPrompt = ''): MotionDoc {
+  if (userPrompt && userPromptRequestsAudioSilence(userPrompt)) {
+    return doc;
+  }
+  const tailored = pickTailoredAudioForDoc(doc);
+  const needsSoundPack = doc.audio.soundPack === 'silent';
+  const needsMusicBed =
+    doc.audio.musicBed === 'none' &&
+    !doc.audio.openverseMusicUrl &&
+    !doc.audio.customMusicDataUrl;
+
+  if (!needsSoundPack && !needsMusicBed) {
+    return doc;
+  }
+
+  return {
+    ...doc,
+    audio: {
+      ...doc.audio,
+      soundPack: needsSoundPack ? tailored.soundPack : doc.audio.soundPack,
+      musicBed: needsMusicBed ? tailored.musicBed : doc.audio.musicBed,
+      sfxVolume: doc.audio.sfxVolume <= 0.01 ? 0.8 : doc.audio.sfxVolume,
+      musicVolume: doc.audio.musicVolume <= 0.01 ? 0.34 : doc.audio.musicVolume,
+    },
+  };
+}
 
 export type AudioCueAlign = 'peak' | 'start' | 'end';
 

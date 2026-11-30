@@ -924,12 +924,27 @@ export function synthesizeOfflineStageFromStoryboard(opts: {
       : 'geometricModern');
   const isWide = opts.aspectRatio === '16:9' || opts.aspectRatio === '4:3' || opts.aspectRatio === '5:4';
 
+  const tailoredPack =
+    mood === 'espressoVelvet' || mood === 'editorialIvory' || mood === 'warmPaper'
+      ? 'editorialAnalog'
+      : mood === 'obsidianInk' || mood === 'midnightNavy' || mood === 'cyberViolet' || mood === 'mineralSlate'
+      ? 'cleanGlass'
+      : 'warmTactile';
+  const tailoredBed =
+    mood === 'espressoVelvet'
+      ? 'editorialDrone'
+      : mood === 'editorialIvory' || mood === 'warmPaper'
+      ? 'pianoChord'
+      : mood === 'obsidianInk' || mood === 'midnightNavy'
+      ? 'minimalPluck'
+      : 'warmPulse';
+
   const lines: string[] = [
     `cfg = StageConfig(${JSON.stringify(opts.aspectRatio)}, ${JSON.stringify(
       opts.renderMode
     )}, ${JSON.stringify(mood)}, ${JSON.stringify(bgFamily)}, ${JSON.stringify(
       bgPreset
-    )}, ${JSON.stringify(fontArch)}, "silent", 120, false)`,
+    )}, ${JSON.stringify(fontArch)}, ${JSON.stringify(tailoredPack)}, 120, false, "softboxCyclorama", "brand", true, ${JSON.stringify(tailoredBed)}, 0)`,
   ];
 
   const assemblies = ['SdfHardwarePod', 'ClayDominoChain', 'Vault3DSafe', 'Tower3DBars', 'ClockworkGears3D'];

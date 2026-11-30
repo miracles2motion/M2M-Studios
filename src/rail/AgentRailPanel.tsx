@@ -42,6 +42,8 @@ import {
   docToOpenUILang,
   extractOpenUICodeAndReasoning,
 } from '../openui/motionStageLibrary';
+import { ensureActiveDocAudio, userPromptRequestsAudioSilence } from '../audio/eventsBus';
+import { getSharedAudioContext, loadActiveSndSpriteForPack } from '../audio/liveStudioAudioPlayer';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 import {
   fetchCachedAudioBytes,
@@ -327,6 +329,13 @@ export const AgentRailPanel: React.FC = () => {
       }
     }
 
+    // Guarantee sound & music stay active on agent builds/patches unless user explicitly asked for silence
+    nextDoc = ensureActiveDocAudio(nextDoc, opts.userPrompt);
+    getSharedAudioContext();
+    if (nextDoc.audio.soundPack !== 'silent') {
+      void loadActiveSndSpriteForPack(nextDoc.audio.soundPack);
+    }
+
     return { doc: nextDoc, audioNote: notes.join(' · ') };
   };
 
@@ -347,7 +356,23 @@ export const AgentRailPanel: React.FC = () => {
       appendRailMessage('user', topicPrompt);
     }
 
-    const doc = useStudioStore.getState().activeProject?.doc ?? activeProject.doc;
+    const rawDoc = useStudioStore.getState().activeProject?.doc ?? activeProject.doc;
+    if (!userPromptRequestsAudioSilence(topicPrompt)) {
+      const withAudio = ensureActiveDocAudio(rawDoc, topicPrompt);
+      if (withAudio !== rawDoc) {
+        mutateDoc(
+          'agent_activate_audio',
+          'Activated studio sound & music as Co-Director started working',
+          (d) => ensureActiveDocAudio(d, topicPrompt),
+          'agent'
+        );
+      }
+      getSharedAudioContext();
+      if (withAudio.audio.soundPack !== 'silent') {
+        void loadActiveSndSpriteForPack(withAudio.audio.soundPack);
+      }
+    }
+    const doc = useStudioStore.getState().activeProject?.doc ?? rawDoc;
     const durationDirective = buildDurationPacingContract(parseRequestedDurationSec(topicPrompt));
     const systemPrompt = buildStoryboardSystemPrompt({
       aspectRatio: doc.format.aspectRatio,
@@ -1193,6 +1218,22 @@ export const AgentRailPanel: React.FC = () => {
     }
 
     // Capture history BEFORE appending the new turn so the transcript has no duplicate tail
+    if (!userPromptRequestsAudioSilence(trimmed)) {
+      const preProj = useStudioStore.getState().activeProject ?? activeProject;
+      const preAudioDoc = ensureActiveDocAudio(preProj.doc, trimmed);
+      if (preAudioDoc !== preProj.doc) {
+        mutateDoc(
+          'agent_activate_audio',
+          'Activated studio sound & music as Co-Director started working',
+          (d) => ensureActiveDocAudio(d, trimmed),
+          'agent'
+        );
+      }
+      getSharedAudioContext();
+      if (preAudioDoc.audio.soundPack !== 'silent') {
+        void loadActiveSndSpriteForPack(preAudioDoc.audio.soundPack);
+      }
+    }
     const currentProj = useStudioStore.getState().activeProject ?? activeProject;
     const baseDoc = currentProj.doc;
     const historyTranscript = formatRecentRailHistory(currentProj, 10);

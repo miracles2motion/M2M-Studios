@@ -207,7 +207,12 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const defaults = getDefaultWidgetData(kind);
   const primaryText = widgetData?.primaryText ?? defaults.primaryText;
   const secondaryText = widgetData?.secondaryText ?? defaults.secondaryText;
-  const items = widgetData?.items && widgetData.items.length > 0 ? widgetData.items : defaults.items;
+  const items =
+    widgetData?.items && widgetData.items.length > 0
+      ? widgetData.items
+      : kind === 'ChatSequence' && (widgetData?.primaryText || widgetData?.secondaryText)
+      ? [widgetData?.primaryText, widgetData?.secondaryText].filter((s): s is string => Boolean(s))
+      : defaults.items;
   const values = widgetData?.values && widgetData.values.length > 0 ? widgetData.values : defaults.values;
 
   const isLandscapeCanvas =

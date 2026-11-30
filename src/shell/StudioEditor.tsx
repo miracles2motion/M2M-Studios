@@ -992,7 +992,7 @@ export const StudioEditor: React.FC = () => {
               { id: 'director' as const, label: 'Director', icon: <Bot size={13} /> },
               { id: 'look' as const, label: 'Style', icon: <Palette size={13} /> },
               { id: 'camera' as const, label: 'Camera', icon: <Camera size={13} /> },
-              { id: 'format' as const, label: 'Format', icon: <Volume2 size={13} /> },
+              { id: 'format' as const, label: 'Audio', icon: <Volume2 size={13} /> },
             ].map((item) => {
               const active = mobileActiveTab === item.id;
               return (

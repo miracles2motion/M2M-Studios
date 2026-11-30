@@ -14,8 +14,8 @@ describe('Milestone 5.3 — "The Longest War in Human History" Starter Template 
 
     const doc = tpl!.doc;
     expect(doc.beats.length).toBe(12);
-    expect(doc.audio.soundPack).toBe('silent');
-    expect(doc.audio.musicBed).toBe('none');
+    expect(doc.audio.soundPack).toBe('editorialAnalog');
+    expect(doc.audio.musicBed).toBe('editorialDrone');
     expect(doc.background.stageMood).toBe('espressoVelvet');
     expect(doc.background.preset).toBe('lineEngraving');
     expect(doc.brandKit.accent).toBe('#E0B45C');

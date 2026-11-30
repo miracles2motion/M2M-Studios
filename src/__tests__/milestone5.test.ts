@@ -226,10 +226,10 @@ describe('Milestone 5.2 — Real SND.dev Studio Sprites, Openverse CC0 Free Audi
     expect(mix.waveformPeaks.length).toBe(72);
   });
 
-  it('searches Openverse CC0 audio with exact KB labels, caches bytes in IndexedDB (0 re-downloads), and keeps Sound OFF by default', async () => {
+  it('searches Openverse CC0 audio with exact KB labels, caches bytes in IndexedDB (0 re-downloads), and enables studio sound by default', async () => {
     const blank = createBlankProjectRecord();
-    expect(blank.doc.audio.soundPack).toBe('silent');
-    expect(blank.doc.audio.musicBed).toBe('none');
+    expect(blank.doc.audio.soundPack).toBe('warmTactile');
+    expect(blank.doc.audio.musicBed).toBe('warmPulse');
     expect(resolveSndSpriteUrls('silent')).toBeNull();
     expect(resolveSndSpriteUrls('warmTactile')?.sizeKbLabel).toBe('99 KB');
     expect(resolveCuratedCc0MusicLoop('lofiChord', 'obsidianInk')?.license).toBe('CC0 1.0');

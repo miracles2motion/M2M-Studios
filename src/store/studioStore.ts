@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { ensureActiveDocAudio } from '../audio/eventsBus';
 import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
@@ -643,8 +644,23 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     if (!proj) return false;
 
-    const normalizedDoc = normalizeMotionDoc(proj.doc);
+    const rawNormalizedDoc = normalizeMotionDoc(proj.doc);
+    const userExplicitlyMuted = proj.opLog.some(
+      (op) =>
+        op.source === 'user' &&
+        (op.action === 'change_sound_pack' ||
+          op.action === 'toggle_stage_sound' ||
+          op.action === 'change_music_bed' ||
+          /sound|audio|music|mute/i.test(op.action) ||
+          /silent|mute/i.test(op.summary))
+    );
+    const normalizedDoc = userExplicitlyMuted
+      ? rawNormalizedDoc
+      : ensureActiveDocAudio(rawNormalizedDoc);
     const normalized: ProjectRecord = { ...proj, doc: normalizedDoc };
+    if (normalizedDoc !== rawNormalizedDoc) {
+      void saveProject(normalized);
+    }
     const firstBeat = normalized.doc.beats[0];
     const qa = lintMotionDoc(normalized.doc);
     set({
@@ -1950,7 +1966,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!proj) return;
     const prevSnapshot: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
     const nextUndo = [...get().undoStack, prevSnapshot].slice(-MAX_UNDO_STEPS);
+    const activeAudioDoc = ensureActiveDocAudio(proj.doc);
     set({
+      activeProject:
+        activeAudioDoc !== proj.doc
+          ? { ...proj, updatedAt: Date.now(), doc: activeAudioDoc }
+          : proj,
       undoStack: nextUndo,
       redoStack: [],
       isPlaying: false,

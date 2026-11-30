@@ -42,22 +42,35 @@ describe('Individual Per-Widget / Per-Layer Sound FX, Audio Tab Rename & Timelin
     const proj = createStarterProjectRecord('kinetic-product-launch');
     const mockSprite = buildMockDecodedSndSprite(24000);
 
-    // 1. Default silent doc -> 0 audible peak energy
-    const silentMix = renderMasterMixBuffer(proj.doc, {
+    // 1. Explicitly muted doc (with all layers on 'auto') -> 0 audible peak energy
+    const explicitlySilentDoc = {
+      ...proj.doc,
+      audio: {
+        ...proj.doc.audio,
+        soundPack: 'silent' as const,
+        musicBed: 'none' as const,
+      },
+      beats: proj.doc.beats.map((b) => ({
+        ...b,
+        layers: b.layers.map((l) => ({ ...l, soundCue: 'auto' as const })),
+      })),
+    };
+    const silentMix = renderMasterMixBuffer(explicitlySilentDoc, {
       sampleRate: 24000,
       spriteClip: mockSprite,
     });
     expect(silentMix.peakLinear).toBe(0);
 
-    // 2. Give ONE widget on Beat 1 an explicit cue ('successChime') while keeping global soundPack === 'silent'
-    const targetLayerId = proj.doc.beats[0].layers[0].id;
+    // 2. Give ONE widget on Beat 1 an explicit cue ('successChime') while keeping global soundPack === 'silent' & musicBed === 'none'
+    const targetLayerId = explicitlySilentDoc.beats[0].layers[0].id;
     const singleElementAudioDoc = {
-      ...proj.doc,
+      ...explicitlySilentDoc,
       audio: {
-        ...proj.doc.audio,
+        ...explicitlySilentDoc.audio,
         soundPack: 'silent' as const,
+        musicBed: 'none' as const,
       },
-      beats: proj.doc.beats.map((b, bIdx) =>
+      beats: explicitlySilentDoc.beats.map((b, bIdx) =>
         bIdx !== 0
           ? b
           : {

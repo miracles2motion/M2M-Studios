@@ -211,14 +211,14 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     bgCamera.lookAt(0, 0, -2.5);
 
     if (doc.background.lightingRig === 'macroKeyLight') {
-      fillLight.intensity = 0.34;
-      keyLight.intensity = 2.95;
-      keyLight.position.set(2.8, 6.4, 4.2);
+      fillLight.intensity = 0.38;
+      keyLight.intensity = 2.85;
+      keyLight.position.set(1.6, 6.4, 5.2);
       rimLight.intensity = 1.55;
     } else {
       fillLight.intensity = 0.98;
       keyLight.intensity = 2.05;
-      keyLight.position.set(4.2, 5.8, 5.6);
+      keyLight.position.set(1.8, 6.0, 5.6);
       rimLight.intensity = 1.15;
     }
     rimLight.color.set(palette.fgAccent2);
@@ -250,6 +250,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     }
 
     shadowFloor.visible = active3DLayers.some((l) => l.castShadow3d) && silState === 'normal';
+    (shadowFloor.material as THREE.ShadowMaterial).opacity = palette.isDarkStage ? 0.16 : 0.13;
+    let minShadowBaseY = Infinity;
+    let sumShadowX = 0;
+    let shadowCount = 0;
 
     for (const layer of active3DLayers) {
       const assembly = layer.assembly3d ?? 'FocusCoreDome';
@@ -378,6 +382,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const clampedLayerScale = Math.min(1.65, Math.max(0.35, layer.scale));
       const baseScale = Math.min(1.38, (layer.widthPct / 62) * clampedLayerScale * 0.86) * entranceScaleMul;
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      if (layer.castShadow3d) {
+        minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
+        sumShadowX += worldX;
+        shadowCount += 1;
+      }
 
       entry.group.rotation.set(
         THREE.MathUtils.degToRad(layer.rot3dX),
@@ -394,6 +403,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         layer.spinSpeed,
         isPlaying
       );
+    }
+
+    if (shadowCount > 0 && Number.isFinite(minShadowBaseY)) {
+      shadowFloor.position.set(sumShadowX / shadowCount, minShadowBaseY, 0);
+    } else {
+      shadowFloor.position.set(0, -2.35, 0);
     }
 
     renderer.clear(true, true, true);

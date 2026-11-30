@@ -579,10 +579,10 @@ export const motionDocSchema = z.object({
     .default({}),
   audio: z
     .object({
-      soundPack: soundPackSchema.default('silent'),
+      soundPack: soundPackSchema.default('warmTactile'),
       sfxVolume: z.number().min(0).max(1).default(0.82),
       bpm: z.union([z.literal(97), z.literal(110), z.literal(120), z.literal(128)]).default(120),
-      musicBed: musicBedSchema.default('none'),
+      musicBed: musicBedSchema.default('warmPulse'),
       musicVolume: z.number().min(0).max(1).default(0.35),
       musicFadeInSec: z.number().min(0).max(8).default(0.8),
       musicFadeOutSec: z.number().min(0).max(8).default(1.6),
@@ -669,7 +669,33 @@ export function ensureUniqueStageIds(doc: MotionDoc): MotionDoc {
  * blank beats (`headline === '' && cardWidget === 'none'`) completely empty!
  */
 export function upgradeLegacyBeatIfNeeded(beat: BeatNode, aspect: AspectRatio): BeatNode {
-  if (beat.layers.length > 0) return beat;
+  if (beat.layers.length > 0) {
+    let migratedAny = false;
+    const migratedLayers = beat.layers.map((layer) => {
+      if (
+        layer.kind === 'widget' &&
+        layer.widgetKind === 'ChatSequence' &&
+        (!layer.widgetData?.items || layer.widgetData.items.length === 0) &&
+        (layer.widgetData?.primaryText || layer.widgetData?.secondaryText)
+      ) {
+        migratedAny = true;
+        const nextItems = [layer.widgetData?.primaryText, layer.widgetData?.secondaryText].filter(
+          (s): s is string => Boolean(s && s.trim().length > 0)
+        );
+        return {
+          ...layer,
+          widgetData: {
+            ...layer.widgetData,
+            primaryText: '',
+            secondaryText: '',
+            items: nextItems,
+          },
+        };
+      }
+      return layer;
+    });
+    return migratedAny ? { ...beat, layers: migratedLayers } : beat;
+  }
   const hasLegacyHeadline = beat.headline.trim().length > 0;
   const hasLegacyWidget = beat.cardWidget !== 'none';
   if (!hasLegacyHeadline && !hasLegacyWidget) return beat;
@@ -735,10 +761,33 @@ export function upgradeLegacyBeatIfNeeded(beat: BeatNode, aspect: AspectRatio): 
     }
   }
 
+  const migratedLayers = layers.map((l) => {
+    if (
+      l.kind === 'widget' &&
+      l.widgetKind === 'ChatSequence' &&
+      l.widgetData &&
+      (!l.widgetData.items || l.widgetData.items.length === 0) &&
+      (l.widgetData.primaryText || l.widgetData.secondaryText)
+    ) {
+      return {
+        ...l,
+        widgetData: {
+          ...l.widgetData,
+          items: [l.widgetData.primaryText, l.widgetData.secondaryText].filter(
+            (s): s is string => Boolean(s && s.trim())
+          ),
+          primaryText: '',
+          secondaryText: '',
+        },
+      };
+    }
+    return l;
+  });
+
   return {
     ...beat,
     calloutPill: undefined, // Strip M1 eyebrow slop on upgrade
-    layers,
+    layers: migratedLayers,
   };
 }
 
