@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
+import { fitDocToSafeZone, transformDocAspectRatio } from '../ops/safeZoneEngine';
 import { deleteProject, duplicateProject, getProject, listProjects, saveProject } from '../persist/db';
 import { redactSecrets } from '../persist/redactSecrets';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
@@ -51,7 +52,7 @@ export const DEFAULT_M2_BRAND: GlobalBrandProfile = {
 export interface ProjectCreationOptions {
   title?: string;
   aspectRatio?: AspectRatio;
-  brandChoice?: 'defaultM2' | 'inheritGlobal' | 'customProject';
+  brandChoice?: 'templateOriginal' | 'defaultM2' | 'inheritGlobal' | 'customProject';
   customBrand?: {
     name?: string;
     accent: string;
@@ -385,6 +386,11 @@ export interface StudioState {
   updateGlobalBrand: (patch: Partial<GlobalBrandProfile>) => void;
   resetGlobalBrandToM2: () => void;
   setProjectAspectRatio: (aspect: AspectRatio, source?: 'user' | 'agent') => void;
+  fitSafeZone: (
+    scope?: 'beat' | 'all',
+    allowResize?: boolean,
+    source?: 'user' | 'agent'
+  ) => { changedBeats: number; changedLayers: number; resizedLayers: number };
 
   hydrateProjects: () => Promise<void>;
   openProject: (id: string) => Promise<boolean>;
@@ -578,318 +584,49 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!proj) return;
     get().mutateDoc(
       'switch_aspect_ratio',
-      `Switched canvas aspect ratio to ${aspect}`,
-      (draft) => {
-        const isWideTarget =
-          aspect === '16:9' || aspect === '4:3' || aspect === '5:4';
-        const isPortraitTarget = aspect === '9:16' || aspect === '4:5';
-        const isSquareTarget = aspect === '1:1';
-
-        return {
-          ...draft,
-          format: { ...draft.format, aspectRatio: aspect },
-          beats: draft.beats.map((b, beatIdx) => {
-            const isFinalCta = beatIdx === draft.beats.length - 1 && b.role === 'cta';
-            if (isFinalCta || b.layers.length <= 1) {
-              return {
-                ...b,
-                layers: b.layers.map((l) => ({
-                  ...l,
-                  x: Math.max(18, Math.min(82, l.x)),
-                  y: Math.max(16, Math.min(84, l.y)),
-                  widthPct: isPortraitTarget
-                    ? Math.min(86, Math.max(l.widthPct, l.kind === 'text' ? 76 : l.widthPct))
-                    : Math.min(78, l.widthPct),
-                })),
-              };
-            }
-
-            const indexed = b.layers.map((l, idx) => ({ l, idx }));
-            const textItems = indexed
-              .filter(({ l }) => l.kind === 'text')
-              .sort((a, c) => a.l.y - c.l.y || a.idx - c.idx);
-            const visualItems = indexed
-              .filter(({ l }) => l.kind !== 'text' && l.kind !== 'shape')
-              .sort((a, c) => a.l.y - c.l.y || a.l.x - c.l.x || a.idx - c.idx);
-            const shapeItems = indexed.filter(({ l }) => l.kind === 'shape');
-
-            // ─── TARGET A: WIDESCREEN (16:9, 4:3, 5:4) ────────────────────────
-            if (isWideTarget) {
-              const patchedById = new Map<string, StageLayer>();
-
-              // 1) 1-2 Text Layers + 1 Visual/Widget/3D/Metric -> 2-Column Editorial Split!
-              if (textItems.length >= 1 && textItems.length <= 2 && visualItems.length === 1) {
-                if (textItems.length === 1) {
-                  const t0 = textItems[0].l;
-                  patchedById.set(t0.id, {
-                    ...t0,
-                    x: 30,
-                    y: 48,
-                    widthPct: 40,
-                    align: 'left',
-                    fontSizeMu: Math.min(t0.fontSizeMu, 6.2),
-                  });
-                } else {
-                  const head = textItems[0].l;
-                  const sub = textItems[1].l;
-                  patchedById.set(head.id, {
-                    ...head,
-                    x: 28,
-                    y: 35,
-                    widthPct: 40,
-                    align: 'left',
-                    fontSizeMu: Math.min(head.fontSizeMu, 5.8),
-                  });
-                  patchedById.set(sub.id, {
-                    ...sub,
-                    x: 28,
-                    y: 63,
-                    widthPct: 40,
-                    align: 'left',
-                    fontSizeMu: Math.min(sub.fontSizeMu, 2.45),
-                  });
-                }
-
-                const vis = visualItems[0].l;
-                patchedById.set(vis.id, {
-                  ...vis,
-                  x: 74,
-                  y: 50,
-                  widthPct: vis.kind === 'model3d' ? 38 : 41,
-                  heightScale: vis.kind === 'widget' ? Math.min(vis.heightScale || 1, 0.94) : vis.heightScale,
-                });
-
-                shapeItems.forEach(({ l }) =>
-                  patchedById.set(l.id, { ...l, x: 28, y: 78, widthPct: Math.min(34, l.widthPct) })
-                );
-
-                return {
-                  ...b,
-                  layers: b.layers.map((l) => patchedById.get(l.id) ?? l),
-                };
-              }
-
-              // 2) 0-2 Text Layers + 2 Visuals/Widgets (e.g. Beat 5: Headline + Subtitle + LockSecurity + SparklineTrend!)
-              //    -> Clean Top Copy Header + Side-by-Side 2-Up Card Row!
-              if (textItems.length <= 2 && visualItems.length === 2) {
-                if (textItems.length === 1) {
-                  const t0 = textItems[0].l;
-                  patchedById.set(t0.id, {
-                    ...t0,
-                    x: 50,
-                    y: 20,
-                    widthPct: 82,
-                    align: 'center',
-                    fontSizeMu: Math.min(t0.fontSizeMu, 5.4),
-                  });
-                } else if (textItems.length === 2) {
-                  const head = textItems[0].l;
-                  const sub = textItems[1].l;
-                  patchedById.set(head.id, {
-                    ...head,
-                    x: 50,
-                    y: 17,
-                    widthPct: 82,
-                    align: 'center',
-                    fontSizeMu: Math.min(head.fontSizeMu, 5.1),
-                  });
-                  patchedById.set(sub.id, {
-                    ...sub,
-                    x: 50,
-                    y: 32,
-                    widthPct: 76,
-                    align: 'center',
-                    fontSizeMu: Math.min(sub.fontSizeMu, 2.25),
-                  });
-                }
-
-                const cardY = textItems.length === 0 ? 50 : textItems.length === 1 ? 61 : 67;
-                const v0 = visualItems[0].l;
-                const v1 = visualItems[1].l;
-                patchedById.set(v0.id, {
-                  ...v0,
-                  x: 27,
-                  y: cardY,
-                  widthPct: 40,
-                  heightScale: v0.kind === 'widget' ? Math.min(v0.heightScale || 1, 0.88) : v0.heightScale,
-                });
-                patchedById.set(v1.id, {
-                  ...v1,
-                  x: 73,
-                  y: cardY,
-                  widthPct: 40,
-                  heightScale: v1.kind === 'widget' ? Math.min(v1.heightScale || 1, 0.88) : v1.heightScale,
-                });
-
-                return {
-                  ...b,
-                  layers: b.layers.map((l) => patchedById.get(l.id) ?? l),
-                };
-              }
-
-              // 3) 3 or 4+ Visuals/Widgets -> Widescreen 3-Column Row or 2x2 Bento Card Grid!
-              if (visualItems.length >= 3) {
-                const hasText = textItems.length > 0;
-                if (hasText) {
-                  const head = textItems[0].l;
-                  patchedById.set(head.id, {
-                    ...head,
-                    x: 50,
-                    y: 14,
-                    widthPct: 84,
-                    align: 'center',
-                    fontSizeMu: Math.min(head.fontSizeMu, 4.6),
-                  });
-                  textItems.slice(1).forEach(({ l }, ti) => {
-                    patchedById.set(l.id, {
-                      ...l,
-                      x: 50,
-                      y: 25 + ti * 8,
-                      widthPct: 76,
-                      align: 'center',
-                      fontSizeMu: Math.min(l.fontSizeMu, 2.15),
-                    });
-                  });
-                }
-
-                if (visualItems.length === 3) {
-                  const rowY = hasText ? 63 : 50;
-                  const xs = [19, 50, 81];
-                  visualItems.forEach(({ l }, vi) => {
-                    patchedById.set(l.id, {
-                      ...l,
-                      x: xs[vi],
-                      y: rowY,
-                      widthPct: 27,
-                      heightScale: l.kind === 'widget' ? Math.min(l.heightScale || 1, 0.86) : l.heightScale,
-                    });
-                  });
-                } else {
-                  const topRowY = hasText ? 46 : 31;
-                  const botRowY = hasText ? 79 : 71;
-                  visualItems.forEach(({ l }, vi) => {
-                    const col = vi % 2;
-                    const row = Math.floor(vi / 2);
-                    patchedById.set(l.id, {
-                      ...l,
-                      x: col === 0 ? 28 : 72,
-                      y: row === 0 ? topRowY : botRowY,
-                      widthPct: 39,
-                      heightScale: l.kind === 'widget' ? Math.min(l.heightScale || 1, 0.8) : l.heightScale,
-                    });
-                  });
-                }
-
-                return {
-                  ...b,
-                  layers: b.layers.map((l) => patchedById.get(l.id) ?? l),
-                };
-              }
-            }
-
-            // ─── TARGET B: SQUARE (1:1) WITH 2 CARDS ──────────────────────────
-            if (isSquareTarget && visualItems.length === 2 && textItems.length <= 2) {
-              const patchedById = new Map<string, StageLayer>();
-              if (textItems[0]) {
-                patchedById.set(textItems[0].l.id, {
-                  ...textItems[0].l,
-                  x: 50,
-                  y: 19,
-                  widthPct: 84,
-                  align: 'center',
-                  fontSizeMu: Math.min(textItems[0].l.fontSizeMu, 5.6),
-                });
-              }
-              if (textItems[1]) {
-                patchedById.set(textItems[1].l.id, {
-                  ...textItems[1].l,
-                  x: 50,
-                  y: 35,
-                  widthPct: 80,
-                  align: 'center',
-                  fontSizeMu: Math.min(textItems[1].l.fontSizeMu, 2.35),
-                });
-              }
-              const rowY = textItems.length >= 2 ? 67 : 58;
-              patchedById.set(visualItems[0].l.id, {
-                ...visualItems[0].l,
-                x: 27,
-                y: rowY,
-                widthPct: 41,
-              });
-              patchedById.set(visualItems[1].l.id, {
-                ...visualItems[1].l,
-                x: 73,
-                y: rowY,
-                widthPct: 41,
-              });
-              return {
-                ...b,
-                layers: b.layers.map((l) => patchedById.get(l.id) ?? l),
-              };
-            }
-
-            // ─── TARGET C: PORTRAIT (9:16, 4:5) OR GENERAL STACK REFLOW ───────
-            if (isPortraitTarget) {
-              const ordered = [...textItems, ...visualItems, ...shapeItems].map(({ l }) => ({
-                ...l,
-                x: 50,
-                widthPct:
-                  l.kind === 'model3d'
-                    ? 58
-                    : l.kind === 'shape'
-                    ? Math.min(44, l.widthPct)
-                    : 82,
-                ...(l.kind === 'text' || l.kind === 'metric' ? { align: 'center' as const } : {}),
-              }));
-
-              const rawHs = ordered.map((l) => estimateLayerVisualHeightPct(l, aspect));
-              const n = ordered.length;
-              const sumRawH = rawHs.reduce((a, c) => a + c, 0);
-              const maxSpan = 80;
-              const minGap = 3.2;
-              const avail = Math.max(28, maxSpan - minGap * Math.max(0, n - 1));
-              const fit = sumRawH > avail ? Math.max(0.68, avail / sumRawH) : 1;
-              const fittedHs = rawHs.map((h) => h * fit);
-              const sumFit = fittedHs.reduce((a, c) => a + c, 0);
-              const gap = Math.min(5.2, Math.max(minGap, (maxSpan - sumFit) / Math.max(1, n - 1)));
-              const totalSpan = sumFit + gap * Math.max(0, n - 1);
-              let cursorTop = Math.max(10, 50 - totalSpan / 2);
-
-              const byId = new Map<string, StageLayer>();
-              ordered.forEach((l, k) => {
-                const h = fittedHs[k];
-                const cy = Number(Math.max(11, Math.min(89, cursorTop + h / 2)).toFixed(1));
-                cursorTop += h + gap;
-                byId.set(l.id, {
-                  ...l,
-                  y: cy,
-                  ...(fit < 0.98 && l.kind === 'widget'
-                    ? { heightScale: Number((Math.max(0.76, (l.heightScale || 1) * fit)).toFixed(2)) }
-                    : {}),
-                });
-              });
-
-              return {
-                ...b,
-                layers: b.layers.map((l) => byId.get(l.id) ?? l),
-              };
-            }
-
-            return {
-              ...b,
-              layers: b.layers.map((l) => {
-                const safeX = Math.max(18, Math.min(82, l.x));
-                const safeY = Math.max(16, Math.min(84, l.y));
-                const safeW = Math.min(78, l.widthPct);
-                return { ...l, x: safeX, y: safeY, widthPct: safeW };
-              }),
-            };
-          }),
-        };
-      },
+      `Switched canvas aspect ratio to ${aspect} & fitted Safe Zone`,
+      (draft) => transformDocAspectRatio(draft, aspect),
       source
     );
+  },
+
+  fitSafeZone: (scope = 'beat', allowResize = true, source = 'user') => {
+    const proj = get().activeProject;
+    if (!proj) return { changedBeats: 0, changedLayers: 0, resizedLayers: 0 };
+
+    const onlyBeatId = scope === 'beat' ? get().selectedBeatId ?? proj.doc.beats[0]?.id ?? null : null;
+    const previewRes = fitDocToSafeZone(proj.doc, {
+      onlyBeatId,
+      allowResize,
+      respectLocks: false,
+      decollide: true,
+    });
+
+    if (previewRes.changedLayers > 0) {
+      get().mutateDoc(
+        'fit_safe_zone',
+        scope === 'all'
+          ? `Fitted ${previewRes.changedLayers} layer(s) across ${previewRes.changedBeats} beat(s) into ${proj.doc.format.aspectRatio} Safe Zone`
+          : `Fitted ${previewRes.changedLayers} layer(s) into ${proj.doc.format.aspectRatio} Safe Zone`,
+        () => previewRes.doc,
+        source
+      );
+    }
+
+    get().recordUIEvent('fit_safe_zone', {
+      scope,
+      allowResize,
+      aspectRatio: proj.doc.format.aspectRatio,
+      changedBeats: previewRes.changedBeats,
+      changedLayers: previewRes.changedLayers,
+      resizedLayers: previewRes.resizedLayers,
+    });
+
+    return {
+      changedBeats: previewRes.changedBeats,
+      changedLayers: previewRes.changedLayers,
+      resizedLayers: previewRes.resizedLayers,
+    };
   },
 
   hydrateProjects: async () => {
@@ -1004,10 +741,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     const record = createStarterProjectRecord(templateId);
     const gb = get().globalBrand;
-    const choice = opts?.brandChoice ?? 'defaultM2';
+    // Default to 'templateOriginal' so templates display their authentic curated colours out of the box!
+    const choice = opts?.brandChoice ?? 'templateOriginal';
 
     const chosenBrand =
-      choice === 'customProject' && opts?.customBrand
+      choice === 'templateOriginal'
+        ? {
+            name: record.doc.brandKit.name,
+            accent: record.doc.brandKit.accent,
+            secondary: record.doc.brandKit.secondary,
+            customLogoDataUrl: record.doc.brandKit.customLogoDataUrl,
+          }
+        : choice === 'customProject' && opts?.customBrand
         ? {
             name: opts.customBrand.name || record.doc.brandKit.name,
             accent: opts.customBrand.accent,
@@ -1028,13 +773,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             customLogoDataUrl: '',
           };
 
-    record.doc = {
+    const targetAspect = opts?.aspectRatio ?? record.doc.format.aspectRatio;
+    const baseDocWithBrand: MotionDoc = {
       ...record.doc,
       title: opts?.title?.trim() || record.doc.title,
-      format: {
-        ...record.doc.format,
-        aspectRatio: opts?.aspectRatio ?? record.doc.format.aspectRatio,
-      },
       brandKit: {
         ...record.doc.brandKit,
         name: chosenBrand.name,
@@ -1043,6 +785,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         customLogoDataUrl: chosenBrand.customLogoDataUrl,
       },
     };
+
+    record.doc =
+      targetAspect !== record.doc.format.aspectRatio
+        ? transformDocAspectRatio(baseDocWithBrand, targetAspect)
+        : fitDocToSafeZone(baseDocWithBrand, {
+            allowResize: true,
+            respectLocks: false,
+            decollide: true,
+          }).doc;
 
     const saved = await saveProject(record);
     const list = await listProjects();

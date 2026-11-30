@@ -10,6 +10,7 @@ import {
   Grid,
   Layers,
   Lock,
+  Minimize2,
   Pause,
   Play,
   Plus,
@@ -22,6 +23,11 @@ import {
 } from 'lucide-react';
 import { useLiveStudioAudioSync } from '../audio/liveStudioAudioPlayer';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
+import {
+  auditBeatSafeZone,
+  auditDocSafeZone,
+  getSafeZoneEnvelope,
+} from '../ops/safeZoneEngine';
 import { useStudioStore } from '../store/studioStore';
 import {
   aspectRatioSchema,
@@ -1062,6 +1068,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const isOrbitMode = useStudioStore((s) => s.isOrbitMode);
   const setOrbitMode = useStudioStore((s) => s.setOrbitMode);
   const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
+  const fitSafeZone = useStudioStore((s) => s.fitSafeZone);
 
   const selectLayer = useStudioStore((s) => s.selectLayer);
   const selectAllSceneLayers = useStudioStore((s) => s.selectAllSceneLayers);
@@ -1230,6 +1237,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const effectiveBeatDoc = resolveBeatEffectiveDoc(doc, currentBeat);
   const palette = resolveAccessibleStagePalette(doc, currentBeat);
   const mu = Math.min(stageSize.w, stageSize.h) / 100;
+  const safeEnv = getSafeZoneEnvelope(doc.format.aspectRatio);
+  const currentSafeAudit = auditBeatSafeZone(currentBeat, doc.format.aspectRatio, beatIndex);
+  const docSafeAudit = auditDocSafeZone(doc);
 
   const camPitch = isMotionActive ? monotoneSpline(beatMidTimes, pitches, evalTimeSec) : currentBeat.camera.pitchX;
   const camYaw = isMotionActive ? monotoneSpline(beatMidTimes, yaws, evalTimeSec) : currentBeat.camera.yawY;
@@ -1753,6 +1763,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               fontSize: '11px',
               background: safeZoneOverlay !== 'none' ? 'var(--m2m-accent-soft)' : 'transparent',
             }}
+            title={`Toggle Safe Zone (${safeEnv.label}: X ${safeEnv.left}%–${safeEnv.right}%, Y ${safeEnv.top}%–${safeEnv.bottom}%) & Rule-of-Thirds Guides`}
             onClick={() =>
               setSafeZoneOverlay(safeZoneOverlay === 'none' ? 'reels' : safeZoneOverlay === 'reels' ? 'grid' : 'none')
             }
@@ -1761,6 +1772,52 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             {!compact && (
               <span>{safeZoneOverlay === 'none' ? 'Guides' : safeZoneOverlay === 'reels' ? 'Safe' : 'Thirds'}</span>
             )}
+          </button>
+
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            aria-label="One-Click Fit All Elements Into Safe Zone"
+            style={{
+              height: '26px',
+              padding: '0 8px',
+              fontSize: '11px',
+              fontWeight: docSafeAudit.violationCount > 0 ? 700 : 600,
+              color:
+                docSafeAudit.violationCount > 0
+                  ? 'var(--m2m-warn)'
+                  : 'var(--m2m-text-secondary)',
+              background:
+                docSafeAudit.violationCount > 0
+                  ? 'var(--m2m-accent-soft)'
+                  : 'transparent',
+              border:
+                docSafeAudit.violationCount > 0
+                  ? '1px solid var(--m2m-border-accent)'
+                  : undefined,
+            }}
+            title={
+              docSafeAudit.violationCount > 0
+                ? `${docSafeAudit.violationCount} element(s) extend outside ${doc.format.aspectRatio} Safe Zone — Click to auto-fit & resize everything inside Safe Zone!`
+                : `All elements fit inside ${doc.format.aspectRatio} Safe Zone — Click anytime to re-fit & balance`
+            }
+            onClick={() => {
+              fitSafeZone('all', true, 'user');
+              if (safeZoneOverlay === 'none') {
+                setSafeZoneOverlay('reels');
+              }
+            }}
+          >
+            <Minimize2 size={12} />
+            {!compact ? (
+              <span>
+                {docSafeAudit.violationCount > 0
+                  ? `Fit Safe (${docSafeAudit.violationCount})`
+                  : 'Fit Safe'}
+              </span>
+            ) : docSafeAudit.violationCount > 0 ? (
+              <span>{docSafeAudit.violationCount}</span>
+            ) : null}
           </button>
         </div>
       </div>
@@ -2291,8 +2348,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             <div
               style={{
                 position: 'absolute',
-                inset: '11% 7% 18% 7%',
-                border: '1px dashed rgba(43, 184, 230, 0.8)',
+                inset: `${safeEnv.top}% ${100 - safeEnv.right}% ${100 - safeEnv.bottom}% ${safeEnv.left}%`,
+                border: currentSafeAudit.allSafe
+                  ? '1.5px dashed rgba(43, 184, 230, 0.85)'
+                  : '1.5px dashed rgba(245, 158, 11, 0.92)',
                 borderRadius: '8px',
                 pointerEvents: 'none',
               }}
@@ -2302,12 +2361,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   position: 'absolute',
                   top: '4px',
                   left: '6px',
+                  padding: '1px 5px',
+                  borderRadius: '4px',
+                  background: 'rgba(9, 11, 18, 0.62)',
                   fontSize: '9.5px',
                   fontFamily: 'var(--m2m-font-mono)',
-                  color: '#2BB8E6',
+                  color: currentSafeAudit.allSafe ? '#2BB8E6' : '#FBBF24',
                 }}
               >
-                SAFE ZONE
+                {currentSafeAudit.allSafe
+                  ? `SAFE ZONE · ${doc.format.aspectRatio} ✓`
+                  : `SAFE ZONE · ${currentSafeAudit.violationCount} OUTSIDE`}
               </span>
             </div>
           )}

@@ -1,0 +1,1085 @@
+import {
+  resolvePixelDimensions,
+  type AspectRatio,
+  type BeatNode,
+  type MotionDoc,
+  type StageLayer,
+} from '../types/motionDoc';
+
+export interface SafeZoneEnvelope {
+  aspectRatio: AspectRatio;
+  /** Left safe boundary in stage width % (0..100) */
+  left: number;
+  /** Right safe boundary in stage width % (0..100) */
+  right: number;
+  /** Top safe boundary in stage height % (0..100) */
+  top: number;
+  /** Bottom safe boundary in stage height % (0..100) */
+  bottom: number;
+  /** Usable safe width in % (`right - left`) */
+  widthPct: number;
+  /** Usable safe height in % (`bottom - top`) */
+  heightPct: number;
+  label: string;
+  platformHint: string;
+}
+
+/**
+ * Canonical platform-accurate Safe Zone envelopes for all 6 Studio orientations.
+ * Used identically by:
+ *  - StageViewport visual Safe Zone guide overlay & 1-click "Fit Safe" toolbar
+ *  - Cross-orientation reflow (`9:16` <-> `16:9` <-> `1:1` <-> `4:5` <-> `5:4` <-> `4:3`)
+ *  - Spatial Linter (`lintMotionDoc` & `lintAndHealMotionDoc`)
+ *  - AI Co-Director (`SafeZoneFit` OpenUI tool + prompt telemetry)
+ */
+export function getSafeZoneEnvelope(aspectRatio: AspectRatio): SafeZoneEnvelope {
+  switch (aspectRatio) {
+    case '9:16':
+      return {
+        aspectRatio,
+        left: 7,
+        right: 93,
+        top: 11,
+        bottom: 82,
+        widthPct: 86,
+        heightPct: 71,
+        label: 'Reels / TikTok / Shorts Safe',
+        platformHint: 'Clears top status bar (11%) & bottom caption/scrubber UI (18%)',
+      };
+    case '4:5':
+      return {
+        aspectRatio,
+        left: 7,
+        right: 93,
+        top: 9,
+        bottom: 87,
+        widthPct: 86,
+        heightPct: 78,
+        label: 'Portrait Social Feed Safe',
+        platformHint: 'Clears feed header (9%) & lower action strip (13%)',
+      };
+    case '1:1':
+      return {
+        aspectRatio,
+        left: 8,
+        right: 92,
+        top: 9,
+        bottom: 89,
+        widthPct: 84,
+        heightPct: 80,
+        label: 'Square Carousel Safe',
+        platformHint: 'Balanced 8–11% square title-safe margin',
+      };
+    case '16:9':
+      return {
+        aspectRatio,
+        left: 7,
+        right: 93,
+        top: 10,
+        bottom: 88,
+        widthPct: 86,
+        heightPct: 78,
+        label: 'Widescreen Title-Safe',
+        platformHint: 'YouTube / Broadcast 16:9 title-safe & player scrubber margin',
+      };
+    case '5:4':
+      return {
+        aspectRatio,
+        left: 7,
+        right: 93,
+        top: 9,
+        bottom: 89,
+        widthPct: 86,
+        heightPct: 80,
+        label: 'Editorial 5:4 Safe',
+        platformHint: 'Editorial horizontal title-safe frame',
+      };
+    case '4:3':
+      return {
+        aspectRatio,
+        left: 7,
+        right: 93,
+        top: 9,
+        bottom: 89,
+        widthPct: 86,
+        heightPct: 80,
+        label: 'Classic 4:3 Safe',
+        platformHint: 'Classic 4:3 broadcast title-safe frame',
+      };
+  }
+}
+
+export interface LayerSafeMeasurement {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  widthPct: number;
+  heightPct: number;
+  overflowLeft: number;
+  overflowRight: number;
+  overflowTop: number;
+  overflowBottom: number;
+  maxOverflowPct: number;
+  isOutsideSafeZone: boolean;
+}
+
+/**
+ * Computes the true rendered axis-aligned bounding box (in stage `%`) for any `StageLayer`
+ * at a given `aspectRatio`, faithfully accounting for:
+ *  - Pixel `mu` (`min(W, H) / 100`) vs stage height `H` (crucial on `16:9` where `H < W`!)
+ *  - Multi-line text wrapping at `(layer.widthPct / 100) * W`
+ *  - `layer.scale`, `layer.heightScale`, and `layer.rotationDeg`
+ *  - `layer.motionTarget` keyframe drift (`dxPct`, `dyPct`, `dScale`)
+ */
+export function measureLayerSafeBox(
+  layer: StageLayer,
+  aspectRatio: AspectRatio
+): LayerSafeMeasurement {
+  const { width: W, height: H } = resolvePixelDimensions(aspectRatio, '1080p');
+  const minDim = Math.min(W, H);
+  const mu = minDim / 100;
+
+  const baseScale = Math.max(0.25, Math.min(3.5, layer.scale || 1));
+  const peakDriftScale =
+    layer.motionTarget && layer.motionTarget.dScale > 0
+      ? 1 + layer.motionTarget.dScale
+      : 1;
+  const effScale = baseScale * peakDriftScale;
+  const hScale = Math.max(0.4, Math.min(3.0, layer.heightScale || 1));
+  const rawWidthPct = Math.max(8, Math.min(96, layer.widthPct || 40));
+
+  let unscaledWidthPx = (rawWidthPct / 100) * W;
+  let unscaledHeightPx = 14 * mu;
+
+  if (layer.kind === 'text') {
+    const fontPx = (layer.fontSizeMu || 4.8) * mu;
+    const boxWidthPx = Math.max(100, unscaledWidthPx);
+    const charsPerLine = Math.max(6, boxWidthPx / Math.max(5.5, fontPx * 0.53));
+    const segments = (layer.text || 'Text')
+      .replace(/[*~]/g, '')
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const estLines =
+      segments.length === 0
+        ? 1
+        : segments.reduce(
+            (sum, seg) => sum + Math.max(1, Math.ceil(seg.length / charsPerLine)),
+            0
+          );
+    const lineH =
+      layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 1.38 : 1.2;
+    unscaledHeightPx = (estLines * fontPx * lineH + mu * 1.2) * hScale;
+  } else if (layer.kind === 'metric') {
+    const fontPx = (layer.fontSizeMu || 8) * mu;
+    const labelPx = layer.metricLabel ? 4.6 * mu : 1.2 * mu;
+    unscaledHeightPx = (fontPx * 1.15 + labelPx) * hScale;
+  } else if (layer.kind === 'widget') {
+    const itemCount = layer.widgetData?.items?.length ?? 0;
+    const baseMu = 20.5 + Math.min(5, itemCount) * 2.8;
+    unscaledHeightPx = baseMu * mu * hScale;
+  } else if (layer.kind === 'model3d') {
+    unscaledWidthPx = Math.min(unscaledWidthPx, 30 * mu);
+    unscaledHeightPx = 24.5 * mu * hScale;
+  } else if (layer.kind === 'logo') {
+    unscaledHeightPx = (14 * hScale + (layer.logoCaption ? 4.2 : 0)) * mu;
+  } else if (layer.kind === 'shape') {
+    const sk = layer.shapeKind ?? 'pillLine';
+    if (sk === 'pillLine') unscaledHeightPx = 2.2 * mu * hScale;
+    else if (sk === 'arrowRight') unscaledHeightPx = 6.2 * mu * hScale;
+    else if (sk === 'crosshair') {
+      unscaledWidthPx = Math.min(unscaledWidthPx, 10 * mu * hScale);
+      unscaledHeightPx = 10 * mu * hScale;
+    } else if (sk === 'circleOrb') {
+      const orbPx = Math.min(unscaledWidthPx, 18.5 * mu * hScale);
+      unscaledWidthPx = orbPx;
+      unscaledHeightPx = orbPx;
+    } else {
+      unscaledHeightPx = 14.5 * mu * hScale;
+    }
+  }
+
+  const scaledW = unscaledWidthPx * effScale;
+  const scaledH = unscaledHeightPx * effScale;
+
+  // Axis-aligned bounding expansion for rotated elements
+  const rotDeg =
+    Math.abs(layer.rotationDeg || 0) +
+    (layer.motionTarget ? Math.abs(layer.motionTarget.dRotDeg || 0) : 0);
+  const rad = (Math.min(89, rotDeg % 180) * Math.PI) / 180;
+  const cosR = Math.abs(Math.cos(rad));
+  const sinR = Math.abs(Math.sin(rad));
+  const aabbW = rotDeg > 1 ? scaledW * cosR + scaledH * sinR : scaledW;
+  const aabbH = rotDeg > 1 ? scaledW * sinR + scaledH * cosR : scaledH;
+
+  const widthPct = Math.max(2, (aabbW / W) * 100);
+  const heightPct = Math.max(2, (aabbH / H) * 100);
+
+  const dx = layer.motionTarget?.dxPct ?? 0;
+  const dy = layer.motionTarget?.dyPct ?? 0;
+  const minCenterX = Math.min(layer.x, layer.x + dx);
+  const maxCenterX = Math.max(layer.x, layer.x + dx);
+  const minCenterY = Math.min(layer.y, layer.y + dy);
+  const maxCenterY = Math.max(layer.y, layer.y + dy);
+
+  const left = minCenterX - widthPct / 2;
+  const right = maxCenterX + widthPct / 2;
+  const top = minCenterY - heightPct / 2;
+  const bottom = maxCenterY + heightPct / 2;
+
+  const env = getSafeZoneEnvelope(aspectRatio);
+  const overflowLeft = Math.max(0, env.left - left);
+  const overflowRight = Math.max(0, right - env.right);
+  const overflowTop = Math.max(0, env.top - top);
+  const overflowBottom = Math.max(0, bottom - env.bottom);
+  const maxOverflowPct = Math.max(
+    overflowLeft,
+    overflowRight,
+    overflowTop,
+    overflowBottom
+  );
+
+  // Small 0.45% optical tolerance prevents false-positive jitter on exact boundary alignments
+  const isOutsideSafeZone = maxOverflowPct > 0.45;
+
+  return {
+    left,
+    right,
+    top,
+    bottom,
+    widthPct,
+    heightPct,
+    overflowLeft,
+    overflowRight,
+    overflowTop,
+    overflowBottom,
+    maxOverflowPct,
+    isOutsideSafeZone,
+  };
+}
+
+export interface LayerSafeViolation {
+  beatId: string;
+  beatIndex: number;
+  layerId: string;
+  layerName: string;
+  layerKind: StageLayer['kind'];
+  box: LayerSafeMeasurement;
+  reasons: string[];
+}
+
+export interface SafeZoneAuditResult {
+  envelope: SafeZoneEnvelope;
+  violations: LayerSafeViolation[];
+  violationCount: number;
+  allSafe: boolean;
+}
+
+export function auditBeatSafeZone(
+  beat: BeatNode,
+  aspectRatio: AspectRatio,
+  beatIndex = 0
+): SafeZoneAuditResult {
+  const envelope = getSafeZoneEnvelope(aspectRatio);
+  const violations: LayerSafeViolation[] = [];
+
+  for (const layer of beat.layers) {
+    const box = measureLayerSafeBox(layer, aspectRatio);
+    if (!box.isOutsideSafeZone) continue;
+
+    const reasons: string[] = [];
+    if (box.overflowLeft > 0.45) {
+      reasons.push(`left=${box.left.toFixed(1)}% < ${envelope.left}%`);
+    }
+    if (box.overflowRight > 0.45) {
+      reasons.push(`right=${box.right.toFixed(1)}% > ${envelope.right}%`);
+    }
+    if (box.overflowTop > 0.45) {
+      reasons.push(`top=${box.top.toFixed(1)}% < ${envelope.top}%`);
+    }
+    if (box.overflowBottom > 0.45) {
+      reasons.push(`bottom=${box.bottom.toFixed(1)}% > ${envelope.bottom}%`);
+    }
+
+    violations.push({
+      beatId: beat.id,
+      beatIndex,
+      layerId: layer.id,
+      layerName: layer.name || layer.kind,
+      layerKind: layer.kind,
+      box,
+      reasons,
+    });
+  }
+
+  return {
+    envelope,
+    violations,
+    violationCount: violations.length,
+    allSafe: violations.length === 0,
+  };
+}
+
+export function auditDocSafeZone(doc: MotionDoc): SafeZoneAuditResult {
+  const envelope = getSafeZoneEnvelope(doc.format.aspectRatio);
+  const violations: LayerSafeViolation[] = [];
+  doc.beats.forEach((beat, idx) => {
+    const res = auditBeatSafeZone(beat, doc.format.aspectRatio, idx);
+    violations.push(...res.violations);
+  });
+  return {
+    envelope,
+    violations,
+    violationCount: violations.length,
+    allSafe: violations.length === 0,
+  };
+}
+
+export interface FitSafeZoneOptions {
+  /** Allow automatic resizing (fontSizeMu, widthPct, heightScale, scale) when needed to fit inside the safe zone. Default: true */
+  allowResize?: boolean;
+  /** Skip locked beats/layers (true during AI auto-heal; false when user clicks 1-click Fit Safe Zone). Default: false */
+  respectLocks?: boolean;
+  /** Separate overlapping stacked elements inside the safe envelope. Default: true */
+  decollide?: boolean;
+}
+
+export interface FitSafeZoneResult {
+  beat: BeatNode;
+  changedLayers: number;
+  resizedLayers: number;
+  notes: string[];
+}
+
+function clampSingleLayerToSafeEnvelope(
+  layer: StageLayer,
+  env: SafeZoneEnvelope,
+  allowResize: boolean
+): { layer: StageLayer; changed: boolean; resized: boolean } {
+  let next: StageLayer = { ...layer };
+  let resized = false;
+
+  const maxAllowedW = env.widthPct - 0.8;
+  const maxAllowedH = env.heightPct - 0.8;
+
+  if (allowResize) {
+    // 1. Fit horizontal width first (widening narrow multi-line text in 16:9 if needed, or shrinking oversized widthPct/scale)
+    let box = measureLayerSafeBox(next, env.aspectRatio);
+
+    if (box.widthPct > maxAllowedW) {
+      if (next.kind !== 'model3d' && next.widthPct > maxAllowedW) {
+        next = { ...next, widthPct: Number(Math.max(12, maxAllowedW).toFixed(1)) };
+        resized = true;
+        box = measureLayerSafeBox(next, env.aspectRatio);
+      }
+      if (box.widthPct > maxAllowedW) {
+        const factor = Math.max(0.32, (maxAllowedW - 0.4) / box.widthPct);
+        next = {
+          ...next,
+          scale: Number(Math.max(0.3, (next.scale || 1) * factor).toFixed(3)),
+        };
+        resized = true;
+      }
+    }
+
+    // 2. Fit vertical height if single element exceeds safe height
+    box = measureLayerSafeBox(next, env.aspectRatio);
+    if (box.heightPct > maxAllowedH) {
+      // If text is narrow and wrapping onto many lines, widen widthPct inside safe bounds first!
+      if (next.kind === 'text' && next.widthPct < env.widthPct - 6) {
+        const wider = Math.min(env.widthPct - 2, Math.max(next.widthPct, 74));
+        next = { ...next, widthPct: Number(wider.toFixed(1)) };
+        resized = true;
+        box = measureLayerSafeBox(next, env.aspectRatio);
+      }
+
+      if (box.heightPct > maxAllowedH) {
+        const ratio = (maxAllowedH - 0.6) / box.heightPct;
+        if (next.kind === 'text' || next.kind === 'metric') {
+          const minMu =
+            next.textRole === 'subtitle' || next.textRole === 'caption' ? 2.1 : 2.8;
+          const nextMu = Math.max(minMu, next.fontSizeMu * ratio);
+          next = { ...next, fontSizeMu: Number(nextMu.toFixed(2)) };
+          resized = true;
+          box = measureLayerSafeBox(next, env.aspectRatio);
+        } else if (next.kind === 'widget') {
+          const nextHs = Math.max(0.68, (next.heightScale || 1) * Math.max(0.68, ratio));
+          next = { ...next, heightScale: Number(nextHs.toFixed(2)) };
+          resized = true;
+          box = measureLayerSafeBox(next, env.aspectRatio);
+        }
+
+        if (box.heightPct > maxAllowedH) {
+          const scaleRatio = (maxAllowedH - 0.6) / box.heightPct;
+          next = {
+            ...next,
+            scale: Number(Math.max(0.3, (next.scale || 1) * scaleRatio).toFixed(3)),
+          };
+          resized = true;
+        }
+      }
+    }
+  }
+
+  // 3. Clamp motionTarget drift so animation trajectory also stays inside safe zone
+  let box = measureLayerSafeBox(next, env.aspectRatio);
+  if (next.motionTarget) {
+    let { dxPct, dyPct, dScale } = next.motionTarget;
+    if (allowResize && dScale > 0 && (box.widthPct > maxAllowedW || box.heightPct > maxAllowedH)) {
+      dScale = 0;
+      resized = true;
+    }
+    const maxSpanX = Math.max(0, env.widthPct - box.widthPct);
+    const maxSpanY = Math.max(0, env.heightPct - box.heightPct);
+    if (Math.abs(dxPct) > maxSpanX) {
+      dxPct = Number((Math.sign(dxPct) * maxSpanX).toFixed(1));
+    }
+    if (Math.abs(dyPct) > maxSpanY) {
+      dyPct = Number((Math.sign(dyPct) * maxSpanY).toFixed(1));
+    }
+    next = {
+      ...next,
+      motionTarget: { ...next.motionTarget, dxPct, dyPct, dScale },
+    };
+    box = measureLayerSafeBox(next, env.aspectRatio);
+  }
+
+  // 4. Clamp center (x, y) so full bounding box (including drift) stays strictly inside [left..right] x [top..bottom]
+  const dx = next.motionTarget?.dxPct ?? 0;
+  const dy = next.motionTarget?.dyPct ?? 0;
+  const halfW = box.widthPct / 2;
+  const halfH = box.heightPct / 2;
+
+  const minX = env.left + halfW - Math.min(0, dx);
+  const maxX = env.right - halfW - Math.max(0, dx);
+  const minY = env.top + halfH - Math.min(0, dy);
+  const maxY = env.bottom - halfH - Math.max(0, dy);
+
+  const safeCenterX =
+    minX <= maxX ? Math.max(minX, Math.min(maxX, next.x)) : (env.left + env.right) / 2;
+  const safeCenterY =
+    minY <= maxY ? Math.max(minY, Math.min(maxY, next.y)) : (env.top + env.bottom) / 2;
+
+  next = {
+    ...next,
+    x: Number(safeCenterX.toFixed(2)),
+    y: Number(safeCenterY.toFixed(2)),
+  };
+
+  const changed =
+    resized ||
+    Math.abs(next.x - layer.x) > 0.05 ||
+    Math.abs(next.y - layer.y) > 0.05 ||
+    next.widthPct !== layer.widthPct ||
+    next.fontSizeMu !== layer.fontSizeMu ||
+    next.scale !== layer.scale ||
+    next.heightScale !== layer.heightScale;
+
+  return { layer: next, changed, resized };
+}
+
+function compressLayerVertically(layer: StageLayer, factor: number): StageLayer {
+  const f = Math.max(0.55, Math.min(0.99, factor));
+  if (layer.kind === 'text' || layer.kind === 'metric') {
+    const minMu =
+      layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 2.1 : 2.9;
+    const targetMu = layer.fontSizeMu * f;
+    if (targetMu >= minMu) {
+      return { ...layer, fontSizeMu: Number(targetMu.toFixed(2)) };
+    }
+    const remFactor = targetMu / minMu;
+    return {
+      ...layer,
+      fontSizeMu: minMu,
+      scale: Number(Math.max(0.55, (layer.scale || 1) * remFactor).toFixed(3)),
+    };
+  }
+  if (layer.kind === 'widget') {
+    const targetHs = (layer.heightScale || 1) * Math.sqrt(f);
+    const clampedHs = Math.max(0.7, targetHs);
+    const scaleMul = f / (clampedHs / (layer.heightScale || 1));
+    return {
+      ...layer,
+      heightScale: Number(clampedHs.toFixed(2)),
+      scale: Number(Math.max(0.55, (layer.scale || 1) * scaleMul).toFixed(3)),
+    };
+  }
+  return {
+    ...layer,
+    scale: Number(Math.max(0.45, (layer.scale || 1) * f).toFixed(3)),
+  };
+}
+
+/**
+ * Fits all layers of a single beat strictly inside `getSafeZoneEnvelope(aspectRatio)`,
+ * resizing oversized or crowded elements when `allowResize !== false` and resolving
+ * vertical lane collisions so clamping into the safe zone never crushes elements together.
+ */
+export function fitBeatToSafeZone(
+  beat: BeatNode,
+  aspectRatio: AspectRatio,
+  opts: FitSafeZoneOptions = {}
+): FitSafeZoneResult {
+  const allowResize = opts.allowResize ?? true;
+  const respectLocks = opts.respectLocks ?? false;
+  const decollide = opts.decollide ?? true;
+
+  if (respectLocks && beat.locked) {
+    return { beat, changedLayers: 0, resizedLayers: 0, notes: [] };
+  }
+
+  const env = getSafeZoneEnvelope(aspectRatio);
+  const notes: string[] = [];
+  let changedLayers = 0;
+  let resizedLayers = 0;
+
+  // Pass 1: Fit each individual layer's width, height & coordinates into the safe envelope
+  let layers = beat.layers.map((lyr) => {
+    if (respectLocks && lyr.locked) return lyr;
+    const res = clampSingleLayerToSafeEnvelope(lyr, env, allowResize);
+    if (res.changed) changedLayers++;
+    if (res.resized) resizedLayers++;
+    return res.layer;
+  });
+
+  // Pass 2: Vertical lane de-collision & ensemble height compression inside [env.top, env.bottom]
+  if (decollide && layers.length >= 2) {
+    const isWide =
+      aspectRatio === '16:9' || aspectRatio === '4:3' || aspectRatio === '5:4';
+
+    // Partition non-decorative layers into horizontal lanes
+    const lanes: number[][] = isWide ? [[], [], []] : [[]];
+    layers.forEach((lyr, idx) => {
+      if (respectLocks && lyr.locked) return;
+      // Decorative full-bleed rounded frames shouldn't push text stacks around
+      if (lyr.kind === 'shape' && lyr.shapeKind === 'frameBox') return;
+      if (!isWide) {
+        lanes[0].push(idx);
+      } else {
+        const laneIdx = lyr.x < 45 ? 0 : lyr.x > 55 ? 2 : 1;
+        lanes[laneIdx].push(idx);
+      }
+    });
+
+    for (const lane of lanes) {
+      if (lane.length < 2) continue;
+      lane.sort((a, b) => layers[a].y - layers[b].y);
+
+      const minGap = lane.length >= 4 ? 2.0 : 2.6;
+      const availSpan = env.heightPct - 0.8;
+
+      let boxes = lane.map((idx) => measureLayerSafeBox(layers[idx], aspectRatio));
+      let neededSpan =
+        boxes.reduce((sum, b) => sum + b.heightPct, 0) +
+        minGap * (lane.length - 1);
+
+      // Up to 2 proportional ensemble compression iterations so dense stacks genuinely fit inside safe height!
+      if (allowResize && neededSpan > availSpan) {
+        for (let iter = 0; iter < 2 && neededSpan > availSpan; iter++) {
+          const shrink = Math.max(0.58, (availSpan - 0.6) / neededSpan);
+          for (const idx of lane) {
+            layers[idx] = compressLayerVertically(layers[idx], shrink);
+          }
+          resizedLayers += lane.length;
+          boxes = lane.map((idx) => measureLayerSafeBox(layers[idx], aspectRatio));
+          neededSpan =
+            boxes.reduce((sum, b) => sum + b.heightPct, 0) +
+            minGap * (lane.length - 1);
+        }
+        notes.push(
+          `Compacted ${lane.length}-layer stack to fit ${aspectRatio} safe height (${env.top}%–${env.bottom}%)`
+        );
+      }
+
+      // Check whether any pair in this lane actually overlaps vertically (or protrudes after Pass 1)
+      let hasVerticalOverlap = false;
+      for (let k = 1; k < lane.length; k++) {
+        // Only treat as colliding if their horizontal ranges actually overlap!
+        const horizOverlap =
+          Math.min(boxes[k - 1].right, boxes[k].right) -
+          Math.max(boxes[k - 1].left, boxes[k].left);
+        if (horizOverlap > 3 && boxes[k].top < boxes[k - 1].bottom + minGap - 0.35) {
+          hasVerticalOverlap = true;
+          break;
+        }
+      }
+
+      if (hasVerticalOverlap) {
+        const effectiveGap =
+          neededSpan <= availSpan
+            ? minGap
+            : Math.max(
+                0.6,
+                (availSpan - boxes.reduce((s, b) => s + b.heightPct, 0)) /
+                  Math.max(1, lane.length - 1)
+              );
+
+        const tops: number[] = [boxes[0].top];
+        for (let k = 1; k < lane.length; k++) {
+          const prevBottom = tops[k - 1] + boxes[k - 1].heightPct;
+          tops.push(Math.max(boxes[k].top, prevBottom + effectiveGap));
+        }
+
+        const rawTop = tops[0];
+        const rawBottom = tops[lane.length - 1] + boxes[lane.length - 1].heightPct;
+        const totalSpan = rawBottom - rawTop;
+
+        let targetTop = rawTop;
+        if (totalSpan >= availSpan) {
+          targetTop = env.top + 0.4;
+        } else if (rawTop < env.top + 0.3) {
+          targetTop = env.top + 0.4;
+        } else if (rawBottom > env.bottom - 0.3) {
+          targetTop = Math.max(env.top + 0.4, env.bottom - 0.4 - totalSpan);
+        }
+
+        const shiftY = targetTop - rawTop;
+        lane.forEach((layerIdx, k) => {
+          const nextCenterY = tops[k] + shiftY + boxes[k].heightPct / 2;
+          layers[layerIdx] = {
+            ...layers[layerIdx],
+            y: Number(nextCenterY.toFixed(2)),
+          };
+        });
+      }
+    }
+  }
+
+  // Pass 3: Final strict safe-envelope guarantee pass on every unlocked layer
+  layers = layers.map((lyr, idx) => {
+    if (respectLocks && lyr.locked) return lyr;
+    const finalPass = clampSingleLayerToSafeEnvelope(lyr, env, allowResize);
+    const orig = beat.layers[idx];
+    if (
+      Math.abs(finalPass.layer.x - orig.x) > 0.2 ||
+      Math.abs(finalPass.layer.y - orig.y) > 0.2 ||
+      finalPass.layer.scale !== orig.scale ||
+      finalPass.layer.fontSizeMu !== orig.fontSizeMu ||
+      finalPass.layer.widthPct !== orig.widthPct
+    ) {
+      notes.push(
+        `Fitted "${finalPass.layer.name || finalPass.layer.kind}" into ${aspectRatio} safe zone`
+      );
+    }
+    return finalPass.layer;
+  });
+
+  // Recount accurate changed layers against original beat
+  changedLayers = layers.filter((l, i) => {
+    const o = beat.layers[i];
+    return (
+      Math.abs(l.x - o.x) > 0.05 ||
+      Math.abs(l.y - o.y) > 0.05 ||
+      l.widthPct !== o.widthPct ||
+      l.fontSizeMu !== o.fontSizeMu ||
+      l.scale !== o.scale ||
+      l.heightScale !== o.heightScale
+    );
+  }).length;
+
+  return {
+    beat: { ...beat, layers },
+    changedLayers,
+    resizedLayers,
+    notes,
+  };
+}
+
+export function fitDocToSafeZone(
+  doc: MotionDoc,
+  opts: FitSafeZoneOptions & { onlyBeatId?: string | null } = {}
+): {
+  doc: MotionDoc;
+  changedBeats: number;
+  changedLayers: number;
+  resizedLayers: number;
+  notes: string[];
+} {
+  let changedBeats = 0;
+  let changedLayers = 0;
+  let resizedLayers = 0;
+  const notes: string[] = [];
+
+  const nextBeats = doc.beats.map((beat, idx) => {
+    if (opts.onlyBeatId && beat.id !== opts.onlyBeatId) {
+      return beat;
+    }
+    const res = fitBeatToSafeZone(beat, doc.format.aspectRatio, opts);
+    if (res.changedLayers > 0) {
+      changedBeats++;
+      changedLayers += res.changedLayers;
+      resizedLayers += res.resizedLayers;
+      notes.push(...res.notes.map((n) => `Beat ${idx + 1}: ${n}`));
+    }
+    return res.beat;
+  });
+
+  return {
+    doc: { ...doc, beats: nextBeats },
+    changedBeats,
+    changedLayers,
+    resizedLayers,
+    notes,
+  };
+}
+
+/**
+ * Maps a beat cleanly from `fromAspect` to `toAspect` (`9:16` <-> `16:9` <-> `1:1` <-> `4:5` <-> `5:4` <-> `4:3`)
+ * and finishes with `fitBeatToSafeZone(reflowedBeat, toAspect)` so ZERO elements ever extend
+ * outside the new aspect ratio's Safe Zone!
+ */
+export function transformBeatForAspectRatio(
+  beat: BeatNode,
+  fromAspect: AspectRatio,
+  toAspect: AspectRatio,
+  isFinalCta = false
+): BeatNode {
+  if (fromAspect === toAspect) {
+    return fitBeatToSafeZone(beat, toAspect, {
+      allowResize: true,
+      respectLocks: false,
+      decollide: true,
+    }).beat;
+  }
+
+  const fromEnv = getSafeZoneEnvelope(fromAspect);
+  const toEnv = getSafeZoneEnvelope(toAspect);
+
+  const isWideTarget =
+    toAspect === '16:9' || toAspect === '4:3' || toAspect === '5:4';
+  const isPortraitTarget = toAspect === '9:16' || toAspect === '4:5';
+  const isSquareTarget = toAspect === '1:1';
+
+  // Helper: map normalized position within `fromEnv` into `toEnv`
+  const mapSafeCoord = (x: number, y: number): { x: number; y: number } => {
+    const ux = (x - fromEnv.left) / Math.max(1, fromEnv.widthPct);
+    const uy = (y - fromEnv.top) / Math.max(1, fromEnv.heightPct);
+    return {
+      x: Number((toEnv.left + Math.max(0.05, Math.min(0.95, ux)) * toEnv.widthPct).toFixed(1)),
+      y: Number((toEnv.top + Math.max(0.05, Math.min(0.95, uy)) * toEnv.heightPct).toFixed(1)),
+    };
+  };
+
+  let candidateBeat: BeatNode = beat;
+
+  if (isFinalCta || beat.layers.length <= 1) {
+    candidateBeat = {
+      ...beat,
+      layers: beat.layers.map((l) => {
+        const mapped = mapSafeCoord(l.x, l.y);
+        const nextWidth = isPortraitTarget
+          ? Math.min(82, Math.max(l.widthPct, l.kind === 'text' ? 76 : l.widthPct))
+          : isWideTarget
+          ? Math.min(72, l.widthPct)
+          : Math.min(78, l.widthPct);
+        return {
+          ...l,
+          x: Math.abs(l.x - 50) <= 4 ? 50 : mapped.x,
+          y: Math.abs(l.y - 50) <= 4 ? 50 : mapped.y,
+          widthPct: nextWidth,
+        };
+      }),
+    };
+  } else {
+    const indexed = beat.layers.map((l, idx) => ({ l, idx }));
+    const textItems = indexed
+      .filter(({ l }) => l.kind === 'text')
+      .sort((a, c) => a.l.y - c.l.y || a.idx - c.idx);
+    const visualItems = indexed
+      .filter(({ l }) => l.kind !== 'text' && l.kind !== 'shape')
+      .sort((a, c) => a.l.y - c.l.y || a.l.x - c.l.x || a.idx - c.idx);
+    const shapeItems = indexed.filter(({ l }) => l.kind === 'shape');
+
+    if (isWideTarget) {
+      const patchedById = new Map<string, StageLayer>();
+
+      if (textItems.length >= 1 && textItems.length <= 2 && visualItems.length === 1) {
+        if (textItems.length === 1) {
+          const t0 = textItems[0].l;
+          patchedById.set(t0.id, {
+            ...t0,
+            x: 30,
+            y: 48,
+            widthPct: 40,
+            align: 'left',
+            fontSizeMu: Math.min(t0.fontSizeMu, 6.0),
+          });
+        } else {
+          const head = textItems[0].l;
+          const sub = textItems[1].l;
+          patchedById.set(head.id, {
+            ...head,
+            x: 28,
+            y: 35,
+            widthPct: 40,
+            align: 'left',
+            fontSizeMu: Math.min(head.fontSizeMu, 5.6),
+          });
+          patchedById.set(sub.id, {
+            ...sub,
+            x: 28,
+            y: 62,
+            widthPct: 40,
+            align: 'left',
+            fontSizeMu: Math.min(sub.fontSizeMu, 2.4),
+          });
+        }
+        const vis = visualItems[0].l;
+        patchedById.set(vis.id, {
+          ...vis,
+          x: 74,
+          y: 49,
+          widthPct: 38,
+          heightScale:
+            vis.kind === 'widget' ? Math.min(vis.heightScale || 1, 0.92) : vis.heightScale,
+        });
+        shapeItems.forEach(({ l }) =>
+          patchedById.set(l.id, {
+            ...l,
+            x: 28,
+            y: 77,
+            widthPct: Math.min(32, l.widthPct),
+          })
+        );
+        candidateBeat = {
+          ...beat,
+          layers: beat.layers.map((l) => patchedById.get(l.id) ?? l),
+        };
+      } else if (textItems.length <= 2 && visualItems.length === 2) {
+        if (textItems.length === 1) {
+          const t0 = textItems[0].l;
+          patchedById.set(t0.id, {
+            ...t0,
+            x: 50,
+            y: 22,
+            widthPct: 80,
+            align: 'center',
+            fontSizeMu: Math.min(t0.fontSizeMu, 5.0),
+          });
+        } else if (textItems.length === 2) {
+          const head = textItems[0].l;
+          const sub = textItems[1].l;
+          patchedById.set(head.id, {
+            ...head,
+            x: 50,
+            y: 20,
+            widthPct: 80,
+            align: 'center',
+            fontSizeMu: Math.min(head.fontSizeMu, 4.7),
+          });
+          patchedById.set(sub.id, {
+            ...sub,
+            x: 50,
+            y: 35,
+            widthPct: 74,
+            align: 'center',
+            fontSizeMu: Math.min(sub.fontSizeMu, 2.2),
+          });
+        }
+        const cardY = textItems.length === 0 ? 49 : textItems.length === 1 ? 60 : 65;
+        patchedById.set(visualItems[0].l.id, {
+          ...visualItems[0].l,
+          x: 27,
+          y: cardY,
+          widthPct: 40,
+          heightScale:
+            visualItems[0].l.kind === 'widget'
+              ? Math.min(visualItems[0].l.heightScale || 1, 0.85)
+              : visualItems[0].l.heightScale,
+        });
+        patchedById.set(visualItems[1].l.id, {
+          ...visualItems[1].l,
+          x: 73,
+          y: cardY,
+          widthPct: 40,
+          heightScale:
+            visualItems[1].l.kind === 'widget'
+              ? Math.min(visualItems[1].l.heightScale || 1, 0.85)
+              : visualItems[1].l.heightScale,
+        });
+        shapeItems.forEach(({ l }) => {
+          const m = mapSafeCoord(l.x, l.y);
+          patchedById.set(l.id, { ...l, x: m.x, y: m.y, widthPct: Math.min(36, l.widthPct) });
+        });
+        candidateBeat = {
+          ...beat,
+          layers: beat.layers.map((l) => patchedById.get(l.id) ?? l),
+        };
+      } else if (visualItems.length >= 3) {
+        const hasText = textItems.length > 0;
+        if (hasText) {
+          const head = textItems[0].l;
+          patchedById.set(head.id, {
+            ...head,
+            x: 50,
+            y: 18,
+            widthPct: 80,
+            align: 'center',
+            fontSizeMu: Math.min(head.fontSizeMu, 4.3),
+          });
+          textItems.slice(1).forEach(({ l }, ti) => {
+            patchedById.set(l.id, {
+              ...l,
+              x: 50,
+              y: 29 + ti * 8,
+              widthPct: 74,
+              align: 'center',
+              fontSizeMu: Math.min(l.fontSizeMu, 2.1),
+            });
+          });
+        }
+        if (visualItems.length === 3) {
+          const rowY = hasText ? 62 : 49;
+          const xs = [21, 50, 79];
+          visualItems.forEach(({ l }, vi) => {
+            patchedById.set(l.id, {
+              ...l,
+              x: xs[vi],
+              y: rowY,
+              widthPct: 26,
+              heightScale:
+                l.kind === 'widget' ? Math.min(l.heightScale || 1, 0.82) : l.heightScale,
+            });
+          });
+        } else {
+          const topRowY = hasText ? 46 : 33;
+          const botRowY = hasText ? 73 : 69;
+          visualItems.forEach(({ l }, vi) => {
+            const col = vi % 2;
+            const row = Math.floor(vi / 2);
+            patchedById.set(l.id, {
+              ...l,
+              x: col === 0 ? 29 : 71,
+              y: row === 0 ? topRowY : botRowY,
+              widthPct: 37,
+              heightScale:
+                l.kind === 'widget' ? Math.min(l.heightScale || 1, 0.76) : l.heightScale,
+            });
+          });
+        }
+        shapeItems.forEach(({ l }) => {
+          const m = mapSafeCoord(l.x, l.y);
+          patchedById.set(l.id, { ...l, x: m.x, y: m.y, widthPct: Math.min(34, l.widthPct) });
+        });
+        candidateBeat = {
+          ...beat,
+          layers: beat.layers.map((l) => patchedById.get(l.id) ?? l),
+        };
+      } else {
+        // Custom freeform / multi-text composition -> map proportionally into widescreen safe zone
+        candidateBeat = {
+          ...beat,
+          layers: beat.layers.map((l) => {
+            const m = mapSafeCoord(l.x, l.y);
+            return {
+              ...l,
+              x: Math.abs(l.x - 50) <= 4 ? 50 : m.x,
+              y: m.y,
+              widthPct: Math.min(76, l.widthPct),
+            };
+          }),
+        };
+      }
+    } else if (isSquareTarget && visualItems.length === 2 && textItems.length <= 2) {
+      const patchedById = new Map<string, StageLayer>();
+      if (textItems[0]) {
+        patchedById.set(textItems[0].l.id, {
+          ...textItems[0].l,
+          x: 50,
+          y: 22,
+          widthPct: 80,
+          align: 'center',
+          fontSizeMu: Math.min(textItems[0].l.fontSizeMu, 5.2),
+        });
+      }
+      if (textItems[1]) {
+        patchedById.set(textItems[1].l.id, {
+          ...textItems[1].l,
+          x: 50,
+          y: 37,
+          widthPct: 76,
+          align: 'center',
+          fontSizeMu: Math.min(textItems[1].l.fontSizeMu, 2.3),
+        });
+      }
+      const rowY = textItems.length >= 2 ? 65 : 58;
+      patchedById.set(visualItems[0].l.id, {
+        ...visualItems[0].l,
+        x: 29,
+        y: rowY,
+        widthPct: 38,
+      });
+      patchedById.set(visualItems[1].l.id, {
+        ...visualItems[1].l,
+        x: 71,
+        y: rowY,
+        widthPct: 38,
+      });
+      shapeItems.forEach(({ l }) => {
+        const m = mapSafeCoord(l.x, l.y);
+        patchedById.set(l.id, { ...l, x: m.x, y: m.y, widthPct: Math.min(38, l.widthPct) });
+      });
+      candidateBeat = {
+        ...beat,
+        layers: beat.layers.map((l) => patchedById.get(l.id) ?? l),
+      };
+    } else if (isPortraitTarget) {
+      // Reflowing into 9:16 or 4:5 portrait -> clean centered vertical stack inside safe envelope
+      const ordered = [...textItems, ...visualItems, ...shapeItems].map(({ l }) => ({
+        ...l,
+        x: 50,
+        widthPct:
+          l.kind === 'model3d'
+            ? 56
+            : l.kind === 'shape'
+            ? Math.min(44, l.widthPct)
+            : Math.min(82, Math.max(l.widthPct, l.kind === 'text' ? 78 : 74)),
+        ...(l.kind === 'text' || l.kind === 'metric' ? { align: 'center' as const } : {}),
+      }));
+
+      const step = toEnv.heightPct / Math.max(1, ordered.length);
+      const byId = new Map<string, StageLayer>();
+      ordered.forEach((l, k) => {
+        const cy = toEnv.top + step * (k + 0.5);
+        byId.set(l.id, { ...l, y: Number(cy.toFixed(1)) });
+      });
+      candidateBeat = {
+        ...beat,
+        layers: beat.layers.map((l) => byId.get(l.id) ?? l),
+      };
+    } else {
+      candidateBeat = {
+        ...beat,
+        layers: beat.layers.map((l) => {
+          const m = mapSafeCoord(l.x, l.y);
+          return {
+            ...l,
+            x: Math.abs(l.x - 50) <= 4 ? 50 : m.x,
+            y: m.y,
+            widthPct: Math.min(toEnv.widthPct - 4, l.widthPct),
+          };
+        }),
+      };
+    }
+  }
+
+  // Final Ironclad Guarantee: fit & resize every layer inside `toAspect`'s Safe Zone Envelope!
+  return fitBeatToSafeZone(candidateBeat, toAspect, {
+    allowResize: true,
+    respectLocks: false,
+    decollide: true,
+  }).beat;
+}
+
+export function transformDocAspectRatio(doc: MotionDoc, toAspect: AspectRatio): MotionDoc {
+  const fromAspect = doc.format.aspectRatio;
+  return {
+    ...doc,
+    format: { ...doc.format, aspectRatio: toAspect },
+    beats: doc.beats.map((b, idx) => {
+      const isFinalCta = idx === doc.beats.length - 1 && b.role === 'cta';
+      return transformBeatForAspectRatio(b, fromAspect, toAspect, isFinalCta);
+    }),
+  };
+}

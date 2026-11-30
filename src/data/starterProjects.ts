@@ -1,4 +1,13 @@
+import { fitDocToSafeZone } from '../ops/safeZoneEngine';
 import { motionDocSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+
+function parseStarterDoc(raw: unknown): MotionDoc {
+  return fitDocToSafeZone(motionDocSchema.parse(raw), {
+    allowResize: true,
+    respectLocks: false,
+    decollide: true,
+  }).doc;
+}
 
 export interface StarterTemplate {
   id: string;
@@ -18,7 +27,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     id: 'longest-war-335-years',
     label: 'The Longest War in Human History',
     tagline: '16:9 · 60s Archival Documentary · Admiralty Brass & Delft Blue · 12 Beats',
-    doc: motionDocSchema.parse({
+    doc: parseStarterDoc({
       title: 'The Longest War in Human History',
       templateId: 'longest-war-335-years',
       renderMode: 'hybridCinema',
@@ -787,11 +796,16 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     id: 'editorial-pacing-9x16',
     label: 'Editorial Pacing Essay',
     tagline: '9:16 · Instrument Serif · Warm Paper + Swiss Grid · 5 Beats',
-    doc: motionDocSchema.parse({
+    doc: parseStarterDoc({
       title: 'Why Intentional Pacing Wins',
       templateId: 'editorial-pacing-9x16',
       renderMode: '2.5dSpatial',
       format: { aspectRatio: '9:16', resolutionTier: '1080p', fps: 30, posterizeFps: 0, seamlessLoop: false },
+      brandKit: {
+        name: 'Editorial Press',
+        accent: '#C84B31',
+        secondary: '#2D6A4F',
+      },
       background: {
         family: 'grid',
         preset: 'swissHairlineGrid',
@@ -982,11 +996,16 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     id: 'saas-launch-16x9',
     label: 'Edge Release Pipeline',
     tagline: '16:9 · Precision Grotesk · Obsidian + Silk Shader · 4 Beats',
-    doc: motionDocSchema.parse({
+    doc: parseStarterDoc({
       title: 'Zero-Friction Edge Deploys',
       templateId: 'saas-launch-16x9',
       renderMode: '2.5dSpatial',
       format: { aspectRatio: '16:9', resolutionTier: '1080p', fps: 60, posterizeFps: 0, seamlessLoop: false },
+      brandKit: {
+        name: 'Edge Cloud',
+        accent: '#38BDF8',
+        secondary: '#818CF8',
+      },
       background: {
         family: 'shader',
         preset: 'silkFolds',
@@ -1136,11 +1155,16 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     id: 'tactile-clay-1x1',
     label: 'Tactile Domino Teaser',
     tagline: '1:1 · Bricolage Grotesque · Watercolor Rag + Stop-Motion 12fps',
-    doc: motionDocSchema.parse({
+    doc: parseStarterDoc({
       title: 'Small Habits Compound',
       templateId: 'tactile-clay-1x1',
       renderMode: '3dTactileClay',
       format: { aspectRatio: '1:1', resolutionTier: '1080p', fps: 24, posterizeFps: 12, seamlessLoop: true },
+      brandKit: {
+        name: 'Atelier Clay',
+        accent: '#E05A47',
+        secondary: '#2A9D8F',
+      },
       background: {
         family: 'materialStock',
         preset: 'cottonRagWatercolor',
@@ -1269,11 +1293,16 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     id: 'sdf-hardware-3d-9x16',
     label: 'SDF Hardware & Focus Dome 3D',
     tagline: '9:16 · Volumetric SDF Hardware Pod + Glass Focus Dome · 3 Beats',
-    doc: motionDocSchema.parse({
+    doc: parseStarterDoc({
       title: 'Acoustic Hardware Reveal',
       templateId: 'sdf-hardware-3d-9x16',
       renderMode: 'hybridCinema',
       format: { aspectRatio: '9:16', resolutionTier: '1080p', fps: 30, seamlessLoop: true },
+      brandKit: {
+        name: 'Acoustic Lab',
+        accent: '#F97316',
+        secondary: '#22D3EE',
+      },
       background: {
         family: 'threeWorld',
         preset: 'orbitalRings3D',
@@ -1403,11 +1432,16 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     id: 'swiss-metric-4x5',
     label: 'Swiss FinTech Metric Story',
     tagline: '4:5 · Space Grotesk · Brushed Titanium + Odometer · 3 Beats',
-    doc: motionDocSchema.parse({
+    doc: parseStarterDoc({
       title: 'Q4 Settlement Speed',
       templateId: 'swiss-metric-4x5',
       renderMode: '2.5dSpatial',
       format: { aspectRatio: '4:5', resolutionTier: '1080p', fps: 30, posterizeFps: 0, seamlessLoop: false },
+      brandKit: {
+        name: 'Zurich Ledger',
+        accent: '#10B981',
+        secondary: '#0EA5E9',
+      },
       background: {
         family: 'materialStock',
         preset: 'brushedTitanium',

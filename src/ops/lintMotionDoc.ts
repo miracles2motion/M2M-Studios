@@ -1,5 +1,11 @@
 import { resolveAccessibleStagePalette } from '../stage/stageContrast';
 import {
+  auditBeatSafeZone,
+  fitBeatToSafeZone,
+  getSafeZoneEnvelope,
+  measureLayerSafeBox,
+} from './safeZoneEngine';
+import {
   isDarkStageMood,
   normalizeMotionDoc,
   resolvePixelDimensions,
@@ -13,50 +19,14 @@ export function estimateLayerBoxPct(
   layer: StageLayer,
   aspectRatio: AspectRatio
 ): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
-  const { width: W, height: H } = resolvePixelDimensions(aspectRatio, '1080p');
-  const mu = Math.min(W, H) / 100;
-  const effScale = Math.min(1.5, Math.max(0.4, layer.scale || 1));
-  const wPct = Math.min(94, Math.max(8, (layer.widthPct || 40) * (layer.kind === 'model3d' ? 1 : 1)));
-
-  let hPct = 14;
-  if (layer.kind === 'text') {
-    const fontPx = (layer.fontSizeMu || 4.5) * mu;
-    const boxWidthPx = Math.max(120, (wPct / 100) * W);
-    const charsPerLine = Math.max(7, boxWidthPx / Math.max(6, fontPx * 0.51));
-    const segments = (layer.text || '')
-      .replace(/[*~]/g, '')
-      .split('/')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const estLines =
-      segments.length === 0
-        ? 1
-        : segments.reduce((sum, seg) => sum + Math.max(1, Math.ceil(seg.length / charsPerLine)), 0);
-    const lineH = layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 1.38 : 1.18;
-    const heightPx = estLines * fontPx * lineH * Math.max(0.8, layer.heightScale || 1);
-    hPct = (heightPx / H) * 100;
-  } else if (layer.kind === 'metric') {
-    const fontPx = (layer.fontSizeMu || 8) * mu;
-    hPct = ((fontPx * 1.48) / H) * 100;
-  } else if (layer.kind === 'widget') {
-    const itemCount = layer.widgetData?.items?.length ?? 0;
-    const basePx = 220 + Math.min(5, itemCount) * 30;
-    hPct = ((basePx * Math.max(0.75, layer.heightScale || 1)) / H) * 100;
-  } else if (layer.kind === 'model3d') {
-    hPct = ((310 * effScale) / H) * 100;
-  } else if (layer.kind === 'shape') {
-    hPct = layer.shapeKind === 'pillLine' ? 2.2 : ((150 * (layer.heightScale || 1)) / H) * 100;
-  }
-
-  const halfW = wPct / 2;
-  const halfH = hPct / 2;
+  const m = measureLayerSafeBox(layer, aspectRatio);
   return {
-    left: layer.x - halfW,
-    right: layer.x + halfW,
-    top: layer.y - halfH,
-    bottom: layer.y + halfH,
-    widthPct: wPct,
-    heightPct: hPct,
+    left: m.left,
+    right: m.right,
+    top: m.top,
+    bottom: m.bottom,
+    widthPct: m.widthPct,
+    heightPct: m.heightPct,
   };
 }
 
@@ -209,18 +179,16 @@ export function lintMotionDoc(rawDoc: MotionDoc): QAReport {
       penalty += 8;
     }
 
-    for (const layer of beat.layers) {
-      const box = estimateLayerBoxPct(layer, doc.format.aspectRatio);
-      if (layer.x < 4 || layer.x > 96 || layer.y < 4 || layer.y > 96 || box.left < 1.5 || box.right > 98.5) {
-        checks.push({
-          id: `clip-${layer.id}`,
-          severity: 'warn',
-          category: 'spatial',
-          beatId: beat.id,
-          message: `Beat ${idx + 1} layer "${layer.name}" (${Math.round(box.left)}%..${Math.round(box.right)}%) bleeds past safe frame margin.`,
-        });
-        penalty += 4;
-      }
+    const safeAudit = auditBeatSafeZone(beat, doc.format.aspectRatio, idx);
+    for (const v of safeAudit.violations) {
+      checks.push({
+        id: `safe-${v.layerId}`,
+        severity: 'warn',
+        category: 'spatial',
+        beatId: beat.id,
+        message: `Beat ${idx + 1} "${v.layerName}" extends past ${doc.format.aspectRatio} Safe Zone (${v.reasons.join(', ')}).`,
+      });
+      penalty += 4;
     }
 
     // Check pairwise 2D bounding-box collisions among foreground content layers
@@ -763,6 +731,20 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
         });
         autoHealed.push(`Beat ${idx + 1}: separated vertically overlapping layers with clean optical breathing room`);
       }
+    }
+
+    // Enforce aspect-ratio-aware Safe Zone Envelope (including automatic element resizing if needed!)
+    const safeFit = fitBeatToSafeZone(nextBeat, doc.format.aspectRatio, {
+      allowResize: true,
+      respectLocks: true,
+      decollide: true,
+    });
+    if (safeFit.changedLayers > 0) {
+      nextBeat.layers = safeFit.beat.layers;
+      const env = getSafeZoneEnvelope(doc.format.aspectRatio);
+      autoHealed.push(
+        `Beat ${idx + 1}: fitted ${safeFit.changedLayers} layer(s) into ${doc.format.aspectRatio} Safe Zone (X ${env.left}%–${env.right}%, Y ${env.top}%–${env.bottom}%)`
+      );
     }
 
     // Read-time floor auto-extension

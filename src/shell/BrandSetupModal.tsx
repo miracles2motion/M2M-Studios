@@ -30,12 +30,19 @@ export const BrandSetupModal: React.FC<BrandSetupModalProps> = ({ onProjectCreat
 
   const [title, setTitle] = useState('Untitled Motion Film');
   const [aspect, setAspect] = useState<AspectRatio>('9:16');
-  const [brandChoice, setBrandChoice] = useState<'defaultM2' | 'inheritGlobal' | 'customProject'>('defaultM2');
+  const [brandChoice, setBrandChoice] = useState<
+    'templateOriginal' | 'defaultM2' | 'inheritGlobal' | 'customProject'
+  >('defaultM2');
 
   const [draftName, setDraftName] = useState(globalBrand.name);
   const [draftAccent, setDraftAccent] = useState(globalBrand.accent);
   const [draftSecondary, setDraftSecondary] = useState(globalBrand.secondary);
   const [draftLogo, setDraftLogo] = useState(globalBrand.customLogoDataUrl);
+
+  const activeTemplate =
+    brandModalState?.mode === 'claimTemplate'
+      ? STARTER_TEMPLATES.find((t) => t.id === brandModalState.templateId) ?? null
+      : null;
 
   useEffect(() => {
     if (!brandModalState) return;
@@ -51,11 +58,17 @@ export const BrandSetupModal: React.FC<BrandSetupModalProps> = ({ onProjectCreat
       const tpl = STARTER_TEMPLATES.find((t) => t.id === brandModalState.templateId);
       setTitle(tpl?.doc.title ?? 'Motion Film');
       setAspect(tpl?.doc.format.aspectRatio ?? '9:16');
-    } else {
-      setTitle('Untitled Motion Film');
-      setAspect('9:16');
+      // Default to the template's authentic curated colours instead of forcing user/M2 brand!
+      setBrandChoice('templateOriginal');
+      setDraftName(tpl?.doc.brandKit.name || 'Custom Brand');
+      setDraftAccent(tpl?.doc.brandKit.accent ?? globalBrand.accent);
+      setDraftSecondary(tpl?.doc.brandKit.secondary ?? globalBrand.secondary);
+      setDraftLogo(tpl?.doc.brandKit.customLogoDataUrl ?? '');
+      return;
     }
 
+    setTitle('Untitled Motion Film');
+    setAspect('9:16');
     setBrandChoice(globalBrand.isConfigured ? 'inheritGlobal' : 'defaultM2');
     setDraftName(globalBrand.isConfigured ? globalBrand.name : 'My Brand');
     setDraftAccent(globalBrand.accent);
@@ -265,12 +278,21 @@ export const BrandSetupModal: React.FC<BrandSetupModalProps> = ({ onProjectCreat
               <label className="m2m-label">Project Brand Colours</label>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
                 {[
-                  {
-                    id: 'defaultM2' as const,
-                    title: 'Default — M2 Studio Brand',
-                    desc: 'Start immediately with our signature studio violet & cyan palette.',
-                    swatches: [DEFAULT_M2_BRAND.accent, DEFAULT_M2_BRAND.secondary],
-                  },
+                  ...(activeTemplate
+                    ? [
+                        {
+                          id: 'templateOriginal' as const,
+                          title: `Template Original — ${
+                            activeTemplate.doc.brandKit.name || activeTemplate.label
+                          }`,
+                          desc: 'Use the exact art-directed colour palette designed for this template (Default).',
+                          swatches: [
+                            activeTemplate.doc.brandKit.accent,
+                            activeTemplate.doc.brandKit.secondary,
+                          ],
+                        },
+                      ]
+                    : []),
                   {
                     id: 'inheritGlobal' as const,
                     title: `Inherit My Saved Brand (${globalBrand.name})`,
@@ -278,6 +300,12 @@ export const BrandSetupModal: React.FC<BrandSetupModalProps> = ({ onProjectCreat
                       ? 'Apply your saved global workspace brand colours to this project.'
                       : 'Uses your workspace brand profile (customizable in "My Brand" on Projects Hub).',
                     swatches: [globalBrand.accent, globalBrand.secondary],
+                  },
+                  {
+                    id: 'defaultM2' as const,
+                    title: 'Default — M2 Studio Brand',
+                    desc: 'Use the signature M2 studio violet & cyan palette.',
+                    swatches: [DEFAULT_M2_BRAND.accent, DEFAULT_M2_BRAND.secondary],
                   },
                   {
                     id: 'customProject' as const,

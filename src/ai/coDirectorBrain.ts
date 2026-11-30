@@ -10,6 +10,12 @@ import {
 } from '../openui/motionStageLibrary';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import {
+  auditDocSafeZone,
+  fitDocToSafeZone,
+  getSafeZoneEnvelope,
+  transformDocAspectRatio,
+} from '../ops/safeZoneEngine';
+import {
   stageLayerSchema,
   type BackgroundFamily,
   type BackgroundPreset,
@@ -385,14 +391,33 @@ export function buildSceneAwarenessSnapshot(
     ? `CC0 Live Track "${doc.audio.openverseMusicTitle || 'Custom Openverse Track'}" (${doc.audio.openverseMusicUrl})`
     : `preset="${doc.audio.musicBed}"`;
 
+  const safeEnv = getSafeZoneEnvelope(doc.format.aspectRatio);
+  const safeAudit = auditDocSafeZone(doc);
+
   const lines: string[] = [
     `Project Title: "${doc.title}"`,
     `Canvas Format: ${doc.format.aspectRatio} · ${doc.format.fps}fps · posterizeFps=${doc.format.posterizeFps} · renderMode="${doc.renderMode}"`,
+    `Safe Zone Envelope (${doc.format.aspectRatio} — ${safeEnv.label}): X=[${safeEnv.left}%..${safeEnv.right}%], Y=[${safeEnv.top}%..${safeEnv.bottom}%] (${safeEnv.platformHint}) — Status: ${
+      safeAudit.allSafe
+        ? 'ALL ELEMENTS INSIDE SAFE ZONE ✓'
+        : `${safeAudit.violationCount} LAYER(S) EXTENDING OUTSIDE SAFE ZONE!`
+    }`,
     `Atmosphere & Lighting: stageMood="${doc.background.stageMood}", ground=${doc.background.family}/${doc.background.preset}, lightingRig="${doc.background.lightingRig}", counterLight="${doc.background.counterLightTone}", floorReflection=${doc.background.floorReflection}, font="${doc.typography.archetype}"`,
     `Audio Mix State: soundPack="${doc.audio.soundPack}", music=${audioTrackDesc}, bpm=${doc.audio.bpm}, fadeIn=${doc.audio.musicFadeInSec ?? 0.8}s, fadeOut=${doc.audio.musicFadeOutSec ?? 1.6}s, fadeCurve="${doc.audio.musicFadeCurve ?? 'sCurve'}", beatTransition="${doc.audio.beatTransitionStyle ?? 'subtleDip'}"`,
     `Brand Palette: "${doc.brandKit.name}" (accent=${doc.brandKit.accent}, secondary=${doc.brandKit.secondary})`,
     `Total Beats on Timeline: ${doc.beats.length} (Currently viewing Beat ${activeIdx + 1} of ${doc.beats.length}, id="${activeBeat?.id ?? 'b1'}", role="${activeBeat?.role ?? 'hook'}", duration=${activeBeat?.durationSec ?? 3}s, camera=${activeBeat?.camera.preset} pitch=${activeBeat?.camera.pitchX}° yaw=${activeBeat?.camera.yawY}°, transitionOut=${activeBeat?.transitionOut ?? 'blurCrossfade'})`,
   ];
+
+  if (!safeAudit.allSafe) {
+    lines.push(
+      `SAFE ZONE VIOLATIONS DETECTED (Fix via \`sf = SafeZoneFit("all", true)\` or coordinate/scale adjustments):\n  - ${safeAudit.violations
+        .map(
+          (v) =>
+            `Beat ${v.beatIndex + 1} (${v.beatId}) layer "${v.layerName}" [${v.layerKind}]: ${v.reasons.join(', ')}`
+        )
+        .join('\n  - ')}`
+    );
+  }
 
   if (!activeBeat || activeBeat.layers.length === 0) {
     lines.push(
@@ -939,6 +964,59 @@ export function runKeylessCoDirectorTurn(opts: {
         'Cleared your stage down to 1 clean, empty beat — zero text or leftover elements on screen.',
       actionKind: 'stage',
       mutatedDoc: applyClearScreenReset(doc),
+    };
+  }
+
+  // Safe Zone & Aspect-Ratio Reflow Commands ("fit everything in the safe zone", "fix safe zones", "switch to 16:9")
+  if (/\bsafe\s*zone\b|\bsafe\s*area\b|\bsafe\s*margin\b/.test(lower)) {
+    const safeAudit = auditDocSafeZone(doc);
+    const safeEnv = safeAudit.envelope;
+    const isQuestionOnly =
+      /\b(is|are|check|audit|any|what)\b/.test(lower) &&
+      lower.includes('?') &&
+      !/\b(fit|fix|move|resize|pull|bring|make)\b/.test(lower);
+
+    if (isQuestionOnly) {
+      return {
+        replyText: safeAudit.allSafe
+          ? `All ${doc.beats.length} beat(s) are 100% inside the **${doc.format.aspectRatio} ${safeEnv.label}** (\`X: ${safeEnv.left}%–${safeEnv.right}%\`, \`Y: ${safeEnv.top}%–${safeEnv.bottom}%\`).`
+          : `I found **${safeAudit.violationCount} element(s)** extending past the **${doc.format.aspectRatio} Safe Zone** (\`X: ${safeEnv.left}%–${safeEnv.right}%\`, \`Y: ${safeEnv.top}%–${safeEnv.bottom}%\`). Say **"fit safe zone"** (or click **Fit Safe** in the top stage toolbar) and I'll resize & snap everything inside cleanly!`,
+        actionKind: 'none',
+      };
+    }
+
+    const allowResize = !/\b(without resiz|no resiz|don't resiz)\b/.test(lower);
+    const fitRes = fitDocToSafeZone(doc, {
+      onlyBeatId: /\b(this beat|current beat)\b/.test(lower) ? targetBeatId : null,
+      allowResize,
+      respectLocks: false,
+      decollide: true,
+    });
+    return {
+      replyText:
+        fitRes.changedLayers > 0
+          ? `Fitted **${fitRes.changedLayers} element(s)** across **${fitRes.changedBeats} beat(s)** cleanly inside the **${doc.format.aspectRatio} Safe Zone** (\`X: ${safeEnv.left}%–${safeEnv.right}%\`, \`Y: ${safeEnv.top}%–${safeEnv.bottom}%\`)${
+              fitRes.resizedLayers > 0
+                ? `, proportionally resizing ${fitRes.resizedLayers} oversized element(s)`
+                : ''
+            }.`
+          : `Verified — every element across all ${doc.beats.length} beat(s) is already cleanly inside the **${doc.format.aspectRatio} Safe Zone** (\`X: ${safeEnv.left}%–${safeEnv.right}%\`, \`Y: ${safeEnv.top}%–${safeEnv.bottom}%\`).`,
+      actionKind: fitRes.changedLayers > 0 ? 'stage' : 'none',
+      mutatedDoc: fitRes.changedLayers > 0 ? fitRes.doc : undefined,
+    };
+  }
+
+  const aspectSwitchMatch = lower.match(
+    /\b(?:switch|change|convert|reflow|set)\b[^.?!]*?\b(9:16|16:9|1:1|4:5|5:4|4:3)\b/
+  );
+  if (aspectSwitchMatch) {
+    const nextAspect = aspectSwitchMatch[1] as MotionDoc['format']['aspectRatio'];
+    const reflowed = transformDocAspectRatio(doc, nextAspect);
+    const nextEnv = getSafeZoneEnvelope(nextAspect);
+    return {
+      replyText: `Switched your film to **${nextAspect}** and automatically reflowed & fitted all ${reflowed.beats.length} beat(s) inside the **${nextEnv.label}** (\`X: ${nextEnv.left}%–${nextEnv.right}%\`, \`Y: ${nextEnv.top}%–${nextEnv.bottom}%\`).`,
+      actionKind: 'stage',
+      mutatedDoc: reflowed,
     };
   }
 

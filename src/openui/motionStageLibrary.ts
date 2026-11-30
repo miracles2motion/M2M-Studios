@@ -11,6 +11,10 @@ import {
 } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
 import { healAndLintAIDoc, type QAReport } from '../ops/lintMotionDoc';
+import {
+  fitDocToSafeZone,
+  transformBeatForAspectRatio,
+} from '../ops/safeZoneEngine';
 import { normalizeHexInput } from '../shell/HexColorField';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
@@ -266,16 +270,28 @@ export const BeatComp = defineComponent({
   component: noopRenderer,
 });
 
+export const SafeZoneFitComp = defineComponent({
+  name: 'SafeZoneFit',
+  description:
+    'First-class Safe-Zone Solver Tool! Automatically fits, de-collides, and proportionally resizes elements so every layer bounding box stays strictly inside the active orientation Safe Zone (9:16 Reels/TikTok: X 7%..93%, Y 11%..82%; 16:9 Widescreen: X 7%..93%, Y 10%..88%; 1:1 Square: X 8%..92%, Y 9%..89%; 4:5 Portrait: X 7%..93%, Y 9%..87%). Emit `sf = SafeZoneFit("all", true)` whenever the user asks to fix safe zones, pull elements inside safe margins, or convert aspect ratios!',
+  props: z.object({
+    scope: z.string().optional(),
+    allowResize: z.boolean().optional(),
+  }),
+  component: noopRenderer,
+});
+
 export const MotionVideoComp = defineComponent({
   name: 'MotionVideo',
   description:
-    'Root motion graphics film document containing StageConfig, ordered Beat[] shots, optional BrandPalette, and optional AudioMix.',
+    'Root motion graphics film document containing StageConfig, ordered Beat[] shots, optional BrandPalette, optional AudioMix, and optional SafeZoneFit.',
   props: z.object({
     title: z.string(),
     config: StageConfigComp.ref,
     beats: z.array(BeatComp.ref),
     brandPalette: z.optional(BrandPaletteComp.ref),
     audioMix: z.optional(AudioMixComp.ref),
+    safeZoneFit: z.optional(SafeZoneFitComp.ref),
   }),
   component: noopRenderer,
 });
@@ -288,6 +304,7 @@ export const motionStageLibrary = createLibrary({
     StageConfigComp,
     BrandPaletteComp,
     AudioMixComp,
+    SafeZoneFitComp,
     BeatComp,
     CameraShotComp,
     TextLayerComp,
@@ -299,7 +316,15 @@ export const motionStageLibrary = createLibrary({
   componentGroups: [
     {
       name: 'Film Structure',
-      components: ['MotionVideo', 'StageConfig', 'BrandPalette', 'AudioMix', 'Beat', 'CameraShot'],
+      components: [
+        'MotionVideo',
+        'StageConfig',
+        'BrandPalette',
+        'AudioMix',
+        'SafeZoneFit',
+        'Beat',
+        'CameraShot',
+      ],
     },
     {
       name: 'Freeform Stage Layers',
@@ -335,6 +360,7 @@ export function buildMotionStageSystemPrompt(opts: {
       additionalRules: [
         'ATMOSPHERE & BACKGROUND VARIETY LAW (CRITICAL — NEVER REPEAT THE SAME BACKGROUND TWICE!): We have 12 distinct stageMood color worlds ("midnightNavy", "emeraldNocturne", "espressoVelvet", "cyberViolet", "crimsonNoir", "studioCyclorama", "editorialIvory", "alabasterGrid", "brandWash", "mineralSlate", "obsidianInk", "warmPaper") and 33 backgrounds across 5 families. Match the mood & ground creatively to each specific brief: e.g. History / War / Heritage -> "espressoVelvet" + "lineEngraving" or "editorialIvory" + "topographicSeismic"; Beauty / Fashion / Luxury / Launch -> "crimsonNoir" + "waterCaustics" or "studioCyclorama" + "cottonRagWatercolor"; Global Cloud / Network / Infra -> "midnightNavy" + "dottedGlobe3D" or "gridPulseBeams"; Finance / Wealth / Growth -> "emeraldNocturne" + "concentricArcs" or "flutedGlassRefraction"; AI / Creative / Futurism -> "cyberViolet" + "auroraCurtains" or "perspectiveHorizonGrid". NEVER lazily copy "silkFolds" or "swissHairlineGrid" from an existing blank state!',
         'CHOREOGRAPHY, TWO-TIER SUBTITLE & ZERO-OVERLAP SPATIAL LAW: On widescreen ("16:9", "5:4", "4:3"), keep Left Column at x=27, widthPct=40, align="left" (if 1 headline only: y=48, fontSizeMu=6.0; if Headline + Factual Subtitle: Headline at y=33, fontSizeMu=5.8 and Subtitle at y=61, fontSizeMu=2.35, colorTone="secondary", entrance="wordBlurRise") paired with Right Column WidgetLayer/Model3DLayer at x=74, y=50, widthPct=38, scale=1.05, entrance="slideRight" or "popSpring". Keep widget items concise (2-4 words per pill, max 4 items) so text never spills past parent card edges! On vertical ("9:16", "4:5"), stack Headline at x=50, y=22, widthPct=84, Subtitle at x=50, y=39, widthPct=82, fontSizeMu=2.35, and Widget/3D at x=50, y=68, widthPct=82.',
+        'SAFE ZONE & CROSS-ORIENTATION LAW (CRITICAL): Every layer’s FULL rendered bounding box [left..right%, top..bottom%] (accounting for widthPct, fontSizeMu, heightScale, and scale!) MUST stay inside the orientation Safe Zone: 9:16 -> X=[7%..93%], Y=[11%..82%] (never place widgets or text below y=69% on 9:16 because the bottom 18% is TikTok/Reels UI!); 16:9 -> X=[7%..93%], Y=[10%..88%] (remember 16:9 has shorter pixel height so widgets & multi-line text occupy ~1.8x more vertical %!); 1:1 -> X=[8%..92%], Y=[9%..89%]; 4:5 -> X=[7%..93%], Y=[9%..87%]. You can invoke `sf = SafeZoneFit("all", true)` in any patch to run the deterministic Safe-Zone Auto-Fit & Resize Solver across the film.',
         'CTA END-CARD PURITY LAW: NEVER place a ShapeLayer("circleOrb", ...) or random floating ball under text or on CTA beats! Final CTA beat must be a bold, centered hero TextLayer at x=50, y=50, widthPct=78, fontSizeMu=7.2, entrance="scaleSnapLock" (optionally accented by a crisp horizontal ShapeLayer("pillLine", "accent", "solid", 50, 64, 28)).',
         'VIBRANT 3D & WIDGET TASTE LAW: Always set Model3DLayer colorTone to "accent" or "secondary" (never grey "primary"!) and choose structured assemblies ("SdfHardwarePod", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "RocketStage3D", "BalanceScale3D", "FocusCoreDome"). Vary camera presets ("isometricLeft" -> "gentleDrift" -> "isometricRight" -> "frontClean") and transitions ("zPortalFlyThrough", "whipPanDirectional", "magicMoveMorph", "focusRackDissolve") across beats!',
         'ANTI-SLOP & DURATION OBEDIENCE LAW: Never emit generic eyebrow chips ("01 · RHYTHM LAW"), never copy placeholder text from syntax examples, and NEVER write meta-jokes about video duration — if an Approved Storyboard Blueprint has N beats, you MUST emit ALL N beats (`b1`..`bN`) faithfully!',
@@ -1318,13 +1344,32 @@ export function compileOpenUILangToDoc(opts: {
     };
   });
 
-  const anyBeatHas3D = compiledBeats.some((b) => b.layers.some((l) => l.kind === 'model3d'));
+  // If aspect ratio changed in surgical edit mode, reflow beats whose layers were inherited unchanged from baseDoc!
+  const aspectChanged = aspect !== opts.baseDoc.format.aspectRatio;
+  const aspectReflowedBeats = aspectChanged
+    ? compiledBeats.map((beat, idx) => {
+        const beatVar = `b${idx + 1}`;
+        const beatExplicitlyEdited = new RegExp(`\\b${beatVar}\\s*=\\s*Beat\\s*\\(`).test(
+          code
+        );
+        if (beatExplicitlyEdited) return beat;
+        const isFinalCta = idx === compiledBeats.length - 1 && beat.role === 'cta';
+        return transformBeatForAspectRatio(
+          beat,
+          opts.baseDoc.format.aspectRatio,
+          aspect,
+          isFinalCta
+        );
+      })
+    : compiledBeats;
+
+  const anyBeatHas3D = aspectReflowedBeats.some((b) => b.layers.some((l) => l.kind === 'model3d'));
   const resolvedRenderMode: RenderMode =
     anyBeatHas3D && (renderMode === '2dMinimal' || renderMode === '2.5dSpatial')
       ? 'hybridCinema'
       : renderMode;
 
-  const candidateDoc = motionDocSchema.parse({
+  let candidateDoc = motionDocSchema.parse({
     ...opts.baseDoc,
     title:
       typeof rootProps.title === 'string' && rootProps.title.trim()
@@ -1373,8 +1418,44 @@ export function compileOpenUILangToDoc(opts: {
       openverseMusicUrl: preservedOpenverseUrl,
       openverseMusicTitle: preservedOpenverseTitle,
     },
-    beats: compiledBeats,
+    beats: aspectReflowedBeats,
   });
+
+  // Check if AI explicitly invoked `SafeZoneFit(scope, allowResize)`
+  const safeFitNode = isElementNode(rootProps.safeZoneFit) ? rootProps.safeZoneFit : null;
+  let explicitSafeScope: string | null =
+    typeof safeFitNode?.props.scope === 'string' ? safeFitNode.props.scope : null;
+  let explicitSafeResize =
+    typeof safeFitNode?.props.allowResize === 'boolean' ? safeFitNode.props.allowResize : true;
+
+  if (!safeFitNode) {
+    const sfMatch = code.match(
+      /\bSafeZoneFit\(\s*(?:"([^"]*)")?(?:\s*,\s*(true|false))?\s*\)/
+    );
+    if (sfMatch) {
+      explicitSafeScope = sfMatch[1] || 'all';
+      explicitSafeResize = sfMatch[2] ? sfMatch[2] !== 'false' : true;
+    }
+  }
+
+  if (explicitSafeScope) {
+    let onlyBeatId: string | null = null;
+    if (explicitSafeScope !== 'all') {
+      const mBeatNum = explicitSafeScope.match(/^b(\d+)$/i);
+      if (mBeatNum) {
+        const bIdx = Number(mBeatNum[1]) - 1;
+        onlyBeatId = candidateDoc.beats[bIdx]?.id ?? null;
+      } else {
+        onlyBeatId = explicitSafeScope;
+      }
+    }
+    candidateDoc = fitDocToSafeZone(candidateDoc, {
+      onlyBeatId,
+      allowResize: explicitSafeResize,
+      respectLocks: false,
+      decollide: true,
+    }).doc;
+  }
 
   const healed = healAndLintAIDoc(ensureUniqueStageIds(candidateDoc), opts.baseDoc);
 
