@@ -3,9 +3,62 @@ import {
   isDarkStageMood,
   normalizeMotionDoc,
   resolvePixelDimensions,
+  type AspectRatio,
   type BeatNode,
   type MotionDoc,
+  type StageLayer,
 } from '../types/motionDoc';
+
+export function estimateLayerBoxPct(
+  layer: StageLayer,
+  aspectRatio: AspectRatio
+): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
+  const { width: W, height: H } = resolvePixelDimensions(aspectRatio, '1080p');
+  const mu = Math.min(W, H) / 100;
+  const effScale = Math.min(1.5, Math.max(0.4, layer.scale || 1));
+  const wPct = Math.min(94, Math.max(8, (layer.widthPct || 40) * (layer.kind === 'model3d' ? 1 : 1)));
+
+  let hPct = 14;
+  if (layer.kind === 'text') {
+    const fontPx = (layer.fontSizeMu || 4.5) * mu;
+    const boxWidthPx = Math.max(120, (wPct / 100) * W);
+    const charsPerLine = Math.max(7, boxWidthPx / Math.max(6, fontPx * 0.51));
+    const segments = (layer.text || '')
+      .replace(/[*~]/g, '')
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const estLines =
+      segments.length === 0
+        ? 1
+        : segments.reduce((sum, seg) => sum + Math.max(1, Math.ceil(seg.length / charsPerLine)), 0);
+    const lineH = layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 1.38 : 1.18;
+    const heightPx = estLines * fontPx * lineH * Math.max(0.8, layer.heightScale || 1);
+    hPct = (heightPx / H) * 100;
+  } else if (layer.kind === 'metric') {
+    const fontPx = (layer.fontSizeMu || 8) * mu;
+    hPct = ((fontPx * 1.48) / H) * 100;
+  } else if (layer.kind === 'widget') {
+    const itemCount = layer.widgetData?.items?.length ?? 0;
+    const basePx = 175 + Math.min(4, itemCount) * 26;
+    hPct = ((basePx * Math.max(0.75, layer.heightScale || 1)) / H) * 100;
+  } else if (layer.kind === 'model3d') {
+    hPct = ((220 * effScale) / H) * 100;
+  } else if (layer.kind === 'shape') {
+    hPct = layer.shapeKind === 'pillLine' ? 2.2 : ((150 * (layer.heightScale || 1)) / H) * 100;
+  }
+
+  const halfW = wPct / 2;
+  const halfH = hPct / 2;
+  return {
+    left: layer.x - halfW,
+    right: layer.x + halfW,
+    top: layer.y - halfH,
+    bottom: layer.y + halfH,
+    widthPct: wPct,
+    heightPct: hPct,
+  };
+}
 
 export interface QACheckItem {
   id: string;
@@ -31,26 +84,32 @@ export function countCleanWords(markup: string): number {
 }
 
 export function computeBeatReadTimeFloorSec(beat: BeatNode): number {
-  let words = 0;
+  let primaryWords = 0;
+  let secondaryWords = 0;
   let hasWidget = false;
 
   if (beat.layers.length > 0) {
     for (const layer of beat.layers) {
       if (layer.kind === 'text' && layer.text) {
-        words += countCleanWords(layer.text);
+        const w = countCleanWords(layer.text);
+        if (layer.textRole === 'subtitle' || layer.textRole === 'caption') {
+          secondaryWords += w;
+        } else {
+          primaryWords += w;
+        }
       } else if (layer.kind === 'metric') {
-        words += countCleanWords(`${layer.metricValue ?? ''} ${layer.metricLabel ?? ''}`);
+        primaryWords += countCleanWords(`${layer.metricValue ?? ''} ${layer.metricLabel ?? ''}`);
       } else if (layer.kind === 'widget' && layer.widgetKind && layer.widgetKind !== 'none') {
         hasWidget = true;
       }
     }
   } else {
-    words = countCleanWords(beat.headline);
+    primaryWords = countCleanWords(beat.headline);
     hasWidget = beat.cardWidget !== 'none';
   }
 
-  if (words === 0 && !hasWidget) return 1.5; // Blank canvas beat
-  const floor = 0.55 + words * 0.2 + (hasWidget ? 0.45 : 0);
+  if (primaryWords === 0 && secondaryWords === 0 && !hasWidget) return 1.5; // Blank canvas beat
+  const floor = 0.55 + primaryWords * 0.2 + secondaryWords * 0.14 + (hasWidget ? 0.45 : 0);
   return Number(Math.max(1.8, floor).toFixed(2));
 }
 
@@ -151,15 +210,37 @@ export function lintMotionDoc(rawDoc: MotionDoc): QAReport {
     }
 
     for (const layer of beat.layers) {
-      if (layer.x < 4 || layer.x > 96 || layer.y < 4 || layer.y > 96) {
+      const box = estimateLayerBoxPct(layer, doc.format.aspectRatio);
+      if (layer.x < 4 || layer.x > 96 || layer.y < 4 || layer.y > 96 || box.left < 1.5 || box.right > 98.5) {
         checks.push({
           id: `clip-${layer.id}`,
           severity: 'warn',
           category: 'spatial',
           beatId: beat.id,
-          message: `Beat ${idx + 1} layer "${layer.name}" (${Math.round(layer.x)}%, ${Math.round(layer.y)}%) is near frame bleed edge.`,
+          message: `Beat ${idx + 1} layer "${layer.name}" (${Math.round(box.left)}%..${Math.round(box.right)}%) bleeds past safe frame margin.`,
         });
         penalty += 4;
+      }
+    }
+
+    // Check pairwise 2D bounding-box collisions among foreground content layers
+    const contentLayers = beat.layers.filter((l) => l.kind !== 'shape');
+    for (let i = 0; i < contentLayers.length; i++) {
+      for (let j = i + 1; j < contentLayers.length; j++) {
+        const a = estimateLayerBoxPct(contentLayers[i], doc.format.aspectRatio);
+        const b = estimateLayerBoxPct(contentLayers[j], doc.format.aspectRatio);
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 3.5 && overlapY > 3.5) {
+          checks.push({
+            id: `overlap-${beat.id}-${contentLayers[i].id}-${contentLayers[j].id}`,
+            severity: 'warn',
+            category: 'spatial',
+            beatId: beat.id,
+            message: `Beat ${idx + 1}: "${contentLayers[i].name}" and "${contentLayers[j].name}" overlap on canvas.`,
+          });
+          penalty += 6;
+        }
       }
     }
   });
@@ -430,12 +511,45 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
         patched.y = safeY;
       }
 
-      // Smart typography normalization
+      // Smart typography normalization + Subtitle paragraph font-size discipline
       if (patched.kind === 'text' && patched.text) {
         const norm = normalizeSmartTypography(patched.text);
         if (norm.changed) {
           patched.text = norm.text;
           autoHealed.push(`Beat ${idx + 1}: normalized smart curly quotes / em-dashes`);
+        }
+
+        const wCount = countCleanWords(patched.text);
+        if (patched.textRole === 'subtitle' || patched.textRole === 'caption' || wCount >= 16) {
+          const maxSubtitleMu = wCount >= 24 ? 2.4 : wCount >= 15 ? 2.75 : 3.2;
+          if (patched.fontSizeMu > maxSubtitleMu) {
+            autoHealed.push(
+              `Beat ${idx + 1}: scaled ${wCount}-word subtitle fontSizeMu ${patched.fontSizeMu} -> ${maxSubtitleMu} to prevent vertical overflow`
+            );
+            patched.fontSizeMu = maxSubtitleMu;
+          }
+        }
+      }
+
+      // Clamp runaway 3D scale on multi-layer beats so 3D centerpieces never invade text columns
+      if (patched.kind === 'model3d' && nextBeat.layers.length > 1 && patched.scale > 1.45) {
+        autoHealed.push(
+          `Beat ${idx + 1}: normalized oversized 3D scale ${patched.scale.toFixed(2)} -> 1.15 to fit column bounds`
+        );
+        patched.scale = 1.15;
+      }
+
+      // Trim runaway widget pill labels (> 44 chars) so cards stay crisp and balanced
+      if (patched.kind === 'widget' && patched.widgetData?.items?.length) {
+        let trimmedAny = false;
+        const nextItems = patched.widgetData.items.map((it) => {
+          if (it.length <= 44) return it;
+          trimmedAny = true;
+          return `${it.slice(0, 41).trim()}…`;
+        });
+        if (trimmedAny) {
+          patched.widgetData = { ...patched.widgetData, items: nextItems };
+          autoHealed.push(`Beat ${idx + 1}: tightened long widget item copy inside card bounds`);
         }
       }
 
@@ -459,6 +573,21 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
         patched.text3dContent = shortTokens;
       }
 
+      // Clamp horizontal width + outer frame margins (`5%..95%`) so no card/text ever bleeds off-screen!
+      if (patched.widthPct > 88) {
+        patched.widthPct = 88;
+      }
+      const halfW = patched.widthPct / 2;
+      const minCenterX = Math.min(50, 5.5 + halfW);
+      const maxCenterX = Math.max(50, 94.5 - halfW);
+      const clampedEdgeX = Number(Math.max(minCenterX, Math.min(maxCenterX, patched.x)).toFixed(1));
+      if (Math.abs(clampedEdgeX - patched.x) >= 0.5) {
+        autoHealed.push(
+          `Beat ${idx + 1}: pulled "${patched.name}" inward (x=${patched.x}% -> ${clampedEdgeX}%) so edges stay inside safe frame`
+        );
+        patched.x = clampedEdgeX;
+      }
+
       return patched;
     });
 
@@ -477,20 +606,102 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
     ) {
       nextBeat.layers[0] = {
         ...nextBeat.layers[0],
-        x: 30,
+        x: 28,
         y: 48,
-        widthPct: 44,
+        widthPct: 40,
         align: 'left',
       };
       nextBeat.layers[1] = {
         ...nextBeat.layers[1],
         x: 74,
         y: 50,
-        widthPct: Math.min(42, nextBeat.layers[1].widthPct),
+        widthPct: Math.min(40, nextBeat.layers[1].widthPct),
       };
       autoHealed.push(
-        `Beat ${idx + 1}: reflowed vertical stack into widescreen split layout (left copy x=30, right visual x=74)`
+        `Beat ${idx + 1}: reflowed vertical stack into widescreen split layout (left copy x=28, right visual x=74)`
       );
+    }
+
+    // 2D Bounding-Box Gutter & Vertical Stack De-Collision Solver!
+    const contentIndices = nextBeat.layers
+      .map((l, i) => ({ l, i }))
+      .filter(({ l }) => l.kind !== 'shape');
+
+    // (a) Enforce clean center gutter on widescreen split beats (`left <= 47.5%`, `right >= 53.5%`)
+    if (isWideFormat && contentIndices.length >= 2) {
+      const leftCols = contentIndices.filter(({ l }) => l.x < 46);
+      const rightCols = contentIndices.filter(({ l }) => l.x > 54);
+      if (leftCols.length > 0 && rightCols.length > 0) {
+        for (const { i } of leftCols) {
+          const lyr = nextBeat.layers[i];
+          const w = Math.min(41, lyr.widthPct);
+          const x = Math.max(5.5 + w / 2, Math.min(47.5 - w / 2, lyr.x));
+          if (w !== lyr.widthPct || Math.abs(x - lyr.x) > 0.4) {
+            nextBeat.layers[i] = {
+              ...lyr,
+              widthPct: Number(w.toFixed(1)),
+              x: Number(x.toFixed(1)),
+            };
+            autoHealed.push(`Beat ${idx + 1}: enforced widescreen left-column gutter on "${lyr.name}"`);
+          }
+        }
+        for (const { i } of rightCols) {
+          const lyr = nextBeat.layers[i];
+          const w = Math.min(40, lyr.widthPct);
+          const x = Math.min(94.5 - w / 2, Math.max(53.5 + w / 2, lyr.x));
+          if (w !== lyr.widthPct || Math.abs(x - lyr.x) > 0.4) {
+            nextBeat.layers[i] = {
+              ...lyr,
+              widthPct: Number(w.toFixed(1)),
+              x: Number(x.toFixed(1)),
+            };
+            autoHealed.push(`Beat ${idx + 1}: enforced widescreen right-column gutter on "${lyr.name}"`);
+          }
+        }
+      }
+    }
+
+    // (b) Resolve vertical overlaps among layers sharing the same horizontal lane
+    const buckets: Array<number[]> = [[], [], []]; // 0=left, 1=center, 2=right
+    contentIndices.forEach(({ i }) => {
+      const lx = nextBeat.layers[i].x;
+      const bIdx = isWideFormat ? (lx < 46 ? 0 : lx > 54 ? 2 : 1) : 1;
+      buckets[bIdx].push(i);
+    });
+
+    for (const group of buckets) {
+      if (group.length < 2) continue;
+      group.sort((ia, ib) => nextBeat.layers[ia].y - nextBeat.layers[ib].y);
+      const boxes = group.map((li) => estimateLayerBoxPct(nextBeat.layers[li], doc.format.aspectRatio));
+      let hadCollision = false;
+      const minGap = 4.2;
+
+      for (let k = 1; k < group.length; k++) {
+        const prevBottom = boxes[k - 1].bottom;
+        if (boxes[k].top < prevBottom + minGap - 0.5) {
+          hadCollision = true;
+          const newTop = prevBottom + minGap;
+          const h = boxes[k].heightPct;
+          boxes[k].top = newTop;
+          boxes[k].bottom = newTop + h;
+        }
+      }
+
+      if (hadCollision) {
+        const stackTop = boxes[0].top;
+        const stackBottom = boxes[boxes.length - 1].bottom;
+        const stackSpan = stackBottom - stackTop;
+        const desiredTop = Math.max(9, (100 - stackSpan) / 2);
+        const shiftY = desiredTop - stackTop;
+
+        group.forEach((li, k) => {
+          const newCenterY = Number(
+            Math.max(11, Math.min(89, boxes[k].top + shiftY + boxes[k].heightPct / 2)).toFixed(1)
+          );
+          nextBeat.layers[li] = { ...nextBeat.layers[li], y: newCenterY };
+        });
+        autoHealed.push(`Beat ${idx + 1}: separated vertically overlapping layers with clean optical breathing room`);
+      }
     }
 
     // Read-time floor auto-extension

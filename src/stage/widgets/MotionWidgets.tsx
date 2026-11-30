@@ -221,12 +221,20 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
     cardChrome === 'minimal'
       ? {
           width: '100%',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
+          overflow: 'hidden',
+          overflowWrap: 'break-word',
           padding: `${mu * 1.2 * hMul}px`,
           color: palette.fgPrimary,
           fontSize: `${baseFontPx}px`,
         }
       : {
           width: '100%',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
+          overflow: 'hidden',
+          overflowWrap: 'break-word',
           background:
             cardChrome === 'solid'
               ? palette.isDarkStage
@@ -235,9 +243,9 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
               : palette.cardBg,
           border: `1px solid ${palette.cardBorder}`,
           borderRadius: `${radius}px`,
-          padding: `${mu * 2.9 * hMul}px ${mu * 3.1}px`,
+          padding: `${mu * 2.5 * hMul}px ${mu * 2.8}px`,
           boxShadow: palette.isDarkStage
-            ? '0 16px 38px rgba(0,0,0,0.46)'
+            ? '0 18px 42px rgba(0,0,0,0.48)'
             : '0 12px 30px rgba(12,16,28,0.09)',
           backdropFilter: cardChrome === 'glass' ? 'blur(12px)' : undefined,
           color: palette.fgPrimary,
@@ -298,18 +306,116 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'TimelineKeyframes': {
+        const maxVal = values.length > 0 ? Math.max(...values) : 100;
+        const minVal = values.length > 0 ? Math.min(...values) : 0;
+        const isYearOrRawMetric = maxVal > 100;
+
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.7 * hMul}px` }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.35 * hMul}px`, minWidth: 0 }}>
             {items.map((label, idx) => {
-              const start = (idx * 14) % 45;
-              const widthBase = values[idx] ?? 58;
+              const rawVal = values[idx];
               const col = idx % 2 === 0 ? accent : accent2;
+
+              if (isYearOrRawMetric) {
+                const span = Math.max(1, maxVal - minVal);
+                const frac =
+                  rawVal !== undefined ? 0.28 + ((rawVal - minVal) / span) * 0.72 : 0.35 + idx * 0.2;
+                return (
+                  <div
+                    key={`${label}-${idx}`}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)',
+                      alignItems: 'center',
+                      gap: `${mu * 1.2}px`,
+                      minWidth: 0,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: `${mu * 0.8}px`, minWidth: 0 }}>
+                      {rawVal !== undefined && (
+                        <span
+                          style={{
+                            fontFamily: 'var(--m2m-font-mono)',
+                            fontSize: '0.68em',
+                            fontWeight: 700,
+                            color: col,
+                            background: `${col}1E`,
+                            padding: `${mu * 0.25}px ${mu * 0.65}px`,
+                            borderRadius: '4px',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {rawVal}
+                        </span>
+                      )}
+                      <span
+                        style={{
+                          fontSize: '0.76em',
+                          color: palette.fgPrimary,
+                          lineHeight: 1.25,
+                          minWidth: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
+                        }}
+                      >
+                        {label}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        position: 'relative',
+                        height: `${mu * 1.55 * hMul}px`,
+                        background: trackBg,
+                        borderRadius: '999px',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.min(100, Math.round(frac * eased * 100))}%`,
+                          height: '100%',
+                          borderRadius: '999px',
+                          background: col,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              }
+
+              const start = (idx * 12) % 36;
+              const widthBase = clamp(rawVal ?? 58, 18, 92);
               return (
-                <div key={`${label}-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: `${mu * 1.5}px` }}>
-                  <span style={{ width: '38%', fontSize: '0.78em', color: palette.fgSecondary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div key={`${label}-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: `${mu * 1.3}px`, minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: '42%',
+                      fontSize: '0.76em',
+                      color: palette.fgSecondary,
+                      lineHeight: 1.25,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                    }}
+                  >
                     {label}
                   </span>
-                  <div style={{ flex: 1, position: 'relative', height: `${mu * 1.9 * hMul}px`, background: trackBg, borderRadius: '6px' }}>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      position: 'relative',
+                      height: `${mu * 1.8 * hMul}px`,
+                      background: trackBg,
+                      borderRadius: '6px',
+                      overflow: 'hidden',
+                    }}
+                  >
                     <div
                       style={{
                         position: 'absolute',
@@ -325,6 +431,24 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 </div>
               );
             })}
+            {(primaryText || secondaryText) && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: `${mu * 0.8}px`,
+                  paddingTop: `${mu * 0.5}px`,
+                  borderTop: `1px solid ${trackBg}`,
+                  fontSize: '0.72em',
+                  color: palette.fgSecondary,
+                }}
+              >
+                {primaryText && <span style={{ fontFamily: 'var(--m2m-font-mono)', color: accent }}>{primaryText}</span>}
+                {secondaryText && <span>{secondaryText}</span>}
+              </div>
+            )}
           </div>
         );
       }
@@ -392,8 +516,8 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         const activePt = svgCoords[activeIdx];
         const gradId = `m2m-spark-${Math.abs(pts[0] ?? 1)}`;
         return (
-          <div>
-            <svg viewBox="0 0 200 84" style={{ width: '100%', height: `${Math.max(54, mu * 12 * hMul)}px`, overflow: 'visible' }}>
+          <div style={{ minWidth: 0 }}>
+            <svg viewBox="-10 -4 220 92" style={{ width: '100%', height: `${Math.max(54, mu * 11.5 * hMul)}px`, overflow: 'hidden', display: 'block' }}>
               <defs>
                 <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={accent} stopOpacity="0.32" />
@@ -413,13 +537,27 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 strokeDasharray="320"
                 strokeDashoffset={dashOffset}
               />
-              <circle cx={activePt.cx} cy={activePt.cy} r="6" fill={accent2} />
-              <circle cx={activePt.cx} cy={activePt.cy} r="11" fill={accent2} opacity="0.24" />
+              <circle cx={activePt.cx} cy={activePt.cy} r="5.5" fill={accent2} />
+              <circle cx={activePt.cx} cy={activePt.cy} r="10" fill={accent2} opacity="0.24" />
             </svg>
             {(primaryText || secondaryText) && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.86em', marginTop: `${mu * 0.8}px`, color: palette.fgSecondary }}>
-                <span style={{ fontWeight: 600 }}>{primaryText}</span>
-                <strong style={{ color: accent, fontFamily: 'var(--m2m-font-mono)', fontSize: '1.05em' }}>{secondaryText}</strong>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'baseline',
+                  flexWrap: 'wrap',
+                  gap: `${mu * 0.8}px`,
+                  fontSize: '0.82em',
+                  marginTop: `${mu * 0.8}px`,
+                  color: palette.fgSecondary,
+                  minWidth: 0,
+                }}
+              >
+                <span style={{ fontWeight: 600, minWidth: 0 }}>{primaryText}</span>
+                <strong style={{ color: accent, fontFamily: 'var(--m2m-font-mono)', fontSize: '1.02em' }}>
+                  {secondaryText}
+                </strong>
               </div>
             )}
           </div>
@@ -467,21 +605,37 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
           const decimals = numStr.includes('.') ? numStr.split('.')[1].length : 0;
           renderedVal = `${prefix}${(num * eased).toFixed(decimals)}${suffix}`;
         }
+        const valScale = renderedVal.length > 7 ? '1.65em' : renderedVal.length > 5 ? '1.95em' : '2.25em';
         return (
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: `${mu * 2}px`, padding: `${mu * 0.6 * hMul}px 0` }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'baseline',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: `${mu * 1.2}px`,
+              padding: `${mu * 0.5 * hMul}px 0`,
+              minWidth: 0,
+            }}
+          >
             <span
               style={{
-                fontSize: '2.25em',
+                fontSize: valScale,
                 fontWeight: 800,
                 color: accent,
                 fontFamily: 'var(--m2m-font-mono)',
                 fontVariantNumeric: 'tabular-nums',
                 letterSpacing: '-0.04em',
+                lineHeight: 1.05,
               }}
             >
               {renderedVal}
             </span>
-            {secondaryText && <span style={{ fontSize: '0.85em', color: palette.fgSecondary }}>{secondaryText}</span>}
+            {secondaryText && (
+              <span style={{ fontSize: '0.82em', color: palette.fgSecondary, lineHeight: 1.3 }}>
+                {secondaryText}
+              </span>
+            )}
           </div>
         );
       }
@@ -538,28 +692,118 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'ProcessFlow': {
+        const totalChars = items.reduce((sum, s) => sum + s.length, 0);
+        const maxItemLen = items.reduce((m, s) => Math.max(m, s.length), 0);
+        const useVerticalStepper = items.length >= 3 && (totalChars > 22 || maxItemLen > 10);
+
+        if (useVerticalStepper) {
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 0.9 * hMul}px`, minWidth: 0 }}>
+              {(primaryText || secondaryText) && (
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: `${mu * 0.6}px`,
+                    fontSize: '0.74em',
+                    color: palette.fgSecondary,
+                    marginBottom: `${mu * 0.3}px`,
+                  }}
+                >
+                  {primaryText && <strong style={{ color: palette.fgPrimary }}>{primaryText}</strong>}
+                  {secondaryText && <span style={{ fontFamily: 'var(--m2m-font-mono)' }}>{secondaryText}</span>}
+                </div>
+              )}
+              {items.map((st, idx) => {
+                const active = localProgress >= idx * (0.75 / Math.max(1, items.length));
+                return (
+                  <div
+                    key={`${st}-${idx}`}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: `${mu * 1.2}px`,
+                      padding: `${mu * 0.85 * hMul}px ${mu * 1.4}px`,
+                      borderRadius: `${mu * 1.3}px`,
+                      background: active ? `${accent}22` : trackBg,
+                      border: `1px solid ${active ? accent : palette.cardBorder}`,
+                      minWidth: 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: `${mu * 2.2}px`,
+                        height: `${mu * 2.2}px`,
+                        borderRadius: '50%',
+                        background: active ? accent : trackBg,
+                        color: active ? '#FFF' : palette.fgSecondary,
+                        fontFamily: 'var(--m2m-font-mono)',
+                        fontSize: '0.68em',
+                        fontWeight: 800,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {idx + 1}
+                    </span>
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        fontSize: '0.8em',
+                        color: active ? palette.fgPrimary : palette.fgSecondary,
+                        lineHeight: 1.28,
+                        minWidth: 0,
+                        overflowWrap: 'break-word',
+                      }}
+                    >
+                      {st}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        }
+
         return (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.2}px`, padding: `${mu * 0.8 * hMul}px 0` }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: `${mu * 0.9}px`,
+              padding: `${mu * 0.6 * hMul}px 0`,
+              minWidth: 0,
+            }}
+          >
             {items.map((st, idx) => {
               const active = localProgress >= idx * (0.75 / Math.max(1, items.length));
               return (
                 <React.Fragment key={`${st}-${idx}`}>
                   <div
                     style={{
-                      padding: `${mu * 1.1 * hMul}px ${mu * 2.0}px`,
+                      padding: `${mu * 0.95 * hMul}px ${mu * 1.5}px`,
                       borderRadius: '999px',
                       background: active ? `${accent}26` : trackBg,
                       border: `1px solid ${active ? accent : palette.cardBorder}`,
                       color: active ? accent : palette.fgSecondary,
                       fontWeight: 700,
-                      fontSize: '0.8em',
+                      fontSize: '0.78em',
+                      maxWidth: '100%',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
                     }}
                   >
                     {st}
                   </div>
                   {idx < items.length - 1 && (
-                    <div style={{ flex: 1, height: '2px', background: active ? accent : trackBg }} />
+                    <div style={{ flex: '1 1 10px', minWidth: '8px', height: '2px', background: active ? accent : trackBg }} />
                   )}
                 </React.Fragment>
               );
@@ -727,23 +971,24 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         return (
           <div
             style={{
-              borderRadius: `${mu * 2.2}px`,
-              border: `2px solid ${palette.cardBorder}`,
-              padding: `${mu * 1.6}px`,
+              borderRadius: `${mu * 2.0}px`,
+              border: `1.5px solid ${palette.cardBorder}`,
+              padding: `${mu * 1.4}px`,
               background: palette.isDarkStage ? '#0E121B' : '#F7F9FC',
+              minWidth: 0,
             }}
           >
             <div
               style={{
-                padding: `${mu * 0.5}px ${mu * 1.4}px`,
+                padding: `${mu * 0.45}px ${mu * 1.2}px`,
                 borderRadius: '999px',
                 background: trackBg,
-                margin: `0 auto ${mu * 1.4}px`,
+                margin: `0 auto ${mu * 1.2}px`,
                 fontSize: '0.68em',
                 color: palette.fgSecondary,
                 textAlign: 'center',
                 fontFamily: 'var(--m2m-font-mono)',
-                maxWidth: '75%',
+                maxWidth: '88%',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -753,20 +998,42 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
             </div>
             <div
               style={{
-                height: `${mu * 9.5 * hMul}px`,
-                borderRadius: `${mu * 1.4}px`,
-                background: `linear-gradient(135deg, ${accent}33, ${accent2}22)`,
+                minHeight: `${mu * 7.8 * hMul}px`,
+                borderRadius: `${mu * 1.3}px`,
+                background: `linear-gradient(135deg, ${accent}2E, ${accent2}1C)`,
                 display: 'flex',
+                flexDirection: 'column',
                 alignItems: 'center',
                 justifyContent: 'center',
+                gap: `${mu * 0.8}px`,
                 fontWeight: 700,
-                fontSize: '0.86em',
-                color: accent,
+                fontSize: '0.84em',
+                color: palette.fgPrimary,
                 textAlign: 'center',
-                padding: `0 ${mu * 1.5}px`,
+                padding: `${mu * 1.2}px ${mu * 1.4}px`,
+                lineHeight: 1.28,
               }}
             >
-              {primaryText || 'Interactive Preview'}
+              <span style={{ color: accent }}>{primaryText || 'Interactive Preview'}</span>
+              {items.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: `${mu * 0.5}px` }}>
+                  {items.slice(0, 3).map((chip, ci) => (
+                    <span
+                      key={ci}
+                      style={{
+                        fontSize: '0.76em',
+                        fontWeight: 600,
+                        padding: `${mu * 0.25}px ${mu * 0.75}px`,
+                        borderRadius: '999px',
+                        background: trackBg,
+                        color: palette.fgSecondary,
+                      }}
+                    >
+                      {chip}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         );
@@ -826,21 +1093,46 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
 
       case 'FocusSpotlight': {
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.3 * hMul}px` }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px`, minWidth: 0 }}>
             {secondaryText && (
-              <div style={{ opacity: 0.35, filter: 'blur(1.2px)', fontSize: '0.8em' }}>{secondaryText}</div>
+              <div style={{ opacity: 0.45, filter: 'blur(0.9px)', fontSize: '0.78em', lineHeight: 1.3 }}>
+                {secondaryText}
+              </div>
             )}
             <div
               style={{
-                padding: `${mu * 1.3 * hMul}px ${mu * 2.0}px`,
-                borderRadius: `${mu * 1.5}px`,
+                padding: `${mu * 1.2 * hMul}px ${mu * 1.6}px`,
+                borderRadius: `${mu * 1.4}px`,
                 border: `1.5px solid ${accent}`,
+                background: `${accent}16`,
                 fontWeight: 700,
                 color: accent,
+                fontSize: '0.88em',
+                lineHeight: 1.3,
+                overflowWrap: 'break-word',
               }}
             >
               {primaryText || 'One Clear Focal Signal'}
             </div>
+            {items.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: `${mu * 0.6}px` }}>
+                {items.slice(0, 4).map((meta, mi) => (
+                  <span
+                    key={mi}
+                    style={{
+                      fontFamily: 'var(--m2m-font-mono)',
+                      fontSize: '0.7em',
+                      padding: `${mu * 0.3}px ${mu * 0.75}px`,
+                      borderRadius: '6px',
+                      background: trackBg,
+                      color: palette.fgSecondary,
+                    }}
+                  >
+                    {meta}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         );
       }

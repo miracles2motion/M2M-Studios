@@ -311,7 +311,10 @@ export function StageLayerVisual({
           lineHeight: Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65),
           textAlign: layer.align,
           color: toneColor,
-          textWrap: 'balance' as React.CSSProperties['textWrap'],
+          textWrap: (
+            layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'pretty' : 'balance'
+          ) as React.CSSProperties['textWrap'],
+          overflowWrap: 'break-word',
           wordBreak: 'break-word',
           WebkitFontSmoothing: 'antialiased',
         }}

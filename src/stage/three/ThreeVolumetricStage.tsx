@@ -5,7 +5,7 @@ import { springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
 import { buildDioramaAssemblyGroup, evaluateDioramaPose } from './dioramaAssemblies';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
-import { resolveSilhouetteState } from './materials3d';
+import { getProceduralStudioEnvMap, resolveSilhouetteState } from './materials3d';
 
 interface ThreeVolumetricStageProps {
   doc: MotionDoc;
@@ -101,6 +101,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
     // Pass 2: Foreground Volumetric 3D Dioramas, SDF Hardware & Beveled Text3D
     const fgScene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    const envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap());
+    fgScene.environment = envRT.texture;
+    bgScene.environment = envRT.texture;
+    pmrem.dispose();
+
     const fgCamera = new THREE.PerspectiveCamera(38, Math.max(0.2, width / Math.max(1, height)), 0.1, 60);
     fgCamera.position.set(0, 0, 8.5);
 
@@ -327,7 +334,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
       entry.group.position.set(worldX, worldY, worldZ);
 
-      const baseScale = (layer.widthPct / 62) * layer.scale * 0.86 * entranceScaleMul;
+      const clampedLayerScale = Math.min(1.65, Math.max(0.35, layer.scale));
+      const baseScale = Math.min(1.38, (layer.widthPct / 62) * clampedLayerScale * 0.86) * entranceScaleMul;
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
 
       entry.group.rotation.set(

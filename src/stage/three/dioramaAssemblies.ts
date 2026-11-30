@@ -294,21 +294,43 @@ export function buildDioramaAssemblyGroup(params: AssemblyBuildParams): THREE.Gr
     }
 
     case 'Vault3DSafe': {
-      const body = new THREE.Mesh(makeSmoothRoundedBox(1.62, 1.62, 0.56, 0.18, 0.06), matPrimary);
+      // Sculptural Swiss bank / archival vault: chamfered chassis + machined circular bezel + barrel hinges + 4-spoke wheel
+      const plinth = new THREE.Mesh(makeSmoothRoundedBox(1.76, 0.14, 0.68, 0.05, 0.02), matDarkDetail);
+      plinth.position.y = -0.84;
+      group.add(plinth);
+
+      const body = new THREE.Mesh(makeSmoothRoundedBox(1.62, 1.56, 0.56, 0.18, 0.055), matPrimary);
       group.add(body);
 
-      const door = new THREE.Mesh(makeSmoothRoundedBox(1.3, 1.3, 0.06, 0.12, 0.02), matDarkDetail);
-      door.position.z = 0.29;
-      group.add(door);
+      // Recessed dark steel faceplate + circular vault door + precision torus bezel
+      const faceplate = new THREE.Mesh(makeSmoothRoundedBox(1.34, 1.28, 0.05, 0.12, 0.02), matDarkDetail);
+      faceplate.position.z = 0.28;
+      group.add(faceplate);
+
+      const roundDoor = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.07, 48), matPrimary);
+      roundDoor.rotation.x = Math.PI / 2;
+      roundDoor.position.z = 0.31;
+      const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.53, 0.036, 20, 56), matSecondary);
+      bezel.position.z = 0.34;
+      group.add(roundDoor, bezel);
+
+      // Twin heavy barrel hinges on the right frame edge
+      for (const hy of [-0.36, 0.36]) {
+        const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.24, 24), matSecondary);
+        hinge.position.set(0.66, hy, 0.31);
+        group.add(hinge);
+      }
 
       const wheel = new THREE.Group();
       wheel.name = 'vaultWheel';
-      wheel.position.z = 0.38;
-      wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.055, 20, 48), matSecondary));
-      wheel.add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 24), matSecondary).rotateX(Math.PI / 2));
-      for (let s = 0; s < 3; s++) {
-        const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.74, 16), matSecondary);
-        spoke.rotation.z = (s * Math.PI) / 3;
+      wheel.position.z = 0.42;
+      wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.042, 20, 48), matSecondary));
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.1, 32), matDarkDetail);
+      cap.rotation.x = Math.PI / 2;
+      wheel.add(cap);
+      for (let s = 0; s < 4; s++) {
+        const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.64, 16), matSecondary);
+        spoke.rotation.z = (s * Math.PI) / 4;
         wheel.add(spoke);
       }
       group.add(wheel);
@@ -316,23 +338,56 @@ export function buildDioramaAssemblyGroup(params: AssemblyBuildParams): THREE.Gr
     }
 
     case 'BalanceScale3D': {
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.6, 0.12, 36), matDarkDetail);
-      base.position.y = -0.82;
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.09, 1.38, 24), matSecondary);
-      pillar.position.y = -0.12;
-      group.add(base, pillar);
+      // Editorial museum brass balance scale: stepped plinth + fluted column + degree arc + 3-chain concave pans
+      const baseLower = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.66, 0.1, 44), matDarkDetail);
+      baseLower.position.y = -0.84;
+      const baseUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.1, 44), matPrimary);
+      baseUpper.position.y = -0.75;
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 1.34, 32), matSecondary);
+      pillar.position.y = -0.08;
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 28), matSecondary);
+      crown.position.y = 0.66;
+      const dialArc = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.018, 14, 36, Math.PI * 0.7), matDarkDetail);
+      dialArc.rotation.z = Math.PI * 0.15;
+      dialArc.position.set(0, 0.34, 0.06);
+      group.add(baseLower, baseUpper, pillar, crown, dialArc);
 
       const beam = new THREE.Group();
       beam.name = 'scaleBeam';
       beam.position.y = 0.56;
-      beam.add(new THREE.Mesh(makeSmoothRoundedBox(1.92, 0.09, 0.1, 0.03, 0.015), matPrimary));
+      beam.add(new THREE.Mesh(makeSmoothRoundedBox(1.88, 0.075, 0.09, 0.03, 0.015), matPrimary));
+      const needle = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.24, 18), matSecondary);
+      needle.rotation.z = Math.PI;
+      needle.position.set(0, -0.14, 0.06);
+      beam.add(needle);
 
       for (const side of [-1, 1]) {
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.5, 12), matSecondary);
-        cord.position.set(side * 0.84, -0.25, 0);
-        const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.24, 0.1, 32), matPrimary);
-        pan.position.set(side * 0.84, -0.52, 0);
-        beam.add(cord, pan);
+        const panRadius = 0.32;
+        const dropY = -0.54;
+        // 3 angled suspension wires forming a crisp museum tripod to the pan rim
+        for (let c = 0; c < 3; c++) {
+          const ang = (c * Math.PI * 2) / 3;
+          const rimX = Math.cos(ang) * (panRadius * 0.86);
+          const rimZ = Math.sin(ang) * (panRadius * 0.86);
+          const wireLen = Math.hypot(rimX, dropY, rimZ);
+          const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, wireLen, 10), matSecondary);
+          wire.position.set(side * 0.84 + rimX * 0.5, dropY * 0.5, rimZ * 0.5);
+          wire.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            new THREE.Vector3(rimX, dropY, rimZ).normalize()
+          );
+          beam.add(wire);
+        }
+        // Sculpted shallow bowl + rim torus
+        const bowl = new THREE.Mesh(
+          new THREE.SphereGeometry(panRadius, 36, 20, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38),
+          matPrimary
+        );
+        bowl.position.set(side * 0.84, dropY + panRadius * 0.78, 0);
+        const panRim = new THREE.Mesh(new THREE.TorusGeometry(panRadius * 0.94, 0.022, 16, 40), matSecondary);
+        panRim.rotation.x = Math.PI / 2;
+        panRim.position.set(side * 0.84, dropY, 0);
+        beam.add(bowl, panRim);
       }
       group.add(beam);
       break;
@@ -384,32 +439,50 @@ export function buildDioramaAssemblyGroup(params: AssemblyBuildParams): THREE.Gr
     }
 
     case 'ClockworkGears3D': {
-      const makeGear = (radius: number, teeth: number, mat: THREE.Material) => {
+      // Swiss horology spoked watchmaker gears (hollow outer rim + radial spokes + stepped arbor jewel)
+      const makeGear = (radius: number, teeth: number, spokes: number, mat: THREE.Material) => {
         const g = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.18, 40), mat);
-        body.rotation.x = Math.PI / 2;
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.32, radius * 0.32, 0.24, 28), matDarkDetail);
-        hub.rotation.x = Math.PI / 2;
-        g.add(body, hub);
+        // Outer hollow toothed rim instead of solid flat puck!
+        const rimTube = radius * 0.17;
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(radius - rimTube * 0.45, rimTube, 22, 56), mat);
+        g.add(rim);
 
+        // Radial watchmaker spokes
+        for (let s = 0; s < spokes; s++) {
+          const sa = (s / spokes) * Math.PI * 2;
+          const spoke = new THREE.Mesh(
+            makeSmoothRoundedBox(radius * 0.13, radius * 1.68, 0.12, 0.02, 0.01),
+            mat
+          );
+          spoke.rotation.z = sa;
+          g.add(spoke);
+        }
+
+        // Stepped center hub + polished arbor pin
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.26, radius * 0.26, 0.2, 32), matDarkDetail);
+        hub.rotation.x = Math.PI / 2;
+        const arbor = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.11, radius * 0.11, 0.28, 24), matSecondary);
+        arbor.rotation.x = Math.PI / 2;
+        g.add(hub, arbor);
+
+        // Precision involute-style chamfered teeth
         for (let t = 0; t < teeth; t++) {
-          const tooth = new THREE.Mesh(makeSmoothRoundedBox(0.13, 0.16, 0.17, 0.02, 0.012), mat);
+          const tooth = new THREE.Mesh(makeSmoothRoundedBox(0.115, 0.155, 0.16, 0.022, 0.012), mat);
           const a = (t / teeth) * Math.PI * 2;
-          tooth.position.set(Math.cos(a) * (radius + 0.06), Math.sin(a) * (radius + 0.06), 0);
+          tooth.position.set(Math.cos(a) * (radius + 0.045), Math.sin(a) * (radius + 0.045), 0);
           tooth.rotation.z = a - Math.PI / 2;
           g.add(tooth);
         }
         return g;
       };
-      // Center spacing = r1(0.54) + r2(0.38) + toothDepth(0.13) = 1.05, phase-offset by half-tooth so teeth mesh cleanly!
-      const g1 = makeGear(0.54, 10, matPrimary);
+      const g1 = makeGear(0.56, 12, 5, matPrimary);
       g1.name = 'gear1';
       g1.position.set(-0.48, 0.08, 0);
 
-      const g2 = makeGear(0.38, 7, matSecondary);
+      const g2 = makeGear(0.39, 8, 4, matSecondary);
       g2.name = 'gear2';
       g2.position.set(0.56, -0.08, 0);
-      g2.rotation.z = Math.PI / 7;
+      g2.rotation.z = Math.PI / 8;
       group.add(g1, g2);
       break;
     }
