@@ -929,7 +929,7 @@ export function synthesizeOfflineStageFromStoryboard(opts: {
       opts.renderMode
     )}, ${JSON.stringify(mood)}, ${JSON.stringify(bgFamily)}, ${JSON.stringify(
       bgPreset
-    )}, ${JSON.stringify(fontArch)}, "cleanGlass", 120, false)`,
+    )}, ${JSON.stringify(fontArch)}, "silent", 120, false)`,
   ];
 
   const assemblies = ['SdfHardwarePod', 'ClayDominoChain', 'Vault3DSafe', 'Tower3DBars', 'ClockworkGears3D'];

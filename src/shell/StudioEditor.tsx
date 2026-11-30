@@ -16,6 +16,7 @@ import {
   SlidersHorizontal,
   Sun,
   Undo2,
+  Volume2,
 } from 'lucide-react';
 import { ComponentPalette } from '../inspector/ComponentPalette';
 import { InspectorPanel } from '../inspector/InspectorPanel';
@@ -380,6 +381,13 @@ export const StudioEditor: React.FC = () => {
           </button>
           <img src="/brands/m2/logo-gradient.png" alt="M2" style={{ height: '18px', width: 'auto' }} />
           <span
+            className="m2m-badge m2m-mono"
+            title={M2M_VERSION_TOOLTIP}
+            style={{ fontSize: '9.5px', padding: '1px 5px', flexShrink: 0 }}
+          >
+            {M2M_ENGINE_VERSION}
+          </span>
+          <span
             style={{
               fontWeight: 700,
               fontSize: '13px',
@@ -505,7 +513,7 @@ export const StudioEditor: React.FC = () => {
             <ChevronUp size={12} /> Sheet: {mobileSheetSnap.toUpperCase()}
           </button>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '3px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '2px' }}>
             {[
               { id: 'add' as const, label: '+ Add', icon: <Plus size={13} /> },
               { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={13} /> },
@@ -513,6 +521,7 @@ export const StudioEditor: React.FC = () => {
               { id: 'director' as const, label: 'Director', icon: <Bot size={13} /> },
               { id: 'look' as const, label: 'Style', icon: <Palette size={13} /> },
               { id: 'camera' as const, label: 'Camera', icon: <Camera size={13} /> },
+              { id: 'format' as const, label: 'Format', icon: <Volume2 size={13} /> },
             ].map((item) => {
               const active = mobileActiveTab === item.id;
               return (
@@ -528,18 +537,21 @@ export const StudioEditor: React.FC = () => {
                     flexDirection: 'column',
                     alignItems: 'center',
                     gap: '2px',
-                    padding: '5px 2px',
-                    fontSize: '10.5px',
+                    padding: '5px 1px',
+                    fontSize: '10px',
                     fontWeight: 600,
                     borderRadius: 'var(--m2m-radius-sm)',
                     border: `1px solid ${active ? 'var(--m2m-border-accent)' : 'transparent'}`,
                     background: active ? 'var(--m2m-accent-soft)' : 'transparent',
                     color: active ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
                     cursor: 'pointer',
+                    minWidth: 0,
                   }}
                 >
                   {item.icon}
-                  <span>{item.label}</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
+                    {item.label}
+                  </span>
                 </button>
               );
             })}
@@ -553,6 +565,7 @@ export const StudioEditor: React.FC = () => {
           {mobileActiveTab === 'director' && <AgentRailPanel />}
           {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" />}
           {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" />}
+          {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" />}
         </div>
       </section>
 

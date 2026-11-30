@@ -478,10 +478,10 @@ export const motionDocSchema = z.object({
     .default({}),
   audio: z
     .object({
-      soundPack: soundPackSchema.default('warmTactile'),
+      soundPack: soundPackSchema.default('silent'),
       sfxVolume: z.number().min(0).max(1).default(0.82),
       bpm: z.union([z.literal(97), z.literal(110), z.literal(120), z.literal(128)]).default(120),
-      musicBed: z.enum(['none', 'warmPulse', 'minimalPluck', 'editorialDrone', 'lofiChord']).default('warmPulse'),
+      musicBed: z.enum(['none', 'warmPulse', 'minimalPluck', 'editorialDrone', 'lofiChord']).default('none'),
       musicVolume: z.number().min(0).max(1).default(0.35),
       voiceoverEnabled: z.boolean().default(false),
       voiceoverVolume: z.number().min(0).max(1).default(0.95),

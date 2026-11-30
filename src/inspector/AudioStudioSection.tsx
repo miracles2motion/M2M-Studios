@@ -11,6 +11,7 @@ import {
   Trash2,
   Upload,
   Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { computeVoiceoverAutoSyncDoc, estimateVoiceoverDurationSec } from '../audio/eventsBus';
 import {
@@ -255,19 +256,78 @@ export const AudioStudioSection: React.FC = () => {
         gap: '12px',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
         <span className="m2m-label" style={{ marginBottom: 0 }}>
-          <Volume2 size={12} style={{ verticalAlign: 'middle' }} /> 4-TRACK SOUND & VOICEOVER ENGINE
+          <Volume2 size={12} style={{ verticalAlign: 'middle' }} /> 4-TRACK SOUND & VOICEOVER
         </span>
-        <button
-          type="button"
-          className="m2m-btn m2m-btn-ghost m2m-mono"
-          style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-ok)' }}
-          onClick={handleRunSyncAudit}
-          title="Verify <1 frame peak envelope alignment & -1.0 dBFS ceiling into project.json"
-        >
-          <ShieldCheck size={11} /> Audit Sync
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          {doc.audio.soundPack === 'silent' &&
+          doc.audio.musicBed === 'none' &&
+          !doc.audio.customMusicDataUrl ? (
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-primary"
+              style={{ height: '24px', padding: '0 8px', fontSize: '10.5px' }}
+              onClick={() =>
+                mutateDoc('toggle_master_audio', 'Enabled studio sound & mood-tailored score', (d) => {
+                  const mood = d.background.stageMood;
+                  const tailoredPack: SoundPack =
+                    mood === 'espressoVelvet' || mood === 'editorialIvory' || mood === 'warmPaper'
+                      ? 'editorialAnalog'
+                      : mood === 'midnightNavy' || mood === 'cyberViolet' || mood === 'alabasterGrid'
+                      ? 'cleanGlass'
+                      : 'warmTactile';
+                  const tailoredBed =
+                    mood === 'espressoVelvet' || mood === 'editorialIvory'
+                      ? 'editorialDrone'
+                      : mood === 'midnightNavy' || mood === 'cyberViolet'
+                      ? 'minimalPluck'
+                      : mood === 'crimsonNoir' || mood === 'studioCyclorama'
+                      ? 'lofiChord'
+                      : 'warmPulse';
+                  return {
+                    ...d,
+                    audio: {
+                      ...d.audio,
+                      soundPack: tailoredPack,
+                      musicBed: tailoredBed,
+                    },
+                  };
+                })
+              }
+            >
+              <Volume2 size={11} /> Enable Sound
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
+              onClick={() =>
+                mutateDoc('toggle_master_audio', 'Turned off studio Foley & music bed', (d) => ({
+                  ...d,
+                  audio: {
+                    ...d.audio,
+                    soundPack: 'silent',
+                    musicBed: 'none',
+                    metronomeEnabled: false,
+                  },
+                }))
+              }
+            >
+              <VolumeX size={11} /> Turn Sound Off
+            </button>
+          )}
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost m2m-mono"
+            style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-ok)' }}
+            onClick={handleRunSyncAudit}
+            title="Verify <1 frame peak envelope alignment & -1.0 dBFS ceiling into project.json"
+          >
+            <ShieldCheck size={11} /> Audit Sync
+          </button>
+        </div>
       </div>
 
       {/* Track 1: Procedural Event-Synced Foley */}

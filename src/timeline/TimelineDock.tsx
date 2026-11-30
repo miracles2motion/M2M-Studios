@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { ArrowLeft, ArrowRight, Copy, Music, Plus, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Copy, Music, Plus, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { renderMasterMixBuffer } from '../audio/musicAndMixEngine';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import { useStudioStore } from '../store/studioStore';
@@ -102,13 +102,25 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
             {totalSec.toFixed(1)}s · {activeProject.doc.audio.bpm} BPM
           </span>
           {!compact && audioPreview && (
-            <span
-              className="m2m-badge m2m-mono"
-              style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-ok)' }}
-              title={`window.EVENTS (${audioPreview.events.length} peak-aligned Foley cues) · Worst transient offset ${audioPreview.worstSyncOffsetMs}ms (< 1 frame)`}
-            >
-              <Volume2 size={10} /> {audioPreview.events.length} cues · {audioPreview.worstSyncOffsetMs.toFixed(1)}ms
-            </span>
+            activeProject.doc.audio.soundPack === 'silent' &&
+            activeProject.doc.audio.musicBed === 'none' &&
+            !activeProject.doc.audio.customMusicDataUrl ? (
+              <span
+                className="m2m-badge m2m-mono"
+                style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-text-muted)' }}
+                title="Sound is OFF by default — turn on Foley, Music, or Voiceover anytime in the Format tab or Stage Speaker icon"
+              >
+                <VolumeX size={10} /> Sound OFF
+              </span>
+            ) : (
+              <span
+                className="m2m-badge m2m-mono"
+                style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-ok)' }}
+                title={`window.EVENTS (${audioPreview.events.length} peak-aligned Foley cues) · Worst transient offset ${audioPreview.worstSyncOffsetMs}ms (< 1 frame)`}
+              >
+                <Volume2 size={10} /> {audioPreview.events.length} cues · {audioPreview.worstSyncOffsetMs.toFixed(1)}ms
+              </span>
+            )
           )}
         </div>
 

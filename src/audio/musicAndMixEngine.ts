@@ -83,9 +83,154 @@ export function computeWaveformPeaks(
   return raw.map((v) => Number(Math.max(0.05, Math.min(1, v / globalMax)).toFixed(3)));
 }
 
+export interface ProjectHarmonyProfile {
+  keyLabel: string;
+  chordRootsHz: [number, number, number, number];
+  chordVoicing: [number, number, number, number];
+  arpMultipliers: [number, number, number, number, number, number];
+  chordChangeBeats: number;
+}
+
+function hashProjectAudioSeed(doc: MotionDoc): number {
+  const raw = `${doc.title}|${doc.renderMode}|${doc.background.preset}|${doc.beats.length}`;
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Resolves a project-unique harmonic scale, chord progression, and arpeggio contour
+ * from `doc.background.stageMood` + deterministic project signature so no two projects
+ * share a static stock loop when audio is enabled.
+ */
+export function resolveProjectHarmony(doc: MotionDoc): ProjectHarmonyProfile {
+  const mood = doc.background.stageMood;
+  const seed = hashProjectAudioSeed(doc);
+  const semitoneOffset = (seed % 6) - 2; // -2 .. +3 semitones per project title/structure
+  const transpose = Math.pow(2, semitoneOffset / 12);
+
+  const baseProfiles: Record<
+    string,
+    {
+      key: string;
+      roots: [number, number, number, number];
+      voicing: [number, number, number, number];
+      arp: [number, number, number, number, number, number];
+      beatsPerChord: number;
+    }
+  > = {
+    obsidianCinema: {
+      key: 'D Dorian Cinema',
+      roots: [73.42, 65.41, 98.0, 110.0],
+      voicing: [1, 1.1892, 1.4983, 2.2449],
+      arp: [1, 1.4983, 2, 2.2449, 1.7818, 1.4983],
+      beatsPerChord: 4,
+    },
+    midnightNavy: {
+      key: 'F# Lydian Spatial',
+      roots: [92.5, 103.83, 77.78, 138.59],
+      voicing: [1, 1.3348, 1.4983, 1.8877],
+      arp: [1, 1.3348, 1.4983, 2, 2.8284, 1.8877],
+      beatsPerChord: 4,
+    },
+    crimsonNoir: {
+      key: 'C Phrygian Noir',
+      roots: [65.41, 69.3, 116.54, 98.0],
+      voicing: [1, 1.1892, 1.4983, 1.7818],
+      arp: [1, 1.1892, 1.4983, 1.7818, 2, 1.4983],
+      beatsPerChord: 4,
+    },
+    cyberViolet: {
+      key: 'E Synthwave Minor',
+      roots: [82.41, 65.41, 98.0, 146.83],
+      voicing: [1, 1.1892, 1.4983, 2.3784],
+      arp: [1, 1.4983, 2, 2.3784, 2.9966, 2],
+      beatsPerChord: 2,
+    },
+    emeraldMatrix: {
+      key: 'G# Quartal Pulse',
+      roots: [103.83, 82.41, 123.47, 92.5],
+      voicing: [1, 1.3348, 1.7818, 2.6697],
+      arp: [1, 1.3348, 1.7818, 2.6697, 2, 1.3348],
+      beatsPerChord: 2,
+    },
+    espressoVelvet: {
+      key: 'A Velvet Minor-7',
+      roots: [110.0, 87.31, 73.42, 82.41],
+      voicing: [1, 1.1892, 1.4983, 1.7818],
+      arp: [1, 1.1892, 1.4983, 1.7818, 2.2449, 1.4983],
+      beatsPerChord: 4,
+    },
+    editorialIvory: {
+      key: 'F Chamber Maj7',
+      roots: [87.31, 73.42, 116.54, 130.81],
+      voicing: [1, 1.2599, 1.4983, 1.8877],
+      arp: [1, 1.2599, 1.4983, 1.8877, 2.5198, 1.8877],
+      beatsPerChord: 4,
+    },
+    warmPaper: {
+      key: 'Bb Documentary Open-6',
+      roots: [116.54, 77.78, 98.0, 87.31],
+      voicing: [1, 1.2599, 1.6818, 2],
+      arp: [1, 1.2599, 1.6818, 2, 1.6818, 1.2599],
+      beatsPerChord: 4,
+    },
+    solarAmber: {
+      key: 'G Mixolydian Uplift',
+      roots: [98.0, 87.31, 130.81, 146.83],
+      voicing: [1, 1.2599, 1.4983, 2.2449],
+      arp: [1, 1.2599, 1.4983, 2, 2.2449, 1.4983],
+      beatsPerChord: 2,
+    },
+    sageBotanical: {
+      key: 'Eb Organic Maj9',
+      roots: [77.78, 87.31, 130.81, 116.54],
+      voicing: [1, 1.2599, 1.4983, 2.2449],
+      arp: [1, 1.4983, 1.8877, 2.2449, 1.8877, 1.2599],
+      beatsPerChord: 4,
+    },
+    alabasterGrid: {
+      key: 'C Minimal Glass',
+      roots: [130.81, 98.0, 110.0, 87.31],
+      voicing: [1, 1.4983, 2, 2.2449],
+      arp: [1, 1.4983, 2, 2.9966, 2.2449, 1.4983],
+      beatsPerChord: 2,
+    },
+    studioCyclorama: {
+      key: 'Db Neo-Soul 9th',
+      roots: [69.3, 116.54, 92.5, 103.83],
+      voicing: [1, 1.2599, 1.4983, 2.2449],
+      arp: [1, 1.2599, 1.4983, 1.8877, 2.2449, 1.4983],
+      beatsPerChord: 2,
+    },
+  };
+
+  const chosen = baseProfiles[mood] ?? baseProfiles.obsidianCinema;
+  // Rotate progression order slightly by project seed so same-mood projects still vary
+  const rot = (seed >>> 3) % 4;
+  const rotatedRoots: [number, number, number, number] = [
+    Number((chosen.roots[rot % 4] * transpose).toFixed(3)),
+    Number((chosen.roots[(rot + 1) % 4] * transpose).toFixed(3)),
+    Number((chosen.roots[(rot + 2) % 4] * transpose).toFixed(3)),
+    Number((chosen.roots[(rot + 3) % 4] * transpose).toFixed(3)),
+  ];
+
+  return {
+    keyLabel: `${chosen.key} (${semitoneOffset >= 0 ? `+${semitoneOffset}` : semitoneOffset} st)`,
+    chordRootsHz: rotatedRoots,
+    chordVoicing: chosen.voicing,
+    arpMultipliers: chosen.arp,
+    chordChangeBeats: chosen.beatsPerChord,
+  };
+}
+
 /**
  * Synthesizes Track 2 — Royalty-Free BPM-Locked Ambient Music Stem (`warmPulse`, `minimalPluck`,
- * `editorialDrone`, `lofiChord`) with automatic `-8 dB` Voiceover Sidechain Ducking and `1.2s` CTA S-curve fade-out.
+ * `editorialDrone`, `lofiChord`) with per-mood/project harmonic keys, automatic `-8 dB` Voiceover
+ * Sidechain Ducking, and `1.2s` CTA S-curve fade-out.
  */
 export function renderBpmMusicStem(
   doc: MotionDoc,
@@ -118,8 +263,9 @@ export function renderBpmMusicStem(
     acc += doc.beats[i].durationSec;
   }
 
-  // Chord intervals (warm minor-9 / maj-7 studio voicings, zero cheesy stock melodies)
-  const chordRoots = [110.0, 98.0, 130.81, 146.83]; // A2 -> G2 -> C3 -> D3
+  const harmony = resolveProjectHarmony(doc);
+  const chordRoots = harmony.chordRootsHz;
+  const [v1, v2, v3, v4] = harmony.chordVoicing;
 
   for (let i = 0; i < totalSamples; i++) {
     const t = i / sampleRate;
@@ -141,51 +287,51 @@ export function renderBpmMusicStem(
     const beatFloat = t / beatPeriodSec;
     const beatIdx = Math.floor(beatFloat);
     const beatPhase = beatFloat - beatIdx;
-    const barIdx = Math.floor(beatIdx / 4);
-    const rootHz = chordRoots[barIdx % chordRoots.length];
+    const chordIdx = Math.floor(beatIdx / harmony.chordChangeBeats);
+    const rootHz = chordRoots[chordIdx % chordRoots.length];
 
     let sigL = 0;
     let sigR = 0;
 
     if (doc.audio.musicBed === 'warmPulse') {
       const pulseEnv = Math.min(1, beatPhase / 0.04) * Math.exp(-beatPhase * 4.2);
-      const sub = Math.sin(2 * Math.PI * rootHz * t) * 0.52 * pulseEnv;
-      const fifth = Math.sin(2 * Math.PI * rootHz * 1.498 * t + 0.3) * 0.18;
-      const ninth = Math.sin(2 * Math.PI * rootHz * 2.245 * t - 0.25) * 0.11;
-      sigL = (sub + fifth + ninth) * 0.42;
-      sigR = (sub + fifth * 0.9 + Math.sin(2 * Math.PI * rootHz * 2.248 * t + 0.4) * 0.12) * 0.42;
+      const sub = Math.sin(2 * Math.PI * rootHz * v1 * t) * 0.52 * pulseEnv;
+      const mid = Math.sin(2 * Math.PI * rootHz * v3 * t + 0.3) * 0.18;
+      const color = Math.sin(2 * Math.PI * rootHz * v4 * t - 0.25) * 0.12;
+      sigL = (sub + mid + color) * 0.42;
+      sigR = (sub + mid * 0.9 + Math.sin(2 * Math.PI * rootHz * v2 * 2 * t + 0.4) * 0.12) * 0.42;
     } else if (doc.audio.musicBed === 'minimalPluck') {
-      // Eighth-note BPM polyrhythmic marimba/glass grid
+      // Eighth-note BPM polyrhythmic marimba/glass grid tailored to project scale
       const eighthFloat = beatFloat * 2;
       const eighthIdx = Math.floor(eighthFloat);
       const eighthPhase = eighthFloat - eighthIdx;
-      const ratios = [1, 1.5, 2, 2.245, 1.5, 3];
+      const ratios = harmony.arpMultipliers;
       const noteHz = rootHz * 2 * ratios[eighthIdx % ratios.length];
       const pluckEnv = Math.min(1, eighthPhase / 0.015) * Math.exp(-eighthPhase * 7.5);
-      const pan = (eighthIdx % 2 === 0 ? -0.25 : 0.25);
+      const pan = eighthIdx % 2 === 0 ? -0.25 : 0.25;
       const tone = Math.sin(2 * Math.PI * noteHz * t) * pluckEnv * 0.34;
       sigL = tone * (1 - pan);
       sigR = tone * (1 + pan);
     } else if (doc.audio.musicBed === 'editorialDrone') {
       // Documentary warm analog drone with slow LFO filter shimmer
       const lfo = 0.78 + 0.22 * Math.sin(2 * Math.PI * 0.22 * t);
-      const f1 = Math.sin(2 * Math.PI * rootHz * t) * 0.45;
-      const f2 = Math.sin(2 * Math.PI * (rootHz * 1.501) * t) * 0.26;
-      const f3 = Math.sin(2 * Math.PI * (rootHz * 2.997) * t) * 0.12 * lfo;
+      const f1 = Math.sin(2 * Math.PI * rootHz * v1 * t) * 0.45;
+      const f2 = Math.sin(2 * Math.PI * rootHz * v3 * t) * 0.26;
+      const f3 = Math.sin(2 * Math.PI * rootHz * v4 * t) * 0.13 * lfo;
       sigL = (f1 + f2 + f3) * 0.36;
-      sigR = (f1 + Math.sin(2 * Math.PI * (rootHz * 1.497) * t) * 0.26 + f3 * 0.9) * 0.36;
+      sigR = (f1 + Math.sin(2 * Math.PI * (rootHz * v2 * 1.998) * t) * 0.24 + f3 * 0.9) * 0.36;
     } else if (doc.audio.musicBed === 'lofiChord') {
-      // Electric piano Rhodes-style warm 7th chords changing every 2 beats
+      // Electric piano Rhodes-style warm modal chords changing every 2 beats
       const halfBarFloat = beatFloat / 2;
       const halfPhase = halfBarFloat - Math.floor(halfBarFloat);
       const chordEnv = Math.min(1, halfPhase / 0.03) * Math.exp(-halfPhase * 2.1);
       const tremL = 0.85 + 0.15 * Math.sin(2 * Math.PI * 3.2 * t);
       const tremR = 0.85 + 0.15 * Math.cos(2 * Math.PI * 3.2 * t);
       const voice =
-        (Math.sin(2 * Math.PI * rootHz * 2 * t) * 0.42 +
-          Math.sin(2 * Math.PI * rootHz * 2.378 * t) * 0.28 +
-          Math.sin(2 * Math.PI * rootHz * 2.996 * t) * 0.24 +
-          Math.sin(2 * Math.PI * rootHz * 3.78 * t) * 0.14) *
+        (Math.sin(2 * Math.PI * rootHz * 2 * v1 * t) * 0.42 +
+          Math.sin(2 * Math.PI * rootHz * 2 * v2 * t) * 0.28 +
+          Math.sin(2 * Math.PI * rootHz * 2 * v3 * t) * 0.24 +
+          Math.sin(2 * Math.PI * rootHz * 2 * v4 * t) * 0.14) *
         chordEnv *
         0.38;
       sigL = voice * tremL;
@@ -318,13 +464,17 @@ export function renderMasterMixBuffer(
   let worstSyncOffsetMs = 0;
 
   if (doc.audio.soundPack !== 'silent' && doc.audio.sfxVolume > 0.001) {
+    const foleySeed = hashProjectAudioSeed(doc);
+    const moodFoleyTranspose = Number(
+      Math.pow(2, (((foleySeed >>> 5) % 5) - 2) / 12).toFixed(4)
+    );
     events.forEach((evt, idx) => {
       const cue = synthesizeFoleyCue(
         doc.audio.soundPack,
         evt.name,
-        evt.pitch,
+        evt.pitch * moodFoleyTranspose,
         sampleRate,
-        1000 + idx * 37
+        (foleySeed % 8192) + idx * 37
       );
       if (cue.samples.length === 0) return;
 

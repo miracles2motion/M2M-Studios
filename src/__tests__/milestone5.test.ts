@@ -14,10 +14,12 @@ import {
   generateBpmMusicPrompts,
   renderBpmMusicStem,
   renderMasterMixBuffer,
+  resolveProjectHarmony,
   verifyAudioSyncAudit,
 } from '../audio/musicAndMixEngine';
-import { createStarterProjectRecord } from '../data/starterProjects';
+import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { buildProjectJsonExport } from '../export/projectJson';
+import { useStudioStore } from '../store/studioStore';
 import { formatEngineVersionTag, M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 
 describe('Milestone 5 — EVENTS-Synced 4-Track Sound, Foley, Voiceover, BPM Music & M2 Engine vX.XX.XX', () => {
@@ -113,7 +115,11 @@ describe('Milestone 5 — EVENTS-Synced 4-Track Sound, Foley, Voiceover, BPM Mus
     expect(silentCue.samples.length).toBe(0);
 
     const proj = createStarterProjectRecord('kinetic-product-launch');
-    const audit = verifyAudioSyncAudit(proj.doc, 24000);
+    const activeAudioDoc = {
+      ...proj.doc,
+      audio: { ...proj.doc.audio, soundPack: 'warmTactile' as const, musicBed: 'warmPulse' as const },
+    };
+    const audit = verifyAudioSyncAudit(activeAudioDoc, 24000);
     expect(audit.passed).toBe(true);
     expect(audit.worstOffsetMs).toBeLessThan(audit.frameBudgetMs);
     expect(audit.peakDbfs).toBeLessThanOrEqual(-0.99);
@@ -154,6 +160,8 @@ describe('Milestone 5 — EVENTS-Synced 4-Track Sound, Foley, Voiceover, BPM Mus
       ...proj.doc,
       audio: {
         ...proj.doc.audio,
+        soundPack: 'warmTactile' as const,
+        musicBed: 'warmPulse' as const,
         sfxVolume: 1.0,
         musicVolume: 1.0,
         metronomeEnabled: true,
@@ -207,5 +215,55 @@ describe('Milestone 5 — EVENTS-Synced 4-Track Sound, Foley, Voiceover, BPM Mus
     expect(prompts[0].styleTags).toContain(`${synced.audio.bpm} BPM`);
     expect(prompts[0].structurePrompt).toContain('[Drop @');
     expect(prompts[0].structurePrompt).toContain('[Outro @');
+  });
+
+  it('keeps audio silent by default, gives each mood/project a distinct harmonic key when enabled, and exposes Format on Mobile', () => {
+    const blank = createBlankProjectRecord();
+    const starter = createStarterProjectRecord('kinetic-product-launch');
+    expect(blank.doc.audio.soundPack).toBe('silent');
+    expect(blank.doc.audio.musicBed).toBe('none');
+    expect(starter.doc.audio.soundPack).toBe('silent');
+    expect(starter.doc.audio.musicBed).toBe('none');
+
+    // Silent by default -> 0.0 linear audio output until explicitly enabled
+    const defaultMix = renderMasterMixBuffer(starter.doc, { sampleRate: 12000 });
+    expect(defaultMix.peakLinear).toBe(0);
+
+    // Distinct projects / moods yield genuinely different harmonic scales & waveforms when sound IS turned on!
+    const p1 = createStarterProjectRecord('kinetic-product-launch');
+    const p2 = createStarterProjectRecord('editorial-manifesto');
+    const h1 = resolveProjectHarmony(p1.doc);
+    const h2 = resolveProjectHarmony({
+      ...p2.doc,
+      background: { ...p2.doc.background, stageMood: 'editorialIvory' },
+    });
+    expect(h1.keyLabel).not.toBe(h2.keyLabel);
+    expect(h1.chordRootsHz).not.toEqual(h2.chordRootsHz);
+
+    const stem1 = renderBpmMusicStem(
+      { ...p1.doc, audio: { ...p1.doc.audio, musicBed: 'warmPulse', musicVolume: 0.5 } },
+      8000,
+      8000,
+      new Float32Array(8000)
+    );
+    const stem2 = renderBpmMusicStem(
+      {
+        ...p2.doc,
+        background: { ...p2.doc.background, stageMood: 'editorialIvory' },
+        audio: { ...p2.doc.audio, musicBed: 'warmPulse', musicVolume: 0.5 },
+      },
+      8000,
+      8000,
+      new Float32Array(8000)
+    );
+    let stemDiff = 0;
+    for (let i = 1000; i < 6000; i++) {
+      stemDiff += Math.abs(stem1.left[i] - stem2.left[i]);
+    }
+    expect(stemDiff).toBeGreaterThan(25);
+
+    // Mobile Bottom Sheet supports the 'format' tab!
+    useStudioStore.getState().setMobileTab('format');
+    expect(useStudioStore.getState().mobileActiveTab).toBe('format');
   });
 });

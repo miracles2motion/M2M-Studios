@@ -300,7 +300,7 @@ export function buildMotionStageSystemPrompt(opts: {
       examples: [
         [
           'root = MotionVideo("Topic Title", cfg, [b1, b2, b3])',
-          'cfg = StageConfig("16:9", "hybridCinema", "midnightNavy", "grid", "gridPulseBeams", "geometricModern", "cleanGlass", 120, false)',
+          'cfg = StageConfig("16:9", "hybridCinema", "midnightNavy", "grid", "gridPulseBeams", "geometricModern", "silent", 120, false)',
           'c1 = CameraShot("isometricLeft", 8, -13, 0, 1.04, 0.22)',
           'l1_1 = TextLayer("Open with a *concrete hook* tailored to the brief.", "hero", 29, 48, 44, "left", 6.4, "primary", "wordBlurRise")',
           'l1_2 = WidgetLayer("SparklineTrend", "Live Signal", "Momentum", "+142%", [], [18, 31, 49, 68, 86, 94], 74, 50, 42, "slideRight")',
@@ -315,7 +315,7 @@ export function buildMotionStageSystemPrompt(opts: {
         ].join('\n'),
         [
           'root = MotionVideo("Archival Chronicle", cfg, [b1, b2])',
-          'cfg = StageConfig("9:16", "2.5dSpatial", "espressoVelvet", "shader", "lineEngraving", "editorialAuthority", "editorialAnalog", 110, false)',
+          'cfg = StageConfig("9:16", "2.5dSpatial", "espressoVelvet", "shader", "lineEngraving", "editorialAuthority", "silent", 110, false)',
           'c1 = CameraShot("heroTiltReveal", 6, -8, 0, 1.04, 0.18)',
           'l1_1 = TextLayer("History turns on *unseen hinges*.", "hero", 50, 27, 82, "left", 6.8, "primary", "editorialMaskSlide")',
           'l1_2 = WidgetLayer("ProcessFlow", "Chronicle", "Key Era", "Turning Point", ["Origin", "Escalation", "Resolution"], [], 50, 65, 82, "slideUp")',

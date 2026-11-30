@@ -351,7 +351,7 @@ export interface StudioState {
   // Desktop rails + Mobile pocket studio sheet state
   desktopLeftTab: 'add' | 'director';
   inspectorTab: 'properties' | 'look' | 'camera' | 'format';
-  mobileActiveTab: 'add' | 'properties' | 'beats' | 'director' | 'look' | 'camera';
+  mobileActiveTab: 'add' | 'properties' | 'beats' | 'director' | 'look' | 'camera' | 'format';
   mobileSheetSnap: 'peek' | 'half' | 'full';
 
   // Modals & Global Brand Profile
@@ -660,7 +660,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   hydrateProjects: async () => {
     const list = await listProjects();
-    set({ projects: list });
+    const migrated = list.map((p) => {
+      const userTouchedAudio =
+        Boolean(p.doc.audio.customMusicDataUrl) ||
+        p.opLog.some((entry) =>
+          /sound_pack|music_bed|custom_music|stage_mute|master_audio|beat_vo|byok_tts/i.test(
+            entry.action
+          )
+        );
+      if (userTouchedAudio) return p;
+      if (p.doc.audio.soundPack === 'silent' && p.doc.audio.musicBed === 'none') return p;
+      return {
+        ...p,
+        doc: {
+          ...p.doc,
+          audio: {
+            ...p.doc.audio,
+            soundPack: 'silent' as const,
+            musicBed: 'none' as const,
+          },
+        },
+      };
+    });
+    set({ projects: migrated });
   },
 
   openProject: async (id) => {
@@ -671,7 +693,24 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     if (!proj) return false;
 
-    const normalized: ProjectRecord = { ...proj, doc: normalizeMotionDoc(proj.doc) };
+    const userTouchedAudio =
+      Boolean(proj.doc.audio.customMusicDataUrl) ||
+      proj.opLog.some((entry) =>
+        /sound_pack|music_bed|custom_music|stage_mute|master_audio|beat_vo|byok_tts/i.test(entry.action)
+      );
+    const normalizedDoc = normalizeMotionDoc(proj.doc);
+    const quietedDoc = userTouchedAudio
+      ? normalizedDoc
+      : {
+          ...normalizedDoc,
+          audio: {
+            ...normalizedDoc.audio,
+            soundPack: 'silent' as const,
+            musicBed: 'none' as const,
+          },
+        };
+
+    const normalized: ProjectRecord = { ...proj, doc: quietedDoc };
     const firstBeat = normalized.doc.beats[0];
     const qa = lintMotionDoc(normalized.doc);
     set({

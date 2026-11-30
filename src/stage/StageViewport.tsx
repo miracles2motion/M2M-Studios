@@ -1983,14 +1983,34 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             onClick={() =>
               mutateDoc(
                 'toggle_stage_mute',
-                doc.audio.soundPack === 'silent' ? 'Unmuted 4-track audio' : 'Muted stage audio',
-                (d) => ({
-                  ...d,
-                  audio:
-                    d.audio.soundPack === 'silent'
-                      ? { ...d.audio, soundPack: 'warmTactile', musicBed: d.audio.musicBed === 'none' ? 'warmPulse' : d.audio.musicBed }
-                      : { ...d.audio, soundPack: 'silent', musicBed: 'none' },
-                })
+                doc.audio.soundPack === 'silent' && doc.audio.musicBed === 'none'
+                  ? 'Enabled mood-tailored stage sound'
+                  : 'Muted stage audio',
+                (d) => {
+                  const isOff = d.audio.soundPack === 'silent' && d.audio.musicBed === 'none';
+                  if (!isOff) {
+                    return { ...d, audio: { ...d.audio, soundPack: 'silent', musicBed: 'none' } };
+                  }
+                  const mood = d.background.stageMood;
+                  const tailoredPack =
+                    mood === 'espressoVelvet' || mood === 'editorialIvory' || mood === 'warmPaper'
+                      ? ('editorialAnalog' as const)
+                      : mood === 'midnightNavy' || mood === 'cyberViolet' || mood === 'alabasterGrid'
+                      ? ('cleanGlass' as const)
+                      : ('warmTactile' as const);
+                  const tailoredBed =
+                    mood === 'espressoVelvet' || mood === 'editorialIvory'
+                      ? ('editorialDrone' as const)
+                      : mood === 'midnightNavy' || mood === 'cyberViolet'
+                      ? ('minimalPluck' as const)
+                      : mood === 'crimsonNoir' || mood === 'studioCyclorama'
+                      ? ('lofiChord' as const)
+                      : ('warmPulse' as const);
+                  return {
+                    ...d,
+                    audio: { ...d.audio, soundPack: tailoredPack, musicBed: tailoredBed },
+                  };
+                }
               )
             }
             title={`4-Track Sound: ${doc.audio.soundPack} + ${doc.audio.musicBed} (click to mute/unmute)`}
