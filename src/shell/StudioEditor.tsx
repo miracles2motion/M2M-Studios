@@ -5,6 +5,7 @@ import {
   Bot,
   Camera,
   ChevronUp,
+  Command,
   Download,
   Film,
   KeyRound,
@@ -26,6 +27,7 @@ import { useStudioStore } from '../store/studioStore';
 import { TimelineDock } from '../timeline/TimelineDock';
 import { aspectRatioSchema, type AspectRatio } from '../types/motionDoc';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
+import { triggerCommandPaletteOpen } from './CommandPaletteModal';
 import { ExportFlightModal } from './ExportFlightModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 
@@ -275,6 +277,20 @@ export const StudioEditor: React.FC = () => {
               title="Redo (Ctrl/Cmd+Shift+Z)"
             >
               <Redo2 size={14} />
+            </button>
+
+            <button
+              type="button"
+              className="m2m-btn"
+              style={{ padding: '5px 9px' }}
+              onClick={triggerCommandPaletteOpen}
+              aria-label="Open Command Bar"
+              title="Open Studio Command Bar (⌘K / Ctrl+K)"
+            >
+              <Command size={13} />
+              <span className="m2m-mono" style={{ fontSize: '11px' }}>
+                ⌘K
+              </span>
             </button>
 
             <button

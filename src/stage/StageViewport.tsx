@@ -1182,6 +1182,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       setStageSize({ w: Math.round(w), h: Math.round(h) });
     };
     computeFit();
+    if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(computeFit);
     ro.observe(el);
     return () => ro.disconnect();

@@ -116,10 +116,26 @@ function extractShotsFromStoryboardOpenUI(blueprintOpenUI: string): {
 }
 
 export const AgentRailPanel: React.FC = () => {
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('prompt')?.trim() ?? '';
+  });
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingCardId, setStreamingCardId] = useState<string | null>(null);
   const [statusLabel, setStatusLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('prompt')) {
+      const incoming = params.get('prompt')?.trim() ?? '';
+      if (incoming) setPrompt(incoming);
+      params.delete('prompt');
+      const cleanQuery = params.toString();
+      const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, []);
 
   const abortRef = useRef<AbortController | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);

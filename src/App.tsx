@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { applyThemeVariables } from './design/m2mTokens';
+import { CommandPaletteModal } from './shell/CommandPaletteModal';
+import { LandingPage } from './shell/LandingPage';
 import { ProjectsHub } from './shell/ProjectsHub';
 import { SettingsScreen } from './shell/SettingsScreen';
 import { StudioEditor } from './shell/StudioEditor';
@@ -16,13 +18,13 @@ export const App: React.FC = () => {
   return (
     <BrowserRouter>
       <Routes>
-        {/* Root routes to Projects Hub during M1-M6; Award-Grade taste-skill Landing Page lands at "/" in M7 */}
-        <Route path="/" element={<Navigate to="/projects" replace />} />
+        <Route path="/" element={<LandingPage />} />
         <Route path="/projects" element={<ProjectsHub />} />
         <Route path="/settings" element={<SettingsScreen />} />
         <Route path="/studio/:id" element={<StudioEditor />} />
         <Route path="*" element={<Navigate to="/projects" replace />} />
       </Routes>
+      <CommandPaletteModal />
     </BrowserRouter>
   );
 };

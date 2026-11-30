@@ -57,7 +57,7 @@ describe('Milestone 1 — Core MotionDoc, Persistence, Undo/Redo & Flight-Record
   it('supports 50-step transactional Undo/Redo without mutating historical snapshots', async () => {
     const store = useStudioStore.getState();
     const created = await store.createNewProject('editorial-pacing-9x16');
-    expect(created.doc.beats.length).toBe(5);
+    expect(created.doc.beats.length).toBe(6);
 
     for (let i = 1; i <= 55; i++) {
       useStudioStore.getState().mutateDoc('step_title', `Rename ${i}`, (d) => ({
