@@ -183,14 +183,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
             gap: '4px',
-            padding: '10px 12px',
+            padding: '10px 10px',
             borderBottom: '1px solid var(--m2m-border-subtle)',
           }}
         >
           {[
-            { id: 'properties' as const, label: 'Properties', icon: <SlidersHorizontal size={13} /> },
+            { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={13} /> },
             { id: 'look' as const, label: 'Style', icon: <Palette size={13} /> },
             { id: 'camera' as const, label: 'Camera', icon: <Camera size={13} /> },
             { id: 'format' as const, label: 'Format', icon: <Film size={13} /> },
@@ -205,10 +205,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '5px',
-                  padding: '6px 4px',
-                  fontSize: '12px',
+                  gap: '4px',
+                  padding: '6px 3px',
+                  fontSize: '11.5px',
                   fontWeight: 600,
+                  minWidth: 0,
                   borderRadius: 'var(--m2m-radius-sm)',
                   border: `1px solid ${active ? 'var(--m2m-border-accent)' : 'transparent'}`,
                   background: active ? 'var(--m2m-accent-soft)' : 'transparent',
@@ -217,7 +218,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 }}
               >
                 {item.icon}
-                <span>{item.label}</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {item.label}
+                </span>
               </button>
             );
           })}

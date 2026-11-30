@@ -496,7 +496,7 @@ button {
   display: grid;
   grid-template-rows: var(--m2m-topbar-h) 1fr;
   width: 100%;
-  height: 100%;
+  height: 100dvh;
   overflow: hidden;
 }
 .m2m-desktop-body {
@@ -511,6 +511,41 @@ button {
   height: 100%;
   overflow: hidden;
   background: var(--m2m-cinema-mat);
+}
+
+/* Portrait Desktop-Site on Tall Phones (~980x1950+): Full-Width Stage + Timeline + Dual 50/50 Pro Docks */
+.m2m-desktop-portrait-studio {
+  display: grid;
+  grid-template-rows: 50px minmax(260px, 41dvh) 174px minmax(240px, 1fr);
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--m2m-bg);
+}
+.m2m-desktop-portrait-docks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--m2m-border-subtle);
+}
+
+/* Compact Small-Phone Landscape (height <= 540px): Slim Topbar + Side-by-Side Stage & Studio Deck */
+.m2m-landscape-phone-studio {
+  display: grid;
+  grid-template-rows: 40px minmax(0, 1fr);
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--m2m-cinema-mat);
+}
+.m2m-landscape-phone-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(270px, 0.92fr);
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* Mobile Pocket AI Director & Thumb-First Snap Sheet Studio */

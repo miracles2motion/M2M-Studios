@@ -1,10 +1,34 @@
-import React, { useMemo, useState } from 'react';
-import { Activity, Check, Copy, Download, FileCode2, Film, ShieldAlert, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Check,
+  Copy,
+  Download,
+  FileCode2,
+  Film,
+  Loader2,
+  Square,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
+import {
+  detectWebCodecsCapabilities,
+  exportStudioDeliverable,
+  triggerBlobDownload,
+  type ShutterBlurSamples,
+  type VideoExportFormat,
+  type VideoExportOutcome,
+  type VideoExportProgress,
+} from '../export/videoExportEngine';
 import { useStudioStore } from '../store/studioStore';
-import { resolvePixelDimensions } from '../types/motionDoc';
+import {
+  resolutionTierSchema,
+  resolvePixelDimensions,
+  type ResolutionTier,
+} from '../types/motionDoc';
 
-const APP_MILESTONE = 'M4-OpenUI-BYOK-Director';
+const APP_MILESTONE = 'M6-WebCodecs-Cinema-Video-Export';
 
 export const ExportFlightModal: React.FC = () => {
   const isOpen = useStudioStore((s) => s.isExportModalOpen);
@@ -13,10 +37,35 @@ export const ExportFlightModal: React.FC = () => {
   const uiInteractionLog = useStudioStore((s) => s.uiInteractionLog);
   const renderDiagnostics = useStudioStore((s) => s.renderDiagnostics);
   const recordUIEvent = useStudioStore((s) => s.recordUIEvent);
+  const recordRenderDiagnostic = useStudioStore((s) => s.recordRenderDiagnostic);
+
+  const [exportFormat, setExportFormat] = useState<VideoExportFormat>('mp4');
+  const [exportTier, setExportTier] = useState<ResolutionTier>('1080p');
+  const [shutterSamples, setShutterSamples] = useState<ShutterBlurSamples>(4);
+  const [includeAudio, setIncludeAudio] = useState(true);
+  const [isRendering, setIsRendering] = useState(false);
+  const [progress, setProgress] = useState<VideoExportProgress | null>(null);
+  const [lastOutcome, setLastOutcome] = useState<VideoExportOutcome | null>(null);
+  const [previewObjectUrl, setPreviewObjectUrl] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
   const [inspectorView, setInspectorView] = useState<'flight' | 'json'>('flight');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (activeProject?.doc.format.resolutionTier) {
+      setExportTier(activeProject.doc.format.resolutionTier);
+    }
+  }, [activeProject?.id, activeProject?.doc.format.resolutionTier]);
+
+  useEffect(() => {
+    return () => {
+      if (previewObjectUrl) {
+        URL.revokeObjectURL(previewObjectUrl);
+      }
+    };
+  }, [previewObjectUrl]);
 
   const jsonPreview = useMemo(() => {
     if (!activeProject || !isOpen) return '';
@@ -32,11 +81,61 @@ export const ExportFlightModal: React.FC = () => {
   if (!isOpen || !activeProject) return null;
 
   const { doc } = activeProject;
-  const dims = resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier);
+  const dims = resolvePixelDimensions(doc.format.aspectRatio, exportTier);
+  const totalSec = doc.beats.reduce((acc, b) => acc + b.durationSec, 0);
+  const totalFrames = Math.max(1, Math.round(totalSec * doc.format.fps));
+  const caps = detectWebCodecsCapabilities();
+
   const slug = doc.title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
+
+  const handleStartVideoExport = async () => {
+    if (isRendering) return;
+    setIsRendering(true);
+    setLastOutcome(null);
+    if (previewObjectUrl) {
+      URL.revokeObjectURL(previewObjectUrl);
+      setPreviewObjectUrl(null);
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    recordUIEvent('start_video_export', {
+      format: exportFormat,
+      resolutionTier: exportTier,
+      shutterSamples,
+      includeAudio,
+    });
+
+    const outcome = await exportStudioDeliverable({
+      doc,
+      format: exportFormat,
+      resolutionTier: exportTier,
+      shutterSamples,
+      includeAudio,
+      signal: controller.signal,
+      onProgress: (p) => setProgress(p),
+    });
+
+    abortRef.current = null;
+    setIsRendering(false);
+    setLastOutcome(outcome);
+    recordRenderDiagnostic(outcome.diagnostic);
+
+    if (outcome.ok && outcome.blob) {
+      triggerBlobDownload(outcome.filename, outcome.blob);
+      if (outcome.mimeType.startsWith('video/') || outcome.mimeType.startsWith('audio/')) {
+        setPreviewObjectUrl(URL.createObjectURL(outcome.blob));
+      }
+    }
+  };
+
+  const handleCancelRender = () => {
+    abortRef.current?.abort();
+  };
 
   const handleDownloadJson = () => {
     recordUIEvent('export_project_json', { includeDiagnostics });
@@ -72,18 +171,20 @@ export const ExportFlightModal: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '16px',
+        padding: '14px',
       }}
-      onClick={() => setOpen(false)}
+      onClick={() => {
+        if (!isRendering) setOpen(false);
+      }}
     >
       <div
         className="m2m-card m2m-scroll"
         style={{
           width: '100%',
-          maxWidth: '760px',
-          maxHeight: '88dvh',
+          maxWidth: '820px',
+          maxHeight: '90dvh',
           overflowY: 'auto',
-          padding: '22px',
+          padding: '20px',
           boxShadow: 'var(--m2m-shadow-floating)',
           display: 'flex',
           flexDirection: 'column',
@@ -91,19 +192,20 @@ export const ExportFlightModal: React.FC = () => {
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
           <div>
             <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-              Export Studio Deliverables & AI Flight Recorder
+              Export Cinema Video, Master Audio &amp; Flight Recorder
             </h2>
             <div style={{ fontSize: '12px', color: 'var(--m2m-text-secondary)' }}>
-              Core deliverables: Diagnostic <code className="m2m-mono">project.json</code> (M4 OpenUI Telemetry) & WebCodecs{' '}
-              <code className="m2m-mono">.mp4</code> (M5)
+              {dims.width}×{dims.height} ({doc.format.aspectRatio} · {doc.format.fps}fps · {totalFrames} frames ·{' '}
+              {totalSec.toFixed(1)}s)
             </div>
           </div>
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
+            disabled={isRendering}
             onClick={() => setOpen(false)}
             aria-label="Close"
           >
@@ -115,17 +217,273 @@ export const ExportFlightModal: React.FC = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
             gap: '12px',
           }}
         >
-          {/* Card 1: project.json Flight Recorder (LIVE NOW) */}
+          {/* Card 1: Real Cinema Video & Master Audio Export (LIVE M6) */}
           <div
             style={{
               padding: '14px',
               borderRadius: 'var(--m2m-radius-md)',
               background: 'var(--m2m-bg-elevated)',
-              border: '1px solid var(--m2m-accent)',
+              border: '1px solid var(--m2m-border-accent)',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '11px',
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: '6px',
+                  gap: '6px',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontWeight: 700,
+                    fontSize: '14px',
+                  }}
+                >
+                  <Film size={16} style={{ color: 'var(--m2m-accent-2)' }} /> Render Video / Audio
+                </span>
+                <span className="m2m-badge m2m-mono" style={{ color: 'var(--m2m-ok)' }}>
+                  {caps.hasVideoEncoder ? 'WEBCODECS HW · LIVE' : 'STREAM MUX · LIVE'}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: '8px', marginTop: '8px' }}>
+                <div>
+                  <label className="m2m-label">Deliverable Format</label>
+                  <select
+                    className="m2m-select"
+                    disabled={isRendering}
+                    value={exportFormat}
+                    onChange={(e) => setExportFormat(e.target.value as VideoExportFormat)}
+                  >
+                    <option value="mp4">.mp4 Video (H.264 + Audio)</option>
+                    <option value="webm">.webm Video (Universal)</option>
+                    <option value="wav">.wav Master Audio (48kHz)</option>
+                    <option value="png_zip">.zip PNG Frames + WAV</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="m2m-label">Resolution</label>
+                  <select
+                    className="m2m-select"
+                    disabled={isRendering || exportFormat === 'wav'}
+                    value={exportTier}
+                    onChange={(e) => setExportTier(e.target.value as ResolutionTier)}
+                  >
+                    {resolutionTierSchema.options.map((rt) => (
+                      <option key={rt} value={rt}>
+                        {rt === '720p'
+                          ? '720p Fast HD'
+                          : rt === '1080p'
+                          ? '1080p Full HD'
+                          : rt === '1440p'
+                          ? '1440p 2K QHD'
+                          : '4K Cinema UHD'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {exportFormat !== 'wav' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px', marginTop: '8px', alignItems: 'end' }}>
+                  <div>
+                    <label className="m2m-label">180° Shutter Motion Blur</label>
+                    <select
+                      className="m2m-select"
+                      disabled={isRendering}
+                      value={shutterSamples}
+                      onChange={(e) => setShutterSamples(Number(e.target.value) as ShutterBlurSamples)}
+                    >
+                      <option value={1}>1× Crisp (Fastest)</option>
+                      <option value={4}>4× Cinema 180° Shutter</option>
+                      <option value={8}>8× Pro 180° Shutter</option>
+                      <option value={12}>12× Master 180° Shutter</option>
+                    </select>
+                  </div>
+
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                      paddingBottom: '6px',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={isRendering}
+                      checked={includeAudio}
+                      onChange={(e) => setIncludeAudio(e.target.checked)}
+                    />
+                    <Volume2 size={13} />
+                    <span>48kHz Audio</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* Live Progress Bar */}
+            {isRendering && progress && (
+              <div
+                style={{
+                  padding: '9px 10px',
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  background: 'var(--m2m-bg-inset)',
+                  border: '1px solid var(--m2m-border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                  <span style={{ color: 'var(--m2m-text-secondary)' }}>{progress.message}</span>
+                  <strong className="m2m-mono">{progress.percent}%</strong>
+                </div>
+                <div
+                  style={{
+                    height: '6px',
+                    borderRadius: '999px',
+                    background: 'var(--m2m-bg-surface)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${progress.percent}%`,
+                      height: '100%',
+                      background: 'var(--m2m-brand)',
+                      transition: 'width 120ms linear',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Completed Render Summary + Re-Download */}
+            {!isRendering && lastOutcome && (
+              <div
+                style={{
+                  padding: '9px 10px',
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  background: 'var(--m2m-bg-inset)',
+                  border: `1px solid ${
+                    lastOutcome.ok ? 'var(--m2m-border-accent)' : 'var(--m2m-danger)'
+                  }`,
+                  fontSize: '11.5px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+              >
+                {lastOutcome.ok && lastOutcome.blob ? (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                      <strong style={{ color: 'var(--m2m-ok)' }}>
+                        Ready: {lastOutcome.filename}
+                      </strong>
+                      <span className="m2m-mono" style={{ color: 'var(--m2m-text-muted)' }}>
+                        {(lastOutcome.blob.size / (1024 * 1024)).toFixed(2)} MB ·{' '}
+                        {(lastOutcome.elapsedMs / 1000).toFixed(1)}s
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)' }}>
+                      Encoder: {lastOutcome.encoderLabel}
+                    </div>
+                    {previewObjectUrl && lastOutcome.mimeType.startsWith('video/') && (
+                      <video
+                        src={previewObjectUrl}
+                        controls
+                        playsInline
+                        style={{
+                          width: '100%',
+                          maxHeight: '170px',
+                          borderRadius: 'var(--m2m-radius-sm)',
+                          background: 'var(--m2m-cinema-mat)',
+                        }}
+                      />
+                    )}
+                    {previewObjectUrl && lastOutcome.mimeType.startsWith('audio/') && (
+                      <audio src={previewObjectUrl} controls style={{ width: '100%' }} />
+                    )}
+                  </>
+                ) : (
+                  <span style={{ color: 'var(--m2m-danger)' }}>
+                    {lastOutcome.aborted
+                      ? 'Render cancelled.'
+                      : `Export error: ${lastOutcome.error ?? 'Unknown failure'}`}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {isRendering ? (
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  style={{ flex: 1, color: 'var(--m2m-danger)' }}
+                  onClick={handleCancelRender}
+                >
+                  <Square size={13} /> Cancel Render
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="m2m-btn m2m-btn-brand"
+                  style={{ flex: 1 }}
+                  onClick={handleStartVideoExport}
+                >
+                  {isRendering ? <Loader2 size={14} /> : <Download size={14} />}
+                  <span>
+                    Render &amp; Download{' '}
+                    {exportFormat === 'mp4'
+                      ? '.mp4'
+                      : exportFormat === 'webm'
+                      ? '.webm'
+                      : exportFormat === 'wav'
+                      ? '.wav'
+                      : '.zip'}
+                  </span>
+                </button>
+              )}
+
+              {!isRendering && lastOutcome?.ok && lastOutcome.blob && (
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  onClick={() => triggerBlobDownload(lastOutcome.filename, lastOutcome.blob!)}
+                  title="Save exported file again"
+                >
+                  <Download size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Card 2: project.json Flight Recorder */}
+          <div
+            style={{
+              padding: '14px',
+              borderRadius: 'var(--m2m-radius-md)',
+              background: 'var(--m2m-bg-inset)',
+              border: '1px solid var(--m2m-border-subtle)',
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
@@ -153,7 +511,7 @@ export const ExportFlightModal: React.FC = () => {
                   <FileCode2 size={16} style={{ color: 'var(--m2m-accent)' }} /> project.json (Flight Recorder)
                 </span>
                 <span className="m2m-badge" style={{ color: 'var(--m2m-ok)' }}>
-                  LIVE · M4
+                  LIVE
                 </span>
               </div>
               <p
@@ -165,9 +523,9 @@ export const ExportFlightModal: React.FC = () => {
                 }}
               >
                 Full <code className="m2m-mono">MotionDoc</code>, <code className="m2m-mono">blueprint</code>,{' '}
-                <code className="m2m-mono">rail</code> OpenUI cards, UI trail ({uiInteractionLog.length} events), and{' '}
-                <code className="m2m-mono">aiFlightLog</code> ({activeProject.aiFlightLog.length} turns) with{' '}
-                <code className="m2m-mono">redactSecrets()</code>.
+                <code className="m2m-mono">rail</code> OpenUI cards, UI trail ({uiInteractionLog.length} events),
+                render diagnostics ({renderDiagnostics.length}), and <code className="m2m-mono">aiFlightLog</code> (
+                {activeProject.aiFlightLog.length} turns) with <code className="m2m-mono">redactSecrets()</code>.
               </p>
             </div>
 
@@ -203,69 +561,6 @@ export const ExportFlightModal: React.FC = () => {
                   <span>{copied ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
-            </div>
-          </div>
-
-          {/* Card 2: Real .mp4 Video Render (Milestone 5 Spec Verified) */}
-          <div
-            style={{
-              padding: '14px',
-              borderRadius: 'var(--m2m-radius-md)',
-              background: 'var(--m2m-bg-inset)',
-              border: '1px solid var(--m2m-border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              gap: '12px',
-            }}
-          >
-            <div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: '6px',
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontWeight: 700,
-                    fontSize: '14px',
-                  }}
-                >
-                  <Film size={16} style={{ color: 'var(--m2m-accent-2)' }} /> Real .mp4 Video Export
-                </span>
-                <span className="m2m-badge m2m-mono">M5 PIPELINE</span>
-              </div>
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: '12px',
-                  color: 'var(--m2m-text-secondary)',
-                  lineHeight: 1.45,
-                }}
-              >
-                Target pre-verified: <strong>{dims.width}×{dims.height}</strong> ({doc.format.aspectRatio} ·{' '}
-                {doc.format.fps}fps) even-pixel H.264 <code className="m2m-mono">avc1.640028</code> + AAC{' '}
-                <code className="m2m-mono">mp4-muxer</code> with 12-subframe 180° shutter motion blur.
-              </p>
-            </div>
-
-            <div
-              style={{
-                fontSize: '11px',
-                color: 'var(--m2m-text-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <ShieldAlert size={13} style={{ color: 'var(--m2m-ok)' }} />
-              <span>Even-pixel &amp; audio-sync metadata wired into MotionDoc</span>
             </div>
           </div>
         </div>
@@ -309,7 +604,7 @@ export const ExportFlightModal: React.FC = () => {
             <div
               className="m2m-scroll"
               style={{
-                maxHeight: '240px',
+                maxHeight: '220px',
                 overflowY: 'auto',
                 padding: '10px',
                 borderRadius: 'var(--m2m-radius-md)',
@@ -404,7 +699,7 @@ export const ExportFlightModal: React.FC = () => {
               className="m2m-scroll m2m-mono"
               style={{
                 margin: 0,
-                maxHeight: '240px',
+                maxHeight: '220px',
                 overflow: 'auto',
                 padding: '12px',
                 borderRadius: 'var(--m2m-radius-md)',

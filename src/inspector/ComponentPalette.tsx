@@ -256,7 +256,7 @@ export const ComponentPalette: React.FC = () => {
         <span className="m2m-label">
           <Cuboid size={11} style={{ verticalAlign: 'middle' }} /> 3D CLAY, SDF HARDWARE & TEXT3D ({FEATURED_3D_ITEMS.length})
         </span>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '6px' }}>
           {FEATURED_3D_ITEMS.map((item) => (
             <button
               key={item.assembly}
@@ -266,13 +266,17 @@ export const ComponentPalette: React.FC = () => {
                 justifyContent: 'flex-start',
                 fontSize: '11px',
                 padding: '0 8px',
+                minWidth: 0,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               }}
               onClick={() => handleAdd3D(item.assembly, item.label, item.material)}
               title={`Drop ${item.label} onto 3D WebGL2 Stage`}
             >
-              <Cuboid size={12} /> {item.label}
+              <Cuboid size={12} style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {item.label}
+              </span>
             </button>
           ))}
         </div>
@@ -342,7 +346,7 @@ export const ComponentPalette: React.FC = () => {
         <span className="m2m-label">
           <BarChart3 size={11} style={{ verticalAlign: 'middle' }} /> MOTION WIDGETS ({widgetOptions.length})
         </span>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '6px' }}>
           {widgetOptions.map((wk) => (
             <button
               key={wk}
@@ -352,13 +356,16 @@ export const ComponentPalette: React.FC = () => {
                 justifyContent: 'flex-start',
                 fontSize: '11px',
                 padding: '0 8px',
+                minWidth: 0,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               }}
               onClick={() => handleAddWidget(wk)}
               title={`Drop ${wk} onto canvas`}
             >
-              + {wk}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                + {wk}
+              </span>
             </button>
           ))}
         </div>

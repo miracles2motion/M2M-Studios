@@ -29,23 +29,57 @@ import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { ExportFlightModal } from './ExportFlightModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 
-function useIsDesktop(): boolean {
-  // >= 900px supports both desktop monitors AND Android Chrome "Desktop site" (980px)!
-  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 900 : true
+export type StudioViewportMode =
+  | 'desktop'
+  | 'desktopPortraitPhone'
+  | 'compactLandscape'
+  | 'mobilePortrait';
+
+/**
+ * Classifies viewport geometry into 4 tailored Studio layouts:
+ *  - `compactLandscape`: Small phones rotated sideways (`height <= 540 && width > height`, e.g. 844x390, 915x412, 980x440)
+ *  - `desktopPortraitPhone`: Android/Mobile "Desktop site" in portrait (`900 <= width <= 1080` and tall `height / width >= 1.55`, e.g. 980x2050)
+ *    Note: Tablets in portrait (iPad 768x1024, 820x1180, 1024x1366) have `height / width <= 1.44`, so tablets stay untouched!
+ *  - `desktop`: Standard tablets, laptops & desktop monitors (`width >= 900`)
+ *  - `mobilePortrait`: Standard portrait phones (`width < 900`) — untouched!
+ */
+export function resolveStudioViewportMode(width: number, height: number): StudioViewportMode {
+  if (height <= 540 && width > height) {
+    return 'compactLandscape';
+  }
+  if (width >= 900 && width <= 1080 && height / Math.max(1, width) >= 1.55) {
+    return 'desktopPortraitPhone';
+  }
+  if (width >= 900) {
+    return 'desktop';
+  }
+  return 'mobilePortrait';
+}
+
+function useStudioViewportMode(): StudioViewportMode {
+  const [mode, setMode] = useState<StudioViewportMode>(() =>
+    typeof window !== 'undefined'
+      ? resolveStudioViewportMode(window.innerWidth, window.innerHeight)
+      : 'desktop'
   );
   useEffect(() => {
-    const onResize = () => setIsDesktop(window.innerWidth >= 900);
+    const onResize = () => {
+      setMode(resolveStudioViewportMode(window.innerWidth, window.innerHeight));
+    };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
   }, []);
-  return isDesktop;
+  return mode;
 }
 
 export const StudioEditor: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const isDesktop = useIsDesktop();
+  const viewportMode = useStudioViewportMode();
 
   const theme = useStudioStore((s) => s.theme);
   const toggleTheme = useStudioStore((s) => s.toggleTheme);
@@ -146,17 +180,17 @@ export const StudioEditor: React.FC = () => {
   const hasKey = byok.apiKey.trim().length > 0;
 
   /* ========================================================================
-     LAYOUT A: DESKTOP (>=900px) — 4-ZONE CINEMA DESK
+     LAYOUT A: DESKTOP & TABLETS (>=900px, non-tall-phone) — 4-ZONE CINEMA DESK
      ======================================================================== */
-  if (isDesktop) {
+  if (viewportMode === 'desktop') {
     return (
       <div className="m2m-desktop-studio">
-        <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
-              style={{ padding: '5px 9px' }}
+              style={{ padding: '5px 9px', flexShrink: 0 }}
               onClick={() => navigate('/projects')}
               title="Back to Projects Hub"
             >
@@ -166,24 +200,35 @@ export const StudioEditor: React.FC = () => {
             <img
               src="/brands/m2/logo-gradient.png"
               alt="M2"
-              style={{ height: '21px', width: 'auto', objectFit: 'contain' }}
+              style={{ height: '21px', width: 'auto', objectFit: 'contain', flexShrink: 0 }}
             />
 
             <span
               className="m2m-badge m2m-mono"
               title={M2M_VERSION_TOOLTIP}
-              style={{ fontSize: '10px', padding: '2px 6px' }}
+              style={{ fontSize: '10px', padding: '2px 6px', flexShrink: 0 }}
             >
               M2 ENGINE {M2M_ENGINE_VERSION}
             </span>
 
-            <span style={{ fontWeight: 700, fontSize: '14px' }}>{activeProject.doc.title}</span>
+            <span
+              style={{
+                fontWeight: 700,
+                fontSize: '14px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {activeProject.doc.title}
+            </span>
 
             {qaReport && (
               <span
                 className="m2m-badge m2m-mono"
                 style={{
                   color: qaReport.score >= 90 ? 'var(--m2m-ok)' : 'var(--m2m-warn)',
+                  flexShrink: 0,
                 }}
               >
                 <ShieldCheck size={12} /> QA {qaReport.score}
@@ -191,7 +236,7 @@ export const StudioEditor: React.FC = () => {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexShrink: 0 }}>
             <select
               aria-label="Top Toolbar Aspect Ratio"
               className="m2m-select m2m-mono"
@@ -348,6 +393,422 @@ export const StudioEditor: React.FC = () => {
           <aside className="m2m-zone-inspector">
             <InspectorPanel />
           </aside>
+        </div>
+
+        <ProviderSettingsModal />
+        <ExportFlightModal />
+      </div>
+    );
+  }
+
+  /* ========================================================================
+     LAYOUT A2: PORTRAIT "DESKTOP SITE" ON PHONES (900..1080px, H/W >= 1.55)
+     Eliminates the tall empty vertical pit & narrow side-rail clipping by
+     stacking Full-Width Stage -> Full-Width Timeline -> 50/50 Dual Pro Docks!
+     ======================================================================== */
+  if (viewportMode === 'desktopPortraitPhone') {
+    return (
+      <div className="m2m-desktop-portrait-studio">
+        <header
+          className="m2m-studio-topbar"
+          style={{
+            height: '50px',
+            padding: '0 12px',
+            justifyContent: 'space-between',
+            gap: '8px',
+            overflowX: 'auto',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ padding: '4px 8px', flexShrink: 0 }}
+              onClick={() => navigate('/projects')}
+            >
+              <ArrowLeft size={14} /> Projects
+            </button>
+            <img
+              src="/brands/m2/logo-gradient.png"
+              alt="M2"
+              style={{ height: '19px', width: 'auto', flexShrink: 0 }}
+            />
+            <span className="m2m-badge m2m-mono" style={{ fontSize: '9.5px', padding: '2px 6px', flexShrink: 0 }}>
+              {M2M_ENGINE_VERSION}
+            </span>
+            <span
+              style={{
+                fontWeight: 700,
+                fontSize: '13.5px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {activeProject.doc.title}
+            </span>
+            {qaReport && (
+              <span
+                className="m2m-badge m2m-mono"
+                style={{
+                  color: qaReport.score >= 90 ? 'var(--m2m-ok)' : 'var(--m2m-warn)',
+                  flexShrink: 0,
+                }}
+              >
+                <ShieldCheck size={11} /> QA {qaReport.score}
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <select
+              aria-label="Desktop Portrait Aspect Ratio"
+              className="m2m-select m2m-mono"
+              value={activeProject.doc.format.aspectRatio}
+              onChange={(e) => setProjectAspectRatio(e.target.value as AspectRatio, 'user')}
+              style={{ height: '29px', width: 'auto', minWidth: '78px', fontSize: '11.5px', fontWeight: 700 }}
+            >
+              {aspectRatioSchema.options.map((ar) => (
+                <option key={ar} value={ar}>
+                  {ar}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="m2m-btn"
+              style={{ padding: '4px 8px' }}
+              disabled={undoStack.length === 0}
+              onClick={undo}
+              title="Undo"
+            >
+              <Undo2 size={14} />
+              <span className="m2m-mono" style={{ fontSize: '11px' }}>
+                {undoStack.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="m2m-btn"
+              style={{ padding: '4px 8px' }}
+              disabled={redoStack.length === 0}
+              onClick={redo}
+              title="Redo"
+            >
+              <Redo2 size={14} />
+            </button>
+            <button
+              type="button"
+              className="m2m-btn"
+              style={{ padding: '4px 9px' }}
+              onClick={() => setProviderModalOpen(true)}
+            >
+              <KeyRound size={13} style={{ color: hasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-muted)' }} />
+              <span>{hasKey ? `BYOK · ${byok.providerId}` : 'BYOK'}</span>
+            </button>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ padding: '4px 8px' }}
+              onClick={toggleTheme}
+            >
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-primary"
+              style={{ padding: '5px 11px' }}
+              onClick={() => setExportModalOpen(true)}
+            >
+              <Download size={13} /> Export
+            </button>
+          </div>
+        </header>
+
+        {/* Full-Width Cinema Stage */}
+        <main className="m2m-zone-stage">
+          <StageViewport />
+        </main>
+
+        {/* Full-Width Auto-Scrolling Timeline Strip */}
+        <section className="m2m-zone-timeline">
+          <TimelineDock />
+        </section>
+
+        {/* spacious 50/50 Dual Bottom Pro Docks (~490px each -> zero clipped buttons or tabs!) */}
+        <div className="m2m-desktop-portrait-docks">
+          <aside className="m2m-zone-rail" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '4px',
+                padding: '8px 10px',
+                borderBottom: '1px solid var(--m2m-border-subtle)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setDesktopLeftTab('add')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '5px',
+                  padding: '6px 4px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  border: `1px solid ${desktopLeftTab === 'add' ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                  background: desktopLeftTab === 'add' ? 'var(--m2m-accent-soft)' : 'transparent',
+                  color: desktopLeftTab === 'add' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <Plus size={13} /> Add Layers
+              </button>
+              <button
+                type="button"
+                onClick={() => setDesktopLeftTab('director')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '5px',
+                  padding: '6px 4px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  border: `1px solid ${desktopLeftTab === 'director' ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                  background: desktopLeftTab === 'director' ? 'var(--m2m-accent-soft)' : 'transparent',
+                  color: desktopLeftTab === 'director' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <Bot size={13} /> AI Director
+              </button>
+            </div>
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+              {desktopLeftTab === 'add' && <ComponentPalette />}
+              <div
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  display: desktopLeftTab === 'director' ? 'flex' : 'none',
+                  flexDirection: 'column',
+                }}
+              >
+                <AgentRailPanel />
+              </div>
+            </div>
+          </aside>
+
+          <aside className="m2m-zone-inspector" style={{ minHeight: 0 }}>
+            <InspectorPanel />
+          </aside>
+        </div>
+
+        <ProviderSettingsModal />
+        <ExportFlightModal />
+      </div>
+    );
+  }
+
+  /* ========================================================================
+     LAYOUT C: COMPACT SMALL-PHONE LANDSCAPE (height <= 540px, width > height)
+     Side-by-Side Stage Monitor (Left) + 7-Tab Studio Deck (Right) so phone
+     landscape never crushes the canvas vertically!
+     ======================================================================== */
+  if (viewportMode === 'compactLandscape') {
+    return (
+      <div className="m2m-landscape-phone-studio">
+        <header
+          style={{
+            height: '40px',
+            padding: '0 10px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            background: 'var(--m2m-bg-surface)',
+            borderBottom: '1px solid var(--m2m-border-subtle)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ height: '26px', padding: '0 6px' }}
+              onClick={() => navigate('/projects')}
+              aria-label="Projects"
+            >
+              <ArrowLeft size={14} />
+            </button>
+            <img src="/brands/m2/logo-gradient.png" alt="M2" style={{ height: '16px', width: 'auto' }} />
+            <span className="m2m-badge m2m-mono" style={{ fontSize: '9px', padding: '1px 5px', flexShrink: 0 }}>
+              {M2M_ENGINE_VERSION}
+            </span>
+            <span
+              style={{
+                fontWeight: 700,
+                fontSize: '12px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {activeProject.doc.title}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            <select
+              aria-label="Landscape Aspect Ratio"
+              className="m2m-select m2m-mono"
+              value={activeProject.doc.format.aspectRatio}
+              onChange={(e) => setProjectAspectRatio(e.target.value as AspectRatio, 'user')}
+              style={{
+                height: '26px',
+                width: 'auto',
+                minWidth: '62px',
+                padding: '0 18px 0 6px',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                borderRadius: '999px',
+              }}
+            >
+              {aspectRatioSchema.options.map((ar) => (
+                <option key={ar} value={ar}>
+                  {ar}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ height: '26px', padding: '0 6px' }}
+              disabled={undoStack.length === 0}
+              onClick={undo}
+              aria-label="Undo"
+            >
+              <Undo2 size={13} />
+            </button>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ height: '26px', padding: '0 6px' }}
+              onClick={() => setProviderModalOpen(true)}
+              aria-label="BYOK Vault"
+            >
+              <KeyRound size={13} style={{ color: hasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-secondary)' }} />
+            </button>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ height: '26px', padding: '0 6px' }}
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+            </button>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-primary"
+              style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
+              onClick={() => setExportModalOpen(true)}
+            >
+              <Download size={11} /> Export
+            </button>
+          </div>
+        </header>
+
+        <div className="m2m-landscape-phone-body">
+          {/* Left Pane: Full-Height Cinema Stage Monitor */}
+          <main style={{ position: 'relative', height: '100%', minHeight: 0, overflow: 'hidden' }}>
+            <StageViewport compact />
+          </main>
+
+          {/* Right Pane: Side-by-Side 7-Tab Studio Deck */}
+          <section
+            style={{
+              height: '100%',
+              minHeight: 0,
+              background: 'var(--m2m-bg-surface)',
+              borderLeft: '1px solid var(--m2m-border-strong)',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+                gap: '2px',
+                padding: '4px 6px',
+                borderBottom: '1px solid var(--m2m-border-subtle)',
+                flexShrink: 0,
+              }}
+            >
+              {[
+                { id: 'add' as const, label: '+ Add', icon: <Plus size={12} /> },
+                { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={12} /> },
+                { id: 'beats' as const, label: 'Beats', icon: <Film size={12} /> },
+                { id: 'director' as const, label: 'AI', icon: <Bot size={12} /> },
+                { id: 'look' as const, label: 'Style', icon: <Palette size={12} /> },
+                { id: 'camera' as const, label: 'Cam', icon: <Camera size={12} /> },
+                { id: 'format' as const, label: 'Audio', icon: <Volume2 size={12} /> },
+              ].map((item) => {
+                const active = mobileActiveTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setMobileTab(item.id)}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '1px',
+                      padding: '4px 1px',
+                      fontSize: '9.5px',
+                      fontWeight: 600,
+                      borderRadius: 'var(--m2m-radius-sm)',
+                      border: `1px solid ${active ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                      background: active ? 'var(--m2m-accent-soft)' : 'transparent',
+                      color: active ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                      cursor: 'pointer',
+                      minWidth: 0,
+                    }}
+                  >
+                    {item.icon}
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              {mobileActiveTab === 'add' && <ComponentPalette />}
+              {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" />}
+              {mobileActiveTab === 'beats' && <TimelineDock compact />}
+              <div
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  display: mobileActiveTab === 'director' ? 'flex' : 'none',
+                  flexDirection: 'column',
+                }}
+              >
+                <AgentRailPanel />
+              </div>
+              {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" />}
+              {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" />}
+              {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" />}
+            </div>
+          </section>
         </div>
 
         <ProviderSettingsModal />
