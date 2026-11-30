@@ -21,7 +21,16 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useLiveStudioAudioSync } from '../audio/liveStudioAudioPlayer';
+import {
+  computeEffectivePlaybackDurationSec,
+  restoreVisualTimingOnVoiceOff,
+} from '../audio/eventsBus';
+import {
+  requestAllBeatsTtsVoiceover,
+  stopPreviewAudioUrl,
+  useLiveStudioAudioSync,
+} from '../audio/liveStudioAudioPlayer';
+import { computeVoiceClipSignature } from '../audio/voiceCatalog';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import {
   auditBeatSafeZone,
@@ -1190,10 +1199,96 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
 
   useLiveStudioAudioSync(doc, isPlaying, currentTimeSec);
 
+  // Automatic background Studio Neural voiceover synthesizer whenever `voiceoverEnabled` is ON
+  // and any beat has missing or stale neural audio (e.g. after switching template, voice, speed, or script!)
+  const voAutoSynthBusyRef = useRef(false);
+  const voDesiredSig = useMemo(() => {
+    if (!doc || !doc.audio.voiceoverEnabled || doc.audio.ttsEngine === 'browserSystem') {
+      return '';
+    }
+    return doc.beats
+      .map((b) =>
+        b.voiceoverLine?.trim()
+          ? `${b.id}:${computeVoiceClipSignature({
+              voice: b.beatVoice || doc.audio.ttsVoice || 'onyx',
+              rate: doc.audio.voiceRate ?? 1.0,
+              pitch: doc.audio.voicePitch ?? 0,
+              style: doc.audio.voiceStyle ?? 'natural',
+              text: b.voiceoverLine,
+            })}:${b.voiceoverAudioDataUrl ? b.voiceoverClipSig ?? 'custom' : 'missing'}`
+          : ''
+      )
+      .join('||');
+  }, [doc]);
+
+  useEffect(() => {
+    if (
+      !voDesiredSig ||
+      typeof window === 'undefined' ||
+      /jsdom/i.test(navigator.userAgent || '')
+    ) {
+      return;
+    }
+    const latest = useStudioStore.getState().activeProject?.doc;
+    if (!latest || !latest.audio.voiceoverEnabled) return;
+
+    const anyMissingOrStale = latest.beats.some((b) => {
+      const line = b.voiceoverLine?.trim() || '';
+      if (!line) return false;
+      if (!b.voiceoverAudioDataUrl) return true;
+      if (!b.voiceoverClipSig) return false;
+      const expected = computeVoiceClipSignature({
+        voice: b.beatVoice || latest.audio.ttsVoice || 'onyx',
+        rate: latest.audio.voiceRate ?? 1.0,
+        pitch: latest.audio.voicePitch ?? 0,
+        style: latest.audio.voiceStyle ?? 'natural',
+        text: line,
+      });
+      return b.voiceoverClipSig !== expected;
+    });
+
+    if (!anyMissingOrStale || voAutoSynthBusyRef.current) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (cancelled || voAutoSynthBusyRef.current) return;
+      const curDoc = useStudioStore.getState().activeProject?.doc;
+      const curByok = useStudioStore.getState().byok;
+      if (!curDoc || !curDoc.audio.voiceoverEnabled) return;
+
+      voAutoSynthBusyRef.current = true;
+      try {
+        const batch = await requestAllBeatsTtsVoiceover({
+          doc: curDoc,
+          byok: curByok,
+          autoSyncTiming: curDoc.audio.voiceAutoSyncEnabled !== false,
+          allowBrowserFallback: false,
+        });
+        const postDoc = useStudioStore.getState().activeProject?.doc;
+        if (!cancelled && postDoc?.audio.voiceoverEnabled && batch.synthesizedCount > 0) {
+          useStudioStore
+            .getState()
+            .mutateDoc(
+              'stage_auto_neural_vo',
+              `Auto-synthesized ${batch.synthesizedCount} Studio Neural voiceover clip(s) & synced beat breathing`,
+              () => batch.doc
+            );
+        }
+      } finally {
+        voAutoSynthBusyRef.current = false;
+      }
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [voDesiredSig]);
+
   if (!doc) return null;
 
   const evalTimeSec = posterizeTime(currentTimeSec, doc.format.posterizeFps);
-  const totalDuration = doc.beats.reduce((acc, b) => acc + b.durationSec, 0);
+  const totalDuration = computeEffectivePlaybackDurationSec(doc);
 
   const beatMidTimes: number[] = [];
   const pitches: number[] = [];
@@ -1216,8 +1311,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     rolls.push(b.camera.rollZ);
     zooms.push(b.camera.zoom);
 
+    const isLast = i === doc.beats.length - 1;
     if (isMotionActive) {
-      if (evalTimeSec >= accT && evalTimeSec < accT + b.durationSec) {
+      if ((evalTimeSec >= accT && evalTimeSec < accT + b.durationSec) || (isLast && evalTimeSec >= accT)) {
         currentBeat = b;
         beatIndex = i;
         beatStart = accT;
@@ -2433,32 +2529,50 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               height: '26px',
               padding: '0 7px',
               color:
-                doc.audio.soundPack === 'silent' && doc.audio.musicBed === 'none'
+                (doc.audio.sfxEnabled === false ||
+                  (doc.audio.soundPack === 'silent' &&
+                    !doc.beats.some((b) =>
+                      b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+                    ))) &&
+                (doc.audio.musicEnabled === false ||
+                  (doc.audio.musicBed === 'none' &&
+                    !doc.audio.customMusicDataUrl &&
+                    !doc.audio.openverseMusicUrl)) &&
+                !doc.audio.voiceoverEnabled &&
+                !doc.audio.metronomeEnabled
                   ? 'var(--m2m-text-muted)'
                   : 'var(--m2m-ok)',
             }}
-            onClick={() =>
+            onClick={() => {
+              stopPreviewAudioUrl();
               mutateDoc(
                 'toggle_stage_mute',
-                doc.audio.soundPack === 'silent' &&
-                  doc.audio.musicBed === 'none' &&
-                  !doc.audio.openverseMusicUrl
-                  ? 'Enabled real SND studio sound & CC0 loop'
-                  : 'Muted stage audio',
+                'Toggled stage master sound',
                 (d) => {
-                  const isOff =
-                    d.audio.soundPack === 'silent' &&
-                    d.audio.musicBed === 'none' &&
-                    !d.audio.openverseMusicUrl;
-                  if (!isOff) {
+                  const hasElementCues =
+                    d.audio.elementSfxEnabled !== false &&
+                    d.beats.some((b) =>
+                      b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+                    );
+                  const anySoundActive =
+                    (d.audio.sfxEnabled !== false && (d.audio.soundPack !== 'silent' || hasElementCues)) ||
+                    (d.audio.musicEnabled !== false &&
+                      (d.audio.musicBed !== 'none' ||
+                        Boolean(d.audio.customMusicDataUrl) ||
+                        Boolean(d.audio.openverseMusicUrl))) ||
+                    d.audio.voiceoverEnabled ||
+                    d.audio.metronomeEnabled;
+
+                  if (anySoundActive) {
+                    const voRestored = d.audio.voiceoverEnabled ? restoreVisualTimingOnVoiceOff(d) : d;
                     return {
-                      ...d,
+                      ...voRestored,
                       audio: {
-                        ...d.audio,
-                        soundPack: 'silent',
-                        musicBed: 'none',
-                        openverseMusicUrl: '',
-                        openverseMusicTitle: '',
+                        ...voRestored.audio,
+                        sfxEnabled: false,
+                        musicEnabled: false,
+                        voiceoverEnabled: false,
+                        metronomeEnabled: false,
                       },
                     };
                   }
@@ -2479,20 +2593,33 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       : ('warmPulse' as const);
                   return {
                     ...d,
-                    audio: { ...d.audio, soundPack: tailoredPack, musicBed: tailoredBed },
+                    audio: {
+                      ...d.audio,
+                      sfxEnabled: true,
+                      soundPack: d.audio.soundPack === 'silent' ? tailoredPack : d.audio.soundPack,
+                      musicEnabled: true,
+                      musicBed: d.audio.musicBed === 'none' ? tailoredBed : d.audio.musicBed,
+                    },
                   };
                 }
-              )
-            }
-            title={`Studio Audio: ${doc.audio.soundPack} + ${doc.audio.openverseMusicTitle || doc.audio.musicBed} (click to toggle global sound, or customize per-element SFX in Props)`}
+              );
+            }}
+            title={`Studio Audio: ${doc.audio.sfxEnabled === false ? 'SFX Off' : doc.audio.soundPack} + ${
+              doc.audio.musicEnabled === false ? 'Music Off' : doc.audio.openverseMusicTitle || doc.audio.musicBed
+            }${doc.audio.voiceoverEnabled ? ` + Voice (${doc.audio.ttsVoice})` : ''} — click to mute/unmute all audio`}
           >
-            {doc.audio.soundPack === 'silent' &&
-            doc.audio.musicBed === 'none' &&
-            !doc.audio.customMusicDataUrl &&
-            !doc.audio.openverseMusicUrl &&
-            !doc.beats.some((b) =>
-              b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
-            ) ? (
+            {(doc.audio.sfxEnabled === false ||
+              (doc.audio.soundPack === 'silent' &&
+                (doc.audio.elementSfxEnabled === false ||
+                  !doc.beats.some((b) =>
+                    b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+                  )))) &&
+            (doc.audio.musicEnabled === false ||
+              (doc.audio.musicBed === 'none' &&
+                !doc.audio.customMusicDataUrl &&
+                !doc.audio.openverseMusicUrl)) &&
+            !doc.audio.voiceoverEnabled &&
+            !doc.audio.metronomeEnabled ? (
               <VolumeX size={13} />
             ) : (
               <Volume2 size={13} />

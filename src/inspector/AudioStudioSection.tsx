@@ -18,8 +18,13 @@ import {
   VolumeX,
   Wand2,
 } from 'lucide-react';
-import { computeVoiceoverAutoSyncDoc, estimateVoiceoverDurationSec } from '../audio/eventsBus';
 import {
+  computeVoiceoverAutoSyncDoc,
+  estimateVoiceoverDurationSec,
+  restoreVisualTimingOnVoiceOff,
+} from '../audio/eventsBus';
+import {
+  auditionLayerSoundCue,
   auditionSoundPack,
   auditionStudioVoice,
   decodeAudioDataUrlToPcm,
@@ -38,6 +43,7 @@ import {
 } from '../audio/musicAndMixEngine';
 import {
   loadAndDecodeRealAudioClip,
+  resolveCuratedCc0MusicLoop,
   searchOpenverseCc0Audio,
   type OpenverseAudioHit,
   type OpenverseSearchCategory,
@@ -45,12 +51,34 @@ import {
 import {
   STUDIO_VOICE_CATALOG,
   STUDIO_VOICE_GROUPS,
+  computeVoiceClipSignature,
   recommendStudioVoiceForDoc,
   resolveStudioVoiceProfile,
 } from '../audio/voiceCatalog';
 import { countCleanWords } from '../ops/lintMotionDoc';
 import { useStudioStore } from '../store/studioStore';
-import { type SoundPack, type TtsEngineMode, type TtsVoiceId, type VoiceStyle } from '../types/motionDoc';
+import {
+  type LayerSoundCue,
+  type SoundPack,
+  type TtsEngineMode,
+  type TtsVoiceId,
+  type VoiceStyle,
+} from '../types/motionDoc';
+
+const LAYER_SOUND_CUE_LABELS: Record<LayerSoundCue, string> = {
+  auto: 'Auto (By Layer Type)',
+  none: 'None (Muted)',
+  tactileTap: 'Tactile Tap',
+  glassSelect: 'Glass Select',
+  mechanicalClick: 'Mechanical Click',
+  softWhoosh: 'Soft Whoosh',
+  counterTicks: 'Counter Ticks (×4)',
+  successChime: 'Success Chime',
+  warningPulse: 'Warning Pulse',
+  notifyBell: 'Notify Bell',
+  riserUp: 'Riser Up',
+  dropDown: 'Drop Down',
+};
 
 const SOUND_PACK_LABELS: Record<SoundPack, string> = {
   silent: 'Silent (0 KB — Off)',
@@ -75,6 +103,8 @@ export const AudioStudioSection: React.FC = () => {
   const [isGeneratingTts, setIsGeneratingTts] = useState(false);
   const [isGeneratingAllTts, setIsGeneratingAllTts] = useState(false);
   const [isAuditioningVoice, setIsAuditioningVoice] = useState(false);
+  const [playingClipKey, setPlayingClipKey] = useState<string | null>(null);
+  const [showElementCuesList, setShowElementCuesList] = useState(false);
   const [ttsBatchProgress, setTtsBatchProgress] = useState<string | null>(null);
   const [showSunoPrompts, setShowSunoPrompts] = useState(false);
   const [showFreeSoundBrowser, setShowFreeSoundBrowser] = useState(false);
@@ -105,6 +135,9 @@ export const AudioStudioSection: React.FC = () => {
         isFinalBeat,
         isFinalCta,
         voiceRate: doc.audio.voiceRate ?? 1.0,
+        beatIndex: activeBeatIdx,
+        totalBeats: doc.beats.length,
+        breathPause: doc.audio.voiceBreathPause ?? 1.0,
       })
     : 3.0;
   const activeVoiceProfile = resolveStudioVoiceProfile(
@@ -112,6 +145,31 @@ export const AudioStudioSection: React.FC = () => {
   );
   const scriptedBeatCount = doc.beats.filter((b) => Boolean(b.voiceoverLine?.trim())).length;
   const synthesizedClipCount = doc.beats.filter((b) => Boolean(b.voiceoverAudioDataUrl)).length;
+
+  // Collect every layer across the film that has an explicit `soundCue` (e.g. baked onto starter templates!)
+  const explicitElementCues = doc.beats.flatMap((b, bIdx) =>
+    b.layers
+      .filter((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+      .map((l) => ({
+        beatId: b.id,
+        beatNumber: bIdx + 1,
+        layerId: l.id,
+        layerLabel:
+          (l.text || l.metricValue || l.widgetKind || l.assembly3d || l.kind)
+            .toString()
+            .trim()
+            .slice(0, 24) || l.kind,
+        layerKind: l.kind,
+        soundCue: l.soundCue as LayerSoundCue,
+        soundVolume: l.soundVolume ?? 1,
+        soundPitch: l.soundPitch ?? 1,
+      }))
+  );
+  const totalFilmSec = doc.beats.reduce((s, b) => s + b.durationSec, 0);
+  const visualBaselineSec = doc.beats.reduce(
+    (s, b) => s + (typeof b.visualDurationSec === 'number' ? b.visualDurationSec : b.durationSec),
+    0
+  );
 
   const handleRunSyncAudit = async () => {
     const spriteClip =
@@ -326,34 +384,136 @@ export const AudioStudioSection: React.FC = () => {
     }
   };
 
+  const stopAnyAudioPreview = () => {
+    stopPreviewAudioUrl();
+    setPlayingClipKey(null);
+    setOvPreviewingUrl(null);
+    setIsAuditioningVoice(false);
+  };
+
+  const syncMissingOrStaleNeuralVoicesInBackground = async () => {
+    const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+    const latestDoc = useStudioStore.getState().activeProject?.doc ?? doc;
+    if (
+      isJsdom ||
+      isGeneratingAllTts ||
+      !latestDoc.audio.voiceoverEnabled ||
+      (latestDoc.audio.ttsEngine ?? 'auto') === 'browserSystem'
+    ) {
+      return;
+    }
+
+    const needsSynthesis = latestDoc.beats.some((b) => {
+      const line = b.voiceoverLine?.trim() || '';
+      if (!line) return false;
+      if (!b.voiceoverAudioDataUrl) return true;
+      if (!b.voiceoverClipSig) return false; // user mic/file recording
+      const expected = computeVoiceClipSignature({
+        voice: b.beatVoice || latestDoc.audio.ttsVoice || 'onyx',
+        rate: latestDoc.audio.voiceRate ?? 1.0,
+        pitch: latestDoc.audio.voicePitch ?? 0,
+        style: latestDoc.audio.voiceStyle ?? 'natural',
+        text: line,
+      });
+      return b.voiceoverClipSig !== expected;
+    });
+
+    if (!needsSynthesis) return;
+
+    setIsGeneratingAllTts(true);
+    const batch = await requestAllBeatsTtsVoiceover({
+      doc: latestDoc,
+      byok,
+      autoSyncTiming: latestDoc.audio.voiceAutoSyncEnabled !== false,
+      allowBrowserFallback: false,
+      onProgress: (done, total) => setTtsBatchProgress(`${done}/${total}`),
+    });
+    setIsGeneratingAllTts(false);
+    setTtsBatchProgress(null);
+
+    const stillEnabled = useStudioStore.getState().activeProject?.doc.audio.voiceoverEnabled;
+    if (stillEnabled && batch.synthesizedCount > 0) {
+      mutateDoc(
+        'auto_prepare_neural_vo',
+        `Synthesized ${batch.synthesizedCount} Studio Neural voice clip(s) & synced beat breathing`,
+        () => batch.doc
+      );
+      setStatusMessage(
+        `Voiceover ready · ${batch.synthesizedCount} Studio Neural clip(s) synced with natural breathing pauses & export-ready 48kHz audio.`
+      );
+    }
+  };
+
   const handleToggleVoiceoverEnabled = (nextEnabled?: boolean) => {
     const target = typeof nextEnabled === 'boolean' ? nextEnabled : !doc.audio.voiceoverEnabled;
     if (!target) {
-      stopPreviewAudioUrl();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopAnyAudioPreview();
+      mutateDoc(
+        'toggle_voiceover_enabled',
+        'Turned Voiceover OFF (restored visual timing; scripts & clips preserved)',
+        (d) => restoreVisualTimingOnVoiceOff(d)
+      );
+      setStatusMessage(
+        'Voiceover OFF — narration muted and tight visual beat timing restored (scripts & clips preserved).'
+      );
+      return;
     }
+
     mutateDoc(
       'toggle_voiceover_enabled',
-      target ? 'Turned Voiceover ON' : 'Turned Voiceover OFF (clips & script preserved)',
-      (d) => ({
-        ...d,
-        audio: {
-          ...d.audio,
-          voiceoverEnabled: target,
-        },
-      })
+      'Turned Voiceover ON & matched beat timing to voice',
+      (d) =>
+        d.audio.voiceAutoSyncEnabled !== false
+          ? computeVoiceoverAutoSyncDoc({
+              ...d,
+              audio: { ...d.audio, voiceoverEnabled: true },
+            })
+          : {
+              ...d,
+              audio: { ...d.audio, voiceoverEnabled: true },
+            }
     );
     setStatusMessage(
-      target
-        ? `Voiceover ON · ${activeVoiceProfile.label} (${(doc.audio.voiceRate ?? 1.0).toFixed(2)}x).`
-        : 'Voiceover OFF — narration is muted while all scripts and clips stay preserved.'
+      `Voiceover ON · ${activeVoiceProfile.label} (${(doc.audio.voiceRate ?? 1.0).toFixed(
+        2
+      )}x) — syncing neural voice & breathing pauses...`
     );
+    void syncMissingOrStaleNeuralVoicesInBackground();
+  };
+
+  const handleToggleMusicLoopPreview = async () => {
+    if (playingClipKey === 'track2_loop') {
+      stopAnyAudioPreview();
+      return;
+    }
+    if (doc.audio.customMusicDataUrl) {
+      setPlayingClipKey('track2_loop');
+      const started = await playDataUrlPreview(
+        doc.audio.customMusicDataUrl,
+        doc.audio.musicVolume ?? 0.45,
+        () => setPlayingClipKey(null)
+      );
+      if (!started) setPlayingClipKey(null);
+      return;
+    }
+    const remoteUrl =
+      doc.audio.openverseMusicUrl ||
+      (doc.audio.musicBed !== 'none'
+        ? resolveCuratedCc0MusicLoop(doc.audio.musicBed, doc.background.stageMood)?.url
+        : undefined);
+    if (!remoteUrl) return;
+    setPlayingClipKey('track2_loop');
+    const started = await togglePreviewAudioUrl(remoteUrl, () => setPlayingClipKey(null));
+    if (!started) setPlayingClipKey(null);
   };
 
   const handleAuditionVoice = async () => {
+    if (isAuditioningVoice || playingClipKey === 'voice_audition') {
+      stopAnyAudioPreview();
+      return;
+    }
     setIsAuditioningVoice(true);
+    setPlayingClipKey('voice_audition');
     const sample = activeBeat?.voiceoverLine?.trim() || undefined;
     const res = await auditionStudioVoice({
       voice: activeBeat?.beatVoice || doc.audio.ttsVoice || 'onyx',
@@ -366,6 +526,7 @@ export const AudioStudioSection: React.FC = () => {
       sampleText: sample,
     });
     setIsAuditioningVoice(false);
+    setPlayingClipKey(null);
     setStatusMessage(res.message);
   };
 
@@ -374,23 +535,29 @@ export const AudioStudioSection: React.FC = () => {
     mutateDoc(
       'match_voice_to_mood',
       `Cast ${rec.voice.label} (${rec.voiceRate}x, ${rec.voicePitch}st) for film mood`,
-      (d) => ({
-        ...d,
-        audio: {
-          ...d.audio,
-          voiceoverEnabled: true,
-          ttsVoice: rec.voice.id,
-          voiceRate: rec.voiceRate,
-          voicePitch: rec.voicePitch,
-          voiceStyle: rec.voiceStyle,
-        },
-      })
+      (d) => {
+        const next: typeof d = {
+          ...d,
+          audio: {
+            ...d.audio,
+            voiceoverEnabled: true,
+            ttsVoice: rec.voice.id,
+            voiceRate: rec.voiceRate,
+            voicePitch: rec.voicePitch,
+            voiceStyle: rec.voiceStyle,
+          },
+        };
+        return next.audio.voiceAutoSyncEnabled !== false
+          ? computeVoiceoverAutoSyncDoc(next)
+          : next;
+      }
     );
     setStatusMessage(
       `Cast ${rec.voice.label} (${rec.voiceRate.toFixed(2)}x, ${
         rec.voicePitch >= 0 ? `+${rec.voicePitch}` : rec.voicePitch
       } st) to match ${doc.background.stageMood}.`
     );
+    void syncMissingOrStaleNeuralVoicesInBackground();
   };
 
   const handleGenerateBeatTts = async () => {
@@ -420,16 +587,23 @@ export const AudioStudioSection: React.FC = () => {
           audio: { ...d.audio, voiceoverEnabled: true },
           beats: d.beats.map((b, idx) => {
             if (idx !== activeBeatIdx) return b;
+            const preservedVisual =
+              typeof b.visualDurationSec === 'number' ? b.visualDurationSec : b.durationSec;
             const updatedBeat = {
               ...b,
+              visualDurationSec: preservedVisual,
               voiceoverAudioDataUrl: result.dataUrl,
               voiceoverDurationSec: result.durationSec,
+              voiceoverClipSig: result.clipSig,
             };
-            if (b.locked) return updatedBeat;
+            if (b.locked || d.audio.voiceAutoSyncEnabled === false) return updatedBeat;
             const minRequired = estimateVoiceoverDurationSec(updatedBeat, {
               isFinalBeat: idx === d.beats.length - 1,
               isFinalCta: idx === d.beats.length - 1 && b.role === 'cta',
               voiceRate: d.audio.voiceRate ?? 1.0,
+              beatIndex: idx,
+              totalBeats: d.beats.length,
+              breathPause: d.audio.voiceBreathPause ?? 1.0,
             });
             return {
               ...updatedBeat,
@@ -438,7 +612,10 @@ export const AudioStudioSection: React.FC = () => {
           }),
         })
       );
-      void playDataUrlPreview(result.dataUrl, doc.audio.voiceoverVolume ?? 0.95);
+      setPlayingClipKey(`beat_vo_${activeBeat.id}`);
+      void playDataUrlPreview(result.dataUrl, doc.audio.voiceoverVolume ?? 0.95, () =>
+        setPlayingClipKey(null)
+      );
       setStatusMessage(
         `Synthesized Beat ${activeBeatIdx + 1} with ${profile.label} (${result.durationSec}s · ${result.engineUsed}).`
       );
@@ -463,7 +640,8 @@ export const AudioStudioSection: React.FC = () => {
     const batch = await requestAllBeatsTtsVoiceover({
       doc,
       byok,
-      autoSyncTiming: true,
+      autoSyncTiming: doc.audio.voiceAutoSyncEnabled !== false,
+      forceRegenerate: true,
       onProgress: (done, total) => setTtsBatchProgress(`${done}/${total}`),
     });
 
@@ -478,7 +656,7 @@ export const AudioStudioSection: React.FC = () => {
 
     setStatusMessage(
       batch.synthesizedCount > 0
-        ? `Synthesized ${batch.synthesizedCount}/${scriptedBeatCount} beat(s) with ${profile.label} & locked exact durations (final beat hold included).`
+        ? `Synthesized ${batch.synthesizedCount}/${scriptedBeatCount} beat(s) with ${profile.label} & locked natural breathing pauses + final hold.`
         : `Enabled ${profile.label} live narration & auto-synced ${scriptedBeatCount} beat(s).`
     );
   };
@@ -551,12 +729,15 @@ export const AudioStudioSection: React.FC = () => {
         <span className="m2m-label" style={{ marginBottom: 0 }}>
           <Volume2 size={12} style={{ verticalAlign: 'middle' }} /> REAL STUDIO SOUND & VOICEOVER
         </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-          {doc.audio.soundPack === 'silent' &&
-          doc.audio.musicBed === 'none' &&
-          !doc.audio.customMusicDataUrl &&
-          !doc.audio.openverseMusicUrl &&
-          !doc.audio.voiceoverEnabled ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+          {(doc.audio.sfxEnabled === false ||
+            (doc.audio.soundPack === 'silent' && explicitElementCues.length === 0)) &&
+          (doc.audio.musicEnabled === false ||
+            (doc.audio.musicBed === 'none' &&
+              !doc.audio.customMusicDataUrl &&
+              !doc.audio.openverseMusicUrl)) &&
+          !doc.audio.voiceoverEnabled &&
+          !doc.audio.metronomeEnabled ? (
             <button
               type="button"
               className="m2m-btn m2m-btn-primary"
@@ -582,8 +763,10 @@ export const AudioStudioSection: React.FC = () => {
                     ...d,
                     audio: {
                       ...d.audio,
-                      soundPack: tailoredPack,
-                      musicBed: tailoredBed,
+                      sfxEnabled: true,
+                      soundPack: d.audio.soundPack === 'silent' ? tailoredPack : d.audio.soundPack,
+                      musicEnabled: true,
+                      musicBed: d.audio.musicBed === 'none' ? tailoredBed : d.audio.musicBed,
                     },
                   };
                 })
@@ -597,22 +780,24 @@ export const AudioStudioSection: React.FC = () => {
               className="m2m-btn m2m-btn-ghost"
               style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
               onClick={() => {
-                stopPreviewAudioUrl();
-                if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                  window.speechSynthesis.cancel();
-                }
-                mutateDoc('toggle_master_audio', 'Turned off studio Foley, music bed & voiceover', (d) => ({
-                  ...d,
-                  audio: {
-                    ...d.audio,
-                    soundPack: 'silent',
-                    musicBed: 'none',
-                    openverseMusicUrl: '',
-                    openverseMusicTitle: '',
-                    voiceoverEnabled: false,
-                    metronomeEnabled: false,
-                  },
-                }));
+                stopAnyAudioPreview();
+                mutateDoc('toggle_master_audio', 'Turned off all studio tracks (Foley, element cues, music & voiceover)', (d) => {
+                  const voRestored = d.audio.voiceoverEnabled ? restoreVisualTimingOnVoiceOff(d) : d;
+                  return {
+                    ...voRestored,
+                    audio: {
+                      ...voRestored.audio,
+                      sfxEnabled: false,
+                      soundPack: 'silent',
+                      musicEnabled: false,
+                      musicBed: 'none',
+                      openverseMusicUrl: '',
+                      openverseMusicTitle: '',
+                      voiceoverEnabled: false,
+                      metronomeEnabled: false,
+                    },
+                  };
+                });
               }}
             >
               <VolumeX size={11} /> Turn Sound Off
@@ -631,6 +816,17 @@ export const AudioStudioSection: React.FC = () => {
             {doc.audio.voiceoverEnabled ? <Mic size={11} /> : <MicOff size={11} />}
             {doc.audio.voiceoverEnabled ? 'Voice ON' : 'Voice OFF'}
           </button>
+          {playingClipKey && (
+            <button
+              type="button"
+              className="m2m-btn m2m-mono"
+              style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
+              onClick={stopAnyAudioPreview}
+              title="Stop active audio preview"
+            >
+              <Square size={10} /> Stop Preview
+            </button>
+          )}
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost m2m-mono"
@@ -643,57 +839,398 @@ export const AudioStudioSection: React.FC = () => {
         </div>
       </div>
 
-      {/* Track 1: Real SND.dev Studio Audio Sprites (99-230 KB on-demand, 0 oscillators) */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-        <div>
-          <label className="m2m-label">Track 1 · SND Studio Kit</label>
-          <select
-            className="m2m-select"
-            value={doc.audio.soundPack}
-            onChange={(e) =>
-              mutateDoc('change_sound_pack', `Changed sound pack to ${e.target.value}`, (d) => ({
-                ...d,
-                audio: { ...d.audio, soundPack: e.target.value as SoundPack },
-              }))
-            }
-          >
-            {(['silent', 'warmTactile', 'cleanGlass', 'editorialAnalog'] as const).map((sp) => (
-              <option key={sp} value={sp}>
-                {SOUND_PACK_LABELS[sp]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="m2m-label">SFX Level ({Math.round(doc.audio.sfxVolume * 100)}%)</label>
+      {/* Track 1: Real SND.dev Studio Audio Sprites + Transitions + Template Element Cues */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.02}
-              value={doc.audio.sfxVolume}
-              onChange={(e) =>
-                mutateDoc('change_sfx_vol', 'Adjusted Foley SFX volume', (d) => ({
-                  ...d,
-                  audio: { ...d.audio, sfxVolume: Number(e.target.value) },
-                }))
-              }
-              style={{ flex: 1 }}
-            />
+            <label className="m2m-label" style={{ marginBottom: 0 }}>
+              Track 1 · Studio Foley &amp; Scene SFX
+            </label>
             <button
               type="button"
-              className="m2m-btn"
-              style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
-              onClick={() => void auditionSoundPack(doc.audio.soundPack, doc.audio.sfxVolume)}
-              disabled={doc.audio.soundPack === 'silent'}
-              title="Audition real SND studio cues"
+              role="switch"
+              aria-checked={doc.audio.sfxEnabled !== false}
+              aria-label="Toggle Sound FX"
+              className={doc.audio.sfxEnabled !== false ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-mono'}
+              style={{ height: '21px', padding: '0 7px', fontSize: '9.5px' }}
+              onClick={() =>
+                mutateDoc(
+                  'toggle_sfx_enabled',
+                  doc.audio.sfxEnabled === false ? 'Turned Track 1 SFX ON' : 'Turned Track 1 SFX OFF (including element cues)',
+                  (d) => ({
+                    ...d,
+                    audio: {
+                      ...d.audio,
+                      sfxEnabled: d.audio.sfxEnabled === false,
+                    },
+                  })
+                )
+              }
+              title="Turn ALL Track 1 sound effects (kit, transitions & element cues) ON or OFF"
             >
-              <Play size={11} /> Test
+              {doc.audio.sfxEnabled !== false ? 'ON' : 'OFF'}
             </button>
           </div>
+          <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-muted)' }}>
+            {explicitElementCues.length} element cue{explicitElementCues.length === 1 ? '' : 's'}
+          </span>
         </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            opacity: doc.audio.sfxEnabled === false ? 0.55 : 1,
+          }}
+        >
+          <div>
+            <label className="m2m-label">SND Studio Kit</label>
+            <select
+              aria-label="Track 1 Sound Kit"
+              className="m2m-select"
+              value={doc.audio.soundPack}
+              onChange={(e) =>
+                mutateDoc('change_sound_pack', `Changed sound pack to ${e.target.value}`, (d) => ({
+                  ...d,
+                  audio: {
+                    ...d.audio,
+                    sfxEnabled: true,
+                    soundPack: e.target.value as SoundPack,
+                  },
+                }))
+              }
+            >
+              {(['silent', 'warmTactile', 'cleanGlass', 'editorialAnalog'] as const).map((sp) => (
+                <option key={sp} value={sp}>
+                  {SOUND_PACK_LABELS[sp]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="m2m-label">SFX Level ({Math.round(doc.audio.sfxVolume * 100)}%)</label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <input
+                aria-label="SFX Volume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={doc.audio.sfxVolume}
+                onChange={(e) =>
+                  mutateDoc('change_sfx_vol', 'Adjusted Foley SFX volume', (d) => ({
+                    ...d,
+                    audio: { ...d.audio, sfxVolume: Number(e.target.value) },
+                  }))
+                }
+                style={{ flex: 1 }}
+              />
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
+                onClick={() => {
+                  if (playingClipKey === 'pack_test') {
+                    stopAnyAudioPreview();
+                    return;
+                  }
+                  setPlayingClipKey('pack_test');
+                  void auditionSoundPack(doc.audio.soundPack, doc.audio.sfxVolume).finally(() => {
+                    setTimeout(() => setPlayingClipKey((k) => (k === 'pack_test' ? null : k)), 1400);
+                  });
+                }}
+                disabled={doc.audio.soundPack === 'silent' || doc.audio.sfxEnabled === false}
+                title="Audition or stop real SND studio cues"
+              >
+                {playingClipKey === 'pack_test' ? <Square size={10} /> : <Play size={11} />}
+                {playingClipKey === 'pack_test' ? 'Stop' : 'Test'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Granular Sub-Layer SFX Toggles so NO sound is ever hidden or uncontrollable */}
+        <div
+          style={{
+            display: 'flex',
+            gap: '5px',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            opacity: doc.audio.sfxEnabled === false ? 0.55 : 1,
+          }}
+        >
+          <button
+            type="button"
+            role="switch"
+            aria-checked={doc.audio.transitionSfxEnabled !== false}
+            aria-label="Toggle Transition Whoosh SFX"
+            className="m2m-btn m2m-mono"
+            style={{
+              height: '22px',
+              padding: '0 7px',
+              fontSize: '10px',
+              background:
+                doc.audio.transitionSfxEnabled !== false ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-elevated)',
+              borderColor:
+                doc.audio.transitionSfxEnabled !== false ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)',
+            }}
+            onClick={() =>
+              mutateDoc(
+                'toggle_transition_sfx',
+                'Toggled beat-cut transition whoosh/pop SFX',
+                (d) => ({
+                  ...d,
+                  audio: {
+                    ...d.audio,
+                    transitionSfxEnabled: d.audio.transitionSfxEnabled === false,
+                  },
+                })
+              )
+            }
+          >
+            Transitions: {doc.audio.transitionSfxEnabled !== false ? 'ON' : 'OFF'}
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={doc.audio.autoLayerSfxEnabled !== false}
+            aria-label="Toggle Auto Motion SFX"
+            className="m2m-btn m2m-mono"
+            style={{
+              height: '22px',
+              padding: '0 7px',
+              fontSize: '10px',
+              background:
+                doc.audio.autoLayerSfxEnabled !== false ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-elevated)',
+              borderColor:
+                doc.audio.autoLayerSfxEnabled !== false ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)',
+            }}
+            onClick={() =>
+              mutateDoc(
+                'toggle_auto_layer_sfx',
+                'Toggled automatic card/counter/text motion SFX',
+                (d) => ({
+                  ...d,
+                  audio: {
+                    ...d.audio,
+                    autoLayerSfxEnabled: d.audio.autoLayerSfxEnabled === false,
+                  },
+                })
+              )
+            }
+          >
+            Auto Motion: {doc.audio.autoLayerSfxEnabled !== false ? 'ON' : 'OFF'}
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={doc.audio.elementSfxEnabled !== false}
+            aria-label="Toggle Element Sound Cues"
+            className="m2m-btn m2m-mono"
+            style={{
+              height: '22px',
+              padding: '0 7px',
+              fontSize: '10px',
+              background:
+                doc.audio.elementSfxEnabled !== false ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-elevated)',
+              borderColor:
+                doc.audio.elementSfxEnabled !== false ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)',
+            }}
+            onClick={() =>
+              mutateDoc(
+                'toggle_element_sfx',
+                'Toggled per-element assigned sound cues',
+                (d) => ({
+                  ...d,
+                  audio: {
+                    ...d.audio,
+                    elementSfxEnabled: d.audio.elementSfxEnabled === false,
+                  },
+                })
+              )
+            }
+          >
+            Element Cues ({explicitElementCues.length}): {doc.audio.elementSfxEnabled !== false ? 'ON' : 'OFF'}
+          </button>
+
+          {explicitElementCues.length > 0 && (
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost m2m-mono"
+              style={{ height: '22px', padding: '0 7px', fontSize: '10px' }}
+              onClick={() => setShowElementCuesList((v) => !v)}
+            >
+              {showElementCuesList ? 'Hide Cues' : `Inspect Cues (${explicitElementCues.length})`}
+            </button>
+          )}
+        </div>
+
+        {/* Full Visibility & Control Over Every Assigned Element Sound Cue on Templates */}
+        {showElementCuesList && explicitElementCues.length > 0 && (
+          <div
+            style={{
+              padding: '8px',
+              borderRadius: 'var(--m2m-radius-sm)',
+              background: 'var(--m2m-bg-elevated)',
+              border: '1px solid var(--m2m-border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              maxHeight: '190px',
+              overflowY: 'auto',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+              <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-secondary)' }}>
+                ASSIGNED ELEMENT SOUND CUES ({explicitElementCues.length})
+              </span>
+              <button
+                type="button"
+                className="m2m-btn m2m-btn-ghost m2m-mono"
+                style={{ height: '20px', padding: '0 6px', fontSize: '9.5px', color: 'var(--m2m-danger)' }}
+                onClick={() =>
+                  mutateDoc(
+                    'clear_all_element_cues',
+                    `Removed all ${explicitElementCues.length} per-element sound cues`,
+                    (d) => ({
+                      ...d,
+                      beats: d.beats.map((b) => ({
+                        ...b,
+                        layers: b.layers.map((l) =>
+                          l.soundCue && l.soundCue !== 'auto' ? { ...l, soundCue: 'none' } : l
+                        ),
+                      })),
+                    })
+                  )
+                }
+              >
+                <Trash2 size={9} /> Remove All
+              </button>
+            </div>
+
+            {explicitElementCues.map((item) => {
+              const rowKey = `cue_${item.beatId}_${item.layerId}`;
+              const isPlayingThis = playingClipKey === rowKey;
+              return (
+                <div
+                  key={rowKey}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '5px',
+                    padding: '4px 6px',
+                    borderRadius: 'var(--m2m-radius-xs)',
+                    background: 'var(--m2m-bg-inset)',
+                    border: '1px solid var(--m2m-border-subtle)',
+                    fontSize: '10px',
+                  }}
+                >
+                  <span
+                    className="m2m-mono"
+                    style={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                    title={`Beat ${item.beatNumber} · ${item.layerLabel}`}
+                  >
+                    B{item.beatNumber} · {item.layerLabel}
+                  </span>
+                  <select
+                    aria-label={`Beat ${item.beatNumber} ${item.layerLabel} Sound Cue`}
+                    className="m2m-select m2m-mono"
+                    value={item.soundCue}
+                    onChange={(e) => {
+                      const nextCue = e.target.value as LayerSoundCue;
+                      mutateDoc(
+                        'change_element_cue',
+                        `Updated Beat ${item.beatNumber} layer sound cue to ${nextCue}`,
+                        (d) => ({
+                          ...d,
+                          beats: d.beats.map((b) =>
+                            b.id !== item.beatId
+                              ? b
+                              : {
+                                  ...b,
+                                  layers: b.layers.map((l) =>
+                                    l.id === item.layerId ? { ...l, soundCue: nextCue } : l
+                                  ),
+                                }
+                          ),
+                        })
+                      );
+                    }}
+                    style={{ height: '22px', width: '112px', fontSize: '9.5px', padding: '0 4px' }}
+                  >
+                    {(Object.keys(LAYER_SOUND_CUE_LABELS) as LayerSoundCue[]).map((cueKey) => (
+                      <option key={cueKey} value={cueKey}>
+                        {LAYER_SOUND_CUE_LABELS[cueKey]}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="m2m-btn m2m-mono"
+                    style={{ height: '22px', padding: '0 6px', fontSize: '9.5px' }}
+                    onClick={() => {
+                      if (isPlayingThis) {
+                        stopAnyAudioPreview();
+                        return;
+                      }
+                      setPlayingClipKey(rowKey);
+                      void auditionLayerSoundCue({
+                        pack: doc.audio.soundPack,
+                        cue: item.soundCue,
+                        layerKind: item.layerKind,
+                        pitch: item.soundPitch,
+                        volume: item.soundVolume,
+                      }).finally(() => {
+                        setTimeout(() => setPlayingClipKey((k) => (k === rowKey ? null : k)), 1000);
+                      });
+                    }}
+                    title="Audition or stop this element sound cue"
+                  >
+                    {isPlayingThis ? <Square size={9} /> : <Play size={9} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="m2m-btn m2m-btn-ghost"
+                    style={{ height: '22px', padding: '0 5px', color: 'var(--m2m-danger)' }}
+                    onClick={() =>
+                      mutateDoc(
+                        'remove_element_cue',
+                        `Muted sound cue on Beat ${item.beatNumber} (${item.layerLabel})`,
+                        (d) => ({
+                          ...d,
+                          beats: d.beats.map((b) =>
+                            b.id !== item.beatId
+                              ? b
+                              : {
+                                  ...b,
+                                  layers: b.layers.map((l) =>
+                                    l.id === item.layerId ? { ...l, soundCue: 'none' } : l
+                                  ),
+                                }
+                          ),
+                        })
+                      )
+                    }
+                    title="Mute/remove this element cue"
+                  >
+                    <Trash2 size={9} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {doc.audio.customTransitionSfxTitle && (
@@ -739,10 +1276,68 @@ export const AudioStudioSection: React.FC = () => {
           gap: '8px',
         }}
       >
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px', gap: '8px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <label className="m2m-label" style={{ marginBottom: 0 }}>
+              Track 2 · Real CC0 Music Loop
+            </label>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={doc.audio.musicEnabled !== false}
+              aria-label="Toggle Music Bed"
+              className={doc.audio.musicEnabled !== false ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-mono'}
+              style={{ height: '21px', padding: '0 7px', fontSize: '9.5px' }}
+              onClick={() => {
+                if (doc.audio.musicEnabled !== false && playingClipKey === 'track2_loop') {
+                  stopAnyAudioPreview();
+                }
+                mutateDoc(
+                  'toggle_music_enabled',
+                  doc.audio.musicEnabled === false ? 'Turned Track 2 Music ON' : 'Turned Track 2 Music OFF (loop preserved)',
+                  (d) => ({
+                    ...d,
+                    audio: {
+                      ...d.audio,
+                      musicEnabled: d.audio.musicEnabled === false,
+                    },
+                  })
+                );
+              }}
+              title="Mute or unmute Track 2 Music without losing your selected loop or uploaded file"
+            >
+              {doc.audio.musicEnabled !== false ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="m2m-btn m2m-mono"
+            style={{ height: '22px', padding: '0 7px', fontSize: '10px' }}
+            disabled={
+              doc.audio.musicBed === 'none' &&
+              !doc.audio.openverseMusicUrl &&
+              !doc.audio.customMusicDataUrl
+            }
+            onClick={() => void handleToggleMusicLoopPreview()}
+            title="Preview or pause active Track 2 music loop"
+          >
+            {playingClipKey === 'track2_loop' ? <Square size={9} /> : <Play size={9} />}
+            {playingClipKey === 'track2_loop' ? 'Stop Loop' : 'Preview Loop'}
+          </button>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 92px',
+            gap: '8px',
+            opacity: doc.audio.musicEnabled === false ? 0.55 : 1,
+          }}
+        >
           <div>
-            <label className="m2m-label">Track 2 · Real CC0 Music Loop</label>
             <select
+              aria-label="Track 2 Music Preset"
               className="m2m-select"
               value={doc.audio.musicBed}
               onChange={(e) =>
@@ -750,6 +1345,7 @@ export const AudioStudioSection: React.FC = () => {
                   ...d,
                   audio: {
                     ...d.audio,
+                    musicEnabled: true,
                     musicBed: e.target.value as typeof d.audio.musicBed,
                   },
                 }))
@@ -757,18 +1353,19 @@ export const AudioStudioSection: React.FC = () => {
             >
               <option value="none">None (0 KB — Music Off)</option>
               <option value="warmPulse">Analog Bass Groove (CC0 · 395 KB)</option>
+              <option value="analogGroove">Warm Analog Synth Groove (CC0 · 395 KB)</option>
               <option value="pianoChord">Genesis Piano Chords (CC0 · 439 KB)</option>
               <option value="minimalPluck">Marimba Pluck I (CC0 · 171 KB)</option>
               <option value="acousticMarimba">Marimba Melodic II (CC0 · 169 KB)</option>
               <option value="editorialDrone">Cinematic Euphoria Pad (CC0 · 457 KB)</option>
-              <option value="electricChill">Warm Felt Piano & Tape (CC0 · 277 KB)</option>
+              <option value="electricChill">Warm Felt Piano &amp; Tape (CC0 · 277 KB)</option>
               <option value="lofiChord">Holizna Lo-Fi Electric Piano (CC0 · 545 KB)</option>
             </select>
           </div>
 
           <div>
-            <label className="m2m-label">Tempo</label>
             <select
+              aria-label="Tempo BPM"
               className="m2m-select m2m-mono"
               value={doc.audio.bpm}
               onChange={(e) =>
@@ -1320,6 +1917,54 @@ export const AudioStudioSection: React.FC = () => {
             </div>
           )}
 
+          {/* Smart Video-to-Voice Timing Lock Toggle */}
+          <div
+            className="m2m-mono"
+            style={{
+              padding: '5px 8px',
+              borderRadius: 'var(--m2m-radius-xs)',
+              background: 'var(--m2m-bg-elevated)',
+              border: '1px solid var(--m2m-border-subtle)',
+              fontSize: '10px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '6px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={doc.audio.voiceAutoSyncEnabled !== false}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  mutateDoc(
+                    'toggle_voice_auto_sync_mode',
+                    checked
+                      ? 'Enabled automatic video-to-voice timing sync'
+                      : 'Disabled automatic beat expansion (manual beat timing)',
+                    (d) => {
+                      const next = {
+                        ...d,
+                        audio: { ...d.audio, voiceAutoSyncEnabled: checked },
+                      };
+                      return checked && d.audio.voiceoverEnabled
+                        ? computeVoiceoverAutoSyncDoc(next)
+                        : next;
+                    }
+                  );
+                }}
+              />
+              <span>Auto-Match Video Timing</span>
+            </label>
+            <span style={{ color: 'var(--m2m-text-muted)' }}>
+              {doc.audio.voiceoverEnabled
+                ? `Film: ${totalFilmSec.toFixed(1)}s (visual ${visualBaselineSec.toFixed(1)}s)`
+                : `Visual Cut: ${totalFilmSec.toFixed(1)}s`}
+            </span>
+          </div>
+
           {/* 16-Voice Studio Neural Picker + Engine + Mood Cast + Audition */}
           <div
             style={{
@@ -1349,12 +1994,16 @@ export const AudioStudioSection: React.FC = () => {
                 <button
                   type="button"
                   className="m2m-btn m2m-mono"
-                  disabled={isAuditioningVoice}
                   style={{ height: '22px', padding: '0 7px', fontSize: '10px' }}
                   onClick={() => void handleAuditionVoice()}
-                  title="Audition selected narrator at current speed & pitch"
+                  title="Audition or stop selected narrator at current speed & pitch"
                 >
-                  <Play size={10} /> {isAuditioningVoice ? 'Playing...' : 'Audition'}
+                  {isAuditioningVoice || playingClipKey === 'voice_audition' ? (
+                    <Square size={9} />
+                  ) : (
+                    <Play size={10} />
+                  )}
+                  {isAuditioningVoice || playingClipKey === 'voice_audition' ? 'Stop' : 'Audition'}
                 </button>
               </div>
             </div>
@@ -1374,8 +2023,13 @@ export const AudioStudioSection: React.FC = () => {
                   },
                 }));
                 setStatusMessage(
-                  `Selected ${prof.label} — click "AI Voice · All Beats" or "AI Voice" to synthesize.`
+                  doc.audio.voiceoverEnabled
+                    ? `Switched narrator to ${prof.label} — refreshing neural clips...`
+                    : `Selected ${prof.label} — flip Voice ON or click "AI Voice · All" to synthesize.`
                 );
+                if (doc.audio.voiceoverEnabled) {
+                  void syncMissingOrStaleNeuralVoicesInBackground();
+                }
               }}
               style={{ height: '28px', width: '100%', fontSize: '11px', padding: '0 6px' }}
             >
@@ -1429,19 +2083,23 @@ export const AudioStudioSection: React.FC = () => {
                   aria-label="Voice Delivery Style"
                   className="m2m-select m2m-mono"
                   value={doc.audio.voiceStyle ?? 'natural'}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextStyle = e.target.value as VoiceStyle;
                     mutateDoc(
                       'change_voice_style',
-                      `Set voice delivery style to ${e.target.value}`,
+                      `Set voice delivery style to ${nextStyle}`,
                       (d) => ({
                         ...d,
                         audio: {
                           ...d.audio,
-                          voiceStyle: e.target.value as VoiceStyle,
+                          voiceStyle: nextStyle,
                         },
                       })
-                    )
-                  }
+                    );
+                    if (doc.audio.voiceoverEnabled) {
+                      void syncMissingOrStaleNeuralVoicesInBackground();
+                    }
+                  }}
                   style={{ height: '25px', width: '100%', fontSize: '10.5px', padding: '0 5px' }}
                 >
                   <option value="natural">Natural Studio</option>
@@ -1453,8 +2111,8 @@ export const AudioStudioSection: React.FC = () => {
               </div>
             </div>
 
-            {/* Speed, Pitch & VO Volume Prosody Controls */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', paddingTop: '2px' }}>
+            {/* Speed, Pitch & Breathing Gap Controls */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '7px', paddingTop: '2px' }}>
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }} className="m2m-mono">
                   <span style={{ color: 'var(--m2m-text-muted)' }}>Speed</span>
@@ -1469,19 +2127,25 @@ export const AudioStudioSection: React.FC = () => {
                   max={1.45}
                   step={0.05}
                   value={doc.audio.voiceRate ?? 1.0}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextRate = Number(e.target.value);
                     mutateDoc(
                       'change_voice_rate',
-                      `Set voice speed to ${Number(e.target.value).toFixed(2)}x`,
-                      (d) => ({
-                        ...d,
-                        audio: {
-                          ...d.audio,
-                          voiceRate: Number(e.target.value),
-                        },
-                      })
-                    )
-                  }
+                      `Set voice speed to ${nextRate.toFixed(2)}x`,
+                      (d) => {
+                        const updated = {
+                          ...d,
+                          audio: {
+                            ...d.audio,
+                            voiceRate: nextRate,
+                          },
+                        };
+                        return d.audio.voiceoverEnabled && d.audio.voiceAutoSyncEnabled !== false
+                          ? computeVoiceoverAutoSyncDoc(updated)
+                          : updated;
+                      }
+                    );
+                  }}
                   style={{ width: '100%' }}
                 />
               </div>
@@ -1517,6 +2181,44 @@ export const AudioStudioSection: React.FC = () => {
                   style={{ width: '100%' }}
                 />
               </div>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }} className="m2m-mono">
+                  <span style={{ color: 'var(--m2m-text-muted)' }}>Breath</span>
+                  <span style={{ color: 'var(--m2m-text-primary)' }}>
+                    {(doc.audio.voiceBreathPause ?? 1.0).toFixed(2)}x
+                  </span>
+                </div>
+                <input
+                  aria-label="Breathing Gap"
+                  type="range"
+                  min={0.5}
+                  max={1.6}
+                  step={0.05}
+                  value={doc.audio.voiceBreathPause ?? 1.0}
+                  onChange={(e) => {
+                    const nextBreath = Number(e.target.value);
+                    mutateDoc(
+                      'change_voice_breath',
+                      `Adjusted inter-beat breathing pause to ${nextBreath.toFixed(2)}x`,
+                      (d) => {
+                        const updated = {
+                          ...d,
+                          audio: {
+                            ...d.audio,
+                            voiceBreathPause: nextBreath,
+                          },
+                        };
+                        return d.audio.voiceoverEnabled && d.audio.voiceAutoSyncEnabled !== false
+                          ? computeVoiceoverAutoSyncDoc(updated)
+                          : updated;
+                      }
+                    );
+                  }}
+                  title="Natural breathing & dramatic silence between beats (0.5x tight .. 1.6x spacious)"
+                  style={{ width: '100%' }}
+                />
+              </div>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1546,18 +2248,30 @@ export const AudioStudioSection: React.FC = () => {
                 style={{ flex: 1 }}
               />
               {(Math.abs((doc.audio.voiceRate ?? 1.0) - 1.0) > 0.01 ||
-                Math.abs(doc.audio.voicePitch ?? 0) > 0.05) && (
+                Math.abs(doc.audio.voicePitch ?? 0) > 0.05 ||
+                Math.abs((doc.audio.voiceBreathPause ?? 1.0) - 1.0) > 0.01) && (
                 <button
                   type="button"
                   className="m2m-btn m2m-btn-ghost m2m-mono"
                   style={{ height: '20px', padding: '0 6px', fontSize: '9.5px' }}
                   onClick={() =>
-                    mutateDoc('reset_voice_prosody', 'Reset voice speed & pitch to neutral', (d) => ({
-                      ...d,
-                      audio: { ...d.audio, voiceRate: 1.0, voicePitch: 0, voiceStyle: 'natural' },
-                    }))
+                    mutateDoc('reset_voice_prosody', 'Reset voice speed, pitch & breath to neutral', (d) => {
+                      const next = {
+                        ...d,
+                        audio: {
+                          ...d.audio,
+                          voiceRate: 1.0,
+                          voicePitch: 0,
+                          voiceBreathPause: 1.0,
+                          voiceStyle: 'natural' as const,
+                        },
+                      };
+                      return d.audio.voiceoverEnabled && d.audio.voiceAutoSyncEnabled !== false
+                        ? computeVoiceoverAutoSyncDoc(next)
+                        : next;
+                    })
                   }
-                  title="Reset speed to 1.00x and pitch to 0.0 st"
+                  title="Reset speed to 1.00x, pitch to 0.0 st, and breath to 1.00x"
                 >
                   <RotateCcw size={9} /> Reset
                 </button>
@@ -1700,42 +2414,133 @@ export const AudioStudioSection: React.FC = () => {
                   type="button"
                   className="m2m-btn m2m-mono"
                   style={{ height: '26px', padding: '0 8px', fontSize: '10.5px' }}
-                  onClick={() =>
+                  onClick={() => {
+                    const clipKey = `beat_vo_${activeBeat.id}`;
+                    if (playingClipKey === clipKey) {
+                      stopAnyAudioPreview();
+                      return;
+                    }
+                    setPlayingClipKey(clipKey);
                     void playDataUrlPreview(
                       activeBeat.voiceoverAudioDataUrl!,
-                      doc.audio.voiceoverVolume ?? 0.95
-                    )
-                  }
-                  title="Preview Beat voiceover clip"
+                      doc.audio.voiceoverVolume ?? 0.95,
+                      () => setPlayingClipKey(null)
+                    );
+                  }}
+                  title="Preview or stop Beat voiceover clip"
                 >
-                  <Play size={10} /> Play Clip
+                  {playingClipKey === `beat_vo_${activeBeat.id}` ? (
+                    <Square size={9} />
+                  ) : (
+                    <Play size={10} />
+                  )}
+                  {playingClipKey === `beat_vo_${activeBeat.id}` ? 'Stop Clip' : 'Play Clip'}
                 </button>
                 <button
                   type="button"
                   className="m2m-btn m2m-btn-ghost"
                   style={{ height: '26px', padding: '0 8px', fontSize: '11px', color: 'var(--m2m-danger)' }}
-                  onClick={() =>
+                  onClick={() => {
+                    if (playingClipKey === `beat_vo_${activeBeat.id}`) {
+                      stopAnyAudioPreview();
+                    }
                     mutateDoc(
                       'clear_beat_vo_clip',
-                      `Cleared Beat ${activeBeatIdx + 1} recorded voice clip`,
+                      `Cleared Beat ${activeBeatIdx + 1} voice clip`,
                       (d) => ({
                         ...d,
                         beats: d.beats.map((b, idx) =>
                           idx === activeBeatIdx
-                            ? { ...b, voiceoverAudioDataUrl: undefined, voiceoverDurationSec: undefined }
+                            ? {
+                                ...b,
+                                voiceoverAudioDataUrl: undefined,
+                                voiceoverDurationSec: undefined,
+                                voiceoverClipSig: undefined,
+                              }
                             : b
                         ),
                       })
-                    )
-                  }
+                    );
+                  }}
                 >
                   <Trash2 size={11} /> Clear Clip
                 </button>
               </>
             )}
+
+            {synthesizedClipCount > 1 && (
+              <button
+                type="button"
+                className="m2m-btn m2m-btn-ghost"
+                style={{ height: '26px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
+                onClick={() => {
+                  stopAnyAudioPreview();
+                  mutateDoc(
+                    'clear_all_vo_clips',
+                    `Cleared all ${synthesizedClipCount} synthesized voiceover clips`,
+                    (d) => ({
+                      ...d,
+                      beats: d.beats.map((b) => ({
+                        ...b,
+                        voiceoverAudioDataUrl: undefined,
+                        voiceoverDurationSec: undefined,
+                        voiceoverClipSig: undefined,
+                      })),
+                    })
+                  );
+                }}
+                title="Remove all synthesized/recorded voice audio clips while keeping script text"
+              >
+                <Trash2 size={10} /> Clear All Clips ({synthesizedClipCount})
+              </button>
+            )}
           </div>
         </div>
       )}
+
+      {/* Track 4: Beat-Grid Click / Metronome (Explicitly Visible & Toggleable) */}
+      <div
+        style={{
+          paddingTop: '8px',
+          borderTop: '1px solid var(--m2m-border-subtle)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '8px',
+        }}
+      >
+        <div>
+          <div className="m2m-label" style={{ marginBottom: '1px' }}>
+            Track 4 · Beat-Grid Metronome Click
+          </div>
+          <div className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-muted)' }}>
+            {doc.audio.bpm} BPM timing guide · Studio preview only (never exported)
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={Boolean(doc.audio.metronomeEnabled)}
+          aria-label="Toggle Metronome Click"
+          className={doc.audio.metronomeEnabled ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-mono'}
+          style={{ height: '23px', padding: '0 9px', fontSize: '10px' }}
+          onClick={() =>
+            mutateDoc(
+              'toggle_metronome_click',
+              doc.audio.metronomeEnabled ? 'Turned Beat-Grid Click OFF' : 'Turned Beat-Grid Click ON',
+              (d) => ({
+                ...d,
+                audio: {
+                  ...d.audio,
+                  metronomeEnabled: !d.audio.metronomeEnabled,
+                },
+              })
+            )
+          }
+        >
+          {doc.audio.metronomeEnabled ? 'ON' : 'OFF'}
+        </button>
+      </div>
 
       {statusMessage && (
         <div

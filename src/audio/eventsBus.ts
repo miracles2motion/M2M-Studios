@@ -7,7 +7,7 @@ import type {
   TransitionPreset,
 } from '../types/motionDoc';
 import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleySynth';
-import { measureScriptSpeechTiming } from './voiceCatalog';
+import { computeBeatVoiceCadence, measureScriptSpeechTiming } from './voiceCatalog';
 
 /**
  * Picks a tailored, cinema-appropriate Studio Sound Pack + CC0 Music Loop for any MotionDoc
@@ -139,6 +139,19 @@ function quantizeEventTime(rawSec: number, posterizeFps: number): number {
  */
 export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
   const events: MotionAudioEvent[] = [];
+
+  // Master Track 1 SFX switch — when OFF, zero hidden or automatic Foley cues fire!
+  if (doc.audio.sfxEnabled === false) {
+    if (typeof window !== 'undefined') {
+      window.EVENTS = events;
+    }
+    return events;
+  }
+
+  const allowAutoSfx = doc.audio.autoLayerSfxEnabled !== false;
+  const allowElementSfx = doc.audio.elementSfxEnabled !== false;
+  const allowTransitionSfx = doc.audio.transitionSfxEnabled !== false;
+
   const post = doc.format.posterizeFps;
   let cursorSec = 0;
   let cardRatchetStep = 0;
@@ -158,39 +171,41 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
     const isLastBeat = bIdx === doc.beats.length - 1;
 
     // 1. Beat role bed/pulse cues
-    if (beat.role === 'consequence') {
-      events.push({
-        id: `evt_warn_${beat.id}`,
-        name: 'beat.warning',
-        t: quantizeEventTime(beatStart + 0.08, post),
-        beatId: beat.id,
-        beatIndex: bIdx,
-        align: 'start',
-        pitch: 0.94,
-        gainDb: -18,
-      });
-    } else if (beat.role === 'cta') {
-      events.push({
-        id: `evt_cta_${beat.id}`,
-        name: 'cta.resolve',
-        t: quantizeEventTime(beatStart + 0.06, post),
-        beatId: beat.id,
-        beatIndex: bIdx,
-        align: 'peak',
-        pitch: 1.08,
-        gainDb: -15,
-      });
-    } else {
-      events.push({
-        id: `evt_beat_${beat.id}`,
-        name: 'beat.enter',
-        t: quantizeEventTime(beatStart + 0.02, post),
-        beatId: beat.id,
-        beatIndex: bIdx,
-        align: 'start',
-        pitch: 1.0,
-        gainDb: -24,
-      });
+    if (allowAutoSfx) {
+      if (beat.role === 'consequence') {
+        events.push({
+          id: `evt_warn_${beat.id}`,
+          name: 'beat.warning',
+          t: quantizeEventTime(beatStart + 0.08, post),
+          beatId: beat.id,
+          beatIndex: bIdx,
+          align: 'start',
+          pitch: 0.94,
+          gainDb: -18,
+        });
+      } else if (beat.role === 'cta') {
+        events.push({
+          id: `evt_cta_${beat.id}`,
+          name: 'cta.resolve',
+          t: quantizeEventTime(beatStart + 0.06, post),
+          beatId: beat.id,
+          beatIndex: bIdx,
+          align: 'peak',
+          pitch: 1.08,
+          gainDb: -15,
+        });
+      } else {
+        events.push({
+          id: `evt_beat_${beat.id}`,
+          name: 'beat.enter',
+          t: quantizeEventTime(beatStart + 0.02, post),
+          beatId: beat.id,
+          beatIndex: bIdx,
+          align: 'start',
+          pitch: 1.0,
+          gainDb: -24,
+        });
+      }
     }
 
     // 2. Per-layer choreographed entrances, individual soundCue overrides, pitch ratchets & interactive micro-clicks
@@ -209,8 +224,9 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
         beatStart + Math.max(0.03, layer.delaySec || lIdx * 0.08)
       );
 
-      // Explicit per-element / per-widget sound FX (plays even when global soundPack === 'silent'!)
+      // Explicit per-element / per-widget sound FX (gated by `elementSfxEnabled`)
       if (cuePref !== 'auto') {
+        if (!allowElementSfx) return;
         if (cuePref === 'counterTicks') {
           for (let k = 0; k < 4; k++) {
             const tickT = Math.min(beatEnd - 0.14, enterT + 0.08 + k * 0.11);
@@ -232,8 +248,8 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
         } else {
           events.push({
             id: `evt_explicit_${beat.id}_${layer.id}`,
-            name: 'card.open',
             t: quantizeEventTime(enterT + 0.08, post),
+            name: 'card.open',
             beatId: beat.id,
             beatIndex: bIdx,
             layerId: layer.id,
@@ -247,6 +263,8 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
         }
         return;
       }
+
+      if (!allowAutoSfx) return;
 
       if (layer.kind === 'widget' || layer.kind === 'model3d') {
         const frac = totalCardCount <= 1 ? 0.25 : cardRatchetStep / (totalCardCount - 1);
@@ -344,7 +362,7 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
     });
 
     // 3. Outgoing transition cue (Strict Motion-to-Sound Law: Whoosh ONLY for spatial/camera moves!)
-    if (!isLastBeat) {
+    if (!isLastBeat && allowTransitionSfx) {
       const isSpatialMove = SPATIAL_WHOOSH_TRANSITIONS.has(beat.transitionOut);
       events.push({
         id: `evt_trans_${beat.id}`,
@@ -374,15 +392,17 @@ export interface VoiceoverDurationOptions {
   isFinalBeat?: boolean;
   isFinalCta?: boolean;
   voiceRate?: number;
+  beatIndex?: number;
+  totalBeats?: number;
+  breathPause?: number;
 }
 
-const VO_LEAD_IN_SEC = 0.08;
-
 /**
- * Estimates voiceover speaking duration + breathing/end-card hold, honoring:
+ * Estimates voiceover speaking duration + natural visual settle (`leadInSec`) + human breathing
+ * & comprehension gap (`breathAfterSec`), honoring:
  *  - Exact decoded `beat.voiceoverDurationSec` when a neural/recorded clip exists
  *  - Spoken number/metric/acronym expansion (`"99.99%"` -> ~5 spoken words) & punctuation pauses
- *  - Studio `voiceRate` (`0.65x..1.45x`)
+ *  - Studio `voiceRate` (`0.65x..1.45x`) & `voiceBreathPause` (`0.4x..1.8x`)
  *  - Guaranteed end-of-film completion hold on EVERY final beat (whether `role === 'cta'` or not!)
  */
 export function estimateVoiceoverDurationSec(
@@ -395,12 +415,18 @@ export function estimateVoiceoverDurationSec(
       : finalOrOpts;
 
   const isFinalBeat = Boolean(opts.isFinalBeat || opts.isFinalCta);
-  const isFinalCta = Boolean(opts.isFinalCta);
   const safeRate = Math.max(0.65, Math.min(1.45, Number(opts.voiceRate ?? 1.0) || 1.0));
+  const totalBeats = Math.max(2, opts.totalBeats ?? 6);
+  const beatIndex = isFinalBeat ? totalBeats - 1 : Math.min(totalBeats - 2, opts.beatIndex ?? 1);
+  const cadence = computeBeatVoiceCadence(
+    beat,
+    beatIndex,
+    totalBeats,
+    opts.breathPause ?? 1.0
+  );
 
   if (typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2) {
-    const tailSec = isFinalCta ? 2.0 : isFinalBeat ? 1.65 : 0.45;
-    return Number((VO_LEAD_IN_SEC + beat.voiceoverDurationSec + tailSec).toFixed(2));
+    return Number((cadence.leadInSec + beat.voiceoverDurationSec + cadence.breathAfterSec).toFixed(2));
   }
 
   const script = beat.voiceoverLine?.trim() || '';
@@ -409,41 +435,51 @@ export function estimateVoiceoverDurationSec(
   if (words === 0) return beat.durationSec;
 
   const measured = measureScriptSpeechTiming(script, safeRate);
-  const baselineSec = words / (2.15 * safeRate);
+  const baselineSec = words / (2.10 * safeRate);
   const spokenSec = Math.max(baselineSec, measured.estimatedSpokenSec);
 
-  // Add startup + breathing tail on story beats, and guaranteed completion + hold tail on ANY final beat!
-  const tailSec = isFinalCta ? 2.15 : isFinalBeat ? 1.85 : 0.48;
-  return Number((VO_LEAD_IN_SEC + spokenSec + tailSec).toFixed(2));
+  return Number((cadence.leadInSec + spokenSec + cadence.breathAfterSec).toFixed(2));
 }
 
 /**
- * Auto-Syncs every beat's `durationSec` to `max(readTimeFloor, voiceoverDuration + breathingTail)`,
- * guaranteeing that the final beat NEVER cuts off before completing its voiceover, while keeping
- * all `window.EVENTS` sound cues locked with `0.0 ms` drift!
+ * Auto-Syncs every beat's `durationSec` to `max(readTimeFloor, leadInSec + voiceDuration + breathAfterSec)`,
+ * preserving each beat's original pre-voice `visualDurationSec` so turning Voiceover OFF cleanly restores
+ * tight visual timing (e.g. a 20–25s music-only cut), while when Voiceover is ON no beat ever cuts off
+ * another beat's narration or rushes without breathing room!
  */
 export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
   const voiceRate = doc.audio.voiceRate ?? 1.0;
+  const breathPause = doc.audio.voiceBreathPause ?? 1.0;
+  const totalBeats = doc.beats.length;
 
   const nextBeats = doc.beats.map((beat, idx) => {
     if (beat.locked) return beat;
-    const isFinalBeat = idx === doc.beats.length - 1;
+    const isFinalBeat = idx === totalBeats - 1;
     const isFinalCta = isFinalBeat && beat.role === 'cta';
     const hasVo =
       Boolean(beat.voiceoverLine && beat.voiceoverLine.trim().length > 0) ||
       Boolean(beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2);
     if (!hasVo) return beat;
 
+    const preservedVisualSec =
+      typeof beat.visualDurationSec === 'number' && beat.visualDurationSec >= 0.8
+        ? beat.visualDurationSec
+        : beat.durationSec;
+
     const readFloor = computeBeatReadTimeFloorSec(beat);
     const voFloor = estimateVoiceoverDurationSec(beat, {
       isFinalBeat,
       isFinalCta,
       voiceRate,
+      beatIndex: idx,
+      totalBeats,
+      breathPause,
     });
     const syncedSec = Math.min(28.0, Math.max(1.8, readFloor, voFloor));
 
     return {
       ...beat,
+      visualDurationSec: Number(preservedVisualSec.toFixed(2)),
       durationSec: Number(syncedSec.toFixed(2)),
     };
   });
@@ -459,8 +495,34 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
 }
 
 /**
+ * Turns Voiceover OFF non-destructively (preserving all scripts & neural/recorded clips) and,
+ * when `voiceAutoSyncEnabled !== false`, restores each beat's original `visualDurationSec`
+ * so a 20–25s visual cut immediately snaps back to its tight musical timing!
+ */
+export function restoreVisualTimingOnVoiceOff(doc: MotionDoc): MotionDoc {
+  const shouldRestoreVisual = doc.audio.voiceAutoSyncEnabled !== false;
+  return {
+    ...doc,
+    audio: {
+      ...doc.audio,
+      voiceoverEnabled: false,
+    },
+    beats: shouldRestoreVisual
+      ? doc.beats.map((beat) => {
+          if (beat.locked || typeof beat.visualDurationSec !== 'number') return beat;
+          return {
+            ...beat,
+            durationSec: Number(Math.max(1.0, Math.min(30.0, beat.visualDurationSec)).toFixed(2)),
+            visualDurationSec: undefined,
+          };
+        })
+      : doc.beats,
+  };
+}
+
+/**
  * Computes the effective timeline end time (`seconds`), extending the final beat hold if
- * `voiceoverEnabled` is ON and the final beat's voiceover clip or script runs past nominal `durationSec`.
+ * `voiceoverEnabled` is ON and any beat's voiceover clip or final-beat script runs past nominal `durationSec`.
  */
 export function computeEffectivePlaybackDurationSec(doc: MotionDoc): number {
   const nominalTotal = doc.beats.reduce((sum, b) => sum + b.durationSec, 0);
@@ -468,24 +530,30 @@ export function computeEffectivePlaybackDurationSec(doc: MotionDoc): number {
     return nominalTotal;
   }
 
-  const lastBeat = doc.beats[doc.beats.length - 1];
-  const lastBeatStart = nominalTotal - lastBeat.durationSec;
+  const breathPause = doc.audio.voiceBreathPause ?? 1.0;
+  const totalBeats = doc.beats.length;
+  let maxRequiredEnd = nominalTotal;
+  let cursor = 0;
 
-  if (typeof lastBeat.voiceoverDurationSec === 'number' && lastBeat.voiceoverDurationSec > 0.2) {
-    const minRequiredEnd = lastBeatStart + VO_LEAD_IN_SEC + lastBeat.voiceoverDurationSec + 0.55;
-    return Number(Math.max(nominalTotal, minRequiredEnd).toFixed(3));
-  }
-
-  if (lastBeat.voiceoverLine?.trim()) {
-    const measured = measureScriptSpeechTiming(
-      lastBeat.voiceoverLine,
-      doc.audio.voiceRate ?? 1.0
-    );
-    if (measured.estimatedSpokenSec > 0.2) {
-      const minRequiredEnd = lastBeatStart + VO_LEAD_IN_SEC + measured.estimatedSpokenSec + 0.75;
-      return Number(Math.max(nominalTotal, minRequiredEnd).toFixed(3));
+  doc.beats.forEach((beat, idx) => {
+    const isFinal = idx === totalBeats - 1;
+    const cadence = computeBeatVoiceCadence(beat, idx, totalBeats, breathPause);
+    if (typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2) {
+      const endNeeded =
+        cursor + cadence.leadInSec + beat.voiceoverDurationSec + (isFinal ? 0.85 : 0.25);
+      if (endNeeded > maxRequiredEnd) maxRequiredEnd = endNeeded;
+    } else if (isFinal && beat.voiceoverLine?.trim()) {
+      const measured = measureScriptSpeechTiming(
+        beat.voiceoverLine,
+        doc.audio.voiceRate ?? 1.0
+      );
+      if (measured.estimatedSpokenSec > 0.2) {
+        const endNeeded = cursor + cadence.leadInSec + measured.estimatedSpokenSec + 0.95;
+        if (endNeeded > maxRequiredEnd) maxRequiredEnd = endNeeded;
+      }
     }
-  }
+    cursor += beat.durationSec;
+  });
 
-  return nominalTotal;
+  return Number(maxRequiredEnd.toFixed(3));
 }

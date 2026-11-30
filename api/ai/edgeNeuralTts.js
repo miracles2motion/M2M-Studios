@@ -275,6 +275,47 @@ function formatServerProsody({ rate = 1.0, pitch = 0, style = 'natural', natural
   return { rateStr, pitchStr };
 }
 
+/**
+ * Shapes plain narration copy so neural prosody models pause naturally to breathe
+ * at em-dashes, colons, parenthetical pivots, and long conjunction clauses instead
+ * of rushing through a sentence in one breathless monotone run.
+ */
+export function shapeScriptForNaturalBreathing(rawText, style = 'natural') {
+  let s = String(rawText || '')
+    .replace(/[*~]/g, ' ')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return '';
+
+  // Convert em-dashes, double hyphens, and spaced hyphens into a natural rhetorical pause
+  const dashReplacement = style === 'cinematic' || style === 'documentary' ? '... ' : ', ';
+  s = s.replace(/\s*(?:—|–|--)\s*/g, dashReplacement);
+  s = s.replace(/\s+-\s+/g, dashReplacement);
+
+  // Give colons and semicolons a slight dramatic beat for neural prosody
+  if (style === 'cinematic' || style === 'documentary' || style === 'calm') {
+    s = s.replace(/:\s+/g, '... ');
+  }
+
+  // If a long sentence (> 11 words) has zero commas/periods/pauses, insert a light comma
+  // before natural pivot conjunctions so the narrator takes a human micro-breath
+  const wordCount = s.split(/\s+/).length;
+  if (wordCount >= 11 && !/[,;:.!?…]/.test(s.slice(0, -1))) {
+    s = s.replace(
+      /\b(\w+\s+\w+\s+\w+\s+\w+)\s+(while|without|before|instead|because|across|leaving|turning)\b/i,
+      '$1, $2'
+    );
+  }
+
+  // Ensure terminal punctuation so the neural model lands its final cadence cleanly instead of clipping high
+  if (!/[.!?…]$/.test(s)) {
+    s = `${s}.`;
+  }
+
+  return s.replace(/\s+/g, ' ').trim();
+}
+
 export function synthesizeEdgeNeuralMp3({
   text,
   voice = 'onyx',
@@ -283,11 +324,7 @@ export function synthesizeEdgeNeuralMp3({
   style = 'natural',
   timeoutMs = 11000,
 }) {
-  const cleanText = String(text || '')
-    .replace(/[*~]/g, ' ')
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const cleanText = shapeScriptForNaturalBreathing(text, style);
 
   if (!cleanText) {
     return Promise.reject(new Error('empty_tts_text'));

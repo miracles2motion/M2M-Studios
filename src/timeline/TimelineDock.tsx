@@ -81,9 +81,12 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
   const rawSelectedIdx = beats.findIndex((b) => b.id === selectedBeatId);
   const activeSelectedIdx = rawSelectedIdx >= 0 ? rawSelectedIdx : 0;
 
-  const hasExplicitLayerAudio = beats.some((b) =>
-    b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
-  );
+  const hasExplicitLayerAudio =
+    activeProject.doc.audio.sfxEnabled !== false &&
+    activeProject.doc.audio.elementSfxEnabled !== false &&
+    beats.some((b) =>
+      b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+    );
 
   return (
     <div
@@ -117,11 +120,13 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
             {totalSec.toFixed(1)}s · {activeProject.doc.audio.bpm} BPM
           </span>
           {!compact && audioPreview && (
-            activeProject.doc.audio.soundPack === 'silent' &&
-            !hasExplicitLayerAudio &&
-            activeProject.doc.audio.musicBed === 'none' &&
-            !activeProject.doc.audio.customMusicDataUrl &&
-            !activeProject.doc.audio.openverseMusicUrl ? (
+            (activeProject.doc.audio.sfxEnabled === false ||
+              (activeProject.doc.audio.soundPack === 'silent' && !hasExplicitLayerAudio)) &&
+            (activeProject.doc.audio.musicEnabled === false ||
+              (activeProject.doc.audio.musicBed === 'none' &&
+                !activeProject.doc.audio.customMusicDataUrl &&
+                !activeProject.doc.audio.openverseMusicUrl)) &&
+            !activeProject.doc.audio.voiceoverEnabled ? (
               <span
                 className="m2m-badge m2m-mono"
                 style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-text-muted)', whiteSpace: 'nowrap' }}

@@ -1,7 +1,14 @@
 import JSZip from 'jszip';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import * as THREE from 'three';
-import { decodeAudioDataUrlToPcm } from '../audio/liveStudioAudioPlayer';
+import {
+  computeEffectivePlaybackDurationSec,
+  computeVoiceoverAutoSyncDoc,
+} from '../audio/eventsBus';
+import {
+  decodeAudioDataUrlToPcm,
+  requestAllBeatsTtsVoiceover,
+} from '../audio/liveStudioAudioPlayer';
 import { renderMasterMixBuffer, type MasterMixResult } from '../audio/musicAndMixEngine';
 import {
   DEFAULT_CC0_CINEMA_WHOOSH,
@@ -10,6 +17,8 @@ import {
   resolveSndSpriteUrls,
   type DecodedStereoClip,
 } from '../audio/openverseAudioClient';
+import { computeVoiceClipSignature } from '../audio/voiceCatalog';
+import type { ByokConfig } from '../store/studioStore';
 import { resolveStageFontStack } from '../fonts/fontRegistry';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import {
@@ -59,6 +68,8 @@ export interface VideoExportOptions {
   resolutionTier?: ResolutionTier;
   shutterSamples?: ShutterBlurSamples;
   includeAudio?: boolean;
+  byok?: ByokConfig;
+  onSyncedDoc?: (syncedDoc: MotionDoc) => void;
   signal?: AbortSignal;
   onProgress?: (progress: VideoExportProgress) => void;
 }
@@ -177,14 +188,42 @@ export async function prepareExportMasterAudio(doc: MotionDoc): Promise<MasterMi
           .webkitOfflineAudioContext ?? null)
       : null;
 
+  const sfxActive = doc.audio.sfxEnabled !== false;
+  const elementSfxActive = sfxActive && doc.audio.elementSfxEnabled !== false;
+  const musicActive = doc.audio.musicEnabled !== false;
+
+  // Always decode inline base64 data URLs (`customMusicDataUrl` & Track 3 `voiceoverAudioDataUrl`)
+  // across ALL environments (pure-JS RIFF/WAVE + OfflineAudioContext/AudioContext)
+  if (musicActive && doc.audio.customMusicDataUrl) {
+    const dec = await decodeAudioDataUrlToPcm(doc.audio.customMusicDataUrl);
+    if (dec) {
+      musicLeft = dec.left;
+      musicRight = dec.right;
+      musicSampleRate = 48000;
+    }
+  }
+
+  if (doc.audio.voiceoverEnabled) {
+    for (const beat of doc.beats) {
+      if (beat.voiceoverAudioDataUrl) {
+        const dec = await decodeAudioDataUrlToPcm(beat.voiceoverAudioDataUrl);
+        if (dec) {
+          decodedVoiceovers[beat.id] = dec.left;
+        }
+      }
+    }
+  }
+
   if (isBrowserWithAudio && AudioCtxCtor) {
     const decodeCtx = new AudioCtxCtor(2, 4800, 48000);
 
-    const hasExplicitLayerCues = doc.beats.some((b) =>
-      b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
-    );
+    const hasExplicitLayerCues =
+      elementSfxActive &&
+      doc.beats.some((b) =>
+        b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+      );
 
-    if (doc.audio.soundPack !== 'silent' || hasExplicitLayerCues) {
+    if (sfxActive && (doc.audio.soundPack !== 'silent' || hasExplicitLayerCues)) {
       const packToLoad = doc.audio.soundPack !== 'silent' ? doc.audio.soundPack : 'warmTactile';
       const spriteInfo = resolveSndSpriteUrls(packToLoad);
       if (spriteInfo) {
@@ -194,44 +233,28 @@ export async function prepareExportMasterAudio(doc: MotionDoc): Promise<MasterMi
           spriteInfo.fallbackUrl
         );
       }
-      if (doc.audio.soundPack !== 'silent') {
+      if (doc.audio.soundPack !== 'silent' && doc.audio.transitionSfxEnabled !== false) {
         const sfxUrl = doc.audio.customTransitionSfxUrl || DEFAULT_CC0_CINEMA_WHOOSH.url;
         transitionClip = await loadAndDecodeRealAudioClip(decodeCtx, sfxUrl);
       }
     }
 
-    if (doc.audio.customMusicDataUrl) {
-      const dec = await decodeAudioDataUrlToPcm(doc.audio.customMusicDataUrl);
-      if (dec) {
-        musicLeft = dec.left;
-        musicRight = dec.right;
-        musicSampleRate = 48000;
-      }
-    } else if (doc.audio.openverseMusicUrl) {
-      const clip = await loadAndDecodeRealAudioClip(decodeCtx, doc.audio.openverseMusicUrl);
-      if (clip) {
-        musicLeft = clip.left;
-        musicRight = clip.right;
-        musicSampleRate = clip.sampleRate;
-      }
-    } else if (doc.audio.musicBed !== 'none') {
-      const loop = resolveCuratedCc0MusicLoop(doc.audio.musicBed);
-      if (loop) {
-        const clip = await loadAndDecodeRealAudioClip(decodeCtx, loop.url);
+    if (musicActive && !musicLeft) {
+      if (doc.audio.openverseMusicUrl) {
+        const clip = await loadAndDecodeRealAudioClip(decodeCtx, doc.audio.openverseMusicUrl);
         if (clip) {
           musicLeft = clip.left;
           musicRight = clip.right;
           musicSampleRate = clip.sampleRate;
         }
-      }
-    }
-
-    if (doc.audio.voiceoverEnabled) {
-      for (const beat of doc.beats) {
-        if (beat.voiceoverAudioDataUrl) {
-          const dec = await decodeAudioDataUrlToPcm(beat.voiceoverAudioDataUrl);
-          if (dec) {
-            decodedVoiceovers[beat.id] = dec.left;
+      } else if (doc.audio.musicBed !== 'none') {
+        const loop = resolveCuratedCc0MusicLoop(doc.audio.musicBed, doc.background.stageMood);
+        if (loop) {
+          const clip = await loadAndDecodeRealAudioClip(decodeCtx, loop.url);
+          if (clip) {
+            musicLeft = clip.left;
+            musicRight = clip.right;
+            musicSampleRate = clip.sampleRate;
           }
         }
       }
@@ -2528,22 +2551,31 @@ async function selectSupportedAudioCodec(): Promise<{
  * Exports `.mp4` (WebCodecs + `mp4-muxer` H.264 + AAC/Opus, with automatic `MediaRecorder` fallback
  * on mobile browsers lacking WebCodecs), `.webm`, `.wav` (`48kHz` Master Audio), or `.zip` (PNG sequence + WAV).
  */
+const FALLBACK_EXPORT_BYOK: ByokConfig = {
+  providerId: 'openai',
+  baseUrl: 'https://api.openai.com/v1',
+  model: 'gpt-4.1-mini',
+  apiKey: '',
+  rememberKeyLocally: false,
+};
+
 export async function exportStudioDeliverable(
   options: VideoExportOptions
 ): Promise<VideoExportOutcome> {
   const startedAt = Date.now();
-  const doc = normalizeMotionDoc(options.doc);
+  let doc = normalizeMotionDoc(options.doc);
   const tier = options.resolutionTier ?? doc.format.resolutionTier;
   const dims = resolvePixelDimensions(doc.format.aspectRatio, tier);
   // Enforce strict even pixel dimensions for H.264 / YUV420p compatibility
   const width = dims.width - (dims.width % 2);
   const height = dims.height - (dims.height % 2);
   const fps = doc.format.fps;
-  const durationSec = Math.max(0.5, doc.beats.reduce((acc, b) => acc + b.durationSec, 0));
-  const totalFrames = Math.max(1, Math.round(durationSec * fps));
   const shutterSamples: ShutterBlurSamples = options.shutterSamples ?? 4;
   const includeAudio = options.includeAudio ?? true;
   const requestedFormat: VideoExportFormat = options.format ?? 'mp4';
+
+  let durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc));
+  let totalFrames = Math.max(1, Math.round(durationSec * fps));
 
   const slug =
     doc.title
@@ -2554,12 +2586,75 @@ export async function exportStudioDeliverable(
   const warnings: string[] = [];
 
   try {
+    // 0. If Voiceover is ON, guarantee EVERY scripted beat has a real, fresh 48kHz neural voice clip
+    //    (e.g. when exporting a template right after flipping Voice ON or editing a beat's script!)
+    const isRealBrowser =
+      typeof window !== 'undefined' && !/jsdom/i.test(navigator.userAgent || '');
+
+    if (includeAudio && doc.audio.voiceoverEnabled && isRealBrowser) {
+      const needsNeuralVoSynthesis = doc.beats.some((b) => {
+        const line = b.voiceoverLine?.trim() || '';
+        if (!line) return false;
+        if (!b.voiceoverAudioDataUrl) return true;
+        // If user recorded/uploaded a custom mic clip (no `voiceoverClipSig`), preserve their mic recording!
+        if (!b.voiceoverClipSig) return false;
+        const expectedSig = computeVoiceClipSignature({
+          voice: b.beatVoice || doc.audio.ttsVoice || 'onyx',
+          rate: doc.audio.voiceRate ?? 1.0,
+          pitch: doc.audio.voicePitch ?? 0,
+          style: doc.audio.voiceStyle ?? 'natural',
+          text: line,
+        });
+        return b.voiceoverClipSig !== expectedSig;
+      });
+
+      if (needsNeuralVoSynthesis) {
+        options.onProgress?.({
+          phase: 'preparing_audio',
+          completedFrames: 0,
+          totalFrames,
+          percent: 2,
+          message: 'Synthesizing Studio Neural voiceover clips for export...',
+        });
+
+        const batch = await requestAllBeatsTtsVoiceover({
+          doc,
+          byok: options.byok ?? FALLBACK_EXPORT_BYOK,
+          autoSyncTiming: doc.audio.voiceAutoSyncEnabled !== false,
+          allowBrowserFallback: false,
+          onProgress: (done, total) => {
+            options.onProgress?.({
+              phase: 'preparing_audio',
+              completedFrames: 0,
+              totalFrames,
+              percent: Math.min(5, 1 + Math.round((done / Math.max(1, total)) * 4)),
+              message: `Synthesizing Studio Neural voiceover (${done}/${total} beats)...`,
+            });
+          },
+        });
+
+        if (batch.synthesizedCount > 0) {
+          doc = normalizeMotionDoc(batch.doc);
+          options.onSyncedDoc?.(doc);
+        } else {
+          warnings.push(
+            'Could not synthesize neural voiceover clips online; check network connection for voice export.'
+          );
+        }
+      } else if (doc.audio.voiceAutoSyncEnabled !== false) {
+        doc = normalizeMotionDoc(computeVoiceoverAutoSyncDoc(doc));
+      }
+    }
+
+    durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc));
+    totalFrames = Math.max(1, Math.round(durationSec * fps));
+
     // 1. Prepare 48,000 Hz Master Audio Mix
     options.onProgress?.({
       phase: 'preparing_audio',
       completedFrames: 0,
       totalFrames,
-      percent: 4,
+      percent: 6,
       message: 'Mixing 48kHz stereo soundtrack, foley & voiceover...',
     });
 
@@ -2570,7 +2665,9 @@ export async function exportStudioDeliverable(
             ...doc,
             audio: {
               ...doc.audio,
+              sfxEnabled: false,
               soundPack: 'silent',
+              musicEnabled: false,
               musicBed: 'none',
               customMusicDataUrl: '',
               openverseMusicUrl: '',
@@ -2579,6 +2676,12 @@ export async function exportStudioDeliverable(
           },
           { sampleRate: 48000 }
         );
+
+    // Lock video frame count to the exact master audio duration so voiceover is NEVER cut short!
+    if (includeAudio && masterMix.durationSec > durationSec) {
+      durationSec = masterMix.durationSec;
+      totalFrames = Math.max(1, Math.round(durationSec * fps));
+    }
 
     if (options.signal?.aborted) {
       return buildAbortedOutcome(width, height, fps, totalFrames, durationSec, startedAt, warnings);

@@ -2,6 +2,7 @@ import type { MotionDoc, RenderDiagnosticEntry } from '../types/motionDoc';
 import { compileMotionEvents, type MotionAudioEvent } from './eventsBus';
 import { extractRealCueFromSprite, resolveCueMixStartSample } from './foleySynth';
 import type { DecodedStereoClip } from './openverseAudioClient';
+import { computeBeatVoiceCadence } from './voiceCatalog';
 
 export interface DecodedBeatVoiceover {
   beatId: string;
@@ -113,9 +114,10 @@ export function renderBpmMusicStem(
   const musicVol = doc.audio.musicVolume;
 
   const hasMusicSource =
-    doc.audio.musicBed !== 'none' ||
-    Boolean(doc.audio.customMusicDataUrl) ||
-    Boolean(doc.audio.openverseMusicUrl);
+    doc.audio.musicEnabled !== false &&
+    (doc.audio.musicBed !== 'none' ||
+      Boolean(doc.audio.customMusicDataUrl) ||
+      Boolean(doc.audio.openverseMusicUrl));
 
   if (
     musicVol <= 0.001 ||
@@ -270,20 +272,25 @@ export function renderMasterMixBuffer(
     doc.beats.reduce((sum, b) => sum + b.durationSec, 0)
   );
 
-  // Guarantee the final beat's decoded voiceover is NEVER sliced off if its PCM extends past nominal beat duration!
+  const breathPause = doc.audio.voiceBreathPause ?? 1.0;
+  const totalBeats = doc.beats.length;
+
+  // Guarantee NO beat's decoded voiceover is EVER sliced off if its PCM + cadence extends past nominal beat sum!
   let requiredVoEndSec = nominalDurationSec;
-  if (doc.audio.voiceoverEnabled && opts.decodedVoiceovers && doc.beats.length > 0) {
+  if (doc.audio.voiceoverEnabled && opts.decodedVoiceovers && totalBeats > 0) {
     let cursor = 0;
-    for (const beat of doc.beats) {
-      const clip = opts.decodedVoiceovers[beat.id];
+    doc.beats.forEach((beat, bIdx) => {
+      const clip = opts.decodedVoiceovers?.[beat.id];
       if (clip && clip.length > 0) {
-        const clipEndSec = cursor + 0.08 + clip.length / sampleRate + 0.45;
+        const cadence = computeBeatVoiceCadence(beat, bIdx, totalBeats, breathPause);
+        const tailPad = bIdx === totalBeats - 1 ? Math.max(0.85, cadence.breathAfterSec * 0.5) : 0.25;
+        const clipEndSec = cursor + cadence.leadInSec + clip.length / sampleRate + tailPad;
         if (clipEndSec > requiredVoEndSec) {
           requiredVoEndSec = clipEndSec;
         }
       }
       cursor += beat.durationSec;
-    }
+    });
   }
 
   const durationSec = Math.max(nominalDurationSec, Number(requiredVoEndSec.toFixed(3)));
@@ -293,39 +300,64 @@ export function renderMasterMixBuffer(
   const right = new Float32Array(totalSamples);
   const voEnvelope = new Float32Array(totalSamples);
 
-  // 1. Track 3 — Voiceover Stem & Sidechain Ducking Envelope (strictly gated by `doc.audio.voiceoverEnabled`!)
+  // 1. Track 3 — Voiceover Stem & Breathing Sidechain Ducking Envelope (strictly gated by `doc.audio.voiceoverEnabled`!)
   let beatStartCursor = 0;
   doc.beats.forEach((beat, bIdx) => {
-    const isFinalBeat = bIdx === doc.beats.length - 1;
-    const isFinalCta = isFinalBeat && beat.role === 'cta';
+    const cadence = computeBeatVoiceCadence(beat, bIdx, totalBeats, breathPause);
     const decodedVo = doc.audio.voiceoverEnabled ? opts.decodedVoiceovers?.[beat.id] : undefined;
     const hasScriptVo =
       doc.audio.voiceoverEnabled && Boolean(beat.voiceoverLine && beat.voiceoverLine.trim());
 
     if (decodedVo && decodedVo.length > 0 && (doc.audio.voiceoverVolume ?? 0.95) > 0.001) {
-      const startSample = Math.round((beatStartCursor + 0.08) * sampleRate);
+      const startSample = Math.round((beatStartCursor + cadence.leadInSec) * sampleRate);
       const maxLen = Math.max(0, Math.min(decodedVo.length, totalSamples - startSample));
       const voVol = doc.audio.voiceoverVolume ?? 0.95;
-      const fadeSamples = Math.min(Math.round(0.018 * sampleRate), Math.floor(maxLen / 4));
+      const fadeInSamples = Math.min(Math.round(0.012 * sampleRate), Math.floor(maxLen / 6));
+      const fadeOutSamples = Math.min(Math.round(0.022 * sampleRate), Math.floor(maxLen / 4));
+
+      // Smooth 120ms sidechain pre-duck before narrator begins speaking
+      const preDuckSamples = Math.round(0.12 * sampleRate);
+      const duckStart = Math.max(0, startSample - preDuckSamples);
+      for (let p = duckStart; p < Math.min(totalSamples, startSample); p++) {
+        const u = (p - duckStart) / Math.max(1, startSample - duckStart);
+        voEnvelope[p] = Math.max(voEnvelope[p], smoothstep(0, 1, u));
+      }
+
       for (let i = 0; i < maxLen; i++) {
         const idx = startSample + i;
         let edgeGain = 1.0;
-        if (fadeSamples > 0 && i >= maxLen - fadeSamples) {
-          edgeGain = (maxLen - 1 - i) / fadeSamples;
+        if (fadeInSamples > 0 && i < fadeInSamples) {
+          edgeGain = i / fadeInSamples;
+        } else if (fadeOutSamples > 0 && i >= maxLen - fadeOutSamples) {
+          edgeGain = (maxLen - 1 - i) / fadeOutSamples;
         }
         const s = decodedVo[i] * voVol * edgeGain;
         left[idx] += s;
         right[idx] += s;
         voEnvelope[idx] = 1.0;
       }
+
+      // Smooth 220ms musical release during the breathing pause after the line finishes!
+      const endSample = startSample + maxLen;
+      const releaseSamples = Math.round(0.22 * sampleRate);
+      const duckEnd = Math.min(totalSamples, endSample + releaseSamples);
+      for (let r = endSample; r < duckEnd; r++) {
+        const u = 1 - (r - endSample) / Math.max(1, releaseSamples);
+        voEnvelope[r] = Math.max(voEnvelope[r], smoothstep(0, 1, u));
+      }
     } else if (hasScriptVo && (doc.audio.voiceoverVolume ?? 0.95) > 0.001) {
-      const tailHold = isFinalCta ? 2.0 : isFinalBeat ? 1.6 : 0.35;
-      const activeDur = Math.max(0.4, beat.durationSec - tailHold);
-      const s0 = Math.round((beatStartCursor + 0.08) * sampleRate);
-      const s1 = Math.min(totalSamples, Math.round((beatStartCursor + 0.08 + activeDur) * sampleRate));
+      const activeDur = Math.max(
+        0.4,
+        beat.durationSec - cadence.leadInSec - cadence.breathAfterSec
+      );
+      const s0 = Math.round((beatStartCursor + cadence.leadInSec) * sampleRate);
+      const s1 = Math.min(totalSamples, Math.round((beatStartCursor + cadence.leadInSec + activeDur) * sampleRate));
       for (let i = s0; i < s1; i++) {
         const u = (i - s0) / Math.max(1, s1 - s0);
-        voEnvelope[i] = smoothstep(0, 0.08, u) * (1 - smoothstep(0.9, 1.0, u));
+        voEnvelope[i] = Math.max(
+          voEnvelope[i],
+          smoothstep(0, 0.08, u) * (1 - smoothstep(0.9, 1.0, u))
+        );
       }
     }
     beatStartCursor += beat.durationSec;
@@ -353,6 +385,7 @@ export function renderMasterMixBuffer(
   const hasExplicitLayerCues = events.some((e) => e.explicitLayerCue);
 
   if (
+    doc.audio.sfxEnabled !== false &&
     (doc.audio.soundPack !== 'silent' || hasExplicitLayerCues) &&
     doc.audio.sfxVolume > 0.001 &&
     opts.spriteClip

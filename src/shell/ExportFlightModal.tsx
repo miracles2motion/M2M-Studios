@@ -34,6 +34,8 @@ export const ExportFlightModal: React.FC = () => {
   const isOpen = useStudioStore((s) => s.isExportModalOpen);
   const setOpen = useStudioStore((s) => s.setExportModalOpen);
   const activeProject = useStudioStore((s) => s.activeProject);
+  const byok = useStudioStore((s) => s.byok);
+  const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const uiInteractionLog = useStudioStore((s) => s.uiInteractionLog);
   const renderDiagnostics = useStudioStore((s) => s.renderDiagnostics);
   const recordUIEvent = useStudioStore((s) => s.recordUIEvent);
@@ -116,6 +118,14 @@ export const ExportFlightModal: React.FC = () => {
       resolutionTier: exportTier,
       shutterSamples,
       includeAudio,
+      byok,
+      onSyncedDoc: (syncedDoc) => {
+        mutateDoc(
+          'export_sync_voiceover',
+          'Synthesized & synced Studio Neural voiceovers for export',
+          () => syncedDoc
+        );
+      },
       signal: controller.signal,
       onProgress: (p) => setProgress(p),
     });

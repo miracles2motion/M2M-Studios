@@ -1,4 +1,4 @@
-import type { MotionDoc, StageMood } from '../types/motionDoc';
+import type { BeatNode, MotionDoc, StageMood } from '../types/motionDoc';
 
 export const STUDIO_VOICE_IDS = [
   // Original 9 IDs (100% backward-compatible with saved projects, now mapped to distinct neural voices)
@@ -629,7 +629,7 @@ export function measureScriptSpeechTiming(
 
   const safeRate = Math.max(0.65, Math.min(1.45, Number(voiceRate) || 1.0));
   // Studio narration averages ~2.05 spoken-word-units/sec at 1.0x rate once multi-syllables & numbers are normalized
-  const rawSpokenSec = (spokenWordUnits / 2.08 + punctuationPauseSec) / safeRate;
+  const rawSpokenSec = (spokenWordUnits / 2.04 + punctuationPauseSec) / safeRate;
 
   return {
     cleanWords,
@@ -638,3 +638,109 @@ export function measureScriptSpeechTiming(
     estimatedSpokenSec: Number(rawSpokenSec.toFixed(2)),
   };
 }
+
+/**
+ * Deterministic hash/signature of `(voice, rate, pitch, style, script)` so Studio & Export
+ * automatically detect when a beat's cached `voiceoverAudioDataUrl` is stale (e.g. after the user
+ * switches voice, changes speed/pitch/style, or edits the beat's script).
+ */
+export function computeVoiceClipSignature(opts: {
+  voice?: string | null;
+  rate?: number;
+  pitch?: number;
+  style?: string | null;
+  text?: string | null;
+}): string {
+  const v = resolveStudioVoiceProfile(opts.voice).id;
+  const r = Math.max(0.65, Math.min(1.45, Number(opts.rate ?? 1.0) || 1.0)).toFixed(2);
+  const p = Math.max(-6, Math.min(6, Number(opts.pitch ?? 0) || 0)).toFixed(1);
+  const st = String(opts.style || 'natural').trim();
+  const cleanText = String(opts.text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // FNV-1a 32-bit hash of normalized script text
+  let h = 0x811c9dc5;
+  for (let i = 0; i < cleanText.length; i++) {
+    h ^= cleanText.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  const hex = (h >>> 0).toString(16).padStart(8, '0');
+  return `${v}|r${r}|p${p}|${st}|${cleanText.length}:${hex}`;
+}
+
+export interface BeatVoiceCadence {
+  /** Visual settle + natural breath intake BEFORE the narrator begins speaking on this beat */
+  leadInSec: number;
+  /** Natural breathing & comprehension gap AFTER the narrator finishes speaking before the next beat cuts */
+  breathAfterSec: number;
+}
+
+/**
+ * Computes human-feeling, non-robotic pre-speech visual settle (`leadInSec`) and post-speech
+ * breathing/comprehension air (`breathAfterSec`) for each beat in a film.
+ *
+ * Uses deterministic per-beat micro-variation (derived from `beat.id` + `beatIdx`), rhetorical
+ * punctuation (`?`, `...`, `—`), and narrative `beat.role` so the narrator breathes naturally
+ * between beats instead of rushing like a marathon, and ALWAYS holds the final beat cleanly.
+ */
+export function computeBeatVoiceCadence(
+  beat: Pick<BeatNode, 'id' | 'role' | 'voiceoverLine'>,
+  beatIdx: number,
+  totalBeats: number,
+  breathScale = 1.0
+): BeatVoiceCadence {
+  const scale = Math.max(0.4, Math.min(1.8, Number(breathScale) || 1.0));
+  const isFirstBeat = beatIdx === 0;
+  const isFinalBeat = beatIdx >= Math.max(0, totalBeats - 1);
+  const isFinalCta = isFinalBeat && beat.role === 'cta';
+
+  // Deterministic [0..1] micro-variation per beat so gaps never feel mechanically identical
+  let seed = (beatIdx + 1) * 2654435761;
+  const idStr = String(beat.id || '');
+  for (let i = 0; i < idStr.length; i++) {
+    seed = Math.imul(seed ^ idStr.charCodeAt(i), 1597334677);
+  }
+  const unitJitter = ((seed >>> 0) % 1000) / 1000; // 0.000 .. 0.999
+
+  const script = (beat.voiceoverLine || '').trim();
+  const endsWithQuestion = /\?\s*$/.test(script);
+  const endsWithSuspension = /(?:\.\.\.|…|—)\s*$/.test(script);
+
+  // 1. Pre-speech visual settle & inhale (`leadInSec`):
+  // Let the viewer's eye register the new visual scene for ~0.28s–0.44s before the voice enters!
+  let baseLeadIn = isFirstBeat
+    ? 0.32 + unitJitter * 0.06
+    : isFinalBeat
+    ? 0.30 + unitJitter * 0.08
+    : 0.26 + unitJitter * 0.16; // 0.26s .. 0.42s organic variation across middle cuts
+
+  if (beat.role === 'consequence' || beat.role === 'premise') {
+    baseLeadIn += 0.04;
+  }
+
+  // 2. Post-speech breathing & comprehension pause (`breathAfterSec`):
+  let baseBreathAfter: number;
+  if (isFinalCta) {
+    baseBreathAfter = 2.15 + unitJitter * 0.2;
+  } else if (isFinalBeat) {
+    baseBreathAfter = 1.85 + unitJitter * 0.2;
+  } else {
+    // Story beats: 0.62s .. 0.96s natural pause so sentences never collide back-to-back!
+    baseBreathAfter = 0.62 + unitJitter * 0.26;
+    if (endsWithQuestion) baseBreathAfter += 0.18; // let a question hang in the air
+    else if (endsWithSuspension) baseBreathAfter += 0.16;
+    if (beat.role === 'consequence') baseBreathAfter += 0.12;
+  }
+
+  const leadInSec = Number((baseLeadIn * (0.65 + 0.35 * scale)).toFixed(3));
+  const breathAfterSec = Number(
+    (isFinalBeat ? Math.max(1.65, baseBreathAfter * (0.75 + 0.25 * scale)) : baseBreathAfter * scale).toFixed(3)
+  );
+
+  return {
+    leadInSec,
+    breathAfterSec,
+  };
+}
+

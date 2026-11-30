@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ByokConfig } from '../store/studioStore';
 import type {
   LayerSoundCue,
@@ -20,6 +20,8 @@ import {
   type DecodedStereoClip,
 } from './openverseAudioClient';
 import {
+  computeBeatVoiceCadence,
+  computeVoiceClipSignature,
   measureScriptSpeechTiming,
   pickBestBrowserSpeechVoice,
   resolveStudioVoiceProfile,
@@ -61,13 +63,134 @@ const decodedPcmCache = new Map<
   { left: Float32Array; right: Float32Array; durationSec: number }
 >();
 
+function decodeBase64DataUrlToArrayBuffer(dataUrl: string): ArrayBuffer | null {
+  const commaIdx = dataUrl.indexOf(',');
+  if (!dataUrl.startsWith('data:') || commaIdx < 0) return null;
+  const header = dataUrl.slice(0, commaIdx);
+  const payload = dataUrl.slice(commaIdx + 1);
+  if (!/;base64/i.test(header)) return null;
+  try {
+    const cleanB64 = payload.replace(/\s+/g, '');
+    const bin = atob(cleanB64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes.buffer;
+  } catch {
+    return null;
+  }
+}
+
+function parseRiffWavTo48kPcm(
+  arrayBuf: ArrayBuffer
+): { left: Float32Array; right: Float32Array; durationSec: number } | null {
+  if (arrayBuf.byteLength < 44) return null;
+  const view = new DataView(arrayBuf);
+  const magic =
+    String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)) +
+    String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+  if (magic !== 'RIFFWAVE') return null;
+
+  let offset = 12;
+  let audioFormat = 1;
+  let numChannels = 1;
+  let sampleRate = 48000;
+  let bitsPerSample = 16;
+  let dataOffset = -1;
+  let dataLength = 0;
+
+  while (offset + 8 <= arrayBuf.byteLength) {
+    const chunkId = String.fromCharCode(
+      view.getUint8(offset),
+      view.getUint8(offset + 1),
+      view.getUint8(offset + 2),
+      view.getUint8(offset + 3)
+    );
+    const chunkSize = view.getUint32(offset + 4, true);
+    if (chunkId === 'fmt ' && chunkSize >= 16 && offset + 24 <= arrayBuf.byteLength) {
+      audioFormat = view.getUint16(offset + 8, true);
+      numChannels = Math.max(1, view.getUint16(offset + 10, true));
+      sampleRate = Math.max(8000, view.getUint32(offset + 12, true));
+      bitsPerSample = view.getUint16(offset + 22, true);
+    } else if (chunkId === 'data') {
+      dataOffset = offset + 8;
+      dataLength = Math.min(chunkSize, arrayBuf.byteLength - dataOffset);
+      break;
+    }
+    offset += 8 + chunkSize + (chunkSize % 2);
+  }
+
+  if (dataOffset < 0 || dataLength <= 0) return null;
+  if (audioFormat !== 1 && audioFormat !== 3) return null; // 1 = PCM int, 3 = IEEE float
+
+  const bytesPerSample = Math.max(1, bitsPerSample >> 3);
+  const frameStride = bytesPerSample * numChannels;
+  const totalFrames = Math.floor(dataLength / frameStride);
+  if (totalFrames <= 0) return null;
+
+  const rawL = new Float32Array(totalFrames);
+  const rawR = new Float32Array(totalFrames);
+
+  for (let i = 0; i < totalFrames; i++) {
+    const base = dataOffset + i * frameStride;
+    const readSample = (chOffset: number): number => {
+      if (audioFormat === 3 && bitsPerSample === 32) {
+        return view.getFloat32(chOffset, true);
+      }
+      if (bitsPerSample === 16) {
+        return view.getInt16(chOffset, true) / 32768;
+      }
+      if (bitsPerSample === 24) {
+        const b0 = view.getUint8(chOffset);
+        const b1 = view.getUint8(chOffset + 1);
+        const b2 = view.getInt8(chOffset + 2);
+        return ((b2 << 16) | (b1 << 8) | b0) / 8388608;
+      }
+      if (bitsPerSample === 8) {
+        return (view.getUint8(chOffset) - 128) / 128;
+      }
+      return 0;
+    };
+    const l = readSample(base);
+    const r = numChannels > 1 ? readSample(base + bytesPerSample) : l;
+    rawL[i] = l;
+    rawR[i] = r;
+  }
+
+  const resampleTo48k = (src: Float32Array): Float32Array => {
+    if (sampleRate === 48000) return src;
+    const outLen = Math.max(1, Math.round((src.length * 48000) / sampleRate));
+    const out = new Float32Array(outLen);
+    const ratio = sampleRate / 48000;
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio;
+      const i0 = Math.min(src.length - 1, Math.floor(pos));
+      const i1 = Math.min(src.length - 1, i0 + 1);
+      const frac = pos - i0;
+      out[i] = src[i0] * (1 - frac) + src[i1] * frac;
+    }
+    return out;
+  };
+
+  const left = resampleTo48k(rawL);
+  const right = numChannels > 1 ? resampleTo48k(rawR) : new Float32Array(left);
+  return {
+    left,
+    right,
+    durationSec: Number((left.length / 48000).toFixed(2)),
+  };
+}
+
 /**
  * Decodes a base64 `data:audio/...` URL into `48,000 Hz` PCM channels + waveform peaks.
+ * Uses pure-JS RIFF/WAVE parsing (0ms, zero WebAudio dependency) + `OfflineAudioContext`
+ * so MP4/WAV export NEVER fails due to suspended `AudioContext` autoplay policies or CSP rules!
  */
 export async function decodeAudioDataUrlToPcm(
   dataUrl: string
 ): Promise<{ left: Float32Array; right: Float32Array; durationSec: number; peaks: number[] } | null> {
-  if (!dataUrl || typeof window === 'undefined') return null;
+  if (!dataUrl) return null;
   const cached = decodedPcmCache.get(dataUrl);
   if (cached) {
     return {
@@ -76,18 +199,40 @@ export async function decodeAudioDataUrlToPcm(
     };
   }
 
-  const ctx = getSharedAudioContext();
-  if (!ctx) return null;
-
   try {
-    const res = await fetch(dataUrl);
-    const arrayBuf = await res.arrayBuffer();
-    const audioBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
+    let arrayBuf = decodeBase64DataUrlToArrayBuffer(dataUrl);
+    if (!arrayBuf) {
+      const res = await fetch(dataUrl);
+      arrayBuf = await res.arrayBuffer();
+    }
+
+    // Fast-path: pure-JS RIFF/WAVE PCM parser (instant in all browsers, Workers & headless Node!)
+    const wavParsed = parseRiffWavTo48kPcm(arrayBuf);
+    if (wavParsed) {
+      decodedPcmCache.set(dataUrl, wavParsed);
+      return {
+        ...wavParsed,
+        peaks: computeWaveformPeaks(wavParsed.left, wavParsed.right, 64),
+      };
+    }
+
+    if (typeof window === 'undefined') return null;
+
+    const OfflineCtor =
+      typeof OfflineAudioContext !== 'undefined'
+        ? OfflineAudioContext
+        : ((window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+            .webkitOfflineAudioContext ?? null);
+
+    const decodeTarget = OfflineCtor ? new OfflineCtor(2, 4800, 48000) : getSharedAudioContext();
+    if (!decodeTarget) return null;
+
+    const audioBuf = await decodeTarget.decodeAudioData(arrayBuf.slice(0));
 
     let finalBuf = audioBuf;
-    if (audioBuf.sampleRate !== 48000 && typeof OfflineAudioContext !== 'undefined') {
+    if (audioBuf.sampleRate !== 48000 && OfflineCtor) {
       const targetLen = Math.max(1, Math.ceil(audioBuf.duration * 48000));
-      const offline = new OfflineAudioContext(
+      const offline = new OfflineCtor(
         Math.min(2, audioBuf.numberOfChannels),
         targetLen,
         48000
@@ -128,6 +273,13 @@ export function stopPreviewAudioUrl(): void {
     activePreviewSource = null;
   }
   activePreviewUrl = null;
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+export function getActivePreviewAudioKey(): string | null {
+  return activePreviewSource ? activePreviewUrl : null;
 }
 
 /**
@@ -249,9 +401,18 @@ export async function auditionSoundPack(pack: SoundPack, volume = 0.82): Promise
   mixAt(c2, 0.24, 0.65);
   mixAt(c3, 0.52, 0.65);
 
+  stopPreviewAudioUrl();
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.connect(ctx.destination);
+  activePreviewSource = src;
+  activePreviewUrl = `pack:${pack}`;
+  src.onended = () => {
+    if (activePreviewSource === src) {
+      activePreviewSource = null;
+      activePreviewUrl = null;
+    }
+  };
   src.start();
 }
 
@@ -333,9 +494,18 @@ export async function auditionLayerSoundCue(opts: {
     mixCueAt(c, 0.02, 0.72);
   }
 
+  stopPreviewAudioUrl();
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.connect(ctx.destination);
+  activePreviewSource = src;
+  activePreviewUrl = `cue:${opts.cue}`;
+  src.onended = () => {
+    if (activePreviewSource === src) {
+      activePreviewSource = null;
+      activePreviewUrl = null;
+    }
+  };
   src.start();
   return true;
 }
@@ -392,7 +562,7 @@ function resampleMonoLinear(samples: Float32Array, playbackSpeed: number): Float
   return out;
 }
 
-function encodeMonoWavDataUrl(samples: Float32Array, sampleRate = 48000): string {
+export function encodeMonoWavDataUrl(samples: Float32Array, sampleRate = 48000): string {
   const numSamples = samples.length;
   const byteRate = sampleRate * 2;
   const dataSize = numSamples * 2;
@@ -489,12 +659,27 @@ async function fetchDirectCorsWeilnetTts(
   return `data:audio/mpeg;base64,${btoa(binary)}`;
 }
 
-export async function playDataUrlPreview(dataUrl: string, volume = 0.95): Promise<boolean> {
+export async function playDataUrlPreview(
+  dataUrl: string,
+  volume = 0.95,
+  onEnded?: () => void
+): Promise<boolean> {
   const ctx = getSharedAudioContext();
-  if (!ctx || !dataUrl) return false;
+  if (!ctx || !dataUrl) {
+    onEnded?.();
+    return false;
+  }
+  if (activePreviewUrl === dataUrl && activePreviewSource) {
+    stopPreviewAudioUrl();
+    onEnded?.();
+    return false;
+  }
   stopPreviewAudioUrl();
   const decoded = await decodeAudioDataUrlToPcm(dataUrl);
-  if (!decoded || decoded.left.length === 0) return false;
+  if (!decoded || decoded.left.length === 0) {
+    onEnded?.();
+    return false;
+  }
 
   const buf = ctx.createBuffer(2, decoded.left.length, 48000);
   const gain = Math.max(0, Math.min(1, volume));
@@ -509,12 +694,13 @@ export async function playDataUrlPreview(dataUrl: string, volume = 0.95): Promis
   src.buffer = buf;
   src.connect(ctx.destination);
   activePreviewSource = src;
-  activePreviewUrl = 'vo_audition';
+  activePreviewUrl = dataUrl;
   src.onended = () => {
     if (activePreviewSource === src) {
       activePreviewSource = null;
       activePreviewUrl = null;
     }
+    onEnded?.();
   };
   src.start();
   return true;
@@ -525,6 +711,7 @@ export type TtsSynthesisResult =
       ok: true;
       dataUrl: string;
       durationSec: number;
+      clipSig: string;
       engineUsed: string;
       voiceLabel: string;
     }
@@ -551,6 +738,7 @@ export async function requestBeatTtsVoiceover(opts: {
   pitch?: number;
   style?: VoiceStyle;
   volume?: number;
+  allowBrowserFallback?: boolean;
 }): Promise<TtsSynthesisResult> {
   const cleanText = opts.text.replace(/[*~/]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!cleanText) {
@@ -677,10 +865,19 @@ export async function requestBeatTtsVoiceover(opts: {
       durationHintSec ??
       Number(Math.max(1.2, timingFallback.estimatedSpokenSec).toFixed(2));
 
+    const clipSig = computeVoiceClipSignature({
+      voice: profile.id,
+      rate,
+      pitch,
+      style,
+      text: cleanText,
+    });
+
     return {
       ok: true,
       dataUrl: finalDataUrl,
       durationSec: resolvedDurationSec,
+      clipSig,
       engineUsed,
       voiceLabel: profile.label,
     };
@@ -695,21 +892,23 @@ export async function requestBeatTtsVoiceover(opts: {
     };
   }
 
-  // 3. Offline System Multi-Voice Web Speech fallback
-  const spoken = speakBrowserSystemUtterance({
-    text: cleanText,
-    voice: profile.id,
-    rate,
-    pitch,
-    volume,
-  });
-  if (spoken.ok) {
-    return {
-      ok: false,
-      usedBrowserPreview: true,
-      engineUsed: 'browser-system',
-      message: `Previewed with "${spoken.voiceName}" via Browser Speech (offline fallback).`,
-    };
+  // 3. Offline System Multi-Voice Web Speech fallback (skipped during silent background/MP4 export)
+  if (opts.allowBrowserFallback !== false) {
+    const spoken = speakBrowserSystemUtterance({
+      text: cleanText,
+      voice: profile.id,
+      rate,
+      pitch,
+      volume,
+    });
+    if (spoken.ok) {
+      return {
+        ok: false,
+        usedBrowserPreview: true,
+        engineUsed: 'browser-system',
+        message: `Previewed with "${spoken.voiceName}" via Browser Speech (offline fallback).`,
+      };
+    }
   }
 
   return {
@@ -721,21 +920,33 @@ export async function requestBeatTtsVoiceover(opts: {
 }
 
 /**
- * Batch-synthesizes Studio Neural / BYOK voiceovers across all scripted beats in `doc`
- * and auto-syncs every beat (including the final beat hold!) to the exact decoded clip duration.
+ * Batch-synthesizes Studio Neural / BYOK voiceovers across all scripted beats in `doc`,
+ * reusing any beat whose `voiceoverClipSig` already matches the current voice/rate/pitch/style/script
+ * (unless `forceRegenerate` is true), and auto-syncs every beat (including natural breathing pauses
+ * and final-beat completion hold!) to the exact decoded clip duration.
  */
 export async function requestAllBeatsTtsVoiceover(opts: {
   doc: MotionDoc;
   byok: ByokConfig;
   autoSyncTiming?: boolean;
+  forceRegenerate?: boolean;
+  allowBrowserFallback?: boolean;
   onProgress?: (completed: number, total: number, beatIndex: number) => void;
 }): Promise<{
   doc: MotionDoc;
   synthesizedCount: number;
+  reusedCount: number;
   usedBrowserFallback: boolean;
   engineUsed: string;
 }> {
-  const { doc, byok, autoSyncTiming = true, onProgress } = opts;
+  const {
+    doc,
+    byok,
+    autoSyncTiming = true,
+    forceRegenerate = false,
+    allowBrowserFallback = true,
+    onProgress,
+  } = opts;
   const scriptedIndices = doc.beats
     .map((b, idx) => (b.voiceoverLine?.trim() ? idx : -1))
     .filter((idx) => idx >= 0);
@@ -744,6 +955,7 @@ export async function requestAllBeatsTtsVoiceover(opts: {
     return {
       doc,
       synthesizedCount: 0,
+      reusedCount: 0,
       usedBrowserFallback: false,
       engineUsed: 'none',
     };
@@ -751,6 +963,7 @@ export async function requestAllBeatsTtsVoiceover(opts: {
 
   const nextBeats = [...doc.beats];
   let synthesizedCount = 0;
+  let reusedCount = 0;
   let usedBrowserFallback = false;
   let lastEngine = 'studio-neural';
 
@@ -759,15 +972,39 @@ export async function requestAllBeatsTtsVoiceover(opts: {
     const beat = nextBeats[bIdx];
     onProgress?.(i, scriptedIndices.length, bIdx);
 
+    const chosenVoice = beat.beatVoice || doc.audio.ttsVoice || 'onyx';
+    const rate = doc.audio.voiceRate ?? 1.0;
+    const pitch = doc.audio.voicePitch ?? 0;
+    const style = doc.audio.voiceStyle ?? 'natural';
+    const expectedSig = computeVoiceClipSignature({
+      voice: chosenVoice,
+      rate,
+      pitch,
+      style,
+      text: beat.voiceoverLine || '',
+    });
+
+    if (
+      !forceRegenerate &&
+      beat.voiceoverAudioDataUrl &&
+      typeof beat.voiceoverDurationSec === 'number' &&
+      beat.voiceoverDurationSec > 0.2 &&
+      beat.voiceoverClipSig === expectedSig
+    ) {
+      reusedCount++;
+      continue;
+    }
+
     const res = await requestBeatTtsVoiceover({
       text: beat.voiceoverLine || '',
-      voice: beat.beatVoice || doc.audio.ttsVoice || 'onyx',
+      voice: chosenVoice,
       byok,
       engine: doc.audio.ttsEngine ?? 'auto',
-      rate: doc.audio.voiceRate ?? 1.0,
-      pitch: doc.audio.voicePitch ?? 0,
-      style: doc.audio.voiceStyle ?? 'natural',
+      rate,
+      pitch,
+      style,
       volume: doc.audio.voiceoverVolume ?? 0.95,
+      allowBrowserFallback,
     });
 
     if (res.ok) {
@@ -777,6 +1014,7 @@ export async function requestAllBeatsTtsVoiceover(opts: {
         ...beat,
         voiceoverAudioDataUrl: res.dataUrl,
         voiceoverDurationSec: res.durationSec,
+        voiceoverClipSig: res.clipSig,
       };
     } else if (res.usedBrowserPreview) {
       usedBrowserFallback = true;
@@ -796,13 +1034,14 @@ export async function requestAllBeatsTtsVoiceover(opts: {
     beats: nextBeats,
   };
 
-  if (autoSyncTiming) {
+  if (autoSyncTiming && doc.audio.voiceAutoSyncEnabled !== false) {
     updatedDoc = computeVoiceoverAutoSyncDoc(updatedDoc);
   }
 
   return {
     doc: updatedDoc,
     synthesizedCount,
+    reusedCount,
     usedBrowserFallback,
     engineUsed: lastEngine,
   };
@@ -866,29 +1105,41 @@ export function useLiveStudioAudioSync(
   const startWallCtxTimeRef = useRef<number>(0);
   const startDocOffsetRef = useRef<number>(0);
   const lastSpokenBeatIdRef = useRef<string | null>(null);
+  const [bufferReadyRev, setBufferReadyRev] = useState(0);
+
+  const sfxActive = doc?.audio.sfxEnabled !== false;
+  const elementSfxActive = sfxActive && doc?.audio.elementSfxEnabled !== false;
+  const musicActive = doc?.audio.musicEnabled !== false;
 
   const hasExplicitLayerSound = Boolean(
-    doc?.beats.some((b) =>
-      b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
-    )
+    elementSfxActive &&
+      doc?.beats.some((b) =>
+        b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+      )
   );
 
   const hasAnyActiveAudio = Boolean(
     doc &&
-      (doc.audio.soundPack !== 'silent' ||
+      ((sfxActive && doc.audio.soundPack !== 'silent') ||
         hasExplicitLayerSound ||
-        doc.audio.musicBed !== 'none' ||
-        Boolean(doc.audio.customMusicDataUrl) ||
-        Boolean(doc.audio.openverseMusicUrl) ||
+        (musicActive &&
+          (doc.audio.musicBed !== 'none' ||
+            Boolean(doc.audio.customMusicDataUrl) ||
+            Boolean(doc.audio.openverseMusicUrl))) ||
         doc.audio.voiceoverEnabled ||
         doc.audio.metronomeEnabled)
   );
 
   const audioSignature = doc
     ? JSON.stringify({
+        sfxEnabled: doc.audio.sfxEnabled,
         soundPack: doc.audio.soundPack,
         sfxVolume: doc.audio.sfxVolume,
+        transitionSfxEnabled: doc.audio.transitionSfxEnabled,
+        autoLayerSfxEnabled: doc.audio.autoLayerSfxEnabled,
+        elementSfxEnabled: doc.audio.elementSfxEnabled,
         bpm: doc.audio.bpm,
+        musicEnabled: doc.audio.musicEnabled,
         musicBed: doc.audio.musicBed,
         musicVolume: doc.audio.musicVolume,
         musicFadeInSec: doc.audio.musicFadeInSec,
@@ -897,6 +1148,7 @@ export function useLiveStudioAudioSync(
         beatTransitionStyle: doc.audio.beatTransitionStyle,
         voiceoverEnabled: doc.audio.voiceoverEnabled,
         voiceoverVolume: doc.audio.voiceoverVolume,
+        voiceBreathPause: doc.audio.voiceBreathPause,
         ttsVoice: doc.audio.ttsVoice,
         ttsEngine: doc.audio.ttsEngine,
         voiceRate: doc.audio.voiceRate,
@@ -914,6 +1166,7 @@ export function useLiveStudioAudioSync(
           t: b.transitionOut,
           vo: b.voiceoverLine,
           bv: b.beatVoice ?? '',
+          voClipSig: doc.audio.voiceoverEnabled ? b.voiceoverClipSig ?? '' : '',
           voClipLen: doc.audio.voiceoverEnabled ? b.voiceoverAudioDataUrl?.length ?? 0 : 0,
           layers: b.layers.map(
             (l) =>
@@ -942,45 +1195,47 @@ export function useLiveStudioAudioSync(
       const ctx = getSharedAudioContext();
       if (!ctx) return;
 
-      // 1. Lazy-load SND studio sprite if global Sound Pack is active OR any individual layer has an explicit soundCue!
+      // 1. Lazy-load SND studio sprite ONLY when Track 1 SFX is active
       let spriteClip: DecodedStereoClip | null = null;
       let transitionWhooshClip: DecodedStereoClip | null = null;
-      if (doc.audio.soundPack !== 'silent' || hasExplicitLayerSound) {
+      if (sfxActive && (doc.audio.soundPack !== 'silent' || hasExplicitLayerSound)) {
         const packToLoad = doc.audio.soundPack !== 'silent' ? doc.audio.soundPack : 'warmTactile';
         spriteClip = await loadActiveSndSpriteForPack(packToLoad);
-        if (doc.audio.soundPack !== 'silent') {
+        if (doc.audio.soundPack !== 'silent' && doc.audio.transitionSfxEnabled !== false) {
           const whooshUrl = doc.audio.customTransitionSfxUrl || DEFAULT_CC0_CINEMA_WHOOSH.url;
           transitionWhooshClip = await loadAndDecodeRealAudioClip(ctx, whooshUrl);
         }
       }
 
-      // 2. Lazy-load real Music Loop (Custom Upload -> Openverse CC0 Selection -> Curated CC0 Preset)
+      // 2. Lazy-load real Music Loop ONLY when Track 2 Music is active
       let musicLeft: Float32Array | undefined;
       let musicRight: Float32Array | undefined;
       let musicSampleRate: number | undefined;
 
-      if (doc.audio.customMusicDataUrl) {
-        const decoded = await decodeAudioDataUrlToPcm(doc.audio.customMusicDataUrl);
-        if (decoded) {
-          musicLeft = decoded.left;
-          musicRight = decoded.right;
-          musicSampleRate = 48000;
-        }
-      } else if (doc.audio.openverseMusicUrl) {
-        const remoteLoop = await loadAndDecodeRealAudioClip(ctx, doc.audio.openverseMusicUrl);
-        if (remoteLoop) {
-          musicLeft = remoteLoop.left;
-          musicRight = remoteLoop.right;
-          musicSampleRate = remoteLoop.sampleRate;
-        }
-      } else if (doc.audio.musicBed !== 'none') {
-        const curated = resolveCuratedCc0MusicLoop(doc.audio.musicBed, doc.background.stageMood);
-        if (curated) {
-          const decodedLoop = await loadAndDecodeRealAudioClip(ctx, curated.url);
-          if (decodedLoop) {
-            musicLeft = decodedLoop.left;
-            musicRight = decodedLoop.right;
-            musicSampleRate = decodedLoop.sampleRate;
+      if (musicActive) {
+        if (doc.audio.customMusicDataUrl) {
+          const decoded = await decodeAudioDataUrlToPcm(doc.audio.customMusicDataUrl);
+          if (decoded) {
+            musicLeft = decoded.left;
+            musicRight = decoded.right;
+            musicSampleRate = 48000;
+          }
+        } else if (doc.audio.openverseMusicUrl) {
+          const remoteLoop = await loadAndDecodeRealAudioClip(ctx, doc.audio.openverseMusicUrl);
+          if (remoteLoop) {
+            musicLeft = remoteLoop.left;
+            musicRight = remoteLoop.right;
+            musicSampleRate = remoteLoop.sampleRate;
+          }
+        } else if (doc.audio.musicBed !== 'none') {
+          const curated = resolveCuratedCc0MusicLoop(doc.audio.musicBed, doc.background.stageMood);
+          if (curated) {
+            const decodedLoop = await loadAndDecodeRealAudioClip(ctx, curated.url);
+            if (decodedLoop) {
+              musicLeft = decodedLoop.left;
+              musicRight = decodedLoop.right;
+              musicSampleRate = decodedLoop.sampleRate;
+            }
           }
         }
       }
@@ -1016,6 +1271,7 @@ export function useLiveStudioAudioSync(
       buf.getChannelData(0).set(mix.left);
       buf.getChannelData(1).set(mix.right);
       audioBufferRef.current = buf;
+      setBufferReadyRev((r) => r + 1);
       onWaveformPeaksReady?.(mix.waveformPeaks);
     };
 
@@ -1091,29 +1347,46 @@ export function useLiveStudioAudioSync(
     if (doc.audio.voiceoverEnabled && 'speechSynthesis' in window) {
       let acc = 0;
       let currentBeat = doc.beats[doc.beats.length - 1];
-      for (const b of doc.beats) {
+      let currentBeatIdx = doc.beats.length - 1;
+      let currentBeatStart = Math.max(
+        0,
+        doc.beats.reduce((s, x) => s + x.durationSec, 0) - (currentBeat?.durationSec ?? 0)
+      );
+      for (let i = 0; i < doc.beats.length; i++) {
+        const b = doc.beats[i];
         if (currentTimeSec >= acc && currentTimeSec < acc + b.durationSec) {
           currentBeat = b;
+          currentBeatIdx = i;
+          currentBeatStart = acc;
           break;
         }
         acc += b.durationSec;
       }
       if (currentBeat && lastSpokenBeatIdRef.current !== currentBeat.id) {
-        lastSpokenBeatIdRef.current = currentBeat.id;
-        const useLiveWebSpeech =
-          doc.audio.ttsEngine === 'browserSystem' || !currentBeat.voiceoverAudioDataUrl;
-        if (useLiveWebSpeech && currentBeat.voiceoverLine?.trim()) {
-          speakBrowserSystemUtterance({
-            text: currentBeat.voiceoverLine,
-            voice: currentBeat.beatVoice || doc.audio.ttsVoice || 'onyx',
-            rate: doc.audio.voiceRate ?? 1.0,
-            pitch: doc.audio.voicePitch ?? 0,
-            volume: doc.audio.voiceoverVolume ?? 0.95,
-          });
+        const cadence = computeBeatVoiceCadence(
+          currentBeat,
+          currentBeatIdx,
+          doc.beats.length,
+          doc.audio.voiceBreathPause ?? 1.0
+        );
+        // Honor the same visual settle & breath intake (`leadInSec`) before speaking!
+        if (currentTimeSec >= currentBeatStart + cadence.leadInSec * 0.85) {
+          lastSpokenBeatIdRef.current = currentBeat.id;
+          const useLiveWebSpeech =
+            doc.audio.ttsEngine === 'browserSystem' || !currentBeat.voiceoverAudioDataUrl;
+          if (useLiveWebSpeech && currentBeat.voiceoverLine?.trim()) {
+            speakBrowserSystemUtterance({
+              text: currentBeat.voiceoverLine,
+              voice: currentBeat.beatVoice || doc.audio.ttsVoice || 'onyx',
+              rate: doc.audio.voiceRate ?? 1.0,
+              pitch: doc.audio.voicePitch ?? 0,
+              volume: doc.audio.voiceoverVolume ?? 0.95,
+            });
+          }
         }
       }
     }
-  }, [isPlaying, currentTimeSec, audioSignature, hasAnyActiveAudio]);
+  }, [isPlaying, currentTimeSec, audioSignature, hasAnyActiveAudio, bufferReadyRev]);
 
   useEffect(() => {
     return () => {
