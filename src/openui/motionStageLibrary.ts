@@ -144,7 +144,7 @@ export const WidgetLayerComp = defineComponent({
 export const Model3DLayerComp = defineComponent({
   name: 'Model3DLayer',
   description:
-    'Volumetric Three.js 3D Pixar-Clay, SDF Hardware, or Beveled Text3D centerpiece. Exact assembly3d options (18): "SdfHardwarePod", "SdfMonolithDevice", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "BalanceScale3D", "RocketStage3D", "MagnetAttract3D", "FunnelDrop3D", "ToggleSwitch3D", "Tower3DBars", "FloatingIslandPedestal", "FocusCoreDome", "ExpressiveClayOrb", "BouncingMarblesScatter", "ExtrudedText3D" (max 1-3 hero words in text3dContent!). Exact material3d (5): "pixarSoftClay"|"glossyVinylToy"|"brushedMetal"|"frostedGlass"|"mattePaperCraft". colorTone: "accent" (default vibrant brand color!)|"secondary"|"primary". Avoid SdfMetaballSculpture unless explicitly requested.',
+    'Volumetric Three.js 3D Pixar-Clay, SDF Hardware, or Beveled Text3D centerpiece. Exact assembly3d options (18): "SdfHardwarePod", "SdfMonolithDevice", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "BalanceScale3D", "RocketStage3D", "MagnetAttract3D", "FunnelDrop3D", "ToggleSwitch3D", "Tower3DBars", "FloatingIslandPedestal", "FocusCoreDome", "ExpressiveClayOrb", "BouncingMarblesScatter", "ExtrudedText3D" (max 1-3 hero words in text3dContent!). Exact material3d (5): "pixarSoftClay"|"glossyVinylToy"|"brushedMetal"|"frostedGlass"|"mattePaperCraft". entrance (11): "dropBounce" (falls from top with spring bounce!)|"slideDown"|"slideUp"|"slideLeft"|"slideRight"|"popSpring"|"scaleSnapLock"|"none". colorTone: "accent"|"secondary"|"primary". spinSpeed: rad/s Y-rotation during playback (0 = still, 0.35 = gentle, 1.6 = lively spin!). squashIntensity: 0..0.6 elastic squash.',
   props: z.object({
     assembly3d: z.string(),
     material3d: z.string().optional(),
@@ -155,6 +155,8 @@ export const Model3DLayerComp = defineComponent({
     scale: z.number().optional(),
     entrance: z.string().optional(),
     colorTone: z.string().optional(),
+    spinSpeed: z.number().optional(),
+    squashIntensity: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -400,7 +402,9 @@ export function docToOpenUILang(doc: MotionDoc): string {
             lyr.material3d ?? 'pixarSoftClay'
           )}, ${q(lyr.text3dContent ?? '')}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${n1(
             lyr.scale
-          )}, ${q(lyr.entrance)}, ${q(tone3d)})`
+          )}, ${q(lyr.entrance)}, ${q(tone3d)}, ${n1(lyr.spinSpeed ?? 0)}, ${n1(
+            lyr.squashIntensity ?? 0
+          )})`
         );
       } else {
         lines.push(
@@ -658,9 +662,18 @@ function mapLayerNode(
       z,
       widthPct: typeof p.widthPct === 'number' ? p.widthPct : isWide && totalLayersInBeat > 1 ? 42 : 58,
       scale: typeof p.scale === 'number' ? p.scale : 1,
-      spinSpeed: 0.34,
-      squashIntensity: 0,
-      entrance: pickEnum(layerEntranceSchema.options, p.entrance, 'popSpring'),
+      spinSpeed:
+        typeof p.spinSpeed === 'number' && Number.isFinite(p.spinSpeed)
+          ? Math.max(0, Math.min(6, p.spinSpeed))
+          : 0.34,
+      squashIntensity:
+        typeof p.squashIntensity === 'number' && Number.isFinite(p.squashIntensity)
+          ? Math.max(0, Math.min(0.8, p.squashIntensity))
+          : 0,
+      entrance:
+        p.entrance === 'drop' || p.entrance === 'fall'
+          ? 'dropBounce'
+          : pickEnum(layerEntranceSchema.options, p.entrance, 'popSpring'),
       delaySec: layerIndex > 0 ? 0.14 : 0,
     });
   }

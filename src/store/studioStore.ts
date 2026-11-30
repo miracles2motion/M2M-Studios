@@ -458,6 +458,7 @@ export interface StudioState {
     patch: Partial<{
       text: string;
       openUiCode: string;
+      cardKind: 'storyboard' | 'direction' | 'clarify' | 'qa_report' | 'info';
       cardState: 'pending' | 'approved' | 'notes_requested' | 'completed';
     }>
   ) => void;
@@ -1782,8 +1783,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         doc: normalized,
       },
       selectedBeatId: nextBeat?.id ?? null,
-      selectedLayerId: nextBeat?.layers[0]?.id ?? null,
-      selectedLayerIds: nextBeat?.layers[0]?.id ? [nextBeat.layers[0].id] : [],
+      selectedLayerId: null,
+      selectedLayerIds: [],
       qaReport: qa,
     });
   },
@@ -1886,6 +1887,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               ...(patch.openUiCode !== undefined
                 ? { openUiCode: redactSecrets(patch.openUiCode) }
                 : {}),
+              ...(patch.cardKind !== undefined ? { cardKind: patch.cardKind } : {}),
               ...(patch.cardState !== undefined ? { cardState: patch.cardState } : {}),
             }
       ),

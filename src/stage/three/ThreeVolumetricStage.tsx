@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { BeatNode, MotionDoc } from '../../types/motionDoc';
+import { springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
 import { buildDioramaAssemblyGroup, evaluateDioramaPose } from './dioramaAssemblies';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
@@ -293,13 +294,40 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         layerCache.set(layer.id, entry);
       }
 
-      const worldX = ((layer.x - 50) / 50) * frustumHalfW;
-      const worldY = ((50 - layer.y) / 50) * frustumHalfH;
+      let worldX = ((layer.x - 50) / 50) * frustumHalfW;
+      let worldY = ((50 - layer.y) / 50) * frustumHalfH;
       const worldZ = (layer.z / 140) * 0.8;
+
+      let entranceScaleMul = 1;
+      if (isPlaying && layer.entrance !== 'none') {
+        const tRel = localSec - (layer.delaySec ?? 0);
+        if (tRel <= 0) {
+          entranceScaleMul = 0.001;
+        } else {
+          const sp = springEval(tRel, {
+            stiffness: layer.entrance === 'dropBounce' ? 185 : 225,
+            damping: layer.entrance === 'dropBounce' ? 13.2 : 19,
+          });
+          if (layer.entrance === 'dropBounce') {
+            worldY += (1 - sp) * (frustumHalfH * 1.25);
+            entranceScaleMul = Math.max(0.15, 0.88 + 0.12 * sp);
+          } else if (layer.entrance === 'slideDown') {
+            worldY += (1 - sp) * (frustumHalfH * 0.95);
+          } else if (layer.entrance === 'slideUp' || layer.entrance === 'wordBlurRise' || layer.entrance === 'editorialMaskSlide') {
+            worldY -= (1 - sp) * (frustumHalfH * 0.85);
+          } else if (layer.entrance === 'slideLeft') {
+            worldX -= (1 - sp) * (frustumHalfW * 0.9);
+          } else if (layer.entrance === 'slideRight') {
+            worldX += (1 - sp) * (frustumHalfW * 0.9);
+          } else if (layer.entrance === 'popSpring' || layer.entrance === 'scaleSnapLock') {
+            entranceScaleMul = Math.max(0.05, 0.28 + 0.72 * sp);
+          }
+        }
+      }
 
       entry.group.position.set(worldX, worldY, worldZ);
 
-      const baseScale = (layer.widthPct / 62) * layer.scale * 0.86;
+      const baseScale = (layer.widthPct / 62) * layer.scale * 0.86 * entranceScaleMul;
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
 
       entry.group.rotation.set(

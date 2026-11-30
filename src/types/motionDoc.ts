@@ -243,6 +243,8 @@ export const layerEntranceSchema = z.enum([
   'slideLeft',
   'slideRight',
   'slideUp',
+  'slideDown',
+  'dropBounce',
   'popSpring',
   'none',
 ]);

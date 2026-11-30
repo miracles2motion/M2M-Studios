@@ -169,6 +169,26 @@ export function computeLayerEntranceTransform(
         blurPx: 0,
         clipInsetPct: 0,
       };
+    case 'slideDown':
+      return {
+        opacity: layer.opacity * eased,
+        dxPx: 0,
+        dyPx: (1 - sp) * -42,
+        scaleMul: 1,
+        blurPx: 0,
+        clipInsetPct: 0,
+      };
+    case 'dropBounce': {
+      const spBounce = clamp(springEval(tRel, { stiffness: 185, damping: 13.5 }), 0, 1.24);
+      return {
+        opacity: layer.opacity * clamp(u * 2.6, 0, 1),
+        dxPx: 0,
+        dyPx: (1 - spBounce) * -72,
+        scaleMul: 0.9 + 0.1 * spBounce,
+        blurPx: 0,
+        clipInsetPct: 0,
+      };
+    }
   }
 }
 

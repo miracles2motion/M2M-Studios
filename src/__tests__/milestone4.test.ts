@@ -3,6 +3,13 @@ import { createStreamingParser } from '@openuidev/lang-core';
 import { describe, expect, it } from 'vitest';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import {
+  buildCoDirectorSystemPrompt,
+  buildSceneAwarenessSnapshot,
+  formatRecentRailHistory,
+  parseCoDirectorStream,
+  runKeylessCoDirectorTurn,
+} from '../ai/coDirectorBrain';
+import {
   buildStoryboardFromReferenceAnalysis,
   inferClosestAspectRatio,
   segmentShotsFromLumaSamples,
@@ -389,5 +396,104 @@ root = MotionVideo("Momentum Film", cfg, [b1])
     const smoothShots = segmentShotsFromLumaSamples(smoothSamples, 25.1);
     expect(smoothShots.length).toBeGreaterThanOrEqual(7);
     expect(smoothShots[0].durationSec).toBeLessThanOrEqual(3.6);
+  });
+
+  it('M4.2: Co-Director Brain converses naturally, sees live canvas state, never hijacks questions into Storyboard builds, and supports 3D dropBounce + spinSpeed', () => {
+    const proj = createBlankProjectRecord();
+    const emptySnapshot = buildSceneAwarenessSnapshot(proj.doc, proj.doc.beats[0].id, null);
+    expect(emptySnapshot).toContain('EMPTY (0 layers on screen right now)');
+
+    // 1. Keyless Co-Director handles conversational & screen-check messages WITHOUT mutating or building!
+    const chatReply = runKeylessCoDirectorTurn({
+      userPrompt: 'Can you talk to me?',
+      doc: proj.doc,
+      selectedBeatId: proj.doc.beats[0].id,
+      hasKey: true,
+    });
+    expect(chatReply.actionKind).toBe('none');
+    expect(chatReply.mutatedDoc).toBeUndefined();
+    expect(chatReply.replyText.toLowerCase()).toContain('chat');
+
+    const questionMarkReply = runKeylessCoDirectorTurn({
+      userPrompt: '?',
+      doc: proj.doc,
+      selectedBeatId: proj.doc.beats[0].id,
+      hasKey: true,
+    });
+    expect(questionMarkReply.actionKind).toBe('none');
+    expect(questionMarkReply.mutatedDoc).toBeUndefined();
+
+    // 2. Honest procedural 3D piggy-bank / wallet placement on 1 beat ONLY (no fake copy, no extra beats!)
+    const piggyTurn = runKeylessCoDirectorTurn({
+      userPrompt: 'Can you generate a 3d wallet more like a piggy bank',
+      doc: proj.doc,
+      selectedBeatId: proj.doc.beats[0].id,
+      hasKey: true,
+    });
+    expect(piggyTurn.actionKind).toBe('stage');
+    expect(piggyTurn.mutatedDoc!.beats.length).toBe(1);
+    expect(piggyTurn.mutatedDoc!.beats[0].layers.length).toBe(1);
+    expect(piggyTurn.mutatedDoc!.beats[0].layers[0].assembly3d).toBe('CoinStack3D');
+    expect(piggyTurn.replyText).toContain('.glb');
+
+    // 3. Screen inspection sees the newly placed `CoinStack3D`!
+    const seeTurn = runKeylessCoDirectorTurn({
+      userPrompt: 'Can you see the 3d element on screen?',
+      doc: piggyTurn.mutatedDoc!,
+      selectedBeatId: piggyTurn.mutatedDoc!.beats[0].id,
+      hasKey: true,
+    });
+    expect(seeTurn.actionKind).toBe('none');
+    expect(seeTurn.replyText).toContain('CoinStack3D');
+
+    // 4. 17-word feasibility question is answered conversationally (NEVER hijacked into a 4-beat Storyboard!)
+    const askDropSpin = runKeylessCoDirectorTurn({
+      userPrompt: 'So the animation of the stack. Is it possible while it drops down you animate it to rotate?',
+      doc: piggyTurn.mutatedDoc!,
+      selectedBeatId: piggyTurn.mutatedDoc!.beats[0].id,
+      hasKey: true,
+    });
+    expect(askDropSpin.actionKind).toBe('none');
+    expect(askDropSpin.replyText).toContain('dropBounce');
+    expect(askDropSpin.replyText).toContain('spinSpeed');
+
+    // 5. Streaming parser separates human prose from mid-stream and completed ```openui-stage blocks,
+    //    and `Model3DLayer` compiles `dropBounce` + `spinSpeed` + `squashIntensity` cleanly!
+    const midStream =
+      'Done — I set your CoinStack3D to drop from above while spinning smoothly!\n\n```openui-stage\nm1 = Model3DLayer("CoinStack3D", "pixarSoftClay", "", 50, 52, 58, 1.0, "dropBounce", "accent", 1.6, 0.22)';
+    const midParsed = parseCoDirectorStream(midStream);
+    expect(midParsed.inCodeBlock).toBe(true);
+    expect(midParsed.actionKind).toBe('stage');
+    expect(midParsed.replyText).not.toContain('Model3DLayer');
+
+    const fullStream = `${midStream}\nb1 = Beat("hook", 3.2, [m1], "blurCrossfade", c1, "")\nroot = MotionVideo("Coin Drop", cfg, [b1])\n\`\`\``;
+    const finalParsed = parseCoDirectorStream(fullStream);
+    expect(finalParsed.inCodeBlock).toBe(false);
+    expect(finalParsed.actionKind).toBe('stage');
+    expect(finalParsed.replyText).toContain('spinning smoothly');
+
+    const compiledDrop = compileOpenUILangToDoc({
+      rawModelOutput: finalParsed.openUiCode,
+      baseDoc: piggyTurn.mutatedDoc!,
+      isPatch: true,
+      streaming: false,
+    });
+    expect(compiledDrop.ok).toBe(true);
+    const layer3d = compiledDrop.doc!.beats[0].layers[0];
+    expect(layer3d.entrance).toBe('dropBounce');
+    expect(layer3d.spinSpeed).toBe(1.6);
+    expect(layer3d.squashIntensity).toBe(0.22);
+
+    // 6. System prompt includes live screen snapshot + recent rail history
+    proj.rail.push({ id: 'r1', at: Date.now(), role: 'user', text: 'Can you see the stack?' });
+    const historyStr = formatRecentRailHistory(proj, 5);
+    expect(historyStr).toContain('USER: Can you see the stack?');
+    const coDirPrompt = buildCoDirectorSystemPrompt({
+      project: proj,
+      selectedBeatId: proj.doc.beats[0].id,
+      selectedLayerId: null,
+    });
+    expect(coDirPrompt).toContain('MODE A: CONVERSATION');
+    expect(coDirPrompt).toContain('LIVE SCREEN SNAPSHOT');
   });
 });

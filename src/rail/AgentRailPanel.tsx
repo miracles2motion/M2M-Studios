@@ -12,6 +12,12 @@ import {
 } from 'lucide-react';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import {
+  buildCoDirectorSystemPrompt,
+  formatRecentRailHistory,
+  parseCoDirectorStream,
+  runKeylessCoDirectorTurn,
+} from '../ai/coDirectorBrain';
+import {
   analyzeReferenceVideoFile,
   buildStoryboardFromReferenceAnalysis,
 } from '../ai/referenceVideoCloner';
@@ -35,7 +41,6 @@ import { useStudioStore } from '../store/studioStore';
 import {
   AI_PROVIDER_PRESETS,
   aspectRatioSchema,
-  stageLayerSchema,
   type AspectRatio,
   type RenderMode,
   type StageMood,
@@ -49,15 +54,6 @@ function hashPromptDigest(input: string): string {
     h = Math.imul(h, 0x01000193);
   }
   return `fnv1a_${(h >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-function isFullFilmStoryboardIntent(prompt: string): boolean {
-  const lower = prompt.toLowerCase();
-  return (
-    /\b(storyboard|blueprint|create a (video|film|reel|ad|explainer)|make a (video|film|reel|ad|pitch)|build a .*?(film|video|reel|explainer)|full video|5[- ]beat|pitch film|promo film|explain how|launch video)\b/i.test(
-      lower
-    ) || prompt.trim().split(/\s+/).length >= 14
-  );
 }
 
 function extractShotsFromStoryboardOpenUI(blueprintOpenUI: string): {
@@ -108,6 +104,7 @@ export const AgentRailPanel: React.FC = () => {
 
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
+  const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const byok = useStudioStore((s) => s.byok);
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const appendRailMessage = useStudioStore((s) => s.appendRailMessage);
@@ -844,11 +841,12 @@ export const AgentRailPanel: React.FC = () => {
    *  - Follow-up edits when BYOK is active stream incremental `mergeStatements` OpenUI stage patches!
    */
   const runDirectorTurn = async (userPrompt: string) => {
-    const lower = userPrompt.toLowerCase().trim();
+    const trimmed = userPrompt.trim();
+    const lower = trimmed.toLowerCase();
 
-    // 1. Explicit N:M aspect ratio & orientation intent parser (NEVER creates unwanted beats!)
+    // 1. Standalone N:M aspect ratio switch (fast deterministic reflow + natural reply)
     const ratioMatch = lower.match(/\b(\d+)\s*[:x/]\s*(\d+)\b/);
-    if (ratioMatch) {
+    if (ratioMatch && trimmed.split(/\s+/).length <= 8) {
       appendRailMessage('user', userPrompt);
       const n = parseInt(ratioMatch[1], 10);
       const m = parseInt(ratioMatch[2], 10);
@@ -858,13 +856,13 @@ export const AgentRailPanel: React.FC = () => {
         setProjectAspectRatio('1:1', 'agent');
         appliedNote =
           rawRatio === '1:1'
-            ? 'Switched canvas orientation to 1:1 Square (1080×1080).'
-            : `Switched canvas orientation to 1:1 Square (1080×1080 — equivalent to ${rawRatio}).`;
+            ? 'Switched your canvas to 1:1 Square (1080×1080).'
+            : `Switched your canvas to 1:1 Square (1080×1080 — equivalent to ${rawRatio}).`;
       } else if ((aspectRatioSchema.options as readonly string[]).includes(rawRatio)) {
         setProjectAspectRatio(rawRatio as AspectRatio, 'agent');
-        appliedNote = `Switched canvas orientation to ${rawRatio}. You can also switch orientations anytime from the Top Toolbar.`;
+        appliedNote = `Switched your canvas to ${rawRatio} and reflowed the layout.`;
       } else {
-        appliedNote = `Orientation "${rawRatio}" is not available. Supported canvas orientations in the Top Toolbar are: 9:16, 16:9, 1:1 (4:4), 4:5, 5:4, and 4:3 — no new beat was created.`;
+        appliedNote = `Orientation "${rawRatio}" isn't supported yet — available formats in the Top Toolbar are 9:16, 16:9, 1:1 (4:4), 4:5, 5:4, and 4:3. I left your current beats untouched.`;
       }
       appendRailMessage('agent', appliedNote);
       return;
@@ -872,37 +870,46 @@ export const AgentRailPanel: React.FC = () => {
 
     if (
       lower === 'square' ||
-      lower.includes('to square') ||
-      lower.includes('widescreen') ||
-      lower.includes('landscape') ||
+      lower === 'to square' ||
+      lower === 'widescreen' ||
+      lower === 'landscape' ||
       (lower.includes('vertical') && lower.includes('reflow'))
     ) {
       appendRailMessage('user', userPrompt);
       if (lower.includes('square')) {
         setProjectAspectRatio('1:1', 'agent');
-        appendRailMessage('agent', 'Switched canvas orientation to 1:1 Square (1080×1080).');
+        appendRailMessage('agent', 'Switched your canvas to 1:1 Square (1080×1080).');
       } else if (lower.includes('widescreen') || lower.includes('landscape')) {
         setProjectAspectRatio('16:9', 'agent');
-        appendRailMessage('agent', 'Switched canvas orientation to 16:9 Widescreen (1920×1080).');
+        appendRailMessage('agent', 'Switched your canvas to 16:9 Widescreen (1920×1080).');
       } else {
         setProjectAspectRatio('9:16', 'agent');
-        appendRailMessage('agent', 'Switched canvas orientation to 9:16 Vertical (1080×1920).');
+        appendRailMessage('agent', 'Switched your canvas to 9:16 Vertical (1080×1920).');
       }
       return;
     }
 
-    // 2. StoryboardBlueprint Approval Gate for full-film / storyboard briefs
-    if (isFullFilmStoryboardIntent(userPrompt)) {
-      await runStoryboardFlow(userPrompt);
+    if (
+      lower === 'centralise' ||
+      lower === 'centralize' ||
+      lower === 'center all' ||
+      lower === 'centre all'
+    ) {
+      appendRailMessage('user', userPrompt);
+      selectAllSceneLayers();
+      centralizeSelectedLayers();
+      appendRailMessage(
+        'agent',
+        'Centralised all layers on this beat cleanly without overlapping.'
+      );
       return;
     }
 
-    // 3. Aesthetic Direction Picker request
-    if (lower.includes('choose direction') || lower.includes('aesthetic direction')) {
+    if (lower === 'choose aesthetic direction for this film') {
       appendRailMessage('user', userPrompt);
       appendRailCard({
         role: 'agent',
-        text: 'Choose a studio visual direction:',
+        text: 'Pick a visual direction below and I will apply its mood, lighting, and typography to your stage:',
         openUiCode: synthesizeOfflineDirectionPickerOpenUI(userPrompt),
         cardKind: 'direction',
         cardState: 'pending',
@@ -910,147 +917,317 @@ export const AgentRailPanel: React.FC = () => {
       return;
     }
 
-    // 4. Live BYOK incremental `mergeStatements` patch when key + model are active!
+    // Capture history BEFORE appending the new turn so the transcript has no duplicate tail
+    const currentProj = useStudioStore.getState().activeProject ?? activeProject;
+    const baseDoc = currentProj.doc;
+    const historyTranscript = formatRecentRailHistory(currentProj, 10);
+
+    appendRailMessage('user', userPrompt);
+
+    // 2. Live BYOK Conversational + OpenUI Co-Director Brain!
     if (canStreamLiveByok) {
-      appendRailMessage('user', userPrompt);
-      await runStageGenerationOrPatch({
-        phase: 'patch',
-        instruction: userPrompt,
-        isPatch: true,
+      const replyEntryId = appendRailCard({
+        role: 'agent',
+        text: '',
       });
+
+      const systemPrompt = buildCoDirectorSystemPrompt({
+        project: currentProj,
+        selectedBeatId,
+        selectedLayerId,
+      });
+
+      const contextualUserPrompt = [
+        '## RECENT CONVERSATION HISTORY',
+        historyTranscript,
+        '',
+        '## CURRENT USER MESSAGE',
+        trimmed,
+      ].join('\n');
+
+      setIsStreaming(true);
+      setStreamingCardId(replyEntryId);
+      setStatusLabel(`Thinking via ${activePreset.name} (${byok.model})...`);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+      let lastUiFlush = 0;
+      let stageStreamStarted = false;
+
+      const outcome = await streamByokOpenUI({
+        byok,
+        system: systemPrompt,
+        userPrompt: contextualUserPrompt,
+        temperature: 0.35,
+        signal: controller.signal,
+        onText: (acc) => {
+          const now = performance.now();
+          if (now - lastUiFlush < 65) return;
+          lastUiFlush = now;
+
+          const parsed = parseCoDirectorStream(acc);
+          if (parsed.actionKind === 'storyboard' || parsed.actionKind === 'directions') {
+            setStatusLabel('Drafting interactive blueprint card...');
+            updateRailCard(replyEntryId, {
+              text:
+                parsed.replyText ||
+                'Here is a proposed blueprint — review below or click Approve & Build Stage:',
+              openUiCode: parsed.openUiCode,
+              cardKind: parsed.actionKind === 'storyboard' ? 'storyboard' : 'direction',
+              cardState: 'pending',
+            });
+          } else if (parsed.actionKind === 'stage') {
+            setStatusLabel('Applying surgical update to your stage...');
+            if (!stageStreamStarted) {
+              stageStreamStarted = true;
+              beginAgentStageStream();
+            }
+            updateRailCard(replyEntryId, {
+              text: parsed.replyText || 'Updating your stage...',
+            });
+            if (parsed.openUiCode) {
+              const preview = compileOpenUILangToDoc({
+                rawModelOutput: parsed.openUiCode,
+                baseDoc,
+                isPatch: true,
+                streaming: true,
+              });
+              if (preview.ok && preview.doc) {
+                updateAgentStageStreamLive(preview.doc);
+              }
+            }
+          } else {
+            setStatusLabel('Replying...');
+            updateRailCard(replyEntryId, {
+              text: parsed.replyText,
+            });
+          }
+        },
+      });
+
+      const finalParsed = parseCoDirectorStream(outcome.rawText);
+      const lockedSummary = Object.keys(baseDoc.locks).filter((k) => baseDoc.locks[k]);
+
+      if (!outcome.ok && !finalParsed.replyText && !finalParsed.openUiCode) {
+        updateRailCard(replyEntryId, {
+          text: `Provider error (${outcome.error?.code ?? 'HTTP'}): ${
+            outcome.error?.message ?? 'Could not reach model.'
+          }`,
+        });
+      } else if (finalParsed.actionKind === 'storyboard') {
+        const sbCode = finalParsed.openUiCode.includes('StoryboardBlueprint')
+          ? finalParsed.openUiCode
+          : synthesizeOfflineStoryboardOpenUI(trimmed, baseDoc);
+        updateRailCard(replyEntryId, {
+          text:
+            finalParsed.replyText ||
+            'Here is a shot-by-shot blueprint — review the scenes or click Approve & Build Stage:',
+          openUiCode: sbCode,
+          cardKind: 'storyboard',
+          cardState: 'pending',
+        });
+      } else if (finalParsed.actionKind === 'directions') {
+        const dirCode = finalParsed.openUiCode.includes('DirectionPicker')
+          ? finalParsed.openUiCode
+          : synthesizeOfflineDirectionPickerOpenUI(trimmed);
+        updateRailCard(replyEntryId, {
+          text: finalParsed.replyText || 'Pick a visual direction below:',
+          openUiCode: dirCode,
+          cardKind: 'direction',
+          cardState: 'pending',
+        });
+      } else if (finalParsed.actionKind === 'stage' && finalParsed.openUiCode) {
+        if (!stageStreamStarted) {
+          beginAgentStageStream();
+        }
+        const compiled = compileOpenUILangToDoc({
+          rawModelOutput: finalParsed.openUiCode,
+          baseDoc,
+          isPatch: true,
+          streaming: false,
+        });
+
+        let finalDoc = compiled.doc ?? baseDoc;
+
+        // Non-Destructive Guardrail 1: Never explode a 1-beat canvas into multiple beats unless explicitly requested!
+        const userAskedMultiBeat =
+          /\b(\d+\s*beats?|add .*beat|new beat|more beats|extra beat|scenes|storyboard|full (video|film|reel))\b/i.test(
+            trimmed
+          );
+        if (baseDoc.beats.length === 1 && !userAskedMultiBeat && finalDoc.beats.length > 1) {
+          finalDoc = {
+            ...finalDoc,
+            beats: [finalDoc.beats[0]],
+          };
+        }
+
+        // Non-Destructive Guardrail 2: If Beat 1 had NO text and user only asked to drop/place a 3D prop without asking for copy, strip unsolicited headlines!
+        const hadNoTextOnBeat1 =
+          baseDoc.beats.length === 1 && baseDoc.beats[0].layers.every((l) => l.kind !== 'text');
+        const askedOnlyFor3DProp =
+          /\b(drop|place|put|add|generate|spawn)\b/i.test(trimmed) &&
+          /\b(3d|sdf|hardware|pod|piggy|wallet|coin|stack|vault|domino|gear|rocket|orb|dome)\b/i.test(
+            trimmed
+          ) &&
+          !/\b(text|headline|title|copy|caption|words|quote)\b/i.test(trimmed);
+
+        if (
+          hadNoTextOnBeat1 &&
+          askedOnlyFor3DProp &&
+          finalDoc.beats[0]?.layers.some((l) => l.kind === 'model3d')
+        ) {
+          finalDoc = {
+            ...finalDoc,
+            beats: [
+              {
+                ...finalDoc.beats[0],
+                layers: finalDoc.beats[0].layers
+                  .filter((l) => l.kind !== 'text')
+                  .map((l) => (l.kind === 'model3d' ? { ...l, x: 50, y: 52 } : l)),
+              },
+              ...finalDoc.beats.slice(1),
+            ],
+          };
+        }
+
+        const finalQa = lintMotionDoc(finalDoc);
+        commitAgentStageStream(
+          'openui_patch_stage',
+          finalParsed.replyText.slice(0, 96) || 'Updated stage via Co-Director',
+          finalDoc
+        );
+
+        const humanReply =
+          finalParsed.replyText ||
+          `Updated your stage (${finalDoc.beats.length} beat${
+            finalDoc.beats.length > 1 ? 's' : ''
+          }).`;
+        updateRailCard(replyEntryId, {
+          text: `${humanReply}\n\n✓ Applied to stage · ${finalDoc.beats.length} beat${
+            finalDoc.beats.length > 1 ? 's' : ''
+          } · QA ${finalQa.score}/100`,
+        });
+      } else {
+        // Pure conversational turn — keep canvas 100% untouched!
+        updateRailCard(replyEntryId, {
+          text:
+            finalParsed.replyText ||
+            "I'm right here looking at your stage — tell me what you'd like to inspect, tweak, or animate!",
+        });
+      }
+
+      recordAIFlight({
+        turnId: `turn_${Date.now().toString(36)}`,
+        at: Date.now(),
+        phase: finalParsed.actionKind === 'storyboard' ? 'storyboard' : 'patch',
+        provider: byok.providerId,
+        model: byok.model,
+        httpStatus: outcome.httpStatus,
+        timing: {
+          ttftMs: outcome.ttftMs,
+          totalMs: outcome.totalMs,
+          streamChunks: outcome.streamChunks,
+          aborted: outcome.aborted,
+        },
+        usage: {
+          promptTokens: outcome.promptTokens,
+          completionTokens: outcome.completionTokens,
+          reasoningCharsStripped:
+            outcome.reasoningCharsStripped + finalParsed.reasoningCharsStripped,
+        },
+        promptDigest: {
+          systemPromptHash: hashPromptDigest(systemPrompt),
+          aspectRatio: baseDoc.format.aspectRatio,
+          renderMode: baseDoc.renderMode,
+          beatCount: baseDoc.beats.length,
+          lockedPaths: lockedSummary,
+        },
+        rawModelOutput: outcome.rawText,
+        openUiParse: {
+          validStatements: finalParsed.openUiCode
+            ? finalParsed.openUiCode.split('\n').filter((l) => l.includes('=')).length
+            : 0,
+          recoveredStatements: 0,
+          syntaxWarnings: outcome.error ? [outcome.error.message] : [],
+          unknownComponents: [],
+        },
+        linterReactions: {
+          autoHealed: [],
+          rejectedOps: [],
+          autoRetryTriggered: false,
+        },
+        error: outcome.error,
+      });
+
+      setIsStreaming(false);
+      setStreamingCardId(null);
+      setStatusLabel(null);
       return;
     }
 
-    // 5. Fast deterministic scene tools when keyless
+    // 3. Keyless / Offline Intelligent Co-Director Brain Fallback (still talks naturally & edits surgically!)
     const startMs = performance.now();
-    appendRailMessage('user', userPrompt);
-    let appliedNote = '';
+    const offline = runKeylessCoDirectorTurn({
+      userPrompt: trimmed,
+      doc: baseDoc,
+      selectedBeatId,
+      hasKey,
+    });
 
-    if (lower.includes('globe') || lower.includes('aurora') || lower.includes('silk')) {
-      const preset = lower.includes('globe')
-        ? 'dottedGlobe3D'
-        : lower.includes('aurora')
-        ? 'auroraCurtains'
-        : 'silkFolds';
-      const family = preset === 'dottedGlobe3D' ? 'threeWorld' : 'shader';
-      mutateDoc(
-        'agent_patch_ground',
-        `Co-Director switched stage ground to ${preset}`,
-        (d) => ({
-          ...d,
-          background: { ...d.background, family, preset, stageMood: 'obsidianInk' },
-        }),
-        'agent'
+    if (offline.actionKind === 'storyboard' && offline.openUiCardCode) {
+      appendRailCard({
+        role: 'agent',
+        text: offline.replyText,
+        openUiCode: offline.openUiCardCode,
+        cardKind: 'storyboard',
+        cardState: 'pending',
+      });
+    } else if (offline.actionKind === 'directions' && offline.openUiCardCode) {
+      appendRailCard({
+        role: 'agent',
+        text: offline.replyText,
+        openUiCode: offline.openUiCardCode,
+        cardKind: 'direction',
+        cardState: 'pending',
+      });
+    } else if (offline.actionKind === 'stage' && offline.mutatedDoc) {
+      beginAgentStageStream();
+      const nextQa = lintMotionDoc(offline.mutatedDoc);
+      commitAgentStageStream(
+        'agent_surgical_edit',
+        offline.replyText.slice(0, 90),
+        offline.mutatedDoc
       );
-      appliedNote = `Switched ground to live "${preset}" on WCAG-verified Obsidian Ink.`;
-    } else if (lower.includes('silhouette') || lower.includes('ipod')) {
-      mutateDoc(
-        'agent_silhouette_flash',
-        'Co-Director enabled iPod Silhouette + 1-frame negative shutter flash',
-        (d) => ({
-          ...d,
-          renderMode: 'hybridCinema',
-          background: {
-            ...d.background,
-            flatSilhouetteMode: true,
-            silhouetteFlashAtPct: 0.45,
-          },
-        }),
-        'agent'
+      appendRailMessage(
+        'agent',
+        `${offline.replyText}\n\n✓ Applied to stage · ${offline.mutatedDoc.beats.length} beat${
+          offline.mutatedDoc.beats.length > 1 ? 's' : ''
+        } · QA ${nextQa.score}/100`
       );
-      appliedNote =
-        'Enabled iPod Flat Silhouette mode with a 1-frame negative shutter flash at 45% beat progress.';
-    } else if (
-      lower.includes('3d') ||
-      lower.includes('clay') ||
-      lower.includes('sdf') ||
-      lower.includes('hardware') ||
-      lower.includes('dome')
-    ) {
-      const targetId = selectedBeatId ?? activeProject.doc.beats[0].id;
-      const nowTag = Date.now().toString(36);
-      const chosenAssembly =
-        lower.includes('sdf') || lower.includes('hardware')
-          ? 'SdfHardwarePod'
-          : lower.includes('text')
-          ? 'ExtrudedText3D'
-          : lower.includes('mascot') || lower.includes('orb')
-          ? 'ExpressiveClayOrb'
-          : 'FocusCoreDome';
-
-      mutateDoc(
-        'agent_drop_3d',
-        `Co-Director placed volumetric 3D ${chosenAssembly} on stage`,
-        (d) => ({
-          ...d,
-          renderMode: 'hybridCinema',
-          beats: d.beats.map((b) =>
-            b.id !== targetId
-              ? b
-              : {
-                  ...b,
-                  layers: [
-                    ...b.layers,
-                    stageLayerSchema.parse({
-                      id: `ai_3d_${nowTag}`,
-                      kind: 'model3d',
-                      name: chosenAssembly,
-                      assembly3d: chosenAssembly,
-                      material3d:
-                        chosenAssembly === 'SdfHardwarePod' ? 'glossyVinylToy' : 'pixarSoftClay',
-                      text3dContent: chosenAssembly === 'ExtrudedText3D' ? 'STUDIO' : undefined,
-                      colorTone: 'accent',
-                      x: 50,
-                      y: 54,
-                      z: 30,
-                      widthPct: 58,
-                      spinSpeed: 0,
-                      squashIntensity: 0,
-                      entrance: 'none',
-                    }),
-                  ],
-                }
-          ),
-        }),
-        'agent'
-      );
-      appliedNote = `Dropped volumetric 3D "${chosenAssembly}" onto the WebGL2 stage.`;
-    } else if (
-      lower.includes('centralise') ||
-      lower.includes('centralize') ||
-      lower.includes('center all') ||
-      lower.includes('centre all')
-    ) {
-      selectAllSceneLayers();
-      centralizeSelectedLayers();
-      appliedNote = 'Centralised all layers on this beat cleanly without overlapping.';
     } else {
-      // Launch StoryboardBlueprint approval gate for general creative prompts!
-      await runStoryboardFlow(userPrompt, { skipUserEcho: true });
-      return;
+      appendRailMessage('agent', offline.replyText);
     }
 
     const elapsed = Math.max(4, Math.round(performance.now() - startMs));
-    const currentOpenUI = docToOpenUILang(
-      useStudioStore.getState().activeProject?.doc ?? activeProject.doc
-    );
     recordAIFlight({
       turnId: `turn_${Date.now().toString(36)}`,
       at: Date.now(),
-      phase: 'patch',
+      phase: offline.actionKind === 'storyboard' ? 'storyboard' : 'patch',
       provider: 'keyless-openui-director',
-      model: 'deterministic-openui-patcher-v1',
+      model: 'co-director-conversational-v2',
       httpStatus: 200,
       timing: { ttftMs: elapsed, totalMs: elapsed, streamChunks: 1, aborted: false },
       promptDigest: {
-        aspectRatio: activeProject.doc.format.aspectRatio,
-        renderMode: activeProject.doc.renderMode,
-        beatCount: activeProject.doc.beats.length,
-        lockedPaths: Object.keys(activeProject.doc.locks),
+        aspectRatio: baseDoc.format.aspectRatio,
+        renderMode: baseDoc.renderMode,
+        beatCount: baseDoc.beats.length,
+        lockedPaths: Object.keys(baseDoc.locks),
       },
-      rawModelOutput: currentOpenUI,
+      rawModelOutput: offline.replyText,
       openUiParse: {
-        validStatements: currentOpenUI.split('\n').filter((l: string) => l.includes('=')).length,
+        validStatements: offline.openUiCardCode
+          ? offline.openUiCardCode.split('\n').filter((l) => l.includes('=')).length
+          : 0,
         recoveredStatements: 0,
         syntaxWarnings: [],
         unknownComponents: [],
@@ -1061,8 +1238,6 @@ export const AgentRailPanel: React.FC = () => {
         autoRetryTriggered: false,
       },
     });
-
-    appendRailMessage('agent', appliedNote);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1314,7 +1489,7 @@ export const AgentRailPanel: React.FC = () => {
           const isUser = entry.role === 'user';
           const hasOpenUICard = Boolean(entry.openUiCode && entry.openUiCode.trim().length > 0);
           const isThisCardWaitingFirstToken =
-            isStreaming && streamingCardId === entry.id && !hasOpenUICard;
+            isStreaming && streamingCardId === entry.id && !entry.text && !hasOpenUICard;
           return (
             <div
               key={entry.id}
@@ -1349,7 +1524,7 @@ export const AgentRailPanel: React.FC = () => {
                 >
                   <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <Sparkles size={11} style={{ color: 'var(--m2m-accent-2)' }} />
-                    <span>{entry.role.toUpperCase()}</span>
+                    <span>{entry.role === 'agent' ? 'CO-DIRECTOR' : entry.role.toUpperCase()}</span>
                   </span>
                   {entry.cardKind && (
                     <span style={{ color: 'var(--m2m-text-brand)' }}>
@@ -1359,7 +1534,7 @@ export const AgentRailPanel: React.FC = () => {
                 </div>
               )}
 
-              {entry.text && <div>{entry.text}</div>}
+              {entry.text && <div style={{ whiteSpace: 'pre-wrap' }}>{entry.text}</div>}
 
               {isThisCardWaitingFirstToken && (
                 <div
@@ -1383,7 +1558,7 @@ export const AgentRailPanel: React.FC = () => {
                     <span className="m2m-director-dot" />
                     <span className="m2m-director-dot" />
                   </span>
-                  <span>{statusLabel || 'Director is drafting shot blueprint...'}</span>
+                  <span>{statusLabel || 'Thinking...'}</span>
                 </div>
               )}
 
@@ -1460,8 +1635,8 @@ export const AgentRailPanel: React.FC = () => {
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={
             canStreamLiveByok
-              ? 'Describe a film for Storyboard Gate, or type any stage edit...'
-              : 'Storyboard a film, clone an .mp4, or edit the stage...'
+              ? 'Chat with Co-Director, ask about your screen, or describe an edit...'
+              : 'Chat with Co-Director, tweak your stage, or storyboard a film...'
           }
         />
         <button
