@@ -352,7 +352,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           extraRotZDeg += Math.sin(localSec * 2.2 * loopSpd) * 4.0;
         }
 
-        const exitKind = layer.exitAnimation ?? 'none';
+        const exitKind =
+          layer.exitAnimation && layer.exitAnimation !== 'none'
+            ? layer.exitAnimation
+            : beat.childExit ?? 'none';
         const exitDur = Math.min(beat.durationSec * 0.48, Math.max(0.12, layer.exitDurationSec ?? 0.42));
         if (exitKind !== 'none' && beat.durationSec > exitDur + 0.15 && localSec > beat.durationSec - exitDur) {
           const eu = clamp((localSec - (beat.durationSec - exitDur)) / exitDur, 0, 1);
@@ -361,8 +364,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
             worldY += eCurve * frustumHalfH * 0.9;
           } else if (exitKind === 'slideDownOut') {
             worldY -= eCurve * frustumHalfH * 0.9;
+          } else if (exitKind === 'zoomPopOut') {
+            entranceScaleMul *= 1 + 0.32 * eCurve;
           }
-          entranceScaleMul *= Math.max(0.001, 1 - eCurve);
+          if (exitKind !== 'zoomPopOut') {
+            entranceScaleMul *= Math.max(0.001, 1 - eCurve);
+          }
         }
       }
 

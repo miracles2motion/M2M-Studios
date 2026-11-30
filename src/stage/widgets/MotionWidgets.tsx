@@ -1,5 +1,5 @@
 import React from 'react';
-import type { CardWidgetKind, WidgetData } from '../../types/motionDoc';
+import type { AspectRatio, CardWidgetKind, WidgetData } from '../../types/motionDoc';
 import { clamp, easeOutQuint, springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
 
@@ -183,6 +183,8 @@ interface MotionWidgetProps {
   palette: AccessibleStagePalette;
   mu: number;
   puppetWarp?: number;
+  aspectRatio?: AspectRatio;
+  widthPct?: number;
 }
 
 export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
@@ -197,6 +199,8 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   palette,
   mu,
   puppetWarp = 0,
+  aspectRatio = '9:16',
+  widthPct = 78,
 }) => {
   if (kind === 'none') return null;
 
@@ -206,16 +210,21 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const items = widgetData?.items && widgetData.items.length > 0 ? widgetData.items : defaults.items;
   const values = widgetData?.values && widgetData.values.length > 0 ? widgetData.values : defaults.values;
 
+  const isLandscapeCanvas =
+    aspectRatio === '16:9' || aspectRatio === '4:3' || aspectRatio === '5:4';
+  const isWideCard = isLandscapeCanvas && widthPct >= 34;
+  const vDensity = isLandscapeCanvas ? 0.8 : 1.0;
+
   const p = clamp(localProgress * 1.35, 0, 1);
   const eased = easeOutQuint(p);
   const spring = clamp(springEval(localTimeSec, { stiffness: 210, damping: 18 }), 0, 1.12);
   const accent = customAccent || palette.fgAccent;
   const accent2 = palette.fgAccent2;
   const trackBg = palette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(11,13,20,0.08)';
-  const radius = mu * 2.8;
-  const hMul = clamp(heightScale, 0.45, 2.8);
+  const radius = mu * (isLandscapeCanvas ? 2.3 : 2.8);
+  const hMul = clamp(heightScale, 0.45, 2.8) * vDensity;
 
-  const baseFontPx = Math.max(11, mu * 2.85);
+  const baseFontPx = Math.max(10.5, mu * (isLandscapeCanvas ? 2.55 : 2.85));
 
   const shellStyle: React.CSSProperties =
     cardChrome === 'minimal'
@@ -694,6 +703,89 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       case 'ProcessFlow': {
         const totalChars = items.reduce((sum, s) => sum + s.length, 0);
         const maxItemLen = items.reduce((m, s) => Math.max(m, s.length), 0);
+
+        // Dynamic Orientation Adaptation: On landscape/wide cards (16:9, 5:4, 4:3), lay out 2-4 steps
+        // in a sleek horizontal multi-column step grid so cards never bloat vertically!
+        if (isWideCard && items.length >= 2 && items.length <= 4) {
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 0.8}px`, minWidth: 0 }}>
+              {(primaryText || secondaryText) && (
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: `${mu * 0.6}px`,
+                    fontSize: '0.74em',
+                    color: palette.fgSecondary,
+                  }}
+                >
+                  {primaryText && <strong style={{ color: palette.fgPrimary }}>{primaryText}</strong>}
+                  {secondaryText && <span style={{ fontFamily: 'var(--m2m-font-mono)', color: accent }}>{secondaryText}</span>}
+                </div>
+              )}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
+                  gap: `${mu * 0.9}px`,
+                  minWidth: 0,
+                }}
+              >
+                {items.map((st, idx) => {
+                  const active = localProgress >= idx * (0.75 / Math.max(1, items.length));
+                  return (
+                    <div
+                      key={`${st}-${idx}`}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: `${mu * 0.55}px`,
+                        padding: `${mu * 0.9}px ${mu * 1.0}px`,
+                        borderRadius: `${mu * 1.2}px`,
+                        background: active ? `${accent}22` : trackBg,
+                        border: `1px solid ${active ? accent : palette.cardBorder}`,
+                        minWidth: 0,
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: `${mu * 2.0}px`,
+                          height: `${mu * 2.0}px`,
+                          borderRadius: '50%',
+                          background: active ? accent : trackBg,
+                          color: active ? '#FFF' : palette.fgSecondary,
+                          fontFamily: 'var(--m2m-font-mono)',
+                          fontSize: '0.66em',
+                          fontWeight: 800,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span
+                        style={{
+                          fontWeight: 700,
+                          fontSize: '0.78em',
+                          color: active ? palette.fgPrimary : palette.fgSecondary,
+                          lineHeight: 1.24,
+                          minWidth: 0,
+                          overflowWrap: 'break-word',
+                        }}
+                      >
+                        {st}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        }
+
         const useVerticalStepper = items.length >= 3 && (totalChars > 22 || maxItemLen > 10);
 
         if (useVerticalStepper) {
@@ -902,8 +994,9 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
 
       case 'BentoRevealGrid':
       case 'JitterGrid': {
+        const cols = isWideCard && items.length >= 3 && items.length <= 4 ? items.length : 2;
         return (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: `${mu * 1.4}px` }}>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: `${mu * 1.2}px` }}>
             {items.map((tLabel, idx) => {
               const show = clamp((localProgress - idx * 0.1) * 3, 0, 1);
               return (
@@ -998,19 +1091,20 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
             </div>
             <div
               style={{
-                minHeight: `${mu * 7.8 * hMul}px`,
+                minHeight: `${mu * (isWideCard ? 5.6 : 7.8) * hMul}px`,
                 borderRadius: `${mu * 1.3}px`,
                 background: `linear-gradient(135deg, ${accent}2E, ${accent2}1C)`,
                 display: 'flex',
-                flexDirection: 'column',
+                flexDirection: isWideCard && items.length > 0 ? 'row' : 'column',
+                flexWrap: 'wrap',
                 alignItems: 'center',
-                justifyContent: 'center',
+                justifyContent: isWideCard && items.length > 0 ? 'space-between' : 'center',
                 gap: `${mu * 0.8}px`,
                 fontWeight: 700,
                 fontSize: '0.84em',
                 color: palette.fgPrimary,
-                textAlign: 'center',
-                padding: `${mu * 1.2}px ${mu * 1.4}px`,
+                textAlign: isWideCard && items.length > 0 ? 'left' : 'center',
+                padding: `${mu * 1.1}px ${mu * 1.4}px`,
                 lineHeight: 1.28,
               }}
             >

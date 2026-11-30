@@ -15,6 +15,7 @@ import {
 let sharedAudioCtx: AudioContext | null = null;
 let activePreviewSource: AudioBufferSourceNode | null = null;
 let activePreviewUrl: string | null = null;
+let gestureUnlockInstalled = false;
 
 export function getSharedAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -24,6 +25,16 @@ export function getSharedAudioContext(): AudioContext | null {
   if (!Ctx) return null;
   if (!sharedAudioCtx) {
     sharedAudioCtx = new Ctx({ sampleRate: 48000 });
+  }
+  if (!gestureUnlockInstalled) {
+    gestureUnlockInstalled = true;
+    const unlock = () => {
+      if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+        void sharedAudioCtx.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
   }
   if (sharedAudioCtx.state === 'suspended') {
     void sharedAudioCtx.resume().catch(() => {});

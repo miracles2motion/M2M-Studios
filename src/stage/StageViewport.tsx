@@ -40,7 +40,11 @@ import {
   springEval,
 } from './physics';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
-import { resolveAccessibleStagePalette, type AccessibleStagePalette } from './stageContrast';
+import {
+  resolveAccessibleStagePalette,
+  resolveBeatEffectiveDoc,
+  type AccessibleStagePalette,
+} from './stageContrast';
 import { ThreeVolumetricStage } from './three/ThreeVolumetricStage';
 import { computeBeatTransitionStyle } from './transitions';
 import {
@@ -158,6 +162,14 @@ export function computeLayerEntranceTransform(
   switch (layer.entrance) {
     case 'none':
     case 'marqueeScroll':
+    case 'typewriter':
+    case 'wordStagger':
+    case 'letterWave':
+    case 'scrambleDecode':
+      break;
+    case 'highlightSweep':
+      opacity = layer.opacity * clamp(u * 2.2, 0, 1);
+      dyPx = (1 - sp) * 8;
       break;
     case 'wordBlurRise':
       opacity = layer.opacity * eased;
@@ -250,6 +262,10 @@ export function computeLayerEntranceTransform(
       } else if (exitKind === 'blurDissolveOut') {
         opacity *= 1 - eCurve;
         blurPx += eCurve * 10;
+      } else if (exitKind === 'zoomPopOut') {
+        opacity *= 1 - eCurve;
+        scaleMul *= 1 + 0.34 * eCurve;
+        blurPx += eCurve * 4;
       }
     }
   }
@@ -417,26 +433,211 @@ export function StageLayerVisual({
       );
     }
 
+    const rawText = layer.text || 'Tap Edit to change text';
+    const textWrapMode = (
+      layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'pretty' : 'balance'
+    ) as React.CSSProperties['textWrap'];
+    const baseTextStyle: React.CSSProperties = {
+      width: '100%',
+      fontFamily: stack.fontFamily,
+      fontSize: `${fontPx}px`,
+      fontWeight: layer.fontWeight,
+      letterSpacing: stack.letterSpacing,
+      lineHeight: Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65),
+      textAlign: layer.align,
+      color: toneColor,
+      textWrap: textWrapMode,
+      overflowWrap: 'break-word',
+      wordBreak: 'break-word',
+      WebkitFontSmoothing: 'antialiased',
+    };
+
+    const tRelText = Math.max(0, localTimeSec - (layer.delaySec ?? 0));
+    const inDurText = Math.max(0.2, layer.entranceDurationSec ?? 0.65);
+
+    // 1. Typewriter Kinetic Reveal (character-by-character typing + blinking accent cursor)
+    if (isPlaying && layer.entrance === 'typewriter') {
+      const cleanLines = rawText.replace(/[*~]/g, '').split('/').map((s) => s.trim());
+      const fullFlat = cleanLines.join('\n');
+      const totalChars = Math.max(1, fullFlat.length);
+      const charProgress = clamp(tRelText / inDurText, 0, 1);
+      const shownCount = Math.floor(charProgress * totalChars);
+      const typedSlice = fullFlat.slice(0, shownCount);
+      const showCursor = charProgress < 0.995 || Math.floor(localTimeSec * 3.2) % 2 === 0;
+
+      return (
+        <div style={baseTextStyle}>
+          {typedSlice.split('\n').map((ln, li, arr) => (
+            <React.Fragment key={li}>
+              <span>{ln}</span>
+              {li < arr.length - 1 && <br />}
+            </React.Fragment>
+          ))}
+          {showCursor && (
+            <span
+              aria-hidden="true"
+              style={{
+                display: 'inline-block',
+                marginLeft: '2px',
+                color: palette.fgAccent,
+                fontWeight: 800,
+                opacity: charProgress < 0.995 ? 1 : 0.75,
+              }}
+            >
+              ▍
+            </span>
+          )}
+        </div>
+      );
+    }
+
+    // 2. Word-by-Word Staggered Pop / Rise (`wordStagger`)
+    if (isPlaying && layer.entrance === 'wordStagger') {
+      const segments = rawText.split('/').map((s) => s.trim());
+      const allWords = segments.flatMap((seg) => seg.split(/\s+/).filter(Boolean));
+      const wordCount = Math.max(1, allWords.length);
+      let globalWordIdx = 0;
+
+      return (
+        <div style={baseTextStyle}>
+          {segments.map((seg, sIdx) => {
+            const words = seg.split(/\s+/).filter(Boolean);
+            return (
+              <React.Fragment key={sIdx}>
+                {words.map((w, wIdx) => {
+                  const idx = globalWordIdx++;
+                  const staggerSpan = inDurText * 0.68;
+                  const wordStart = wordCount > 1 ? (idx / (wordCount - 1)) * staggerSpan : 0;
+                  const wordDur = Math.max(0.18, inDurText * 0.45);
+                  const wp = clamp((tRelText - wordStart) / wordDur, 0, 1);
+                  const wEase = easeOutQuint(wp);
+                  const cleanW = w.replace(/^[*~]|[*~]$/g, '');
+                  const isAcc = w.startsWith('*') && w.endsWith('*');
+                  const isUnd = w.startsWith('~') && w.endsWith('~');
+                  return (
+                    <React.Fragment key={`${sIdx}-${wIdx}`}>
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          opacity: wEase,
+                          transform: `translateY(${((1 - wEase) * 14).toFixed(1)}px) scale(${(
+                            0.9 +
+                            0.1 * wEase
+                          ).toFixed(3)})`,
+                          filter: wp < 0.98 ? `blur(${((1 - wEase) * 5).toFixed(1)}px)` : undefined,
+                          color: isAcc ? palette.fgAccent : undefined,
+                          textDecoration: isUnd ? 'underline' : undefined,
+                        }}
+                      >
+                        {cleanW}
+                      </span>
+                      {wIdx < words.length - 1 ? ' ' : ''}
+                    </React.Fragment>
+                  );
+                })}
+                {sIdx < segments.length - 1 && <br />}
+              </React.Fragment>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // 3. Letter-by-Letter Wave Cascade (`letterWave`)
+    if (isPlaying && layer.entrance === 'letterWave') {
+      const cleanLines = rawText.replace(/[*~]/g, '').split('/').map((s) => s.trim());
+      const totalChars = Math.max(1, cleanLines.join('').length);
+      let cIdx = 0;
+
+      return (
+        <div style={baseTextStyle}>
+          {cleanLines.map((ln, li) => (
+            <React.Fragment key={li}>
+              {Array.from(ln).map((ch, ci) => {
+                const idx = cIdx++;
+                const charStart = (idx / totalChars) * (inDurText * 0.72);
+                const cp = clamp((tRelText - charStart) / Math.max(0.16, inDurText * 0.38), 0, 1);
+                const ce = easeOutQuint(cp);
+                return (
+                  <span
+                    key={`${li}-${ci}`}
+                    style={{
+                      display: ch === ' ' ? 'inline' : 'inline-block',
+                      opacity: ce,
+                      transform:
+                        ch === ' '
+                          ? undefined
+                          : `translateY(${((1 - ce) * 16).toFixed(1)}px)`,
+                    }}
+                  >
+                    {ch}
+                  </span>
+                );
+              })}
+              {li < cleanLines.length - 1 && <br />}
+            </React.Fragment>
+          ))}
+        </div>
+      );
+    }
+
+    // 4. Deterministic Cipher Scramble Decode (`scrambleDecode`)
+    if (isPlaying && layer.entrance === 'scrambleDecode') {
+      const glyphs = '01#X∆%7K9Λ§';
+      const cleanLines = rawText.replace(/[*~]/g, '').split('/').map((s) => s.trim());
+      const totalChars = Math.max(1, cleanLines.join('').length);
+      const decodeProgress = clamp(tRelText / inDurText, 0, 1);
+      const lockedCount = Math.floor(decodeProgress * totalChars);
+      const tickSeed = Math.floor(localTimeSec * 28);
+      let cIdx = 0;
+
+      return (
+        <div style={baseTextStyle}>
+          {cleanLines.map((ln, li) => {
+            const decodedLine = Array.from(ln)
+              .map((ch) => {
+                if (ch === ' ') return ' ';
+                const idx = cIdx++;
+                if (idx < lockedCount || decodeProgress >= 0.995) return ch;
+                if (idx > lockedCount + 7) return '';
+                return glyphs[(idx * 7 + tickSeed) % glyphs.length];
+              })
+              .join('');
+            return (
+              <React.Fragment key={li}>
+                <span>{decodedLine}</span>
+                {li < cleanLines.length - 1 && <br />}
+              </React.Fragment>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // 5. Brand-Accent Highlighter Marker Sweep (`highlightSweep`)
+    if (layer.entrance === 'highlightSweep') {
+      const sweepPct = isPlaying ? Math.round(easeOutQuint(clamp(tRelText / inDurText, 0, 1)) * 100) : 100;
+      return (
+        <div style={baseTextStyle}>
+          <span
+            style={{
+              backgroundImage: `linear-gradient(120deg, ${palette.fgAccent}36 0%, ${palette.fgAccent}36 100%)`,
+              backgroundRepeat: 'no-repeat',
+              backgroundSize: `${sweepPct}% 42%`,
+              backgroundPosition: '0 86%',
+              padding: '0 0.08em',
+              borderRadius: '4px',
+            }}
+          >
+            {renderStyledTextMarkup(rawText, palette.fgAccent)}
+          </span>
+        </div>
+      );
+    }
+
     return (
-      <div
-        style={{
-          width: '100%',
-          fontFamily: stack.fontFamily,
-          fontSize: `${fontPx}px`,
-          fontWeight: layer.fontWeight,
-          letterSpacing: stack.letterSpacing,
-          lineHeight: Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65),
-          textAlign: layer.align,
-          color: toneColor,
-          textWrap: (
-            layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'pretty' : 'balance'
-          ) as React.CSSProperties['textWrap'],
-          overflowWrap: 'break-word',
-          wordBreak: 'break-word',
-          WebkitFontSmoothing: 'antialiased',
-        }}
-      >
-        {renderStyledTextMarkup(layer.text || 'Tap Edit to change text', palette.fgAccent)}
+      <div style={baseTextStyle}>
+        {renderStyledTextMarkup(rawText, palette.fgAccent)}
       </div>
     );
   }
@@ -651,6 +852,8 @@ export function StageLayerVisual({
         palette={palette}
         mu={mu}
         puppetWarp={layer.puppetWarp}
+        aspectRatio={doc.format.aspectRatio}
+        widthPct={layer.widthPct}
       />
     );
   }
@@ -881,6 +1084,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const setMobileSheetSnap = useStudioStore((s) => s.setMobileSheetSnap);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const recordRenderDiagnostic = useStudioStore((s) => s.recordRenderDiagnostic);
+  const motionPreview = useStudioStore((s) => s.motionPreview);
+  const applyBeatChoreographyStagger = useStudioStore((s) => s.applyBeatChoreographyStagger);
 
   const stageWellRef = useRef<HTMLDivElement | null>(null);
   const stageCanvasRef = useRef<HTMLDivElement | null>(null);
@@ -916,18 +1121,28 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   } | null>(null);
 
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isPlaying && !motionPreview) return;
     let rafId = 0;
     let last = performance.now();
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      stepPlayback(dt);
-      rafId = requestAnimationFrame(tick);
+      if (isPlaying) {
+        stepPlayback(dt);
+        rafId = requestAnimationFrame(tick);
+      } else if (motionPreview) {
+        const nextT = useStudioStore.getState().currentTimeSec + dt;
+        if (nextT >= motionPreview.endSec) {
+          useStudioStore.getState().clearMotionPreview();
+          return;
+        }
+        useStudioStore.setState({ currentTimeSec: nextT });
+        rafId = requestAnimationFrame(tick);
+      }
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, stepPlayback]);
+  }, [isPlaying, motionPreview, stepPlayback]);
 
   const doc = activeProject?.doc;
   const dims = useMemo(
@@ -983,6 +1198,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   let currentBeat: BeatNode = doc.beats[0];
   let beatIndex = 0;
 
+  const isMotionActive = isPlaying || Boolean(motionPreview);
+
   for (let i = 0; i < doc.beats.length; i++) {
     const b = doc.beats[i];
     beatMidTimes.push(accT + b.durationSec * 0.5);
@@ -991,7 +1208,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     rolls.push(b.camera.rollZ);
     zooms.push(b.camera.zoom);
 
-    if (isPlaying) {
+    if (isMotionActive) {
       if (evalTimeSec >= accT && evalTimeSec < accT + b.durationSec) {
         currentBeat = b;
         beatIndex = i;
@@ -1005,20 +1222,23 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     accT += b.durationSec;
   }
 
-  const localSec = isPlaying ? Math.max(0, evalTimeSec - beatStart) : currentBeat.durationSec * 0.55;
+  const localSec = isMotionActive
+    ? Math.max(0, evalTimeSec - beatStart)
+    : currentBeat.durationSec * 0.55;
   const localProgress = clamp(localSec / Math.max(0.1, currentBeat.durationSec), 0, 1);
 
-  const palette = resolveAccessibleStagePalette(doc);
+  const effectiveBeatDoc = resolveBeatEffectiveDoc(doc, currentBeat);
+  const palette = resolveAccessibleStagePalette(doc, currentBeat);
   const mu = Math.min(stageSize.w, stageSize.h) / 100;
 
-  const camPitch = isPlaying ? monotoneSpline(beatMidTimes, pitches, evalTimeSec) : currentBeat.camera.pitchX;
-  const camYaw = isPlaying ? monotoneSpline(beatMidTimes, yaws, evalTimeSec) : currentBeat.camera.yawY;
-  const camRoll = isPlaying ? monotoneSpline(beatMidTimes, rolls, evalTimeSec) : currentBeat.camera.rollZ;
-  const camZoom = isPlaying ? monotoneSpline(beatMidTimes, zooms, evalTimeSec) : currentBeat.camera.zoom;
+  const camPitch = isMotionActive ? monotoneSpline(beatMidTimes, pitches, evalTimeSec) : currentBeat.camera.pitchX;
+  const camYaw = isMotionActive ? monotoneSpline(beatMidTimes, yaws, evalTimeSec) : currentBeat.camera.yawY;
+  const camRoll = isMotionActive ? monotoneSpline(beatMidTimes, rolls, evalTimeSec) : currentBeat.camera.rollZ;
+  const camZoom = isMotionActive ? monotoneSpline(beatMidTimes, zooms, evalTimeSec) : currentBeat.camera.zoom;
 
   const prevBeat = beatIndex > 0 ? doc.beats[beatIndex - 1] : null;
   const isLastBeat = beatIndex === doc.beats.length - 1;
-  const transitionFrame = isPlaying
+  const transitionFrame = isMotionActive
     ? computeBeatTransitionStyle(
         prevBeat ? prevBeat.transitionOut : null,
         !isLastBeat || doc.format.seamlessLoop ? currentBeat.transitionOut : null,
@@ -1471,6 +1691,29 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 </span>
               </button>
 
+              {selectedLayerIds.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
+                    onClick={() => applyBeatChoreographyStagger('simultaneous')}
+                    title="Animate all elements in this beat simultaneously (delay = 0s)"
+                  >
+                    <span>All at Once</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
+                    onClick={() => applyBeatChoreographyStagger('staggerCascade', 0.22)}
+                    title="Stagger elements sequentially one after another and preview live"
+                  >
+                    <span>1-by-1 Stagger</span>
+                  </button>
+                </>
+              )}
+
               <button
                 type="button"
                 className="m2m-btn"
@@ -1576,7 +1819,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
           }}
         >
           <StageBackgroundRenderer
-            doc={doc}
+            doc={effectiveBeatDoc}
             palette={palette}
             timeSec={evalTimeSec}
             beatIndex={beatIndex}
@@ -1587,13 +1830,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
           {/* Volumetric 3D Pixar-Clay, SDF Hardware, Beveled Text3D & Instanced Worlds Pass */}
           {hasVolumetric3D && (
             <ThreeVolumetricStage
-              doc={doc}
+              doc={effectiveBeatDoc}
               beat={currentBeat}
               palette={palette}
               timeSec={evalTimeSec}
               localSec={localSec}
               localProgress={localProgress}
-              isPlaying={isPlaying}
+              isPlaying={isMotionActive}
               camPitchDeg={camPitch}
               camYawDeg={camYaw}
               camRollDeg={camRoll}
@@ -1707,14 +1950,20 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   !isPlaying && (multiOrderIdx >= 0 || layer.id === selectedLayerId);
                 const isMultiGroup = !isPlaying && selectedLayerIds.length > 1;
                 const isEditing = !isPlaying && layer.id === editingLayerId;
+                const effectiveLayer: StageLayer =
+                  (!layer.exitAnimation || layer.exitAnimation === 'none') &&
+                  currentBeat.childExit &&
+                  currentBeat.childExit !== 'none'
+                    ? { ...layer, exitAnimation: currentBeat.childExit }
+                    : layer;
                 const ent = computeLayerEntranceTransform(
-                  layer,
+                  effectiveLayer,
                   localSec,
-                  isPlaying,
+                  isMotionActive,
                   currentBeat.durationSec
                 );
                 const driftCurve =
-                  isPlaying && layer.easing && layer.easing !== 'auto'
+                  isMotionActive && layer.easing && layer.easing !== 'auto'
                     ? clamp(
                         evaluateLayerEasingCurve(
                           layer.easing,
@@ -1728,13 +1977,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                     : localProgress;
 
                 const driftDx =
-                  isPlaying && layer.motionTarget ? layer.motionTarget.dxPct * driftCurve : 0;
+                  isMotionActive && layer.motionTarget ? layer.motionTarget.dxPct * driftCurve : 0;
                 const driftDy =
-                  isPlaying && layer.motionTarget ? layer.motionTarget.dyPct * driftCurve : 0;
+                  isMotionActive && layer.motionTarget ? layer.motionTarget.dyPct * driftCurve : 0;
                 const driftScale =
-                  isPlaying && layer.motionTarget ? 1 + layer.motionTarget.dScale * driftCurve : 1;
+                  isMotionActive && layer.motionTarget ? 1 + layer.motionTarget.dScale * driftCurve : 1;
                 const driftRot =
-                  isPlaying && layer.motionTarget ? layer.motionTarget.dRotDeg * driftCurve : 0;
+                  isMotionActive && layer.motionTarget ? layer.motionTarget.dRotDeg * driftCurve : 0;
 
                 const finalScale = isEditing ? 1 : layer.scale * ent.scaleMul * driftScale;
                 const finalRot = isEditing ? 0 : layer.rotationDeg + driftRot + ent.rotAddDeg;
@@ -1823,13 +2072,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                     }}
                   >
                     <StageLayerVisual
-                      layer={layer}
-                      doc={doc}
+                      layer={effectiveLayer}
+                      doc={effectiveBeatDoc}
                       palette={palette}
                       mu={mu}
                       localTimeSec={localSec}
                       localProgress={localProgress}
-                      isPlaying={isPlaying}
+                      isPlaying={isMotionActive}
                       isEditing={isEditing}
                       webGlActive={hasVolumetric3D}
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}

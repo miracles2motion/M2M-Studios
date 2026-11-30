@@ -4,12 +4,14 @@ import {
   AlignLeft,
   AlignRight,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Camera,
   Copy,
   Film,
   Lock,
   Palette,
+  Play,
   SlidersHorizontal,
   Trash2,
   Unlock,
@@ -24,6 +26,7 @@ import { HexColorField } from '../shell/HexColorField';
 import {
   aspectRatioSchema,
   backgroundFamilySchema,
+  beatRoleSchema,
   cameraAnglePresetSchema,
   cardWidgetKindSchema,
   dioramaAssemblySchema,
@@ -41,6 +44,7 @@ import {
   type AspectRatio,
   type BackgroundFamily,
   type BackgroundPreset,
+  type BeatRole,
   type CameraAnglePreset,
   type CardWidgetKind,
   type DioramaAssemblyKind,
@@ -89,11 +93,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
+  const selectLayer = useStudioStore((s) => s.selectLayer);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const updateSelectedLayer = useStudioStore((s) => s.updateSelectedLayer);
   const duplicateSelectedLayer = useStudioStore((s) => s.duplicateSelectedLayer);
   const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
   const reorderSelectedLayer = useStudioStore((s) => s.reorderSelectedLayer);
+  const triggerMotionPreview = useStudioStore((s) => s.triggerMotionPreview);
+  const applyBeatChoreographyStagger = useStudioStore((s) => s.applyBeatChoreographyStagger);
   const qaReport = useStudioStore((s) => s.qaReport);
 
   if (!activeProject) return null;
@@ -229,31 +236,528 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
         }}
       >
         {/* ===================================================================
-            1. SELECTED ELEMENT PROPERTIES TAB (Text, Metric, All 20 Widgets, Shapes, Logos)
+            1. SELECTED BEAT OR SELECTED ELEMENT PROPERTIES TAB
            =================================================================== */}
         {activeTab === 'properties' && (
           <>
             {!selectedLayer ? (
-              <div
-                style={{
-                  padding: '16px',
-                  borderRadius: 'var(--m2m-radius-md)',
-                  background: 'var(--m2m-bg-inset)',
-                  border: '1px solid var(--m2m-border-subtle)',
-                  fontSize: '12.5px',
-                  color: 'var(--m2m-text-secondary)',
-                  lineHeight: 1.5,
-                }}
-              >
-                <strong>No Element Selected</strong>
-                <div style={{ marginTop: '4px' }}>
-                  Tap or click any <strong>widget, text, stat, or shape</strong> on Beat 0{beatIdx + 1} to edit its
-                  text, data values, colors, 4-corner scale, and motion properties — or double-tap any element on the
-                  canvas to edit inline.
-                </div>
-              </div>
+              selectedBeat ? (
+                <>
+                  {/* BEAT HEADER & LIVE PREVIEW */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      paddingBottom: '8px',
+                      borderBottom: '1px solid var(--m2m-border-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                      <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
+                        BEAT 0{beatIdx + 1}
+                      </span>
+                      <strong
+                        style={{
+                          fontSize: '12.5px',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {selectedBeat.headline || selectedBeat.role.toUpperCase()}
+                      </strong>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="m2m-btn m2m-btn-primary"
+                      style={{ height: '27px', padding: '0 9px', fontSize: '11px', flexShrink: 0 }}
+                      onClick={() => triggerMotionPreview('beatEntrance')}
+                      title="Play real-time preview of this beat's choreography on stage"
+                    >
+                      <Play size={11} />
+                      <span>Preview Beat</span>
+                    </button>
+                  </div>
+
+                  {/* BEAT IDENTITY, ROLE & DURATION */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: '8px' }}>
+                    <div>
+                      <label className="m2m-label">Beat Label / Note</label>
+                      <input
+                        className="m2m-input"
+                        placeholder={`Scene 0${beatIdx + 1}`}
+                        value={selectedBeat.headline}
+                        onChange={(e) => updateSelectedBeat('Renamed beat label', { headline: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="m2m-label">Narrative Role</label>
+                      <select
+                        className="m2m-select"
+                        value={selectedBeat.role}
+                        onChange={(e) =>
+                          updateSelectedBeat('Changed beat role', { role: e.target.value as BeatRole })
+                        }
+                      >
+                        {beatRoleSchema.options.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>
+                        Beat Duration (Read floor: {readFloor.toFixed(1)}s)
+                      </span>
+                      <span className="m2m-mono">{selectedBeat.durationSec.toFixed(2)}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1.2}
+                      max={8.0}
+                      step={0.1}
+                      value={selectedBeat.durationSec}
+                      onChange={(e) =>
+                        updateSelectedBeat('Adjusted beat duration', { durationSec: Number(e.target.value) })
+                      }
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+
+                  {/* ELEMENT SEQUENCING: ALL AT ONCE vs ONE AT A TIME */}
+                  <div
+                    style={{
+                      padding: '10px',
+                      borderRadius: 'var(--m2m-radius-md)',
+                      background: 'var(--m2m-bg-inset)',
+                      border: '1px solid var(--m2m-border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <span className="m2m-label">ELEMENT TIMING (ALL AT ONCE VS ONE AT A TIME)</span>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '5px' }}>
+                      {(
+                        [
+                          { id: 'simultaneous', label: 'All at Once', hint: '0s simultaneous' },
+                          { id: 'staggerCascade', label: 'One at a Time', hint: 'Smooth cascade' },
+                          { id: 'sequentialHold', label: 'Step-by-Step', hint: 'Full hold beats' },
+                        ] as Array<{
+                          id: 'simultaneous' | 'staggerCascade' | 'sequentialHold';
+                          label: string;
+                          hint: string;
+                        }>
+                      ).map((opt) => {
+                        const active = (selectedBeat.staggerMode ?? 'staggerCascade') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className="m2m-btn"
+                            onClick={() =>
+                              applyBeatChoreographyStagger(opt.id, selectedBeat.staggerStepSec ?? 0.22)
+                            }
+                            style={{
+                              padding: '6px 4px',
+                              fontSize: '11px',
+                              fontWeight: active ? 700 : 500,
+                              borderColor: active ? 'var(--m2m-border-accent)' : undefined,
+                              background: active ? 'var(--m2m-accent-soft)' : undefined,
+                              justifyContent: 'center',
+                            }}
+                            title={opt.hint}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {(selectedBeat.staggerMode ?? 'staggerCascade') !== 'simultaneous' && (
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                          <span style={{ color: 'var(--m2m-text-secondary)' }}>Stagger Gap Between Elements</span>
+                          <span className="m2m-mono">{(selectedBeat.staggerStepSec ?? 0.22).toFixed(2)}s</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.08}
+                          max={0.85}
+                          step={0.04}
+                          value={selectedBeat.staggerStepSec ?? 0.22}
+                          onChange={(e) =>
+                            applyBeatChoreographyStagger(
+                              selectedBeat.staggerMode === 'sequentialHold'
+                                ? 'sequentialHold'
+                                : 'staggerCascade',
+                              Number(e.target.value)
+                            )
+                          }
+                          style={{ width: '100%' }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* SHARED CHILD ENTRANCE & EXIT INHERITANCE */}
+                  <div
+                    style={{
+                      padding: '10px',
+                      borderRadius: 'var(--m2m-radius-md)',
+                      background: 'var(--m2m-bg-inset)',
+                      border: '1px solid var(--m2m-border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="m2m-label">SHARED CHILD ENTRANCE & BEAT EXIT</span>
+                      <button
+                        type="button"
+                        className="m2m-btn"
+                        style={{ height: '23px', padding: '0 7px', fontSize: '10.5px' }}
+                        onClick={() => triggerMotionPreview('layerExit')}
+                      >
+                        <Play size={10} /> Preview Exit
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div>
+                        <label className="m2m-label">Apply Entrance to All</label>
+                        <select
+                          className="m2m-select"
+                          value={selectedBeat.childEntrance ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value as LayerEntrance | '';
+                            if (!val) {
+                              updateSelectedBeat('Cleared shared child entrance', { childEntrance: undefined });
+                              return;
+                            }
+                            mutateDoc('beat_child_entrance', `Set all Beat 0${beatIdx + 1} layers to ${val}`, (d) => ({
+                              ...d,
+                              beats: d.beats.map((b) =>
+                                b.id === selectedBeat.id
+                                  ? {
+                                      ...b,
+                                      childEntrance: val,
+                                      layers: b.layers.map((l) => ({ ...l, entrance: val })),
+                                    }
+                                  : b
+                              ),
+                            }));
+                            triggerMotionPreview('beatEntrance');
+                          }}
+                        >
+                          <option value="">Individual Per-Element</option>
+                          {layerEntranceSchema.options.map((en) => (
+                            <option key={en} value={en}>
+                              {en}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="m2m-label">Shared Child Exit</label>
+                        <select
+                          className="m2m-select"
+                          value={selectedBeat.childExit ?? 'none'}
+                          onChange={(e) => {
+                            const nextExit = e.target.value as LayerExit;
+                            updateSelectedBeat(`Set Beat 0${beatIdx + 1} shared exit to ${nextExit}`, {
+                              childExit: nextExit,
+                            });
+                            if (nextExit !== 'none') triggerMotionPreview('layerExit');
+                          }}
+                        >
+                          {layerExitSchema.options.map((ex) => (
+                            <option key={ex} value={ex}>
+                              {ex === 'none'
+                                ? 'None (Hold Until Cut)'
+                                : ex === 'fadeOut'
+                                ? 'Smooth Fade Out'
+                                : ex === 'slideUpOut'
+                                ? 'Slide Up Out'
+                                : ex === 'slideDownOut'
+                                ? 'Slide Down Out'
+                                : ex === 'scaleShrinkOut'
+                                ? 'Scale Shrink Out'
+                                : ex === 'zoomPopOut'
+                                ? 'Zoom Pop Out'
+                                : 'Blur Dissolve Out'}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'var(--m2m-text-muted)', lineHeight: 1.4 }}>
+                      Child layers set to <strong>Inherit Beat Exit</strong> automatically animate out together with Shared Child Exit, or can override their own exit individually.
+                    </div>
+                  </div>
+
+                  {/* BEAT TRANSITION OUT & MORPH CONTINUITY */}
+                  <div
+                    style={{
+                      padding: '10px',
+                      borderRadius: 'var(--m2m-radius-md)',
+                      background: 'var(--m2m-bg-inset)',
+                      border: '1px solid var(--m2m-border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="m2m-label">BEAT TRANSITION & MORPH CONTINUITY</span>
+                      <button
+                        type="button"
+                        className="m2m-btn"
+                        style={{ height: '23px', padding: '0 7px', fontSize: '10.5px' }}
+                        onClick={() => triggerMotionPreview('beatTransition')}
+                      >
+                        <Play size={10} /> Preview Cut
+                      </button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px' }}>
+                      <div>
+                        <label className="m2m-label">Transition Into Next Beat</label>
+                        <select
+                          className="m2m-select"
+                          value={selectedBeat.transitionOut}
+                          onChange={(e) => {
+                            const nextTr = e.target.value as TransitionPreset;
+                            updateSelectedBeat('Changed beat transition out', { transitionOut: nextTr });
+                            triggerMotionPreview('beatTransition');
+                          }}
+                        >
+                          {transitionPresetSchema.options.map((tr) => (
+                            <option key={tr} value={tr}>
+                              {tr === 'magicMoveMorph'
+                                ? 'magicMoveMorph (Shared Morph)'
+                                : tr === 'floodShapeMorph'
+                                ? 'floodShapeMorph (Color Flood)'
+                                : tr === 'zPortalFlyThrough'
+                                ? 'zPortalFlyThrough (Z-Portal Zoom)'
+                                : tr}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="m2m-label">Morph Link ID</label>
+                        <input
+                          className="m2m-input m2m-mono"
+                          placeholder="hero-card"
+                          value={selectedBeat.morphId ?? ''}
+                          onChange={(e) =>
+                            updateSelectedBeat('Updated beat morphId', {
+                              morphId: e.target.value || undefined,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* PER-BEAT CUSTOM BACKGROUND OVERRIDE */}
+                  <div
+                    style={{
+                      padding: '10px',
+                      borderRadius: 'var(--m2m-radius-md)',
+                      background: 'var(--m2m-bg-inset)',
+                      border: '1px solid var(--m2m-border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="m2m-label">BEAT BACKGROUND</span>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedBeat.backgroundOverride?.enabled)}
+                          onChange={(e) =>
+                            updateSelectedBeat('Toggled per-beat custom background', {
+                              backgroundOverride: {
+                                enabled: e.target.checked,
+                                stageMood: selectedBeat.backgroundOverride?.stageMood ?? doc.background.stageMood,
+                                family: selectedBeat.backgroundOverride?.family ?? doc.background.family,
+                                preset: selectedBeat.backgroundOverride?.preset ?? doc.background.preset,
+                              },
+                            })
+                          }
+                        />
+                        <span>Custom for Beat 0{beatIdx + 1}</span>
+                      </label>
+                    </div>
+
+                    {selectedBeat.backgroundOverride?.enabled && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div>
+                          <label className="m2m-label">Beat Mood</label>
+                          <select
+                            className="m2m-select"
+                            value={selectedBeat.backgroundOverride.stageMood ?? doc.background.stageMood}
+                            onChange={(e) =>
+                              updateSelectedBeat('Changed beat background mood', {
+                                backgroundOverride: {
+                                  ...selectedBeat.backgroundOverride!,
+                                  stageMood: e.target.value as StageMood,
+                                },
+                              })
+                            }
+                          >
+                            {stageMoodSchema.options.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="m2m-label">Beat Backdrop Style</label>
+                          <select
+                            className="m2m-select"
+                            value={selectedBeat.backgroundOverride.family ?? doc.background.family}
+                            onChange={(e) => {
+                              const nextFam = e.target.value as BackgroundFamily;
+                              const firstPreset = BACKGROUND_PRESETS_BY_FAMILY[nextFam]?.[0]?.id ?? 'swissGrid';
+                              updateSelectedBeat('Changed beat background style', {
+                                backgroundOverride: {
+                                  ...selectedBeat.backgroundOverride!,
+                                  family: nextFam,
+                                  preset: firstPreset,
+                                },
+                              });
+                            }}
+                          >
+                            {backgroundFamilySchema.options.map((fam) => (
+                              <option key={fam} value={fam}>
+                                {fam}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <label className="m2m-label">Beat Backdrop Preset</label>
+                          <select
+                            className="m2m-select"
+                            value={selectedBeat.backgroundOverride.preset ?? doc.background.preset}
+                            onChange={(e) =>
+                              updateSelectedBeat('Changed beat background preset', {
+                                backgroundOverride: {
+                                  ...selectedBeat.backgroundOverride!,
+                                  preset: e.target.value as BackgroundPreset,
+                                },
+                              })
+                            }
+                          >
+                            {(
+                              BACKGROUND_PRESETS_BY_FAMILY[
+                                selectedBeat.backgroundOverride.family ?? doc.background.family
+                              ] ?? []
+                            ).map((pr) => (
+                              <option key={pr.id} value={pr.id}>
+                                {pr.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* VOICEOVER LINE */}
+                  <div>
+                    <label className="m2m-label">Beat Voiceover / Narration Script</label>
+                    <textarea
+                      className="m2m-textarea"
+                      rows={2}
+                      value={selectedBeat.voiceoverLine}
+                      onChange={(e) => updateSelectedBeat('Edited beat voiceover line', { voiceoverLine: e.target.value })}
+                    />
+                  </div>
+
+                  {/* QUICK JUMP TO CHILD ELEMENTS IN THIS BEAT */}
+                  {selectedBeat.layers.length > 0 && (
+                    <div>
+                      <span className="m2m-label">CHILD ELEMENTS IN BEAT 0{beatIdx + 1} (CLICK TO EDIT)</span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginTop: '6px' }}>
+                        {selectedBeat.layers.map((ly, li) => (
+                          <button
+                            key={ly.id}
+                            type="button"
+                            className="m2m-btn"
+                            onClick={() => selectLayer(ly.id)}
+                            style={{
+                              justifyContent: 'space-between',
+                              padding: '7px 9px',
+                              fontSize: '11.5px',
+                            }}
+                          >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                              <span className="m2m-badge m2m-mono" style={{ fontSize: '9.5px' }}>
+                                {li + 1} · {ly.kind}
+                              </span>
+                              <span
+                                style={{
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {ly.name}
+                              </span>
+                            </span>
+                            <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-muted)' }}>
+                              +{ly.delaySec.toFixed(2)}s · {ly.entrance}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : null
             ) : (
               <>
+                {/* Breadcrumb back to Parent Beat Settings */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    style={{ height: '24px', padding: '0 8px', fontSize: '11px' }}
+                    onClick={() => selectLayer(null)}
+                    title="Inspect Beat-level choreography, shared exit, transition & custom background"
+                  >
+                    <ArrowLeft size={11} />
+                    <span>Beat 0{beatIdx + 1} Settings</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    style={{ height: '24px', padding: '0 8px', fontSize: '11px' }}
+                    onClick={() => triggerMotionPreview('layerEntrance', selectedLayer.id)}
+                    title="Replay this element's animation live on stage"
+                  >
+                    <Play size={10} />
+                    <span>Preview Motion</span>
+                  </button>
+                </div>
+
                 {/* Layer Identity + Lock / Order / Duplicate / Delete Toolbar */}
                 <div
                   style={{
@@ -991,12 +1495,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 </div>
 
                 {/* D. ENTRANCE, EASING CURVES, MARQUEE / LOOP & EXIT MOTION */}
-                <span className="m2m-label" style={{ marginTop: '2px' }}>
-                  ENTRANCE, EASING, LOOP & EXIT MOTION
-                </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
+                  <span className="m2m-label">ENTRANCE, KINETIC TEXT & EXIT MOTION</span>
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      style={{ height: '22px', padding: '0 7px', fontSize: '10.5px' }}
+                      onClick={() => triggerMotionPreview('layerEntrance', selectedLayer.id)}
+                      title="Preview entrance animation live on canvas"
+                    >
+                      <Play size={10} /> In
+                    </button>
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      style={{ height: '22px', padding: '0 7px', fontSize: '10.5px' }}
+                      onClick={() => triggerMotionPreview('layerExit', selectedLayer.id)}
+                      title="Preview exit animation live on canvas"
+                    >
+                      <Play size={10} /> Out
+                    </button>
+                  </div>
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px' }}>
                   <div>
-                    <label className="m2m-label">Entrance Style</label>
+                    <label className="m2m-label">Entrance / Kinetic Text</label>
                     <select
                       className="m2m-select"
                       value={selectedLayer.entrance}
@@ -1006,15 +1530,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                         })
                       }
                     >
-                      {layerEntranceSchema.options.map((en) => (
-                        <option key={en} value={en}>
-                          {en === 'marqueeScroll'
-                            ? 'marqueeScroll (Ticker)'
-                            : en === 'elasticPop'
-                            ? 'elasticPop (Bounce)'
-                            : en}
-                        </option>
-                      ))}
+                      <optgroup label="Kinetic Text Transitions">
+                        <option value="typewriter">Typewriter Reveal (▍)</option>
+                        <option value="wordStagger">Word-by-Word Stagger</option>
+                        <option value="letterWave">Letter Wave Cascade</option>
+                        <option value="scrambleDecode">Cipher Scramble Decode</option>
+                        <option value="highlightSweep">Highlight Marker Sweep</option>
+                        <option value="wordBlurRise">Editorial Blur + Rise</option>
+                        <option value="editorialMaskSlide">Editorial Mask Wipe</option>
+                        <option value="marqueeScroll">Continuous Marquee Ticker</option>
+                      </optgroup>
+                      <optgroup label="Spatial & Physics Entrances">
+                        <option value="popSpring">Pop Spring</option>
+                        <option value="elasticPop">Elastic Pop (Bounce)</option>
+                        <option value="scaleSnapLock">Scale Snap Lock</option>
+                        <option value="focusPull">Focus Pull Blur</option>
+                        <option value="slideLeft">Slide From Left</option>
+                        <option value="slideRight">Slide From Right</option>
+                        <option value="slideUp">Slide Up</option>
+                        <option value="slideDown">Slide Down</option>
+                        <option value="dropBounce">Drop & Bounce</option>
+                        <option value="none">None (Instant)</option>
+                      </optgroup>
                     </select>
                   </div>
 
@@ -1159,7 +1696,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                       {layerExitSchema.options.map((ex) => (
                         <option key={ex} value={ex}>
                           {ex === 'none'
-                            ? 'None (Hold Until Cut)'
+                            ? selectedBeat?.childExit && selectedBeat.childExit !== 'none'
+                              ? `Inherit Beat Exit (${selectedBeat.childExit})`
+                              : 'Inherit Beat (Hold Until Cut)'
                             : ex === 'fadeOut'
                             ? 'Smooth Fade Out'
                             : ex === 'slideUpOut'
@@ -1168,6 +1707,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                             ? 'Slide Down Out'
                             : ex === 'scaleShrinkOut'
                             ? 'Scale Shrink Out'
+                            : ex === 'zoomPopOut'
+                            ? 'Zoom Pop Out'
                             : 'Blur Dissolve Out'}
                         </option>
                       ))}

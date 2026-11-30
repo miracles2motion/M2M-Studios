@@ -18,6 +18,7 @@ import {
   backgroundFamilySchema,
   backgroundPresetSchema,
   beatRoleSchema,
+  beatStaggerModeSchema,
   cameraAnglePresetSchema,
   cardWidgetKindSchema,
   dioramaAssemblySchema,
@@ -131,7 +132,7 @@ export const CameraShotComp = defineComponent({
 export const TextLayerComp = defineComponent({
   name: 'TextLayer',
   description:
-    '2D kinetic typography block (supports infinite Marquee ticker too!). Wrap 1-2 key impact words in *asterisks* for brand accent color, ~tilde~ for underline, and / for intentional line breaks. Roles: "hero"|"title"|"subtitle"|"caption"|"monoLabel". colorTone: "primary"|"secondary"|"accent"|"custom". entrance (12): "wordBlurRise"|"editorialMaskSlide"|"scaleSnapLock"|"focusPull"|"slideLeft"|"slideRight"|"slideUp"|"slideDown"|"dropBounce"|"popSpring"|"elasticPop"|"marqueeScroll"|"none". Optional delaySec (0..2.5s), fontWeight (400..900), customColor, easing ("auto"|"easeOut"|"easeIn"|"easeInOut"|"springGentle"|"springBouncy"|"overshootSnap"|"elasticBounce"|"linear"), loopMotion ("none"|"marqueeLeft"|"marqueeRight"|"floatIdle"|"pulseBreath"|"pendulumSway"), exitAnimation ("none"|"fadeOut"|"slideUpOut"|"slideDownOut"|"scaleShrinkOut"|"blurDissolveOut"), entranceDurationSec (0.15..2.5s), loopSpeed (0.2..3.5).',
+    '2D kinetic typography block (supports Typewriter, Word Stagger, Letter Wave, Cipher Scramble, Highlight Sweep & Marquee!). Wrap 1-2 key impact words in *asterisks* for brand accent color, ~tilde~ for underline, and / for intentional line breaks. Roles: "hero"|"title"|"subtitle"|"caption"|"monoLabel". colorTone: "primary"|"secondary"|"accent"|"custom". entrance (18): "typewriter"|"wordStagger"|"letterWave"|"scrambleDecode"|"highlightSweep"|"wordBlurRise"|"editorialMaskSlide"|"scaleSnapLock"|"focusPull"|"slideLeft"|"slideRight"|"slideUp"|"slideDown"|"dropBounce"|"popSpring"|"elasticPop"|"marqueeScroll"|"none". Optional delaySec (0..2.5s), fontWeight (400..900), customColor, easing ("auto"|"easeOut"|"easeIn"|"easeInOut"|"springGentle"|"springBouncy"|"overshootSnap"|"elasticBounce"|"linear"), loopMotion ("none"|"marqueeLeft"|"marqueeRight"|"floatIdle"|"pulseBreath"|"pendulumSway"), exitAnimation ("none"|"fadeOut"|"slideUpOut"|"slideDownOut"|"scaleShrinkOut"|"blurDissolveOut"|"zoomPopOut"), entranceDurationSec (0.15..2.5s), loopSpeed (0.2..3.5).',
   props: z.object({
     text: z.string(),
     textRole: z.string().optional(),
@@ -192,6 +193,7 @@ export const WidgetLayerComp = defineComponent({
     easing: z.string().optional(),
     loopMotion: z.string().optional(),
     exitAnimation: z.string().optional(),
+    delaySec: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -248,7 +250,7 @@ const AnyStageLayerRef = z.union([
 export const BeatComp = defineComponent({
   name: 'Beat',
   description:
-    'One timed scene shot on the timeline. role: "hook"|"premise"|"mechanism"|"rule"|"consequence"|"cta". durationSec: snappy 2.6..3.8s (average ~3.2s; NEVER make slow 5.0s slides — add more beats for longer films!). Exact transitionOut (13): "zPortalFlyThrough"|"whipPanDirectional"|"magicMoveMorph"|"floodShapeMorph"|"focusRackDissolve"|"verticalEditorialPush"|"edgeOnOrbitSwap"|"hingedDepthSwing"|"softScaleThrough"|"splitColumnShutter"|"baselineMaskWipe"|"blurCrossfade"|"worldCameraContinuous". Vary transitions across beats!',
+    'One timed scene shot on the timeline. role: "hook"|"premise"|"mechanism"|"rule"|"consequence"|"cta". durationSec: snappy 2.6..3.8s (average ~3.2s; NEVER make slow 5.0s slides — add more beats for longer films!). Exact transitionOut (13): "zPortalFlyThrough"|"whipPanDirectional"|"magicMoveMorph"|"floodShapeMorph"|"focusRackDissolve"|"verticalEditorialPush"|"edgeOnOrbitSwap"|"hingedDepthSwing"|"softScaleThrough"|"splitColumnShutter"|"baselineMaskWipe"|"blurCrossfade"|"worldCameraContinuous". Optional morphId, staggerMode ("simultaneous"|"staggerCascade"|"sequentialHold"), childExit ("none"|"fadeOut"|"slideUpOut"|"slideDownOut"|"scaleShrinkOut"|"blurDissolveOut"|"zoomPopOut"), bgMood ("darkObsidian"|"editorialCream"|"brandTinted"|"electricGradient").',
   props: z.object({
     role: z.string(),
     durationSec: z.number(),
@@ -257,6 +259,9 @@ export const BeatComp = defineComponent({
     camera: z.optional(CameraShotComp.ref),
     voiceoverLine: z.string().optional(),
     morphId: z.string().optional(),
+    staggerMode: z.string().optional(),
+    childExit: z.string().optional(),
+    bgMood: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -692,11 +697,9 @@ function mapLayerNode(
     );
     const entrance = pickEnum(layerEntranceSchema.options, p.entrance, 'wordBlurRise');
     const resolvedDelay =
-      typeof p.delaySec === 'number' && p.delaySec >= 0 && p.delaySec <= 3
+      typeof p.delaySec === 'number' && p.delaySec >= 0 && p.delaySec <= 4
         ? p.delaySec
-        : role === 'subtitle' || textSlotIndex > 0
-        ? 0.16
-        : 0;
+        : Number(Math.min(1.2, layerIndex * 0.16).toFixed(2));
     const resolvedWeight =
       typeof p.fontWeight === 'number' && p.fontWeight >= 300 && p.fontWeight <= 900
         ? Math.round(p.fontWeight)
@@ -824,7 +827,10 @@ function mapLayerNode(
       easing: commonEasing,
       loopMotion: commonLoopMotion,
       exitAnimation: commonExitAnimation,
-      delaySec: layerIndex > 0 ? 0.16 : 0,
+      delaySec:
+        typeof p.delaySec === 'number' && p.delaySec >= 0 && p.delaySec <= 4
+          ? p.delaySec
+          : Number(Math.min(1.4, layerIndex * 0.18).toFixed(2)),
     });
   }
 
@@ -1240,10 +1246,41 @@ export function compileOpenUILangToDoc(opts: {
       priorBeat?.camera.preset ?? 'gentleDrift'
     );
 
+    const staggerMode = pickEnum(
+      beatStaggerModeSchema.options,
+      bp.staggerMode,
+      priorBeat?.staggerMode ?? 'staggerCascade'
+    );
+    const childExit = pickEnum(
+      layerExitSchema.options,
+      bp.childExit,
+      priorBeat?.childExit ?? 'none'
+    );
     const rawLayerEls = Array.isArray(bp.layers) ? bp.layers.filter(isElementNode) : [];
-    const layers: StageLayer[] = rawLayerEls
+    const mappedLayers: StageLayer[] = rawLayerEls
       .map((lEl, lIdx) => mapLayerNode(lEl, bIdx, lIdx, rawLayerEls, aspect))
       .filter((x): x is StageLayer => x !== null);
+
+    const layers: StageLayer[] =
+      bp.staggerMode === 'simultaneous'
+        ? mappedLayers.map((l) => ({ ...l, delaySec: 0 }))
+        : bp.staggerMode === 'sequentialHold'
+        ? mappedLayers.map((l, idx) => ({ ...l, delaySec: Number((idx * 0.55).toFixed(2)) }))
+        : mappedLayers;
+
+    const backgroundOverride =
+      typeof bp.bgMood === 'string' && bp.bgMood.trim()
+        ? {
+            enabled: true,
+            stageMood: pickEnum(
+              stageMoodSchema.options,
+              bp.bgMood,
+              priorBeat?.backgroundOverride?.stageMood ?? opts.baseDoc.background.stageMood
+            ),
+            family: priorBeat?.backgroundOverride?.family ?? opts.baseDoc.background.family,
+            preset: priorBeat?.backgroundOverride?.preset ?? opts.baseDoc.background.preset,
+          }
+        : priorBeat?.backgroundOverride;
 
     const has3D = layers.some((l) => l.kind === 'model3d');
 
@@ -1260,8 +1297,13 @@ export function compileOpenUILangToDoc(opts: {
       layout: 'autoReflow',
       cardWidget: 'none',
       isHero: role === 'hook' || has3D,
-      morphId: typeof bp.morphId === 'string' && bp.morphId.trim() ? bp.morphId : undefined,
+      morphId: typeof bp.morphId === 'string' && bp.morphId.trim() ? bp.morphId : priorBeat?.morphId,
       transitionOut,
+      childEntrance: priorBeat?.childEntrance,
+      childExit,
+      staggerMode,
+      staggerStepSec: priorBeat?.staggerStepSec ?? 0.22,
+      backgroundOverride,
       camera: {
         preset: camPreset,
         pitchX: typeof cp.pitchX === 'number' ? cp.pitchX : priorBeat?.camera.pitchX ?? 0,

@@ -1,4 +1,4 @@
-import { isDarkStageMood, type MotionDoc } from '../types/motionDoc';
+import { isDarkStageMood, type BeatNode, type MotionDoc } from '../types/motionDoc';
 
 export interface AccessibleStagePalette {
   isDarkStage: boolean;
@@ -81,9 +81,31 @@ export function ensureMinContrast(fgHex: string, bgHex: string, minRatio: number
   return rgbToHex(targetRgb[0], targetRgb[1], targetRgb[2]);
 }
 
-export function resolveAccessibleStagePalette(doc: MotionDoc): AccessibleStagePalette {
-  const { stageMood, counterLightTone } = doc.background;
-  const { brandKit } = doc;
+/**
+ * Returns a MotionDoc with `beat.backgroundOverride` merged into `doc.background` when
+ * `beat.backgroundOverride.enabled === true`, allowing per-beat custom backgrounds while
+ * defaulting cleanly to the global film background.
+ */
+export function resolveBeatEffectiveDoc(doc: MotionDoc, beat?: BeatNode | null): MotionDoc {
+  if (!beat?.backgroundOverride?.enabled) return doc;
+  return {
+    ...doc,
+    background: {
+      ...doc.background,
+      stageMood: beat.backgroundOverride.stageMood,
+      family: beat.backgroundOverride.family,
+      preset: beat.backgroundOverride.preset,
+    },
+  };
+}
+
+export function resolveAccessibleStagePalette(
+  doc: MotionDoc,
+  beat?: BeatNode | null
+): AccessibleStagePalette {
+  const effectiveDoc = resolveBeatEffectiveDoc(doc, beat);
+  const { stageMood, counterLightTone } = effectiveDoc.background;
+  const { brandKit } = effectiveDoc;
   const isDarkStage = isDarkStageMood(stageMood);
 
   let bgBaseHex = brandKit.paperWarm || '#F6F5F0';

@@ -257,6 +257,11 @@ export const layerEntranceSchema = z.enum([
   'editorialMaskSlide',
   'scaleSnapLock',
   'focusPull',
+  'typewriter',
+  'wordStagger',
+  'letterWave',
+  'scrambleDecode',
+  'highlightSweep',
   'slideLeft',
   'slideRight',
   'slideUp',
@@ -289,8 +294,25 @@ export const layerExitSchema = z.enum([
   'slideDownOut',
   'scaleShrinkOut',
   'blurDissolveOut',
+  'zoomPopOut',
 ]);
 export type LayerExit = z.infer<typeof layerExitSchema>;
+
+export const beatStaggerModeSchema = z.enum([
+  'manual',
+  'simultaneous',
+  'staggerCascade',
+  'sequentialHold',
+]);
+export type BeatStaggerMode = z.infer<typeof beatStaggerModeSchema>;
+
+export const beatBackgroundOverrideSchema = z.object({
+  enabled: z.boolean().default(false),
+  stageMood: stageMoodSchema.default('obsidianInk'),
+  family: backgroundFamilySchema.default('shader'),
+  preset: backgroundPresetSchema.default('volumetricGodRays'),
+});
+export type BeatBackgroundOverride = z.infer<typeof beatBackgroundOverrideSchema>;
 
 export const layerLoopMotionSchema = z.enum([
   'none',
@@ -454,6 +476,11 @@ export const beatNodeSchema = z.object({
   isHero: z.boolean().default(false),
   morphId: z.string().max(40).optional(),
   transitionOut: transitionPresetSchema.default('blurCrossfade'),
+  childEntrance: layerEntranceSchema.optional(),
+  childExit: layerExitSchema.optional(),
+  staggerMode: beatStaggerModeSchema.optional(),
+  staggerStepSec: z.number().min(0.05).max(2.0).optional(),
+  backgroundOverride: beatBackgroundOverrideSchema.optional(),
   camera: cameraRigSchema.default({}),
   locked: z.boolean().default(false),
 });

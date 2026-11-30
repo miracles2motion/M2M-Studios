@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { normalizeMotionDoc, resolvePixelDimensions, type MotionDoc } from '../types/motionDoc';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
-import { resolveAccessibleStagePalette } from './stageContrast';
+import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from './stageContrast';
 import { StageLayerVisual } from './StageViewport';
 
 interface MiniStageThumbnailProps {
@@ -97,7 +97,8 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
 
   const localSec = Math.max(0, simTime - acc);
   const localProgress = Math.min(1, localSec / Math.max(0.1, activeBeat.durationSec));
-  const palette = resolveAccessibleStagePalette(doc);
+  const effectiveDoc = resolveBeatEffectiveDoc(doc, activeBeat);
+  const palette = resolveAccessibleStagePalette(doc, activeBeat);
 
   return (
     <div
@@ -147,7 +148,7 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
           }}
         >
           <StageBackgroundRenderer
-            doc={doc}
+            doc={effectiveDoc}
             palette={palette}
             timeSec={simTime}
             beatIndex={beatIdx}

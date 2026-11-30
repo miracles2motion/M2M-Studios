@@ -318,8 +318,18 @@ export const StudioEditor: React.FC = () => {
               </button>
             </div>
 
-            <div style={{ flex: 1, minHeight: 0 }}>
-              {desktopLeftTab === 'add' ? <ComponentPalette /> : <AgentRailPanel />}
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+              {desktopLeftTab === 'add' && <ComponentPalette />}
+              <div
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  display: desktopLeftTab === 'director' ? 'flex' : 'none',
+                  flexDirection: 'column',
+                }}
+              >
+                <AgentRailPanel />
+              </div>
             </div>
           </aside>
 
@@ -558,11 +568,20 @@ export const StudioEditor: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ flex: 1, overflow: 'hidden' }}>
+        <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           {mobileActiveTab === 'add' && <ComponentPalette />}
           {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" />}
           {mobileActiveTab === 'beats' && <TimelineDock compact />}
-          {mobileActiveTab === 'director' && <AgentRailPanel />}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: mobileActiveTab === 'director' ? 'flex' : 'none',
+              flexDirection: 'column',
+            }}
+          >
+            <AgentRailPanel />
+          </div>
           {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" />}
           {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" />}
           {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" />}

@@ -1241,11 +1241,18 @@ export const AgentRailPanel: React.FC = () => {
       abortRef.current = controller;
       let lastUiFlush = 0;
       let stageStreamStarted = false;
+      let latestAcc = '';
+      let receivedVisibleText = false;
+      const streamStartedAt = Date.now();
 
-      const handleStreamText = (acc: string) => {
+      const flushParsedStream = (acc: string, force = false) => {
+        latestAcc = acc;
         const now = performance.now();
-        if (now - lastUiFlush < 65) return;
+        if (!force && now - lastUiFlush < 65) return;
         lastUiFlush = now;
+        if (acc.trim().length > 0) {
+          receivedVisibleText = true;
+        }
 
         const parsed = parseCoDirectorStream(acc);
         if (parsed.actionKind === 'storyboard' || parsed.actionKind === 'directions') {
@@ -1286,68 +1293,95 @@ export const AgentRailPanel: React.FC = () => {
         }
       };
 
-      let outcome = await streamByokOpenUI({
-        byok,
-        system: systemPrompt,
-        userPrompt: contextualUserPrompt,
-        imageDataUrl: visionImageDataUrl ?? undefined,
-        temperature: 0.35,
-        signal: controller.signal,
-        onReasoning: (chars) => {
-          if (chars > 120) {
-            setStatusLabel(
-              `Reasoning (${chars.toLocaleString()} chars) via ${activePreset.name}...`
-            );
-          }
-        },
-        onText: handleStreamText,
-      });
+      const handleStreamText = (acc: string) => flushParsedStream(acc, false);
 
-      // Automatic Vision -> Text-Only fallback if a provider endpoint rejects multimodal image_url (400 / 415 / 422)
-      if (
-        !outcome.ok &&
-        !outcome.aborted &&
-        !controller.signal.aborted &&
-        visionImageDataUrl &&
-        (outcome.httpStatus === 400 || outcome.httpStatus === 415 || outcome.httpStatus === 422)
-      ) {
-        markEndpointTextOnly(byok.providerId, byok.model);
-        setStatusLabel(`Switching ${byok.model} to 2D spatial radar mode...`);
+      // Tab-wake & silent-thinking resilience: immediately flush buffered SSE text when
+      // returning to the browser tab, and tick elapsed seconds during deep reasoning turns!
+      const onVisibilityWake = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible' && latestAcc) {
+          flushParsedStream(latestAcc, true);
+        }
+      };
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onVisibilityWake);
+      }
+      const heartbeatTimer = setInterval(() => {
+        if (receivedVisibleText) return;
+        const sec = Math.max(1, Math.round((Date.now() - streamStartedAt) / 1000));
+        setStatusLabel(`Thinking (${sec}s) via ${activePreset.name} (${byok.model})...`);
+      }, 1000);
+
+      let outcome;
+      try {
         outcome = await streamByokOpenUI({
           byok,
-          system: buildCoDirectorSystemPrompt({
-            project: currentProj,
-            selectedBeatId,
-            selectedLayerId,
-            userPrompt: trimmed,
-            hasVisionImageAttached: false,
-          }),
+          system: systemPrompt,
           userPrompt: contextualUserPrompt,
+          imageDataUrl: visionImageDataUrl ?? undefined,
           temperature: 0.35,
           signal: controller.signal,
+          onReasoning: (chars) => {
+            if (chars > 120) {
+              const sec = Math.max(1, Math.round((Date.now() - streamStartedAt) / 1000));
+              setStatusLabel(
+                `Reasoning (${chars.toLocaleString()} chars · ${sec}s) via ${activePreset.name}...`
+              );
+            }
+          },
           onText: handleStreamText,
         });
-      }
 
-      // Automatic concise-delta recovery if a heavy reasoning model hit empty_stream or transient 502/503/504
-      if (
-        !outcome.ok &&
-        !outcome.aborted &&
-        !controller.signal.aborted &&
-        (outcome.error?.code === 'empty_stream' ||
-          outcome.httpStatus === 502 ||
-          outcome.httpStatus === 503 ||
-          outcome.httpStatus === 504)
-      ) {
-        setStatusLabel(`Retrying concise stream via ${activePreset.name}...`);
-        outcome = await streamByokOpenUI({
-          byok,
-          system: `detailed thinking off\n\n${systemPrompt}`,
-          userPrompt: `${contextualUserPrompt}\n\nIMPORTANT: Skip long internal thinking and stream your concise reply immediately. If updating the stage, emit ONLY the modified OpenUI statements inside \`\`\`openui-stage (surgical delta — do NOT re-emit unchanged beats or cameras!).`,
-          temperature: 0.25,
-          signal: controller.signal,
-          onText: handleStreamText,
-        });
+        // Automatic Vision -> Text-Only fallback if a provider endpoint rejects multimodal image_url (400 / 415 / 422)
+        if (
+          !outcome.ok &&
+          !outcome.aborted &&
+          !controller.signal.aborted &&
+          visionImageDataUrl &&
+          (outcome.httpStatus === 400 || outcome.httpStatus === 415 || outcome.httpStatus === 422)
+        ) {
+          markEndpointTextOnly(byok.providerId, byok.model);
+          setStatusLabel(`Switching ${byok.model} to 2D spatial radar mode...`);
+          outcome = await streamByokOpenUI({
+            byok,
+            system: buildCoDirectorSystemPrompt({
+              project: currentProj,
+              selectedBeatId,
+              selectedLayerId,
+              userPrompt: trimmed,
+              hasVisionImageAttached: false,
+            }),
+            userPrompt: contextualUserPrompt,
+            temperature: 0.35,
+            signal: controller.signal,
+            onText: handleStreamText,
+          });
+        }
+
+        // Automatic concise-delta recovery if a heavy reasoning model hit empty_stream or transient 502/503/504
+        if (
+          !outcome.ok &&
+          !outcome.aborted &&
+          !controller.signal.aborted &&
+          (outcome.error?.code === 'empty_stream' ||
+            outcome.httpStatus === 502 ||
+            outcome.httpStatus === 503 ||
+            outcome.httpStatus === 504)
+        ) {
+          setStatusLabel(`Retrying concise stream via ${activePreset.name}...`);
+          outcome = await streamByokOpenUI({
+            byok,
+            system: `detailed thinking off\n\n${systemPrompt}`,
+            userPrompt: `${contextualUserPrompt}\n\nIMPORTANT: Skip long internal thinking and stream your concise reply immediately. If updating the stage, emit ONLY the modified OpenUI statements inside \`\`\`openui-stage (surgical delta — do NOT re-emit unchanged beats or cameras!).`,
+            temperature: 0.25,
+            signal: controller.signal,
+            onText: handleStreamText,
+          });
+        }
+      } finally {
+        clearInterval(heartbeatTimer);
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', onVisibilityWake);
+        }
       }
 
       const finalParsed = parseCoDirectorStream(outcome.rawText);

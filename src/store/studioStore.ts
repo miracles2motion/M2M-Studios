@@ -327,6 +327,13 @@ function loadInitialTheme(): ThemeMode {
   return saved === 'light' ? 'light' : 'dark';
 }
 
+export interface MotionPreviewWindow {
+  startSec: number;
+  endSec: number;
+  returnSec: number;
+  nonce: number;
+}
+
 export interface StudioState {
   theme: ThemeMode;
   projects: ProjectRecord[];
@@ -345,6 +352,7 @@ export interface StudioState {
   // Transport & stage HUD
   isPlaying: boolean;
   currentTimeSec: number;
+  motionPreview: MotionPreviewWindow | null;
   safeZoneOverlay: 'none' | 'reels' | 'grid';
   isOrbitMode: boolean;
 
@@ -425,6 +433,15 @@ export interface StudioState {
   togglePlaying: () => void;
   seekTo: (timeSec: number) => void;
   stepPlayback: (deltaSec: number) => void;
+  triggerMotionPreview: (
+    mode: 'layerEntrance' | 'layerExit' | 'beatEntrance' | 'beatTransition',
+    targetLayerId?: string
+  ) => void;
+  clearMotionPreview: () => void;
+  applyBeatChoreographyStagger: (
+    mode: 'simultaneous' | 'staggerCascade' | 'sequentialHold',
+    stepSec?: number
+  ) => void;
   setSafeZoneOverlay: (mode: 'none' | 'reels' | 'grid') => void;
 
   // Tabs & Modals
@@ -499,6 +516,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   isExportModalOpen: false,
   brandModalState: null,
   globalBrand: loadGlobalBrand(),
+  motionPreview: null,
 
   byok: initialByokState.byok,
   byokProfiles: initialByokState.byokProfiles,
@@ -558,85 +576,303 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setProjectAspectRatio: (aspect, source = 'user') => {
     const proj = get().activeProject;
     if (!proj) return;
-    const prevAspect = proj.doc.format.aspectRatio;
     get().mutateDoc(
       'switch_aspect_ratio',
       `Switched canvas aspect ratio to ${aspect}`,
       (draft) => {
-        const wasWide =
-          prevAspect === '16:9' || prevAspect === '4:3' || prevAspect === '5:4';
         const isWideTarget =
           aspect === '16:9' || aspect === '4:3' || aspect === '5:4';
         const isPortraitTarget = aspect === '9:16' || aspect === '4:5';
+        const isSquareTarget = aspect === '1:1';
 
         return {
           ...draft,
           format: { ...draft.format, aspectRatio: aspect },
           beats: draft.beats.map((b, beatIdx) => {
             const isFinalCta = beatIdx === draft.beats.length - 1 && b.role === 'cta';
-
-            // Smart 2-layer Portrait -> Widescreen Split Reflow ("Zero-Friction Edge Deploys" standard)
-            if (
-              !wasWide &&
-              isWideTarget &&
-              !isFinalCta &&
-              b.layers.length === 2 &&
-              b.layers[0].kind === 'text' &&
-              b.layers[1].kind !== 'text' &&
-              b.layers[1].kind !== 'shape' &&
-              Math.abs(b.layers[0].x - 50) <= 12 &&
-              Math.abs(b.layers[1].x - 50) <= 12 &&
-              Math.abs(b.layers[0].y - b.layers[1].y) >= 18
-            ) {
+            if (isFinalCta || b.layers.length <= 1) {
               return {
                 ...b,
-                layers: [
-                  {
-                    ...b.layers[0],
-                    x: 30,
-                    y: 48,
-                    widthPct: 44,
-                    align: 'left',
-                  },
-                  {
-                    ...b.layers[1],
-                    x: 74,
-                    y: 50,
-                    widthPct: Math.min(42, b.layers[1].widthPct),
-                  },
-                ],
+                layers: b.layers.map((l) => ({
+                  ...l,
+                  x: Math.max(18, Math.min(82, l.x)),
+                  y: Math.max(16, Math.min(84, l.y)),
+                  widthPct: isPortraitTarget
+                    ? Math.min(86, Math.max(l.widthPct, l.kind === 'text' ? 76 : l.widthPct))
+                    : Math.min(78, l.widthPct),
+                })),
               };
             }
 
-            // Smart 2-layer Widescreen -> Portrait Stack Reflow
-            if (
-              wasWide &&
-              isPortraitTarget &&
-              !isFinalCta &&
-              b.layers.length === 2 &&
-              b.layers[0].kind === 'text' &&
-              b.layers[1].kind !== 'text' &&
-              b.layers[1].kind !== 'shape' &&
-              b.layers[0].x <= 40 &&
-              b.layers[1].x >= 60
-            ) {
-              return {
-                ...b,
-                layers: [
-                  {
-                    ...b.layers[0],
+            const indexed = b.layers.map((l, idx) => ({ l, idx }));
+            const textItems = indexed
+              .filter(({ l }) => l.kind === 'text')
+              .sort((a, c) => a.l.y - c.l.y || a.idx - c.idx);
+            const visualItems = indexed
+              .filter(({ l }) => l.kind !== 'text' && l.kind !== 'shape')
+              .sort((a, c) => a.l.y - c.l.y || a.l.x - c.l.x || a.idx - c.idx);
+            const shapeItems = indexed.filter(({ l }) => l.kind === 'shape');
+
+            // ─── TARGET A: WIDESCREEN (16:9, 4:3, 5:4) ────────────────────────
+            if (isWideTarget) {
+              const patchedById = new Map<string, StageLayer>();
+
+              // 1) 1-2 Text Layers + 1 Visual/Widget/3D/Metric -> 2-Column Editorial Split!
+              if (textItems.length >= 1 && textItems.length <= 2 && visualItems.length === 1) {
+                if (textItems.length === 1) {
+                  const t0 = textItems[0].l;
+                  patchedById.set(t0.id, {
+                    ...t0,
+                    x: 30,
+                    y: 48,
+                    widthPct: 40,
+                    align: 'left',
+                    fontSizeMu: Math.min(t0.fontSizeMu, 6.2),
+                  });
+                } else {
+                  const head = textItems[0].l;
+                  const sub = textItems[1].l;
+                  patchedById.set(head.id, {
+                    ...head,
+                    x: 28,
+                    y: 35,
+                    widthPct: 40,
+                    align: 'left',
+                    fontSizeMu: Math.min(head.fontSizeMu, 5.8),
+                  });
+                  patchedById.set(sub.id, {
+                    ...sub,
+                    x: 28,
+                    y: 63,
+                    widthPct: 40,
+                    align: 'left',
+                    fontSizeMu: Math.min(sub.fontSizeMu, 2.45),
+                  });
+                }
+
+                const vis = visualItems[0].l;
+                patchedById.set(vis.id, {
+                  ...vis,
+                  x: 74,
+                  y: 50,
+                  widthPct: vis.kind === 'model3d' ? 38 : 41,
+                  heightScale: vis.kind === 'widget' ? Math.min(vis.heightScale || 1, 0.94) : vis.heightScale,
+                });
+
+                shapeItems.forEach(({ l }) =>
+                  patchedById.set(l.id, { ...l, x: 28, y: 78, widthPct: Math.min(34, l.widthPct) })
+                );
+
+                return {
+                  ...b,
+                  layers: b.layers.map((l) => patchedById.get(l.id) ?? l),
+                };
+              }
+
+              // 2) 0-2 Text Layers + 2 Visuals/Widgets (e.g. Beat 5: Headline + Subtitle + LockSecurity + SparklineTrend!)
+              //    -> Clean Top Copy Header + Side-by-Side 2-Up Card Row!
+              if (textItems.length <= 2 && visualItems.length === 2) {
+                if (textItems.length === 1) {
+                  const t0 = textItems[0].l;
+                  patchedById.set(t0.id, {
+                    ...t0,
                     x: 50,
-                    y: 27,
+                    y: 20,
                     widthPct: 82,
                     align: 'center',
-                  },
-                  {
-                    ...b.layers[1],
+                    fontSizeMu: Math.min(t0.fontSizeMu, 5.4),
+                  });
+                } else if (textItems.length === 2) {
+                  const head = textItems[0].l;
+                  const sub = textItems[1].l;
+                  patchedById.set(head.id, {
+                    ...head,
                     x: 50,
-                    y: 65,
-                    widthPct: b.layers[1].kind === 'model3d' ? 58 : 82,
-                  },
-                ],
+                    y: 17,
+                    widthPct: 82,
+                    align: 'center',
+                    fontSizeMu: Math.min(head.fontSizeMu, 5.1),
+                  });
+                  patchedById.set(sub.id, {
+                    ...sub,
+                    x: 50,
+                    y: 32,
+                    widthPct: 76,
+                    align: 'center',
+                    fontSizeMu: Math.min(sub.fontSizeMu, 2.25),
+                  });
+                }
+
+                const cardY = textItems.length === 0 ? 50 : textItems.length === 1 ? 61 : 67;
+                const v0 = visualItems[0].l;
+                const v1 = visualItems[1].l;
+                patchedById.set(v0.id, {
+                  ...v0,
+                  x: 27,
+                  y: cardY,
+                  widthPct: 40,
+                  heightScale: v0.kind === 'widget' ? Math.min(v0.heightScale || 1, 0.88) : v0.heightScale,
+                });
+                patchedById.set(v1.id, {
+                  ...v1,
+                  x: 73,
+                  y: cardY,
+                  widthPct: 40,
+                  heightScale: v1.kind === 'widget' ? Math.min(v1.heightScale || 1, 0.88) : v1.heightScale,
+                });
+
+                return {
+                  ...b,
+                  layers: b.layers.map((l) => patchedById.get(l.id) ?? l),
+                };
+              }
+
+              // 3) 3 or 4+ Visuals/Widgets -> Widescreen 3-Column Row or 2x2 Bento Card Grid!
+              if (visualItems.length >= 3) {
+                const hasText = textItems.length > 0;
+                if (hasText) {
+                  const head = textItems[0].l;
+                  patchedById.set(head.id, {
+                    ...head,
+                    x: 50,
+                    y: 14,
+                    widthPct: 84,
+                    align: 'center',
+                    fontSizeMu: Math.min(head.fontSizeMu, 4.6),
+                  });
+                  textItems.slice(1).forEach(({ l }, ti) => {
+                    patchedById.set(l.id, {
+                      ...l,
+                      x: 50,
+                      y: 25 + ti * 8,
+                      widthPct: 76,
+                      align: 'center',
+                      fontSizeMu: Math.min(l.fontSizeMu, 2.15),
+                    });
+                  });
+                }
+
+                if (visualItems.length === 3) {
+                  const rowY = hasText ? 63 : 50;
+                  const xs = [19, 50, 81];
+                  visualItems.forEach(({ l }, vi) => {
+                    patchedById.set(l.id, {
+                      ...l,
+                      x: xs[vi],
+                      y: rowY,
+                      widthPct: 27,
+                      heightScale: l.kind === 'widget' ? Math.min(l.heightScale || 1, 0.86) : l.heightScale,
+                    });
+                  });
+                } else {
+                  const topRowY = hasText ? 46 : 31;
+                  const botRowY = hasText ? 79 : 71;
+                  visualItems.forEach(({ l }, vi) => {
+                    const col = vi % 2;
+                    const row = Math.floor(vi / 2);
+                    patchedById.set(l.id, {
+                      ...l,
+                      x: col === 0 ? 28 : 72,
+                      y: row === 0 ? topRowY : botRowY,
+                      widthPct: 39,
+                      heightScale: l.kind === 'widget' ? Math.min(l.heightScale || 1, 0.8) : l.heightScale,
+                    });
+                  });
+                }
+
+                return {
+                  ...b,
+                  layers: b.layers.map((l) => patchedById.get(l.id) ?? l),
+                };
+              }
+            }
+
+            // ─── TARGET B: SQUARE (1:1) WITH 2 CARDS ──────────────────────────
+            if (isSquareTarget && visualItems.length === 2 && textItems.length <= 2) {
+              const patchedById = new Map<string, StageLayer>();
+              if (textItems[0]) {
+                patchedById.set(textItems[0].l.id, {
+                  ...textItems[0].l,
+                  x: 50,
+                  y: 19,
+                  widthPct: 84,
+                  align: 'center',
+                  fontSizeMu: Math.min(textItems[0].l.fontSizeMu, 5.6),
+                });
+              }
+              if (textItems[1]) {
+                patchedById.set(textItems[1].l.id, {
+                  ...textItems[1].l,
+                  x: 50,
+                  y: 35,
+                  widthPct: 80,
+                  align: 'center',
+                  fontSizeMu: Math.min(textItems[1].l.fontSizeMu, 2.35),
+                });
+              }
+              const rowY = textItems.length >= 2 ? 67 : 58;
+              patchedById.set(visualItems[0].l.id, {
+                ...visualItems[0].l,
+                x: 27,
+                y: rowY,
+                widthPct: 41,
+              });
+              patchedById.set(visualItems[1].l.id, {
+                ...visualItems[1].l,
+                x: 73,
+                y: rowY,
+                widthPct: 41,
+              });
+              return {
+                ...b,
+                layers: b.layers.map((l) => patchedById.get(l.id) ?? l),
+              };
+            }
+
+            // ─── TARGET C: PORTRAIT (9:16, 4:5) OR GENERAL STACK REFLOW ───────
+            if (isPortraitTarget) {
+              const ordered = [...textItems, ...visualItems, ...shapeItems].map(({ l }) => ({
+                ...l,
+                x: 50,
+                widthPct:
+                  l.kind === 'model3d'
+                    ? 58
+                    : l.kind === 'shape'
+                    ? Math.min(44, l.widthPct)
+                    : 82,
+                ...(l.kind === 'text' || l.kind === 'metric' ? { align: 'center' as const } : {}),
+              }));
+
+              const rawHs = ordered.map((l) => estimateLayerVisualHeightPct(l, aspect));
+              const n = ordered.length;
+              const sumRawH = rawHs.reduce((a, c) => a + c, 0);
+              const maxSpan = 80;
+              const minGap = 3.2;
+              const avail = Math.max(28, maxSpan - minGap * Math.max(0, n - 1));
+              const fit = sumRawH > avail ? Math.max(0.68, avail / sumRawH) : 1;
+              const fittedHs = rawHs.map((h) => h * fit);
+              const sumFit = fittedHs.reduce((a, c) => a + c, 0);
+              const gap = Math.min(5.2, Math.max(minGap, (maxSpan - sumFit) / Math.max(1, n - 1)));
+              const totalSpan = sumFit + gap * Math.max(0, n - 1);
+              let cursorTop = Math.max(10, 50 - totalSpan / 2);
+
+              const byId = new Map<string, StageLayer>();
+              ordered.forEach((l, k) => {
+                const h = fittedHs[k];
+                const cy = Number(Math.max(11, Math.min(89, cursorTop + h / 2)).toFixed(1));
+                cursorTop += h + gap;
+                byId.set(l.id, {
+                  ...l,
+                  y: cy,
+                  ...(fit < 0.98 && l.kind === 'widget'
+                    ? { heightScale: Number((Math.max(0.76, (l.heightScale || 1) * fit)).toFixed(2)) }
+                    : {}),
+                });
+              });
+
+              return {
+                ...b,
+                layers: b.layers.map((l) => byId.get(l.id) ?? l),
               };
             }
 
@@ -645,9 +881,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               layers: b.layers.map((l) => {
                 const safeX = Math.max(18, Math.min(82, l.x));
                 const safeY = Math.max(16, Math.min(84, l.y));
-                const safeW = isPortraitTarget
-                  ? Math.min(86, Math.max(l.widthPct, l.kind === 'text' ? 76 : l.widthPct))
-                  : Math.min(78, l.widthPct);
+                const safeW = Math.min(78, l.widthPct);
                 return { ...l, x: safeX, y: safeY, widthPct: safeW };
               }),
             };
@@ -660,31 +894,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   hydrateProjects: async () => {
     const list = await listProjects();
-    const migrated = list.map((p) => {
-      const userTouchedAudio =
-        Boolean(p.doc.audio.customMusicDataUrl) ||
-        Boolean(p.doc.audio.openverseMusicUrl) ||
-        Boolean(p.doc.audio.customTransitionSfxUrl) ||
-        p.opLog.some((entry) =>
-          /sound_pack|music_bed|custom_music|stage_mute|master_audio|beat_vo|byok_tts|openverse/i.test(
-            entry.action
-          )
-        );
-      if (userTouchedAudio) return p;
-      if (p.doc.audio.soundPack === 'silent' && p.doc.audio.musicBed === 'none') return p;
-      return {
-        ...p,
-        doc: {
-          ...p.doc,
-          audio: {
-            ...p.doc.audio,
-            soundPack: 'silent' as const,
-            musicBed: 'none' as const,
-          },
-        },
-      };
-    });
-    set({ projects: migrated });
+    // Preserve saved project audio (whether enabled via Inspector OR AI Co-Director!)
+    set({ projects: list });
   },
 
   openProject: async (id) => {
@@ -695,26 +906,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     if (!proj) return false;
 
-    const userTouchedAudio =
-      Boolean(proj.doc.audio.customMusicDataUrl) ||
-      Boolean(proj.doc.audio.openverseMusicUrl) ||
-      Boolean(proj.doc.audio.customTransitionSfxUrl) ||
-      proj.opLog.some((entry) =>
-        /sound_pack|music_bed|custom_music|stage_mute|master_audio|beat_vo|byok_tts|openverse/i.test(entry.action)
-      );
     const normalizedDoc = normalizeMotionDoc(proj.doc);
-    const quietedDoc = userTouchedAudio
-      ? normalizedDoc
-      : {
-          ...normalizedDoc,
-          audio: {
-            ...normalizedDoc.audio,
-            soundPack: 'silent' as const,
-            musicBed: 'none' as const,
-          },
-        };
-
-    const normalized: ProjectRecord = { ...proj, doc: quietedDoc };
+    const normalized: ProjectRecord = { ...proj, doc: normalizedDoc };
     const firstBeat = normalized.doc.beats[0];
     const qa = lintMotionDoc(normalized.doc);
     set({
@@ -724,6 +917,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       selectedLayerIds: [],
       isMultiSelectMode: false,
       editingLayerId: null,
+      motionPreview: null,
       undoStack: [],
       redoStack: [],
       qaReport: qa,
@@ -948,6 +1142,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       selectedLayerId: null,
       selectedLayerIds: [],
       editingLayerId: null,
+      inspectorTab: 'properties',
+      motionPreview: null,
       currentTimeSec: Number(offset.toFixed(2)),
     });
     get().recordUIEvent('select_beat', { beatId });
@@ -1165,11 +1361,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       nextDoc.beats.find((b) => b.id === get().selectedBeatId) ?? nextDoc.beats[0] ?? null;
     const validIds = new Set((nextBeat?.layers ?? []).map((l) => l.id));
     const filteredSelectedIds = get().selectedLayerIds.filter((id) => validIds.has(id));
+    const currentSelectedLayerId = get().selectedLayerId;
     const layerStillExists =
-      get().selectedLayerId !== null && validIds.has(get().selectedLayerId as string);
-    const fallbackPrimary = layerStillExists
-      ? get().selectedLayerId
-      : filteredSelectedIds[0] ?? nextBeat?.layers[0]?.id ?? null;
+      currentSelectedLayerId !== null && validIds.has(currentSelectedLayerId);
+    const fallbackPrimary =
+      currentSelectedLayerId === null
+        ? null
+        : layerStillExists
+        ? currentSelectedLayerId
+        : filteredSelectedIds[0] ?? nextBeat?.layers[0]?.id ?? null;
 
     set({
       activeProject: updatedProject,
@@ -1253,17 +1453,44 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const layerId = get().selectedLayerId;
     if (!proj || !beatId || !layerId) return;
 
+    const multiIds = get().selectedLayerIds;
+    const applyToMulti =
+      multiIds.length > 1 &&
+      patch.text === undefined &&
+      patch.name === undefined &&
+      patch.id === undefined;
+    const targetSet = new Set(applyToMulti ? multiIds : [layerId]);
+
     get().mutateDoc('update_layer', summary, (draft) => ({
       ...draft,
       beats: draft.beats.map((b) =>
         b.id === beatId
           ? {
               ...b,
-              layers: b.layers.map((l) => (l.id === layerId ? stageLayerSchema.parse({ ...l, ...patch }) : l)),
+              layers: b.layers.map((l) =>
+                targetSet.has(l.id) ? stageLayerSchema.parse({ ...l, ...patch }) : l
+              ),
             }
           : b
       ),
     }));
+
+    // Real-time live motion audition whenever the user edits entrance, easing, loop, or exit props!
+    if (
+      patch.exitAnimation !== undefined ||
+      patch.exitDurationSec !== undefined
+    ) {
+      get().triggerMotionPreview('layerExit', layerId);
+    } else if (
+      patch.entrance !== undefined ||
+      patch.easing !== undefined ||
+      patch.entranceDurationSec !== undefined ||
+      patch.delaySec !== undefined ||
+      patch.loopMotion !== undefined ||
+      patch.loopSpeed !== undefined
+    ) {
+      get().triggerMotionPreview('layerEntrance', layerId);
+    }
   },
 
   beginLayerDrag: () => {
@@ -1616,12 +1843,175 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   setPlaying: (playing) => {
-    set({ isPlaying: playing, editingLayerId: playing ? null : get().editingLayerId });
+    set({
+      isPlaying: playing,
+      motionPreview: playing ? null : get().motionPreview,
+      editingLayerId: playing ? null : get().editingLayerId,
+    });
     get().recordUIEvent(playing ? 'transport_play' : 'transport_pause', { atSec: get().currentTimeSec });
   },
 
   togglePlaying: () => {
     get().setPlaying(!get().isPlaying);
+  },
+
+  triggerMotionPreview: (mode, targetLayerId) => {
+    const proj = get().activeProject;
+    if (!proj || get().isPlaying) return;
+    const beats = proj.doc.beats;
+    const selBeatId = get().selectedBeatId ?? beats[0]?.id;
+    let beatStart = 0;
+    let beatIdx = 0;
+    for (let i = 0; i < beats.length; i++) {
+      if (beats[i].id === selBeatId) {
+        beatIdx = i;
+        break;
+      }
+      beatStart += beats[i].durationSec;
+    }
+    const beat = beats[beatIdx] ?? beats[0];
+    if (!beat) return;
+
+    const totalDocSec = beats.reduce((s, b) => s + b.durationSec, 0);
+    const beatEnd = beatStart + beat.durationSec;
+    const layerId = targetLayerId ?? get().selectedLayerId;
+    const layer = layerId ? beat.layers.find((l) => l.id === layerId) : null;
+
+    let startSec = beatStart;
+    let endSec = Math.min(beatEnd, beatStart + Math.min(beat.durationSec, 1.4));
+    let returnSec = Math.min(beatEnd - 0.05, beatStart + Math.min(beat.durationSec * 0.55, 1.25));
+
+    if (mode === 'layerEntrance') {
+      const delay = Math.max(0, layer?.delaySec ?? 0);
+      const inDur = Math.max(0.25, layer?.entranceDurationSec ?? 0.55);
+      const isLoopPreview = layer?.loopMotion && layer.loopMotion !== 'none';
+      startSec = Math.max(beatStart, beatStart + Math.max(0, delay - 0.06));
+      endSec = Math.min(beatEnd, beatStart + delay + inDur + (isLoopPreview ? 1.15 : 0.35));
+      returnSec = Math.min(beatEnd - 0.06, beatStart + delay + inDur + 0.15);
+    } else if (mode === 'layerExit') {
+      const outDur = Math.max(0.25, layer?.exitDurationSec ?? 0.42);
+      startSec = Math.max(beatStart, beatEnd - outDur - 0.28);
+      endSec = beatEnd;
+      // Settle back mid-beat after auditioning exit so the element stays clearly visible on canvas!
+      returnSec = Math.max(beatStart, beatEnd - outDur - 0.25);
+    } else if (mode === 'beatEntrance') {
+      const maxDelay = beat.layers.reduce((m, l) => Math.max(m, l.delaySec ?? 0), 0);
+      const maxIn = beat.layers.reduce((m, l) => Math.max(m, l.entranceDurationSec ?? 0.55), 0.55);
+      startSec = beatStart;
+      endSec = Math.min(beatEnd, beatStart + maxDelay + maxIn + 0.35);
+      returnSec = Math.min(beatEnd - 0.06, beatStart + maxDelay + maxIn + 0.15);
+    } else if (mode === 'beatTransition') {
+      const hasNextBeat = beatIdx < beats.length - 1;
+      startSec = Math.max(beatStart, beatEnd - 0.55);
+      endSec = hasNextBeat ? Math.min(totalDocSec, beatEnd + 0.55) : beatEnd;
+      returnSec = Math.max(beatStart, beatEnd - 0.65);
+    }
+
+    if (endSec <= startSec + 0.05) {
+      endSec = Math.min(totalDocSec, startSec + 0.8);
+    }
+
+    set({
+      currentTimeSec: Number(startSec.toFixed(3)),
+      motionPreview: {
+        startSec,
+        endSec,
+        returnSec: Number(Math.max(0, returnSec).toFixed(3)),
+        nonce: Date.now() + Math.random(),
+      },
+    });
+  },
+
+  clearMotionPreview: () => {
+    const mp = get().motionPreview;
+    if (!mp) return;
+    set({
+      motionPreview: null,
+      currentTimeSec: mp.returnSec,
+    });
+  },
+
+  applyBeatChoreographyStagger: (mode, stepSec) => {
+    const proj = get().activeProject;
+    const selBeatId = get().selectedBeatId ?? proj?.doc.beats[0]?.id;
+    if (!proj || !selBeatId) return;
+
+    const multiIds = get().selectedLayerIds;
+    const filterToMulti = multiIds.length > 1 ? new Set(multiIds) : null;
+
+    get().mutateDoc(
+      'choreograph_beat_stagger',
+      mode === 'simultaneous'
+        ? 'Set elements to enter All at Once (0s delay)'
+        : mode === 'staggerCascade'
+        ? 'Set elements to enter One at a Time (staggered cascade)'
+        : 'Set elements to enter Strictly One-After-Another',
+      (draft) => ({
+        ...draft,
+        beats: draft.beats.map((b) => {
+          if (b.id !== selBeatId) return b;
+          const step = Number(
+            Math.max(0.08, Math.min(1.6, stepSec ?? b.staggerStepSec ?? 0.28)).toFixed(2)
+          );
+
+          // Order eligible layers top-to-bottom, breaking ties left-to-right!
+          const eligible = b.layers
+            .map((l, idx) => ({ l, idx }))
+            .filter(({ l }) => !l.locked && (!filterToMulti || filterToMulti.has(l.id)))
+            .sort((a, c) =>
+              Math.abs(a.l.y - c.l.y) > 4 ? a.l.y - c.l.y : a.l.x - c.l.x || a.idx - c.idx
+            );
+
+          const nextDelayById = new Map<string, number>();
+          let runningCursor = 0;
+          eligible.forEach(({ l }, k) => {
+            if (mode === 'simultaneous') {
+              nextDelayById.set(l.id, 0);
+            } else if (mode === 'staggerCascade') {
+              nextDelayById.set(l.id, Number((k * step).toFixed(2)));
+            } else {
+              nextDelayById.set(l.id, Number(runningCursor.toFixed(2)));
+              runningCursor += Math.max(0.28, l.entranceDurationSec ?? 0.55) + 0.1;
+            }
+          });
+
+          const updatedLayers = b.layers.map((l) => {
+            const d = nextDelayById.get(l.id);
+            if (d === undefined) return l;
+            return {
+              ...l,
+              delaySec: d,
+              // Ensure staggered layers have a visible entrance if previously set to 'none'
+              entrance:
+                mode !== 'simultaneous' && l.entrance === 'none'
+                  ? l.kind === 'text'
+                    ? 'wordBlurRise'
+                    : 'popSpring'
+                  : l.entrance,
+            };
+          });
+
+          const maxFinish = updatedLayers.reduce(
+            (mx, l) => Math.max(mx, (l.delaySec ?? 0) + (l.entranceDurationSec ?? 0.55)),
+            0.6
+          );
+          const safeDuration = Math.min(
+            15,
+            Math.max(b.durationSec, Number((maxFinish + 1.15).toFixed(2)))
+          );
+
+          return {
+            ...b,
+            staggerMode: mode,
+            staggerStepSec: step,
+            durationSec: safeDuration,
+            layers: updatedLayers,
+          };
+        }),
+      })
+    );
+
+    get().triggerMotionPreview('beatEntrance');
   },
 
   seekTo: (timeSec) => {
