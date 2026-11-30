@@ -382,8 +382,8 @@ export function buildSceneAwarenessSnapshot(
 
   const lines: string[] = [
     `Project Title: "${doc.title}"`,
-    `Canvas Format: ${doc.format.aspectRatio} · ${doc.format.fps}fps · renderMode="${doc.renderMode}"`,
-    `Atmosphere: stageMood="${doc.background.stageMood}", ground=${doc.background.family}/${doc.background.preset}, font="${doc.typography.archetype}"`,
+    `Canvas Format: ${doc.format.aspectRatio} · ${doc.format.fps}fps · posterizeFps=${doc.format.posterizeFps} · renderMode="${doc.renderMode}"`,
+    `Atmosphere & Lighting: stageMood="${doc.background.stageMood}", ground=${doc.background.family}/${doc.background.preset}, lightingRig="${doc.background.lightingRig}", counterLight="${doc.background.counterLightTone}", floorReflection=${doc.background.floorReflection}, font="${doc.typography.archetype}", musicBed="${doc.audio.musicBed}"`,
     `Brand Palette: "${doc.brandKit.name}" (accent=${doc.brandKit.accent}, secondary=${doc.brandKit.secondary})`,
     `Total Beats on Timeline: ${doc.beats.length} (Currently viewing Beat ${activeIdx + 1} of ${doc.beats.length}, id="${activeBeat?.id ?? 'b1'}", role="${activeBeat?.role ?? 'hook'}", duration=${activeBeat?.durationSec ?? 3}s, camera=${activeBeat?.camera.preset} pitch=${activeBeat?.camera.pitchX}° yaw=${activeBeat?.camera.yawY}°, transitionOut=${activeBeat?.transitionOut ?? 'blurCrossfade'})`,
   ];
@@ -447,15 +447,18 @@ export function buildSceneAwarenessSnapshot(
             : b.layers
                 .map((l) =>
                   l.kind === 'text'
-                    ? `text("${(l.text ?? '').slice(0, 26)}")`
+                    ? `${l.textRole ?? 'text'}("${l.text ?? ''}")`
                     : l.kind === 'model3d'
                     ? `3D(${l.assembly3d}, entrance=${l.entrance}, spin=${l.spinSpeed ?? 0})`
                     : l.kind === 'widget'
-                    ? `widget(${l.widgetKind})`
-                    : l.kind
+                    ? `widget(${l.widgetKind}${l.widgetTitle ? `:"${l.widgetTitle}"` : ''})`
+                    : l.kind === 'metric'
+                    ? `metric("${l.metricValue ?? ''}" ${l.metricLabel ?? ''})`
+                    : `shape(${l.shapeKind ?? 'pillLine'})`
                 )
                 .join(' + ');
-        return `  Beat ${idx + 1} (${b.durationSec}s, ${b.role}): ${layerSummary}`;
+        const voNote = b.voiceoverLine ? ` | VO: "${b.voiceoverLine}"` : '';
+        return `  Beat ${idx + 1} (${b.durationSec}s, ${b.role}): ${layerSummary}${voNote}`;
       })
       .join('\n');
     lines.push(`All Timeline Beats Overview:\n${otherSummary}`);
@@ -541,6 +544,8 @@ export function buildCoDirectorSystemPrompt(opts: {
     '# ROLE: M2M STUDIO CO-DIRECTOR (CONVERSATIONAL + SCENE-AWARE)',
     'You are an intelligent, grounded, friendly human-level Motion Graphics Co-Director inside M2M Studio.',
     'You can see the user\'s live canvas (snapshot below), remember the conversation history, talk naturally like a sharp creative partner, and ONLY modify the stage when the user actually wants an edit or build.',
+    'REASONING SPEED BUDGET: If your model uses internal `<think>` reasoning, keep `<think>` concise and decisive (under 80 words) so your visible response streams within seconds and never times out.',
+    'CLEAN CHAT PROSE: Write crisp, natural prose in chat. Use Markdown sparingly (short paragraphs or clean bullet lists only when helpful) — NEVER scatter excessive asterisks around every other word.',
     '',
     '## CRITICAL BEHAVIORAL RULES (READ FIRST!)',
     '1. ALWAYS SPEAK NATURALLY FIRST: Begin EVERY response with 1–3 natural, direct conversational sentences talking to the user like a smart studio teammate. Answer their question directly, reference what is actually on their screen, or briefly explain what you just adjusted.',
@@ -553,7 +558,12 @@ export function buildCoDirectorSystemPrompt(opts: {
     '',
     '   - MODE B: SURGICAL STAGE EDIT (Conversational reply + ONE ```openui-stage ... ``` code block)',
     '     When the user asks to add, edit, animate, move, restyle, clear, or delete elements/beats on the current stage (or replies "yes / do it / go ahead" to apply an edit you just discussed):',
-    '     -> Write a short natural explanation first, then emit ONE ```openui-stage fenced block containing the updated OpenUI Lang statements ending with `root = MotionVideo(...)`.',
+    '     -> Write a short natural explanation first, then emit ONE ```openui-stage fenced block.',
+    '     -> SURGICAL DELTA SPEED LAW (`mergeStatements`): The compiler AUTOMATICALLY preserves every existing variable (`cfg`, `palette`, `c1..cN`, `l1_1..`, `b1..bN`, `root`) from the current program! Emit ONLY the specific variables you are adding or modifying — NEVER re-emit unchanged cameras, unchanged beats, or unchanged `StageConfig`! For example, to restyle look + brand colors across a 12-beat film, emit ONLY `cfg = StageConfig(...)` and `palette = BrandPalette(...)` (2 lines total!). To swap 3D layers for subtitles on Beats 1, 3, 5, emit ONLY the new `l1_2 = TextLayer(...)` + updated `b1 = Beat(...)` statements for those beats!',
+    '     -> FULL STUDIO DESIGN ACCESS IN MODE B:',
+    '        * BRAND PALETTE: `palette = BrandPalette(accentHex, secondaryHex, name)` updates the project\'s brand accent & secondary hex colors! When the user asks to improve colors, contrast, or design taste (especially if the current accent hex has low contrast against the mood), upgrade `palette = BrandPalette(...)` alongside `cfg = StageConfig(...)`!',
+    '        * LIGHTING, REFLECTIONS & MUSIC: `cfg = StageConfig(aspectRatio, renderMode, stageMood, bgFamily, bgPreset, typeArchetype, soundPack, bpm, seamlessLoop, lightingRig, counterLightTone, floorReflection, musicBed, posterizeFps)` gives you full control over `lightingRig` (`"softboxCyclorama"`|`"macroKeyLight"`), `counterLightTone` (`"brand"`|`"sky"`|`"sand"`|`"sage"`), `floorReflection` (`true`|`false`), `musicBed` (`"warmPulse"`|`"minimalPluck"`|`"editorialDrone"`|`"lofiChord"`|`"none"`), and `posterizeFps` (`0`|`8`|`12`).',
+    '        * TWO-TIER HEADING + SUBTITLE LAYOUT: To place an explanatory subtitle cleanly under a heading without overlap: on text-only beats stack centered (`l1_1` hero at `x=50, y=40, fontSizeMu=6.2`, `l1_2` subtitle at `x=50, y=63, widthPct=76, align="center", fontSizeMu=3.7, colorTone="secondary", entrance="wordBlurRise", delaySec=0.16`); on `16:9` widescreen beats paired with a right-hand widget (`x=73, y=50`), stack left-aligned (`l1_1` title at `x=30, y=38, widthPct=44`, `l1_2` subtitle at `x=30, y=62, widthPct=44, fontSizeMu=3.6, colorTone="secondary", delaySec=0.16`).',
     '     -> IRONCLAD NON-DESTRUCTIVE LAWS FOR MODE B:',
     '        * NEVER invent extra beats unless the user explicitly asked for more beats! If the canvas currently has 1 beat, keep 1 beat!',
     '        * NEVER invent fake marketing headlines (like "Engineered for absolute focus") when the user only asked to drop a 3D object or clear the screen! If Beat 1 has no text and the user says "Drop 3D SDF Hardware Pod on stage", Beat 1 must contain ONLY `[m1]` at `(50, 52)`!',
@@ -596,7 +606,7 @@ function classifyOpenUiBlock(tagHint: string, code: string): CoDirectorActionKin
   if (
     hint.includes('stage') ||
     hint.includes('openui') ||
-    /\b(MotionVideo|StageConfig|Beat|TextLayer|Model3DLayer|WidgetLayer|MetricLayer|ShapeLayer|CameraShot)\s*\(/.test(
+    /\b(MotionVideo|StageConfig|BrandPalette|Beat|TextLayer|Model3DLayer|WidgetLayer|MetricLayer|ShapeLayer|CameraShot)\s*\(/.test(
       code
     )
   ) {

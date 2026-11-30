@@ -295,6 +295,14 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
     }
   }
 
+  // Align base frame rate to 24fps whenever stop-motion posterization (8 or 12 poses/s) is active
+  if (doc.format.posterizeFps > 0 && doc.format.fps !== 24 && !baseDoc?.locks['format.fps']) {
+    doc.format = { ...doc.format, fps: 24 };
+    autoHealed.push(
+      `Aligned project fps to 24fps so ${doc.format.posterizeFps} poses/s holds even frame cadence`
+    );
+  }
+
   const isWideFormat =
     doc.format.aspectRatio === '16:9' ||
     doc.format.aspectRatio === '4:3' ||
@@ -367,6 +375,8 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
     nextBeat.layers = nextBeat.layers.map((lyr) => {
       const patched = { ...lyr };
 
+      const ctaTextLayers = nextBeat.layers.filter((l) => l.kind === 'text');
+
       // Convert random floating `circleOrb` filler balls under text into crisp architectural `pillLine` accent rules!
       if (patched.kind === 'shape' && patched.shapeKind === 'circleOrb' && hasTextLayer) {
         patched.shapeKind = 'pillLine';
@@ -374,18 +384,37 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
         patched.fillMode = 'solid';
         patched.widthPct = 28;
         patched.x = 50;
-        patched.y = isFinalCta ? 64 : Math.min(82, Math.max(58, patched.y));
+        patched.y = isFinalCta
+          ? ctaTextLayers.length >= 2
+            ? 77
+            : 64
+          : Math.min(82, Math.max(58, patched.y));
         autoHealed.push(
           `Beat ${idx + 1}: replaced generic floating circleOrb filler with crisp brand pillLine accent rule`
         );
       }
 
-      // Ensure CTA hero text sits cleanly centered around y=48..50 instead of cramped at top y=28
-      if (isFinalCta && patched.kind === 'text' && nextBeat.layers.every((l) => l.kind === 'text' || l.shapeKind === 'pillLine')) {
+      // Ensure CTA text sits cleanly centered — stacking Hero + Subtitle when 2+ text layers exist!
+      if (
+        isFinalCta &&
+        patched.kind === 'text' &&
+        nextBeat.layers.every((l) => l.kind === 'text' || l.shapeKind === 'pillLine')
+      ) {
         patched.x = 50;
-        patched.y = 48;
         patched.align = 'center';
-        patched.fontSizeMu = Math.max(6.8, patched.fontSizeMu);
+        if (ctaTextLayers.length === 1) {
+          patched.y = 48;
+          patched.fontSizeMu = Math.max(6.8, patched.fontSizeMu);
+        } else {
+          const textSlot = ctaTextLayers.findIndex((t) => t.id === lyr.id);
+          if (textSlot <= 0 && patched.textRole !== 'subtitle') {
+            patched.y = 41;
+            patched.fontSizeMu = Math.max(6.2, patched.fontSizeMu);
+          } else {
+            const rank = Math.max(1, textSlot);
+            patched.y = Math.min(82, 41 + rank * 22);
+          }
+        }
       }
 
       // Clamp spatial bleed

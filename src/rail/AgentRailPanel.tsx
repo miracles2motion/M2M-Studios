@@ -44,6 +44,7 @@ import {
 } from '../openui/motionStageLibrary';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 import { useStudioStore } from '../store/studioStore';
+import { ChatMarkdown } from './ChatMarkdown';
 import {
   AI_PROVIDER_PRESETS,
   aspectRatioSchema,
@@ -383,10 +384,18 @@ export const AgentRailPanel: React.FC = () => {
         userPrompt,
         temperature: 0.25,
         signal: controller.signal,
+        onReasoning: (chars) => {
+          if (chars > 120) {
+            setStatusLabel(
+              `Reasoning (${chars.toLocaleString()} chars) via ${activePreset.name}...`
+            );
+          }
+        },
         onText: (acc) => {
           const now = performance.now();
           if (now - lastStageFlush > 85) {
             lastStageFlush = now;
+            setStatusLabel(`Streaming OpenUI Stage via ${activePreset.name}...`);
             const preview = compileOpenUILangToDoc({
               rawModelOutput: acc,
               baseDoc,
@@ -1041,56 +1050,86 @@ export const AgentRailPanel: React.FC = () => {
       let lastUiFlush = 0;
       let stageStreamStarted = false;
 
-      const outcome = await streamByokOpenUI({
+      const handleStreamText = (acc: string) => {
+        const now = performance.now();
+        if (now - lastUiFlush < 65) return;
+        lastUiFlush = now;
+
+        const parsed = parseCoDirectorStream(acc);
+        if (parsed.actionKind === 'storyboard' || parsed.actionKind === 'directions') {
+          setStatusLabel('Drafting interactive blueprint card...');
+          updateRailCard(replyEntryId, {
+            text:
+              parsed.replyText ||
+              'Here is a proposed blueprint — review below or click Approve & Build Stage:',
+            openUiCode: parsed.openUiCode,
+            cardKind: parsed.actionKind === 'storyboard' ? 'storyboard' : 'direction',
+            cardState: 'pending',
+          });
+        } else if (parsed.actionKind === 'stage') {
+          setStatusLabel('Applying surgical update to your stage...');
+          if (!stageStreamStarted) {
+            stageStreamStarted = true;
+            beginAgentStageStream();
+          }
+          updateRailCard(replyEntryId, {
+            text: parsed.replyText || 'Updating your stage...',
+          });
+          if (parsed.openUiCode) {
+            const preview = compileOpenUILangToDoc({
+              rawModelOutput: parsed.openUiCode,
+              baseDoc,
+              isPatch: true,
+              streaming: true,
+            });
+            if (preview.ok && preview.doc) {
+              updateAgentStageStreamLive(preview.doc);
+            }
+          }
+        } else {
+          setStatusLabel('Replying...');
+          updateRailCard(replyEntryId, {
+            text: parsed.replyText,
+          });
+        }
+      };
+
+      let outcome = await streamByokOpenUI({
         byok,
         system: systemPrompt,
         userPrompt: contextualUserPrompt,
         temperature: 0.35,
         signal: controller.signal,
-        onText: (acc) => {
-          const now = performance.now();
-          if (now - lastUiFlush < 65) return;
-          lastUiFlush = now;
-
-          const parsed = parseCoDirectorStream(acc);
-          if (parsed.actionKind === 'storyboard' || parsed.actionKind === 'directions') {
-            setStatusLabel('Drafting interactive blueprint card...');
-            updateRailCard(replyEntryId, {
-              text:
-                parsed.replyText ||
-                'Here is a proposed blueprint — review below or click Approve & Build Stage:',
-              openUiCode: parsed.openUiCode,
-              cardKind: parsed.actionKind === 'storyboard' ? 'storyboard' : 'direction',
-              cardState: 'pending',
-            });
-          } else if (parsed.actionKind === 'stage') {
-            setStatusLabel('Applying surgical update to your stage...');
-            if (!stageStreamStarted) {
-              stageStreamStarted = true;
-              beginAgentStageStream();
-            }
-            updateRailCard(replyEntryId, {
-              text: parsed.replyText || 'Updating your stage...',
-            });
-            if (parsed.openUiCode) {
-              const preview = compileOpenUILangToDoc({
-                rawModelOutput: parsed.openUiCode,
-                baseDoc,
-                isPatch: true,
-                streaming: true,
-              });
-              if (preview.ok && preview.doc) {
-                updateAgentStageStreamLive(preview.doc);
-              }
-            }
-          } else {
-            setStatusLabel('Replying...');
-            updateRailCard(replyEntryId, {
-              text: parsed.replyText,
-            });
+        onReasoning: (chars) => {
+          if (chars > 120) {
+            setStatusLabel(
+              `Reasoning (${chars.toLocaleString()} chars) via ${activePreset.name}...`
+            );
           }
         },
+        onText: handleStreamText,
       });
+
+      // Automatic concise-delta recovery if a heavy reasoning model hit empty_stream or transient 502/503/504
+      if (
+        !outcome.ok &&
+        !outcome.aborted &&
+        !controller.signal.aborted &&
+        (outcome.error?.code === 'empty_stream' ||
+          outcome.httpStatus === 502 ||
+          outcome.httpStatus === 503 ||
+          outcome.httpStatus === 504)
+      ) {
+        setStatusLabel(`Retrying concise stream via ${activePreset.name}...`);
+        outcome = await streamByokOpenUI({
+          byok,
+          system: `detailed thinking off\n\n${systemPrompt}`,
+          userPrompt: `${contextualUserPrompt}\n\nIMPORTANT: Skip long internal thinking and stream your concise reply immediately. If updating the stage, emit ONLY the modified OpenUI statements inside \`\`\`openui-stage (surgical delta — do NOT re-emit unchanged beats or cameras!).`,
+          temperature: 0.25,
+          signal: controller.signal,
+          onText: handleStreamText,
+        });
+      }
 
       const finalParsed = parseCoDirectorStream(outcome.rawText);
       const lockedSummary = Object.keys(baseDoc.locks).filter((k) => baseDoc.locks[k]);
@@ -1632,7 +1671,7 @@ export const AgentRailPanel: React.FC = () => {
                 </div>
               )}
 
-              {entry.text && <div style={{ whiteSpace: 'pre-wrap' }}>{entry.text}</div>}
+              {entry.text && <ChatMarkdown text={entry.text} isUser={isUser} />}
 
               {isThisCardWaitingFirstToken && (
                 <div

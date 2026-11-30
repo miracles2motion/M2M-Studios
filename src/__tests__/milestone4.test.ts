@@ -1,4 +1,6 @@
 import 'fake-indexeddb/auto';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { createStreamingParser } from '@openuidev/lang-core';
 import { describe, expect, it } from 'vitest';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
@@ -34,6 +36,7 @@ import {
   extractOpenUICodeAndReasoning,
 } from '../openui/motionStageLibrary';
 import { healAndLintAIDoc, lintMotionDoc } from '../ops/lintMotionDoc';
+import { ChatMarkdown } from '../rail/ChatMarkdown';
 import { normalizeHexInput } from '../shell/HexColorField';
 import { useStudioStore } from '../store/studioStore';
 import { ensureUniqueStageIds, stageLayerSchema } from '../types/motionDoc';
@@ -591,5 +594,99 @@ root = MotionVideo("Momentum Film", cfg, [b1])
     const cleared = applyClearScreenReset(turn2.doc!);
     expect(cleared.beats.length).toBe(1);
     expect(cleared.beats[0].layers.length).toBe(0);
+  });
+
+  it('M4.4: BrandPalette & lighting access, two-tier Heading + Subtitle stacking (widescreen + CTA), full beat awareness, and zero-asterisk ChatMarkdown', () => {
+    const blank = createBlankProjectRecord();
+    const initialStage = [
+      'cfg = StageConfig("16:9", "hybridCinema", "mineralSlate", "grid", "isometricBlueprint", "systemsMono", "editorialAnalog", 97, true)',
+      'palette = BrandPalette("#163636", "#E0E0E0", "Murky Slate")',
+      'c1 = CameraShot("isometricLeft", 10, -14, 0, 1.04, 0.22)',
+      'l1_1 = TextLayer("One war lasted *335 years*", "hero", 32, 50, 44, "left", 6.2, "primary", "wordBlurRise")',
+      'l1_2 = Model3DLayer("ClockworkGears3D", "brushedMetal", "", 72, 50, 42, 1.0, "popSpring", "accent", 0.35, 0)',
+      'b1 = Beat("hook", 3.6, [l1_1, l1_2], "whipPanDirectional", c1, "One war lasted three hundred and thirty-five years — with zero casualties.")',
+      'c2 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
+      'l2_1 = TextLayer("*335 years*. Zero shots. One handshake.", "hero", 50, 48, 82, "center", 7.2, "primary", "scaleSnapLock")',
+      'b2 = Beat("cta", 3.4, [l2_1], "blurCrossfade", c2, "Three hundred and thirty-five years, zero shots fired, and one final handshake.")',
+      'root = MotionVideo("The Longest War in Human History", cfg, [b1, b2], palette)',
+    ].join('\n');
+
+    const base = compileOpenUILangToDoc({
+      rawModelOutput: initialStage,
+      baseDoc: blank.doc,
+      isPatch: false,
+    });
+    expect(base.ok).toBe(true);
+
+    // 1. Full untruncated beat awareness across ALL beats (no 26-char slice truncation!)
+    const snapshot = buildSceneAwarenessSnapshot(base.doc!, base.doc!.beats[0].id, null);
+    expect(snapshot).toContain('*335 years*. Zero shots. One handshake.');
+    expect(snapshot).toContain('VO: "Three hundred and thirty-five years, zero shots fired, and one final handshake."');
+
+    // 2. Surgical 2-line BrandPalette + StageConfig lighting/music patch updates brand hexes & lighting across all beats!
+    const paletteAndLookPatch = [
+      'cfg = StageConfig("16:9", "2dMinimal", "espressoVelvet", "shader", "lineEngraving", "editorialAuthority", "editorialAnalog", 97, true, "macroKeyLight", "sand", false, "editorialDrone", 15)',
+      'palette = BrandPalette("#D97736", "#F59E0B", "Archival Amber")',
+    ].join('\n');
+    const restyled = compileOpenUILangToDoc({
+      rawModelOutput: paletteAndLookPatch,
+      baseDoc: base.doc!,
+      isPatch: true,
+    });
+    expect(restyled.ok).toBe(true);
+    expect(restyled.doc!.beats.length).toBe(2);
+    expect(restyled.doc!.brandKit.accent).toBe('#D97736');
+    expect(restyled.doc!.brandKit.secondary).toBe('#F59E0B');
+    expect(restyled.doc!.brandKit.name).toBe('Archival Amber');
+    expect(restyled.doc!.background.lightingRig).toBe('macroKeyLight');
+    expect(restyled.doc!.background.counterLightTone).toBe('sand');
+    expect(restyled.doc!.background.floorReflection).toBe(false);
+    expect(restyled.doc!.audio.musicBed).toBe('editorialDrone');
+    expect(restyled.doc!.format.posterizeFps).toBe(12);
+
+    // 3. Replacing 3D with two-tier Heading + Subtitle stacks vertically (NEVER splits left/right on 16:9, NEVER collides on CTA!)
+    const subtitleDelta = [
+      'l1_1 = TextLayer("One war lasted *335 years*", "hero")',
+      'l1_2 = TextLayer("Between the Netherlands and the Isles of Scilly — without a single shot fired.", "subtitle")',
+      'b1 = Beat("hook", 3.6, [l1_1, l1_2], "whipPanDirectional", c1, "One war lasted three hundred and thirty-five years — with zero casualties.")',
+      'l2_2 = TextLayer("Signed in April 1986 after three centuries of forgotten diplomacy.", "subtitle")',
+      'b2 = Beat("cta", 3.4, [l2_1, l2_2], "blurCrossfade", c2, "Signed in April 1986.")',
+    ].join('\n');
+
+    const withSubtitles = compileOpenUILangToDoc({
+      rawModelOutput: subtitleDelta,
+      baseDoc: restyled.doc!,
+      isPatch: true,
+    });
+    expect(withSubtitles.ok).toBe(true);
+    const beat1Layers = withSubtitles.doc!.beats[0].layers;
+    expect(beat1Layers.length).toBe(2);
+    expect(beat1Layers[0].x).toBe(50);
+    expect(beat1Layers[1].x).toBe(50);
+    expect(beat1Layers[1].y).toBeGreaterThan(beat1Layers[0].y + 16);
+    expect(beat1Layers[1].delaySec).toBeCloseTo(0.16, 2);
+
+    const ctaLayers = withSubtitles.doc!.beats[1].layers;
+    expect(ctaLayers.length).toBe(2);
+    expect(ctaLayers[1].y).toBeGreaterThan(ctaLayers[0].y + 16);
+    expect(withSubtitles.qa!.score).toBeGreaterThanOrEqual(95);
+
+    // 4. ChatMarkdown formats headings, **bold**, *italic*, `code`, lists, and `---` with ZERO raw asterisks!
+    const sampleMd = [
+      '### Archival Redesign Ready',
+      'I switched your stage to **espressoVelvet** with `lineEngraving` and *Archival Amber* highlights:',
+      '---',
+      '- **Typography**: `editorialAuthority` paired with staggered subtitles',
+      '1–3: Replaced 3D props with concise historical subtitles',
+      '✓ Applied to stage · 12 beats · QA 100/100',
+    ].join('\n');
+    const html = renderToStaticMarkup(React.createElement(ChatMarkdown, { text: sampleMd }));
+    const visibleText = html.replace(/<[^>]+>/g, ' ');
+    expect(visibleText).not.toContain('**');
+    expect(visibleText).not.toContain('*Archival');
+    expect(html).toContain('<strong');
+    expect(html).toContain('<em');
+    expect(html).toContain('<code');
+    expect(html).toContain('<hr');
   });
 });

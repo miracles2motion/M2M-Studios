@@ -454,10 +454,17 @@ export async function handleAiProxy(req, res) {
           ]
         : userPrompt;
 
+      const isNvidiaNemotron =
+        (providerId === 'nvidia' || baseUrl.includes('nvidia.com')) && /nemotron/i.test(model);
+      const effectiveSystemPrompt =
+        isNvidiaNemotron && systemPrompt && !/^detailed thinking\b/i.test(systemPrompt)
+          ? `detailed thinking off\n\n${systemPrompt}`
+          : systemPrompt;
+
       const messages =
         body.messages ??
         [
-          ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+          ...(effectiveSystemPrompt ? [{ role: 'system', content: effectiveSystemPrompt }] : []),
           { role: 'user', content: userContent },
         ];
 
@@ -475,11 +482,26 @@ export async function handleAiProxy(req, res) {
       };
     }
 
-    const upstreamRes = await fetch(targetUrl, {
+    const requestBodyJson = JSON.stringify(upstreamPayload);
+    let upstreamRes = await fetch(targetUrl, {
       method: 'POST',
       headers,
-      body: JSON.stringify(upstreamPayload),
+      body: requestBodyJson,
     });
+
+    // Automatic 1-shot retry on transient 502 / 503 / 504 gateway hiccups (e.g. NVIDIA NIM shard warmup)
+    if (
+      (upstreamRes.status === 502 || upstreamRes.status === 503 || upstreamRes.status === 504) &&
+      Date.now() - started < 15000
+    ) {
+      await upstreamRes.text().catch(() => '');
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      upstreamRes = await fetch(targetUrl, {
+        method: 'POST',
+        headers,
+        body: requestBodyJson,
+      });
+    }
 
     if (!upstreamRes.ok || !upstreamRes.body) {
       const errText = (await upstreamRes.text().catch(() => '')).slice(0, 800);

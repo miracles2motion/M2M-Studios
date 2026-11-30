@@ -8,6 +8,7 @@ export interface StreamOpenUIOptions {
   temperature?: number;
   signal?: AbortSignal;
   onText?: (accumulatedText: string) => void;
+  onReasoning?: (totalReasoningChars: number) => void;
 }
 
 export interface StreamOpenUIOutcome {
@@ -147,6 +148,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
         const delta = choices?.[0]?.delta;
         if (delta?.reasoning_content) {
           reasoningCharsStripped += delta.reasoning_content.length;
+          opts.onReasoning?.(reasoningCharsStripped);
         }
         if (delta?.content) {
           if (ttftMs === null) ttftMs = Math.round(performance.now() - started);
@@ -165,6 +167,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
         opts.onText?.(accumulated);
       } else if (parsed.type === 'reasoning' && typeof parsed.chars === 'number') {
         reasoningCharsStripped += parsed.chars;
+        opts.onReasoning?.(reasoningCharsStripped);
       } else if (parsed.type === 'usage') {
         if (typeof parsed.promptTokens === 'number') promptTokens = parsed.promptTokens;
         if (typeof parsed.completionTokens === 'number') completionTokens = parsed.completionTokens;

@@ -11,6 +11,7 @@ import {
 } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
 import { healAndLintAIDoc, type QAReport } from '../ops/lintMotionDoc';
+import { normalizeHexInput } from '../shell/HexColorField';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
   aspectRatioSchema,
@@ -59,7 +60,7 @@ const noopRenderer = () => null;
 export const StageConfigComp = defineComponent({
   name: 'StageConfig',
   description:
-    'Global film art direction. aspectRatio: "9:16"|"16:9"|"1:1"|"4:5"|"5:4"|"4:3". renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (12 distinct cinema color worlds — NEVER repeat the same mood across unrelated films!): "midnightNavy"|"emeraldNocturne"|"espressoVelvet"|"cyberViolet"|"crimsonNoir"|"studioCyclorama"|"editorialIvory"|"alabasterGrid"|"brandWash"|"mineralSlate"|"obsidianInk"|"warmPaper". bgFamily & bgPreset (33 curated grounds — NEVER default to silkFolds or swissHairlineGrid out of habit!): (1) bgFamily="shader" -> "auroraCurtains"|"waterCaustics"|"volumetricGodRays"|"topographicSeismic"|"flutedGlassRefraction"|"lineEngraving"|"halftoneScreen"|"bayerOrderedDither"|"silkFolds"; (2) bgFamily="grid" -> "gridPulseBeams"|"perspectiveHorizonGrid"|"isometricBlueprint"|"concentricArcs"|"dotMatrixMargin"|"crosshairLedger"|"swissHairlineGrid"; (3) bgFamily="materialStock" -> "cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"corrugatedCardboard"|"wovenBookcloth"|"brushedTitanium"|"warmPaperClassic"|"obsidianAnodized"; (4) bgFamily="threeWorld" (use when NO foreground Model3DLayer) -> "dottedGlobe3D"|"dotTerrainWave"|"orbitalRings3D"|"kineticMonoliths3D"|"painterlyRidgelines"|"architecturalSunlitBlinds"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "geometricModern"|"editorialAuthority"|"swissKinetic"|"precisionGrotesk"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128.',
+    'Global film art direction. aspectRatio: "9:16"|"16:9"|"1:1"|"4:5"|"5:4"|"4:3". renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (12 distinct cinema color worlds — NEVER repeat the same mood across unrelated films!): "midnightNavy"|"emeraldNocturne"|"espressoVelvet"|"cyberViolet"|"crimsonNoir"|"studioCyclorama"|"editorialIvory"|"alabasterGrid"|"brandWash"|"mineralSlate"|"obsidianInk"|"warmPaper". bgFamily & bgPreset (33 curated grounds — NEVER default to silkFolds or swissHairlineGrid out of habit!): (1) bgFamily="shader" -> "auroraCurtains"|"waterCaustics"|"volumetricGodRays"|"topographicSeismic"|"flutedGlassRefraction"|"lineEngraving"|"halftoneScreen"|"bayerOrderedDither"|"silkFolds"; (2) bgFamily="grid" -> "gridPulseBeams"|"perspectiveHorizonGrid"|"isometricBlueprint"|"concentricArcs"|"dotMatrixMargin"|"crosshairLedger"|"swissHairlineGrid"; (3) bgFamily="materialStock" -> "cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"corrugatedCardboard"|"wovenBookcloth"|"brushedTitanium"|"warmPaperClassic"|"obsidianAnodized"; (4) bgFamily="threeWorld" (use when NO foreground Model3DLayer) -> "dottedGlobe3D"|"dotTerrainWave"|"orbitalRings3D"|"kineticMonoliths3D"|"painterlyRidgelines"|"architecturalSunlitBlinds"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "geometricModern"|"editorialAuthority"|"swissKinetic"|"precisionGrotesk"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128. Optional Studio Look & Audio controls: lightingRig ("softboxCyclorama"|"macroKeyLight"), counterLightTone ("brand"|"sky"|"sand"|"sage"), floorReflection (true|false), musicBed ("warmPulse"|"minimalPluck"|"editorialDrone"|"lofiChord"|"none"), posterizeFps (0|8|12).',
   props: z.object({
     aspectRatio: z.string(),
     renderMode: z.string(),
@@ -70,6 +71,23 @@ export const StageConfigComp = defineComponent({
     soundPack: z.string().optional(),
     bpm: z.number().optional(),
     seamlessLoop: z.boolean().optional(),
+    lightingRig: z.string().optional(),
+    counterLightTone: z.string().optional(),
+    floorReflection: z.boolean().optional(),
+    musicBed: z.string().optional(),
+    posterizeFps: z.number().optional(),
+  }),
+  component: noopRenderer,
+});
+
+export const BrandPaletteComp = defineComponent({
+  name: 'BrandPalette',
+  description:
+    'Project brand palette hex colors (6-digit hex strings). accentHex colors *asterisk* highlight words, 3D accent meshes, and widget primary signals; secondaryHex colors secondary accents and supporting shapes. Only modify palette when the user asks to change colors, fix poor contrast/palette, or redesign visual taste.',
+  props: z.object({
+    accentHex: z.string(),
+    secondaryHex: z.string().optional(),
+    name: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -92,7 +110,7 @@ export const CameraShotComp = defineComponent({
 export const TextLayerComp = defineComponent({
   name: 'TextLayer',
   description:
-    '2D kinetic typography block. Wrap 1-2 key impact words in *asterisks* for brand accent color, ~tilde~ for underline, and / for intentional line breaks. Roles: "hero"|"title"|"subtitle"|"caption"|"monoLabel". Exact entrance options (9): "wordBlurRise"|"editorialMaskSlide"|"scaleSnapLock"|"focusPull"|"slideLeft"|"slideRight"|"slideUp"|"popSpring"|"none".',
+    '2D kinetic typography block. Wrap 1-2 key impact words in *asterisks* for brand accent color, ~tilde~ for underline, and / for intentional line breaks. Roles: "hero"|"title"|"subtitle"|"caption"|"monoLabel". Pair "hero"/"title" with a concise explanatory "subtitle" underneath (y ~ 62..66, fontSizeMu ~ 3.4..4.0, colorTone="secondary", delaySec=0.16) when two-tier editorial hierarchy is desired! colorTone: "primary"|"secondary"|"accent"|"custom". Exact entrance options (9): "wordBlurRise"|"editorialMaskSlide"|"scaleSnapLock"|"focusPull"|"slideLeft"|"slideRight"|"slideUp"|"popSpring"|"none". Optional delaySec (0..2.5s stagger), fontWeight (400..900), customColor (6-digit hex when colorTone="custom").',
   props: z.object({
     text: z.string(),
     textRole: z.string().optional(),
@@ -103,6 +121,9 @@ export const TextLayerComp = defineComponent({
     fontSizeMu: z.number().optional(),
     colorTone: z.string().optional(),
     entrance: z.string().optional(),
+    delaySec: z.number().optional(),
+    fontWeight: z.number().optional(),
+    customColor: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -126,7 +147,7 @@ export const MetricLayerComp = defineComponent({
 export const WidgetLayerComp = defineComponent({
   name: 'WidgetLayer',
   description:
-    'Choreographed UI Metaphor Card. Exact widgetKind enum (ONLY use these 17 exact names!): "CodeDiffWindow" (code/config diff lines starting with - or +), "DualRailEasing" (comparing slow/chaotic vs fast/spring), "SparklineTrend" (animated trend curve; values e.g. [24, 38, 52, 76, 94]), "LockSecurity" (vault/key/auth verification badge), "ProcessFlow" (3-step pipeline pills), "BeforeAfterWipe" (split comparison slider), "OdometerStat" (big animated counter), "StaggerBars" (5 rising metric bars), "TimelineKeyframes" (multi-track sequencer), "ChatSequence" (2-3 crisp message bubbles), "FocusSpotlight" (isolated hero signal), "ToggleChoice" (animated switch ON), "BentoRevealGrid" (4-cell bento grid), "LayeredStackFan" (fanned cards), "DeviceFrameCard" (app preview frame). Exact entrance options: "slideRight"|"slideUp"|"popSpring"|"scaleSnapLock"|"focusPull".',
+    'Choreographed UI Metaphor Card. Exact widgetKind enum (ONLY use these 17 exact names!): "CodeDiffWindow" (code/config diff lines starting with - or +), "DualRailEasing" (comparing slow/chaotic vs fast/spring), "SparklineTrend" (animated trend curve; values e.g. [24, 38, 52, 76, 94]), "LockSecurity" (vault/key/auth verification badge), "ProcessFlow" (3-step pipeline pills), "BeforeAfterWipe" (split comparison slider), "OdometerStat" (big animated counter), "StaggerBars" (5 rising metric bars), "TimelineKeyframes" (multi-track sequencer), "ChatSequence" (2-3 crisp message bubbles), "FocusSpotlight" (isolated hero signal), "ToggleChoice" (animated switch ON), "BentoRevealGrid" (4-cell bento grid), "LayeredStackFan" (fanned cards), "DeviceFrameCard" (app preview frame). Exact entrance options: "slideRight"|"slideUp"|"popSpring"|"scaleSnapLock"|"focusPull". Optional cardChrome: "glass"|"solid"|"minimal".',
   props: z.object({
     widgetKind: z.string(),
     title: z.string().optional(),
@@ -138,6 +159,7 @@ export const WidgetLayerComp = defineComponent({
     y: z.number().optional(),
     widthPct: z.number().optional(),
     entrance: z.string().optional(),
+    cardChrome: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -203,11 +225,13 @@ export const BeatComp = defineComponent({
 
 export const MotionVideoComp = defineComponent({
   name: 'MotionVideo',
-  description: 'Root motion graphics film document containing StageConfig and ordered Beat[] shots.',
+  description:
+    'Root motion graphics film document containing StageConfig, ordered Beat[] shots, and optional BrandPalette.',
   props: z.object({
     title: z.string(),
     config: StageConfigComp.ref,
     beats: z.array(BeatComp.ref),
+    brandPalette: z.optional(BrandPaletteComp.ref),
   }),
   component: noopRenderer,
 });
@@ -218,6 +242,7 @@ export const motionStageLibrary = createLibrary({
   components: [
     MotionVideoComp,
     StageConfigComp,
+    BrandPaletteComp,
     BeatComp,
     CameraShotComp,
     TextLayerComp,
@@ -229,7 +254,7 @@ export const motionStageLibrary = createLibrary({
   componentGroups: [
     {
       name: 'Film Structure',
-      components: ['MotionVideo', 'StageConfig', 'Beat', 'CameraShot'],
+      components: ['MotionVideo', 'StageConfig', 'BrandPalette', 'Beat', 'CameraShot'],
     },
     {
       name: 'Freeform Stage Layers',
@@ -344,7 +369,17 @@ export function docToOpenUILang(doc: MotionDoc): string {
       doc.background.stageMood
     )}, ${q(doc.background.family)}, ${q(doc.background.preset)}, ${q(
       doc.typography.archetype
-    )}, ${q(doc.audio.soundPack)}, ${doc.audio.bpm}, ${doc.format.seamlessLoop})`
+    )}, ${q(doc.audio.soundPack)}, ${doc.audio.bpm}, ${doc.format.seamlessLoop}, ${q(
+      doc.background.lightingRig
+    )}, ${q(doc.background.counterLightTone)}, ${doc.background.floorReflection}, ${q(
+      doc.audio.musicBed
+    )}, ${doc.format.posterizeFps})`
+  );
+
+  lines.push(
+    `palette = BrandPalette(${q(doc.brandKit.accent)}, ${q(doc.brandKit.secondary)}, ${q(
+      doc.brandKit.name
+    )})`
   );
 
   const beatRefs: string[] = [];
@@ -366,12 +401,18 @@ export function docToOpenUILang(doc: MotionDoc): string {
       layerRefs.push(lId);
 
       if (lyr.kind === 'text') {
+        const extraArgs =
+          lyr.customColor || lyr.colorTone === 'custom'
+            ? `, ${n1(lyr.delaySec ?? 0)}, ${lyr.fontWeight ?? 700}, ${q(lyr.customColor ?? '')}`
+            : lyr.delaySec && lyr.delaySec > 0
+            ? `, ${n1(lyr.delaySec)}`
+            : '';
         lines.push(
           `${lId} = TextLayer(${q(lyr.text ?? '')}, ${q(lyr.textRole ?? 'title')}, ${n1(
             lyr.x
           )}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.align)}, ${n1(lyr.fontSizeMu)}, ${q(
             lyr.colorTone
-          )}, ${q(lyr.entrance)})`
+          )}, ${q(lyr.entrance)}${extraArgs})`
         );
       } else if (lyr.kind === 'metric') {
         lines.push(
@@ -382,12 +423,13 @@ export function docToOpenUILang(doc: MotionDoc): string {
       } else if (lyr.kind === 'widget') {
         const wk = lyr.widgetKind && lyr.widgetKind !== 'none' ? lyr.widgetKind : 'SparklineTrend';
         const wd = lyr.widgetData ?? getDefaultWidgetData(wk);
+        const chromeArg = lyr.cardChrome && lyr.cardChrome !== 'glass' ? `, ${q(lyr.cardChrome)}` : '';
         lines.push(
           `${lId} = WidgetLayer(${q(wk)}, ${q(lyr.widgetTitle ?? '')}, ${q(wd.primaryText ?? '')}, ${q(
             wd.secondaryText ?? ''
           )}, ${JSON.stringify((wd.items ?? []).slice(0, 6))}, ${JSON.stringify(
             (wd.values ?? []).slice(0, 8)
-          )}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.entrance)})`
+          )}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.entrance)}${chromeArg})`
         );
       } else if (lyr.kind === 'model3d') {
         const tone3d = lyr.colorTone === 'primary' ? 'accent' : lyr.colorTone;
@@ -416,7 +458,7 @@ export function docToOpenUILang(doc: MotionDoc): string {
     );
   });
 
-  lines.push(`root = MotionVideo(${q(doc.title)}, cfg, [${beatRefs.join(', ')}])`);
+  lines.push(`root = MotionVideo(${q(doc.title)}, cfg, [${beatRefs.join(', ')}], palette)`);
   return lines.join('\n');
 }
 
@@ -495,15 +537,60 @@ function mapLayerNode(
   node: ElementNode,
   beatIndex: number,
   layerIndex: number,
-  totalLayersInBeat: number,
+  allLayerNodes: ElementNode[],
   aspect: AspectRatio
 ): StageLayer | null {
   const p = node.props;
+  const totalLayersInBeat = allLayerNodes.length;
   const isWide = aspect === '16:9' || aspect === '4:3' || aspect === '5:4';
-  const defaultY =
+  const allTextBeat = allLayerNodes.every((el) => el.typeName === 'TextLayer');
+  const hasVisualLayer = allLayerNodes.some(
+    (el) =>
+      el.typeName === 'WidgetLayer' ||
+      el.typeName === 'Model3DLayer' ||
+      el.typeName === 'MetricLayer'
+  );
+  const textLayerNodes = allLayerNodes.filter((el) => el.typeName === 'TextLayer');
+  const textSlotIndex = textLayerNodes.indexOf(node);
+
+  // Smart two-tier Heading + Subtitle layout defaults:
+  // - Text-only beat with Heading + Subtitle: stack vertically centered (y=40, y=63) — NEVER split left/right!
+  // - Widescreen beat with Heading + Subtitle + Visual: stack text on left (x=30, y=38 & y=62), visual on right (x=74, y=50)!
+  let defaultX = 50;
+  let defaultY =
     totalLayersInBeat <= 1 ? 50 : layerIndex === 0 ? 28 : Math.min(82, 28 + layerIndex * 36);
-  const defaultX =
-    totalLayersInBeat === 2 && isWide ? (layerIndex === 0 ? 31 : 72) : 50;
+
+  if (allTextBeat && totalLayersInBeat >= 2) {
+    defaultX = 50;
+    defaultY = layerIndex === 0 ? 40 : Math.min(82, 40 + layerIndex * 23);
+  } else if (isWide && hasVisualLayer) {
+    if (node.typeName === 'TextLayer') {
+      defaultX = 30;
+      defaultY =
+        textLayerNodes.length >= 2
+          ? textSlotIndex <= 0
+            ? 38
+            : Math.min(80, 38 + textSlotIndex * 24)
+          : 50;
+    } else if (
+      node.typeName === 'WidgetLayer' ||
+      node.typeName === 'Model3DLayer' ||
+      node.typeName === 'MetricLayer'
+    ) {
+      defaultX = 73;
+      defaultY = 50;
+    }
+  } else if (!isWide && hasVisualLayer && textLayerNodes.length >= 2) {
+    if (node.typeName === 'TextLayer') {
+      defaultX = 50;
+      defaultY = textSlotIndex <= 0 ? 22 : Math.min(48, 22 + textSlotIndex * 16);
+    } else {
+      defaultX = 50;
+      defaultY = 70;
+    }
+  } else if (totalLayersInBeat === 2 && isWide) {
+    defaultX = layerIndex === 0 ? 31 : 72;
+  }
 
   const id = node.statementId || `lyr_b${beatIndex + 1}_${layerIndex + 1}`;
   const x = typeof p.x === 'number' ? p.x : defaultX;
@@ -516,19 +603,33 @@ function mapLayerNode(
     const role = pickEnum(
       ['hero', 'title', 'subtitle', 'caption', 'monoLabel'] as const,
       p.textRole,
-      layerIndex === 0 ? 'hero' : 'subtitle'
+      textSlotIndex <= 0 ? 'hero' : 'subtitle'
     );
     const align = pickEnum(
       ['left', 'center', 'right'] as const,
       p.align,
       x >= 44 && x <= 56 ? 'center' : 'left'
     );
+    const parsedCustomHex =
+      typeof p.customColor === 'string' ? normalizeHexInput(p.customColor) : null;
     const colorTone = pickEnum(
-      ['primary', 'secondary', 'accent'] as const,
+      ['primary', 'secondary', 'accent', 'custom'] as const,
       p.colorTone,
-      role === 'subtitle' ? 'secondary' : 'primary'
+      parsedCustomHex ? 'custom' : role === 'subtitle' ? 'secondary' : 'primary'
     );
     const entrance = pickEnum(layerEntranceSchema.options, p.entrance, 'wordBlurRise');
+    const resolvedDelay =
+      typeof p.delaySec === 'number' && p.delaySec >= 0 && p.delaySec <= 3
+        ? p.delaySec
+        : role === 'subtitle' || textSlotIndex > 0
+        ? 0.16
+        : 0;
+    const resolvedWeight =
+      typeof p.fontWeight === 'number' && p.fontWeight >= 300 && p.fontWeight <= 900
+        ? Math.round(p.fontWeight)
+        : role === 'subtitle' || role === 'caption'
+        ? 500
+        : 800;
 
     return stageLayerSchema.parse({
       id,
@@ -539,12 +640,26 @@ function mapLayerNode(
       x,
       y,
       z,
-      widthPct: typeof p.widthPct === 'number' ? p.widthPct : isWide && totalLayersInBeat > 1 ? 44 : 82,
+      widthPct:
+        typeof p.widthPct === 'number'
+          ? p.widthPct
+          : isWide && hasVisualLayer
+          ? 44
+          : 82,
       align,
-      fontSizeMu: typeof p.fontSizeMu === 'number' ? p.fontSizeMu : role === 'hero' ? 6.2 : role === 'subtitle' ? 3.8 : 5.2,
-      fontWeight: role === 'subtitle' ? 500 : 800,
-      colorTone,
+      fontSizeMu:
+        typeof p.fontSizeMu === 'number'
+          ? p.fontSizeMu
+          : role === 'hero'
+          ? 6.2
+          : role === 'subtitle'
+          ? 3.7
+          : 5.2,
+      fontWeight: resolvedWeight,
+      colorTone: colorTone === 'custom' && !parsedCustomHex ? 'primary' : colorTone,
+      customColor: parsedCustomHex ?? undefined,
       entrance,
+      delaySec: resolvedDelay,
     });
   }
 
@@ -589,12 +704,19 @@ function mapLayerNode(
       entranceAlias[rawEntrance] ??
       pickEnum(layerEntranceSchema.options, rawEntrance, isWide ? 'slideRight' : 'slideUp');
 
+    const cardChrome = pickEnum(
+      ['glass', 'solid', 'minimal'] as const,
+      p.cardChrome,
+      'glass'
+    );
+
     return stageLayerSchema.parse({
       id,
       kind: 'widget',
       name: wk,
       widgetKind: wk,
       widgetTitle: typeof p.title === 'string' && p.title.trim() ? p.title : undefined,
+      cardChrome,
       widgetData: {
         primaryText:
           typeof p.primaryText === 'string' && p.primaryText.trim()
@@ -826,10 +948,69 @@ export function compileOpenUILangToDoc(opts: {
     cfgProps.soundPack,
     opts.baseDoc.audio.soundPack
   );
+  const musicBed = pickEnum(
+    ['none', 'warmPulse', 'minimalPluck', 'editorialDrone', 'lofiChord'] as const,
+    cfgProps.musicBed,
+    opts.baseDoc.audio.musicBed
+  );
   const bpm =
     cfgProps.bpm === 97 || cfgProps.bpm === 110 || cfgProps.bpm === 120 || cfgProps.bpm === 128
       ? cfgProps.bpm
       : opts.baseDoc.audio.bpm;
+  const posterizeFps =
+    cfgProps.posterizeFps === 0
+      ? 0
+      : cfgProps.posterizeFps === 8
+      ? 8
+      : typeof cfgProps.posterizeFps === 'number' &&
+        cfgProps.posterizeFps >= 10 &&
+        cfgProps.posterizeFps <= 24
+      ? 12
+      : opts.baseDoc.format.posterizeFps;
+  const lightingRig = pickEnum(
+    ['softboxCyclorama', 'macroKeyLight'] as const,
+    cfgProps.lightingRig,
+    opts.baseDoc.background.lightingRig
+  );
+  const counterLightTone = pickEnum(
+    ['brand', 'sky', 'sand', 'sage'] as const,
+    cfgProps.counterLightTone,
+    opts.baseDoc.background.counterLightTone
+  );
+  const floorReflection =
+    typeof cfgProps.floorReflection === 'boolean'
+      ? cfgProps.floorReflection
+      : opts.baseDoc.background.floorReflection;
+
+  // Resolve BrandPalette either from MotionVideo's 4th argument OR a standalone `BrandPalette(...)` statement
+  const paletteNode = isElementNode(rootProps.brandPalette) ? rootProps.brandPalette : null;
+  let rawAccent = typeof paletteNode?.props.accentHex === 'string' ? paletteNode.props.accentHex : null;
+  let rawSecondary =
+    typeof paletteNode?.props.secondaryHex === 'string' ? paletteNode.props.secondaryHex : null;
+  let rawBrandName = typeof paletteNode?.props.name === 'string' ? paletteNode.props.name : null;
+
+  if (!rawAccent) {
+    const standaloneMatches = [
+      ...mergedSource.matchAll(
+        /\bBrandPalette\(\s*"([^"]+)"(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?\s*\)/g
+      ),
+    ];
+    const latest = standaloneMatches[standaloneMatches.length - 1];
+    if (latest) {
+      rawAccent = latest[1] ?? null;
+      rawSecondary = latest[2] ?? null;
+      rawBrandName = latest[3] ?? null;
+    }
+  }
+
+  const resolvedBrandAccent = rawAccent
+    ? normalizeHexInput(rawAccent) ?? opts.baseDoc.brandKit.accent
+    : opts.baseDoc.brandKit.accent;
+  const resolvedBrandSecondary = rawSecondary
+    ? normalizeHexInput(rawSecondary) ?? opts.baseDoc.brandKit.secondary
+    : opts.baseDoc.brandKit.secondary;
+  const resolvedBrandName =
+    rawBrandName && rawBrandName.trim() ? rawBrandName.trim().slice(0, 60) : opts.baseDoc.brandKit.name;
 
   const rawBeats = Array.isArray(rootProps.beats) ? rootProps.beats.filter(isElementNode) : [];
   if (rawBeats.length === 0) {
@@ -909,7 +1090,7 @@ export function compileOpenUILangToDoc(opts: {
 
     const rawLayerEls = Array.isArray(bp.layers) ? bp.layers.filter(isElementNode) : [];
     const layers: StageLayer[] = rawLayerEls
-      .map((lEl, lIdx) => mapLayerNode(lEl, bIdx, lIdx, rawLayerEls.length, aspect))
+      .map((lEl, lIdx) => mapLayerNode(lEl, bIdx, lIdx, rawLayerEls, aspect))
       .filter((x): x is StageLayer => x !== null);
 
     const has3D = layers.some((l) => l.kind === 'model3d');
@@ -953,9 +1134,16 @@ export function compileOpenUILangToDoc(opts: {
         ? rootProps.title.trim().slice(0, 90)
         : opts.baseDoc.title,
     renderMode: resolvedRenderMode,
+    brandKit: {
+      ...opts.baseDoc.brandKit,
+      name: resolvedBrandName,
+      accent: resolvedBrandAccent,
+      secondary: resolvedBrandSecondary,
+    },
     format: {
       ...opts.baseDoc.format,
       aspectRatio: aspect,
+      posterizeFps,
       seamlessLoop:
         typeof cfgProps.seamlessLoop === 'boolean'
           ? cfgProps.seamlessLoop
@@ -966,6 +1154,9 @@ export function compileOpenUILangToDoc(opts: {
       family: bgFamily,
       preset: bgPreset,
       stageMood,
+      lightingRig,
+      counterLightTone,
+      floorReflection,
     },
     typography: {
       ...opts.baseDoc.typography,
@@ -974,6 +1165,7 @@ export function compileOpenUILangToDoc(opts: {
     audio: {
       ...opts.baseDoc.audio,
       soundPack,
+      musicBed,
       bpm,
     },
     beats: compiledBeats,
