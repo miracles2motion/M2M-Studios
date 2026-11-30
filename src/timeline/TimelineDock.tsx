@@ -81,42 +81,58 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
   const rawSelectedIdx = beats.findIndex((b) => b.id === selectedBeatId);
   const activeSelectedIdx = rawSelectedIdx >= 0 ? rawSelectedIdx : 0;
 
+  const hasExplicitLayerAudio = beats.some((b) =>
+    b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+  );
+
   return (
     <div
       style={{
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        padding: compact ? '8px 12px' : '10px 16px',
-        gap: '8px',
+        padding: compact ? '8px 12px' : '9px 14px',
+        gap: '7px',
         background: 'var(--m2m-bg-surface)',
       }}
     >
-      {/* Top Timeline Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span className="m2m-label" style={{ marginBottom: 0 }}>
+      {/* Top Timeline Header — single-line flex bar so header never wraps & crushes beat cards */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px',
+          flexWrap: 'nowrap',
+          flexShrink: 0,
+          minHeight: '28px',
+          overflowX: 'auto',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'nowrap', flexShrink: 0 }}>
+          <span className="m2m-label" style={{ marginBottom: 0, whiteSpace: 'nowrap' }}>
             TIMELINE ({beats.length} {beats.length === 1 ? 'BEAT' : 'BEATS'})
           </span>
-          <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-muted)' }}>
+          <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-muted)', whiteSpace: 'nowrap' }}>
             {totalSec.toFixed(1)}s · {activeProject.doc.audio.bpm} BPM
           </span>
           {!compact && audioPreview && (
             activeProject.doc.audio.soundPack === 'silent' &&
+            !hasExplicitLayerAudio &&
             activeProject.doc.audio.musicBed === 'none' &&
             !activeProject.doc.audio.customMusicDataUrl &&
             !activeProject.doc.audio.openverseMusicUrl ? (
               <span
                 className="m2m-badge m2m-mono"
-                style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-text-muted)' }}
-                title="Sound is OFF (0 KB downloaded) — enable real SND / CC0 audio anytime in the Format tab or Stage Speaker icon"
+                style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-text-muted)', whiteSpace: 'nowrap' }}
+                title="Sound is OFF (0 KB downloaded) — enable global audio in the Audio tab or per-element SFX in Props"
               >
                 <VolumeX size={10} /> Sound OFF
               </span>
             ) : (
               <span
                 className="m2m-badge m2m-mono"
-                style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-ok)' }}
+                style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-ok)', whiteSpace: 'nowrap' }}
                 title={`window.EVENTS (${audioPreview.events.length} peak-aligned real SND/CC0 cues) · Worst transient offset ${audioPreview.worstSyncOffsetMs}ms (< 1 frame)`}
               >
                 <Volume2 size={10} /> {audioPreview.events.length} cues · {audioPreview.worstSyncOffsetMs.toFixed(1)}ms
@@ -125,7 +141,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost m2m-mono"
@@ -322,7 +338,9 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         className="m2m-scroll"
         style={{
           flex: 1,
+          minHeight: compact ? '90px' : '102px',
           display: 'flex',
+          alignItems: 'stretch',
           gap: '8px',
           overflowX: 'auto',
           overflowY: 'hidden',
@@ -345,12 +363,13 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
               type="button"
               onClick={() => selectBeat(beat.id)}
               style={{
-                flex: compact ? '0 0 192px' : '0 0 205px',
+                flex: compact ? '0 0 194px' : '0 0 212px',
+                minHeight: compact ? '86px' : '98px',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 textAlign: 'left',
-                padding: '9px 11px',
+                padding: compact ? '8px 10px' : '9px 11px',
                 borderRadius: 'var(--m2m-radius-md)',
                 background: isSelected ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-elevated)',
                 border: `1.5px solid ${
@@ -361,8 +380,20 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                 transition: 'border-color 140ms ease, background 140ms ease',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '6px' }}>
-                <span className="m2m-mono" style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--m2m-text-brand)' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  width: '100%',
+                  gap: '6px',
+                  flexShrink: 0,
+                }}
+              >
+                <span
+                  className="m2m-mono"
+                  style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--m2m-text-brand)', whiteSpace: 'nowrap' }}
+                >
                   0{idx + 1} · {beat.role.toUpperCase()}
                 </span>
                 <span
@@ -370,6 +401,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                   style={{
                     fontSize: '10.5px',
                     color: underFloor ? 'var(--m2m-warn)' : 'var(--m2m-text-secondary)',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
                   }}
                 >
                   {beat.durationSec.toFixed(1)}s
@@ -379,13 +412,15 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
               <div
                 style={{
                   fontSize: '12px',
-                  lineHeight: 1.32,
+                  lineHeight: 1.35,
+                  minHeight: '32px',
+                  maxHeight: '33px',
                   color: beat.layers.length === 0 ? 'var(--m2m-text-muted)' : 'var(--m2m-text-primary)',
                   overflow: 'hidden',
                   display: '-webkit-box',
                   WebkitLineClamp: 2,
                   WebkitBoxOrient: 'vertical',
-                  margin: '4px 0',
+                  margin: '3px 0',
                 }}
               >
                 {summary}
@@ -396,15 +431,18 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: '6px',
+                  gap: '8px',
                   width: '100%',
                   fontSize: '10px',
                   color: 'var(--m2m-text-muted)',
                   fontFamily: 'var(--m2m-font-mono)',
+                  flexShrink: 0,
                 }}
               >
-                <span>{beat.layers.length} {beat.layers.length === 1 ? 'layer' : 'layers'}</span>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                  {beat.layers.length} {beat.layers.length === 1 ? 'layer' : 'layers'}
+                </span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
                   → {beat.transitionOut}
                 </span>
               </div>

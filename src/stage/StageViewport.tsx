@@ -2483,11 +2483,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 }
               )
             }
-            title={`Real Studio Sound: ${doc.audio.soundPack} + ${doc.audio.openverseMusicTitle || doc.audio.musicBed} (click to toggle)`}
+            title={`Studio Audio: ${doc.audio.soundPack} + ${doc.audio.openverseMusicTitle || doc.audio.musicBed} (click to toggle global sound, or customize per-element SFX in Props)`}
           >
             {doc.audio.soundPack === 'silent' &&
             doc.audio.musicBed === 'none' &&
-            !doc.audio.openverseMusicUrl ? (
+            !doc.audio.customMusicDataUrl &&
+            !doc.audio.openverseMusicUrl &&
+            !doc.beats.some((b) =>
+              b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+            ) ? (
               <VolumeX size={13} />
             ) : (
               <Volume2 size={13} />

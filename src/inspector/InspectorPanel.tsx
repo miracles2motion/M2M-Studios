@@ -8,7 +8,6 @@ import {
   ArrowUp,
   Camera,
   Copy,
-  Film,
   Lock,
   Minimize2,
   Palette,
@@ -17,7 +16,10 @@ import {
   Trash2,
   Unlock,
   Upload,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
+import { auditionLayerSoundCue } from '../audio/liveStudioAudioPlayer';
 import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES } from '../fonts/fontRegistry';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import {
@@ -40,6 +42,7 @@ import {
   layerEntranceSchema,
   layerExitSchema,
   layerLoopMotionSchema,
+  layerSoundCueSchema,
   lightingRigSchema,
   material3dPresetSchema,
   renderModeSchema,
@@ -59,6 +62,7 @@ import {
   type LayerEntrance,
   type LayerExit,
   type LayerLoopMotion,
+  type LayerSoundCue,
   type LightingRig,
   type Material3DPreset,
   type RenderMode,
@@ -208,7 +212,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
             { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={13} /> },
             { id: 'look' as const, label: 'Style', icon: <Palette size={13} /> },
             { id: 'camera' as const, label: 'Camera', icon: <Camera size={13} /> },
-            { id: 'format' as const, label: 'Format', icon: <Film size={13} /> },
+            { id: 'format' as const, label: 'Audio', icon: <Volume2 size={13} /> },
           ].map((item) => {
             const active = activeTab === item.id;
             return (
@@ -700,7 +704,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
 
                   {/* VOICEOVER LINE */}
                   <div>
-                    <label className="m2m-label">Beat Voiceover / Narration Script</label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <label className="m2m-label" style={{ marginBottom: 0 }}>Beat Voiceover / Narration Script</label>
+                      {!forcedSection && (
+                        <button
+                          type="button"
+                          className="m2m-btn m2m-btn-ghost"
+                          style={{ height: '22px', padding: '0 7px', fontSize: '10.5px' }}
+                          onClick={() => setInspectorTab('format')}
+                          title="Open Global Audio Studio (Sound Packs, CC0 Music & TTS Voiceover)"
+                        >
+                          <Volume2 size={11} /> Audio Studio →
+                        </button>
+                      )}
+                    </div>
                     <textarea
                       className="m2m-textarea"
                       rows={2}
@@ -712,7 +729,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   {/* QUICK JUMP TO CHILD ELEMENTS IN THIS BEAT */}
                   {selectedBeat.layers.length > 0 && (
                     <div>
-                      <span className="m2m-label">CHILD ELEMENTS IN BEAT 0{beatIdx + 1} (CLICK TO EDIT)</span>
+                      <span className="m2m-label">CHILD ELEMENTS IN BEAT 0{beatIdx + 1} (CLICK FOR PROPS &amp; AUDIO)</span>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginTop: '6px' }}>
                         {selectedBeat.layers.map((ly, li) => (
                           <button
@@ -740,8 +757,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                                 {ly.name}
                               </span>
                             </span>
-                            <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-muted)' }}>
-                              +{ly.delaySec.toFixed(2)}s · {ly.entrance}
+                            <span
+                              className="m2m-mono"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                fontSize: '10px',
+                                color: 'var(--m2m-text-muted)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {ly.soundCue === 'none' ? (
+                                <span title="Element audio muted" style={{ color: 'var(--m2m-warn)', display: 'inline-flex' }}>
+                                  <VolumeX size={11} />
+                                </span>
+                              ) : ly.soundCue && ly.soundCue !== 'auto' ? (
+                                <span title={`Custom element sound: ${ly.soundCue}`} style={{ color: 'var(--m2m-ok)', display: 'inline-flex' }}>
+                                  <Volume2 size={11} />
+                                </span>
+                              ) : null}
+                              <span>
+                                +{ly.delaySec.toFixed(2)}s · {ly.entrance}
+                              </span>
                             </span>
                           </button>
                         ))}
@@ -1830,6 +1868,177 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     />
                   </div>
                 </div>
+
+                {/* INDIVIDUAL ELEMENT / WIDGET SOUND FX */}
+                <div
+                  style={{
+                    padding: '10px 11px',
+                    borderRadius: 'var(--m2m-radius-md)',
+                    background: 'var(--m2m-bg-inset)',
+                    border: `1px solid ${
+                      selectedLayer.soundCue &&
+                      selectedLayer.soundCue !== 'auto' &&
+                      selectedLayer.soundCue !== 'none'
+                        ? 'var(--m2m-border-accent)'
+                        : 'var(--m2m-border-subtle)'
+                    }`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '6px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span className="m2m-label" style={{ marginBottom: 0 }}>
+                      ELEMENT SOUND FX (INDIVIDUAL AUDIO)
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <button
+                        type="button"
+                        className="m2m-btn"
+                        style={{ height: '23px', padding: '0 8px', fontSize: '10.5px' }}
+                        disabled={(selectedLayer.soundCue ?? 'auto') === 'none'}
+                        onClick={() => {
+                          void auditionLayerSoundCue({
+                            pack: doc.audio.soundPack,
+                            cue: selectedLayer.soundCue ?? 'auto',
+                            layerKind: selectedLayer.kind,
+                            pitch: selectedLayer.soundPitch ?? 1,
+                            volume: selectedLayer.soundVolume ?? 1,
+                          });
+                        }}
+                        title="Audition this element's individual sound cue with its Volume & Pitch"
+                      >
+                        <Volume2 size={11} /> Test Sound
+                      </button>
+                      {!forcedSection && (
+                        <button
+                          type="button"
+                          className="m2m-btn m2m-btn-ghost"
+                          style={{ height: '23px', padding: '0 7px', fontSize: '10.5px' }}
+                          onClick={() => setInspectorTab('format')}
+                          title="Open Global Audio Studio tab"
+                        >
+                          Audio Tab →
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="m2m-label">Widget / Element Sound Cue</label>
+                    <select
+                      className="m2m-select"
+                      value={selectedLayer.soundCue ?? 'auto'}
+                      onChange={(e) => {
+                        const nextCue = e.target.value as LayerSoundCue;
+                        updateSelectedLayer(`Set element sound FX to ${nextCue}`, {
+                          soundCue: nextCue,
+                        });
+                        if (nextCue !== 'none') {
+                          void auditionLayerSoundCue({
+                            pack: doc.audio.soundPack,
+                            cue: nextCue,
+                            layerKind: selectedLayer.kind,
+                            pitch: selectedLayer.soundPitch ?? 1,
+                            volume: selectedLayer.soundVolume ?? 1,
+                          });
+                        }
+                      }}
+                    >
+                      {layerSoundCueSchema.options.map((cueOpt) => (
+                        <option key={cueOpt} value={cueOpt}>
+                          {cueOpt === 'auto'
+                            ? doc.audio.soundPack === 'silent'
+                              ? 'Auto (Follows Global Pack — Currently OFF)'
+                              : `Auto (Smart Choreographed Cue · ${doc.audio.soundPack})`
+                            : cueOpt === 'none'
+                            ? 'Muted / Off (No Sound on This Element)'
+                            : cueOpt === 'tactileTap'
+                            ? 'Tactile Studio Tap (Card / UI Pop)'
+                            : cueOpt === 'glassSelect'
+                            ? 'Clean Glass Select Ping'
+                            : cueOpt === 'mechanicalClick'
+                            ? 'Mechanical Switch / Lock Click'
+                            : cueOpt === 'counterTicks'
+                            ? 'Rising Counter / Metric Ticks (×4)'
+                            : cueOpt === 'softWhoosh'
+                            ? 'Soft Air Swipe / Entrance Whoosh'
+                            : cueOpt === 'riserUp'
+                            ? 'Cinematic Riser Up'
+                            : cueOpt === 'dropDown'
+                            ? 'Deep Settle / Drop Down'
+                            : cueOpt === 'successChime'
+                            ? 'Success / Celebration Chime'
+                            : cueOpt === 'warningPulse'
+                            ? 'Warning / Caution Pulse'
+                            : 'Notification Bell Ping'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {(selectedLayer.soundCue ?? 'auto') !== 'none' && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                          <span style={{ color: 'var(--m2m-text-secondary)' }}>Element Vol</span>
+                          <span className="m2m-mono">{Math.round((selectedLayer.soundVolume ?? 1) * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={1.5}
+                          step={0.05}
+                          value={selectedLayer.soundVolume ?? 1}
+                          onChange={(e) =>
+                            updateSelectedLayer('Adjusted element sound volume', {
+                              soundVolume: Number(e.target.value),
+                            })
+                          }
+                          style={{ width: '100%' }}
+                        />
+                      </div>
+
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                          <span style={{ color: 'var(--m2m-text-secondary)' }}>Pitch / Tone</span>
+                          <span className="m2m-mono">{(selectedLayer.soundPitch ?? 1).toFixed(2)}×</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.65}
+                          max={1.45}
+                          step={0.05}
+                          value={selectedLayer.soundPitch ?? 1}
+                          onChange={(e) =>
+                            updateSelectedLayer('Adjusted element sound pitch', {
+                              soundPitch: Number(e.target.value),
+                            })
+                          }
+                          style={{ width: '100%' }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)', lineHeight: 1.4 }}>
+                    {(selectedLayer.soundCue ?? 'auto') === 'none'
+                      ? 'Muted individually — this element stays silent even when a Global Sound Pack is active.'
+                      : (selectedLayer.soundCue ?? 'auto') !== 'auto'
+                      ? `Plays synced to +${selectedLayer.delaySec.toFixed(2)}s entrance in Stage preview & MP4 export (even if Global Sound Pack is OFF).`
+                      : doc.audio.soundPack === 'silent'
+                      ? 'Global Sound Pack is OFF. Pick a cue above to give ONLY this widget/element sound, or enable a Global Sound Pack in the Audio tab.'
+                      : `Auto-synced to +${selectedLayer.delaySec.toFixed(2)}s using active Global Sound Pack (${doc.audio.soundPack}).`}
+                  </div>
+                </div>
               </>
             )}
           </>
@@ -2234,11 +2443,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
         )}
 
         {/* ===================================================================
-            4. FORMAT, RENDER MODE, AUDIO & QA REPORT
+            4. AUDIO STUDIO, PROJECT FORMAT & QA REPORT
            =================================================================== */}
         {activeTab === 'format' && (
           <>
-            <span className="m2m-label">PROJECT FORMAT & RENDER SPECTRUM</span>
+            <AudioStudioSection />
+
+            <div
+              style={{
+                borderTop: '1px solid var(--m2m-border-subtle)',
+                paddingTop: '12px',
+                marginTop: '4px',
+              }}
+            >
+              <span className="m2m-label">PROJECT FORMAT &amp; RENDER SPECTRUM</span>
+            </div>
 
             <div>
               <label className="m2m-label">Film Title</label>
@@ -2417,8 +2636,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 </button>
               </div>
             </div>
-
-            <AudioStudioSection />
 
             {qaReport && (
               <div

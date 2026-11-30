@@ -179,8 +179,13 @@ export async function prepareExportMasterAudio(doc: MotionDoc): Promise<MasterMi
   if (isBrowserWithAudio && AudioCtxCtor) {
     const decodeCtx = new AudioCtxCtor(2, 4800, 48000);
 
-    if (doc.audio.soundPack !== 'silent') {
-      const spriteInfo = resolveSndSpriteUrls(doc.audio.soundPack);
+    const hasExplicitLayerCues = doc.beats.some((b) =>
+      b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+    );
+
+    if (doc.audio.soundPack !== 'silent' || hasExplicitLayerCues) {
+      const packToLoad = doc.audio.soundPack !== 'silent' ? doc.audio.soundPack : 'warmTactile';
+      const spriteInfo = resolveSndSpriteUrls(packToLoad);
       if (spriteInfo) {
         spriteClip = await loadAndDecodeRealAudioClip(
           decodeCtx,
@@ -188,8 +193,10 @@ export async function prepareExportMasterAudio(doc: MotionDoc): Promise<MasterMi
           spriteInfo.fallbackUrl
         );
       }
-      const sfxUrl = doc.audio.customTransitionSfxUrl || DEFAULT_CC0_CINEMA_WHOOSH.url;
-      transitionClip = await loadAndDecodeRealAudioClip(decodeCtx, sfxUrl);
+      if (doc.audio.soundPack !== 'silent') {
+        const sfxUrl = doc.audio.customTransitionSfxUrl || DEFAULT_CC0_CINEMA_WHOOSH.url;
+        transitionClip = await loadAndDecodeRealAudioClip(decodeCtx, sfxUrl);
+      }
     }
 
     if (doc.audio.customMusicDataUrl) {

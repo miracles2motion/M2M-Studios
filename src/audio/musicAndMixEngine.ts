@@ -328,8 +328,18 @@ export function renderMasterMixBuffer(
   const events = compileMotionEvents(doc);
   let worstSyncOffsetMs = 0;
 
-  if (doc.audio.soundPack !== 'silent' && doc.audio.sfxVolume > 0.001 && opts.spriteClip) {
+  const hasExplicitLayerCues = events.some((e) => e.explicitLayerCue);
+
+  if (
+    (doc.audio.soundPack !== 'silent' || hasExplicitLayerCues) &&
+    doc.audio.sfxVolume > 0.001 &&
+    opts.spriteClip
+  ) {
     events.forEach((evt, idx) => {
+      // When global soundPack is 'silent', play ONLY explicitly opted-in individual layer cues!
+      if (doc.audio.soundPack === 'silent' && !evt.explicitLayerCue) {
+        return;
+      }
       const cue = extractRealCueFromSprite({
         pack: doc.audio.soundPack,
         eventKind: evt.name,
@@ -338,6 +348,8 @@ export function renderMasterMixBuffer(
         variantIndex: idx,
         spriteClip: opts.spriteClip,
         customTransitionClip: opts.customTransitionClip,
+        spriteSliceOverride: evt.spriteSlice,
+        explicitPitchVarispeed: Boolean(evt.explicitLayerCue || evt.customPitchRange),
       });
       if (cue.samples.length === 0) return;
 

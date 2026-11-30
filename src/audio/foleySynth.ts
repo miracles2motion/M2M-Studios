@@ -1,4 +1,4 @@
-import type { SoundPack } from '../types/motionDoc';
+import type { LayerSoundCue, SoundPack } from '../types/motionDoc';
 import type { AudioCueAlign, MotionAudioEventKind } from './eventsBus';
 import type { DecodedStereoClip } from './openverseAudioClient';
 
@@ -169,6 +169,35 @@ export function mapMotionEventToSpriteSlice(
   }
 }
 
+export function mapLayerSoundCueToSpriteSlice(
+  cue: Exclude<LayerSoundCue, 'auto' | 'none'>,
+  variantIndex = 0
+): SndSpriteSliceName {
+  const v5 = ((variantIndex % 5) + 5) % 5;
+  switch (cue) {
+    case 'tactileTap':
+      return (['tap_01', 'tap_02', 'tap_03', 'tap_04', 'tap_05'] as SndSpriteSliceName[])[v5];
+    case 'glassSelect':
+      return 'select';
+    case 'mechanicalClick':
+      return variantIndex % 2 === 0 ? 'toggle_on' : 'button';
+    case 'counterTicks':
+      return (['type_01', 'type_02', 'type_03', 'type_04', 'type_05'] as SndSpriteSliceName[])[v5];
+    case 'softWhoosh':
+      return (['swipe_01', 'swipe_02', 'swipe_03', 'swipe_04', 'swipe_05'] as SndSpriteSliceName[])[v5];
+    case 'riserUp':
+      return 'transition_up';
+    case 'dropDown':
+      return 'transition_down';
+    case 'successChime':
+      return 'celebration';
+    case 'warningPulse':
+      return 'caution';
+    case 'notifyBell':
+      return 'notification';
+  }
+}
+
 /**
  * Computes a `10ms` smoothed amplitude envelope `env(s)` and locates:
  *  - `peakSample`: `argmax(env)` for `align: 'peak'`
@@ -285,9 +314,13 @@ export function extractRealCueFromSprite(opts: {
   variantIndex?: number;
   spriteClip?: DecodedStereoClip | null;
   customTransitionClip?: DecodedStereoClip | null;
+  spriteSliceOverride?: SndSpriteSliceName;
+  explicitPitchVarispeed?: boolean;
 }): SynthesizedCue {
   const targetSr = opts.targetSampleRate ?? 48000;
-  const kit = mapSoundPackToSndKit(opts.pack);
+  const effectivePack: SoundPack =
+    opts.pack === 'silent' && opts.spriteSliceOverride ? 'warmTactile' : opts.pack;
+  const kit = mapSoundPackToSndKit(effectivePack);
 
   if (!kit) {
     return {
@@ -299,12 +332,15 @@ export function extractRealCueFromSprite(opts: {
     };
   }
 
-  // Gentle natural tape varispeed (0.93x .. 1.09x) so real acoustic recordings stay rich & natural
+  // Gentle natural tape varispeed for automatic cues; full 0.65x..1.45x range when user explicitly tunes layer pitch
   const rawPitch = opts.pitch ?? 1.0;
-  const naturalVarispeed = 1 + Math.max(-0.07, Math.min(0.09, (rawPitch - 1) * 0.35));
+  const naturalVarispeed = opts.explicitPitchVarispeed
+    ? Math.max(0.65, Math.min(1.45, rawPitch))
+    : 1 + Math.max(-0.07, Math.min(0.09, (rawPitch - 1) * 0.35));
 
   // If this is a spatial transition whoosh and a real CC0 whoosh clip is loaded, use it directly!
   if (
+    !opts.spriteSliceOverride &&
     opts.eventKind === 'transition.whoosh' &&
     opts.customTransitionClip &&
     opts.customTransitionClip.left.length > 128
@@ -335,7 +371,9 @@ export function extractRealCueFromSprite(opts: {
     };
   }
 
-  const sliceName = mapMotionEventToSpriteSlice(opts.eventKind, opts.variantIndex ?? 0);
+  const sliceName =
+    opts.spriteSliceOverride ??
+    mapMotionEventToSpriteSlice(opts.eventKind, opts.variantIndex ?? 0);
   const [tStart, tEnd] = SND_KIT_SPRITEMAPS[kit][sliceName];
   const srcSr = opts.spriteClip.sampleRate;
   const s0 = Math.max(0, Math.min(opts.spriteClip.left.length - 1, Math.floor(tStart * srcSr)));

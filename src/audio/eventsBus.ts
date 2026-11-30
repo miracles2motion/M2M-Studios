@@ -1,5 +1,6 @@
 import { computeBeatReadTimeFloorSec, countCleanWords } from '../ops/lintMotionDoc';
 import type { BeatNode, MotionDoc, TransitionPreset } from '../types/motionDoc';
+import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleySynth';
 
 export type AudioCueAlign = 'peak' | 'start' | 'end';
 
@@ -24,6 +25,9 @@ export interface MotionAudioEvent {
   pitch: number;
   gainDb: number;
   layerId?: string;
+  spriteSlice?: SndSpriteSliceName;
+  explicitLayerCue?: boolean;
+  customPitchRange?: boolean;
 }
 
 declare global {
@@ -113,16 +117,64 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
       });
     }
 
-    // 2. Per-layer choreographed entrances, pitch ratchets & interactive micro-clicks
+    // 2. Per-layer choreographed entrances, individual soundCue overrides, pitch ratchets & interactive micro-clicks
     beat.layers.forEach((layer, lIdx) => {
+      const cuePref = layer.soundCue ?? 'auto';
+      const volMul = layer.soundVolume ?? 1;
+      const pitchMul = layer.soundPitch ?? 1;
+
+      if (cuePref === 'none' || volMul <= 0.005) {
+        return;
+      }
+
+      const volGainDbOffset = 20 * Math.log10(Math.max(0.05, volMul));
       const enterT = Math.min(
         beatEnd - 0.12,
         beatStart + Math.max(0.03, layer.delaySec || lIdx * 0.08)
       );
 
+      // Explicit per-element / per-widget sound FX (plays even when global soundPack === 'silent'!)
+      if (cuePref !== 'auto') {
+        if (cuePref === 'counterTicks') {
+          for (let k = 0; k < 4; k++) {
+            const tickT = Math.min(beatEnd - 0.14, enterT + 0.08 + k * 0.11);
+            events.push({
+              id: `evt_explicit_tick_${beat.id}_${layer.id}_${k}`,
+              name: 'metric.tick',
+              t: quantizeEventTime(tickT, post),
+              beatId: beat.id,
+              beatIndex: bIdx,
+              layerId: layer.id,
+              align: 'peak',
+              pitch: Number((pitchMul * (0.94 + k * 0.07)).toFixed(3)),
+              gainDb: Number((-17 + volGainDbOffset).toFixed(2)),
+              spriteSlice: mapLayerSoundCueToSpriteSlice('counterTicks', k),
+              explicitLayerCue: true,
+              customPitchRange: true,
+            });
+          }
+        } else {
+          events.push({
+            id: `evt_explicit_${beat.id}_${layer.id}`,
+            name: 'card.open',
+            t: quantizeEventTime(enterT + 0.08, post),
+            beatId: beat.id,
+            beatIndex: bIdx,
+            layerId: layer.id,
+            align: 'peak',
+            pitch: Number(pitchMul.toFixed(3)),
+            gainDb: Number((-14 + volGainDbOffset).toFixed(2)),
+            spriteSlice: mapLayerSoundCueToSpriteSlice(cuePref, lIdx),
+            explicitLayerCue: true,
+            customPitchRange: true,
+          });
+        }
+        return;
+      }
+
       if (layer.kind === 'widget' || layer.kind === 'model3d') {
         const frac = totalCardCount <= 1 ? 0.25 : cardRatchetStep / (totalCardCount - 1);
-        const ratchetPitch = Number((0.9 + frac * 0.4).toFixed(3)); // 0.90 -> 1.30 pitch ratchet!
+        const ratchetPitch = Number(((0.9 + frac * 0.4) * pitchMul).toFixed(3));
         cardRatchetStep++;
 
         events.push({
@@ -134,7 +186,8 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
           layerId: layer.id,
           align: 'peak',
           pitch: ratchetPitch,
-          gainDb: -14,
+          gainDb: Number((-14 + volGainDbOffset).toFixed(2)),
+          customPitchRange: pitchMul !== 1,
         });
 
         // Interactive switch/lock/diff micro-click at action peak
@@ -154,8 +207,9 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
             beatIndex: bIdx,
             layerId: layer.id,
             align: 'peak',
-            pitch: 1.05,
-            gainDb: -15,
+            pitch: Number((1.05 * pitchMul).toFixed(3)),
+            gainDb: Number((-15 + volGainDbOffset).toFixed(2)),
+            customPitchRange: pitchMul !== 1,
           });
         }
 
@@ -175,8 +229,9 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
               beatIndex: bIdx,
               layerId: layer.id,
               align: 'peak',
-              pitch: Number((0.92 + k * 0.11).toFixed(3)),
-              gainDb: -21,
+              pitch: Number(((0.92 + k * 0.11) * pitchMul).toFixed(3)),
+              gainDb: Number((-21 + volGainDbOffset).toFixed(2)),
+              customPitchRange: pitchMul !== 1,
             });
           }
         }
@@ -191,8 +246,9 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
             beatIndex: bIdx,
             layerId: layer.id,
             align: 'peak',
-            pitch: Number((0.9 + k * 0.095).toFixed(3)),
-            gainDb: -19,
+            pitch: Number(((0.9 + k * 0.095) * pitchMul).toFixed(3)),
+            gainDb: Number((-19 + volGainDbOffset).toFixed(2)),
+            customPitchRange: pitchMul !== 1,
           });
         }
       } else if (layer.kind === 'text' && layer.entrance !== 'none') {
@@ -204,8 +260,9 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
           beatIndex: bIdx,
           layerId: layer.id,
           align: 'peak',
-          pitch: layer.textRole === 'subtitle' ? 1.12 : 0.98,
-          gainDb: -22,
+          pitch: Number(((layer.textRole === 'subtitle' ? 1.12 : 0.98) * pitchMul).toFixed(3)),
+          gainDb: Number((-22 + volGainDbOffset).toFixed(2)),
+          customPitchRange: pitchMul !== 1,
         });
       }
     });

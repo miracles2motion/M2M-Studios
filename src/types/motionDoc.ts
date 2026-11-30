@@ -358,6 +358,22 @@ export const widgetDataSchema = z.object({
 });
 export type WidgetData = z.infer<typeof widgetDataSchema>;
 
+export const layerSoundCueSchema = z.enum([
+  'auto',
+  'none',
+  'tactileTap',
+  'glassSelect',
+  'mechanicalClick',
+  'counterTicks',
+  'softWhoosh',
+  'riserUp',
+  'dropDown',
+  'successChime',
+  'warningPulse',
+  'notifyBell',
+]);
+export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
+
 export const stageLayerSchema = z.object({
   id: z.string().min(1),
   kind: layerKindSchema,
@@ -379,7 +395,11 @@ export const stageLayerSchema = z.object({
   exitDurationSec: z.number().min(0.1).max(2.5).default(0.42),
   loopMotion: layerLoopMotionSchema.default('none'),
   loopSpeed: z.number().min(0.1).max(4.0).default(1.0),
-  delaySec: z.number().min(0).max(8).default(0),
+  delaySec: z.number().min(0.0).max(8).default(0),
+  // Individual per-element / per-widget sound FX
+  soundCue: layerSoundCueSchema.default('auto'),
+  soundVolume: z.number().min(0).max(1.5).default(1),
+  soundPitch: z.number().min(0.65).max(1.45).default(1),
   morphId: z.string().max(40).optional(),
   locked: z.boolean().default(false),
   // Optional continuous motion drift / keyframe target across the beat

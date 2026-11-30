@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ByokConfig } from '../store/studioStore';
-import type { MotionDoc, SoundPack } from '../types/motionDoc';
-import { extractRealCueFromSprite } from './foleySynth';
+import type { LayerSoundCue, MotionDoc, SoundPack, StageLayer } from '../types/motionDoc';
+import { extractRealCueFromSprite, mapLayerSoundCueToSpriteSlice } from './foleySynth';
 import { computeWaveformPeaks, renderMasterMixBuffer } from './musicAndMixEngine';
 import {
   DEFAULT_CC0_CINEMA_WHOOSH,
@@ -242,6 +242,91 @@ export async function auditionSoundPack(pack: SoundPack, volume = 0.82): Promise
 }
 
 /**
+ * Plays an immediate studio audition of an individual layer/widget's `soundCue`
+ * with its configured `soundPitch` (`0.65x..1.45x`) and `soundVolume` (`0..1.5x`).
+ */
+export async function auditionLayerSoundCue(opts: {
+  pack: SoundPack;
+  cue: LayerSoundCue;
+  layerKind?: StageLayer['kind'];
+  pitch?: number;
+  volume?: number;
+}): Promise<boolean> {
+  if (opts.cue === 'none') return false;
+  const effectivePack: SoundPack = opts.pack === 'silent' ? 'warmTactile' : opts.pack;
+  const ctx = getSharedAudioContext();
+  if (!ctx) return false;
+
+  const spriteClip = await loadActiveSndSpriteForPack(effectivePack);
+  if (!spriteClip) return false;
+
+  const sr = ctx.sampleRate || 48000;
+  const pitch = opts.pitch ?? 1;
+  const volume = Math.max(0.05, Math.min(1.5, opts.volume ?? 1));
+
+  const isMultiTick =
+    opts.cue === 'counterTicks' || (opts.cue === 'auto' && opts.layerKind === 'metric');
+  const totalLen = Math.ceil((isMultiTick ? 1.15 : 0.95) * sr);
+  const buf = ctx.createBuffer(2, totalLen, sr);
+  const outL = buf.getChannelData(0);
+  const outR = buf.getChannelData(1);
+
+  const mixCueAt = (cueData: ReturnType<typeof extractRealCueFromSprite>, sec: number, gain: number) => {
+    const offset = Math.round(sec * sr);
+    const rCh =
+      cueData.rightSamples && cueData.rightSamples.length === cueData.samples.length
+        ? cueData.rightSamples
+        : cueData.samples;
+    for (let i = 0; i < cueData.samples.length && offset + i < totalLen; i++) {
+      outL[offset + i] += cueData.samples[i] * gain * volume;
+      outR[offset + i] += rCh[i] * gain * volume;
+    }
+  };
+
+  if (isMultiTick) {
+    for (let k = 0; k < 4; k++) {
+      const c = extractRealCueFromSprite({
+        pack: effectivePack,
+        eventKind: 'metric.tick',
+        pitch: pitch * (0.94 + k * 0.07),
+        targetSampleRate: sr,
+        variantIndex: k,
+        spriteClip,
+        spriteSliceOverride:
+          opts.cue === 'counterTicks' ? mapLayerSoundCueToSpriteSlice('counterTicks', k) : undefined,
+        explicitPitchVarispeed: true,
+      });
+      mixCueAt(c, 0.02 + k * 0.11, 0.58);
+    }
+  } else {
+    const autoKind =
+      opts.layerKind === 'text'
+        ? 'type.reveal'
+        : opts.layerKind === 'widget' || opts.layerKind === 'model3d'
+        ? 'card.open'
+        : 'ui.click';
+    const c = extractRealCueFromSprite({
+      pack: effectivePack,
+      eventKind: autoKind,
+      pitch,
+      targetSampleRate: sr,
+      variantIndex: 0,
+      spriteClip,
+      spriteSliceOverride:
+        opts.cue !== 'auto' ? mapLayerSoundCueToSpriteSlice(opts.cue, 0) : undefined,
+      explicitPitchVarispeed: true,
+    });
+    mixCueAt(c, 0.02, 0.72);
+  }
+
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  src.start();
+  return true;
+}
+
+/**
  * Explicit user-triggered BYOK TTS request (`/api/ai/tts`), falling back cleanly to browser Web Speech preview
  * if no OpenAI-compatible TTS key is configured.
  */
@@ -331,9 +416,16 @@ export function useLiveStudioAudioSync(
   const startDocOffsetRef = useRef<number>(0);
   const lastSpokenBeatIdRef = useRef<string | null>(null);
 
+  const hasExplicitLayerSound = Boolean(
+    doc?.beats.some((b) =>
+      b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
+    )
+  );
+
   const hasAnyActiveAudio = Boolean(
     doc &&
       (doc.audio.soundPack !== 'silent' ||
+        hasExplicitLayerSound ||
         doc.audio.musicBed !== 'none' ||
         Boolean(doc.audio.customMusicDataUrl) ||
         Boolean(doc.audio.openverseMusicUrl) ||
@@ -368,7 +460,10 @@ export function useLiveStudioAudioSync(
           vo: b.voiceoverLine,
           voClipLen: b.voiceoverAudioDataUrl?.length ?? 0,
           layers: b.layers.map(
-            (l) => `${l.id}:${l.kind}:${l.delaySec}:${l.entrance}:${l.widgetKind ?? ''}`
+            (l) =>
+              `${l.id}:${l.kind}:${l.delaySec}:${l.entrance}:${l.widgetKind ?? ''}:${
+                l.soundCue ?? 'auto'
+              }:${l.soundVolume ?? 1}:${l.soundPitch ?? 1}`
           ),
         })),
       })
@@ -391,13 +486,16 @@ export function useLiveStudioAudioSync(
       const ctx = getSharedAudioContext();
       if (!ctx) return;
 
-      // 1. Lazy-load ONLY the selected SND studio sprite if `soundPack !== 'silent'` (`99-230 KB` once!)
+      // 1. Lazy-load SND studio sprite if global Sound Pack is active OR any individual layer has an explicit soundCue!
       let spriteClip: DecodedStereoClip | null = null;
       let transitionWhooshClip: DecodedStereoClip | null = null;
-      if (doc.audio.soundPack !== 'silent') {
-        spriteClip = await loadActiveSndSpriteForPack(doc.audio.soundPack);
-        const whooshUrl = doc.audio.customTransitionSfxUrl || DEFAULT_CC0_CINEMA_WHOOSH.url;
-        transitionWhooshClip = await loadAndDecodeRealAudioClip(ctx, whooshUrl);
+      if (doc.audio.soundPack !== 'silent' || hasExplicitLayerSound) {
+        const packToLoad = doc.audio.soundPack !== 'silent' ? doc.audio.soundPack : 'warmTactile';
+        spriteClip = await loadActiveSndSpriteForPack(packToLoad);
+        if (doc.audio.soundPack !== 'silent') {
+          const whooshUrl = doc.audio.customTransitionSfxUrl || DEFAULT_CC0_CINEMA_WHOOSH.url;
+          transitionWhooshClip = await loadAndDecodeRealAudioClip(ctx, whooshUrl);
+        }
       }
 
       // 2. Lazy-load real Music Loop (Custom Upload -> Openverse CC0 Selection -> Curated CC0 Preset)

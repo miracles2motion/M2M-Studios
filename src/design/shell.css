@@ -516,7 +516,7 @@ button {
 /* Portrait Desktop-Site on Tall Phones (~980x1950+): Full-Width Stage + Timeline + Dual 50/50 Pro Docks */
 .m2m-desktop-portrait-studio {
   display: grid;
-  grid-template-rows: 50px minmax(260px, 41dvh) 174px minmax(240px, 1fr);
+  grid-template-rows: 50px minmax(250px, 39.5dvh) 210px minmax(240px, 1fr);
   width: 100%;
   height: 100dvh;
   overflow: hidden;
