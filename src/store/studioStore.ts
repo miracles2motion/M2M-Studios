@@ -663,8 +663,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const migrated = list.map((p) => {
       const userTouchedAudio =
         Boolean(p.doc.audio.customMusicDataUrl) ||
+        Boolean(p.doc.audio.openverseMusicUrl) ||
+        Boolean(p.doc.audio.customTransitionSfxUrl) ||
         p.opLog.some((entry) =>
-          /sound_pack|music_bed|custom_music|stage_mute|master_audio|beat_vo|byok_tts/i.test(
+          /sound_pack|music_bed|custom_music|stage_mute|master_audio|beat_vo|byok_tts|openverse/i.test(
             entry.action
           )
         );
@@ -695,8 +697,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     const userTouchedAudio =
       Boolean(proj.doc.audio.customMusicDataUrl) ||
+      Boolean(proj.doc.audio.openverseMusicUrl) ||
+      Boolean(proj.doc.audio.customTransitionSfxUrl) ||
       proj.opLog.some((entry) =>
-        /sound_pack|music_bed|custom_music|stage_mute|master_audio|beat_vo|byok_tts/i.test(entry.action)
+        /sound_pack|music_bed|custom_music|stage_mute|master_audio|beat_vo|byok_tts|openverse/i.test(entry.action)
       );
     const normalizedDoc = normalizeMotionDoc(proj.doc);
     const quietedDoc = userTouchedAudio

@@ -104,11 +104,12 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           {!compact && audioPreview && (
             activeProject.doc.audio.soundPack === 'silent' &&
             activeProject.doc.audio.musicBed === 'none' &&
-            !activeProject.doc.audio.customMusicDataUrl ? (
+            !activeProject.doc.audio.customMusicDataUrl &&
+            !activeProject.doc.audio.openverseMusicUrl ? (
               <span
                 className="m2m-badge m2m-mono"
                 style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-text-muted)' }}
-                title="Sound is OFF by default — turn on Foley, Music, or Voiceover anytime in the Format tab or Stage Speaker icon"
+                title="Sound is OFF (0 KB downloaded) — enable real SND / CC0 audio anytime in the Format tab or Stage Speaker icon"
               >
                 <VolumeX size={10} /> Sound OFF
               </span>
@@ -116,7 +117,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
               <span
                 className="m2m-badge m2m-mono"
                 style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-ok)' }}
-                title={`window.EVENTS (${audioPreview.events.length} peak-aligned Foley cues) · Worst transient offset ${audioPreview.worstSyncOffsetMs}ms (< 1 frame)`}
+                title={`window.EVENTS (${audioPreview.events.length} peak-aligned real SND/CC0 cues) · Worst transient offset ${audioPreview.worstSyncOffsetMs}ms (< 1 frame)`}
               >
                 <Volume2 size={10} /> {audioPreview.events.length} cues · {audioPreview.worstSyncOffsetMs.toFixed(1)}ms
               </span>

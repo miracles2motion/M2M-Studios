@@ -1,7 +1,7 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.5.17",
+  "version": "0.5.18",
   "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
   "type": "module",
   "scripts": {
@@ -38,6 +38,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.18.7",
+    "snd-lib": "^1.2.4",
     "three": "^0.187.0",
     "zod": "^4.6.7",
     "zustand": "^5.0.5"

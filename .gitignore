@@ -6,6 +6,7 @@
 # Workspace scratch / reference uploads
 uploads/
 Unselected files/
+public/sounds/snd/
 
 # Dependencies & build outputs
 node_modules/

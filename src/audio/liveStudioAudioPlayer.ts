@@ -1,12 +1,22 @@
 import { useEffect, useRef } from 'react';
 import type { ByokConfig } from '../store/studioStore';
 import type { MotionDoc, SoundPack } from '../types/motionDoc';
-import { synthesizeFoleyCue } from './foleySynth';
+import { extractRealCueFromSprite } from './foleySynth';
 import { computeWaveformPeaks, renderMasterMixBuffer } from './musicAndMixEngine';
+import {
+  DEFAULT_CC0_CINEMA_WHOOSH,
+  getDecodedClipFromMemory,
+  loadAndDecodeRealAudioClip,
+  resolveCuratedCc0MusicLoop,
+  resolveSndSpriteUrls,
+  type DecodedStereoClip,
+} from './openverseAudioClient';
 
 let sharedAudioCtx: AudioContext | null = null;
+let activePreviewSource: AudioBufferSourceNode | null = null;
+let activePreviewUrl: string | null = null;
 
-function getSharedAudioContext(): AudioContext | null {
+export function getSharedAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const Ctx =
     window.AudioContext ||
@@ -49,7 +59,6 @@ export async function decodeAudioDataUrlToPcm(
     const arrayBuf = await res.arrayBuffer();
     const audioBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
 
-    // Resample to 48000 Hz if needed via OfflineAudioContext for exact mix alignment
     let finalBuf = audioBuf;
     if (audioBuf.sampleRate !== 48000 && typeof OfflineAudioContext !== 'undefined') {
       const targetLen = Math.max(1, Math.ceil(audioBuf.duration * 48000));
@@ -83,34 +92,137 @@ export async function decodeAudioDataUrlToPcm(
   }
 }
 
+export function stopPreviewAudioUrl(): void {
+  if (activePreviewSource) {
+    try {
+      activePreviewSource.stop();
+      activePreviewSource.disconnect();
+    } catch {
+      // already stopped
+    }
+    activePreviewSource = null;
+  }
+  activePreviewUrl = null;
+}
+
 /**
- * Plays a short 3-hit tactile Foley audition (`card.open` -> `ui.click` -> `cta.resolve`)
- * when the user clicks "Audition Sound Pack" in the Studio Inspector.
+ * Streams & caches a single Openverse CC0 audio clip (`68 KB – 545 KB`) for inline preview.
+ * Because `loadAndDecodeRealAudioClip` stores the bytes in IndexedDB, subsequently clicking
+ * "Use as Music" or "Use for Transitions" costs 0 extra bytes!
  */
-export function auditionSoundPack(pack: SoundPack, volume = 0.82): void {
+export async function togglePreviewAudioUrl(
+  url: string,
+  onEnded?: () => void
+): Promise<boolean> {
+  if (activePreviewUrl === url && activePreviewSource) {
+    stopPreviewAudioUrl();
+    onEnded?.();
+    return false;
+  }
+
+  stopPreviewAudioUrl();
+  const ctx = getSharedAudioContext();
+  if (!ctx) return false;
+
+  const clip = await loadAndDecodeRealAudioClip(ctx, url);
+  if (!clip) {
+    onEnded?.();
+    return false;
+  }
+
+  const maxPreviewSamples = Math.min(clip.left.length, Math.round(clip.sampleRate * 14));
+  const buf = ctx.createBuffer(2, maxPreviewSamples, clip.sampleRate);
+  buf.getChannelData(0).set(clip.left.subarray(0, maxPreviewSamples));
+  buf.getChannelData(1).set(clip.right.subarray(0, maxPreviewSamples));
+
+  const src = ctx.createBufferSource();
+  const gainNode = ctx.createGain();
+  gainNode.gain.value = 0.78;
+  src.buffer = buf;
+  src.connect(gainNode);
+  gainNode.connect(ctx.destination);
+  activePreviewSource = src;
+  activePreviewUrl = url;
+  src.onended = () => {
+    if (activePreviewSource === src) {
+      activePreviewSource = null;
+      activePreviewUrl = null;
+    }
+    onEnded?.();
+  };
+  src.start();
+  return true;
+}
+
+export async function loadActiveSndSpriteForPack(
+  pack: SoundPack
+): Promise<DecodedStereoClip | null> {
+  const urls = resolveSndSpriteUrls(pack);
+  if (!urls) return null;
+  const mem = getDecodedClipFromMemory(urls.primaryUrl);
+  if (mem) return mem;
+  const ctx = getSharedAudioContext();
+  if (!ctx) return null;
+  return loadAndDecodeRealAudioClip(ctx, urls.primaryUrl, urls.fallbackUrl);
+}
+
+/**
+ * Plays a real 3-cue studio SND audition (`tap_01` -> `transition_up` -> `notification`)
+ * when the user clicks "Audition Pack" in the Studio Inspector. Zero synthetic oscillators!
+ */
+export async function auditionSoundPack(pack: SoundPack, volume = 0.82): Promise<void> {
   if (pack === 'silent') return;
   const ctx = getSharedAudioContext();
   if (!ctx) return;
 
+  const spriteClip = await loadActiveSndSpriteForPack(pack);
+  if (!spriteClip) return;
+
   const sr = ctx.sampleRate || 48000;
-  const c1 = synthesizeFoleyCue(pack, 'card.open', 0.96, sr, 11);
-  const c2 = synthesizeFoleyCue(pack, 'ui.click', 1.12, sr, 22);
-  const c3 = synthesizeFoleyCue(pack, 'cta.resolve', 1.05, sr, 33);
+  const c1 = extractRealCueFromSprite({
+    pack,
+    eventKind: 'card.open',
+    pitch: 1.0,
+    targetSampleRate: sr,
+    variantIndex: 0,
+    spriteClip,
+  });
+  const c2 = extractRealCueFromSprite({
+    pack,
+    eventKind: 'transition.morphPop',
+    pitch: 1.0,
+    targetSampleRate: sr,
+    variantIndex: 0,
+    spriteClip,
+  });
+  const c3 = extractRealCueFromSprite({
+    pack,
+    eventKind: 'cta.resolve',
+    pitch: 1.0,
+    targetSampleRate: sr,
+    variantIndex: 0,
+    spriteClip,
+  });
 
-  const totalLen = Math.ceil(0.62 * sr);
-  const buf = ctx.createBuffer(1, totalLen, sr);
-  const ch = buf.getChannelData(0);
+  const totalLen = Math.ceil(1.6 * sr);
+  const buf = ctx.createBuffer(2, totalLen, sr);
+  const outL = buf.getChannelData(0);
+  const outR = buf.getChannelData(1);
 
-  const mixAt = (samples: Float32Array, sec: number, gain: number) => {
+  const mixAt = (cue: typeof c1, sec: number, gain: number) => {
     const offset = Math.round(sec * sr);
-    for (let i = 0; i < samples.length && offset + i < totalLen; i++) {
-      ch[offset + i] += samples[i] * gain * volume;
+    const rCh = cue.rightSamples && cue.rightSamples.length === cue.samples.length
+      ? cue.rightSamples
+      : cue.samples;
+    for (let i = 0; i < cue.samples.length && offset + i < totalLen; i++) {
+      outL[offset + i] += cue.samples[i] * gain * volume;
+      outR[offset + i] += rCh[i] * gain * volume;
     }
   };
 
-  mixAt(c1.samples, 0.01, 0.55);
-  mixAt(c2.samples, 0.18, 0.45);
-  mixAt(c3.samples, 0.34, 0.5);
+  mixAt(c1, 0.02, 0.7);
+  mixAt(c2, 0.24, 0.65);
+  mixAt(c3, 0.52, 0.65);
 
   const src = ctx.createBufferSource();
   src.buffer = buf;
@@ -194,11 +306,13 @@ export async function requestBeatTtsVoiceover(opts: {
 /**
  * React hook mounted in `StageViewport` that keeps live 4-track WebAudio playback
  * locked with `0.0 ms` drift to `isPlaying`, `currentTimeSec`, loop wraps, and beat edits!
+ * Lazy-loads real `SND.dev` sprites & `Openverse CC0` loops ONLY when enabled (`0 KB` when Sound is OFF).
  */
 export function useLiveStudioAudioSync(
   doc: MotionDoc | undefined,
   isPlaying: boolean,
-  currentTimeSec: number
+  currentTimeSec: number,
+  onWaveformPeaksReady?: (peaks: number[]) => void
 ): void {
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
   const audioBufferRef = useRef<AudioBuffer | null>(null);
@@ -206,17 +320,31 @@ export function useLiveStudioAudioSync(
   const startDocOffsetRef = useRef<number>(0);
   const lastSpokenBeatIdRef = useRef<string | null>(null);
 
+  const hasAnyActiveAudio = Boolean(
+    doc &&
+      (doc.audio.soundPack !== 'silent' ||
+        doc.audio.musicBed !== 'none' ||
+        Boolean(doc.audio.customMusicDataUrl) ||
+        Boolean(doc.audio.openverseMusicUrl) ||
+        doc.audio.voiceoverEnabled ||
+        doc.audio.metronomeEnabled ||
+        doc.beats.some((b) => Boolean(b.voiceoverAudioDataUrl)))
+  );
+
   const audioSignature = doc
     ? JSON.stringify({
         soundPack: doc.audio.soundPack,
         sfxVolume: doc.audio.sfxVolume,
         bpm: doc.audio.bpm,
         musicBed: doc.audio.musicBed,
+        stageMood: doc.background.stageMood,
         musicVolume: doc.audio.musicVolume,
         voiceoverEnabled: doc.audio.voiceoverEnabled,
         voiceoverVolume: doc.audio.voiceoverVolume,
         metronomeEnabled: doc.audio.metronomeEnabled,
         customMusicLen: doc.audio.customMusicDataUrl?.length ?? 0,
+        openverseMusicUrl: doc.audio.openverseMusicUrl ?? '',
+        customTransitionSfxUrl: doc.audio.customTransitionSfxUrl ?? '',
         posterizeFps: doc.format.posterizeFps,
         beats: doc.beats.map((b) => ({
           id: b.id,
@@ -232,12 +360,16 @@ export function useLiveStudioAudioSync(
       })
     : 'none';
 
-  // Rebuild cached stereo AudioBuffer whenever any beat timing, transition, or audio control changes
   useEffect(() => {
     let cancelled = false;
     audioBufferRef.current = null;
 
-    if (!doc || typeof window === 'undefined' || /jsdom/i.test(navigator.userAgent)) {
+    if (
+      !doc ||
+      !hasAnyActiveAudio ||
+      typeof window === 'undefined' ||
+      /jsdom/i.test(navigator.userAgent)
+    ) {
       return;
     }
 
@@ -245,16 +377,47 @@ export function useLiveStudioAudioSync(
       const ctx = getSharedAudioContext();
       if (!ctx) return;
 
-      let customLeft: Float32Array | undefined;
-      let customRight: Float32Array | undefined;
+      // 1. Lazy-load ONLY the selected SND studio sprite if `soundPack !== 'silent'` (`99-230 KB` once!)
+      let spriteClip: DecodedStereoClip | null = null;
+      let transitionWhooshClip: DecodedStereoClip | null = null;
+      if (doc.audio.soundPack !== 'silent') {
+        spriteClip = await loadActiveSndSpriteForPack(doc.audio.soundPack);
+        const whooshUrl = doc.audio.customTransitionSfxUrl || DEFAULT_CC0_CINEMA_WHOOSH.url;
+        transitionWhooshClip = await loadAndDecodeRealAudioClip(ctx, whooshUrl);
+      }
+
+      // 2. Lazy-load real Music Loop (Custom Upload -> Openverse CC0 Selection -> Curated CC0 Preset)
+      let musicLeft: Float32Array | undefined;
+      let musicRight: Float32Array | undefined;
+      let musicSampleRate: number | undefined;
+
       if (doc.audio.customMusicDataUrl) {
         const decoded = await decodeAudioDataUrlToPcm(doc.audio.customMusicDataUrl);
         if (decoded) {
-          customLeft = decoded.left;
-          customRight = decoded.right;
+          musicLeft = decoded.left;
+          musicRight = decoded.right;
+          musicSampleRate = 48000;
+        }
+      } else if (doc.audio.openverseMusicUrl) {
+        const remoteLoop = await loadAndDecodeRealAudioClip(ctx, doc.audio.openverseMusicUrl);
+        if (remoteLoop) {
+          musicLeft = remoteLoop.left;
+          musicRight = remoteLoop.right;
+          musicSampleRate = remoteLoop.sampleRate;
+        }
+      } else if (doc.audio.musicBed !== 'none') {
+        const curated = resolveCuratedCc0MusicLoop(doc.audio.musicBed, doc.background.stageMood);
+        if (curated) {
+          const decodedLoop = await loadAndDecodeRealAudioClip(ctx, curated.url);
+          if (decodedLoop) {
+            musicLeft = decodedLoop.left;
+            musicRight = decodedLoop.right;
+            musicSampleRate = decodedLoop.sampleRate;
+          }
         }
       }
 
+      // 3. Decode any recorded/uploaded/TTS per-beat voiceovers
       const decodedVoiceovers: Record<string, Float32Array> = {};
       for (const beat of doc.beats) {
         if (beat.voiceoverAudioDataUrl) {
@@ -270,8 +433,11 @@ export function useLiveStudioAudioSync(
       const mix = renderMasterMixBuffer(doc, {
         sampleRate: ctx.sampleRate || 48000,
         includeMetronome: true,
-        customMusicLeft: customLeft,
-        customMusicRight: customRight,
+        spriteClip,
+        customTransitionClip: transitionWhooshClip,
+        customMusicLeft: musicLeft,
+        customMusicRight: musicRight,
+        customMusicSampleRate: musicSampleRate,
         decodedVoiceovers,
       });
 
@@ -279,15 +445,15 @@ export function useLiveStudioAudioSync(
       buf.getChannelData(0).set(mix.left);
       buf.getChannelData(1).set(mix.right);
       audioBufferRef.current = buf;
+      onWaveformPeaksReady?.(mix.waveformPeaks);
     };
 
     void buildBuffer();
     return () => {
       cancelled = true;
     };
-  }, [audioSignature]);
+  }, [audioSignature, hasAnyActiveAudio]);
 
-  // Stop helper
   const stopActiveSource = () => {
     if (sourceRef.current) {
       try {
@@ -300,13 +466,12 @@ export function useLiveStudioAudioSync(
     }
   };
 
-  // Start / Pause / Scrub / Loop Re-Sync
   useEffect(() => {
     if (typeof window === 'undefined' || /jsdom/i.test(navigator.userAgent)) {
       return;
     }
 
-    if (!doc || !isPlaying) {
+    if (!doc || !isPlaying || !hasAnyActiveAudio) {
       stopActiveSource();
       lastSpokenBeatIdRef.current = null;
       if ('speechSynthesis' in window) {
@@ -336,7 +501,6 @@ export function useLiveStudioAudioSync(
       startDocOffsetRef.current = safeOffset;
     }
 
-    // Optional live Web Speech narration for beats that have `voiceoverLine` script but no recorded clip yet
     if (doc.audio.voiceoverEnabled && 'speechSynthesis' in window) {
       let acc = 0;
       let currentBeat = doc.beats[0];
@@ -359,11 +523,12 @@ export function useLiveStudioAudioSync(
         }
       }
     }
-  }, [isPlaying, currentTimeSec, audioSignature]);
+  }, [isPlaying, currentTimeSec, audioSignature, hasAnyActiveAudio]);
 
   useEffect(() => {
     return () => {
       stopActiveSource();
+      stopPreviewAudioUrl();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }

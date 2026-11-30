@@ -489,6 +489,10 @@ export const motionDocSchema = z.object({
       customMusicName: z.string().default(''),
       customMusicDataUrl: z.string().default(''),
       customMusicPeaks: z.array(z.number()).default([]),
+      openverseMusicUrl: z.string().default(''),
+      openverseMusicTitle: z.string().default(''),
+      customTransitionSfxUrl: z.string().default(''),
+      customTransitionSfxTitle: z.string().default(''),
       ttsVoice: z
         .enum(['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'])
         .default('onyx'),

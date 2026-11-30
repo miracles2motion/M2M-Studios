@@ -58,10 +58,40 @@ function m2mLocalAiProxyPlugin(): Plugin {
   };
 }
 
+function m2mSndSpritesPlugin(): Plugin {
+  const copySprites = () => {
+    const srcRoot = path.resolve(__dirname, 'node_modules/snd-lib/assets/sounds/sprite');
+    const dstRoot = path.resolve(__dirname, 'public/sounds/snd');
+    if (!fs.existsSync(srcRoot)) return;
+    for (const kit of ['01', '02', '03']) {
+      const kitSrc = path.join(srcRoot, kit);
+      const kitDst = path.join(dstRoot, kit);
+      if (!fs.existsSync(kitSrc)) continue;
+      fs.mkdirSync(kitDst, { recursive: true });
+      for (const file of ['audioSprite.ogg', 'audioSprite.m4a', 'audioSprite.json']) {
+        const s = path.join(kitSrc, file);
+        const d = path.join(kitDst, file);
+        if (fs.existsSync(s) && !fs.existsSync(d)) {
+          fs.copyFileSync(s, d);
+        }
+      }
+    }
+  };
+  return {
+    name: 'm2m-snd-sprites',
+    buildStart() {
+      copySprites();
+    },
+    configureServer() {
+      copySprites();
+    },
+  };
+}
+
 const versionInfo = resolveBuildVersionInfo();
 
 export default defineConfig({
-  plugins: [react(), m2mLocalAiProxyPlugin()],
+  plugins: [react(), m2mLocalAiProxyPlugin(), m2mSndSpritesPlugin()],
   define: {
     __M2M_RAW_VERSION__: JSON.stringify(versionInfo.rawVersion),
     __M2M_GIT_SHA__: JSON.stringify(versionInfo.gitSha),

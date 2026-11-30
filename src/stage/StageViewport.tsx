@@ -1983,13 +1983,27 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             onClick={() =>
               mutateDoc(
                 'toggle_stage_mute',
-                doc.audio.soundPack === 'silent' && doc.audio.musicBed === 'none'
-                  ? 'Enabled mood-tailored stage sound'
+                doc.audio.soundPack === 'silent' &&
+                  doc.audio.musicBed === 'none' &&
+                  !doc.audio.openverseMusicUrl
+                  ? 'Enabled real SND studio sound & CC0 loop'
                   : 'Muted stage audio',
                 (d) => {
-                  const isOff = d.audio.soundPack === 'silent' && d.audio.musicBed === 'none';
+                  const isOff =
+                    d.audio.soundPack === 'silent' &&
+                    d.audio.musicBed === 'none' &&
+                    !d.audio.openverseMusicUrl;
                   if (!isOff) {
-                    return { ...d, audio: { ...d.audio, soundPack: 'silent', musicBed: 'none' } };
+                    return {
+                      ...d,
+                      audio: {
+                        ...d.audio,
+                        soundPack: 'silent',
+                        musicBed: 'none',
+                        openverseMusicUrl: '',
+                        openverseMusicTitle: '',
+                      },
+                    };
                   }
                   const mood = d.background.stageMood;
                   const tailoredPack =
@@ -2013,9 +2027,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 }
               )
             }
-            title={`4-Track Sound: ${doc.audio.soundPack} + ${doc.audio.musicBed} (click to mute/unmute)`}
+            title={`Real Studio Sound: ${doc.audio.soundPack} + ${doc.audio.openverseMusicTitle || doc.audio.musicBed} (click to toggle)`}
           >
-            {doc.audio.soundPack === 'silent' && doc.audio.musicBed === 'none' ? (
+            {doc.audio.soundPack === 'silent' &&
+            doc.audio.musicBed === 'none' &&
+            !doc.audio.openverseMusicUrl ? (
               <VolumeX size={13} />
             ) : (
               <Volume2 size={13} />

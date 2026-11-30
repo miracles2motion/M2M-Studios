@@ -2,9 +2,11 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
+  Globe,
   Mic,
   Music,
   Play,
+  Search,
   ShieldCheck,
   Sparkles,
   Square,
@@ -17,12 +19,33 @@ import { computeVoiceoverAutoSyncDoc, estimateVoiceoverDurationSec } from '../au
 import {
   auditionSoundPack,
   decodeAudioDataUrlToPcm,
+  getSharedAudioContext,
+  loadActiveSndSpriteForPack,
   requestBeatTtsVoiceover,
+  stopPreviewAudioUrl,
+  togglePreviewAudioUrl,
 } from '../audio/liveStudioAudioPlayer';
-import { generateBpmMusicPrompts, verifyAudioSyncAudit } from '../audio/musicAndMixEngine';
+import {
+  computeWaveformPeaks,
+  generateBpmMusicPrompts,
+  verifyAudioSyncAudit,
+} from '../audio/musicAndMixEngine';
+import {
+  loadAndDecodeRealAudioClip,
+  searchOpenverseCc0Audio,
+  type OpenverseAudioHit,
+  type OpenverseSearchCategory,
+} from '../audio/openverseAudioClient';
 import { countCleanWords } from '../ops/lintMotionDoc';
 import { useStudioStore } from '../store/studioStore';
-import { soundPackSchema, type SoundPack } from '../types/motionDoc';
+import { type SoundPack } from '../types/motionDoc';
+
+const SOUND_PACK_LABELS: Record<SoundPack, string> = {
+  silent: 'Silent (0 KB — Off)',
+  warmTactile: 'SND01 · Modern Tactile (99 KB)',
+  cleanGlass: 'SND02 · Acoustic Piano (230 KB)',
+  editorialAnalog: 'SND03 · Industrial Analog (150 KB)',
+};
 
 const TTS_VOICES = ['onyx', 'nova', 'alloy', 'sage', 'coral', 'ash', 'echo', 'fable', 'shimmer'] as const;
 
@@ -41,6 +64,12 @@ export const AudioStudioSection: React.FC = () => {
   const [isRecordingMic, setIsRecordingMic] = useState(false);
   const [isGeneratingTts, setIsGeneratingTts] = useState(false);
   const [showSunoPrompts, setShowSunoPrompts] = useState(false);
+  const [showFreeSoundBrowser, setShowFreeSoundBrowser] = useState(false);
+  const [ovCategory, setOvCategory] = useState<OpenverseSearchCategory>('loops');
+  const [ovQuery, setOvQuery] = useState('');
+  const [ovResults, setOvResults] = useState<OpenverseAudioHit[]>([]);
+  const [ovLoading, setOvLoading] = useState(false);
+  const [ovPreviewingUrl, setOvPreviewingUrl] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -59,16 +88,86 @@ export const AudioStudioSection: React.FC = () => {
   const voWords = countCleanWords(activeBeat?.voiceoverLine ?? '');
   const voTargetSec = activeBeat ? estimateVoiceoverDurationSec(activeBeat, isFinalCta) : 3.0;
 
-  const handleRunSyncAudit = () => {
-    const audit = verifyAudioSyncAudit(doc, 48000);
+  const handleRunSyncAudit = async () => {
+    const spriteClip =
+      doc.audio.soundPack !== 'silent'
+        ? await loadActiveSndSpriteForPack(doc.audio.soundPack)
+        : null;
+    const audit = verifyAudioSyncAudit(doc, 48000, spriteClip);
     recordRenderDiagnostic(audit.diagnosticEntry);
     setStatusMessage(
       audit.passed
-        ? `Sync Audit PASS: ${audit.eventCount} cues · worst offset ${audit.worstOffsetMs.toFixed(
+        ? `Sync Audit PASS: ${audit.eventCount} real cues · worst offset ${audit.worstOffsetMs.toFixed(
             2
           )}ms (< ${audit.frameBudgetMs}ms frame) · peak ${audit.peakDbfs} dBFS`
         : `Sync Audit Note: ${audit.diagnosticEntry.warnings.join(' ')}`
     );
+  };
+
+  const runOpenverseSearch = async (cat: OpenverseSearchCategory, customQ?: string) => {
+    setOvLoading(true);
+    setStatusMessage(null);
+    try {
+      const hits = await searchOpenverseCc0Audio({
+        category: cat,
+        query: customQ ?? ovQuery,
+        pageSize: 12,
+      });
+      setOvResults(hits);
+      if (hits.length === 0) {
+        setStatusMessage('No CC0 clips matched that query — try a broader keyword.');
+      }
+    } catch {
+      setStatusMessage('Could not reach Openverse CC0 catalog — check connection and retry.');
+    } finally {
+      setOvLoading(false);
+    }
+  };
+
+  const handleApplyOpenverseMusic = async (hit: OpenverseAudioHit) => {
+    stopPreviewAudioUrl();
+    setOvPreviewingUrl(null);
+    const ctx = getSharedAudioContext();
+    let peaks: number[] = [];
+    if (ctx) {
+      const clip = await loadAndDecodeRealAudioClip(ctx, hit.audioUrl);
+      if (clip) {
+        peaks = computeWaveformPeaks(clip.left, clip.right, 64);
+      }
+    }
+    const label = `${hit.title} · ${hit.creator} (${hit.sizeLabel})`;
+    mutateDoc('set_openverse_music', `Selected CC0 music "${hit.title}"`, (d) => ({
+      ...d,
+      audio: {
+        ...d.audio,
+        openverseMusicUrl: hit.audioUrl,
+        openverseMusicTitle: label,
+        customMusicName: '',
+        customMusicDataUrl: '',
+        customMusicPeaks: peaks,
+      },
+    }));
+    setStatusMessage(`Applied CC0 Music Loop: "${hit.title}" (${hit.sizeLabel}, cached locally).`);
+  };
+
+  const handleApplyOpenverseWhoosh = async (hit: OpenverseAudioHit) => {
+    stopPreviewAudioUrl();
+    setOvPreviewingUrl(null);
+    const ctx = getSharedAudioContext();
+    if (ctx) {
+      await loadAndDecodeRealAudioClip(ctx, hit.audioUrl);
+    }
+    const label = `${hit.title} (${hit.sizeLabel})`;
+    mutateDoc('set_openverse_whoosh', `Selected CC0 transition SFX "${hit.title}"`, (d) => ({
+      ...d,
+      audio: {
+        ...d.audio,
+        soundPack: d.audio.soundPack === 'silent' ? 'warmTactile' : d.audio.soundPack,
+        customTransitionSfxUrl: hit.audioUrl,
+        customTransitionSfxTitle: label,
+      },
+    }));
+    setStatusMessage(`Applied CC0 Transition SFX: "${hit.title}" (${hit.sizeLabel}, cached locally).`);
   };
 
   const handleCustomMusicUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -258,18 +357,19 @@ export const AudioStudioSection: React.FC = () => {
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
         <span className="m2m-label" style={{ marginBottom: 0 }}>
-          <Volume2 size={12} style={{ verticalAlign: 'middle' }} /> 4-TRACK SOUND & VOICEOVER
+          <Volume2 size={12} style={{ verticalAlign: 'middle' }} /> REAL STUDIO SOUND & VOICEOVER
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
           {doc.audio.soundPack === 'silent' &&
           doc.audio.musicBed === 'none' &&
-          !doc.audio.customMusicDataUrl ? (
+          !doc.audio.customMusicDataUrl &&
+          !doc.audio.openverseMusicUrl ? (
             <button
               type="button"
               className="m2m-btn m2m-btn-primary"
               style={{ height: '24px', padding: '0 8px', fontSize: '10.5px' }}
               onClick={() =>
-                mutateDoc('toggle_master_audio', 'Enabled studio sound & mood-tailored score', (d) => {
+                mutateDoc('toggle_master_audio', 'Enabled real SND studio sound & CC0 loop', (d) => {
                   const mood = d.background.stageMood;
                   const tailoredPack: SoundPack =
                     mood === 'espressoVelvet' || mood === 'editorialIvory' || mood === 'warmPaper'
@@ -303,17 +403,20 @@ export const AudioStudioSection: React.FC = () => {
               type="button"
               className="m2m-btn m2m-btn-ghost"
               style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
-              onClick={() =>
+              onClick={() => {
+                stopPreviewAudioUrl();
                 mutateDoc('toggle_master_audio', 'Turned off studio Foley & music bed', (d) => ({
                   ...d,
                   audio: {
                     ...d.audio,
                     soundPack: 'silent',
                     musicBed: 'none',
+                    openverseMusicUrl: '',
+                    openverseMusicTitle: '',
                     metronomeEnabled: false,
                   },
-                }))
-              }
+                }));
+              }}
             >
               <VolumeX size={11} /> Turn Sound Off
             </button>
@@ -322,7 +425,7 @@ export const AudioStudioSection: React.FC = () => {
             type="button"
             className="m2m-btn m2m-btn-ghost m2m-mono"
             style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-ok)' }}
-            onClick={handleRunSyncAudit}
+            onClick={() => void handleRunSyncAudit()}
             title="Verify <1 frame peak envelope alignment & -1.0 dBFS ceiling into project.json"
           >
             <ShieldCheck size={11} /> Audit Sync
@@ -330,10 +433,10 @@ export const AudioStudioSection: React.FC = () => {
         </div>
       </div>
 
-      {/* Track 1: Procedural Event-Synced Foley */}
+      {/* Track 1: Real SND.dev Studio Audio Sprites (99-230 KB on-demand, 0 oscillators) */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
         <div>
-          <label className="m2m-label">Track 1 · Foley Pack</label>
+          <label className="m2m-label">Track 1 · SND Studio Kit</label>
           <select
             className="m2m-select"
             value={doc.audio.soundPack}
@@ -344,9 +447,9 @@ export const AudioStudioSection: React.FC = () => {
               }))
             }
           >
-            {soundPackSchema.options.map((sp) => (
+            {(['silent', 'warmTactile', 'cleanGlass', 'editorialAnalog'] as const).map((sp) => (
               <option key={sp} value={sp}>
-                {sp}
+                {SOUND_PACK_LABELS[sp]}
               </option>
             ))}
           </select>
@@ -373,9 +476,9 @@ export const AudioStudioSection: React.FC = () => {
               type="button"
               className="m2m-btn"
               style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
-              onClick={() => auditionSoundPack(doc.audio.soundPack, doc.audio.sfxVolume)}
+              onClick={() => void auditionSoundPack(doc.audio.soundPack, doc.audio.sfxVolume)}
               disabled={doc.audio.soundPack === 'silent'}
-              title="Audition tactile Foley cues"
+              title="Audition real SND studio cues"
             >
               <Play size={11} /> Test
             </button>
@@ -383,7 +486,40 @@ export const AudioStudioSection: React.FC = () => {
         </div>
       </div>
 
-      {/* Track 2: BPM Ambient Stems, Custom Upload & Suno Prompt Generator */}
+      {doc.audio.customTransitionSfxTitle && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '6px',
+            padding: '5px 8px',
+            borderRadius: 'var(--m2m-radius-xs)',
+            background: 'var(--m2m-bg-elevated)',
+            border: '1px solid var(--m2m-border-subtle)',
+            fontSize: '10.5px',
+          }}
+        >
+          <span className="m2m-mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            Whoosh: {doc.audio.customTransitionSfxTitle}
+          </span>
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            style={{ height: '20px', padding: '0 6px', fontSize: '10px', color: 'var(--m2m-danger)' }}
+            onClick={() =>
+              mutateDoc('clear_openverse_whoosh', 'Reset transition whoosh to default CC0', (d) => ({
+                ...d,
+                audio: { ...d.audio, customTransitionSfxUrl: '', customTransitionSfxTitle: '' },
+              }))
+            }
+          >
+            <Trash2 size={10} />
+          </button>
+        </div>
+      )}
+
+      {/* Track 2: Real CC0 Loops, Openverse Free Sound Browser, Custom Upload & Suno Prompts */}
       <div
         style={{
           paddingTop: '10px',
@@ -395,7 +531,7 @@ export const AudioStudioSection: React.FC = () => {
       >
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px', gap: '8px' }}>
           <div>
-            <label className="m2m-label">Track 2 · BPM Music Bed</label>
+            <label className="m2m-label">Track 2 · Real CC0 Music Loop</label>
             <select
               className="m2m-select"
               value={doc.audio.musicBed}
@@ -409,11 +545,11 @@ export const AudioStudioSection: React.FC = () => {
                 }))
               }
             >
-              <option value="warmPulse">warmPulse (Sub & 9th)</option>
-              <option value="minimalPluck">minimalPluck (BPM Grid)</option>
-              <option value="editorialDrone">editorialDrone (Vox Tape)</option>
-              <option value="lofiChord">lofiChord (Warm Rhodes)</option>
-              <option value="none">none (SFX / VO Only)</option>
+              <option value="none">None (0 KB — Music Off)</option>
+              <option value="warmPulse">Analog Bass / Piano Loop (CC0 · ~410 KB)</option>
+              <option value="minimalPluck">Acoustic Marimba Loop (CC0 · 171 KB)</option>
+              <option value="editorialDrone">Cinema Pad / Felt Piano (CC0 · ~360 KB)</option>
+              <option value="lofiChord">Holizna Lo-Fi Electric Piano (CC0 · 545 KB)</option>
             </select>
           </div>
 
@@ -437,6 +573,44 @@ export const AudioStudioSection: React.FC = () => {
             </select>
           </div>
         </div>
+
+        {doc.audio.openverseMusicTitle && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '6px',
+              padding: '5px 8px',
+              borderRadius: 'var(--m2m-radius-xs)',
+              background: 'var(--m2m-accent-soft)',
+              border: '1px solid var(--m2m-border-accent)',
+              fontSize: '10.5px',
+            }}
+          >
+            <span className="m2m-mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              CC0 Track: {doc.audio.openverseMusicTitle}
+            </span>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ height: '20px', padding: '0 6px', fontSize: '10px', color: 'var(--m2m-danger)' }}
+              onClick={() =>
+                mutateDoc('clear_openverse_music', 'Cleared selected Openverse CC0 track', (d) => ({
+                  ...d,
+                  audio: {
+                    ...d.audio,
+                    openverseMusicUrl: '',
+                    openverseMusicTitle: '',
+                    customMusicPeaks: [],
+                  },
+                }))
+              }
+            >
+              <Trash2 size={10} />
+            </button>
+          </div>
+        )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)', minWidth: '68px' }}>
@@ -469,18 +643,37 @@ export const AudioStudioSection: React.FC = () => {
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           <button
             type="button"
+            className="m2m-btn m2m-btn-primary"
+            style={{ height: '26px', padding: '0 9px', fontSize: '10.5px' }}
+            onClick={() => {
+              const next = !showFreeSoundBrowser;
+              setShowFreeSoundBrowser(next);
+              if (next && ovResults.length === 0) {
+                void runOpenverseSearch(ovCategory);
+              }
+              if (!next) {
+                stopPreviewAudioUrl();
+                setOvPreviewingUrl(null);
+              }
+            }}
+          >
+            <Globe size={11} /> {showFreeSoundBrowser ? 'Close Free Catalog' : 'Browse Free Sounds (CC0)'}
+          </button>
+
+          <button
+            type="button"
             className="m2m-btn"
-            style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
+            style={{ height: '26px', padding: '0 9px', fontSize: '10.5px' }}
             onClick={() => musicInputRef.current?.click()}
           >
-            <Upload size={11} /> {doc.audio.customMusicName ? 'Swap Track' : 'Upload Audio'}
+            <Upload size={11} /> {doc.audio.customMusicName ? 'Swap File' : 'Upload File'}
           </button>
 
           {doc.audio.customMusicName && (
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
-              style={{ height: '26px', padding: '0 8px', fontSize: '11px', color: 'var(--m2m-danger)' }}
+              style={{ height: '26px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
               onClick={() =>
                 mutateDoc('clear_custom_music', 'Removed custom uploaded soundtrack', (d) => ({
                   ...d,
@@ -503,8 +696,8 @@ export const AudioStudioSection: React.FC = () => {
             className="m2m-btn"
             style={{
               height: '26px',
-              padding: '0 9px',
-              fontSize: '11px',
+              padding: '0 8px',
+              fontSize: '10.5px',
               borderColor: showSunoPrompts ? 'var(--m2m-border-accent)' : undefined,
             }}
             onClick={() => setShowSunoPrompts((v) => !v)}
@@ -512,6 +705,181 @@ export const AudioStudioSection: React.FC = () => {
             <Music size={11} /> Suno Prompts
           </button>
         </div>
+
+        {/* Openverse CC0 Free Studio Sound & Loop Browser (~5 KB search JSON, exact KB badges!) */}
+        {showFreeSoundBrowser && (
+          <div
+            style={{
+              padding: '8px',
+              borderRadius: 'var(--m2m-radius-sm)',
+              background: 'var(--m2m-bg-elevated)',
+              border: '1px solid var(--m2m-border-accent)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '7px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+              <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-brand)' }}>
+                OPENVERSE CC0 · 100% FREE PUBLIC DOMAIN · 0 API KEY
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+              {(
+                [
+                  { id: 'loops', label: 'Music Loops' },
+                  { id: 'whoosh', label: 'Whooshes' },
+                  { id: 'ui', label: 'Clicks / Shutter' },
+                  { id: 'impact', label: 'Impacts' },
+                  { id: 'ambient', label: 'Ambient' },
+                ] as const
+              ).map((pill) => {
+                const active = ovCategory === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    className="m2m-btn"
+                    style={{
+                      height: '22px',
+                      padding: '0 7px',
+                      fontSize: '10px',
+                      background: active ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-inset)',
+                      borderColor: active ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)',
+                    }}
+                    onClick={() => {
+                      setOvCategory(pill.id);
+                      setOvQuery('');
+                      void runOpenverseSearch(pill.id, '');
+                    }}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runOpenverseSearch(ovCategory, ovQuery);
+              }}
+              style={{ display: 'flex', gap: '5px' }}
+            >
+              <input
+                type="text"
+                className="m2m-input"
+                placeholder="Search free CC0 loops, whooshes, piano, drums..."
+                value={ovQuery}
+                onChange={(e) => setOvQuery(e.target.value)}
+                style={{ flex: 1, height: '28px', fontSize: '11px' }}
+              />
+              <button
+                type="submit"
+                className="m2m-btn"
+                disabled={ovLoading}
+                style={{ height: '28px', padding: '0 9px', fontSize: '10.5px' }}
+              >
+                <Search size={11} /> {ovLoading ? '...' : 'Find'}
+              </button>
+            </form>
+
+            <div
+              style={{
+                maxHeight: '210px',
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '5px',
+              }}
+            >
+              {ovResults.map((hit) => {
+                const isPreviewing = ovPreviewingUrl === hit.audioUrl;
+                return (
+                  <div
+                    key={hit.id}
+                    style={{
+                      padding: '6px 7px',
+                      borderRadius: 'var(--m2m-radius-xs)',
+                      background: 'var(--m2m-bg-inset)',
+                      border: '1px solid var(--m2m-border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                      <strong
+                        style={{
+                          fontSize: '11px',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                        title={`${hit.title} — ${hit.creator}`}
+                      >
+                        {hit.title}
+                      </strong>
+                      <span
+                        className="m2m-badge m2m-mono"
+                        style={{ fontSize: '9.5px', padding: '1px 5px', flexShrink: 0, color: 'var(--m2m-ok)' }}
+                        title="Exact audio download size (cached locally after 1st play)"
+                      >
+                        {hit.sizeLabel} · CC0
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                      <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-muted)' }}>
+                        by {hit.creator.slice(0, 18)}
+                        {hit.durationSec ? ` · ${hit.durationSec}s` : ''}
+                      </span>
+
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          style={{ height: '22px', padding: '0 7px', fontSize: '10px' }}
+                          onClick={async () => {
+                            const started = await togglePreviewAudioUrl(hit.audioUrl, () =>
+                              setOvPreviewingUrl(null)
+                            );
+                            setOvPreviewingUrl(started ? hit.audioUrl : null);
+                          }}
+                          title={`Preview (${hit.sizeLabel})`}
+                        >
+                          {isPreviewing ? <Square size={9} /> : <Play size={9} />}
+                          {isPreviewing ? 'Stop' : 'Play'}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="m2m-btn m2m-btn-primary"
+                          style={{ height: '22px', padding: '0 7px', fontSize: '10px' }}
+                          onClick={() => void handleApplyOpenverseMusic(hit)}
+                          title="Use as Track 2 Music Loop"
+                        >
+                          Set Music
+                        </button>
+
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          style={{ height: '22px', padding: '0 7px', fontSize: '10px' }}
+                          onClick={() => void handleApplyOpenverseWhoosh(hit)}
+                          title="Use as real Transition SFX on spatial cuts"
+                        >
+                          Set SFX
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {showSunoPrompts && (
           <div

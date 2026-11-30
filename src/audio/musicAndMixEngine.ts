@@ -1,6 +1,7 @@
 import type { MotionDoc, RenderDiagnosticEntry } from '../types/motionDoc';
 import { compileMotionEvents, type MotionAudioEvent } from './eventsBus';
-import { resolveCueMixStartSample, synthesizeFoleyCue } from './foleySynth';
+import { extractRealCueFromSprite, resolveCueMixStartSample } from './foleySynth';
+import type { DecodedStereoClip } from './openverseAudioClient';
 
 export interface DecodedBeatVoiceover {
   beatId: string;
@@ -12,9 +13,14 @@ export interface MasterMixOptions {
   sampleRate?: number;
   /** True ONLY in live Studio preview when user toggles Beat-Grid Click ON; always false in MP4 export! */
   includeMetronome?: boolean;
-  /** Optional decoded custom music track samples (resampled/matched to `sampleRate`) */
+  /** Decoded real SND.dev studio sprite (`01` | `02` | `03`) — zero synthetic oscillators! */
+  spriteClip?: DecodedStereoClip | null;
+  /** Optional decoded real CC0 transition SFX clip (e.g. Openverse CC0 whoosh) */
+  customTransitionClip?: DecodedStereoClip | null;
+  /** Decoded real music loop / custom uploaded audio samples */
   customMusicLeft?: Float32Array;
   customMusicRight?: Float32Array;
+  customMusicSampleRate?: number;
   /** Optional decoded per-beat voiceover PCM clips */
   decodedVoiceovers?: Record<string, Float32Array>;
 }
@@ -77,160 +83,21 @@ export function computeWaveformPeaks(
       if (v > maxVal) maxVal = v;
     }
     raw.push(maxVal);
-    if (maxVal > globalMax) globalMax = maxVal;
+    if (maxVal > globalMax) globalMax = vMaxSafe(maxVal, globalMax);
   }
 
   return raw.map((v) => Number(Math.max(0.05, Math.min(1, v / globalMax)).toFixed(3)));
 }
 
-export interface ProjectHarmonyProfile {
-  keyLabel: string;
-  chordRootsHz: [number, number, number, number];
-  chordVoicing: [number, number, number, number];
-  arpMultipliers: [number, number, number, number, number, number];
-  chordChangeBeats: number;
-}
-
-function hashProjectAudioSeed(doc: MotionDoc): number {
-  const raw = `${doc.title}|${doc.renderMode}|${doc.background.preset}|${doc.beats.length}`;
-  let h = 2166136261;
-  for (let i = 0; i < raw.length; i++) {
-    h ^= raw.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
+function vMaxSafe(a: number, b: number): number {
+  return a > b ? a : b;
 }
 
 /**
- * Resolves a project-unique harmonic scale, chord progression, and arpeggio contour
- * from `doc.background.stageMood` + deterministic project signature so no two projects
- * share a static stock loop when audio is enabled.
- */
-export function resolveProjectHarmony(doc: MotionDoc): ProjectHarmonyProfile {
-  const mood = doc.background.stageMood;
-  const seed = hashProjectAudioSeed(doc);
-  const semitoneOffset = (seed % 6) - 2; // -2 .. +3 semitones per project title/structure
-  const transpose = Math.pow(2, semitoneOffset / 12);
-
-  const baseProfiles: Record<
-    string,
-    {
-      key: string;
-      roots: [number, number, number, number];
-      voicing: [number, number, number, number];
-      arp: [number, number, number, number, number, number];
-      beatsPerChord: number;
-    }
-  > = {
-    obsidianCinema: {
-      key: 'D Dorian Cinema',
-      roots: [73.42, 65.41, 98.0, 110.0],
-      voicing: [1, 1.1892, 1.4983, 2.2449],
-      arp: [1, 1.4983, 2, 2.2449, 1.7818, 1.4983],
-      beatsPerChord: 4,
-    },
-    midnightNavy: {
-      key: 'F# Lydian Spatial',
-      roots: [92.5, 103.83, 77.78, 138.59],
-      voicing: [1, 1.3348, 1.4983, 1.8877],
-      arp: [1, 1.3348, 1.4983, 2, 2.8284, 1.8877],
-      beatsPerChord: 4,
-    },
-    crimsonNoir: {
-      key: 'C Phrygian Noir',
-      roots: [65.41, 69.3, 116.54, 98.0],
-      voicing: [1, 1.1892, 1.4983, 1.7818],
-      arp: [1, 1.1892, 1.4983, 1.7818, 2, 1.4983],
-      beatsPerChord: 4,
-    },
-    cyberViolet: {
-      key: 'E Synthwave Minor',
-      roots: [82.41, 65.41, 98.0, 146.83],
-      voicing: [1, 1.1892, 1.4983, 2.3784],
-      arp: [1, 1.4983, 2, 2.3784, 2.9966, 2],
-      beatsPerChord: 2,
-    },
-    emeraldMatrix: {
-      key: 'G# Quartal Pulse',
-      roots: [103.83, 82.41, 123.47, 92.5],
-      voicing: [1, 1.3348, 1.7818, 2.6697],
-      arp: [1, 1.3348, 1.7818, 2.6697, 2, 1.3348],
-      beatsPerChord: 2,
-    },
-    espressoVelvet: {
-      key: 'A Velvet Minor-7',
-      roots: [110.0, 87.31, 73.42, 82.41],
-      voicing: [1, 1.1892, 1.4983, 1.7818],
-      arp: [1, 1.1892, 1.4983, 1.7818, 2.2449, 1.4983],
-      beatsPerChord: 4,
-    },
-    editorialIvory: {
-      key: 'F Chamber Maj7',
-      roots: [87.31, 73.42, 116.54, 130.81],
-      voicing: [1, 1.2599, 1.4983, 1.8877],
-      arp: [1, 1.2599, 1.4983, 1.8877, 2.5198, 1.8877],
-      beatsPerChord: 4,
-    },
-    warmPaper: {
-      key: 'Bb Documentary Open-6',
-      roots: [116.54, 77.78, 98.0, 87.31],
-      voicing: [1, 1.2599, 1.6818, 2],
-      arp: [1, 1.2599, 1.6818, 2, 1.6818, 1.2599],
-      beatsPerChord: 4,
-    },
-    solarAmber: {
-      key: 'G Mixolydian Uplift',
-      roots: [98.0, 87.31, 130.81, 146.83],
-      voicing: [1, 1.2599, 1.4983, 2.2449],
-      arp: [1, 1.2599, 1.4983, 2, 2.2449, 1.4983],
-      beatsPerChord: 2,
-    },
-    sageBotanical: {
-      key: 'Eb Organic Maj9',
-      roots: [77.78, 87.31, 130.81, 116.54],
-      voicing: [1, 1.2599, 1.4983, 2.2449],
-      arp: [1, 1.4983, 1.8877, 2.2449, 1.8877, 1.2599],
-      beatsPerChord: 4,
-    },
-    alabasterGrid: {
-      key: 'C Minimal Glass',
-      roots: [130.81, 98.0, 110.0, 87.31],
-      voicing: [1, 1.4983, 2, 2.2449],
-      arp: [1, 1.4983, 2, 2.9966, 2.2449, 1.4983],
-      beatsPerChord: 2,
-    },
-    studioCyclorama: {
-      key: 'Db Neo-Soul 9th',
-      roots: [69.3, 116.54, 92.5, 103.83],
-      voicing: [1, 1.2599, 1.4983, 2.2449],
-      arp: [1, 1.2599, 1.4983, 1.8877, 2.2449, 1.4983],
-      beatsPerChord: 2,
-    },
-  };
-
-  const chosen = baseProfiles[mood] ?? baseProfiles.obsidianCinema;
-  // Rotate progression order slightly by project seed so same-mood projects still vary
-  const rot = (seed >>> 3) % 4;
-  const rotatedRoots: [number, number, number, number] = [
-    Number((chosen.roots[rot % 4] * transpose).toFixed(3)),
-    Number((chosen.roots[(rot + 1) % 4] * transpose).toFixed(3)),
-    Number((chosen.roots[(rot + 2) % 4] * transpose).toFixed(3)),
-    Number((chosen.roots[(rot + 3) % 4] * transpose).toFixed(3)),
-  ];
-
-  return {
-    keyLabel: `${chosen.key} (${semitoneOffset >= 0 ? `+${semitoneOffset}` : semitoneOffset} st)`,
-    chordRootsHz: rotatedRoots,
-    chordVoicing: chosen.voicing,
-    arpMultipliers: chosen.arp,
-    chordChangeBeats: chosen.beatsPerChord,
-  };
-}
-
-/**
- * Synthesizes Track 2 — Royalty-Free BPM-Locked Ambient Music Stem (`warmPulse`, `minimalPluck`,
- * `editorialDrone`, `lofiChord`) with per-mood/project harmonic keys, automatic `-8 dB` Voiceover
- * Sidechain Ducking, and `1.2s` CTA S-curve fade-out.
+ * Renders Track 2 from a REAL decoded audio loop (`customLeft` / `customRight` — curated CC0 loop,
+ * Openverse CC0 track, or uploaded custom `.mp3`/`.wav`) with seamless loop crossfading,
+ * automatic `-8 dB` Voiceover Sidechain Ducking, and `1.2s` CTA S-curve fade-out.
+ * Never generates synthetic oscillator tones — outputs clean silence when no real track is active.
  */
 export function renderBpmMusicStem(
   doc: MotionDoc,
@@ -238,19 +105,34 @@ export function renderBpmMusicStem(
   sampleRate: number,
   voActiveEnvelope: Float32Array,
   customLeft?: Float32Array,
-  customRight?: Float32Array
+  customRight?: Float32Array,
+  customSampleRate?: number
 ): { left: Float32Array; right: Float32Array } {
   const left = new Float32Array(totalSamples);
   const right = new Float32Array(totalSamples);
   const musicVol = doc.audio.musicVolume;
 
-  if (musicVol <= 0.001 || (doc.audio.musicBed === 'none' && !customLeft)) {
+  const hasMusicSource =
+    doc.audio.musicBed !== 'none' ||
+    Boolean(doc.audio.customMusicDataUrl) ||
+    Boolean(doc.audio.openverseMusicUrl);
+
+  if (
+    musicVol <= 0.001 ||
+    !hasMusicSource ||
+    !customLeft ||
+    customLeft.length < 32
+  ) {
     return { left, right };
   }
 
   const totalSec = totalSamples / sampleRate;
-  const beatPeriodSec = 60 / doc.audio.bpm;
   const fadeOutWindowSec = Math.min(1.2, totalSec * 0.25);
+  const srcSr = customSampleRate && customSampleRate > 0 ? customSampleRate : sampleRate;
+  const srRatio = srcSr / sampleRate;
+  const srcLen = customLeft.length;
+  const srcRight = customRight && customRight.length === srcLen ? customRight : customLeft;
+  const crossfadeSamples = Math.min(Math.floor(srcLen * 0.08), Math.round(srcSr * 0.18));
 
   // Locate resolution/CTA lift timestamp
   let ctaStartSec = totalSec * 0.78;
@@ -263,10 +145,6 @@ export function renderBpmMusicStem(
     acc += doc.beats[i].durationSec;
   }
 
-  const harmony = resolveProjectHarmony(doc);
-  const chordRoots = harmony.chordRootsHz;
-  const [v1, v2, v3, v4] = harmony.chordVoicing;
-
   for (let i = 0; i < totalSamples; i++) {
     const t = i / sampleRate;
     const fadeIn = smoothstep(0, 0.35, t);
@@ -274,72 +152,27 @@ export function renderBpmMusicStem(
     // -8 dB sidechain ducking (`0.398x`) whenever voiceover is active!
     const voStrength = voActiveEnvelope[i] ?? 0;
     const duckGain = 1 - voStrength * (1 - dbToLinear(-8));
-    const revealLift = 1 + 0.14 * smoothstep(ctaStartSec - 0.3, ctaStartSec + 0.3, t);
+    const revealLift = 1 + 0.1 * smoothstep(ctaStartSec - 0.3, ctaStartSec + 0.3, t);
     const masterGain = musicVol * fadeIn * fadeOut * duckGain * revealLift;
 
-    if (customLeft && customLeft.length > 0) {
-      const idx = i % customLeft.length;
-      left[i] = customLeft[idx] * masterGain;
-      right[i] = (customRight && customRight.length > 0 ? customRight[idx % customRight.length] : customLeft[idx]) * masterGain;
-      continue;
+    const srcPos = (i * srRatio) % srcLen;
+    const idx0 = Math.floor(srcPos);
+    const idx1 = (idx0 + 1) % srcLen;
+    const frac = srcPos - idx0;
+
+    let sampleL = customLeft[idx0] * (1 - frac) + customLeft[idx1] * frac;
+    let sampleR = srcRight[idx0] * (1 - frac) + srcRight[idx1] * frac;
+
+    // Micro loop-boundary crossfade so seamless loop restarts never click
+    if (crossfadeSamples > 8 && idx0 > srcLen - crossfadeSamples) {
+      const wrapAlpha = (idx0 - (srcLen - crossfadeSamples)) / crossfadeSamples;
+      const headIdx = idx0 - (srcLen - crossfadeSamples);
+      sampleL = sampleL * (1 - wrapAlpha) + customLeft[headIdx] * wrapAlpha;
+      sampleR = sampleR * (1 - wrapAlpha) + srcRight[headIdx] * wrapAlpha;
     }
 
-    const beatFloat = t / beatPeriodSec;
-    const beatIdx = Math.floor(beatFloat);
-    const beatPhase = beatFloat - beatIdx;
-    const chordIdx = Math.floor(beatIdx / harmony.chordChangeBeats);
-    const rootHz = chordRoots[chordIdx % chordRoots.length];
-
-    let sigL = 0;
-    let sigR = 0;
-
-    if (doc.audio.musicBed === 'warmPulse') {
-      const pulseEnv = Math.min(1, beatPhase / 0.04) * Math.exp(-beatPhase * 4.2);
-      const sub = Math.sin(2 * Math.PI * rootHz * v1 * t) * 0.52 * pulseEnv;
-      const mid = Math.sin(2 * Math.PI * rootHz * v3 * t + 0.3) * 0.18;
-      const color = Math.sin(2 * Math.PI * rootHz * v4 * t - 0.25) * 0.12;
-      sigL = (sub + mid + color) * 0.42;
-      sigR = (sub + mid * 0.9 + Math.sin(2 * Math.PI * rootHz * v2 * 2 * t + 0.4) * 0.12) * 0.42;
-    } else if (doc.audio.musicBed === 'minimalPluck') {
-      // Eighth-note BPM polyrhythmic marimba/glass grid tailored to project scale
-      const eighthFloat = beatFloat * 2;
-      const eighthIdx = Math.floor(eighthFloat);
-      const eighthPhase = eighthFloat - eighthIdx;
-      const ratios = harmony.arpMultipliers;
-      const noteHz = rootHz * 2 * ratios[eighthIdx % ratios.length];
-      const pluckEnv = Math.min(1, eighthPhase / 0.015) * Math.exp(-eighthPhase * 7.5);
-      const pan = eighthIdx % 2 === 0 ? -0.25 : 0.25;
-      const tone = Math.sin(2 * Math.PI * noteHz * t) * pluckEnv * 0.34;
-      sigL = tone * (1 - pan);
-      sigR = tone * (1 + pan);
-    } else if (doc.audio.musicBed === 'editorialDrone') {
-      // Documentary warm analog drone with slow LFO filter shimmer
-      const lfo = 0.78 + 0.22 * Math.sin(2 * Math.PI * 0.22 * t);
-      const f1 = Math.sin(2 * Math.PI * rootHz * v1 * t) * 0.45;
-      const f2 = Math.sin(2 * Math.PI * rootHz * v3 * t) * 0.26;
-      const f3 = Math.sin(2 * Math.PI * rootHz * v4 * t) * 0.13 * lfo;
-      sigL = (f1 + f2 + f3) * 0.36;
-      sigR = (f1 + Math.sin(2 * Math.PI * (rootHz * v2 * 1.998) * t) * 0.24 + f3 * 0.9) * 0.36;
-    } else if (doc.audio.musicBed === 'lofiChord') {
-      // Electric piano Rhodes-style warm modal chords changing every 2 beats
-      const halfBarFloat = beatFloat / 2;
-      const halfPhase = halfBarFloat - Math.floor(halfBarFloat);
-      const chordEnv = Math.min(1, halfPhase / 0.03) * Math.exp(-halfPhase * 2.1);
-      const tremL = 0.85 + 0.15 * Math.sin(2 * Math.PI * 3.2 * t);
-      const tremR = 0.85 + 0.15 * Math.cos(2 * Math.PI * 3.2 * t);
-      const voice =
-        (Math.sin(2 * Math.PI * rootHz * 2 * v1 * t) * 0.42 +
-          Math.sin(2 * Math.PI * rootHz * 2 * v2 * t) * 0.28 +
-          Math.sin(2 * Math.PI * rootHz * 2 * v3 * t) * 0.24 +
-          Math.sin(2 * Math.PI * rootHz * 2 * v4 * t) * 0.14) *
-        chordEnv *
-        0.38;
-      sigL = voice * tremL;
-      sigR = voice * tremR;
-    }
-
-    left[i] = sigL * masterGain;
-    right[i] = sigR * masterGain;
+    left[i] = sampleL * masterGain;
+    right[i] = sampleR * masterGain;
   }
 
   return { left, right };
@@ -363,14 +196,13 @@ export function applyMasterBrickwallLimiter(
   for (let i = 0; i < n; i++) {
     const absMax = Math.max(Math.abs(left[i]), Math.abs(right[i]));
     let targetGain = 1.0;
+
     if (absMax > kneeStart) {
-      // Smooth hyperbolic soft-knee asymptotic to `ceiling`
       const excess = absMax - kneeStart;
       const compressed = kneeStart + kneeSpan * Math.tanh(excess / Math.max(1e-6, kneeSpan));
       targetGain = Math.min(1.0, compressed / absMax);
     }
 
-    // Fast attack (0.2ms), smooth release (35ms)
     if (targetGain < envGain) {
       envGain = targetGain;
     } else {
@@ -389,11 +221,12 @@ export function applyMasterBrickwallLimiter(
 }
 
 /**
- * Renders the deterministic 4-Track Master Mix (`48,000 Hz` stereo `Float32Array`s):
- *  - Track 1: `window.EVENTS` Peak-Aligned Motion Foley (`warmTactile` | `cleanGlass` | `editorialAnalog`)
- *  - Track 2: BPM Ambient Stem or Uploaded Custom Track (with `-8 dB` VO sidechain ducking & `1.2s` CTA fade)
+ * Renders the deterministic 4-Track Master Mix (`48,000 Hz` stereo `Float32Array`s)
+ * exclusively from REAL decoded audio samples (`SND.dev` sprites + `Openverse CC0` / uploaded loops + VO):
+ *  - Track 1: `window.EVENTS` Peak-Aligned Real SND/CC0 Foley
+ *  - Track 2: Real CC0 Loop or Uploaded Custom Track (with `-8 dB` VO sidechain ducking & `1.2s` CTA fade)
  *  - Track 3: Voiceover Stem (decoded mic/file/TTS clips + script sidechain envelope)
- *  - Track 4: Beat-Grid Metronome (`includeMetronome: true` ONLY in Studio preview, NEVER in MP4 export!)
+ *  - Track 4: Beat-Grid Click (`includeMetronome: true` ONLY in Studio preview, NEVER in MP4 export!)
  */
 export function renderMasterMixBuffer(
   doc: MotionDoc,
@@ -430,7 +263,6 @@ export function renderMasterMixBuffer(
         voEnvelope[idx] = 1.0;
       }
     } else if (hasScriptVo) {
-      // Mark sidechain ducking window where live speech / narration sits (leaving 2.0s CTA tail clear!)
       const activeDur = Math.max(
         0.4,
         isFinalCta ? Math.max(0.5, beat.durationSec - 2.0) : beat.durationSec - 0.35
@@ -445,37 +277,36 @@ export function renderMasterMixBuffer(
     beatStartCursor += beat.durationSec;
   });
 
-  // 2. Track 2 — BPM Music Bed / Custom Audio Stem (sidechain-ducked under VO!)
+  // 2. Track 2 — Real CC0 / Custom Audio Loop Stem (sidechain-ducked under VO!)
   const music = renderBpmMusicStem(
     doc,
     totalSamples,
     sampleRate,
     voEnvelope,
     opts.customMusicLeft,
-    opts.customMusicRight
+    opts.customMusicRight,
+    opts.customMusicSampleRate
   );
   for (let i = 0; i < totalSamples; i++) {
     left[i] += music.left[i];
     right[i] += music.right[i];
   }
 
-  // 3. Track 1 — `window.EVENTS` Peak-Aligned Procedural Foley Stem
+  // 3. Track 1 — `window.EVENTS` Peak-Aligned Real Studio Foley Stem (`snd-lib` + optional CC0 whoosh)
   const events = compileMotionEvents(doc);
   let worstSyncOffsetMs = 0;
 
-  if (doc.audio.soundPack !== 'silent' && doc.audio.sfxVolume > 0.001) {
-    const foleySeed = hashProjectAudioSeed(doc);
-    const moodFoleyTranspose = Number(
-      Math.pow(2, (((foleySeed >>> 5) % 5) - 2) / 12).toFixed(4)
-    );
+  if (doc.audio.soundPack !== 'silent' && doc.audio.sfxVolume > 0.001 && opts.spriteClip) {
     events.forEach((evt, idx) => {
-      const cue = synthesizeFoleyCue(
-        doc.audio.soundPack,
-        evt.name,
-        evt.pitch * moodFoleyTranspose,
-        sampleRate,
-        (foleySeed % 8192) + idx * 37
-      );
+      const cue = extractRealCueFromSprite({
+        pack: doc.audio.soundPack,
+        eventKind: evt.name,
+        pitch: evt.pitch,
+        targetSampleRate: sampleRate,
+        variantIndex: idx,
+        spriteClip: opts.spriteClip,
+        customTransitionClip: opts.customTransitionClip,
+      });
       if (cue.samples.length === 0) return;
 
       const { startSample, anchorSample, targetSample } = resolveCueMixStartSample(
@@ -491,39 +322,60 @@ export function renderMasterMixBuffer(
         worstSyncOffsetMs = offsetMs;
       }
 
-      const gain = doc.audio.sfxVolume * dbToLinear(evt.gainDb + 12);
-      // Subtle stereo placement per beat index for wide cinema feel
-      const pan = ((evt.beatIndex % 3) - 1) * 0.14;
+      const gain = doc.audio.sfxVolume * dbToLinear(evt.gainDb + 16);
+      const pan = ((evt.beatIndex % 3) - 1) * 0.12;
       const gainL = gain * (1 - pan);
       const gainR = gain * (1 + pan);
+      const cueRight = cue.rightSamples && cue.rightSamples.length === cue.samples.length
+        ? cue.rightSamples
+        : cue.samples;
 
       const skipInCue = clampedStart - startSample;
       for (let k = skipInCue; k < cue.samples.length; k++) {
         const dst = clampedStart + (k - skipInCue);
         if (dst < 0 || dst >= totalSamples) break;
-        const v = cue.samples[k];
-        left[dst] += v * gainL;
-        right[dst] += v * gainR;
+        left[dst] += cue.samples[k] * gainL;
+        right[dst] += cueRight[k] * gainR;
       }
     });
   }
 
-  // 4. Track 4 — Beat-Grid Metronome (Studio Preview ONLY — NEVER exported!)
+  // 4. Track 4 — Beat-Grid Click (Studio Preview ONLY — NEVER exported!)
   if (opts.includeMetronome && doc.audio.metronomeEnabled) {
     const beatPeriod = 60 / doc.audio.bpm;
     const totalBeats = Math.floor(durationSec / beatPeriod);
+    const realTickCue = opts.spriteClip
+      ? extractRealCueFromSprite({
+          pack: doc.audio.soundPack === 'silent' ? 'warmTactile' : doc.audio.soundPack,
+          eventKind: 'metric.tick',
+          pitch: 1.0,
+          targetSampleRate: sampleRate,
+          variantIndex: 0,
+          spriteClip: opts.spriteClip,
+        })
+      : null;
+
     for (let b = 0; b <= totalBeats; b++) {
       const tBeat = b * beatPeriod;
       const start = Math.round(tBeat * sampleRate);
       const isDownbeat = b % 4 === 0;
-      const freq = isDownbeat ? 1320 : 880;
-      const clickLen = Math.round(0.022 * sampleRate);
-      for (let k = 0; k < clickLen && start + k < totalSamples; k++) {
-        const kt = k / sampleRate;
-        const click =
-          Math.sin(2 * Math.PI * freq * kt) * Math.exp(-kt * 160) * (isDownbeat ? 0.22 : 0.12);
-        left[start + k] += click;
-        right[start + k] += click;
+      const clickGain = isDownbeat ? 0.35 : 0.18;
+
+      if (realTickCue && realTickCue.samples.length > 0) {
+        for (let k = 0; k < realTickCue.samples.length && start + k < totalSamples; k++) {
+          const s = realTickCue.samples[k] * clickGain;
+          left[start + k] += s;
+          right[start + k] += s;
+        }
+      } else {
+        // Ultra-short 3ms neutral transient impulse (never a tonal beep!)
+        const impulseLen = Math.max(4, Math.round(0.003 * sampleRate));
+        for (let k = 0; k < impulseLen && start + k < totalSamples; k++) {
+          const env = Math.exp((-k / impulseLen) * 5);
+          const s = (k === 0 ? 0.45 : -0.18) * env * clickGain;
+          left[start + k] += s;
+          right[start + k] += s;
+        }
       }
     }
   }
@@ -551,7 +403,8 @@ export function renderMasterMixBuffer(
  */
 export function verifyAudioSyncAudit(
   doc: MotionDoc,
-  sampleRate = 48000
+  sampleRate = 48000,
+  spriteClip?: DecodedStereoClip | null
 ): {
   passed: boolean;
   frameBudgetMs: number;
@@ -561,7 +414,11 @@ export function verifyAudioSyncAudit(
   diagnosticEntry: RenderDiagnosticEntry;
 } {
   const started = Date.now();
-  const mix = renderMasterMixBuffer(doc, { sampleRate, includeMetronome: false });
+  const mix = renderMasterMixBuffer(doc, {
+    sampleRate,
+    includeMetronome: false,
+    spriteClip,
+  });
   const frameBudgetMs = Number((1000 / doc.format.fps).toFixed(2));
   const warnings: string[] = [];
 
@@ -603,11 +460,13 @@ export function generateBpmMusicPrompts(doc: MotionDoc): SunoPromptOption[] {
   const totalSec = doc.beats.reduce((s, b) => s + b.durationSec, 0);
 
   let dropTimeSec = Number((totalSec * 0.55).toFixed(1));
-  let outroTimeSec = Number(Math.max(0, totalSec - doc.beats[doc.beats.length - 1].durationSec).toFixed(1));
+  let outroTimeSec = Number(
+    Math.max(0, totalSec - doc.beats[doc.beats.length - 1].durationSec).toFixed(1)
+  );
   let acc = 0;
   for (let i = 0; i < doc.beats.length; i++) {
     const role = doc.beats[i].role;
-    if (role === 'mechanism' || role === 'rule' || (i === Math.floor(doc.beats.length * 0.6))) {
+    if (role === 'mechanism' || role === 'rule' || i === Math.floor(doc.beats.length * 0.6)) {
       dropTimeSec = Number(acc.toFixed(1));
       break;
     }
