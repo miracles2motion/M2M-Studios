@@ -584,6 +584,77 @@ export async function handleAiProxy(req, res) {
     });
   }
 
+  // Optional BYOK AI Text-to-Speech Voiceover (`/api/ai/tts`)
+  if (route === '/tts' && req.method === 'POST') {
+    const started = Date.now();
+    const body = await readBody(req);
+    const key = extractUserKey(req, body);
+    const providerId = String(body.providerId || 'openai');
+    const baseUrl = String(body.baseUrl || 'https://api.openai.com/v1');
+    const text = String(body.text || '').trim().slice(0, 1200);
+    const voice = String(body.voice || 'onyx').trim();
+
+    if (!text) {
+      return sendJson(res, 400, {
+        ok: false,
+        code: 'empty_tts_text',
+        detail: 'Voiceover script text is empty.',
+      });
+    }
+
+    if (!key) {
+      return sendJson(res, 401, {
+        ok: false,
+        code: 'missing_byok_key',
+        detail: 'No API key configured for BYOK TTS.',
+      });
+    }
+
+    if (providerId === 'openai' || baseUrl.includes('api.openai.com')) {
+      const root = normalizeOpenAiRoot(baseUrl);
+      const targetUrl = validateAllowedUrl(`${root}/audio/speech`);
+      const ttsRes = await fetch(targetUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+          model: body.ttsModel || 'tts-1',
+          input: text,
+          voice,
+          response_format: 'mp3',
+        }),
+      });
+
+      if (!ttsRes.ok) {
+        const errText = (await ttsRes.text().catch(() => '')).slice(0, 500);
+        return sendJson(res, ttsRes.status, {
+          ok: false,
+          status: ttsRes.status,
+          fault: classifyFault(ttsRes.status),
+          ms: Date.now() - started,
+          detail: errText,
+        });
+      }
+
+      const arrBuf = await ttsRes.arrayBuffer();
+      const b64 = Buffer.from(arrBuf).toString('base64');
+      return sendJson(res, 200, {
+        ok: true,
+        providerId,
+        ms: Date.now() - started,
+        dataUrl: `data:audio/mpeg;base64,${b64}`,
+      });
+    }
+
+    return sendJson(res, 422, {
+      ok: false,
+      code: 'provider_no_tts_endpoint',
+      detail: 'Active BYOK provider does not expose /audio/speech — using in-browser studio speech preview.',
+    });
+  }
+
   if ((route === '/keytest' || route === '/chat') && req.method === 'POST') {
     const started = Date.now();
     const body = await readBody(req);

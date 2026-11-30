@@ -17,7 +17,10 @@ import {
   SlidersHorizontal,
   Trash2,
   Unlock,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
+import { useLiveStudioAudioSync } from '../audio/liveStudioAudioPlayer';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { useStudioStore } from '../store/studioStore';
 import {
@@ -841,6 +844,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     ro.observe(el);
     return () => ro.disconnect();
   }, [dims.width, dims.height, compact]);
+
+  useLiveStudioAudioSync(doc, isPlaying, currentTimeSec);
 
   if (!doc) return null;
 
@@ -1962,6 +1967,39 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             title="Restart from 0.0s"
           >
             <RotateCcw size={13} />
+          </button>
+
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            style={{
+              height: '26px',
+              padding: '0 7px',
+              color:
+                doc.audio.soundPack === 'silent' && doc.audio.musicBed === 'none'
+                  ? 'var(--m2m-text-muted)'
+                  : 'var(--m2m-ok)',
+            }}
+            onClick={() =>
+              mutateDoc(
+                'toggle_stage_mute',
+                doc.audio.soundPack === 'silent' ? 'Unmuted 4-track audio' : 'Muted stage audio',
+                (d) => ({
+                  ...d,
+                  audio:
+                    d.audio.soundPack === 'silent'
+                      ? { ...d.audio, soundPack: 'warmTactile', musicBed: d.audio.musicBed === 'none' ? 'warmPulse' : d.audio.musicBed }
+                      : { ...d.audio, soundPack: 'silent', musicBed: 'none' },
+                })
+              )
+            }
+            title={`4-Track Sound: ${doc.audio.soundPack} + ${doc.audio.musicBed} (click to mute/unmute)`}
+          >
+            {doc.audio.soundPack === 'silent' && doc.audio.musicBed === 'none' ? (
+              <VolumeX size={13} />
+            ) : (
+              <Volume2 size={13} />
+            )}
           </button>
 
           <span className="m2m-mono" style={{ fontSize: '11.5px', color: 'var(--m2m-text-primary)', minWidth: '84px' }}>

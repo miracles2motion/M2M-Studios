@@ -389,6 +389,9 @@ export const beatNodeSchema = z.object({
   // Legacy M1 compatibility fields (auto-migrated if layers is absent)
   headline: z.string().max(240).default(''),
   voiceoverLine: z.string().max(320).default(''),
+  voiceoverAudioDataUrl: z.string().optional(),
+  voiceoverDurationSec: z.number().min(0).max(60).optional(),
+  voiceoverDeliveryNote: z.string().max(120).optional(),
   calloutPill: z.string().max(90).optional(),
   metricValue: z.string().max(32).optional(),
   metricLabel: z.string().max(64).optional(),
@@ -481,6 +484,14 @@ export const motionDocSchema = z.object({
       musicBed: z.enum(['none', 'warmPulse', 'minimalPluck', 'editorialDrone', 'lofiChord']).default('warmPulse'),
       musicVolume: z.number().min(0).max(1).default(0.35),
       voiceoverEnabled: z.boolean().default(false),
+      voiceoverVolume: z.number().min(0).max(1).default(0.95),
+      metronomeEnabled: z.boolean().default(false),
+      customMusicName: z.string().default(''),
+      customMusicDataUrl: z.string().default(''),
+      customMusicPeaks: z.array(z.number()).default([]),
+      ttsVoice: z
+        .enum(['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'])
+        .default('onyx'),
     })
     .default({}),
   brandKit: brandKitSchema.default({}),

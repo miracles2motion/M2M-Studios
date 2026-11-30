@@ -14,7 +14,6 @@ import {
   Trash2,
   Unlock,
   Upload,
-  Volume2,
 } from 'lucide-react';
 import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES } from '../fonts/fontRegistry';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
@@ -34,7 +33,6 @@ import {
   renderModeSchema,
   resolutionTierSchema,
   shapeKindSchema,
-  soundPackSchema,
   stageMoodSchema,
   transitionPresetSchema,
   type AspectRatio,
@@ -50,11 +48,11 @@ import {
   type RenderMode,
   type ResolutionTier,
   type ShapeKind,
-  type SoundPack,
   type StageMood,
   type TransitionPreset,
   type TypographyArchetype,
 } from '../types/motionDoc';
+import { AudioStudioSection } from './AudioStudioSection';
 
 interface InspectorPanelProps {
   forcedSection?: 'properties' | 'look' | 'camera' | 'format';
@@ -1627,49 +1625,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div>
-                <label className="m2m-label">
-                  <Volume2 size={11} style={{ verticalAlign: 'middle' }} /> Sound Pack
-                </label>
-                <select
-                  className="m2m-select"
-                  value={doc.audio.soundPack}
-                  onChange={(e) =>
-                    mutateDoc('change_sound_pack', `Changed sound pack to ${e.target.value}`, (d) => ({
-                      ...d,
-                      audio: { ...d.audio, soundPack: e.target.value as SoundPack },
-                    }))
-                  }
-                >
-                  {soundPackSchema.options.map((sp) => (
-                    <option key={sp} value={sp}>
-                      {sp}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="m2m-label">Tempo BPM</label>
-                <select
-                  className="m2m-select"
-                  value={doc.audio.bpm}
-                  onChange={(e) =>
-                    mutateDoc('change_bpm', `Changed tempo to ${e.target.value} BPM`, (d) => ({
-                      ...d,
-                      audio: { ...d.audio, bpm: Number(e.target.value) as 97 | 110 | 120 | 128 },
-                    }))
-                  }
-                >
-                  {[97, 110, 120, 128].map((b) => (
-                    <option key={b} value={b}>
-                      {b} BPM
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <AudioStudioSection />
 
             {qaReport && (
               <div

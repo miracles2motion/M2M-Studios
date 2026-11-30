@@ -1,5 +1,6 @@
 import { M2M_UI_TOKENS } from '../design/m2mTokens';
 import { redactSecrets } from '../persist/redactSecrets';
+import { M2M_ENGINE_VERSION, M2M_GIT_SHA } from '../version';
 import {
   m2mProjectExportSchema,
   motionDocSchema,
@@ -51,7 +52,8 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
     format: 'm2m-studio/1',
     schemaVersion: 3,
     exportedAt: new Date().toISOString(),
-    appMilestone: opts.appMilestone ?? 'M4-OpenUI-BYOK-Director',
+    appMilestone:
+      opts.appMilestone ?? `M5-Audio-Sync-Engine (${M2M_ENGINE_VERSION} · ${M2M_GIT_SHA})`,
     projectId: opts.project.id,
     name: normalizedDoc.title,
     doc: normalizedDoc,

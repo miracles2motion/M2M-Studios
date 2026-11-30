@@ -24,6 +24,7 @@ import { StageViewport } from '../stage/StageViewport';
 import { useStudioStore } from '../store/studioStore';
 import { TimelineDock } from '../timeline/TimelineDock';
 import { aspectRatioSchema, type AspectRatio } from '../types/motionDoc';
+import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { ExportFlightModal } from './ExportFlightModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 
@@ -166,6 +167,14 @@ export const StudioEditor: React.FC = () => {
               alt="M2"
               style={{ height: '21px', width: 'auto', objectFit: 'contain' }}
             />
+
+            <span
+              className="m2m-badge m2m-mono"
+              title={M2M_VERSION_TOOLTIP}
+              style={{ fontSize: '10px', padding: '2px 6px' }}
+            >
+              M2 ENGINE {M2M_ENGINE_VERSION}
+            </span>
 
             <span style={{ fontWeight: 700, fontSize: '14px' }}>{activeProject.doc.title}</span>
 

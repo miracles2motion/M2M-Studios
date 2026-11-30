@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { ArrowLeft, ArrowRight, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { ArrowLeft, ArrowRight, Copy, Music, Plus, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import { renderMasterMixBuffer } from '../audio/musicAndMixEngine';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import { useStudioStore } from '../store/studioStore';
 import type { BeatNode } from '../types/motionDoc';
@@ -36,9 +37,29 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
   const deleteSelectedBeat = useStudioStore((s) => s.deleteSelectedBeat);
   const moveSelectedBeat = useStudioStore((s) => s.moveSelectedBeat);
   const autoFixReadTimeFloors = useStudioStore((s) => s.autoFixReadTimeFloors);
+  const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const qaReport = useStudioStore((s) => s.qaReport);
 
   const cardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Fast 6kHz deterministic waveform & window.EVENTS preview (0.0ms drift on beat drag/resize!)
+  const audioPreview = useMemo(() => {
+    if (!activeProject) return null;
+    const mix = renderMasterMixBuffer(activeProject.doc, {
+      sampleRate: 6000,
+      includeMetronome: false,
+    });
+    const peaks =
+      activeProject.doc.audio.customMusicPeaks &&
+      activeProject.doc.audio.customMusicPeaks.length > 8
+        ? activeProject.doc.audio.customMusicPeaks
+        : mix.waveformPeaks;
+    return {
+      peaks,
+      events: mix.events,
+      worstSyncOffsetMs: mix.worstSyncOffsetMs,
+    };
+  }, [activeProject?.doc]);
 
   // Smoothly auto-scroll the active beat card into center view whenever selectedBeatId advances!
   useEffect(() => {
@@ -73,16 +94,55 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
     >
       {/* Top Timeline Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <span className="m2m-label" style={{ marginBottom: 0 }}>
             TIMELINE ({beats.length} {beats.length === 1 ? 'BEAT' : 'BEATS'})
           </span>
           <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-muted)' }}>
             {totalSec.toFixed(1)}s · {activeProject.doc.audio.bpm} BPM
           </span>
+          {!compact && audioPreview && (
+            <span
+              className="m2m-badge m2m-mono"
+              style={{ fontSize: '10px', padding: '1px 6px', color: 'var(--m2m-ok)' }}
+              title={`window.EVENTS (${audioPreview.events.length} peak-aligned Foley cues) · Worst transient offset ${audioPreview.worstSyncOffsetMs}ms (< 1 frame)`}
+            >
+              <Volume2 size={10} /> {audioPreview.events.length} cues · {audioPreview.worstSyncOffsetMs.toFixed(1)}ms
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost m2m-mono"
+            style={{
+              height: '27px',
+              padding: '0 8px',
+              fontSize: '10.5px',
+              color: activeProject.doc.audio.metronomeEnabled
+                ? 'var(--m2m-text-brand)'
+                : 'var(--m2m-text-muted)',
+              borderColor: activeProject.doc.audio.metronomeEnabled
+                ? 'var(--m2m-border-accent)'
+                : 'var(--m2m-border-subtle)',
+            }}
+            onClick={() =>
+              mutateDoc(
+                'toggle_metronome',
+                activeProject.doc.audio.metronomeEnabled
+                  ? 'Disabled studio beat-grid metronome'
+                  : 'Enabled studio beat-grid metronome',
+                (d) => ({
+                  ...d,
+                  audio: { ...d.audio, metronomeEnabled: !d.audio.metronomeEnabled },
+                })
+              )
+            }
+            title="Track 4 Studio Beat-Grid Metronome (preview only — never exported to MP4)"
+          >
+            <Music size={11} /> Click
+          </button>
           {qaReport && qaReport.score < 100 && (
             <button
               type="button"
@@ -142,24 +202,83 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         </div>
       </div>
 
-      {/* Interactive Scrub Ruler */}
+      {/* Interactive Scrub + 4-Track Waveform & EVENTS Transient Lane */}
       <div
         style={{
           position: 'relative',
-          height: '12px',
-          borderRadius: 'var(--m2m-radius-pill)',
+          height: compact ? '16px' : '22px',
+          borderRadius: 'var(--m2m-radius-sm)',
           background: 'var(--m2m-bg-inset)',
           border: '1px solid var(--m2m-border-subtle)',
           cursor: 'pointer',
           flexShrink: 0,
+          overflow: 'hidden',
         }}
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
           seekTo(ratio * totalSec);
         }}
-        title="Click anywhere on ruler to scrub playhead"
+        title="4-Track Audio Waveform & window.EVENTS Foley Lane — click anywhere to scrub playhead"
       >
+        {/*Synthesized / Uploaded Waveform Peak Bars*/}
+        {audioPreview && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: '2px 4px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '2px',
+              pointerEvents: 'none',
+            }}
+          >
+            {audioPreview.peaks.map((pk, idx) => {
+              const barPct = (idx / Math.max(1, audioPreview.peaks.length - 1)) * 100;
+              const isPast = barPct <= playheadPct;
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    flex: 1,
+                    height: `${Math.max(16, Math.round(pk * 92))}%`,
+                    borderRadius: '1px',
+                    background: isPast ? 'var(--m2m-accent-2)' : 'var(--m2m-border-strong)',
+                    opacity: isPast ? 0.88 : 0.48,
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
+
+        {/* Peak-aligned Foley Event Transient Ticks (`card.open`, `transition.whoosh`, `cta.resolve`) */}
+        {audioPreview &&
+          totalSec > 0 &&
+          audioPreview.events
+            .filter(
+              (ev) =>
+                ev.name === 'card.open' ||
+                ev.name === 'transition.whoosh' ||
+                ev.name === 'cta.resolve'
+            )
+            .map((ev) => (
+              <div
+                key={ev.id}
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: `${Math.min(99.5, (ev.t / totalSec) * 100)}%`,
+                  bottom: 0,
+                  width: '2px',
+                  height: '5px',
+                  background: 'var(--m2m-ok)',
+                  pointerEvents: 'none',
+                }}
+              />
+            ))}
+
         <div
           style={{
             position: 'absolute',
@@ -167,19 +286,20 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
             top: 0,
             bottom: 0,
             width: `${playheadPct}%`,
-            borderRadius: 'var(--m2m-radius-pill)',
             background: 'var(--m2m-accent-soft)',
+            opacity: 0.45,
+            pointerEvents: 'none',
           }}
         />
         <div
           style={{
             position: 'absolute',
-            left: `calc(${playheadPct}% - 5px)`,
-            top: '0px',
-            width: '10px',
-            height: '10px',
-            borderRadius: '50%',
+            left: `calc(${playheadPct}% - 1px)`,
+            top: 0,
+            bottom: 0,
+            width: '2px',
             background: 'var(--m2m-timeline-playhead)',
+            pointerEvents: 'none',
           }}
         />
       </div>

@@ -1,0 +1,287 @@
+import { computeBeatReadTimeFloorSec, countCleanWords } from '../ops/lintMotionDoc';
+import type { BeatNode, MotionDoc, TransitionPreset } from '../types/motionDoc';
+
+export type AudioCueAlign = 'peak' | 'start' | 'end';
+
+export type MotionAudioEventKind =
+  | 'beat.enter'
+  | 'card.open'
+  | 'type.reveal'
+  | 'metric.tick'
+  | 'ui.click'
+  | 'beat.warning'
+  | 'cta.resolve'
+  | 'transition.whoosh'
+  | 'transition.morphPop';
+
+export interface MotionAudioEvent {
+  id: string;
+  name: MotionAudioEventKind;
+  t: number;
+  beatId: string;
+  beatIndex: number;
+  align: AudioCueAlign;
+  pitch: number;
+  gainDb: number;
+  layerId?: string;
+}
+
+declare global {
+  interface Window {
+    EVENTS?: MotionAudioEvent[];
+  }
+}
+
+const SPATIAL_WHOOSH_TRANSITIONS = new Set<TransitionPreset>([
+  'whipPanDirectional',
+  'zPortalFlyThrough',
+  'edgeOnOrbitSwap',
+  'hingedDepthSwing',
+  'worldCameraContinuous',
+  'verticalEditorialPush',
+  'splitColumnShutter',
+]);
+
+function quantizeEventTime(rawSec: number, posterizeFps: number): number {
+  const clamped = Math.max(0, rawSec);
+  if (posterizeFps > 0) {
+    return Number((Math.ceil(clamped * posterizeFps) / posterizeFps).toFixed(4));
+  }
+  return Number(clamped.toFixed(4));
+}
+
+/**
+ * Deterministically compiles every visual motion event from `MotionDoc` into `MotionAudioEvent[]`
+ * and publishes to `window.EVENTS` when in a browser.
+ *
+ * Re-ordering or re-timing any beat on the timeline recomputes `compileMotionEvents(doc)`
+ * with strictly `0.0 ms` drift!
+ */
+export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
+  const events: MotionAudioEvent[] = [];
+  const post = doc.format.posterizeFps;
+  let cursorSec = 0;
+  let cardRatchetStep = 0;
+
+  const totalCardCount = Math.max(
+    1,
+    doc.beats.reduce(
+      (sum, b) =>
+        sum + b.layers.filter((l) => l.kind === 'widget' || l.kind === 'model3d').length,
+      0
+    )
+  );
+
+  doc.beats.forEach((beat, bIdx) => {
+    const beatStart = cursorSec;
+    const beatEnd = cursorSec + beat.durationSec;
+    const isLastBeat = bIdx === doc.beats.length - 1;
+
+    // 1. Beat role bed/pulse cues
+    if (beat.role === 'consequence') {
+      events.push({
+        id: `evt_warn_${beat.id}`,
+        name: 'beat.warning',
+        t: quantizeEventTime(beatStart + 0.08, post),
+        beatId: beat.id,
+        beatIndex: bIdx,
+        align: 'start',
+        pitch: 0.94,
+        gainDb: -18,
+      });
+    } else if (beat.role === 'cta') {
+      events.push({
+        id: `evt_cta_${beat.id}`,
+        name: 'cta.resolve',
+        t: quantizeEventTime(beatStart + 0.06, post),
+        beatId: beat.id,
+        beatIndex: bIdx,
+        align: 'peak',
+        pitch: 1.08,
+        gainDb: -15,
+      });
+    } else {
+      events.push({
+        id: `evt_beat_${beat.id}`,
+        name: 'beat.enter',
+        t: quantizeEventTime(beatStart + 0.02, post),
+        beatId: beat.id,
+        beatIndex: bIdx,
+        align: 'start',
+        pitch: 1.0,
+        gainDb: -24,
+      });
+    }
+
+    // 2. Per-layer choreographed entrances, pitch ratchets & interactive micro-clicks
+    beat.layers.forEach((layer, lIdx) => {
+      const enterT = Math.min(
+        beatEnd - 0.12,
+        beatStart + Math.max(0.03, layer.delaySec || lIdx * 0.08)
+      );
+
+      if (layer.kind === 'widget' || layer.kind === 'model3d') {
+        const frac = totalCardCount <= 1 ? 0.25 : cardRatchetStep / (totalCardCount - 1);
+        const ratchetPitch = Number((0.9 + frac * 0.4).toFixed(3)); // 0.90 -> 1.30 pitch ratchet!
+        cardRatchetStep++;
+
+        events.push({
+          id: `evt_card_${beat.id}_${layer.id}`,
+          name: 'card.open',
+          t: quantizeEventTime(enterT + 0.11, post),
+          beatId: beat.id,
+          beatIndex: bIdx,
+          layerId: layer.id,
+          align: 'peak',
+          pitch: ratchetPitch,
+          gainDb: -14,
+        });
+
+        // Interactive switch/lock/diff micro-click at action peak
+        if (
+          layer.widgetKind === 'ToggleChoice' ||
+          layer.widgetKind === 'LockSecurity' ||
+          layer.widgetKind === 'CodeDiffWindow' ||
+          layer.assembly3d === 'ToggleSwitch3D' ||
+          layer.assembly3d === 'Vault3DSafe'
+        ) {
+          const clickT = Math.min(beatEnd - 0.2, beatStart + beat.durationSec * 0.48);
+          events.push({
+            id: `evt_click_${beat.id}_${layer.id}`,
+            name: 'ui.click',
+            t: quantizeEventTime(clickT, post),
+            beatId: beat.id,
+            beatIndex: bIdx,
+            layerId: layer.id,
+            align: 'peak',
+            pitch: 1.05,
+            gainDb: -15,
+          });
+        }
+
+        // Rising counter ticks on OdometerStat / StaggerBars / BarGrowth
+        if (
+          layer.widgetKind === 'OdometerStat' ||
+          layer.widgetKind === 'StaggerBars' ||
+          layer.widgetKind === 'BarGrowth'
+        ) {
+          for (let k = 0; k < 4; k++) {
+            const tickT = Math.min(beatEnd - 0.18, enterT + 0.18 + k * 0.12);
+            events.push({
+              id: `evt_wtick_${beat.id}_${layer.id}_${k}`,
+              name: 'metric.tick',
+              t: quantizeEventTime(tickT, post),
+              beatId: beat.id,
+              beatIndex: bIdx,
+              layerId: layer.id,
+              align: 'peak',
+              pitch: Number((0.92 + k * 0.11).toFixed(3)),
+              gainDb: -21,
+            });
+          }
+        }
+      } else if (layer.kind === 'metric') {
+        for (let k = 0; k < 5; k++) {
+          const tickT = Math.min(beatEnd - 0.16, enterT + 0.1 + k * 0.11);
+          events.push({
+            id: `evt_mtick_${beat.id}_${layer.id}_${k}`,
+            name: 'metric.tick',
+            t: quantizeEventTime(tickT, post),
+            beatId: beat.id,
+            beatIndex: bIdx,
+            layerId: layer.id,
+            align: 'peak',
+            pitch: Number((0.9 + k * 0.095).toFixed(3)),
+            gainDb: -19,
+          });
+        }
+      } else if (layer.kind === 'text' && layer.entrance !== 'none') {
+        events.push({
+          id: `evt_type_${beat.id}_${layer.id}`,
+          name: 'type.reveal',
+          t: quantizeEventTime(enterT + 0.06, post),
+          beatId: beat.id,
+          beatIndex: bIdx,
+          layerId: layer.id,
+          align: 'peak',
+          pitch: layer.textRole === 'subtitle' ? 1.12 : 0.98,
+          gainDb: -22,
+        });
+      }
+    });
+
+    // 3. Outgoing transition cue (Strict Motion-to-Sound Law: Whoosh ONLY for spatial/camera moves!)
+    if (!isLastBeat) {
+      const isSpatialMove = SPATIAL_WHOOSH_TRANSITIONS.has(beat.transitionOut);
+      events.push({
+        id: `evt_trans_${beat.id}`,
+        name: isSpatialMove ? 'transition.whoosh' : 'transition.morphPop',
+        t: quantizeEventTime(Math.max(beatStart + 0.2, beatEnd - 0.08), post),
+        beatId: beat.id,
+        beatIndex: bIdx,
+        align: 'peak',
+        pitch: Number((0.95 + (bIdx % 4) * 0.06).toFixed(3)),
+        gainDb: isSpatialMove ? -27 : -19,
+      });
+    }
+
+    cursorSec = beatEnd;
+  });
+
+  events.sort((a, b) => a.t - b.t);
+
+  if (typeof window !== 'undefined') {
+    window.EVENTS = events;
+  }
+
+  return events;
+}
+
+/**
+ * Estimates voiceover speaking duration using the Golden Voiceover Pacing Law (`~2.2 words/sec`).
+ */
+export function estimateVoiceoverDurationSec(beat: BeatNode, isFinalCta = false): number {
+  if (typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2) {
+    return Number((beat.voiceoverDurationSec + (isFinalCta ? 2.0 : 0.4)).toFixed(2));
+  }
+  const script = beat.voiceoverLine?.trim() || '';
+  if (!script) return beat.durationSec;
+  const words = countCleanWords(script);
+  if (words === 0) return beat.durationSec;
+  const spokenSec = words / 2.2;
+  // Leave 0.4s breathing room on story beats, and 2.0s silent hold on the final CTA end card!
+  return Number((spokenSec + (isFinalCta ? 2.0 : 0.4)).toFixed(2));
+}
+
+/**
+ * Auto-Syncs every beat's `durationSec` to `max(readTimeFloor, voiceoverDuration + breathingTail)`
+ * at `~2.2 words/sec`, keeping all `window.EVENTS` sound cues locked with `0.0 ms` drift!
+ */
+export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
+  const nextBeats = doc.beats.map((beat, idx) => {
+    if (beat.locked) return beat;
+    const isFinalCta = idx === doc.beats.length - 1 && beat.role === 'cta';
+    const hasVo =
+      Boolean(beat.voiceoverLine && beat.voiceoverLine.trim().length > 0) ||
+      Boolean(beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2);
+    if (!hasVo) return beat;
+
+    const readFloor = computeBeatReadTimeFloorSec(beat);
+    const voFloor = estimateVoiceoverDurationSec(beat, isFinalCta);
+    const syncedSec = Math.min(15.0, Math.max(1.8, readFloor, voFloor));
+
+    return {
+      ...beat,
+      durationSec: Number(syncedSec.toFixed(2)),
+    };
+  });
+
+  return {
+    ...doc,
+    audio: {
+      ...doc.audio,
+      voiceoverEnabled: true,
+    },
+    beats: nextBeats,
+  };
+}

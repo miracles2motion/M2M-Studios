@@ -18,6 +18,7 @@ import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '..
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { useStudioStore } from '../store/studioStore';
 import { resolvePixelDimensions, type ProjectRecord } from '../types/motionDoc';
+import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { BrandSetupModal } from './BrandSetupModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 
@@ -139,7 +140,13 @@ export const ProjectsHub: React.FC = () => {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
               <span style={{ fontSize: '15.5px', fontWeight: 800, letterSpacing: '-0.02em' }}>M2M Studio</span>
-              <span className="m2m-badge m2m-mono">M2 ENGINE</span>
+              <span
+                className="m2m-badge m2m-mono"
+                title={M2M_VERSION_TOOLTIP}
+                aria-label={`M2 Engine ${M2M_ENGINE_VERSION}`}
+              >
+                M2 ENGINE {M2M_ENGINE_VERSION}
+              </span>
             </div>
           </div>
         </div>
