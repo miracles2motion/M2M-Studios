@@ -1,0 +1,313 @@
+import 'fake-indexeddb/auto';
+import { createStreamingParser } from '@openuidev/lang-core';
+import { describe, expect, it } from 'vitest';
+import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
+import {
+  buildStoryboardFromReferenceAnalysis,
+  inferClosestAspectRatio,
+  segmentShotsFromLumaSamples,
+} from '../ai/referenceVideoCloner';
+import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
+import { serializeProjectJson } from '../export/projectJson';
+import {
+  buildQAReportOpenUICode,
+  buildStoryboardSystemPrompt,
+  chatRailLibrary,
+  synthesizeOfflineStoryboardOpenUI,
+} from '../openui/chatRailLibrary';
+import {
+  buildMotionStageSystemPrompt,
+  compileOpenUILangToDoc,
+  docToOpenUILang,
+  extractOpenUICodeAndReasoning,
+} from '../openui/motionStageLibrary';
+import { healAndLintAIDoc, lintMotionDoc } from '../ops/lintMotionDoc';
+import { stageLayerSchema } from '../types/motionDoc';
+
+describe('Milestone 4 — OpenUI Lang Compiler, mergeStatements Patcher, Auto-Healer & aiFlightLog', () => {
+  it('generates OpenUI Lang system prompts for both motionStageLibrary and chatRailLibrary', () => {
+    const starter = createStarterProjectRecord('focus-architecture-3d');
+    const stageSys = buildMotionStageSystemPrompt({
+      editMode: false,
+      currentOpenUiProgram: docToOpenUILang(starter.doc),
+      lockedSummary: [],
+    });
+    const railSys = buildStoryboardSystemPrompt({
+      aspectRatio: '9:16',
+      renderMode: 'hybridCinema',
+    });
+
+    expect(stageSys).toContain('MotionVideo');
+    expect(stageSys).toContain('Beat');
+    expect(stageSys).toContain('Model3DLayer');
+    expect(railSys).toContain('StoryboardBlueprint');
+    expect(railSys).toContain('BeatRow');
+  });
+
+  it('round-trips MotionDoc -> docToOpenUILang -> compileOpenUILangToDoc with zero QA errors', () => {
+    const starter = createStarterProjectRecord('focus-architecture-3d');
+    const openUiCode = docToOpenUILang(starter.doc);
+
+    expect(openUiCode).toContain('root = MotionVideo(');
+    expect(openUiCode).toContain('StageConfig(');
+
+    const compiled = compileOpenUILangToDoc({
+      rawModelOutput: openUiCode,
+      baseDoc: starter.doc,
+      streaming: false,
+    });
+    expect(compiled.ok).toBe(true);
+    expect(compiled.telemetry.validStatements).toBeGreaterThanOrEqual(8);
+    expect(compiled.doc).not.toBeNull();
+    expect(compiled.doc!.beats.length).toBe(starter.doc.beats.length);
+
+    const qa = lintMotionDoc(compiled.doc!);
+    expect(qa.score).toBeGreaterThanOrEqual(90);
+    expect(qa.checks.filter((c) => c.severity === 'error')).toHaveLength(0);
+  });
+
+  it('strips <think> reasoning traces & markdown fences and parses partial streaming OpenUI progressively', () => {
+    const blank = createBlankProjectRecord();
+    const rawStreamChunk = `
+<think>
+Let me plan a crisp film with a 3D SDF Hardware Pod and clean typography.
+</think>
+\`\`\`openui
+cfg = StageConfig("9:16", "hybridCinema", "obsidianInk", "materialStock", "obsidianAnodized", "geometricModern", "warmTactile", 120, false)
+c1 = CameraShot("heroTiltReveal", 10, -12, 0, 1.04, 0.16)
+t1 = TextLayer("Deep focus builds *momentum*.", "hero", 50, 28, 84, "center", 7.2, "primary", "wordBlurRise")
+m1 = Model3DLayer("SdfHardwarePod", "glossyVinylToy", "", 50, 68, 56, 1.0, "popSpring")
+b1 = Beat("hook", 3.2, [t1, m1], "magicMoveMorph", c1, "Deep focus builds real momentum.")
+root = MotionVideo("Momentum Film", cfg, [b1])
+\`\`\`
+`;
+    const extracted = extractOpenUICodeAndReasoning(rawStreamChunk);
+    expect(extracted.reasoningCharsStripped).toBeGreaterThan(20);
+    expect(extracted.code).not.toContain('<think>');
+    expect(extracted.code).not.toContain('```');
+
+    const compiled = compileOpenUILangToDoc({
+      rawModelOutput: rawStreamChunk,
+      baseDoc: blank.doc,
+      streaming: true,
+    });
+    expect(compiled.ok).toBe(true);
+    expect(compiled.doc!.title).toBe('Momentum Film');
+    expect(compiled.doc!.beats).toHaveLength(1);
+    expect(compiled.doc!.beats[0].layers.some((l) => l.kind === 'model3d')).toBe(true);
+  });
+
+  it('incrementally patches a single beat via mergeStatements while preserving all untouched beats', () => {
+    const starter = createStarterProjectRecord('signal-vs-noise');
+    const originalBeatCount = starter.doc.beats.length;
+    expect(originalBeatCount).toBeGreaterThanOrEqual(3);
+
+    // Patch ONLY l1_1 (Beat 1 layer 1) statement!
+    const patchCode = `l1_1 = TextLayer("Patched *surgical* headline.", "hero", 50, 44, 84, "center", 7.4, "primary", "wordBlurRise")`;
+
+    const patched = compileOpenUILangToDoc({
+      rawModelOutput: patchCode,
+      baseDoc: starter.doc,
+      isPatch: true,
+      streaming: false,
+    });
+
+    expect(patched.ok).toBe(true);
+    expect(patched.doc!.beats.length).toBe(originalBeatCount);
+    const beat1Text = patched.doc!.beats[0].layers.find((l) => l.kind === 'text')?.text ?? '';
+    expect(beat1Text).toContain('Patched *surgical* headline.');
+    // Beat 2 & Beat 3 remain intact
+    expect(patched.doc!.beats[1].role).toBe(starter.doc.beats[1].role);
+    expect(patched.doc!.beats[2].role).toBe(starter.doc.beats[2].role);
+  });
+
+  it('enforces locks, One-Loud-Thing harmony, Golden 3D Font Law, and camera clamps in healAndLintAIDoc', () => {
+    const prev = createBlankProjectRecord().doc;
+    prev.locks['beats.0'] = true;
+    prev.beats[0].locked = true;
+    prev.beats[0].layers = [
+      stageLayerSchema.parse({
+        id: 'locked_hero',
+        kind: 'text',
+        name: 'Locked Hero',
+        text: 'Original locked copy.',
+        x: 50,
+        y: 50,
+      }),
+    ];
+
+    const noisyCandidate = JSON.parse(JSON.stringify(prev));
+    noisyCandidate.background.family = 'threeWorld';
+    noisyCandidate.background.preset = 'dottedGlobe3D';
+    noisyCandidate.beats[0].layers[0].text = 'AI tried to overwrite locked beat!';
+    noisyCandidate.beats.push({
+      id: 'beat_2_cta',
+      role: 'cta',
+      durationSec: 1.2,
+      headline: '',
+      voiceoverLine: '',
+      layout: 'heroCenter',
+      cardWidget: 'none',
+      isHero: true,
+      transitionOut: 'cleanCut',
+      camera: {
+        preset: 'dutchEditorial',
+        pitchX: 55,
+        yawY: -60,
+        rollZ: 18,
+        zoom: 1.1,
+        dof: 0,
+        shutterBlur: true,
+        locked: false,
+      },
+      locked: false,
+      layers: [
+        stageLayerSchema.parse({
+          id: 'bad_3d_text',
+          kind: 'model3d',
+          name: 'Too Many Words 3D',
+          assembly3d: 'ExtrudedText3D',
+          text3dContent: 'ONE TWO THREE FOUR FIVE SIX',
+          x: 99,
+          y: 4,
+          widthPct: 60,
+        }),
+      ],
+    });
+
+    const healed = healAndLintAIDoc(noisyCandidate, prev);
+
+    // 1. Locked beat 0 was protected and restored
+    expect(healed.doc.beats[0].layers[0].text).toBe('Original locked copy.');
+    expect(healed.rejectedOps.length).toBeGreaterThanOrEqual(1);
+
+    // 2. Loud 3D globe + 3D extruded foreground triggered One-Loud-Thing auto-calm
+    expect(healed.doc.background.family).not.toBe('threeWorld');
+    expect(healed.autoHealed.length).toBeGreaterThanOrEqual(1);
+
+    // 3. ExtrudedText3D truncated to max 3 words & spatial bleed clamped into [8..92]
+    const l3d = healed.doc.beats[1].layers[0];
+    expect(l3d.text3dContent?.split(/\s+/).length).toBeLessThanOrEqual(3);
+    expect(l3d.x).toBeLessThanOrEqual(92);
+    expect(l3d.y).toBeGreaterThanOrEqual(8);
+
+    // 4. Final CTA beat camera locked upright (`frontClean`, 0/0/0)
+    expect(healed.doc.beats[1].camera.preset).toBe('frontClean');
+    expect(healed.doc.beats[1].camera.pitchX).toBe(0);
+    expect(healed.doc.beats[1].camera.yawY).toBe(0);
+    expect(healed.doc.beats[1].camera.rollZ).toBe(0);
+  });
+
+  it('parses StoryboardBlueprint & QAReportCard in chatRailLibrary and segments reference video cuts', () => {
+    const doc = createBlankProjectRecord().doc;
+    const sbCode = synthesizeOfflineStoryboardOpenUI(
+      'Launch an AI hardware companion that eliminates phone distractions',
+      doc
+    );
+    const parser = createStreamingParser(chatRailLibrary.toJSONSchema());
+    const parsedSb = parser.set(sbCode);
+    expect(parsedSb.root?.typeName).toBe('StoryboardBlueprint');
+    expect(parsedSb.meta.statementCount).toBeGreaterThanOrEqual(6);
+
+    const qaReport = lintMotionDoc(doc);
+    const qaCode = buildQAReportOpenUICode({
+      qa: qaReport,
+      validStatements: 12,
+      autoHealed: ['Clamped Beat 2 camera yaw'],
+      rejectedOps: [],
+    });
+    const qaParser = createStreamingParser(chatRailLibrary.toJSONSchema());
+    expect(qaParser.set(qaCode).root?.typeName).toBe('QAReportCard');
+
+    // Reference video luma cut detector
+    expect(inferClosestAspectRatio(1080, 1920)).toBe('9:16');
+    expect(inferClosestAspectRatio(1920, 1080)).toBe('16:9');
+    expect(inferClosestAspectRatio(1080, 1080)).toBe('1:1');
+
+    const cuts = segmentShotsFromLumaSamples(
+      [
+        { timeSec: 0.5, lumaGrid: [20, 20, 20, 20] },
+        { timeSec: 2.6, lumaGrid: [180, 185, 190, 175] },
+        { timeSec: 5.2, lumaGrid: [25, 30, 22, 28] },
+        { timeSec: 8.4, lumaGrid: [200, 210, 195, 205] },
+      ],
+      11.0
+    );
+    expect(cuts.length).toBeGreaterThanOrEqual(3);
+    const clonedSb = buildStoryboardFromReferenceAnalysis({
+      fileName: 'ref-reel.mp4',
+      durationSec: 11.0,
+      width: 1080,
+      height: 1920,
+      inferredAspect: '9:16',
+      isDarkMood: true,
+      contactSheetDataUrl: 'data:image/jpeg;base64,stub',
+      detectedShots: cuts,
+    });
+    expect(clonedSb).toContain('StoryboardBlueprint');
+  });
+
+  it('exports full aiFlightLog telemetry in project.json with 100% secret scrubbing and generates procedural AI backdrop', async () => {
+    const proj = createBlankProjectRecord();
+    const bgRes = await generateStudioBackgroundPlate({
+      prompt: 'Brutalist obsidian architectural gallery',
+      byok: {
+        providerId: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+        model: '',
+        rememberKeyLocally: false,
+        apiKey: '',
+      },
+      accentHex: '#7C5CFF',
+      secondaryHex: '#19D3DA',
+      isDarkStage: true,
+    });
+    expect(bgRes.ok).toBe(true);
+    expect(bgRes.dataUrl.startsWith('data:image/')).toBe(true);
+
+    proj.aiFlightLog.push({
+      turnId: 'turn_test_m4',
+      at: Date.now(),
+      phase: 'build',
+      provider: 'openai',
+      model: 'gpt-4.1',
+      httpStatus: 200,
+      timing: { ttftMs: 312, totalMs: 1480, streamChunks: 28, aborted: false },
+      usage: { promptTokens: 820, completionTokens: 340, reasoningCharsStripped: 0 },
+      promptDigest: {
+        systemPromptHash: 'fnv1a_1234abcd',
+        aspectRatio: '9:16',
+        renderMode: 'hybridCinema',
+        beatCount: 5,
+        lockedPaths: ['beats.0'],
+      },
+      rawModelOutput:
+        'root = MotionVideo("Clean Film", cfg, [b1]) // leaked sk-proj-SECRET1234567890ABCDEFGHIJKLMN',
+      openUiParse: {
+        validStatements: 8,
+        recoveredStatements: 0,
+        syntaxWarnings: [],
+        unknownComponents: [],
+      },
+      linterReactions: {
+        autoHealed: ['Clamped CTA camera'],
+        rejectedOps: [],
+        autoRetryTriggered: false,
+      },
+    });
+
+    const exportedJson = serializeProjectJson({
+      project: proj,
+      includeDiagnostics: true,
+      uiInteractionLog: [],
+      renderDiagnostics: [],
+      appMilestone: 'M4-OpenUI-BYOK-Director',
+    });
+
+    expect(exportedJson).toContain('"M4-OpenUI-BYOK-Director"');
+    expect(exportedJson).toContain('"turn_test_m4"');
+    expect(exportedJson).toContain('"fnv1a_1234abcd"');
+    expect(exportedJson).not.toContain('sk-proj-SECRET1234567890ABCDEFGHIJKLMN');
+    expect(exportedJson).toContain('[REDACTED]');
+  });
+});

@@ -150,7 +150,7 @@ describe('Milestone 3 — Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Silho
     });
 
     expect(exported.schemaVersion).toBe(3);
-    expect(exported.appMilestone).toContain('M3');
+    expect(exported.appMilestone).toMatch(/^M[3-8]/);
     expect(exported.diagnostics?.renderDiagnostics.some((r) => r.kind === 'webgl3d_telemetry')).toBe(true);
   });
 

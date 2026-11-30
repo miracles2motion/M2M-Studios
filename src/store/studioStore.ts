@@ -441,8 +441,27 @@ export interface StudioState {
   setDiscoveredModelsForProvider: (providerId: string, models: DiscoveredModel[]) => void;
   clearByokKey: (providerId?: string) => void;
 
-  // Co-Director Rail & Flight Recorder
+  // Co-Director Rail, OpenUI Cards, Progressive Stage Streaming & Flight Recorder
+  beginAgentStageStream: () => void;
+  updateAgentStageStreamLive: (nextDoc: MotionDoc) => void;
+  commitAgentStageStream: (actionName: string, summary: string, finalDoc: MotionDoc) => void;
   appendRailMessage: (role: 'user' | 'agent' | 'system', text: string) => void;
+  appendRailCard: (card: {
+    role?: 'user' | 'agent' | 'system';
+    text: string;
+    openUiCode?: string;
+    cardKind?: 'storyboard' | 'direction' | 'clarify' | 'qa_report' | 'info';
+    cardState?: 'pending' | 'approved' | 'notes_requested' | 'completed';
+  }) => string;
+  updateRailCard: (
+    entryId: string,
+    patch: Partial<{
+      text: string;
+      openUiCode: string;
+      cardState: 'pending' | 'approved' | 'notes_requested' | 'completed';
+    }>
+  ) => void;
+  setProjectBlueprint: (blueprint: { shotsSummary: string; approved: boolean }) => void;
   recordUIEvent: (event: string, detail?: Record<string, unknown>) => void;
   recordAIFlight: (entry: AIFlightEntry) => void;
   recordRenderDiagnostic: (entry: RenderDiagnosticEntry) => void;
@@ -1669,6 +1688,75 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().recordUIEvent('byok_key_cleared', { providerId: targetId });
   },
 
+  beginAgentStageStream: () => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const prevSnapshot: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
+    const nextUndo = [...get().undoStack, prevSnapshot].slice(-MAX_UNDO_STEPS);
+    set({
+      undoStack: nextUndo,
+      redoStack: [],
+      isPlaying: false,
+    });
+  },
+
+  updateAgentStageStreamLive: (nextDoc) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const normalized = normalizeMotionDoc(motionDocSchema.parse(nextDoc));
+    const qa = lintMotionDoc(normalized);
+    const nextBeat =
+      normalized.beats.find((b) => b.id === get().selectedBeatId) ?? normalized.beats[0] ?? null;
+    set({
+      activeProject: {
+        ...proj,
+        updatedAt: Date.now(),
+        doc: normalized,
+      },
+      selectedBeatId: nextBeat?.id ?? null,
+      selectedLayerId: nextBeat?.layers[0]?.id ?? null,
+      selectedLayerIds: nextBeat?.layers[0]?.id ? [nextBeat.layers[0].id] : [],
+      qaReport: qa,
+    });
+  },
+
+  commitAgentStageStream: (actionName, summary, finalDoc) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const normalized = normalizeMotionDoc(motionDocSchema.parse(finalDoc));
+    const qa = lintMotionDoc(normalized);
+    const now = Date.now();
+    const updatedProject: ProjectRecord = {
+      ...proj,
+      updatedAt: now,
+      doc: normalized,
+      opLog: [
+        ...proj.opLog.slice(-99),
+        {
+          id: `op_${now}_${Math.random().toString(36).slice(2, 5)}`,
+          at: now,
+          source: 'agent',
+          action: actionName,
+          summary,
+          qaScoreAfter: qa.score,
+        },
+      ],
+    };
+    const nextBeat =
+      normalized.beats.find((b) => b.id === get().selectedBeatId) ?? normalized.beats[0] ?? null;
+    set({
+      activeProject: updatedProject,
+      selectedBeatId: nextBeat?.id ?? null,
+      selectedLayerId: nextBeat?.layers[0]?.id ?? null,
+      selectedLayerIds: nextBeat?.layers[0]?.id ? [nextBeat.layers[0].id] : [],
+      qaReport: qa,
+    });
+    void saveProject(updatedProject).then(() =>
+      listProjects().then((list) => set({ projects: list }))
+    );
+    get().recordUIEvent(`doc_${actionName}`, { summary, qaScore: qa.score });
+  },
+
   appendRailMessage: (role, text) => {
     const proj = get().activeProject;
     if (!proj) return;
@@ -1685,6 +1773,70 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           text: cleanText,
         },
       ],
+    };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  appendRailCard: (card) => {
+    const proj = get().activeProject;
+    const entryId = `rail_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    if (!proj) return entryId;
+    const updated: ProjectRecord = {
+      ...proj,
+      updatedAt: Date.now(),
+      rail: [
+        ...proj.rail.slice(-99),
+        {
+          id: entryId,
+          at: Date.now(),
+          role: card.role ?? 'agent',
+          text: redactSecrets(card.text),
+          openUiCode: card.openUiCode ? redactSecrets(card.openUiCode) : undefined,
+          cardKind: card.cardKind,
+          cardState: card.cardState,
+        },
+      ],
+    };
+    set({ activeProject: updated });
+    void saveProject(updated);
+    return entryId;
+  },
+
+  updateRailCard: (entryId, patch) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const updated: ProjectRecord = {
+      ...proj,
+      updatedAt: Date.now(),
+      rail: proj.rail.map((entry) =>
+        entry.id !== entryId
+          ? entry
+          : {
+              ...entry,
+              ...(patch.text !== undefined ? { text: redactSecrets(patch.text) } : {}),
+              ...(patch.openUiCode !== undefined
+                ? { openUiCode: redactSecrets(patch.openUiCode) }
+                : {}),
+              ...(patch.cardState !== undefined ? { cardState: patch.cardState } : {}),
+            }
+      ),
+    };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  setProjectBlueprint: (blueprint) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const updated: ProjectRecord = {
+      ...proj,
+      updatedAt: Date.now(),
+      blueprint: {
+        shotsSummary: redactSecrets(blueprint.shotsSummary),
+        approved: blueprint.approved,
+        updatedAt: Date.now(),
+      },
     };
     set({ activeProject: updated });
     void saveProject(updated);

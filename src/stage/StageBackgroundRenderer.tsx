@@ -623,8 +623,8 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
         pointerEvents: 'none',
       }}
     >
-      {/* Optional User Custom Background Photo with automatic WCAG contrast scrim */}
-      {preset === 'customPhoto' && doc.brandKit.customBgPhotoDataUrl && (
+      {/* Optional User Custom or BYOK AI-Generated Background Photo with automatic WCAG contrast scrim */}
+      {(preset === 'customPhoto' || preset === 'aiGeneratedPhoto') && doc.brandKit.customBgPhotoDataUrl && (
         <div
           style={{
             position: 'absolute',

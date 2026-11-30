@@ -177,3 +177,195 @@ export function lintMotionDoc(rawDoc: MotionDoc): QAReport {
     checks,
   };
 }
+
+export function normalizeSmartTypography(raw: string): { text: string; changed: boolean } {
+  const next = raw
+    .replace(/\s--\s/g, ' — ')
+    .replace(/--/g, '—')
+    .replace(/(^|[\s([{/])"([^"]+)"/g, '$1“$2”')
+    .replace(/(\w)'(\w)/g, '$1’$2');
+  return { text: next, changed: next !== raw };
+}
+
+export interface AIHealResult {
+  doc: MotionDoc;
+  qa: QAReport;
+  autoHealed: string[];
+  rejectedOps: string[];
+}
+
+/**
+ * Deterministic Anti-Slop, Read-Time, Camera Frustum, Harmony & Lock Guardrail Engine
+ * Runs on every AI-compiled MotionDoc before committing to the 50-step Undo/Redo store.
+ */
+export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): AIHealResult {
+  let doc: MotionDoc = JSON.parse(JSON.stringify(normalizeMotionDoc(candidateRaw)));
+  const autoHealed: string[] = [];
+  const rejectedOps: string[] = [];
+
+  // 1. Honor explicit document-level locks from baseDoc
+  if (baseDoc) {
+    if (baseDoc.locks['format.aspectRatio'] && doc.format.aspectRatio !== baseDoc.format.aspectRatio) {
+      doc.format.aspectRatio = baseDoc.format.aspectRatio;
+      rejectedOps.push(`Preserved locked aspectRatio (${baseDoc.format.aspectRatio})`);
+    }
+    if (baseDoc.locks['brandKit']) {
+      doc.brandKit = JSON.parse(JSON.stringify(baseDoc.brandKit));
+      rejectedOps.push('Preserved locked BrandKit');
+    }
+    // Never overwrite user's existing BrandKit colors/logos unless explicitly modified
+    doc.brandKit = {
+      ...baseDoc.brandKit,
+      ...doc.brandKit,
+      accent: doc.brandKit.accent || baseDoc.brandKit.accent,
+      secondary: doc.brandKit.secondary || baseDoc.brandKit.secondary,
+      customLogoDataUrl: doc.brandKit.customLogoDataUrl || baseDoc.brandKit.customLogoDataUrl,
+      customBgPhotoDataUrl: doc.brandKit.customBgPhotoDataUrl || baseDoc.brandKit.customBgPhotoDataUrl,
+    };
+  }
+
+  // 2. One-Loud-Thing Harmony Auto-Healer
+  const has3DForeground =
+    doc.renderMode === '3dTactileClay' ||
+    doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d'));
+
+  if (
+    has3DForeground &&
+    (doc.background.family === 'shader' || doc.background.family === 'threeWorld')
+  ) {
+    const prevPreset = doc.background.preset;
+    const isDarkMood =
+      doc.background.stageMood === 'obsidianInk' || doc.background.stageMood === 'mineralSlate';
+    doc.background.family = 'materialStock';
+    doc.background.preset = isDarkMood ? 'obsidianAnodized' : 'warmPaperClassic';
+    autoHealed.push(
+      `One-Loud-Thing Harmony: calmed ground "${prevPreset}" -> "${doc.background.preset}" behind 3D foreground`
+    );
+  }
+
+  // 3. Per-beat Locks, Anti-Slop Copy, Golden 3D Font Law, Spatial Bleed & Camera Readability Clamps
+  doc.beats = doc.beats.map((beat, idx) => {
+    const priorBeat = baseDoc?.beats.find((b) => b.id === beat.id) ?? baseDoc?.beats[idx];
+
+    if (priorBeat?.locked) {
+      rejectedOps.push(`Blocked AI edit on locked Beat ${idx + 1} ("${priorBeat.id}")`);
+      return JSON.parse(JSON.stringify(priorBeat)) as BeatNode;
+    }
+
+    const nextBeat: BeatNode = { ...beat };
+
+    if (nextBeat.calloutPill) {
+      nextBeat.calloutPill = undefined;
+      autoHealed.push(`Beat ${idx + 1}: stripped forbidden eyebrow calloutPill`);
+    }
+
+    // Honor camera lock if set
+    if (priorBeat?.camera.locked) {
+      const changedCam =
+        priorBeat.camera.pitchX !== nextBeat.camera.pitchX ||
+        priorBeat.camera.yawY !== nextBeat.camera.yawY ||
+        priorBeat.camera.preset !== nextBeat.camera.preset;
+      if (changedCam) {
+        rejectedOps.push(`Blocked AI camera change on Beat ${idx + 1} (camera locked)`);
+      }
+      nextBeat.camera = { ...priorBeat.camera };
+    } else {
+      const isFinalCta = idx === doc.beats.length - 1 && nextBeat.role === 'cta';
+      if (isFinalCta && (Math.abs(nextBeat.camera.pitchX) > 2 || Math.abs(nextBeat.camera.yawY) > 2)) {
+        nextBeat.camera = {
+          ...nextBeat.camera,
+          preset: 'frontClean',
+          pitchX: 0,
+          yawY: 0,
+          rollZ: 0,
+        };
+        autoHealed.push(`Beat ${idx + 1} (CTA): locked end-card camera to clean 0° front view`);
+      } else {
+        const clampedPitch = Math.max(-28, Math.min(28, nextBeat.camera.pitchX));
+        const clampedYaw = Math.max(-28, Math.min(28, nextBeat.camera.yawY));
+        const clampedRoll = Math.max(-5, Math.min(5, nextBeat.camera.rollZ));
+        const clampedZoom = Math.max(0.75, Math.min(1.85, nextBeat.camera.zoom));
+        if (
+          clampedPitch !== nextBeat.camera.pitchX ||
+          clampedYaw !== nextBeat.camera.yawY ||
+          clampedRoll !== nextBeat.camera.rollZ
+        ) {
+          autoHealed.push(
+            `Beat ${idx + 1}: clamped camera (${nextBeat.camera.pitchX}°, ${nextBeat.camera.yawY}°) -> (${clampedPitch}°, ${clampedYaw}°) for legibility`
+          );
+          nextBeat.camera = {
+            ...nextBeat.camera,
+            pitchX: clampedPitch,
+            yawY: clampedYaw,
+            rollZ: clampedRoll,
+            zoom: clampedZoom,
+          };
+        }
+      }
+    }
+
+    // Layer-level typography, Golden 3D Font Law, and safe spatial bounds
+    nextBeat.layers = nextBeat.layers.map((lyr) => {
+      const patched = { ...lyr };
+
+      // Clamp spatial bleed
+      const safeX = Math.max(10, Math.min(90, patched.x));
+      const safeY = Math.max(10, Math.min(90, patched.y));
+      if (safeX !== patched.x || safeY !== patched.y) {
+        autoHealed.push(
+          `Beat ${idx + 1}: clamped layer "${patched.name}" (${Math.round(patched.x)}%, ${Math.round(
+            patched.y
+          )}%) inside safe viewport [10%..90%]`
+        );
+        patched.x = safeX;
+        patched.y = safeY;
+      }
+
+      // Smart typography normalization
+      if (patched.kind === 'text' && patched.text) {
+        const norm = normalizeSmartTypography(patched.text);
+        if (norm.changed) {
+          patched.text = norm.text;
+          autoHealed.push(`Beat ${idx + 1}: normalized smart curly quotes / em-dashes`);
+        }
+      }
+
+      // Golden 3D Font Law: never extrude >3-word sentences into thick 3D WordArt blocks
+      if (
+        patched.kind === 'model3d' &&
+        patched.assembly3d === 'ExtrudedText3D' &&
+        patched.text3dContent &&
+        countCleanWords(patched.text3dContent) > 3
+      ) {
+        const shortTokens = patched.text3dContent
+          .replace(/[*~/]/g, ' ')
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .join(' ')
+          .toUpperCase();
+        autoHealed.push(
+          `Beat ${idx + 1}: trimmed >3-word Text3D "${patched.text3dContent}" -> "${shortTokens}" (Golden 3D Font Law)`
+        );
+        patched.text3dContent = shortTokens;
+      }
+
+      return patched;
+    });
+
+    // Read-time floor auto-extension
+    const floor = computeBeatReadTimeFloorSec(nextBeat);
+    if (nextBeat.durationSec + 0.04 < floor) {
+      const prevDur = nextBeat.durationSec;
+      nextBeat.durationSec = floor;
+      autoHealed.push(
+        `Beat ${idx + 1}: extended hold ${prevDur.toFixed(1)}s -> ${floor.toFixed(1)}s to meet read-time floor`
+      );
+    }
+
+    return nextBeat;
+  });
+
+  const qa = lintMotionDoc(doc);
+  return { doc, qa, autoHealed, rejectedOps };
+}

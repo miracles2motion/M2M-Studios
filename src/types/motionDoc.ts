@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /* ==========================================================================
    1. Aspect Ratios, Resolutions & Frame Rates (Even-Pixel H.264 Matrix)
@@ -700,7 +700,8 @@ export const railEntrySchema = z.object({
   at: z.number(),
   role: z.enum(['user', 'agent', 'system', 'card']),
   text: z.string(),
-  cardKind: z.enum(['storyboard', 'direction', 'qa_report', 'info']).optional(),
+  openUiCode: z.string().optional(),
+  cardKind: z.enum(['storyboard', 'direction', 'clarify', 'qa_report', 'info']).optional(),
   cardState: z.enum(['pending', 'approved', 'notes_requested', 'completed']).optional(),
 });
 export type RailEntry = z.infer<typeof railEntrySchema>;
@@ -734,6 +735,7 @@ export const aiFlightEntrySchema = z.object({
     })
     .optional(),
   promptDigest: z.object({
+    systemPromptHash: z.string().optional(),
     aspectRatio: z.string(),
     renderMode: z.string(),
     beatCount: z.number(),

@@ -57,7 +57,7 @@ for (const mode of ['light_colors', 'dark_colors']) {
   }
 }
 
-const GUARDED_DIRS = ['src/shell', 'src/inspector', 'src/timeline', 'src/rail'];
+const GUARDED_DIRS = ['src/shell', 'src/inspector', 'src/timeline', 'src/rail', 'src/openui'];
 const HEX_RE = /#[0-9a-fA-F]{3,8}\b/g;
 const FUNC_COLOR_RE = /\b(?:rgb|rgba|hsl|hsla)\s*\(/g;
 

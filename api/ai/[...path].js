@@ -101,6 +101,123 @@ function resolveRoute(req) {
   return pathname.replace(/^\/api\/ai/, '') || '/';
 }
 
+function splitDataUrl(dataUrl) {
+  const match = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+  return { mimeType: match[1], base64: match[2] };
+}
+
+function writeSseEvent(res, obj) {
+  res.write(`data: ${JSON.stringify(obj)}\n\n`);
+}
+
+async function pipeNormalizedProviderSse(upstreamRes, res, dialect) {
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Connection', 'keep-alive');
+
+  const reader = upstreamRes.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let promptTokens;
+  let completionTokens;
+
+  const processLine = (rawLine) => {
+    const line = rawLine.trim();
+    if (!line.startsWith('data:')) return;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]') return;
+
+    let parsed;
+    try {
+      parsed = JSON.parse(payload);
+    } catch {
+      return;
+    }
+
+    if (dialect === 'anthropic') {
+      if (parsed.type === 'message_start' && parsed.message?.usage) {
+        promptTokens = parsed.message.usage.input_tokens;
+      } else if (parsed.type === 'content_block_delta') {
+        if (parsed.delta?.type === 'text_delta' && parsed.delta.text) {
+          writeSseEvent(res, { type: 'delta', text: parsed.delta.text });
+        } else if (parsed.delta?.type === 'thinking_delta' && parsed.delta.thinking) {
+          writeSseEvent(res, { type: 'reasoning', chars: String(parsed.delta.thinking).length });
+        }
+      } else if (parsed.type === 'message_delta' && parsed.usage) {
+        completionTokens = parsed.usage.output_tokens;
+      } else if (parsed.type === 'error') {
+        writeSseEvent(res, {
+          type: 'error',
+          code: parsed.error?.type || 'anthropic_stream_error',
+          message: parsed.error?.message || 'Anthropic stream error',
+        });
+      }
+      return;
+    }
+
+    if (dialect === 'gemini') {
+      if (parsed.usageMetadata) {
+        promptTokens = parsed.usageMetadata.promptTokenCount ?? promptTokens;
+        completionTokens = parsed.usageMetadata.candidatesTokenCount ?? completionTokens;
+      }
+      const parts = parsed.candidates?.[0]?.content?.parts;
+      if (Array.isArray(parts)) {
+        for (const pt of parts) {
+          if (pt?.thought && pt?.text) {
+            writeSseEvent(res, { type: 'reasoning', chars: String(pt.text).length });
+          } else if (typeof pt?.text === 'string' && pt.text.length > 0) {
+            writeSseEvent(res, { type: 'delta', text: pt.text });
+          }
+        }
+      }
+      return;
+    }
+
+    // OpenAI-compatible SSE (OpenAI, OpenRouter, Groq, Meta Llama, Meta AI, DeepSeek, xAI, NVIDIA NIM, Mistral)
+    if (parsed.usage) {
+      promptTokens = parsed.usage.prompt_tokens ?? promptTokens;
+      completionTokens = parsed.usage.completion_tokens ?? completionTokens;
+    }
+    const choice = parsed.choices?.[0];
+    if (choice?.delta) {
+      const reasoning = choice.delta.reasoning_content || choice.delta.reasoning;
+      if (typeof reasoning === 'string' && reasoning.length > 0) {
+        writeSseEvent(res, { type: 'reasoning', chars: reasoning.length });
+      }
+      if (typeof choice.delta.content === 'string' && choice.delta.content.length > 0) {
+        writeSseEvent(res, { type: 'delta', text: choice.delta.content });
+      }
+    } else if (typeof choice?.message?.content === 'string' && choice.message.content.length > 0) {
+      // Fallback if an OpenAI-compatible server returned a single non-delta JSON object
+      writeSseEvent(res, { type: 'delta', text: choice.message.content });
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const l of lines) {
+        processLine(l);
+      }
+    }
+    if (buffer.trim()) {
+      processLine(buffer);
+    }
+    if (promptTokens !== undefined || completionTokens !== undefined) {
+      writeSseEvent(res, { type: 'usage', promptTokens, completionTokens });
+    }
+    writeSseEvent(res, { type: 'done' });
+  } finally {
+    res.end();
+  }
+}
+
 export async function handleAiProxy(req, res) {
   const route = resolveRoute(req);
 
@@ -236,6 +353,213 @@ export async function handleAiProxy(req, res) {
     });
   }
 
+  // Unified Normalized Multi-Provider OpenUI Streaming & Multimodal Vision Endpoint (`/api/ai/stream`)
+  if (route === '/stream' && req.method === 'POST') {
+    const started = Date.now();
+    const body = await readBody(req);
+    const key = extractUserKey(req, body);
+
+    if (!key) {
+      return sendJson(res, 401, {
+        ok: false,
+        code: 'missing_byok_key',
+        detail: 'No API key supplied for this provider. Open BYOK Vault to paste your key.',
+      });
+    }
+
+    const providerId = String(body.providerId || 'openai');
+    const model = String(body.model || '').trim();
+    const baseUrl = String(body.baseUrl || 'https://api.openai.com/v1');
+    const systemPrompt = String(body.system || '');
+    const userPrompt = String(body.userPrompt || '');
+    const imageSpec = body.imageDataUrl ? splitDataUrl(body.imageDataUrl) : null;
+
+    if (!model) {
+      return sendJson(res, 400, {
+        ok: false,
+        code: 'missing_model_id',
+        detail: 'Select a model in BYOK Vault (Discover Models) before streaming.',
+      });
+    }
+
+    let targetUrl = '';
+    let headers = { 'Content-Type': 'application/json' };
+    let upstreamPayload = {};
+    let dialect = 'openai';
+
+    if (providerId === 'anthropic' || baseUrl.includes('api.anthropic.com')) {
+      dialect = 'anthropic';
+      const root = baseUrl.replace(/\/+$/, '');
+      targetUrl = validateAllowedUrl(root.endsWith('/v1') ? `${root}/messages` : `${root}/v1/messages`);
+      headers = {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+      };
+      const userContent = imageSpec
+        ? [
+            {
+              type: 'image',
+              source: {
+                type: 'base64',
+                media_type: imageSpec.mimeType,
+                data: imageSpec.base64,
+              },
+            },
+            { type: 'text', text: userPrompt },
+          ]
+        : userPrompt;
+
+      upstreamPayload = {
+        model,
+        max_tokens: body.max_tokens ?? 4096,
+        temperature: body.temperature ?? 0.3,
+        ...(systemPrompt ? { system: systemPrompt } : {}),
+        messages: body.messages ?? [{ role: 'user', content: userContent }],
+        stream: true,
+      };
+    } else if (providerId === 'gemini' || baseUrl.includes('generativelanguage.googleapis.com')) {
+      dialect = 'gemini';
+      const root = baseUrl.replace(/\/openai\/?$/, '').replace(/\/+$/, '');
+      const cleanModel = model.replace(/^models\//, '');
+      targetUrl = validateAllowedUrl(
+        `${root}/models/${encodeURIComponent(cleanModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`
+      );
+      const parts = [];
+      if (imageSpec) {
+        parts.push({ inlineData: { mimeType: imageSpec.mimeType, data: imageSpec.base64 } });
+      }
+      parts.push({ text: userPrompt });
+
+      upstreamPayload = {
+        ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
+        contents: body.contents ?? [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: body.temperature ?? 0.3,
+          maxOutputTokens: body.max_tokens ?? 4096,
+        },
+      };
+    } else {
+      dialect = 'openai';
+      const root = normalizeOpenAiRoot(baseUrl);
+      targetUrl = validateAllowedUrl(`${root}/chat/completions`);
+      headers = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${key}`,
+      };
+      const userContent = imageSpec
+        ? [
+            { type: 'image_url', image_url: { url: body.imageDataUrl } },
+            { type: 'text', text: userPrompt },
+          ]
+        : userPrompt;
+
+      const messages =
+        body.messages ??
+        [
+          ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+          { role: 'user', content: userContent },
+        ];
+
+      const isReasoningSeries = /^o\d/i.test(model);
+      upstreamPayload = {
+        model,
+        messages,
+        ...(isReasoningSeries ? {} : { temperature: body.temperature ?? 0.3 }),
+        ...(isReasoningSeries
+          ? { max_completion_tokens: body.max_tokens ?? 4096 }
+          : { max_tokens: body.max_tokens ?? 4096 }),
+        stream: true,
+      };
+    }
+
+    const upstreamRes = await fetch(targetUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(upstreamPayload),
+    });
+
+    if (!upstreamRes.ok || !upstreamRes.body) {
+      const errText = (await upstreamRes.text().catch(() => '')).slice(0, 800);
+      return sendJson(res, upstreamRes.status || 502, {
+        ok: false,
+        status: upstreamRes.status,
+        fault: classifyFault(upstreamRes.status),
+        providerId,
+        model,
+        ms: Date.now() - started,
+        detail: errText || `HTTP ${upstreamRes.status} from ${providerId}`,
+      });
+    }
+
+    await pipeNormalizedProviderSse(upstreamRes, res, dialect);
+    return;
+  }
+
+  // Optional BYOK AI Background Image Generator (`/api/ai/image`)
+  if (route === '/image' && req.method === 'POST') {
+    const started = Date.now();
+    const body = await readBody(req);
+    const key = extractUserKey(req, body);
+    const providerId = String(body.providerId || 'openai');
+    const baseUrl = String(body.baseUrl || 'https://api.openai.com/v1');
+    const prompt = String(body.prompt || 'Minimalist studio architectural surface').slice(0, 800);
+
+    if (!key) {
+      return sendJson(res, 401, {
+        ok: false,
+        code: 'missing_byok_key',
+        detail: 'No API key configured for image generation.',
+      });
+    }
+
+    if (providerId === 'openai' || baseUrl.includes('api.openai.com')) {
+      const root = normalizeOpenAiRoot(baseUrl);
+      const targetUrl = validateAllowedUrl(`${root}/images/generations`);
+      const imgRes = await fetch(targetUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+          model: body.imageModel || 'dall-e-3',
+          prompt: `${prompt}. Clean minimalist motion-graphics background plate, soft studio lighting, zero text or watermarks.`,
+          n: 1,
+          size: '1024x1024',
+          response_format: 'b64_json',
+        }),
+      });
+      if (!imgRes.ok) {
+        const errText = (await imgRes.text().catch(() => '')).slice(0, 500);
+        return sendJson(res, imgRes.status, {
+          ok: false,
+          status: imgRes.status,
+          fault: classifyFault(imgRes.status),
+          ms: Date.now() - started,
+          detail: errText,
+        });
+      }
+      const imgJson = await imgRes.json();
+      const b64 = imgJson?.data?.[0]?.b64_json;
+      if (!b64) {
+        return sendJson(res, 502, { ok: false, detail: 'No b64_json image returned by provider.' });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        providerId,
+        ms: Date.now() - started,
+        dataUrl: `data:image/png;base64,${b64}`,
+      });
+    }
+
+    return sendJson(res, 422, {
+      ok: false,
+      code: 'provider_no_image_endpoint',
+      detail: 'Active provider uses procedural studio backdrop synthesis.',
+    });
+  }
+
   if ((route === '/keytest' || route === '/chat') && req.method === 'POST') {
     const started = Date.now();
     const body = await readBody(req);
@@ -249,10 +573,39 @@ export async function handleAiProxy(req, res) {
       });
     }
 
-    const providerId = String(body.providerId || 'meta-ai');
-    const model = String(body.model || 'muse-spark-1.3');
-    const baseUrl = String(body.baseUrl || 'https://api.meta.ai/v1');
+    const providerId = String(body.providerId || 'openai');
+    const model = String(body.model || '').trim();
+    const baseUrl = String(body.baseUrl || 'https://api.openai.com/v1');
     const isKeyTest = route === '/keytest';
+
+    // If verifying a key before a model has been chosen, probe the provider's /models endpoint!
+    if (isKeyTest && !model) {
+      let modelsUrl = '';
+      let modelsHeaders = { Accept: 'application/json' };
+      if (providerId === 'anthropic' || baseUrl.includes('api.anthropic.com')) {
+        const root = baseUrl.replace(/\/+$/, '');
+        modelsUrl = validateAllowedUrl(root.endsWith('/v1') ? `${root}/models?limit=5` : `${root}/v1/models?limit=5`);
+        modelsHeaders = { Accept: 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+      } else if (providerId === 'gemini' || baseUrl.includes('generativelanguage.googleapis.com')) {
+        const root = baseUrl.replace(/\/openai\/?$/, '').replace(/\/+$/, '');
+        modelsUrl = validateAllowedUrl(`${root}/models?pageSize=5&key=${encodeURIComponent(key)}`);
+      } else {
+        const root = normalizeOpenAiRoot(baseUrl);
+        modelsUrl = validateAllowedUrl(`${root}/models`);
+        modelsHeaders = { Accept: 'application/json', Authorization: `Bearer ${key}` };
+      }
+      const probeRes = await fetch(modelsUrl, { method: 'GET', headers: modelsHeaders });
+      const snippet = probeRes.ok ? '' : (await probeRes.text().catch(() => '')).slice(0, 400);
+      return sendJson(res, 200, {
+        ok: probeRes.ok,
+        status: probeRes.status,
+        fault: probeRes.ok ? null : classifyFault(probeRes.status),
+        providerId,
+        model: '(catalog verified)',
+        ms: Date.now() - started,
+        detail: probeRes.ok ? 'Provider verified key cleanly.' : snippet,
+      });
+    }
 
     let targetUrl = '';
     let headers = { 'Content-Type': 'application/json' };

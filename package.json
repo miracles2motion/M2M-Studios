@@ -25,6 +25,8 @@
     "@fontsource-variable/space-grotesk": "^5.2.5",
     "@fontsource/ibm-plex-sans": "^5.2.5",
     "@fontsource/instrument-serif": "^5.2.5",
+    "@openuidev/lang-core": "^1.2.0",
+    "@openuidev/react-lang": "^1.2.0",
     "idb": "^8.0.2",
     "jszip": "^3.10.1",
     "lucide-react": "^0.511.0",
@@ -34,7 +36,7 @@
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.18.7",
     "three": "^0.187.0",
-    "zod": "^3.24.4",
+    "zod": "^4.6.7",
     "zustand": "^5.0.5"
   },
   "devDependencies": {
