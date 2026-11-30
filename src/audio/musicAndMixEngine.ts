@@ -127,33 +127,65 @@ export function renderBpmMusicStem(
   }
 
   const totalSec = totalSamples / sampleRate;
-  const fadeOutWindowSec = Math.min(1.2, totalSec * 0.25);
+  const fadeInSec = Math.min(totalSec * 0.45, Math.max(0, doc.audio.musicFadeInSec ?? 0.8));
+  const fadeOutWindowSec = Math.min(totalSec * 0.48, Math.max(0, doc.audio.musicFadeOutSec ?? 1.6));
+  const fadeCurve = doc.audio.musicFadeCurve ?? 'sCurve';
+  const beatTransStyle = doc.audio.beatTransitionStyle ?? 'subtleDip';
+
+  const evalFadeProgress = (u: number): number => {
+    const c = Math.max(0, Math.min(1, u));
+    if (fadeCurve === 'linear') return c;
+    if (fadeCurve === 'cinematicSwell') return c * c * c;
+    return c * c * (3 - 2 * c); // sCurve
+  };
+
+  // Precompute beat cut timestamps (excluding 0 and end) for musical beat-transition breathing!
+  const cutTimes: number[] = [];
+  let ctaStartSec = totalSec * 0.78;
+  let acc = 0;
+  for (let i = 0; i < doc.beats.length; i++) {
+    if (i > 0) cutTimes.push(acc);
+    if (doc.beats[i].role === 'cta' || i === doc.beats.length - 1) {
+      ctaStartSec = acc;
+    }
+    acc += doc.beats[i].durationSec;
+  }
+
   const srcSr = customSampleRate && customSampleRate > 0 ? customSampleRate : sampleRate;
   const srRatio = srcSr / sampleRate;
   const srcLen = customLeft.length;
   const srcRight = customRight && customRight.length === srcLen ? customRight : customLeft;
   const crossfadeSamples = Math.min(Math.floor(srcLen * 0.08), Math.round(srcSr * 0.18));
 
-  // Locate resolution/CTA lift timestamp
-  let ctaStartSec = totalSec * 0.78;
-  let acc = 0;
-  for (let i = 0; i < doc.beats.length; i++) {
-    if (doc.beats[i].role === 'cta' || i === doc.beats.length - 1) {
-      ctaStartSec = acc;
-      break;
-    }
-    acc += doc.beats[i].durationSec;
-  }
-
   for (let i = 0; i < totalSamples; i++) {
     const t = i / sampleRate;
-    const fadeIn = smoothstep(0, 0.35, t);
-    const fadeOut = 1 - smoothstep(totalSec - fadeOutWindowSec, totalSec, t);
+    const fadeIn = fadeInSec <= 0.01 ? 1 : evalFadeProgress(t / fadeInSec);
+    const fadeOut =
+      fadeOutWindowSec <= 0.01
+        ? 1
+        : evalFadeProgress((totalSec - t) / fadeOutWindowSec);
+
+    // Beat-transition envelope (subtle dip on cut or riser swell into cut)
+    let cutMod = 1.0;
+    if (beatTransStyle !== 'none' && cutTimes.length > 0) {
+      for (let cIdx = 0; cIdx < cutTimes.length; cIdx++) {
+        const dt = t - cutTimes[cIdx];
+        if (Math.abs(dt) < 0.32) {
+          const bell = Math.cos((dt / 0.32) * (Math.PI * 0.5));
+          if (beatTransStyle === 'subtleDip') {
+            cutMod *= 1 - 0.18 * bell * bell;
+          } else if (beatTransStyle === 'riserSwell') {
+            cutMod *= 1 + 0.16 * bell * bell;
+          }
+        }
+      }
+    }
+
     // -8 dB sidechain ducking (`0.398x`) whenever voiceover is active!
     const voStrength = voActiveEnvelope[i] ?? 0;
     const duckGain = 1 - voStrength * (1 - dbToLinear(-8));
-    const revealLift = 1 + 0.1 * smoothstep(ctaStartSec - 0.3, ctaStartSec + 0.3, t);
-    const masterGain = musicVol * fadeIn * fadeOut * duckGain * revealLift;
+    const revealLift = 1 + 0.08 * smoothstep(ctaStartSec - 0.3, ctaStartSec + 0.3, t);
+    const masterGain = musicVol * fadeIn * fadeOut * cutMod * duckGain * revealLift;
 
     const srcPos = (i * srRatio) % srcLen;
     const idx0 = Math.floor(srcPos);

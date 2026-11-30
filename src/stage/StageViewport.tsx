@@ -31,7 +31,14 @@ import {
   type MotionDoc,
   type StageLayer,
 } from '../types/motionDoc';
-import { clamp, easeOutQuint, monotoneSpline, posterizeTime, springEval } from './physics';
+import {
+  clamp,
+  easeOutQuint,
+  evaluateLayerEasingCurve,
+  monotoneSpline,
+  posterizeTime,
+  springEval,
+} from './physics';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, type AccessibleStagePalette } from './stageContrast';
 import { ThreeVolumetricStage } from './three/ThreeVolumetricStage';
@@ -89,110 +96,165 @@ export function renderStyledTextMarkup(text: string, accentColor: string): React
 export function computeLayerEntranceTransform(
   layer: StageLayer,
   localTimeSec: number,
-  isPlaying: boolean
-): { opacity: number; dxPx: number; dyPx: number; scaleMul: number; blurPx: number; clipInsetPct: number } {
+  isPlaying: boolean,
+  beatDurationSec = 4.0
+): {
+  opacity: number;
+  dxPx: number;
+  dyPx: number;
+  scaleMul: number;
+  rotAddDeg: number;
+  blurPx: number;
+  clipInsetPct: number;
+} {
   if (!isPlaying) {
-    return { opacity: layer.opacity, dxPx: 0, dyPx: 0, scaleMul: 1, blurPx: 0, clipInsetPct: 0 };
+    return {
+      opacity: layer.opacity,
+      dxPx: 0,
+      dyPx: 0,
+      scaleMul: 1,
+      rotAddDeg: 0,
+      blurPx: 0,
+      clipInsetPct: 0,
+    };
   }
   const tRel = localTimeSec - layer.delaySec;
   if (tRel <= 0) {
-    return layer.entrance === 'none'
-      ? { opacity: layer.opacity, dxPx: 0, dyPx: 0, scaleMul: 1, blurPx: 0, clipInsetPct: 0 }
-      : { opacity: 0, dxPx: 0, dyPx: 14, scaleMul: 0.94, blurPx: 6, clipInsetPct: 100 };
+    return layer.entrance === 'none' || layer.entrance === 'marqueeScroll'
+      ? {
+          opacity: layer.opacity,
+          dxPx: 0,
+          dyPx: 0,
+          scaleMul: 1,
+          rotAddDeg: 0,
+          blurPx: 0,
+          clipInsetPct: 0,
+        }
+      : {
+          opacity: 0,
+          dxPx: 0,
+          dyPx: 14,
+          scaleMul: 0.94,
+          rotAddDeg: 0,
+          blurPx: 6,
+          clipInsetPct: 100,
+        };
   }
 
-  const u = clamp(tRel / 0.52, 0, 1);
-  const eased = easeOutQuint(u);
-  const sp = clamp(springEval(tRel, { stiffness: 230, damping: 19 }), 0, 1.15);
+  const dur = Math.max(0.12, layer.entranceDurationSec ?? 0.55);
+  const u = clamp(tRel / dur, 0, 1);
+  const easedRaw = evaluateLayerEasingCurve(layer.easing, tRel, dur, false);
+  const eased = clamp(easedRaw, 0, 1);
+  const sp = evaluateLayerEasingCurve(layer.easing, tRel, dur, true);
+
+  let opacity = layer.opacity;
+  let dxPx = 0;
+  let dyPx = 0;
+  let scaleMul = 1;
+  let rotAddDeg = 0;
+  let blurPx = 0;
+  let clipInsetPct = 0;
 
   switch (layer.entrance) {
     case 'none':
-      return { opacity: layer.opacity, dxPx: 0, dyPx: 0, scaleMul: 1, blurPx: 0, clipInsetPct: 0 };
+    case 'marqueeScroll':
+      break;
     case 'wordBlurRise':
-      return {
-        opacity: layer.opacity * eased,
-        dxPx: 0,
-        dyPx: (1 - eased) * 18,
-        scaleMul: 1,
-        blurPx: (1 - eased) * 7,
-        clipInsetPct: 0,
-      };
+      opacity = layer.opacity * eased;
+      dyPx = (1 - sp) * 18;
+      blurPx = (1 - eased) * 7;
+      break;
     case 'editorialMaskSlide':
-      return {
-        opacity: layer.opacity,
-        dxPx: 0,
-        dyPx: (1 - eased) * 22,
-        scaleMul: 1,
-        blurPx: 0,
-        clipInsetPct: Math.round((1 - eased) * 100),
-      };
+      dyPx = (1 - sp) * 22;
+      clipInsetPct = Math.round((1 - eased) * 100);
+      break;
     case 'scaleSnapLock':
     case 'popSpring':
-      return {
-        opacity: layer.opacity * clamp(u * 2.2, 0, 1),
-        dxPx: 0,
-        dyPx: 0,
-        scaleMul: 0.84 + 0.16 * sp,
-        blurPx: 0,
-        clipInsetPct: 0,
-      };
+      opacity = layer.opacity * clamp(u * 2.2, 0, 1);
+      scaleMul = Math.max(0.15, 0.82 + 0.18 * sp);
+      break;
+    case 'elasticPop': {
+      const el = evaluateLayerEasingCurve(
+        layer.easing === 'auto' ? 'elasticBounce' : layer.easing,
+        tRel,
+        dur,
+        true
+      );
+      opacity = layer.opacity * clamp(u * 2.6, 0, 1);
+      scaleMul = Math.max(0.15, 0.72 + 0.28 * el);
+      break;
+    }
     case 'focusPull':
-      return {
-        opacity: layer.opacity * clamp(u * 1.6, 0, 1),
-        dxPx: 0,
-        dyPx: 0,
-        scaleMul: 1.04 - 0.04 * eased,
-        blurPx: (1 - eased) * 11,
-        clipInsetPct: 0,
-      };
+      opacity = layer.opacity * clamp(u * 1.6, 0, 1);
+      scaleMul = 1.04 - 0.04 * eased;
+      blurPx = (1 - eased) * 11;
+      break;
     case 'slideLeft':
-      return {
-        opacity: layer.opacity * eased,
-        dxPx: (1 - sp) * -36,
-        dyPx: 0,
-        scaleMul: 1,
-        blurPx: 0,
-        clipInsetPct: 0,
-      };
+      opacity = layer.opacity * eased;
+      dxPx = (1 - sp) * -38;
+      break;
     case 'slideRight':
-      return {
-        opacity: layer.opacity * eased,
-        dxPx: (1 - sp) * 36,
-        dyPx: 0,
-        scaleMul: 1,
-        blurPx: 0,
-        clipInsetPct: 0,
-      };
+      opacity = layer.opacity * eased;
+      dxPx = (1 - sp) * 38;
+      break;
     case 'slideUp':
-      return {
-        opacity: layer.opacity * eased,
-        dxPx: 0,
-        dyPx: (1 - sp) * 32,
-        scaleMul: 1,
-        blurPx: 0,
-        clipInsetPct: 0,
-      };
+      opacity = layer.opacity * eased;
+      dyPx = (1 - sp) * 34;
+      break;
     case 'slideDown':
-      return {
-        opacity: layer.opacity * eased,
-        dxPx: 0,
-        dyPx: (1 - sp) * -42,
-        scaleMul: 1,
-        blurPx: 0,
-        clipInsetPct: 0,
-      };
+      opacity = layer.opacity * eased;
+      dyPx = (1 - sp) * -42;
+      break;
     case 'dropBounce': {
-      const spBounce = clamp(springEval(tRel, { stiffness: 185, damping: 13.5 }), 0, 1.24);
-      return {
-        opacity: layer.opacity * clamp(u * 2.6, 0, 1),
-        dxPx: 0,
-        dyPx: (1 - spBounce) * -72,
-        scaleMul: 0.9 + 0.1 * spBounce,
-        blurPx: 0,
-        clipInsetPct: 0,
-      };
+      const spBounce =
+        layer.easing && layer.easing !== 'auto'
+          ? sp
+          : clamp(springEval(tRel * (0.55 / dur), { stiffness: 185, damping: 13.5 }), 0, 1.24);
+      opacity = layer.opacity * clamp(u * 2.6, 0, 1);
+      dyPx = (1 - spBounce) * -72;
+      scaleMul = Math.max(0.2, 0.9 + 0.1 * spBounce);
+      break;
     }
   }
+
+  // Continuous Idle / Loop Motion across the beat (`floatIdle`, `pulseBreath`, `pendulumSway`)
+  const loopKind = layer.loopMotion ?? 'none';
+  const loopSpd = layer.loopSpeed ?? 1.0;
+  if (loopKind === 'floatIdle') {
+    dyPx += Math.sin(localTimeSec * 2.4 * loopSpd) * 7.5;
+  } else if (loopKind === 'pulseBreath') {
+    scaleMul *= 1 + Math.sin(localTimeSec * 2.8 * loopSpd) * 0.038;
+  } else if (loopKind === 'pendulumSway') {
+    rotAddDeg += Math.sin(localTimeSec * 2.2 * loopSpd) * 3.2;
+  }
+
+  // Per-Element Exit Animation in the final `exitDurationSec` of the beat
+  const exitKind = layer.exitAnimation ?? 'none';
+  const exitDur = Math.min(beatDurationSec * 0.48, Math.max(0.12, layer.exitDurationSec ?? 0.42));
+  if (exitKind !== 'none' && beatDurationSec > exitDur + 0.15) {
+    const exitStart = beatDurationSec - exitDur;
+    if (localTimeSec > exitStart) {
+      const eu = clamp((localTimeSec - exitStart) / exitDur, 0, 1);
+      const eCurve = eu * eu * (3 - 2 * eu);
+      if (exitKind === 'fadeOut') {
+        opacity *= 1 - eCurve;
+      } else if (exitKind === 'slideUpOut') {
+        opacity *= 1 - eCurve;
+        dyPx -= eCurve * 34;
+      } else if (exitKind === 'slideDownOut') {
+        opacity *= 1 - eCurve;
+        dyPx += eCurve * 34;
+      } else if (exitKind === 'scaleShrinkOut') {
+        opacity *= 1 - eCurve;
+        scaleMul *= Math.max(0.2, 1 - 0.28 * eCurve);
+      } else if (exitKind === 'blurDissolveOut') {
+        opacity *= 1 - eCurve;
+        blurPx += eCurve * 10;
+      }
+    }
+  }
+
+  return { opacity, dxPx, dyPx, scaleMul, rotAddDeg, blurPx, clipInsetPct };
 }
 
 export function StageLayerVisual({
@@ -297,6 +359,61 @@ export function StageLayerVisual({
             resize: 'none',
           }}
         />
+      );
+    }
+
+    const isMarquee =
+      layer.entrance === 'marqueeScroll' ||
+      layer.loopMotion === 'marqueeLeft' ||
+      layer.loopMotion === 'marqueeRight';
+
+    if (isMarquee) {
+      const cleanStrip = (layer.text || 'Tap Edit to change text').replace(/\s*\/\s*/g, '  ·  ');
+      const dirRight = layer.loopMotion === 'marqueeRight';
+      const speed = layer.loopSpeed ?? 1.0;
+      const cyclePct = ((localTimeSec * 14 * speed) % 50 + 50) % 50;
+      const shiftPct = dirRight ? -50 + cyclePct : -cyclePct;
+
+      return (
+        <div
+          style={{
+            width: '100%',
+            overflow: 'hidden',
+            whiteSpace: 'nowrap',
+            WebkitMaskImage:
+              'linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%)',
+            maskImage:
+              'linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%)',
+          }}
+        >
+          <div
+            style={{
+              display: 'inline-flex',
+              width: 'max-content',
+              transform: `translate3d(${shiftPct.toFixed(2)}%, 0, 0)`,
+              fontFamily: stack.fontFamily,
+              fontSize: `${fontPx}px`,
+              fontWeight: layer.fontWeight,
+              letterSpacing: stack.letterSpacing,
+              lineHeight: 1.2,
+              color: toneColor,
+              WebkitFontSmoothing: 'antialiased',
+            }}
+          >
+            {[0, 1].map((halfIdx) => (
+              <div key={halfIdx} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                {[0, 1, 2].map((repIdx) => (
+                  <span key={repIdx} style={{ paddingRight: `${Math.max(18, fontPx * 0.85)}px` }}>
+                    {renderStyledTextMarkup(cleanStrip, palette.fgAccent)}
+                    <span style={{ opacity: 0.45, marginLeft: `${Math.max(18, fontPx * 0.85)}px` }}>
+                      ✦
+                    </span>
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
       );
     }
 
@@ -1424,6 +1541,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       >
         <div
           ref={stageCanvasRef}
+          data-m2m-stage-canvas="true"
           onPointerDown={(e) => {
             if (isOrbitMode || e.altKey) {
               e.stopPropagation();
@@ -1589,15 +1707,37 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   !isPlaying && (multiOrderIdx >= 0 || layer.id === selectedLayerId);
                 const isMultiGroup = !isPlaying && selectedLayerIds.length > 1;
                 const isEditing = !isPlaying && layer.id === editingLayerId;
-                const ent = computeLayerEntranceTransform(layer, localSec, isPlaying);
+                const ent = computeLayerEntranceTransform(
+                  layer,
+                  localSec,
+                  isPlaying,
+                  currentBeat.durationSec
+                );
+                const driftCurve =
+                  isPlaying && layer.easing && layer.easing !== 'auto'
+                    ? clamp(
+                        evaluateLayerEasingCurve(
+                          layer.easing,
+                          localSec,
+                          Math.max(0.2, currentBeat.durationSec),
+                          false
+                        ),
+                        0,
+                        1.25
+                      )
+                    : localProgress;
 
-                const driftDx = isPlaying && layer.motionTarget ? layer.motionTarget.dxPct * localProgress : 0;
-                const driftDy = isPlaying && layer.motionTarget ? layer.motionTarget.dyPct * localProgress : 0;
-                const driftScale = isPlaying && layer.motionTarget ? 1 + layer.motionTarget.dScale * localProgress : 1;
-                const driftRot = isPlaying && layer.motionTarget ? layer.motionTarget.dRotDeg * localProgress : 0;
+                const driftDx =
+                  isPlaying && layer.motionTarget ? layer.motionTarget.dxPct * driftCurve : 0;
+                const driftDy =
+                  isPlaying && layer.motionTarget ? layer.motionTarget.dyPct * driftCurve : 0;
+                const driftScale =
+                  isPlaying && layer.motionTarget ? 1 + layer.motionTarget.dScale * driftCurve : 1;
+                const driftRot =
+                  isPlaying && layer.motionTarget ? layer.motionTarget.dRotDeg * driftCurve : 0;
 
                 const finalScale = isEditing ? 1 : layer.scale * ent.scaleMul * driftScale;
-                const finalRot = isEditing ? 0 : layer.rotationDeg + driftRot;
+                const finalRot = isEditing ? 0 : layer.rotationDeg + driftRot + ent.rotAddDeg;
 
                 // Counter-scale handle sizes so handles stay crisp regardless of layer.scale!
                 const invScale = 1 / Math.max(0.45, finalScale);

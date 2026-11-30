@@ -22,9 +22,13 @@ import {
   cardWidgetKindSchema,
   dioramaAssemblySchema,
   ensureUniqueStageIds,
+  layerEasingSchema,
   layerEntranceSchema,
+  layerExitSchema,
+  layerLoopMotionSchema,
   material3dPresetSchema,
   motionDocSchema,
+  musicBedSchema,
   renderModeSchema,
   shapeKindSchema,
   soundPackSchema,
@@ -60,7 +64,7 @@ const noopRenderer = () => null;
 export const StageConfigComp = defineComponent({
   name: 'StageConfig',
   description:
-    'Global film art direction. aspectRatio: "9:16"|"16:9"|"1:1"|"4:5"|"5:4"|"4:3". renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (12 distinct cinema color worlds — NEVER repeat the same mood across unrelated films!): "midnightNavy"|"emeraldNocturne"|"espressoVelvet"|"cyberViolet"|"crimsonNoir"|"studioCyclorama"|"editorialIvory"|"alabasterGrid"|"brandWash"|"mineralSlate"|"obsidianInk"|"warmPaper". bgFamily & bgPreset (33 curated grounds — NEVER default to silkFolds or swissHairlineGrid out of habit!): (1) bgFamily="shader" -> "auroraCurtains"|"waterCaustics"|"volumetricGodRays"|"topographicSeismic"|"flutedGlassRefraction"|"lineEngraving"|"halftoneScreen"|"bayerOrderedDither"|"silkFolds"; (2) bgFamily="grid" -> "gridPulseBeams"|"perspectiveHorizonGrid"|"isometricBlueprint"|"concentricArcs"|"dotMatrixMargin"|"crosshairLedger"|"swissHairlineGrid"; (3) bgFamily="materialStock" -> "cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"corrugatedCardboard"|"wovenBookcloth"|"brushedTitanium"|"warmPaperClassic"|"obsidianAnodized"; (4) bgFamily="threeWorld" (use when NO foreground Model3DLayer) -> "dottedGlobe3D"|"dotTerrainWave"|"orbitalRings3D"|"kineticMonoliths3D"|"painterlyRidgelines"|"architecturalSunlitBlinds"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "geometricModern"|"editorialAuthority"|"swissKinetic"|"precisionGrotesk"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128. Optional Studio Look & Audio controls: lightingRig ("softboxCyclorama"|"macroKeyLight"), counterLightTone ("brand"|"sky"|"sand"|"sage"), floorReflection (true|false), musicBed ("warmPulse"|"minimalPluck"|"editorialDrone"|"lofiChord"|"none"), posterizeFps (0|8|12).',
+    'Global film art direction. aspectRatio: "9:16"|"16:9"|"1:1"|"4:5"|"5:4"|"4:3". renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (12 distinct cinema color worlds — NEVER repeat the same mood across unrelated films!): "midnightNavy"|"emeraldNocturne"|"espressoVelvet"|"cyberViolet"|"crimsonNoir"|"studioCyclorama"|"editorialIvory"|"alabasterGrid"|"brandWash"|"mineralSlate"|"obsidianInk"|"warmPaper". bgFamily & bgPreset (33 curated grounds — NEVER default to silkFolds or swissHairlineGrid out of habit!): (1) bgFamily="shader" -> "auroraCurtains"|"waterCaustics"|"volumetricGodRays"|"topographicSeismic"|"flutedGlassRefraction"|"lineEngraving"|"halftoneScreen"|"bayerOrderedDither"|"silkFolds"; (2) bgFamily="grid" -> "gridPulseBeams"|"perspectiveHorizonGrid"|"isometricBlueprint"|"concentricArcs"|"dotMatrixMargin"|"crosshairLedger"|"swissHairlineGrid"; (3) bgFamily="materialStock" -> "cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"corrugatedCardboard"|"wovenBookcloth"|"brushedTitanium"|"warmPaperClassic"|"obsidianAnodized"; (4) bgFamily="threeWorld" (use when NO foreground Model3DLayer) -> "dottedGlobe3D"|"dotTerrainWave"|"orbitalRings3D"|"kineticMonoliths3D"|"painterlyRidgelines"|"architecturalSunlitBlinds"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "geometricModern"|"editorialAuthority"|"swissKinetic"|"precisionGrotesk"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128. Optional Studio Look & Audio controls: lightingRig ("softboxCyclorama"|"macroKeyLight"), counterLightTone ("brand"|"sky"|"sand"|"sage"), floorReflection (true|false), musicBed ("warmPulse"|"pianoChord"|"minimalPluck"|"acousticMarimba"|"editorialDrone"|"electricChill"|"lofiChord"|"analogGroove"|"none"), posterizeFps (0|8|12).',
   props: z.object({
     aspectRatio: z.string(),
     renderMode: z.string(),
@@ -92,6 +96,23 @@ export const BrandPaletteComp = defineComponent({
   component: noopRenderer,
 });
 
+export const AudioMixComp = defineComponent({
+  name: 'AudioMix',
+  description:
+    'Full 4-track audio & live CC0 sound search controller! soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". musicBed (8 distinct loops): "warmPulse"|"pianoChord"|"minimalPluck"|"acousticMarimba"|"editorialDrone"|"electricChill"|"lofiChord"|"analogGroove"|"none". musicSearchQuery: pass a descriptive search query (e.g. "ambient synth pad", "cinematic percussion loop", "acoustic guitar warm", "electronic tech groove") to search the live Openverse CC0 catalog for a fresh non-repeating music track whenever the user dislikes a preset or asks for a custom sound! sfxSearchQuery: optional CC0 transition whoosh/impact search query (e.g. "soft air whoosh"). fadeInSec (0..5s, default 0.8), fadeOutSec (0..6s, default 1.6), fadeCurve ("sCurve"|"cinematicSwell"|"linear"), beatTransitionStyle ("subtleDip"|"riserSwell"|"none").',
+  props: z.object({
+    soundPack: z.string().optional(),
+    musicBed: z.string().optional(),
+    musicSearchQuery: z.string().optional(),
+    sfxSearchQuery: z.string().optional(),
+    fadeInSec: z.number().optional(),
+    fadeOutSec: z.number().optional(),
+    fadeCurve: z.string().optional(),
+    beatTransitionStyle: z.string().optional(),
+  }),
+  component: noopRenderer,
+});
+
 export const CameraShotComp = defineComponent({
   name: 'CameraShot',
   description:
@@ -110,7 +131,7 @@ export const CameraShotComp = defineComponent({
 export const TextLayerComp = defineComponent({
   name: 'TextLayer',
   description:
-    '2D kinetic typography block. Wrap 1-2 key impact words in *asterisks* for brand accent color, ~tilde~ for underline, and / for intentional line breaks. Roles: "hero"|"title"|"subtitle"|"caption"|"monoLabel". Pair "hero"/"title" with a concise explanatory "subtitle" underneath (y ~ 62..66, fontSizeMu ~ 3.4..4.0, colorTone="secondary", delaySec=0.16) when two-tier editorial hierarchy is desired! colorTone: "primary"|"secondary"|"accent"|"custom". Exact entrance options (9): "wordBlurRise"|"editorialMaskSlide"|"scaleSnapLock"|"focusPull"|"slideLeft"|"slideRight"|"slideUp"|"popSpring"|"none". Optional delaySec (0..2.5s stagger), fontWeight (400..900), customColor (6-digit hex when colorTone="custom").',
+    '2D kinetic typography block (supports infinite Marquee ticker too!). Wrap 1-2 key impact words in *asterisks* for brand accent color, ~tilde~ for underline, and / for intentional line breaks. Roles: "hero"|"title"|"subtitle"|"caption"|"monoLabel". colorTone: "primary"|"secondary"|"accent"|"custom". entrance (12): "wordBlurRise"|"editorialMaskSlide"|"scaleSnapLock"|"focusPull"|"slideLeft"|"slideRight"|"slideUp"|"slideDown"|"dropBounce"|"popSpring"|"elasticPop"|"marqueeScroll"|"none". Optional delaySec (0..2.5s), fontWeight (400..900), customColor, easing ("auto"|"easeOut"|"easeIn"|"easeInOut"|"springGentle"|"springBouncy"|"overshootSnap"|"elasticBounce"|"linear"), loopMotion ("none"|"marqueeLeft"|"marqueeRight"|"floatIdle"|"pulseBreath"|"pendulumSway"), exitAnimation ("none"|"fadeOut"|"slideUpOut"|"slideDownOut"|"scaleShrinkOut"|"blurDissolveOut"), entranceDurationSec (0.15..2.5s), loopSpeed (0.2..3.5).',
   props: z.object({
     text: z.string(),
     textRole: z.string().optional(),
@@ -124,6 +145,11 @@ export const TextLayerComp = defineComponent({
     delaySec: z.number().optional(),
     fontWeight: z.number().optional(),
     customColor: z.string().optional(),
+    easing: z.string().optional(),
+    loopMotion: z.string().optional(),
+    exitAnimation: z.string().optional(),
+    entranceDurationSec: z.number().optional(),
+    loopSpeed: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -131,7 +157,7 @@ export const TextLayerComp = defineComponent({
 export const MetricLayerComp = defineComponent({
   name: 'MetricLayer',
   description:
-    'Tabular count-up hero number or statistic (e.g. "-68%", "2.4x", "99.99%", "23 MIN") with sub-label. Great for proof/consequence beats! Exact entrance options: "scaleSnapLock"|"popSpring"|"wordBlurRise"|"slideUp".',
+    'Tabular count-up hero number or statistic (e.g. "-68%", "2.4x", "99.99%", "23 MIN") with sub-label. entrance: "scaleSnapLock"|"popSpring"|"elasticPop"|"wordBlurRise"|"slideUp". Optional easing, loopMotion, exitAnimation.',
   props: z.object({
     metricValue: z.string(),
     metricLabel: z.string().optional(),
@@ -140,6 +166,9 @@ export const MetricLayerComp = defineComponent({
     fontSizeMu: z.number().optional(),
     align: z.string().optional(),
     entrance: z.string().optional(),
+    easing: z.string().optional(),
+    loopMotion: z.string().optional(),
+    exitAnimation: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -147,7 +176,7 @@ export const MetricLayerComp = defineComponent({
 export const WidgetLayerComp = defineComponent({
   name: 'WidgetLayer',
   description:
-    'Choreographed UI Metaphor Card. Exact widgetKind enum (ONLY use these 17 exact names!): "CodeDiffWindow" (code/config diff lines starting with - or +), "DualRailEasing" (comparing slow/chaotic vs fast/spring), "SparklineTrend" (animated trend curve; values e.g. [24, 38, 52, 76, 94]), "LockSecurity" (vault/key/auth verification badge), "ProcessFlow" (3-step pipeline pills), "BeforeAfterWipe" (split comparison slider), "OdometerStat" (big animated counter), "StaggerBars" (5 rising metric bars), "TimelineKeyframes" (multi-track sequencer), "ChatSequence" (2-3 crisp message bubbles), "FocusSpotlight" (isolated hero signal), "ToggleChoice" (animated switch ON), "BentoRevealGrid" (4-cell bento grid), "LayeredStackFan" (fanned cards), "DeviceFrameCard" (app preview frame). Exact entrance options: "slideRight"|"slideUp"|"popSpring"|"scaleSnapLock"|"focusPull". Optional cardChrome: "glass"|"solid"|"minimal".',
+    'Choreographed UI Metaphor Card. Exact widgetKind enum (17): "CodeDiffWindow", "DualRailEasing", "SparklineTrend", "LockSecurity", "ProcessFlow", "BeforeAfterWipe", "OdometerStat", "StaggerBars", "TimelineKeyframes", "ChatSequence", "FocusSpotlight", "ToggleChoice", "BentoRevealGrid", "LayeredStackFan", "DeviceFrameCard", "BarGrowth". entrance: "slideRight"|"slideUp"|"popSpring"|"elasticPop"|"scaleSnapLock"|"focusPull". Optional cardChrome ("glass"|"solid"|"minimal"), easing, loopMotion, exitAnimation.',
   props: z.object({
     widgetKind: z.string(),
     title: z.string().optional(),
@@ -160,6 +189,9 @@ export const WidgetLayerComp = defineComponent({
     widthPct: z.number().optional(),
     entrance: z.string().optional(),
     cardChrome: z.string().optional(),
+    easing: z.string().optional(),
+    loopMotion: z.string().optional(),
+    exitAnimation: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -167,7 +199,7 @@ export const WidgetLayerComp = defineComponent({
 export const Model3DLayerComp = defineComponent({
   name: 'Model3DLayer',
   description:
-    'Volumetric Three.js 3D Pixar-Clay, SDF Hardware, or Beveled Text3D centerpiece. Exact assembly3d options (18): "SdfHardwarePod", "SdfMonolithDevice", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "BalanceScale3D", "RocketStage3D", "MagnetAttract3D", "FunnelDrop3D", "ToggleSwitch3D", "Tower3DBars", "FloatingIslandPedestal", "FocusCoreDome", "ExpressiveClayOrb", "BouncingMarblesScatter", "ExtrudedText3D" (max 1-3 hero words in text3dContent!). Exact material3d (5): "pixarSoftClay"|"glossyVinylToy"|"brushedMetal"|"frostedGlass"|"mattePaperCraft". entrance (11): "dropBounce" (falls from top with spring bounce!)|"slideDown"|"slideUp"|"slideLeft"|"slideRight"|"popSpring"|"scaleSnapLock"|"none". colorTone: "accent"|"secondary"|"primary". spinSpeed: rad/s Y-rotation during playback (0 = still, 0.35 = gentle, 1.6 = lively spin!). squashIntensity: 0..0.6 elastic squash.',
+    'Volumetric Three.js 3D Pixar-Clay, SDF Hardware, or Beveled Text3D centerpiece. Exact assembly3d options (18): "SdfHardwarePod", "SdfMonolithDevice", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "BalanceScale3D", "RocketStage3D", "MagnetAttract3D", "FunnelDrop3D", "ToggleSwitch3D", "Tower3DBars", "FloatingIslandPedestal", "FocusCoreDome", "ExpressiveClayOrb", "BouncingMarblesScatter", "ExtrudedText3D" (max 1-3 hero words in text3dContent!). material3d (5): "pixarSoftClay"|"glossyVinylToy"|"brushedMetal"|"frostedGlass"|"mattePaperCraft". entrance (12): "dropBounce"|"slideDown"|"slideUp"|"slideLeft"|"slideRight"|"popSpring"|"elasticPop"|"scaleSnapLock"|"none". colorTone: "accent"|"secondary"|"primary". spinSpeed: rad/s Y-rotation. squashIntensity: 0..0.6. Optional easing, loopMotion ("none"|"floatIdle"|"pulseBreath"|"pendulumSway"), exitAnimation.',
   props: z.object({
     assembly3d: z.string(),
     material3d: z.string().optional(),
@@ -180,6 +212,9 @@ export const Model3DLayerComp = defineComponent({
     colorTone: z.string().optional(),
     spinSpeed: z.number().optional(),
     squashIntensity: z.number().optional(),
+    easing: z.string().optional(),
+    loopMotion: z.string().optional(),
+    exitAnimation: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -187,7 +222,7 @@ export const Model3DLayerComp = defineComponent({
 export const ShapeLayerComp = defineComponent({
   name: 'ShapeLayer',
   description:
-    'Architectural accent line or callout. Exact shapeKind: "pillLine" (crisp horizontal accent rule — great under left-aligned hero copy!)|"arrowRight"|"crosshair"|"frameBox". NEVER place "circleOrb" as a random ball under text or on CTA beats!',
+    'Architectural accent line or callout. Exact shapeKind: "pillLine" (crisp horizontal accent rule!)|"arrowRight"|"crosshair"|"frameBox". NEVER place "circleOrb" as a random ball under text or on CTA beats! Optional easing, loopMotion, exitAnimation.',
   props: z.object({
     shapeKind: z.string(),
     colorTone: z.string().optional(),
@@ -195,6 +230,9 @@ export const ShapeLayerComp = defineComponent({
     x: z.number().optional(),
     y: z.number().optional(),
     widthPct: z.number().optional(),
+    easing: z.string().optional(),
+    loopMotion: z.string().optional(),
+    exitAnimation: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -226,12 +264,13 @@ export const BeatComp = defineComponent({
 export const MotionVideoComp = defineComponent({
   name: 'MotionVideo',
   description:
-    'Root motion graphics film document containing StageConfig, ordered Beat[] shots, and optional BrandPalette.',
+    'Root motion graphics film document containing StageConfig, ordered Beat[] shots, optional BrandPalette, and optional AudioMix.',
   props: z.object({
     title: z.string(),
     config: StageConfigComp.ref,
     beats: z.array(BeatComp.ref),
     brandPalette: z.optional(BrandPaletteComp.ref),
+    audioMix: z.optional(AudioMixComp.ref),
   }),
   component: noopRenderer,
 });
@@ -243,6 +282,7 @@ export const motionStageLibrary = createLibrary({
     MotionVideoComp,
     StageConfigComp,
     BrandPaletteComp,
+    AudioMixComp,
     BeatComp,
     CameraShotComp,
     TextLayerComp,
@@ -254,7 +294,7 @@ export const motionStageLibrary = createLibrary({
   componentGroups: [
     {
       name: 'Film Structure',
-      components: ['MotionVideo', 'StageConfig', 'BrandPalette', 'Beat', 'CameraShot'],
+      components: ['MotionVideo', 'StageConfig', 'BrandPalette', 'AudioMix', 'Beat', 'CameraShot'],
     },
     {
       name: 'Freeform Stage Layers',
@@ -382,6 +422,16 @@ export function docToOpenUILang(doc: MotionDoc): string {
     )})`
   );
 
+  lines.push(
+    `audio = AudioMix(${q(doc.audio.soundPack)}, ${q(doc.audio.musicBed)}, ${q(
+      doc.audio.musicSearchQuery ?? ''
+    )}, ${q(doc.audio.sfxSearchQuery ?? '')}, ${n1(doc.audio.musicFadeInSec ?? 0.8)}, ${n1(
+      doc.audio.musicFadeOutSec ?? 1.6
+    )}, ${q(doc.audio.musicFadeCurve ?? 'sCurve')}, ${q(
+      doc.audio.beatTransitionStyle ?? 'subtleDip'
+    )})`
+  );
+
   const beatRefs: string[] = [];
 
   doc.beats.forEach((beat, bIdx) => {
@@ -401,12 +451,23 @@ export function docToOpenUILang(doc: MotionDoc): string {
       layerRefs.push(lId);
 
       if (lyr.kind === 'text') {
-        const extraArgs =
-          lyr.customColor || lyr.colorTone === 'custom'
-            ? `, ${n1(lyr.delaySec ?? 0)}, ${lyr.fontWeight ?? 700}, ${q(lyr.customColor ?? '')}`
-            : lyr.delaySec && lyr.delaySec > 0
-            ? `, ${n1(lyr.delaySec)}`
-            : '';
+        const hasMotionExtras =
+          (lyr.easing && lyr.easing !== 'auto') ||
+          (lyr.loopMotion && lyr.loopMotion !== 'none') ||
+          (lyr.exitAnimation && lyr.exitAnimation !== 'none') ||
+          (lyr.entranceDurationSec && Math.abs(lyr.entranceDurationSec - 0.55) > 0.02) ||
+          (lyr.loopSpeed && Math.abs(lyr.loopSpeed - 1) > 0.02);
+        const extraArgs = hasMotionExtras
+          ? `, ${n1(lyr.delaySec ?? 0)}, ${lyr.fontWeight ?? 700}, ${q(
+              lyr.customColor ?? ''
+            )}, ${q(lyr.easing ?? 'auto')}, ${q(lyr.loopMotion ?? 'none')}, ${q(
+              lyr.exitAnimation ?? 'none'
+            )}, ${n1(lyr.entranceDurationSec ?? 0.55)}, ${n1(lyr.loopSpeed ?? 1)}`
+          : lyr.customColor || lyr.colorTone === 'custom'
+          ? `, ${n1(lyr.delaySec ?? 0)}, ${lyr.fontWeight ?? 700}, ${q(lyr.customColor ?? '')}`
+          : lyr.delaySec && lyr.delaySec > 0
+          ? `, ${n1(lyr.delaySec)}`
+          : '';
         lines.push(
           `${lId} = TextLayer(${q(lyr.text ?? '')}, ${q(lyr.textRole ?? 'title')}, ${n1(
             lyr.x
@@ -458,7 +519,7 @@ export function docToOpenUILang(doc: MotionDoc): string {
     );
   });
 
-  lines.push(`root = MotionVideo(${q(doc.title)}, cfg, [${beatRefs.join(', ')}], palette)`);
+  lines.push(`root = MotionVideo(${q(doc.title)}, cfg, [${beatRefs.join(', ')}], palette, audio)`);
   return lines.join('\n');
 }
 
@@ -597,6 +658,18 @@ function mapLayerNode(
   const y = typeof p.y === 'number' ? p.y : defaultY;
   const z = 14 + layerIndex * 10;
 
+  const commonEasing = pickEnum(layerEasingSchema.options, p.easing, 'auto');
+  const commonLoopMotion = pickEnum(layerLoopMotionSchema.options, p.loopMotion, 'none');
+  const commonExitAnimation = pickEnum(layerExitSchema.options, p.exitAnimation, 'none');
+  const commonEntranceDur =
+    typeof p.entranceDurationSec === 'number' && Number.isFinite(p.entranceDurationSec)
+      ? Math.max(0.1, Math.min(3.5, p.entranceDurationSec))
+      : 0.55;
+  const commonLoopSpeed =
+    typeof p.loopSpeed === 'number' && Number.isFinite(p.loopSpeed)
+      ? Math.max(0.1, Math.min(4.0, p.loopSpeed))
+      : 1.0;
+
   if (node.typeName === 'TextLayer') {
     const text = typeof p.text === 'string' ? p.text : '';
     if (!text.trim()) return null;
@@ -659,6 +732,11 @@ function mapLayerNode(
       colorTone: colorTone === 'custom' && !parsedCustomHex ? 'primary' : colorTone,
       customColor: parsedCustomHex ?? undefined,
       entrance,
+      easing: commonEasing,
+      loopMotion: commonLoopMotion,
+      exitAnimation: commonExitAnimation,
+      entranceDurationSec: commonEntranceDur,
+      loopSpeed: commonLoopSpeed,
       delaySec: resolvedDelay,
     });
   }
@@ -678,6 +756,9 @@ function mapLayerNode(
       align: pickEnum(['left', 'center', 'right'] as const, p.align, 'center'),
       fontSizeMu: typeof p.fontSizeMu === 'number' ? p.fontSizeMu : 10.5,
       entrance: pickEnum(layerEntranceSchema.options, p.entrance, 'scaleSnapLock'),
+      easing: commonEasing,
+      loopMotion: commonLoopMotion,
+      exitAnimation: commonExitAnimation,
     });
   }
 
@@ -740,6 +821,9 @@ function mapLayerNode(
       z,
       widthPct: typeof p.widthPct === 'number' ? p.widthPct : isWide && totalLayersInBeat > 1 ? 42 : 82,
       entrance: resolvedEntrance,
+      easing: commonEasing,
+      loopMotion: commonLoopMotion,
+      exitAnimation: commonExitAnimation,
       delaySec: layerIndex > 0 ? 0.16 : 0,
     });
   }
@@ -790,6 +874,9 @@ function mapLayerNode(
         p.entrance === 'drop' || p.entrance === 'fall'
           ? 'dropBounce'
           : pickEnum(layerEntranceSchema.options, p.entrance, 'popSpring'),
+      easing: commonEasing,
+      loopMotion: commonLoopMotion,
+      exitAnimation: commonExitAnimation,
       delaySec: layerIndex > 0 ? 0.14 : 0,
     });
   }
@@ -808,6 +895,9 @@ function mapLayerNode(
       z,
       widthPct: typeof p.widthPct === 'number' ? p.widthPct : 38,
       entrance: 'popSpring',
+      easing: commonEasing,
+      loopMotion: commonLoopMotion,
+      exitAnimation: commonExitAnimation,
     });
   }
 
@@ -943,16 +1033,78 @@ export function compileOpenUILangToDoc(opts: {
     cfgProps.typeArchetype,
     opts.baseDoc.typography.archetype
   );
-  const soundPack: SoundPack = pickEnum(
-    soundPackSchema.options,
-    cfgProps.soundPack,
-    opts.baseDoc.audio.soundPack
+  // Resolve AudioMix either from MotionVideo's 5th argument OR a standalone `AudioMix(...)` statement
+  const audioNode = isElementNode(rootProps.audioMix) ? rootProps.audioMix : null;
+  let ap: Record<string, unknown> = audioNode?.props ? { ...audioNode.props } : {};
+  if (!audioNode) {
+    const audioMatches = [
+      ...mergedSource.matchAll(
+        /\bAudioMix\(\s*"([^"]*)"(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*([0-9.]+))?(?:\s*,\s*([0-9.]+))?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?\s*\)/g
+      ),
+    ];
+    const latestAudio = audioMatches[audioMatches.length - 1];
+    if (latestAudio) {
+      ap = {
+        soundPack: latestAudio[1],
+        musicBed: latestAudio[2],
+        musicSearchQuery: latestAudio[3],
+        sfxSearchQuery: latestAudio[4],
+        fadeInSec: latestAudio[5] ? Number(latestAudio[5]) : undefined,
+        fadeOutSec: latestAudio[6] ? Number(latestAudio[6]) : undefined,
+        fadeCurve: latestAudio[7],
+        beatTransitionStyle: latestAudio[8],
+      };
+    }
+  }
+
+  // Note: explicit `AudioMix(...)` in the raw patch overrides `cfg`'s preserved soundPack/musicBed!
+  const rawPatchHasExplicitAudioMix = /\bAudioMix\s*\(/.test(code);
+  const rawPatchHasExplicitStageConfig = /\bStageConfig\s*\(/.test(code);
+
+  const soundPack: SoundPack = rawPatchHasExplicitAudioMix && ap.soundPack
+    ? pickEnum(soundPackSchema.options, ap.soundPack, opts.baseDoc.audio.soundPack)
+    : rawPatchHasExplicitStageConfig && cfgProps.soundPack
+    ? pickEnum(soundPackSchema.options, cfgProps.soundPack, opts.baseDoc.audio.soundPack)
+    : pickEnum(soundPackSchema.options, ap.soundPack ?? cfgProps.soundPack, opts.baseDoc.audio.soundPack);
+
+  const musicBed = rawPatchHasExplicitAudioMix && ap.musicBed
+    ? pickEnum(musicBedSchema.options, ap.musicBed, opts.baseDoc.audio.musicBed)
+    : rawPatchHasExplicitStageConfig && cfgProps.musicBed
+    ? pickEnum(musicBedSchema.options, cfgProps.musicBed, opts.baseDoc.audio.musicBed)
+    : pickEnum(musicBedSchema.options, ap.musicBed ?? cfgProps.musicBed, opts.baseDoc.audio.musicBed);
+
+  const musicSearchQuery =
+    typeof ap.musicSearchQuery === 'string'
+      ? ap.musicSearchQuery.trim().slice(0, 120)
+      : opts.baseDoc.audio.musicSearchQuery ?? '';
+  const sfxSearchQuery =
+    typeof ap.sfxSearchQuery === 'string'
+      ? ap.sfxSearchQuery.trim().slice(0, 120)
+      : opts.baseDoc.audio.sfxSearchQuery ?? '';
+  const musicFadeInSec =
+    typeof ap.fadeInSec === 'number' && Number.isFinite(ap.fadeInSec)
+      ? Math.max(0, Math.min(8, ap.fadeInSec))
+      : opts.baseDoc.audio.musicFadeInSec ?? 0.8;
+  const musicFadeOutSec =
+    typeof ap.fadeOutSec === 'number' && Number.isFinite(ap.fadeOutSec)
+      ? Math.max(0, Math.min(8, ap.fadeOutSec))
+      : opts.baseDoc.audio.musicFadeOutSec ?? 1.6;
+  const musicFadeCurve = pickEnum(
+    ['sCurve', 'linear', 'cinematicSwell'] as const,
+    ap.fadeCurve,
+    opts.baseDoc.audio.musicFadeCurve ?? 'sCurve'
   );
-  const musicBed = pickEnum(
-    ['none', 'warmPulse', 'minimalPluck', 'editorialDrone', 'lofiChord'] as const,
-    cfgProps.musicBed,
-    opts.baseDoc.audio.musicBed
+  const beatTransitionStyle = pickEnum(
+    ['none', 'subtleDip', 'riserSwell'] as const,
+    ap.beatTransitionStyle,
+    opts.baseDoc.audio.beatTransitionStyle ?? 'subtleDip'
   );
+
+  // If user/AI explicitly changed musicBed to a curated preset without a new search query, clear stale Openverse URL
+  // so the newly selected preset actually plays; otherwise preserve existing openverseMusicUrl untouched!
+  const musicBedExplicitlyChanged = musicBed !== opts.baseDoc.audio.musicBed && !musicSearchQuery;
+  const preservedOpenverseUrl = musicBedExplicitlyChanged ? '' : opts.baseDoc.audio.openverseMusicUrl;
+  const preservedOpenverseTitle = musicBedExplicitlyChanged ? '' : opts.baseDoc.audio.openverseMusicTitle;
   const bpm =
     cfgProps.bpm === 97 || cfgProps.bpm === 110 || cfgProps.bpm === 120 || cfgProps.bpm === 128
       ? cfgProps.bpm
@@ -1170,6 +1322,14 @@ export function compileOpenUILangToDoc(opts: {
       soundPack,
       musicBed,
       bpm,
+      musicFadeInSec,
+      musicFadeOutSec,
+      musicFadeCurve,
+      beatTransitionStyle,
+      musicSearchQuery,
+      sfxSearchQuery,
+      openverseMusicUrl: preservedOpenverseUrl,
+      openverseMusicTitle: preservedOpenverseTitle,
     },
     beats: compiledBeats,
   });

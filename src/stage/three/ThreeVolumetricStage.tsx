@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { BeatNode, MotionDoc } from '../../types/motionDoc';
-import { springEval } from '../physics';
+import { clamp, evaluateLayerEasingCurve, springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
 import { buildDioramaAssemblyGroup, evaluateDioramaPose } from './dioramaAssemblies';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
@@ -306,15 +306,20 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const worldZ = (layer.z / 140) * 0.8;
 
       let entranceScaleMul = 1;
-      if (isPlaying && layer.entrance !== 'none') {
+      let extraRotZDeg = 0;
+      const dur = Math.max(0.12, layer.entranceDurationSec ?? 0.55);
+      if (isPlaying && layer.entrance !== 'none' && layer.entrance !== 'marqueeScroll') {
         const tRel = localSec - (layer.delaySec ?? 0);
         if (tRel <= 0) {
           entranceScaleMul = 0.001;
         } else {
-          const sp = springEval(tRel, {
-            stiffness: layer.entrance === 'dropBounce' ? 185 : 225,
-            damping: layer.entrance === 'dropBounce' ? 13.2 : 19,
-          });
+          const hasCustomEasing = Boolean(layer.easing && layer.easing !== 'auto');
+          const sp = hasCustomEasing
+            ? evaluateLayerEasingCurve(layer.easing, tRel, dur, true)
+            : springEval(tRel * (0.55 / dur), {
+                stiffness: layer.entrance === 'dropBounce' ? 185 : 225,
+                damping: layer.entrance === 'dropBounce' ? 13.2 : 19,
+              });
           if (layer.entrance === 'dropBounce') {
             worldY += (1 - sp) * (frustumHalfH * 1.25);
             entranceScaleMul = Math.max(0.15, 0.88 + 0.12 * sp);
@@ -326,9 +331,38 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
             worldX -= (1 - sp) * (frustumHalfW * 0.9);
           } else if (layer.entrance === 'slideRight') {
             worldX += (1 - sp) * (frustumHalfW * 0.9);
-          } else if (layer.entrance === 'popSpring' || layer.entrance === 'scaleSnapLock') {
-            entranceScaleMul = Math.max(0.05, 0.28 + 0.72 * sp);
+          } else if (layer.entrance === 'popSpring' || layer.entrance === 'scaleSnapLock' || layer.entrance === 'elasticPop') {
+            const el =
+              layer.entrance === 'elasticPop' && !hasCustomEasing
+                ? evaluateLayerEasingCurve('elasticBounce', tRel, dur, true)
+                : sp;
+            entranceScaleMul = Math.max(0.05, 0.28 + 0.72 * el);
           }
+        }
+      }
+
+      if (isPlaying) {
+        const loopKind = layer.loopMotion ?? 'none';
+        const loopSpd = layer.loopSpeed ?? 1.0;
+        if (loopKind === 'floatIdle') {
+          worldY += Math.sin(localSec * 2.4 * loopSpd) * 0.11;
+        } else if (loopKind === 'pulseBreath') {
+          entranceScaleMul *= 1 + Math.sin(localSec * 2.8 * loopSpd) * 0.045;
+        } else if (loopKind === 'pendulumSway') {
+          extraRotZDeg += Math.sin(localSec * 2.2 * loopSpd) * 4.0;
+        }
+
+        const exitKind = layer.exitAnimation ?? 'none';
+        const exitDur = Math.min(beat.durationSec * 0.48, Math.max(0.12, layer.exitDurationSec ?? 0.42));
+        if (exitKind !== 'none' && beat.durationSec > exitDur + 0.15 && localSec > beat.durationSec - exitDur) {
+          const eu = clamp((localSec - (beat.durationSec - exitDur)) / exitDur, 0, 1);
+          const eCurve = eu * eu * (3 - 2 * eu);
+          if (exitKind === 'slideUpOut') {
+            worldY += eCurve * frustumHalfH * 0.9;
+          } else if (exitKind === 'slideDownOut') {
+            worldY -= eCurve * frustumHalfH * 0.9;
+          }
+          entranceScaleMul *= Math.max(0.001, 1 - eCurve);
         }
       }
 
@@ -341,7 +375,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       entry.group.rotation.set(
         THREE.MathUtils.degToRad(layer.rot3dX),
         THREE.MathUtils.degToRad(layer.rot3dY),
-        THREE.MathUtils.degToRad(-layer.rotationDeg)
+        THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
       evaluateDioramaPose(

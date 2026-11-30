@@ -43,6 +43,16 @@ import {
   extractOpenUICodeAndReasoning,
 } from '../openui/motionStageLibrary';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
+import {
+  fetchCachedAudioBytes,
+  resolveCuratedCc0MusicLoop,
+  searchOpenverseCc0Audio,
+} from '../audio/openverseAudioClient';
+import {
+  captureBeatStageVisionSnapshot,
+  isVisionCapableModel,
+  markEndpointTextOnly,
+} from '../stage/captureStageSnapshot';
 import { useStudioStore } from '../store/studioStore';
 import { ChatMarkdown } from './ChatMarkdown';
 import {
@@ -50,7 +60,9 @@ import {
   aspectRatioSchema,
   ensureUniqueStageIds,
   isDarkStageMood,
+  musicBedSchema,
   type AspectRatio,
+  type MotionDoc,
   type RenderMode,
   type StageMood,
   type TypographyArchetype,
@@ -153,6 +165,169 @@ export const AgentRailPanel: React.FC = () => {
     setIsStreaming(false);
     setStreamingCardId(null);
     setStatusLabel('Generation stopped by user.');
+  };
+
+  const rejectedAudioUrlsRef = useRef<Set<string>>(new Set());
+
+  /**
+   * Resolves AI-requested Openverse CC0 music/SFX search queries AND guarantees that
+   * when a user dislikes or asks to swap the current sound/music, the AI never repeats
+   * the exact same audio URL or preset!
+   */
+  const resolveAiAudioSearchAndAntiRepeat = async (opts: {
+    candidateDoc: MotionDoc;
+    baseDoc: MotionDoc;
+    userPrompt: string;
+  }): Promise<{ doc: MotionDoc; audioNote: string }> => {
+    let nextDoc = opts.candidateDoc;
+    const lowerPrompt = opts.userPrompt.toLowerCase();
+    const userDislikedOrAskedNewSound =
+      /\b(don'?t\s+like|dislike|hate|bad|annoying|wrong|change|different|another|swap|replace|new|fresh|search|find)\b/i.test(
+        lowerPrompt
+      ) && /\b(sound|music|audio|track|beat|loop|song|sfx|melody|vibe)\b/i.test(lowerPrompt);
+
+    const prevCurated = resolveCuratedCc0MusicLoop(opts.baseDoc.audio.musicBed);
+    const prevActiveUrl = opts.baseDoc.audio.openverseMusicUrl || prevCurated?.url || '';
+
+    if (userDislikedOrAskedNewSound && prevActiveUrl) {
+      rejectedAudioUrlsRef.current.add(prevActiveUrl);
+    }
+
+    const explicitQuery = (nextDoc.audio.musicSearchQuery || '').trim();
+    const queryChanged =
+      explicitQuery.length > 0 &&
+      explicitQuery !== (opts.baseDoc.audio.musicSearchQuery || '').trim();
+
+    // Derive a smart live CC0 search query if the user asked for a new/different sound AND either
+    // the model supplied `musicSearchQuery` OR lazily repeated the old preset!
+    const repeatedSameTrackOnComplaint =
+      userDislikedOrAskedNewSound &&
+      nextDoc.audio.musicBed !== 'none' &&
+      nextDoc.audio.musicBed === opts.baseDoc.audio.musicBed &&
+      !queryChanged;
+
+    let searchTerm = queryChanged ? explicitQuery : '';
+    if (!searchTerm && repeatedSameTrackOnComplaint) {
+      const cleanedTopic = lowerPrompt
+        .replace(
+          /\b(i|don'?t|do|not|like|the|this|current|sound|music|audio|track|change|it|to|something|give|me|a|an|please|find|search|for|try|another|different)\b/g,
+          ' '
+        )
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      searchTerm = cleanedTopic.length >= 3 ? `${cleanedTopic} loop` : 'synth loop';
+    }
+
+    const notes: string[] = [];
+
+    if (searchTerm) {
+      setStatusLabel(`Searching Openverse CC0 catalog for "${searchTerm}"...`);
+      try {
+        const hits = await searchOpenverseCc0Audio({
+          category: 'loops',
+          query: searchTerm,
+          pageSize: 12,
+        });
+
+        const freshHit = hits.find(
+          (h) =>
+            h.audioUrl &&
+            h.audioUrl !== prevActiveUrl &&
+            !rejectedAudioUrlsRef.current.has(h.audioUrl)
+        );
+
+        if (freshHit) {
+          await fetchCachedAudioBytes(freshHit.audioUrl);
+          const ensuredBed =
+            nextDoc.audio.musicBed === 'none' ? 'warmPulse' : nextDoc.audio.musicBed;
+          nextDoc = {
+            ...nextDoc,
+            audio: {
+              ...nextDoc.audio,
+              musicBed: ensuredBed,
+              musicSearchQuery: searchTerm,
+              openverseMusicUrl: freshHit.audioUrl,
+              openverseMusicTitle: `${freshHit.title} · ${freshHit.creator}`,
+            },
+          };
+          notes.push(
+            `Loaded fresh CC0 music track: "${freshHit.title}" by ${freshHit.creator} (${freshHit.sizeLabel})`
+          );
+        }
+      } catch {
+        // Offline or Openverse timeout — fall through to curated non-repeating preset rotation below
+      }
+
+      if (notes.length === 0 && repeatedSameTrackOnComplaint) {
+        const allPresets = musicBedSchema.options.filter(
+          (p): p is Exclude<MotionDoc['audio']['musicBed'], 'none'> => p !== 'none'
+        );
+        const curIdx = Math.max(
+          0,
+          allPresets.findIndex((p) => p === opts.baseDoc.audio.musicBed)
+        );
+        const nextPreset =
+          allPresets.find((p) => {
+            const loop = resolveCuratedCc0MusicLoop(p);
+            return (
+              p !== opts.baseDoc.audio.musicBed &&
+              loop &&
+              !rejectedAudioUrlsRef.current.has(loop.url)
+            );
+          }) ?? allPresets[(curIdx + 1) % allPresets.length];
+        const fallbackLoop = resolveCuratedCc0MusicLoop(nextPreset);
+        if (fallbackLoop) {
+          await fetchCachedAudioBytes(fallbackLoop.url);
+        }
+        nextDoc = {
+          ...nextDoc,
+          audio: {
+            ...nextDoc.audio,
+            musicBed: nextPreset,
+            openverseMusicUrl: '',
+            openverseMusicTitle: '',
+          },
+        };
+        notes.push(`Switched music bed to "${fallbackLoop?.title ?? nextPreset}"`);
+      }
+    }
+
+    const sfxQuery = (nextDoc.audio.sfxSearchQuery || '').trim();
+    if (sfxQuery && sfxQuery !== (opts.baseDoc.audio.sfxSearchQuery || '').trim()) {
+      try {
+        const sfxHits = await searchOpenverseCc0Audio({
+          category: 'whoosh',
+          query: sfxQuery,
+          pageSize: 8,
+        });
+        const prevSfxUrl = opts.baseDoc.audio.customTransitionSfxUrl || '';
+        const freshSfx = sfxHits.find(
+          (h) =>
+            h.audioUrl &&
+            h.audioUrl !== prevSfxUrl &&
+            !rejectedAudioUrlsRef.current.has(h.audioUrl)
+        );
+        if (freshSfx) {
+          await fetchCachedAudioBytes(freshSfx.audioUrl);
+          nextDoc = {
+            ...nextDoc,
+            audio: {
+              ...nextDoc.audio,
+              soundPack:
+                nextDoc.audio.soundPack === 'silent' ? 'cleanGlass' : nextDoc.audio.soundPack,
+              customTransitionSfxUrl: freshSfx.audioUrl,
+              customTransitionSfxTitle: `${freshSfx.title} · ${freshSfx.creator}`,
+            },
+          };
+          notes.push(`Loaded fresh CC0 transition SFX: "${freshSfx.title}"`);
+        }
+      } catch {
+        // Keep existing transition SFX if offline
+      }
+    }
+
+    return { doc: nextDoc, audioNote: notes.join(' · ') };
   };
 
   /**
@@ -499,7 +674,7 @@ export const AgentRailPanel: React.FC = () => {
       }
 
       const rawBuiltDoc = compiled.doc ?? baseDoc;
-      const finalDoc = ensureUniqueStageIds(
+      const bgAdjustedDoc = ensureUniqueStageIds(
         enforceFreshBackgroundIfNeeded({
           compiledDoc: rawBuiltDoc,
           baseDoc,
@@ -507,6 +682,11 @@ export const AgentRailPanel: React.FC = () => {
           turnSalt: String(currentProj.rail.length),
         })
       );
+      const { doc: finalDoc } = await resolveAiAudioSearchAndAntiRepeat({
+        candidateDoc: bgAdjustedDoc,
+        baseDoc,
+        userPrompt: `${opts.approvedTitle ?? ''} ${opts.instruction}`,
+      });
       const finalQa = lintMotionDoc(finalDoc);
 
       commitAgentStageStream(
@@ -1026,11 +1206,19 @@ export const AgentRailPanel: React.FC = () => {
         text: '',
       });
 
+      const shouldAttachVision =
+        isVisionCapableModel(byok.providerId, byok.model) &&
+        baseDoc.beats.some((b) => b.layers.length > 0);
+      const visionImageDataUrl = shouldAttachVision
+        ? captureBeatStageVisionSnapshot(baseDoc, selectedBeatId)
+        : null;
+
       const systemPrompt = buildCoDirectorSystemPrompt({
         project: currentProj,
         selectedBeatId,
         selectedLayerId,
         userPrompt: trimmed,
+        hasVisionImageAttached: Boolean(visionImageDataUrl),
       });
 
       const contextualUserPrompt = [
@@ -1043,7 +1231,11 @@ export const AgentRailPanel: React.FC = () => {
 
       setIsStreaming(true);
       setStreamingCardId(replyEntryId);
-      setStatusLabel(`Thinking via ${activePreset.name} (${byok.model})...`);
+      setStatusLabel(
+        visionImageDataUrl
+          ? `Inspecting live stage vision + thinking via ${activePreset.name} (${byok.model})...`
+          : `Thinking via ${activePreset.name} (${byok.model})...`
+      );
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -1098,6 +1290,7 @@ export const AgentRailPanel: React.FC = () => {
         byok,
         system: systemPrompt,
         userPrompt: contextualUserPrompt,
+        imageDataUrl: visionImageDataUrl ?? undefined,
         temperature: 0.35,
         signal: controller.signal,
         onReasoning: (chars) => {
@@ -1109,6 +1302,32 @@ export const AgentRailPanel: React.FC = () => {
         },
         onText: handleStreamText,
       });
+
+      // Automatic Vision -> Text-Only fallback if a provider endpoint rejects multimodal image_url (400 / 415 / 422)
+      if (
+        !outcome.ok &&
+        !outcome.aborted &&
+        !controller.signal.aborted &&
+        visionImageDataUrl &&
+        (outcome.httpStatus === 400 || outcome.httpStatus === 415 || outcome.httpStatus === 422)
+      ) {
+        markEndpointTextOnly(byok.providerId, byok.model);
+        setStatusLabel(`Switching ${byok.model} to 2D spatial radar mode...`);
+        outcome = await streamByokOpenUI({
+          byok,
+          system: buildCoDirectorSystemPrompt({
+            project: currentProj,
+            selectedBeatId,
+            selectedLayerId,
+            userPrompt: trimmed,
+            hasVisionImageAttached: false,
+          }),
+          userPrompt: contextualUserPrompt,
+          temperature: 0.35,
+          signal: controller.signal,
+          onText: handleStreamText,
+        });
+      }
 
       // Automatic concise-delta recovery if a heavy reasoning model hit empty_stream or transient 502/503/504
       if (
@@ -1227,6 +1446,14 @@ export const AgentRailPanel: React.FC = () => {
           })
         );
 
+        // Live Audio Search & Anti-Repeat Guardrail 4: Execute CC0 audio search + never repeat disliked tracks!
+        const audioResolved = await resolveAiAudioSearchAndAntiRepeat({
+          candidateDoc: finalDoc,
+          baseDoc,
+          userPrompt: trimmed,
+        });
+        finalDoc = audioResolved.doc;
+
         const finalQa = lintMotionDoc(finalDoc);
         commitAgentStageStream(
           'openui_patch_stage',
@@ -1239,8 +1466,9 @@ export const AgentRailPanel: React.FC = () => {
           `Updated your stage (${finalDoc.beats.length} beat${
             finalDoc.beats.length > 1 ? 's' : ''
           }).`;
+        const audioSuffix = audioResolved.audioNote ? `\n✓ ${audioResolved.audioNote}` : '';
         updateRailCard(replyEntryId, {
-          text: `${humanReply}\n\n✓ Applied to stage · ${finalDoc.beats.length} beat${
+          text: `${humanReply}${audioSuffix}\n\n✓ Applied to stage · ${finalDoc.beats.length} beat${
             finalDoc.beats.length > 1 ? 's' : ''
           } · QA ${finalQa.score}/100`,
         });

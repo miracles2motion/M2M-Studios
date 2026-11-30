@@ -8,6 +8,7 @@ import {
   docToOpenUILang,
   extractOpenUICodeAndReasoning,
 } from '../openui/motionStageLibrary';
+import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import {
   stageLayerSchema,
   type BackgroundFamily,
@@ -380,10 +381,15 @@ export function buildSceneAwarenessSnapshot(
   );
   const activeBeat = doc.beats[activeIdx] ?? doc.beats[0];
 
+  const audioTrackDesc = doc.audio.openverseMusicUrl
+    ? `CC0 Live Track "${doc.audio.openverseMusicTitle || 'Custom Openverse Track'}" (${doc.audio.openverseMusicUrl})`
+    : `preset="${doc.audio.musicBed}"`;
+
   const lines: string[] = [
     `Project Title: "${doc.title}"`,
     `Canvas Format: ${doc.format.aspectRatio} · ${doc.format.fps}fps · posterizeFps=${doc.format.posterizeFps} · renderMode="${doc.renderMode}"`,
-    `Atmosphere & Lighting: stageMood="${doc.background.stageMood}", ground=${doc.background.family}/${doc.background.preset}, lightingRig="${doc.background.lightingRig}", counterLight="${doc.background.counterLightTone}", floorReflection=${doc.background.floorReflection}, font="${doc.typography.archetype}", musicBed="${doc.audio.musicBed}"`,
+    `Atmosphere & Lighting: stageMood="${doc.background.stageMood}", ground=${doc.background.family}/${doc.background.preset}, lightingRig="${doc.background.lightingRig}", counterLight="${doc.background.counterLightTone}", floorReflection=${doc.background.floorReflection}, font="${doc.typography.archetype}"`,
+    `Audio Mix State: soundPack="${doc.audio.soundPack}", music=${audioTrackDesc}, bpm=${doc.audio.bpm}, fadeIn=${doc.audio.musicFadeInSec ?? 0.8}s, fadeOut=${doc.audio.musicFadeOutSec ?? 1.6}s, fadeCurve="${doc.audio.musicFadeCurve ?? 'sCurve'}", beatTransition="${doc.audio.beatTransitionStyle ?? 'subtleDip'}"`,
     `Brand Palette: "${doc.brandKit.name}" (accent=${doc.brandKit.accent}, secondary=${doc.brandKit.secondary})`,
     `Total Beats on Timeline: ${doc.beats.length} (Currently viewing Beat ${activeIdx + 1} of ${doc.beats.length}, id="${activeBeat?.id ?? 'b1'}", role="${activeBeat?.role ?? 'hook'}", duration=${activeBeat?.durationSec ?? 3}s, camera=${activeBeat?.camera.preset} pitch=${activeBeat?.camera.pitchX}° yaw=${activeBeat?.camera.yawY}°, transitionOut=${activeBeat?.transitionOut ?? 'blurCrossfade'})`,
   ];
@@ -393,49 +399,106 @@ export function buildSceneAwarenessSnapshot(
       `Active Beat ${activeIdx + 1} Foreground Elements: EMPTY (0 layers on screen right now).`
     );
   } else {
-    lines.push(`Active Beat ${activeIdx + 1} Foreground Elements (${activeBeat.layers.length}):`);
-    activeBeat.layers.forEach((lyr, i) => {
+    lines.push(`Active Beat ${activeIdx + 1} Foreground Elements (${activeBeat.layers.length}) with Exact 2D Screen Bounding Boxes:`);
+    const measuredBoxes = activeBeat.layers.map((lyr) => ({
+      lyr,
+      box: estimateLayerBoxPct(lyr, doc.format.aspectRatio),
+    }));
+
+    measuredBoxes.forEach(({ lyr, box }, i) => {
       const selTag = lyr.id === selectedLayerId ? ' [SELECTED]' : '';
+      const boxStr = `box=[x:${Math.round(box.left)}%..${Math.round(box.right)}%, y:${Math.round(
+        box.top
+      )}%..${Math.round(box.bottom)}%]`;
+      const motionExtras = [
+        lyr.easing && lyr.easing !== 'auto' ? `easing=${lyr.easing}` : '',
+        lyr.loopMotion && lyr.loopMotion !== 'none' ? `loop=${lyr.loopMotion}` : '',
+        lyr.exitAnimation && lyr.exitAnimation !== 'none' ? `exit=${lyr.exitAnimation}` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      const extraSuffix = motionExtras ? `, ${motionExtras}` : '';
+
       if (lyr.kind === 'text') {
         lines.push(
-          `  ${i + 1}. [text]${selTag} "${lyr.text ?? ''}" (role=${lyr.textRole}, pos=(${Math.round(
-            lyr.x
-          )}%, ${Math.round(lyr.y)}%), entrance=${lyr.entrance})`
+          `  ${i + 1}. [text]${selTag} "${lyr.text ?? ''}" (role=${lyr.textRole}, fontSizeMu=${
+            lyr.fontSizeMu
+          }, widthPct=${lyr.widthPct}, center=(${Math.round(lyr.x)}%, ${Math.round(
+            lyr.y
+          )}%), ${boxStr}, entrance=${lyr.entrance}${extraSuffix})`
         );
       } else if (lyr.kind === 'model3d') {
         lines.push(
           `  ${i + 1}. [model3d]${selTag} assembly="${lyr.assembly3d}" (material=${
             lyr.material3d
-          }, colorTone=${lyr.colorTone}, pos=(${Math.round(lyr.x)}%, ${Math.round(
+          }, colorTone=${lyr.colorTone}, center=(${Math.round(lyr.x)}%, ${Math.round(
             lyr.y
-          )}%), scale=${lyr.scale}, entrance=${lyr.entrance}, spinSpeed=${
-            lyr.spinSpeed ?? 0
-          }, squashIntensity=${lyr.squashIntensity ?? 0}${
+          )}%), widthPct=${lyr.widthPct}, scale=${lyr.scale}, ${boxStr}, entrance=${
+            lyr.entrance
+          }, spinSpeed=${lyr.spinSpeed ?? 0}${
             lyr.text3dContent ? `, text3d="${lyr.text3dContent}"` : ''
-          })`
+          }${extraSuffix})`
         );
       } else if (lyr.kind === 'widget') {
         lines.push(
           `  ${i + 1}. [widget]${selTag} kind="${lyr.widgetKind}" (title="${
             lyr.widgetTitle ?? ''
-          }", primary="${lyr.widgetData?.primaryText ?? ''}", pos=(${Math.round(
+          }", primary="${lyr.widgetData?.primaryText ?? ''}", center=(${Math.round(
             lyr.x
-          )}%, ${Math.round(lyr.y)}%), entrance=${lyr.entrance})`
+          )}%, ${Math.round(lyr.y)}%), widthPct=${lyr.widthPct}, ${boxStr}, entrance=${
+            lyr.entrance
+          }${extraSuffix})`
         );
       } else if (lyr.kind === 'metric') {
         lines.push(
           `  ${i + 1}. [metric]${selTag} value="${lyr.metricValue ?? ''}" label="${
             lyr.metricLabel ?? ''
-          }" at (${Math.round(lyr.x)}%, ${Math.round(lyr.y)}%)`
+          }" fontSizeMu=${lyr.fontSizeMu} at (${Math.round(lyr.x)}%, ${Math.round(
+            lyr.y
+          )}%), ${boxStr}${extraSuffix}`
         );
       } else {
         lines.push(
           `  ${i + 1}. [${lyr.kind}]${selTag} shape="${lyr.shapeKind ?? lyr.name}" tone=${
             lyr.colorTone
-          } at (${Math.round(lyr.x)}%, ${Math.round(lyr.y)}%)`
+          } at (${Math.round(lyr.x)}%, ${Math.round(lyr.y)}%), ${boxStr}${extraSuffix}`
         );
       }
     });
+
+    // Spatial Crowding & 2D Overlap Radar so non-vision AND vision models immediately spot tight layouts!
+    const contentMeasured = measuredBoxes.filter(({ lyr }) => lyr.kind !== 'shape');
+    const spatialWarnings: string[] = [];
+    for (let a = 0; a < contentMeasured.length; a++) {
+      for (let b = a + 1; b < contentMeasured.length; b++) {
+        const A = contentMeasured[a];
+        const B = contentMeasured[b];
+        const overlapX = Math.min(A.box.right, B.box.right) - Math.max(A.box.left, B.box.left);
+        const overlapY = Math.min(A.box.bottom, B.box.bottom) - Math.max(A.box.top, B.box.top);
+        if (overlapX > 2) {
+          if (overlapY > 0.5) {
+            spatialWarnings.push(
+              `OVERLAP between #${a + 1} (${A.lyr.kind} "${A.lyr.name}") and #${b + 1} (${B.lyr.kind} "${B.lyr.name}") by ${Math.round(overlapY)}% vertically!`
+            );
+          } else if (overlapY > -3.5) {
+            spatialWarnings.push(
+              `TIGHT VERTICAL GAP (${Math.abs(overlapY).toFixed(1)}%) between #${a + 1} ("${A.lyr.name}") and #${b + 1} ("${B.lyr.name}") — aim for >=5% breathing room.`
+            );
+          }
+        }
+      }
+    }
+    const verticalSum = contentMeasured.reduce((s, m) => s + m.box.heightPct, 0);
+    if (contentMeasured.length >= 3 && verticalSum > 66 && doc.format.aspectRatio === '9:16') {
+      spatialWarnings.push(
+        `HIGH VERTICAL DENSITY (${Math.round(verticalSum)}% height occupied across ${contentMeasured.length} stacked layers on 9:16): reduce headline fontSizeMu (~5.0..5.4), subtitle fontSizeMu (~2.4..2.7), and 3D scale (~0.8..0.9), or drop redundant secondary visual so the frame breathes!`
+      );
+    }
+    if (spatialWarnings.length > 0) {
+      lines.push(
+        `SPATIAL CROWDING DIAGNOSTIC ON ACTIVE BEAT ${activeIdx + 1}:\n  - ${spatialWarnings.join('\n  - ')}`
+      );
+    }
   }
 
   if (doc.beats.length > 1) {
@@ -502,8 +565,15 @@ export function buildCoDirectorSystemPrompt(opts: {
   selectedBeatId: string | null;
   selectedLayerId: string | null;
   userPrompt?: string;
+  hasVisionImageAttached?: boolean;
 }): string {
-  const { project, selectedBeatId, selectedLayerId, userPrompt = '' } = opts;
+  const {
+    project,
+    selectedBeatId,
+    selectedLayerId,
+    userPrompt = '',
+    hasVisionImageAttached = false,
+  } = opts;
   const doc = project.doc;
   const currentProgram = docToOpenUILang(doc);
   const lockedSummary = Object.keys(doc.locks).filter((k) => doc.locks[k]);
@@ -541,11 +611,13 @@ export function buildCoDirectorSystemPrompt(opts: {
   });
 
   return [
-    '# ROLE: M2M STUDIO CO-DIRECTOR (CONVERSATIONAL + SCENE-AWARE)',
+    '# ROLE: M2M STUDIO CO-DIRECTOR (CONVERSATIONAL + SCENE-AWARE + VISION-ENABLED)',
     'You are an intelligent, grounded, friendly human-level Motion Graphics Co-Director inside M2M Studio.',
-    'You can see the user\'s live canvas (snapshot below), remember the conversation history, talk naturally like a sharp creative partner, and ONLY modify the stage when the user actually wants an edit or build.',
+    hasVisionImageAttached
+      ? 'LIVE MULTIMODAL VISION ATTACHED: A live rendered JPEG snapshot of the active stage beat is attached to the user\'s message alongside the exact 2D bounding-box coordinates below! Inspect BOTH the visual screenshot and the bounding-box radar when judging spacing, sizing, contrast, margins, or visual crowding.'
+      : 'You can see the user\'s live canvas via the exact 2D bounding-box & crowding radar below, remember the conversation history, talk naturally like a sharp creative partner, and ONLY modify the stage when the user actually wants an edit or build.',
     'REASONING SPEED BUDGET: If your model uses internal `<think>` reasoning, keep `<think>` concise and decisive (under 80 words) so your visible response streams within seconds and never times out.',
-    'CLEAN CHAT PROSE: Write crisp, natural prose in chat. Use Markdown sparingly (short paragraphs or clean bullet lists only when helpful) — NEVER scatter excessive asterisks around every other word.',
+    'CLEAN CHAT PROSE: Write crisp, natural prose in chat. Markdown tables (`| Col | Col |`), short bullet lists, and concise bold headings render cleanly in the Studio chat UI — NEVER scatter excessive asterisks around every other word.',
     '',
     '## CRITICAL BEHAVIORAL RULES (READ FIRST!)',
     '1. ALWAYS SPEAK NATURALLY FIRST: Begin EVERY response with 1–3 natural, direct conversational sentences talking to the user like a smart studio teammate. Answer their question directly, reference what is actually on their screen, or briefly explain what you just adjusted.',
@@ -562,11 +634,15 @@ export function buildCoDirectorSystemPrompt(opts: {
     '     -> SURGICAL DELTA SPEED LAW (`mergeStatements`): The compiler AUTOMATICALLY preserves every existing variable (`cfg`, `palette`, `c1..cN`, `l1_1..`, `b1..bN`, `root`) from the current program! Emit ONLY the specific variables you are adding or modifying — NEVER re-emit unchanged cameras, unchanged beats, or unchanged `StageConfig`! For example, to restyle look + brand colors across a 12-beat film, emit ONLY `cfg = StageConfig(...)` and `palette = BrandPalette(...)` (2 lines total!). To swap 3D layers for subtitles on Beats 1, 3, 5, emit ONLY the new `l1_2 = TextLayer(...)` + updated `b1 = Beat(...)` statements for those beats!',
     '     -> FULL STUDIO DESIGN ACCESS IN MODE B:',
     '        * BRAND PALETTE: `palette = BrandPalette(accentHex, secondaryHex, name)` updates the project\'s brand accent & secondary hex colors! When the user asks to improve colors, contrast, or design taste (especially if the current accent hex has low contrast against the mood), upgrade `palette = BrandPalette(...)` alongside `cfg = StageConfig(...)`!',
-    '        * LIGHTING, REFLECTIONS & MUSIC: `cfg = StageConfig(aspectRatio, renderMode, stageMood, bgFamily, bgPreset, typeArchetype, soundPack, bpm, seamlessLoop, lightingRig, counterLightTone, floorReflection, musicBed, posterizeFps)` gives you full control over `lightingRig` (`"softboxCyclorama"`|`"macroKeyLight"`), `counterLightTone` (`"brand"`|`"sky"`|`"sand"`|`"sage"`), `floorReflection` (`true`|`false`), `musicBed` (`"warmPulse"`|`"minimalPluck"`|`"editorialDrone"`|`"lofiChord"`|`"none"`), and `posterizeFps` (`0`|`8`|`12`). Keep `soundPack="silent"` and `musicBed="none"` by default unless the user explicitly asks to enable sound or music (or already turned audio ON)!',
+    '        * LIGHTING, REFLECTIONS, AUDIO MIX & LIVE CC0 SOUND SEARCH: `cfg = StageConfig(aspectRatio, renderMode, stageMood, bgFamily, bgPreset, typeArchetype, soundPack, bpm, seamlessLoop, lightingRig, counterLightTone, floorReflection, musicBed, posterizeFps)` and `audio = AudioMix(soundPack, musicBed, musicSearchQuery, sfxSearchQuery, fadeInSec, fadeOutSec, fadeCurve, beatTransitionStyle)`.',
+    '          - DEFAULT SILENCE RULE: Keep `soundPack="silent"` and `musicBed="none"` on new builds UNLESS the user asks for sound, music, audio, SFX, or voiceover (or already enabled audio on the project)!',
+    '          - BACKGROUND-INDEPENDENT AUDIO RULE: When the user ONLY asks to change the background/colors, NEVER alter `soundPack` or `musicBed`!',
+    '          - NEVER REPEAT DISLIKED SOUNDS: You have 8 distinct curated music loops (`"warmPulse"`, `"pianoChord"`, `"minimalPluck"`, `"acousticMarimba"`, `"editorialDrone"`, `"electricChill"`, `"lofiChord"`, `"analogGroove"`) PLUS live Openverse CC0 search via `AudioMix(..., musicSearchQuery="ambient synth pad", ...)`. Whenever the user dislikes the current sound/music or asks for a custom vibe (e.g. "cinematic pulse", "acoustic guitar", "chill synth", "deep tech beat"), emit `audio = AudioMix(soundPack, musicBed, "<descriptive CC0 search query>", "", 1.0, 1.8, "sCurve", "subtleDip")` so M2M Studio fetches a brand-new CC0 track and automatically excludes previously played tracks!',
+    '        * PER-ELEMENT MOTION CURVES, EXITS & MARQUEE TICKER: Every layer supports `easing` (`"auto"`|`"easeOut"`|`"easeIn"`|`"easeInOut"`|`"springGentle"`|`"springBouncy"`|`"overshootSnap"`|`"elasticBounce"`|`"linear"`), `loopMotion` (`"none"`|`"marqueeLeft"`|`"marqueeRight"`|`"floatIdle"`|`"pulseBreath"`|`"pendulumSway"`), `exitAnimation` (`"none"`|`"fadeOut"`|`"slideUpOut"`|`"slideDownOut"`|`"scaleShrinkOut"`|`"blurDissolveOut"`), `entranceDurationSec` (`0.15..2.5`), and `loopSpeed` (`0.2..3.5`). For a horizontal scrolling marquee banner on `TextLayer`, set `entrance="marqueeScroll"` or `loopMotion="marqueeLeft"` (or `"marqueeRight"`), `widthPct=88`, `x=50`!',
     '        * TWO-TIER HEADING + SUBTITLE & ZERO-OVERLAP SPATIAL LAW:',
     '          - On `16:9` / widescreen split beats with a right-column widget or 3D centerpiece: place Left Column at `x=27, widthPct=40, align="left"` (`l_head` at `y=33, fontSizeMu=5.8`, `l_sub` at `y=61, fontSizeMu=2.35, colorTone="secondary", entrance="wordBlurRise", delaySec=0.16`) and place Right Column visual at `x=74, y=50, widthPct=38` (with `scale=1.05` for `Model3DLayer`). This guarantees a clean `8%` center gutter (`47%..55%`) and `7%` outer margins with ZERO horizontal or vertical overlap!',
     '          - On centered text-only beats (`16:9` or `1:1`): stack `l_head` at `x=50, y=36, widthPct=74, align="center", fontSizeMu=6.2` and `l_sub` at `x=50, y=63, widthPct=66, align="center", fontSizeMu=2.45, colorTone="secondary", entrance="wordBlurRise", delaySec=0.16`.',
-    '          - On `9:16` / `4:5` vertical beats: stack top-to-bottom (`l_head` at `x=50, y=22, widthPct=84, fontSizeMu=5.6`; `l_sub` at `x=50, y=39, widthPct=82, fontSizeMu=2.35`; visual/widget at `x=50, y=68, widthPct=82`).',
+    '          - On `9:16` / `4:5` vertical beats: prefer 2–3 well-spaced focal layers (`l_head` at `x=50, y=20, widthPct=84, fontSizeMu=5.4`; `l_sub` at `x=50, y=36, widthPct=82, fontSizeMu=2.45`; ONE hero visual/widget at `x=50, y=66, widthPct=82`). If a beat MUST hold 4 vertical layers (`head + sub + 3D + widget`), scale them down cleanly (`head fontSizeMu=5.0 at y=16`, `sub fontSizeMu=2.35 at y=30`, `3D scale=0.82 at y=50`, `widget at y=77`) so nothing crowds or collides! When the user says a screen looks crowded/tight, actively reduce `fontSizeMu` / `scale` / `widthPct` AND spread `y` coordinates (or remove the redundant extra prop)!',
     '          - SUBTITLE FONT SIZE LAW: Detailed factual subtitles (`15–30` words) MUST use `fontSizeMu=2.25..2.45` (NEVER `3.6+`!).',
     '          - WIDGET CARD CONTAINMENT LAW: Keep widget `items` concise (`2–4` words per step/chip, max `3–4` items) and `primaryText`/`secondaryText` under `28` chars so copy sits comfortably inside the parent card borders without crowding.',
     '          - COMPLETE-ALL-BEATS LAW: When asked to add subtitles or restyle across the film, apply the change consistently across ALL beats (`b1..bN`), never stopping halfway!',
@@ -612,7 +688,7 @@ function classifyOpenUiBlock(tagHint: string, code: string): CoDirectorActionKin
   if (
     hint.includes('stage') ||
     hint.includes('openui') ||
-    /\b(MotionVideo|StageConfig|BrandPalette|Beat|TextLayer|Model3DLayer|WidgetLayer|MetricLayer|ShapeLayer|CameraShot)\s*\(/.test(
+    /\b(MotionVideo|StageConfig|BrandPalette|AudioMix|Beat|TextLayer|Model3DLayer|WidgetLayer|MetricLayer|ShapeLayer|CameraShot)\s*\(/.test(
       code
     )
   ) {

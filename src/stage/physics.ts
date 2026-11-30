@@ -129,3 +129,60 @@ export function posterizeTime(t: number, posterizeFps: 0 | 8 | 12): number {
   if (!posterizeFps || posterizeFps <= 0) return t;
   return Math.floor(t * posterizeFps) / posterizeFps;
 }
+
+/**
+ * Evaluates all 9 studio easing / bounce curves deterministically at relative elapsed time `tRel` (seconds)
+ * over `durationSec` (seconds). May slightly exceed `1.0` for spring / overshoot / elastic presets.
+ */
+export function evaluateLayerEasingCurve(
+  easing:
+    | 'auto'
+    | 'linear'
+    | 'easeIn'
+    | 'easeOut'
+    | 'easeInOut'
+    | 'springGentle'
+    | 'springBouncy'
+    | 'overshootSnap'
+    | 'elasticBounce'
+    | undefined,
+  tRel: number,
+  durationSec = 0.55,
+  fallbackSpring = false
+): number {
+  if (tRel <= 0) return 0;
+  const dur = Math.max(0.1, durationSec);
+  const u = clamp(tRel / dur, 0, 1);
+  const scaledT = tRel * (0.55 / dur);
+
+  switch (easing) {
+    case 'linear':
+      return u;
+    case 'easeIn':
+      return u * u * u;
+    case 'easeOut':
+      return easeOutQuint(u);
+    case 'easeInOut':
+      return easeInOutCubic(u);
+    case 'springGentle':
+      return clamp(springEval(scaledT, { stiffness: 215, damping: 20.5 }), 0, 1.12);
+    case 'springBouncy':
+      return clamp(springEval(scaledT, { stiffness: 255, damping: 12.2 }), 0, 1.28);
+    case 'overshootSnap': {
+      const c1 = 1.95;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+    }
+    case 'elasticBounce': {
+      if (u === 0 || u === 1) return u;
+      const c4 = (2 * Math.PI) / 3.1;
+      return Math.pow(2, -9.5 * u) * Math.sin((u * 9.5 - 0.75) * c4) + 1;
+    }
+    case 'auto':
+    default:
+      return fallbackSpring
+        ? clamp(springEval(scaledT, { stiffness: 230, damping: 19 }), 0, 1.15)
+        : easeOutQuint(u);
+  }
+}
+

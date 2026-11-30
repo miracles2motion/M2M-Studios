@@ -40,10 +40,10 @@ export function estimateLayerBoxPct(
     hPct = ((fontPx * 1.48) / H) * 100;
   } else if (layer.kind === 'widget') {
     const itemCount = layer.widgetData?.items?.length ?? 0;
-    const basePx = 175 + Math.min(4, itemCount) * 26;
+    const basePx = 220 + Math.min(5, itemCount) * 30;
     hPct = ((basePx * Math.max(0.75, layer.heightScale || 1)) / H) * 100;
   } else if (layer.kind === 'model3d') {
-    hPct = ((220 * effScale) / H) * 100;
+    hPct = ((310 * effScale) / H) * 100;
   } else if (layer.kind === 'shape') {
     hPct = layer.shapeKind === 'pillLine' ? 2.2 : ((150 * (layer.heightScale || 1)) / H) * 100;
   }
@@ -672,13 +672,71 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
     for (const group of buckets) {
       if (group.length < 2) continue;
       group.sort((ia, ib) => nextBeat.layers[ia].y - nextBeat.layers[ib].y);
-      const boxes = group.map((li) => estimateLayerBoxPct(nextBeat.layers[li], doc.format.aspectRatio));
-      let hadCollision = false;
-      const minGap = 4.2;
 
+      // Multi-element vertical anti-crowding pass: if >= 3 layers stack in the same vertical column
+      // (e.g. 9:16 Headline + Subtitle + 3D + Widget), tighten oversized fontSizeMu / 3D scale BEFORE spacing!
+      if (group.length >= 3) {
+        for (const li of group) {
+          const lyr = nextBeat.layers[li];
+          if (lyr.kind === 'text') {
+            if ((lyr.textRole === 'subtitle' || lyr.textRole === 'caption') && lyr.fontSizeMu > 2.95) {
+              nextBeat.layers[li] = { ...lyr, fontSizeMu: 2.85 };
+              autoHealed.push(
+                `Beat ${idx + 1}: tightened dense-stack subtitle fontSizeMu ${lyr.fontSizeMu} -> 2.85`
+              );
+            } else if (group.length >= 4 && lyr.fontSizeMu > 5.8) {
+              nextBeat.layers[li] = { ...lyr, fontSizeMu: 5.6 };
+              autoHealed.push(
+                `Beat ${idx + 1}: tightened 4-layer stack headline fontSizeMu ${lyr.fontSizeMu} -> 5.6`
+              );
+            }
+          } else if (lyr.kind === 'model3d' && lyr.scale > 0.96) {
+            const compactScale = group.length >= 4 ? 0.86 : 0.94;
+            nextBeat.layers[li] = { ...lyr, scale: compactScale };
+            autoHealed.push(
+              `Beat ${idx + 1}: normalized stacked 3D "${lyr.name}" scale ${lyr.scale.toFixed(2)} -> ${compactScale}`
+            );
+          }
+        }
+      }
+
+      let boxes = group.map((li) => estimateLayerBoxPct(nextBeat.layers[li], doc.format.aspectRatio));
+      const minGap = group.length >= 4 ? 3.8 : 4.4;
+
+      // Check if raw sum of heights + minimum gaps overflows the safe 78% vertical window; if so, compact proportionally!
+      const rawHeightsSum = boxes.reduce((acc, b) => acc + b.heightPct, 0);
+      const minNeededSpan = rawHeightsSum + (group.length - 1) * minGap;
+      if (minNeededSpan > 78) {
+        const shrink = Math.max(0.76, 76 / minNeededSpan);
+        for (const li of group) {
+          const lyr = nextBeat.layers[li];
+          if (lyr.kind === 'text' || lyr.kind === 'metric') {
+            nextBeat.layers[li] = {
+              ...lyr,
+              fontSizeMu: Number(Math.max(2.3, lyr.fontSizeMu * shrink).toFixed(2)),
+            };
+          } else if (lyr.kind === 'model3d') {
+            nextBeat.layers[li] = {
+              ...lyr,
+              scale: Number(Math.max(0.65, (lyr.scale || 1) * shrink).toFixed(2)),
+            };
+          } else if (lyr.kind === 'widget') {
+            nextBeat.layers[li] = {
+              ...lyr,
+              heightScale: Number(Math.max(0.78, (lyr.heightScale || 1) * shrink).toFixed(2)),
+            };
+          }
+        }
+        boxes = group.map((li) => estimateLayerBoxPct(nextBeat.layers[li], doc.format.aspectRatio));
+        autoHealed.push(
+          `Beat ${idx + 1}: compacted crowded ${group.length}-layer stack (${Math.round(minNeededSpan)}% -> <=78% vertical fill)`
+        );
+      }
+
+      let hadCollision = minNeededSpan > 78;
       for (let k = 1; k < group.length; k++) {
         const prevBottom = boxes[k - 1].bottom;
-        if (boxes[k].top < prevBottom + minGap - 0.5) {
+        if (boxes[k].top < prevBottom + minGap - 0.4) {
           hadCollision = true;
           const newTop = prevBottom + minGap;
           const h = boxes[k].heightPct;
@@ -691,12 +749,15 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
         const stackTop = boxes[0].top;
         const stackBottom = boxes[boxes.length - 1].bottom;
         const stackSpan = stackBottom - stackTop;
-        const desiredTop = Math.max(9, (100 - stackSpan) / 2);
+        const desiredTop = Math.max(8.5, (100 - stackSpan) / 2);
         const shiftY = desiredTop - stackTop;
 
         group.forEach((li, k) => {
+          const halfH = boxes[k].heightPct / 2;
+          const minSafeCenter = Math.min(48, 7.5 + halfH);
+          const maxSafeCenter = Math.max(52, 92.5 - halfH);
           const newCenterY = Number(
-            Math.max(11, Math.min(89, boxes[k].top + shiftY + boxes[k].heightPct / 2)).toFixed(1)
+            Math.max(minSafeCenter, Math.min(maxSafeCenter, boxes[k].top + shiftY + halfH)).toFixed(1)
           );
           nextBeat.layers[li] = { ...nextBeat.layers[li], y: newCenterY };
         });

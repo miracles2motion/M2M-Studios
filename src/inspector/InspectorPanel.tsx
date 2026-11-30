@@ -27,7 +27,10 @@ import {
   cameraAnglePresetSchema,
   cardWidgetKindSchema,
   dioramaAssemblySchema,
+  layerEasingSchema,
   layerEntranceSchema,
+  layerExitSchema,
+  layerLoopMotionSchema,
   lightingRigSchema,
   material3dPresetSchema,
   renderModeSchema,
@@ -42,7 +45,10 @@ import {
   type CardWidgetKind,
   type DioramaAssemblyKind,
   type FrameRate,
+  type LayerEasing,
   type LayerEntrance,
+  type LayerExit,
+  type LayerLoopMotion,
   type LightingRig,
   type Material3DPreset,
   type RenderMode,
@@ -984,13 +990,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   ))}
                 </div>
 
-                {/* D. ENTRANCE & CONTINUOUS BEAT MOTION */}
+                {/* D. ENTRANCE, EASING CURVES, MARQUEE / LOOP & EXIT MOTION */}
                 <span className="m2m-label" style={{ marginTop: '2px' }}>
-                  ENTRANCE & BEAT MOTION
+                  ENTRANCE, EASING, LOOP & EXIT MOTION
                 </span>
-                <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px' }}>
                   <div>
-                    <label className="m2m-label">Entrance</label>
+                    <label className="m2m-label">Entrance Style</label>
                     <select
                       className="m2m-select"
                       value={selectedLayer.entrance}
@@ -1002,13 +1008,77 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     >
                       {layerEntranceSchema.options.map((en) => (
                         <option key={en} value={en}>
-                          {en}
+                          {en === 'marqueeScroll'
+                            ? 'marqueeScroll (Ticker)'
+                            : en === 'elasticPop'
+                            ? 'elasticPop (Bounce)'
+                            : en}
                         </option>
                       ))}
                     </select>
                   </div>
+
                   <div>
-                    <label className="m2m-label">Delay ({selectedLayer.delaySec.toFixed(2)}s)</label>
+                    <label className="m2m-label">Easing / Bounce Curve</label>
+                    <select
+                      className="m2m-select"
+                      value={selectedLayer.easing ?? 'auto'}
+                      onChange={(e) =>
+                        updateSelectedLayer('Changed layer easing curve', {
+                          easing: e.target.value as LayerEasing,
+                        })
+                      }
+                    >
+                      {layerEasingSchema.options.map((es) => (
+                        <option key={es} value={es}>
+                          {es === 'auto'
+                            ? 'Auto (Preset Default)'
+                            : es === 'easeOut'
+                            ? 'Ease Out (Decelerate)'
+                            : es === 'easeIn'
+                            ? 'Ease In (Accelerate)'
+                            : es === 'easeInOut'
+                            ? 'Ease In-Out (S-Curve)'
+                            : es === 'springGentle'
+                            ? 'Gentle Spring'
+                            : es === 'springBouncy'
+                            ? 'Bouncy Spring'
+                            : es === 'overshootSnap'
+                            ? 'Overshoot Snap'
+                            : es === 'elasticBounce'
+                            ? 'Elastic Rubber Bounce'
+                            : 'Linear'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>In Duration</span>
+                      <span className="m2m-mono">{(selectedLayer.entranceDurationSec ?? 0.55).toFixed(2)}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={2.5}
+                      step={0.05}
+                      value={selectedLayer.entranceDurationSec ?? 0.55}
+                      onChange={(e) =>
+                        updateSelectedLayer('Adjusted entrance duration', {
+                          entranceDurationSec: Number(e.target.value),
+                        })
+                      }
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>Start Delay</span>
+                      <span className="m2m-mono">{selectedLayer.delaySec.toFixed(2)}s</span>
+                    </div>
                     <input
                       type="range"
                       min={0}
@@ -1018,7 +1088,109 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                       onChange={(e) =>
                         updateSelectedLayer('Adjusted layer delay', { delaySec: Number(e.target.value) })
                       }
-                      style={{ width: '100%', marginTop: '8px' }}
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px' }}>
+                  <div>
+                    <label className="m2m-label">Continuous / Marquee</label>
+                    <select
+                      className="m2m-select"
+                      value={selectedLayer.loopMotion ?? 'none'}
+                      onChange={(e) =>
+                        updateSelectedLayer('Changed continuous loop motion', {
+                          loopMotion: e.target.value as LayerLoopMotion,
+                        })
+                      }
+                    >
+                      {layerLoopMotionSchema.options.map((lm) => (
+                        <option key={lm} value={lm}>
+                          {lm === 'none'
+                            ? 'None (Static Hold)'
+                            : lm === 'floatIdle'
+                            ? 'Float Hover (Up/Down)'
+                            : lm === 'pulseBreath'
+                            ? 'Breathing Pulse (Scale)'
+                            : lm === 'pendulumSway'
+                            ? 'Pendulum Sway (Tilt)'
+                            : lm === 'marqueeLeft'
+                            ? 'Marquee Ticker ← Left'
+                            : 'Marquee Ticker → Right'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', marginTop: '2px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>Loop Speed</span>
+                      <span className="m2m-mono">{(selectedLayer.loopSpeed ?? 1).toFixed(1)}×</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={3.5}
+                      step={0.1}
+                      value={selectedLayer.loopSpeed ?? 1}
+                      onChange={(e) =>
+                        updateSelectedLayer('Adjusted loop/marquee speed', {
+                          loopSpeed: Number(e.target.value),
+                        })
+                      }
+                      style={{ width: '100%', marginTop: '6px' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px' }}>
+                  <div>
+                    <label className="m2m-label">Exit Transition</label>
+                    <select
+                      className="m2m-select"
+                      value={selectedLayer.exitAnimation ?? 'none'}
+                      onChange={(e) =>
+                        updateSelectedLayer('Changed layer exit transition', {
+                          exitAnimation: e.target.value as LayerExit,
+                        })
+                      }
+                    >
+                      {layerExitSchema.options.map((ex) => (
+                        <option key={ex} value={ex}>
+                          {ex === 'none'
+                            ? 'None (Hold Until Cut)'
+                            : ex === 'fadeOut'
+                            ? 'Smooth Fade Out'
+                            : ex === 'slideUpOut'
+                            ? 'Slide Up Out'
+                            : ex === 'slideDownOut'
+                            ? 'Slide Down Out'
+                            : ex === 'scaleShrinkOut'
+                            ? 'Scale Shrink Out'
+                            : 'Blur Dissolve Out'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', marginTop: '2px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>Out Duration</span>
+                      <span className="m2m-mono">{(selectedLayer.exitDurationSec ?? 0.42).toFixed(2)}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={1.5}
+                      step={0.05}
+                      value={selectedLayer.exitDurationSec ?? 0.42}
+                      onChange={(e) =>
+                        updateSelectedLayer('Adjusted exit duration', {
+                          exitDurationSec: Number(e.target.value),
+                        })
+                      }
+                      style={{ width: '100%', marginTop: '6px' }}
                     />
                   </div>
                 </div>

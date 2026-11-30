@@ -546,9 +546,12 @@ export const AudioStudioSection: React.FC = () => {
               }
             >
               <option value="none">None (0 KB — Music Off)</option>
-              <option value="warmPulse">Analog Bass / Piano Loop (CC0 · ~410 KB)</option>
-              <option value="minimalPluck">Acoustic Marimba Loop (CC0 · 171 KB)</option>
-              <option value="editorialDrone">Cinema Pad / Felt Piano (CC0 · ~360 KB)</option>
+              <option value="warmPulse">Analog Bass Groove (CC0 · 395 KB)</option>
+              <option value="pianoChord">Genesis Piano Chords (CC0 · 439 KB)</option>
+              <option value="minimalPluck">Marimba Pluck I (CC0 · 171 KB)</option>
+              <option value="acousticMarimba">Marimba Melodic II (CC0 · 169 KB)</option>
+              <option value="editorialDrone">Cinematic Euphoria Pad (CC0 · 457 KB)</option>
+              <option value="electricChill">Warm Felt Piano & Tape (CC0 · 277 KB)</option>
               <option value="lofiChord">Holizna Lo-Fi Electric Piano (CC0 · 545 KB)</option>
             </select>
           </div>
@@ -570,6 +573,103 @@ export const AudioStudioSection: React.FC = () => {
                   {b} BPM
                 </option>
               ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Music Transitions: Fade-In, Fade-Out, Envelope Curve & Beat-Cut Swell/Dip */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            padding: '7px 8px',
+            borderRadius: 'var(--m2m-radius-xs)',
+            background: 'var(--m2m-bg-inset)',
+            border: '1px solid var(--m2m-border-subtle)',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+              <span style={{ color: 'var(--m2m-text-secondary)' }}>Music Fade-In</span>
+              <span className="m2m-mono">{(doc.audio.musicFadeInSec ?? 0.8).toFixed(1)}s</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={5}
+              step={0.1}
+              value={doc.audio.musicFadeInSec ?? 0.8}
+              onChange={(e) =>
+                mutateDoc('change_music_fade_in', 'Adjusted music fade-in duration', (d) => ({
+                  ...d,
+                  audio: { ...d.audio, musicFadeInSec: Number(e.target.value) },
+                }))
+              }
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+              <span style={{ color: 'var(--m2m-text-secondary)' }}>Music Fade-Out</span>
+              <span className="m2m-mono">{(doc.audio.musicFadeOutSec ?? 1.6).toFixed(1)}s</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={6}
+              step={0.1}
+              value={doc.audio.musicFadeOutSec ?? 1.6}
+              onChange={(e) =>
+                mutateDoc('change_music_fade_out', 'Adjusted music fade-out duration', (d) => ({
+                  ...d,
+                  audio: { ...d.audio, musicFadeOutSec: Number(e.target.value) },
+                }))
+              }
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          <div>
+            <label className="m2m-label">Fade Curve</label>
+            <select
+              className="m2m-select"
+              value={doc.audio.musicFadeCurve ?? 'sCurve'}
+              onChange={(e) =>
+                mutateDoc('change_music_fade_curve', `Changed music fade curve to ${e.target.value}`, (d) => ({
+                  ...d,
+                  audio: {
+                    ...d.audio,
+                    musicFadeCurve: e.target.value as 'sCurve' | 'linear' | 'cinematicSwell',
+                  },
+                }))
+              }
+            >
+              <option value="sCurve">Smooth S-Curve</option>
+              <option value="cinematicSwell">Cinematic Slow Swell</option>
+              <option value="linear">Linear Ramp</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="m2m-label">Cut Transition</label>
+            <select
+              className="m2m-select"
+              value={doc.audio.beatTransitionStyle ?? 'subtleDip'}
+              onChange={(e) =>
+                mutateDoc('change_music_cut_trans', `Changed music cut transition to ${e.target.value}`, (d) => ({
+                  ...d,
+                  audio: {
+                    ...d.audio,
+                    beatTransitionStyle: e.target.value as 'none' | 'subtleDip' | 'riserSwell',
+                  },
+                }))
+              }
+            >
+              <option value="subtleDip">Subtle Cut Dip (-18%)</option>
+              <option value="riserSwell">Cinematic Cut Swell (+16%)</option>
+              <option value="none">Flat Continuous</option>
             </select>
           </div>
         </div>

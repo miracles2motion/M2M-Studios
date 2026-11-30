@@ -104,9 +104,29 @@ export function renderInlineChatMarkdown(raw: string): React.ReactNode[] {
   return nodes;
 }
 
+function parsePipeRowCells(line: string): string[] {
+  let inner = line.trim();
+  if (inner.startsWith('|')) inner = inner.slice(1);
+  if (inner.endsWith('|')) inner = inner.slice(0, -1);
+  return inner.split('|').map((c) => c.trim());
+}
+
+function isMarkdownTableSeparatorRow(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
+  const cells = parsePipeRowCells(trimmed);
+  return cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
+function isLikelyMarkdownTableRow(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.startsWith('|') && (trimmed.match(/\|/g) ?? []).length >= 2;
+}
+
 /**
  * Clean Studio Markdown Renderer for AI Co-Director & User Chat Bubbles:
  *  - Headings (`#`, `##`, `###`)
+ *  - GFM Pipe Tables (`| Col A | Col B |\n|---|---|`) -> Styled Studio UI Tables
  *  - Horizontal rules (`---`, `***`)
  *  - Bullet & numbered/range lists (`- `, `* `, `1. `, `1–3: `)
  *  - Stage apply receipt pills (`✓ Applied to stage ...`)
@@ -119,7 +139,121 @@ export const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ text }) => {
   const lines = normalized.split('\n');
   const blocks: React.ReactNode[] = [];
   let listItems: Array<{ bullet: string; content: string }> = [];
+  let tableLines: string[] = [];
   let blockKey = 0;
+
+  const flushTable = () => {
+    if (tableLines.length === 0) return;
+    const rawRows = tableLines;
+    tableLines = [];
+
+    // Need at least 2 rows (or 1 header + separator) to treat as a structured table
+    if (rawRows.length < 2) {
+      blocks.push(
+        <p key={`p_${blockKey++}`} style={{ margin: 0, lineHeight: 1.48 }}>
+          {renderInlineChatMarkdown(rawRows[0])}
+        </p>
+      );
+      return;
+    }
+
+    const sepIdx = rawRows.findIndex((r) => isMarkdownTableSeparatorRow(r));
+    const headerCells = parsePipeRowCells(rawRows[0]);
+    const alignments: Array<'left' | 'center' | 'right'> =
+      sepIdx >= 0
+        ? parsePipeRowCells(rawRows[sepIdx]).map((c) => {
+            if (c.startsWith(':') && c.endsWith(':')) return 'center';
+            if (c.endsWith(':')) return 'right';
+            return 'left';
+          })
+        : headerCells.map(() => 'left');
+
+    const bodyRawRows = rawRows.filter((_, idx) => idx !== 0 && idx !== sepIdx);
+    const colCount = Math.max(
+      headerCells.length,
+      ...bodyRawRows.map((r) => parsePipeRowCells(r).length)
+    );
+
+    blocks.push(
+      <div
+        key={`tbl_${blockKey++}`}
+        style={{
+          width: '100%',
+          overflowX: 'auto',
+          margin: '4px 0',
+          borderRadius: 'var(--m2m-radius-sm)',
+          border: '1px solid var(--m2m-border-default)',
+          background: 'var(--m2m-bg-elevated)',
+        }}
+      >
+        <table
+          style={{
+            width: '100%',
+            borderCollapse: 'collapse',
+            fontSize: '11.5px',
+            lineHeight: 1.42,
+          }}
+        >
+          <thead>
+            <tr
+              style={{
+                background: 'var(--m2m-bg-inset)',
+                borderBottom: '1px solid var(--m2m-border-default)',
+              }}
+            >
+              {Array.from({ length: colCount }).map((_, cIdx) => (
+                <th
+                  key={`th_${cIdx}`}
+                  style={{
+                    padding: '6px 9px',
+                    textAlign: alignments[cIdx] ?? 'left',
+                    fontWeight: 700,
+                    fontSize: '11px',
+                    color: 'var(--m2m-text-primary)',
+                    borderRight:
+                      cIdx < colCount - 1 ? '1px solid var(--m2m-border-subtle)' : undefined,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {renderInlineChatMarkdown(headerCells[cIdx] ?? '')}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {bodyRawRows.map((rowStr, rIdx) => {
+              const cells = parsePipeRowCells(rowStr);
+              return (
+                <tr
+                  key={`tr_${rIdx}`}
+                  style={{
+                    background: rIdx % 2 === 1 ? 'var(--m2m-bg-inset)' : 'transparent',
+                    borderTop: rIdx > 0 ? '1px solid var(--m2m-border-subtle)' : undefined,
+                  }}
+                >
+                  {Array.from({ length: colCount }).map((_, cIdx) => (
+                    <td
+                      key={`td_${rIdx}_${cIdx}`}
+                      style={{
+                        padding: '6px 9px',
+                        textAlign: alignments[cIdx] ?? 'left',
+                        color: 'var(--m2m-text-secondary)',
+                        verticalAlign: 'top',
+                        borderRight:
+                          cIdx < colCount - 1 ? '1px solid var(--m2m-border-subtle)' : undefined,
+                      }}
+                    >
+                      {renderInlineChatMarkdown(cells[cIdx] ?? '')}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
 
   const flushList = () => {
     if (listItems.length === 0) return;
@@ -168,9 +302,19 @@ export const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ text }) => {
     const trimmed = rawLine.trim();
 
     if (!trimmed) {
+      flushTable();
       flushList();
       continue;
     }
+
+    // Markdown pipe table row (`| Col 1 | Col 2 |` or `| --- | --- |`)
+    if (isLikelyMarkdownTableRow(trimmed) || (tableLines.length > 0 && isMarkdownTableSeparatorRow(trimmed))) {
+      flushList();
+      tableLines.push(trimmed);
+      continue;
+    }
+
+    flushTable();
 
     // Horizontal rule (`---`, `***`, `___`)
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
@@ -261,6 +405,7 @@ export const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ text }) => {
     );
   }
 
+  flushTable();
   flushList();
 
   return (

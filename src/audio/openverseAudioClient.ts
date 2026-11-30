@@ -44,85 +44,80 @@ export const DEFAULT_CC0_CINEMA_WHOOSH: CuratedCc0LoopDescriptor = {
 
 /**
  * Verified HTTP-200 + `Access-Control-Allow-Origin: *` real producer-recorded CC0 1.0 loops (`169 KB - 545 KB`).
+ * Strictly 1-to-1 per `musicBed` preset (decoupled from `stageMood` so changing backgrounds NEVER swaps your music!).
  * Lazy-loaded ONLY when `doc.audio.musicBed !== 'none'`; 0 bytes downloaded while Sound is OFF.
  */
 export function resolveCuratedCc0MusicLoop(
   musicBed: MotionDoc['audio']['musicBed'],
-  stageMood: MotionDoc['background']['stageMood']
+  _stageMood?: MotionDoc['background']['stageMood']
 ): CuratedCc0LoopDescriptor | null {
   if (musicBed === 'none') return null;
 
-  const isLightOrEditorial =
-    stageMood === 'editorialIvory' ||
-    stageMood === 'warmPaper' ||
-    stageMood === 'alabasterGrid' ||
-    stageMood === 'studioCyclorama';
-
   switch (musicBed) {
     case 'warmPulse':
-      return isLightOrEditorial
-        ? {
-            title: 'Genesis Piano Chord Loop (Am · 98 BPM)',
-            creator: 'AudioWay',
-            url: 'https://cdn.freesound.org/previews/500/500933_9565159-hq.mp3',
-            sizeKb: 439,
-            license: 'CC0 1.0',
-          }
-        : {
-            title: 'Analog Bass Groove Loop',
-            creator: 'Johnnie_Holiday',
-            url: 'https://cdn.freesound.org/previews/683/683848_4819210-hq.mp3',
-            sizeKb: 395,
-            license: 'CC0 1.0',
-          };
+      return {
+        title: 'City Wind Warm Synth Pulse',
+        creator: 'Stereo Surgeon',
+        url: 'https://cdn.freesound.org/previews/345/345004_2297168-hq.mp3',
+        sizeKb: 465,
+        license: 'CC0 1.0',
+      };
+    case 'analogGroove':
+      return {
+        title: 'Analog Bass Groove Loop',
+        creator: 'Johnnie_Holiday',
+        url: 'https://cdn.freesound.org/previews/683/683848_4819210-hq.mp3',
+        sizeKb: 395,
+        license: 'CC0 1.0',
+      };
+    case 'pianoChord':
+      return {
+        title: 'Genesis Piano Chord Loop (Am · 98 BPM)',
+        creator: 'AudioWay',
+        url: 'https://cdn.freesound.org/previews/500/500933_9565159-hq.mp3',
+        sizeKb: 439,
+        license: 'CC0 1.0',
+      };
     case 'minimalPluck':
-      return isLightOrEditorial
-        ? {
-            title: 'Acoustic Marimba Loop II',
-            creator: 'BrickDeveloper171',
-            url: 'https://cdn.freesound.org/previews/521/521391_11351035-hq.mp3',
-            sizeKb: 169,
-            license: 'CC0 1.0',
-          }
-        : {
-            title: 'Acoustic Marimba Pluck Loop',
-            creator: 'BrickDeveloper171',
-            url: 'https://cdn.freesound.org/previews/521/521390_11351035-hq.mp3',
-            sizeKb: 171,
-            license: 'CC0 1.0',
-          };
+      return {
+        title: 'Acoustic Marimba Pluck Loop I',
+        creator: 'BrickDeveloper171',
+        url: 'https://cdn.freesound.org/previews/521/521390_11351035-hq.mp3',
+        sizeKb: 171,
+        license: 'CC0 1.0',
+      };
+    case 'acousticMarimba':
+      return {
+        title: 'Acoustic Marimba Melodic Loop II',
+        creator: 'BrickDeveloper171',
+        url: 'https://cdn.freesound.org/previews/521/521391_11351035-hq.mp3',
+        sizeKb: 169,
+        license: 'CC0 1.0',
+      };
     case 'editorialDrone':
-      return isLightOrEditorial
-        ? {
-            title: 'Emotional Studio Piano Bed',
-            creator: 'Xinematix',
-            url: 'https://cdn.freesound.org/previews/491/491285_4882128-hq.mp3',
-            sizeKb: 277,
-            license: 'CC0 1.0',
-          }
-        : {
-            title: 'Cinematic Euphoria Pad Loop',
-            creator: 'djgriffin',
-            url: 'https://cdn.freesound.org/previews/208/208815_45941-hq.mp3',
-            sizeKb: 457,
-            license: 'CC0 1.0',
-          };
+      return {
+        title: 'Cinematic Euphoria Pad Loop',
+        creator: 'djgriffin',
+        url: 'https://cdn.freesound.org/previews/208/208815_45941-hq.mp3',
+        sizeKb: 457,
+        license: 'CC0 1.0',
+      };
     case 'lofiChord':
-      return isLightOrEditorial
-        ? {
-            title: 'Warm Lo-Fi Tape Loop',
-            creator: 'Freesound CC0',
-            url: 'https://cdn.freesound.org/previews/508/508368_11009121-hq.mp3',
-            sizeKb: 442,
-            license: 'CC0 1.0',
-          }
-        : {
-            title: 'Chill Lo-Fi Electric Piano Loop',
-            creator: 'holizna',
-            url: 'https://cdn.freesound.org/previews/629/629170_12574855-hq.mp3',
-            sizeKb: 545,
-            license: 'CC0 1.0',
-          };
+      return {
+        title: 'Chill Lo-Fi Electric Piano Loop',
+        creator: 'holizna',
+        url: 'https://cdn.freesound.org/previews/629/629170_12574855-hq.mp3',
+        sizeKb: 545,
+        license: 'CC0 1.0',
+      };
+    case 'electricChill':
+      return {
+        title: 'Warm Felt Piano & Tape Bed',
+        creator: 'Xinematix',
+        url: 'https://cdn.freesound.org/previews/491/491285_4882128-hq.mp3',
+        sizeKb: 277,
+        license: 'CC0 1.0',
+      };
     default:
       return null;
   }

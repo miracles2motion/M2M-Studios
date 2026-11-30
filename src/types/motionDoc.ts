@@ -263,9 +263,57 @@ export const layerEntranceSchema = z.enum([
   'slideDown',
   'dropBounce',
   'popSpring',
+  'elasticPop',
+  'marqueeScroll',
   'none',
 ]);
 export type LayerEntrance = z.infer<typeof layerEntranceSchema>;
+
+export const layerEasingSchema = z.enum([
+  'auto',
+  'linear',
+  'easeIn',
+  'easeOut',
+  'easeInOut',
+  'springGentle',
+  'springBouncy',
+  'overshootSnap',
+  'elasticBounce',
+]);
+export type LayerEasing = z.infer<typeof layerEasingSchema>;
+
+export const layerExitSchema = z.enum([
+  'none',
+  'fadeOut',
+  'slideUpOut',
+  'slideDownOut',
+  'scaleShrinkOut',
+  'blurDissolveOut',
+]);
+export type LayerExit = z.infer<typeof layerExitSchema>;
+
+export const layerLoopMotionSchema = z.enum([
+  'none',
+  'floatIdle',
+  'pulseBreath',
+  'pendulumSway',
+  'marqueeLeft',
+  'marqueeRight',
+]);
+export type LayerLoopMotion = z.infer<typeof layerLoopMotionSchema>;
+
+export const musicBedSchema = z.enum([
+  'none',
+  'warmPulse',
+  'minimalPluck',
+  'editorialDrone',
+  'lofiChord',
+  'pianoChord',
+  'analogGroove',
+  'acousticMarimba',
+  'electricChill',
+]);
+export type MusicBedPreset = z.infer<typeof musicBedSchema>;
 
 export const textRoleSchema = z.enum(['hero', 'title', 'subtitle', 'caption', 'monoLabel']);
 export type TextRole = z.infer<typeof textRoleSchema>;
@@ -303,6 +351,12 @@ export const stageLayerSchema = z.object({
   opacity: z.number().min(0).max(1).default(1),
   cardChrome: z.enum(['glass', 'solid', 'minimal']).default('glass'),
   entrance: layerEntranceSchema.default('wordBlurRise'),
+  easing: layerEasingSchema.default('auto'),
+  entranceDurationSec: z.number().min(0.1).max(3.5).default(0.55),
+  exitAnimation: layerExitSchema.default('none'),
+  exitDurationSec: z.number().min(0.1).max(2.5).default(0.42),
+  loopMotion: layerLoopMotionSchema.default('none'),
+  loopSpeed: z.number().min(0.1).max(4.0).default(1.0),
   delaySec: z.number().min(0).max(8).default(0),
   morphId: z.string().max(40).optional(),
   locked: z.boolean().default(false),
@@ -481,8 +535,14 @@ export const motionDocSchema = z.object({
       soundPack: soundPackSchema.default('silent'),
       sfxVolume: z.number().min(0).max(1).default(0.82),
       bpm: z.union([z.literal(97), z.literal(110), z.literal(120), z.literal(128)]).default(120),
-      musicBed: z.enum(['none', 'warmPulse', 'minimalPluck', 'editorialDrone', 'lofiChord']).default('none'),
+      musicBed: musicBedSchema.default('none'),
       musicVolume: z.number().min(0).max(1).default(0.35),
+      musicFadeInSec: z.number().min(0).max(8).default(0.8),
+      musicFadeOutSec: z.number().min(0).max(8).default(1.6),
+      musicFadeCurve: z.enum(['sCurve', 'linear', 'cinematicSwell']).default('sCurve'),
+      beatTransitionStyle: z.enum(['none', 'subtleDip', 'riserSwell']).default('subtleDip'),
+      musicSearchQuery: z.string().max(120).default(''),
+      sfxSearchQuery: z.string().max(120).default(''),
       voiceoverEnabled: z.boolean().default(false),
       voiceoverVolume: z.number().min(0).max(1).default(0.95),
       metronomeEnabled: z.boolean().default(false),
