@@ -1,0 +1,420 @@
+{
+  "generatedAt": "2026-12-01T16:56:46.880Z",
+  "network": "No live AI provider calls; all transport probes use mocked fetch.",
+  "versions": {
+    "legacy_863ef20": {
+      "composition": {
+        "input": [
+          {
+            "id": "v-body",
+            "x": 74,
+            "y": 50,
+            "widthPct": 18,
+            "scale": 1
+          },
+          {
+            "id": "v-window",
+            "x": 74,
+            "y": 50,
+            "widthPct": 8,
+            "scale": 1
+          },
+          {
+            "id": "v-fin-left",
+            "x": 68,
+            "y": 50,
+            "widthPct": 10,
+            "scale": 1
+          },
+          {
+            "id": "v-fin-right",
+            "x": 80,
+            "y": 50,
+            "widthPct": 10,
+            "scale": 1
+          }
+        ],
+        "healed": [
+          {
+            "id": "v-body",
+            "x": 74,
+            "y": 23.3,
+            "widthPct": 18,
+            "scale": 1
+          },
+          {
+            "id": "v-window",
+            "x": 74,
+            "y": 41.1,
+            "widthPct": 8,
+            "scale": 1
+          },
+          {
+            "id": "v-fin-left",
+            "x": 68,
+            "y": 58.9,
+            "widthPct": 10,
+            "scale": 1
+          },
+          {
+            "id": "v-fin-right",
+            "x": 80,
+            "y": 76.7,
+            "widthPct": 10,
+            "scale": 1
+          }
+        ],
+        "mutations": [
+          "Beat 1: separated vertically overlapping layers with clean optical breathing room"
+        ],
+        "score": 100
+      },
+      "replay3DRemoval": {
+        "ok": true,
+        "before": {
+          "text": 12,
+          "widget": 0,
+          "vector": 0,
+          "model3d": 12
+        },
+        "after": {
+          "text": 12,
+          "widget": 11,
+          "vector": 1,
+          "model3d": 0
+        },
+        "undoRecordedAfterRemoval": true,
+        "parserWarnings": []
+      },
+      "invalidCompile": {
+        "ok": false,
+        "hasDoc": false,
+        "warnings": [
+          "null-required (MotionVideo/config): required field \"/config\" cannot be null — signature: MotionVideo(title*: string, config*: StageConfig, beats*: array, brandPalette: BrandPalette, audioMix: AudioMix, safeZoneFit: SafeZoneFit, voiceConfig: VoiceConfig)"
+        ],
+        "appWouldReachStageBranch": true
+      },
+      "unrelatedAudioEditLosesTextProperties": {
+        "ok": true,
+        "changes": [
+          {
+            "property": "id",
+            "before": "custom-title",
+            "after": "l1_1"
+          },
+          {
+            "property": "locked",
+            "before": true,
+            "after": false
+          },
+          {
+            "property": "groupId",
+            "before": "owner-group"
+          },
+          {
+            "property": "soundCue",
+            "before": "successChime",
+            "after": "auto"
+          },
+          {
+            "property": "soundVolume",
+            "before": 0.25,
+            "after": 1
+          },
+          {
+            "property": "soundPitch",
+            "before": 1.3,
+            "after": 1
+          },
+          {
+            "property": "heightScale",
+            "before": 1.4,
+            "after": 1
+          },
+          {
+            "property": "exitDurationSec",
+            "before": 1.7,
+            "after": 0.42
+          }
+        ]
+      },
+      "guardIntents": {
+        "negativeDeleteInstructionRejected": false,
+        "approvedContextReplacementRejected": true,
+        "correctSecondVectorResizeRejected": true,
+        "resizeReason": "The agent response did not actually increase keep-a; I preserved the previous stage instead of reporting false success."
+      },
+      "perBeatBackground": {
+        "advertised": "electricGradient",
+        "ok": true,
+        "actual": {
+          "enabled": true,
+          "stageMood": "warmPaper",
+          "family": "grid",
+          "preset": "swissHairlineGrid"
+        }
+      },
+      "vision": {
+        "metaAttachmentEnabled": false,
+        "nvidiaAttachmentEnabled": false,
+        "noImagePromptStillSaysCanSee": true
+      },
+      "promptSizes": {
+        "blankChars": 46119,
+        "showcaseChars": 65839,
+        "blankApproxTokensAt4Chars": 11530,
+        "showcaseApproxTokensAt4Chars": 16460,
+        "note": "Character-based estimate, not a provider tokenizer measurement."
+      },
+      "firstShowcaseReplay": {
+        "rawRoot": "root = MotionVideo(\"Vector Tool — Full Power Showcase\", cfg, [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16], palette, audio)",
+        "definedBeats": [
+          "b8",
+          "b9",
+          "b10",
+          "b11",
+          "b12",
+          "b13",
+          "b14",
+          "b15",
+          "b16"
+        ],
+        "ok": true,
+        "compiledBeats": 10,
+        "warnings": []
+      },
+      "durationContracts": {
+        "30": "USER EXPLICITLY REQUESTED A ~30-SECOND VIDEO:\n- You MUST generate 7 to 8 real story beats averaging ~4.0s each so the sum of `durationSec` across all beats equals ~30.0s!\n- Put `root = MotionVideo(..., cfg, [b1, ..., b7])` (or `root = StoryboardBlueprint(..., [s1, ..., s7])`) FIRST on line 1 so every beat streams cleanly.\n- STRICT BAN ON META-JOKES: NEVER write headlines or voiceover talking about \"You asked for 30 seconds\" or \"Standard beats average three seconds\"! Every single beat must deliver real substantive content about the user's actual topic!",
+        "60": "USER EXPLICITLY REQUESTED A ~60-SECOND VIDEO:\n- You MUST generate 13 to 16 real story beats averaging ~4.1s each so the sum of `durationSec` across all beats equals ~60.0s!\n- Put `root = MotionVideo(..., cfg, [b1, ..., b13])` (or `root = StoryboardBlueprint(..., [s1, ..., s13])`) FIRST on line 1 so every beat streams cleanly.\n- STRICT BAN ON META-JOKES: NEVER write headlines or voiceover talking about \"You asked for 60 seconds\" or \"Standard beats average three seconds\"! Every single beat must deliver real substantive content about the user's actual topic!",
+        "90": "USER EXPLICITLY REQUESTED A ~90-SECOND VIDEO:\n- You MUST generate 20 to 18 real story beats averaging ~4.7s each so the sum of `durationSec` across all beats equals ~90.0s!\n- Put `root = MotionVideo(..., cfg, [b1, ..., b20])` (or `root = StoryboardBlueprint(..., [s1, ..., s20])`) FIRST on line 1 so every beat streams cleanly.\n- STRICT BAN ON META-JOKES: NEVER write headlines or voiceover talking about \"You asked for 90 seconds\" or \"Standard beats average three seconds\"! Every single beat must deliver real substantive content about the user's actual topic!",
+        "120": "USER EXPLICITLY REQUESTED A ~120-SECOND VIDEO:\n- You MUST generate 26 to 18 real story beats averaging ~5.5s each so the sum of `durationSec` across all beats equals ~120.0s!\n- Put `root = MotionVideo(..., cfg, [b1, ..., b26])` (or `root = StoryboardBlueprint(..., [s1, ..., s26])`) FIRST on line 1 so every beat streams cleanly.\n- STRICT BAN ON META-JOKES: NEVER write headlines or voiceover talking about \"You asked for 120 seconds\" or \"Standard beats average three seconds\"! Every single beat must deliver real substantive content about the user's actual topic!"
+      },
+      "deterministicFallbacks": {
+        "sharedGenericLine": true,
+        "differentVisualBriefsProduceIdenticalStageCode": true,
+        "fallbackAssembly": "SdfHardwarePod"
+      }
+    },
+    "released_v0_07_80": {
+      "composition": {
+        "input": [
+          {
+            "id": "v-body",
+            "x": 74,
+            "y": 50,
+            "widthPct": 18,
+            "scale": 1
+          },
+          {
+            "id": "v-window",
+            "x": 74,
+            "y": 50,
+            "widthPct": 8,
+            "scale": 1
+          },
+          {
+            "id": "v-fin-left",
+            "x": 68,
+            "y": 50,
+            "widthPct": 10,
+            "scale": 1
+          },
+          {
+            "id": "v-fin-right",
+            "x": 80,
+            "y": 50,
+            "widthPct": 10,
+            "scale": 1
+          }
+        ],
+        "healed": [
+          {
+            "id": "v-body",
+            "x": 74,
+            "y": 50,
+            "widthPct": 18,
+            "scale": 1
+          },
+          {
+            "id": "v-window",
+            "x": 74,
+            "y": 50,
+            "widthPct": 8,
+            "scale": 1
+          },
+          {
+            "id": "v-fin-left",
+            "x": 68,
+            "y": 50,
+            "widthPct": 10,
+            "scale": 1
+          },
+          {
+            "id": "v-fin-right",
+            "x": 80,
+            "y": 50,
+            "widthPct": 10,
+            "scale": 1
+          }
+        ],
+        "mutations": [],
+        "score": 82
+      },
+      "replay3DRemoval": {
+        "ok": true,
+        "before": {
+          "text": 12,
+          "widget": 0,
+          "vector": 0,
+          "model3d": 12
+        },
+        "after": {
+          "text": 12,
+          "widget": 11,
+          "vector": 1,
+          "model3d": 0
+        },
+        "undoRecordedAfterRemoval": true,
+        "parserWarnings": []
+      },
+      "invalidCompile": {
+        "ok": false,
+        "hasDoc": false,
+        "warnings": [
+          "null-required (MotionVideo/config): required field \"/config\" cannot be null — signature: MotionVideo(title*: string, config*: StageConfig, beats*: array, brandPalette: BrandPalette, audioMix: AudioMix, safeZoneFit: SafeZoneFit, voiceConfig: VoiceConfig, vectorEdits: array)"
+        ],
+        "appWouldReachStageBranch": true
+      },
+      "unrelatedAudioEditLosesTextProperties": {
+        "ok": true,
+        "changes": [
+          {
+            "property": "id",
+            "before": "custom-title",
+            "after": "l1_1"
+          },
+          {
+            "property": "locked",
+            "before": true,
+            "after": false
+          },
+          {
+            "property": "groupId",
+            "before": "owner-group"
+          },
+          {
+            "property": "soundCue",
+            "before": "successChime",
+            "after": "auto"
+          },
+          {
+            "property": "soundVolume",
+            "before": 0.25,
+            "after": 1
+          },
+          {
+            "property": "soundPitch",
+            "before": 1.3,
+            "after": 1
+          },
+          {
+            "property": "heightScale",
+            "before": 1.4,
+            "after": 1
+          },
+          {
+            "property": "exitDurationSec",
+            "before": 1.7,
+            "after": 0.42
+          }
+        ]
+      },
+      "guardIntents": {
+        "negativeDeleteInstructionRejected": false,
+        "approvedContextReplacementRejected": true,
+        "correctSecondVectorResizeRejected": true,
+        "resizeReason": "The agent response did not actually increase keep-a; I preserved the previous stage instead of reporting false success."
+      },
+      "perBeatBackground": {
+        "advertised": "electricGradient",
+        "ok": true,
+        "actual": {
+          "enabled": true,
+          "stageMood": "warmPaper",
+          "family": "grid",
+          "preset": "swissHairlineGrid"
+        }
+      },
+      "vision": {
+        "metaAttachmentEnabled": false,
+        "nvidiaAttachmentEnabled": false,
+        "noImagePromptStillSaysCanSee": true
+      },
+      "promptSizes": {
+        "blankChars": 48384,
+        "showcaseChars": 110711,
+        "blankApproxTokensAt4Chars": 12096,
+        "showcaseApproxTokensAt4Chars": 27678,
+        "note": "Character-based estimate, not a provider tokenizer measurement."
+      },
+      "firstShowcaseReplay": {
+        "rawRoot": "root = MotionVideo(\"Vector Tool — Full Power Showcase\", cfg, [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16], palette, audio)",
+        "definedBeats": [
+          "b8",
+          "b9",
+          "b10",
+          "b11",
+          "b12",
+          "b13",
+          "b14",
+          "b15",
+          "b16"
+        ],
+        "ok": true,
+        "compiledBeats": 10,
+        "warnings": []
+      },
+      "durationContracts": {
+        "30": "USER EXPLICITLY REQUESTED A ~30-SECOND VIDEO:\n- You MUST generate 7 to 8 real story beats averaging ~4.0s each so the sum of `durationSec` across all beats equals ~30.0s!\n- Put `root = MotionVideo(..., cfg, [b1, ..., b7])` (or `root = StoryboardBlueprint(..., [s1, ..., s7])`) FIRST on line 1 so every beat streams cleanly.\n- STRICT BAN ON META-JOKES: NEVER write headlines or voiceover talking about \"You asked for 30 seconds\" or \"Standard beats average three seconds\"! Every single beat must deliver real substantive content about the user's actual topic!",
+        "60": "USER EXPLICITLY REQUESTED A ~60-SECOND VIDEO:\n- You MUST generate 13 to 16 real story beats averaging ~4.1s each so the sum of `durationSec` across all beats equals ~60.0s!\n- Put `root = MotionVideo(..., cfg, [b1, ..., b13])` (or `root = StoryboardBlueprint(..., [s1, ..., s13])`) FIRST on line 1 so every beat streams cleanly.\n- STRICT BAN ON META-JOKES: NEVER write headlines or voiceover talking about \"You asked for 60 seconds\" or \"Standard beats average three seconds\"! Every single beat must deliver real substantive content about the user's actual topic!",
+        "90": "USER EXPLICITLY REQUESTED A ~90-SECOND VIDEO:\n- You MUST generate 20 to 18 real story beats averaging ~4.7s each so the sum of `durationSec` across all beats equals ~90.0s!\n- Put `root = MotionVideo(..., cfg, [b1, ..., b20])` (or `root = StoryboardBlueprint(..., [s1, ..., s20])`) FIRST on line 1 so every beat streams cleanly.\n- STRICT BAN ON META-JOKES: NEVER write headlines or voiceover talking about \"You asked for 90 seconds\" or \"Standard beats average three seconds\"! Every single beat must deliver real substantive content about the user's actual topic!",
+        "120": "USER EXPLICITLY REQUESTED A ~120-SECOND VIDEO:\n- You MUST generate 26 to 18 real story beats averaging ~5.5s each so the sum of `durationSec` across all beats equals ~120.0s!\n- Put `root = MotionVideo(..., cfg, [b1, ..., b26])` (or `root = StoryboardBlueprint(..., [s1, ..., s26])`) FIRST on line 1 so every beat streams cleanly.\n- STRICT BAN ON META-JOKES: NEVER write headlines or voiceover talking about \"You asked for 120 seconds\" or \"Standard beats average three seconds\"! Every single beat must deliver real substantive content about the user's actual topic!"
+      },
+      "deterministicFallbacks": {
+        "sharedGenericLine": true,
+        "differentVisualBriefsProduceIdenticalStageCode": true,
+        "fallbackAssembly": "SdfHardwarePod"
+      },
+      "vectorSettingsConflict": {
+        "stringWasChanged": true,
+        "ok": true,
+        "requestedTupleX": 65,
+        "actualX": 50
+      },
+      "vectorBounds": {
+        "declaredSafe": true,
+        "reportedWidthPct": 20,
+        "renderedGeometryWidthPct": 200
+      },
+      "concurrentEdit": {
+        "titleAfterUserEdit": "User live edit",
+        "titleAfterStaleAgentCommit": "Audit Base"
+      },
+      "crossProjectCommit": {
+        "activeProjectId": "other-project",
+        "expectedTitle": "Other project",
+        "actualTitle": "Audit Base"
+      },
+      "nonSseProviderReply": {
+        "ok": false,
+        "error": "empty_stream",
+        "rawLength": 0
+      },
+      "sseErrorCode": {
+        "originalCode": "context_length_exceeded",
+        "actualCode": "stream_exception",
+        "actualHttpStatus": null
+      }
+    }
+  }
+}

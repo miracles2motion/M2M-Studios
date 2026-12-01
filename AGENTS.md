@@ -16,3 +16,11 @@
 - The proposal to remove preinstalled 3D objects is NOT final approval. Do not remove catalog objects, renderers, Three.js dependencies, templates or compatibility for saved projects until the owner reviews the audit and explicitly authorizes building.
 - Do not begin the proposed bug-fix/creativity upgrade implementation during the audit. Version/release bookkeeping and audit documentation are authorized now.
 - Raw attached projects remain in the workspace uploads directory, outside the repository. Commit only redacted findings and minimal supporting excerpts, not raw conversations, inline media or credentials.
+
+## Audit Handoff
+
+- Phase 4 source is pushed as `c0bafa5`, tag `v0.07.80`. The subsequent `v0.07.81` delivery is documentation/evidence/version bookkeeping, not implementation of the proposed fixes.
+- The completed report records F01-F20 and an approval-gated build order. Read it and its reproduction evidence before changing agent behavior or retiring 3D.
+- Highest-priority reproduced issues include stale/cross-project agent commits, non-vector property/lock loss, misleading applied status, and ambiguous regex authorization. Preserve user work before increasing creative autonomy.
+- The old vector auto-healer's art-separation behavior is already prevented by Phase 4. Do not reintroduce it or misdiagnose Undo-restored 3D as failed removal.
+- Await owner approval and scope selection for 3D retirement. Keep the two pre-existing hook/script executable-bit changes untouched unless the owner authorizes that infrastructure fix.
