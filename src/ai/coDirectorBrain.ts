@@ -130,13 +130,13 @@ export function parseCoDirectorStream(raw: string): ParsedCoDirectorTurn {
 }
 
 export function runKeylessCoDirectorTurn(opts: { userPrompt: string; doc: MotionDoc; selectedBeatId: string | null; hasKey: boolean }): { replyText: string; actionKind: CoDirectorActionKind; mutatedDoc?: MotionDoc; openUiCardCode?: string } {
-  const command = opts.userPrompt.trim().replace(/[.!]+$/, '').toLowerCase().replace(/^please\s+/, '').replace(/\s+please$/, '');
+  const command = opts.userPrompt.trim().replace(/[.!]+$/, '').toLowerCase().replace(/^(?:okay|ok)[,\s]+/, '').replace(/^please\s+/, '').replace(/(?:\s+(?:please|now))+$/, '');
   let patch: Partial<MotionDoc['audio']> | undefined;
   if (/^(?:mute|silence|turn off) (?:all )?(?:audio|sound)$/.test(command)) patch = { sfxEnabled: false, musicEnabled: false, voiceoverEnabled: false, metronomeEnabled: false };
   else if (/^(?:restore|unmute|turn on) all (?:audio|sound)$/.test(command)) patch = { sfxEnabled: true, musicEnabled: true, voiceoverEnabled: true, metronomeEnabled: true };
-  const track = command.match(/^turn (on|off) (?:the )?(element cues|transition sfx|auto motion sfx|music|voiceover|metronome)$/);
+  const track = command.match(/^turn (on|off) (?:the )?(element cues|transition sfx|auto motion sfx|music|voiceover|voice|narration|narrator|metronome)$/);
   if (track) {
-    const fields = { 'element cues': 'elementSfxEnabled', 'transition sfx': 'transitionSfxEnabled', 'auto motion sfx': 'autoLayerSfxEnabled', music: 'musicEnabled', voiceover: 'voiceoverEnabled', metronome: 'metronomeEnabled' } as const;
+    const fields = { 'element cues': 'elementSfxEnabled', 'transition sfx': 'transitionSfxEnabled', 'auto motion sfx': 'autoLayerSfxEnabled', music: 'musicEnabled', voiceover: 'voiceoverEnabled', voice: 'voiceoverEnabled', narration: 'voiceoverEnabled', narrator: 'voiceoverEnabled', metronome: 'metronomeEnabled' } as const;
     patch = { [fields[track[2] as keyof typeof fields]]: track[1] === 'on' };
   }
   const volume = command.match(/^set (music|sfx|voiceover) volume to (\d+(?:\.\d+)?)\s*(?:percent|%)$/);

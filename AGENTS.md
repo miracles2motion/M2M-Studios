@@ -24,3 +24,9 @@
 - Highest-priority reproduced issues include stale/cross-project agent commits, non-vector property/lock loss, misleading applied status, and ambiguous regex authorization. Preserve user work before increasing creative autonomy.
 - The old vector auto-healer's art-separation behavior is already prevented by Phase 4. Do not reintroduce it or misdiagnose Undo-restored 3D as failed removal.
 - Implementation is approved under the scope above. Record progress and verification in `CREATIVITY FIXES - Implementation and Verification.md`. Keep the two pre-existing hook/script executable-bit changes untouched; release safety must not depend on local hooks being installed.
+
+## Phase 5 Owner Request
+
+- Review the supplied titanium lamp project and record improvements without silently changing its accepted final design. Raw exports stay outside Git.
+- Push the review checkpoint with an incremented version, then complete Phase 5 Motion Systems in the same engineering pass. Record scope, implementation and final verification in `PHASE 5 - MOTION SYSTEMS.md`.
+- Use one deterministic motion evaluator for all visual preview/export surfaces and explicit stable-ID motion operations for the user and agent. Do not mistake entrance presets for independently timed keyframes or claim unmeasured voice-word synchronization.
