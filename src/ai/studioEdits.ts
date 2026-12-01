@@ -29,7 +29,10 @@ const beatPatchSchema = beatNodeSchema.omit({ id: true, layers: true });
 
 /** Parse only supplied fields. Zod object defaults must not turn a nested patch into a reset. */
 function parsePatch(schema: z.AnyZodObject, value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Supply a property patch object.');
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { /* handled below */ }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Supply a property patch object, e.g. {"patch":{"audio":{"musicVolume":0.2}}}.');
   return Object.fromEntries(Object.entries(value).map(([key, item]) => {
     if (!Object.hasOwn(schema.shape, key) || ['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error(`Unsupported property: ${key}`);
     const field = schema.shape[key] as z.ZodTypeAny;
@@ -51,8 +54,23 @@ const clampNumber = (value: number, min: number, max: number): number => Math.mi
  * (Regression: v0.07.83 rejected every real provider patch with "Supply a property patch object.")
  */
 export function resolvePatchArgument(options: Record<string, any>): unknown {
+  if (typeof options === 'string') {
+    try { const parsed = JSON.parse(options); if (isPlainObject(parsed)) return resolvePatchArgument(parsed); } catch { /* fall through */ }
+  }
   if (isPlainObject(options) && isPlainObject(options.patch)) return options.patch;
+  if (isPlainObject(options) && typeof options.patch === 'string') {
+    try { const parsed = JSON.parse(options.patch); if (isPlainObject(parsed)) return parsed; } catch { /* fall through */ }
+  }
   return options;
+}
+
+/** Unwrap a color given as "#hex", {"color":"#hex"}, {"hex":"#hex"} or {"value":"#hex"}. */
+function unwrapColorString(value: unknown): string | undefined {
+  if (typeof value === 'string' && value.trim()) return value;
+  if (isPlainObject(value)) {
+    for (const key of ['color', 'hex', 'value']) if (typeof value[key] === 'string' && value[key].trim()) return value[key];
+  }
+  return undefined;
 }
 
 function normalizePaintDialect(value: unknown): unknown {
@@ -76,7 +94,16 @@ export function normalizeLayerDialect(value: unknown): unknown {
   if (typeof layer.x === 'number' && Number.isFinite(layer.x)) layer.x = clampNumber(layer.x, -30, 130);
   if (typeof layer.y === 'number' && Number.isFinite(layer.y)) layer.y = clampNumber(layer.y, -30, 130);
   if (typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)) layer.opacity = clampNumber(layer.opacity, 0, 1);
-  if (typeof layer.color === 'string' && layer.customColor === undefined) { layer.customColor = layer.color; layer.colorTone = 'custom'; }
+  // Models wrap text colors as objects: customColor: {"color":"#hex"} or {"colorTone":"custom","color":"#hex"}.
+  if (isPlainObject(layer.customColor) && typeof layer.customColor.colorTone === 'string' && ['primary', 'secondary', 'accent', 'custom'].includes(layer.customColor.colorTone) && layer.colorTone === undefined) layer.colorTone = layer.customColor.colorTone;
+  if (layer.customColor !== undefined && typeof layer.customColor !== 'string' && layer.colorTone === undefined && unwrapColorString(layer.customColor) !== undefined) layer.colorTone = 'custom';
+  const wrappedCustom = unwrapColorString(layer.customColor);
+  if (wrappedCustom !== undefined) layer.customColor = wrappedCustom;
+  else if (layer.customColor !== undefined) delete layer.customColor;
+  if (layer.customColor === undefined) {
+    const fromColor = unwrapColorString(layer.color);
+    if (fromColor !== undefined) { layer.customColor = fromColor; layer.colorTone = 'custom'; }
+  }
   delete layer.color;
   if (typeof layer.fontSize === 'number' && Number.isFinite(layer.fontSize) && layer.fontSizeMu === undefined) layer.fontSizeMu = clampNumber(layer.fontSize / 5, 1.4, 18);
   delete layer.fontSize;
@@ -187,7 +214,13 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     if (!beat || !layer) throw new Error(`Layer ${id} does not exist.`);
     return { beat, layer };
   };
-  for (const { operation, targetIds, options } of operations) {
+  for (const rawOperation of operations) {
+    const { operation, targetIds } = rawOperation;
+    let options = rawOperation.options as Record<string, any>;
+    if (typeof options === 'string') {
+      try { options = JSON.parse(options); } catch { throw new Error(`Operation ${operation} needs a JSON options object.`); }
+    }
+    if (!isPlainObject(options)) options = {};
     if (!Array.isArray(targetIds) || targetIds.length > 128 || new Set(targetIds).size !== targetIds.length) throw new Error('Use distinct persistent target IDs.');
     if (operation === 'createFilm') {
       if (!Array.isArray(options.beats) || !options.beats.length || options.beats.length > 128) throw new Error('Create a complete film with 1..128 beats.');

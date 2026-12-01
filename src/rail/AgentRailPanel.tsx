@@ -187,6 +187,7 @@ export const AgentRailPanel: React.FC = () => {
       }
       if (!vision()) image = undefined;
       let inspection = '';
+      let corrections = 0;
       for (let round = 0; round < 3; round++) {
         if (!current(g)) throw new Error('Generation was cancelled.');
         const expected = blueprint?.count ?? parseRequestedBeatCount(text, mode === 'build' ? undefined : g.project.doc.beats.length);
@@ -228,7 +229,21 @@ export const AgentRailPanel: React.FC = () => {
         }
         if (parsed.actionKind === 'stage' && parsed.openUiCode) {
           const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: g.project.doc, isPatch: true, expectedBeatCount: expected });
-          if (!compiled.ok || !compiled.doc) { const message = `Edit rejected: ${compiled.telemetry.rejectedOps.join('; ') || compiled.telemetry.syntaxWarnings.join('; ') || 'Invalid action.'}`; log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'rejected', message }, compiled, snapshot); fail(g, message, text); return; }
+          if (!compiled.ok || !compiled.doc) {
+            const reason = compiled.telemetry.rejectedOps.join('; ') || compiled.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
+            const message = `Edit rejected: ${reason}`;
+            log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'rejected', message }, compiled, snapshot);
+            if (corrections < 2 && current(g)) {
+              // Self-correction: return the exact validation error to the model and let it re-emit
+              // the complete transaction in canonical form instead of dead-ending the turn.
+              corrections++;
+              inspection = `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit the COMPLETE corrected EditBatch for the original request. Canonical shapes: patches are {"patch":{...}} (deep partials); paints are objects {"kind":"solid","color":"#RRGGBB"} or {"kind":"none"} (never bare hex strings); text colors use customColor as a plain hex string with colorTone "custom"; widthPct is 8..96 (full-bleed background: x 50, y 50, widthPct 96); beat role is exactly hook|premise|mechanism|rule|consequence|cta; reference only beat/layer IDs that already exist (use createBeat/createLayer for new ones with fresh IDs).`;
+              if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: `First draft didn't validate (${reason}). Asking the model to correct it…`, openUiCode: '', cardState: 'notes_requested' });
+              setStatusLabel('Correcting the proposal…');
+              continue;
+            }
+            fail(g, message, text); return;
+          }
           const targetDuration = parseRequestedFilmDurationSec(text);
           if (targetDuration && Math.abs(compiled.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0) - targetDuration) > 0.5) { const message = `Duration requirement was not met (${targetDuration}s). No incomplete film was applied.`; log(g, outcome, system, 'build', { status: 'rejected', message }, compiled); fail(g, message, text); return; }
           if (targetDuration) { compiled.doc.constraints = { durationSec: targetDuration, toleranceSec: 0.5 }; compiled.doc.audio.voiceAutoSyncEnabled = false; }

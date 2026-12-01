@@ -89,6 +89,22 @@ describe('Agent dialect regression (flight-log replay)', () => {
     expect(() => applyStudioEdits(base(), [{ operation: 'createLayer', targetIds: ['beat-1'], options: { layer: { id: 'bad', kind: 'vector', vectorFill: { kind: 'solid', color: 'url(https://example.com/x.png)' } } } }])).toThrow(/Invalid layer bad: vectorFill\.color/);
   });
 
+  it('unwraps object-wrapped text colors ({color:"#hex"} / {colorTone,color}) from the v0.07.84 exports', () => {
+    const next = applyStudioEdits(base(), [
+      { operation: 'createLayer', targetIds: ['beat-1'], options: { layer: { id: 'kicker', kind: 'text', name: 'Kicker', x: 50, y: 20, widthPct: 60, text: 'NEWBIE EXPLAINER', fontSizeMu: 2, customColor: { color: '#0E7C7B' }, colorTone: 'custom', align: 'center' } } },
+      { operation: 'createLayer', targetIds: ['beat-1'], options: { layer: { id: 'title', kind: 'text', name: 'Title', x: 50, y: 24, widthPct: 60, text: 'API', fontSizeMu: 14, customColor: { colorTone: 'custom', color: '#1A2332' }, align: 'center' } } },
+    ]);
+    const layers = next.beats[0].layers;
+    expect(layers.find((l) => l.id === 'kicker')!.customColor).toBe('#0E7C7B');
+    expect(layers.find((l) => l.id === 'title')!.customColor).toBe('#1A2332');
+    expect(layers.find((l) => l.id === 'title')!.colorTone).toBe('custom');
+  });
+
+  it('accepts JSON-string patches and wrapped patch strings without the patch-object rejection', () => {
+    const next = applyStudioEdits(base(), [{ operation: 'patchProject', targetIds: [], options: { patch: JSON.stringify({ title: 'String patch' }) } as never }]);
+    expect(next.title).toBe('String patch');
+  });
+
   it('tells the model the exact patch and paint shapes in the system prompt', () => {
     const prompt = buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: '{}', lockedSummary: [] });
     expect(prompt).toContain('"patch"');

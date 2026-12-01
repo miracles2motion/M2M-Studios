@@ -37,3 +37,15 @@ paints (`vectorFill: "#F4EEE3"`), full-bleed `widthPct: 100` (schema max 96), `f
 - Browser e2e could not run in this sandbox (Playwright Chromium download is blocked here);
   CI runs `npm run test:browser` on the delivery. No live paid-provider request was made;
   verification replays the exact recorded provider outputs from the owner exports.
+
+## v0.07.85 follow-up (second owner export batch at v0.07.84, build 7d73fe5)
+
+The .84 fix landed partially: wrapped `{"patch": ...}` transactions committed live, but two failure modes remained in the new exports:
+1. Object-wrapped text colors — `customColor: {"color":"#hex"}` and `{"colorTone":"custom","color":"#hex"}` — rejected as "customColor: Expected string, received object" (2 of 3 .84 flights).
+2. One bare-patch rejection that does not reproduce against the shipped code in replay (wrapped retry by the user committed), proving the agent must not dead-end on a single imperfect draft.
+
+Fixes:
+- `normalizeLayerDialect` unwraps object-wrapped `customColor`/`color` values (color/hex/value + optional colorTone).
+- Patch/options arguments tolerate JSON-string encodings at every entry point.
+- **Self-correction loop** (`AgentRailPanel`): a rejected EditBatch is returned to the model with the exact validation reason and canonical shapes (max 2 corrections), logged honestly per attempt. Nothing is applied until a draft validates.
+- Verbatim replay: all 9 rejected EditBatch transactions across all five owner exports now apply in their correct base context.
