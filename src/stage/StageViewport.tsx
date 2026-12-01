@@ -1689,6 +1689,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               </option>
             ))}
           </select>
+          <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px' }} aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))}><Layers size={14} /></button>
 
           {!compact && (
             <span className="m2m-badge">

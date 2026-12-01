@@ -86,6 +86,7 @@ export const StudioEditor: React.FC = () => {
   const navigate = useNavigate();
   const viewportMode = useStudioViewportMode();
   const [layersDrawerOpen, setLayersDrawerOpen] = useState(false);
+  useEffect(() => { const openLayers = () => setLayersDrawerOpen(true); window.addEventListener('m2m:open-layers', openLayers); return () => window.removeEventListener('m2m:open-layers', openLayers); }, []);
 
   const theme = useStudioStore((s) => s.theme);
   const toggleTheme = useStudioStore((s) => s.toggleTheme);
@@ -903,31 +904,6 @@ export const StudioEditor: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <select
-            aria-label="Mobile Top Toolbar Aspect Ratio"
-            className="m2m-select m2m-mono"
-            value={activeProject.doc.format.aspectRatio}
-            onChange={(e) => setProjectAspectRatio(e.target.value as AspectRatio, 'user')}
-            style={{
-              height: '28px',
-              width: 'auto',
-              minWidth: '64px',
-              padding: '0 20px 0 7px',
-              fontSize: '11px',
-              fontWeight: 700,
-              borderRadius: '999px',
-            }}
-            title="Switch Aspect Ratio"
-          >
-            {aspectRatioSchema.options.map((ar) => (
-              <option key={ar} value={ar}>
-                {ar}
-              </option>
-            ))}
-          </select>
-
-          <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 6px' }} onClick={() => setLayersDrawerOpen(true)} aria-label="Layers" title="Show all layers"><Layers size={15} /></button>
-
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
