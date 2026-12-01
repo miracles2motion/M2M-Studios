@@ -1028,12 +1028,12 @@ export function StageLayerVisual({
     const src = layer.logoDataUrl || doc.brandKit.customLogoDataUrl;
     const hMul = clamp(layer.heightScale ?? 1, 0.4, 2.8);
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+      <div style={{ display: 'flex', width: '100%', flexDirection: 'column', alignItems: 'center', gap: layer.logoCaption ? '6px' : 0 }}>
         {src ? (
           <img
             src={src}
             alt={layer.logoCaption || doc.brandKit.name || 'Brand Logo'}
-            style={{ maxHeight: `${mu * 14 * hMul}px`, maxWidth: '100%', objectFit: 'contain' }}
+            style={{ display: 'block', width: '100%', height: 'auto', aspectRatio: 'auto', objectFit: 'contain', transform: hMul !== 1 ? `scaleY(${hMul})` : undefined }}
           />
         ) : (
           <div

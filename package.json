@@ -1,7 +1,7 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.7.64",
+  "version": "0.7.65",
   "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
   "type": "module",
   "scripts": {
