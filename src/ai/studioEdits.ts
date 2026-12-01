@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { beatNodeSchema, motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { beatNodeSchema, beatRoleSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { assertDocumentLocks } from './changeReceipt';
 import { validateNewAuthoring } from '../ops/creationPolicy';
@@ -41,6 +41,142 @@ function parsePatch(schema: z.AnyZodObject, value: unknown): Record<string, unkn
 
 export interface StudioEditRequest { operation: string; targetIds: string[]; options: Record<string, any> }
 
+const isPlainObject = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const clampNumber = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
+/**
+ * Patch operations accept both the canonical wrapped shape `{"patch": {...}}` and the bare
+ * patch object `{...}` that models naturally emit for `StudioEdit("patchProject", [], "...")`.
+ * No canonical project/beat/layer schema field is named `patch`, so this is unambiguous.
+ * (Regression: v0.07.83 rejected every real provider patch with "Supply a property patch object.")
+ */
+export function resolvePatchArgument(options: Record<string, any>): unknown {
+  if (isPlainObject(options) && isPlainObject(options.patch)) return options.patch;
+  return options;
+}
+
+function normalizePaintDialect(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const color = value.trim();
+  if (!color || color.toLowerCase() === 'none') return { kind: 'none' };
+  return { kind: 'solid', color };
+}
+
+/**
+ * Translate the layer dialect real models emit (bare hex paints, `fontSize`/`color`/`textAlign`/
+ * `rotation`/`heightPct`, full-bleed `widthPct: 100`, spring entrance nicknames) into canonical
+ * StageLayer properties instead of rejecting the whole transaction on the first near-miss field.
+ * Canonical input (e.g. from `docToOpenUILang`) passes through unchanged.
+ */
+export function normalizeLayerDialect(value: unknown): unknown {
+  if (!isPlainObject(value)) return value;
+  const layer: Record<string, any> = { ...value };
+  for (const key of ['vectorFill', 'vectorStroke', 'vectorMaskPaint']) if (key in layer) layer[key] = normalizePaintDialect(layer[key]);
+  if (typeof layer.widthPct === 'number' && Number.isFinite(layer.widthPct)) layer.widthPct = clampNumber(layer.widthPct, 8, 96);
+  if (typeof layer.x === 'number' && Number.isFinite(layer.x)) layer.x = clampNumber(layer.x, -30, 130);
+  if (typeof layer.y === 'number' && Number.isFinite(layer.y)) layer.y = clampNumber(layer.y, -30, 130);
+  if (typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)) layer.opacity = clampNumber(layer.opacity, 0, 1);
+  if (typeof layer.color === 'string' && layer.customColor === undefined) { layer.customColor = layer.color; layer.colorTone = 'custom'; }
+  delete layer.color;
+  if (typeof layer.fontSize === 'number' && Number.isFinite(layer.fontSize) && layer.fontSizeMu === undefined) layer.fontSizeMu = clampNumber(layer.fontSize / 5, 1.4, 18);
+  delete layer.fontSize;
+  if (typeof layer.textAlign === 'string' && layer.align === undefined && ['left', 'center', 'right'].includes(layer.textAlign)) layer.align = layer.textAlign;
+  delete layer.textAlign;
+  if (typeof layer.rotation === 'number' && Number.isFinite(layer.rotation) && layer.rotationDeg === undefined) layer.rotationDeg = clampNumber(layer.rotation, -180, 180);
+  delete layer.rotation;
+  delete layer.heightPct;
+  if (typeof layer.entrance === 'string' && !(layerEntranceSchema.options as readonly string[]).includes(layer.entrance)) {
+    if (/spring/i.test(layer.entrance)) layer.entrance = 'popSpring';
+    else delete layer.entrance;
+  }
+  // Full-bleed background plates are authored top-left (0,0) by models; canonical coordinates are centre-based.
+  if (layer.layerRole === 'background' && typeof layer.widthPct === 'number' && layer.widthPct >= 90) {
+    if (layer.x === 0) layer.x = 50;
+    if (layer.y === 0) layer.y = 50;
+  }
+  return layer;
+}
+
+const BEAT_ROLE_ALIASES: Record<string, string> = {
+  intro: 'hook', opening: 'hook', problem: 'premise', challenge: 'premise',
+  material: 'mechanism', materials: 'mechanism', light: 'mechanism', lighting: 'mechanism',
+  feature: 'mechanism', features: 'mechanism', demo: 'mechanism', demonstration: 'mechanism',
+  how: 'mechanism', request: 'mechanism', server: 'mechanism',
+  response: 'consequence', result: 'consequence', recap: 'consequence', summary: 'consequence',
+  close: 'cta', closing: 'cta', outro: 'cta', ending: 'cta', end: 'cta',
+};
+
+const CAMERA_PRESETS: readonly string[] = ['frontClean', 'gentleDrift', 'isometricLeft', 'isometricRight', 'heroTiltReveal', 'dutchEditorial', 'macroCursorZoom', 'topDownTabletop', 'orbitSweep'];
+
+function cameraPresetForMove(move: string): string | undefined {
+  const text = move.toLowerCase();
+  if (/orbit/.test(text)) return 'orbitSweep';
+  if (/top|overhead|tabletop/.test(text)) return 'topDownTabletop';
+  if (/dutch/.test(text)) return 'dutchEditorial';
+  if (/tilt/.test(text)) return 'heroTiltReveal';
+  if (/macro|close/.test(text)) return 'macroCursorZoom';
+  if (/static|fixed|lock/.test(text)) return 'frontClean';
+  if (/push|zoom|dolly|drift|pan|track/.test(text)) return 'gentleDrift';
+  return undefined;
+}
+
+/** Translate `camera: {move: "slowPushIn", intensity: 0.35}` style dialect into the canonical preset/zoom rig. */
+function normalizeCameraDialect(value: unknown): unknown {
+  if (!isPlainObject(value)) return value;
+  const camera: Record<string, any> = { ...value };
+  const intensity = typeof camera.intensity === 'number' && Number.isFinite(camera.intensity) ? camera.intensity : undefined;
+  if (camera.preset === undefined && typeof camera.move === 'string') {
+    const preset = cameraPresetForMove(camera.move);
+    if (preset) camera.preset = preset;
+    if (/push|zoom|dolly/i.test(camera.move) && typeof camera.zoom !== 'number') camera.zoom = clampNumber(1 + (intensity ?? 0.3), 0.6, 2.5);
+  }
+  if (typeof camera.preset === 'string' && !CAMERA_PRESETS.includes(camera.preset)) {
+    const mapped = cameraPresetForMove(camera.preset);
+    if (mapped) camera.preset = mapped; else delete camera.preset;
+  }
+  delete camera.move;
+  delete camera.intensity;
+  return camera;
+}
+
+/** Map model beat dialect (`name`, free-form roles such as "material"/"close", over-long durations) to canonical BeatNode fields. */
+export function normalizeBeatDialect(value: unknown): unknown {
+  if (!isPlainObject(value)) return value;
+  const beat: Record<string, any> = { ...value };
+  if (typeof beat.name === 'string' && beat.displayName === undefined) beat.displayName = beat.name.slice(0, 120);
+  delete beat.name;
+  if (typeof beat.role === 'string' && !(beatRoleSchema.options as readonly string[]).includes(beat.role)) beat.role = BEAT_ROLE_ALIASES[beat.role.trim().toLowerCase()] ?? 'premise';
+  if (typeof beat.durationSec === 'number' && Number.isFinite(beat.durationSec)) beat.durationSec = clampNumber(beat.durationSec, 1, 30);
+  if ('camera' in beat) beat.camera = normalizeCameraDialect(beat.camera);
+  return beat;
+}
+
+const BPM_CHOICES = [97, 110, 120, 128];
+
+/** Snap a free-form BPM (e.g. 92 for a calm film) to the nearest supported tempo instead of rejecting the patch. */
+export function normalizeProjectPatchDialect(value: unknown): unknown {
+  if (!isPlainObject(value)) return value;
+  const patch: Record<string, any> = { ...value };
+  if (isPlainObject(patch.audio) && typeof patch.audio.bpm === 'number' && Number.isFinite(patch.audio.bpm) && !BPM_CHOICES.includes(patch.audio.bpm)) {
+    const requested = patch.audio.bpm;
+    patch.audio = { ...patch.audio, bpm: BPM_CHOICES.reduce((best, candidate) => (Math.abs(candidate - requested) < Math.abs(best - requested) ? candidate : best), BPM_CHOICES[0]) };
+  }
+  return patch;
+}
+
+function describeSchemaIssues(error: unknown): string | null {
+  const issues = (error as { issues?: Array<{ path?: unknown[]; message?: string }> } | null)?.issues;
+  if (!Array.isArray(issues) || !issues.length) return null;
+  return issues.slice(0, 5).map((issue) => `${(issue.path ?? []).join('.') || 'value'}: ${issue.message ?? 'invalid value'}`).join('; ');
+}
+
+function parseOrDescribe<T>(label: string, parse: () => T): T {
+  try { return parse(); } catch (error) {
+    const described = describeSchemaIssues(error);
+    throw new Error(described ? `${label}: ${described}` : error instanceof Error ? error.message : label);
+  }
+}
+
 export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[], expectedBeatCount?: number): MotionDoc {
   if (operations.length > 128) throw new Error('Apply at most 128 explicit operations in one transaction.');
   if (expectedBeatCount !== undefined && (!Number.isInteger(expectedBeatCount) || expectedBeatCount < 1 || expectedBeatCount > 128)) throw new Error('Expected beat count must be an integer within 1..128.');
@@ -55,19 +191,34 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     if (!Array.isArray(targetIds) || targetIds.length > 128 || new Set(targetIds).size !== targetIds.length) throw new Error('Use distinct persistent target IDs.');
     if (operation === 'createFilm') {
       if (!Array.isArray(options.beats) || !options.beats.length || options.beats.length > 128) throw new Error('Create a complete film with 1..128 beats.');
-      const beats = options.beats.map((beat: Record<string, any>) => beatNodeSchema.parse({ ...beat, layers: (beat.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) }));
-      doc = motionDocSchema.parse({ ...mergeProperties(doc, parsePatch(projectPatchSchema, options.project ?? {})), beats });
+      const beats = options.beats.map((beat: Record<string, any>) => parseOrDescribe(`Invalid beat ${String(beat?.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beat) as Record<string, any>), layers: (beat.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) })));
+      doc = parseOrDescribe('Invalid film', () => motionDocSchema.parse({ ...mergeProperties(doc, parsePatch(projectPatchSchema, normalizeProjectPatchDialect(options.project ?? {}))), beats }));
     } else if (operation.startsWith('vector:')) {
       doc = applyVectorCommand(doc, { operation: operation.slice(7) as VectorCommand['operation'], layerIds: targetIds, options });
     } else if (operation === 'patchProject') {
-      doc = mergeProperties(doc, parsePatch(projectPatchSchema, options.patch));
+      doc = mergeProperties(doc, parsePatch(projectPatchSchema, normalizeProjectPatchDialect(resolvePatchArgument(options))));
     } else if (operation === 'rejectCurrentAudio') {
       doc.audio.usageHistory = [...(doc.audio.usageHistory ?? []), { ...(doc.audio.openverseMusicUrl ? { url: doc.audio.openverseMusicUrl } : { preset: doc.audio.musicBed }), rejected: true }].slice(-80);
     } else if (operation === 'patchBeat') {
-      const patch = parsePatch(beatPatchSchema, options.patch);
-      for (const id of targetIds) { const beat = doc.beats.find((item) => item.id === id); if (!beat) throw new Error(`Beat ${id} does not exist.`); Object.assign(beat, mergeProperties(beat, patch)); }
+      const resolved = resolvePatchArgument(options);
+      if (!isPlainObject(resolved)) throw new Error('Supply a property patch object.');
+      const { layers: inlineLayers, ...beatFields } = resolved;
+      const upsertLayers = Array.isArray(inlineLayers) ? inlineLayers : resolved !== options && Array.isArray(options.layers) ? options.layers : undefined;
+      const patch = parsePatch(beatPatchSchema, normalizeBeatDialect(beatFields));
+      for (const id of targetIds) {
+        const beat = doc.beats.find((item) => item.id === id); if (!beat) throw new Error(`Beat ${id} does not exist. Use createBeat to add it.`);
+        Object.assign(beat, mergeProperties(beat, patch));
+        // Models commonly attach a beat's full layer list to patchBeat; upsert those layers by persistent ID.
+        if (upsertLayers) for (const rawLayer of upsertLayers) {
+          const layer = decodeCanonicalLayer(rawLayer, base);
+          const index = beat.layers.findIndex((item) => item.id === layer.id);
+          if (index >= 0) beat.layers[index] = layer; else beat.layers.push(layer);
+        }
+      }
     } else if (operation === 'createBeat') {
-      const beat = beatNodeSchema.parse({ ...options.beat, layers: (options.beat?.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) });
+      const beatInput = isPlainObject(options.beat) ? options.beat : isPlainObject(options) && typeof options.id === 'string' ? options : undefined;
+      if (!beatInput) throw new Error('Supply the new beat object as {beat: {...}, afterId?}.');
+      const beat = parseOrDescribe(`Invalid beat ${String(beatInput.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beatInput) as Record<string, any>), layers: (beatInput.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) }));
       if (doc.beats.some((item) => item.id === beat.id)) throw new Error(`Beat ${beat.id} already exists. Use patchBeat.`);
       const after = options.afterId ? doc.beats.findIndex((item) => item.id === options.afterId) : doc.beats.length - 1;
       if (options.afterId && after < 0) throw new Error('The insertion beat no longer exists.');
@@ -79,33 +230,34 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       if (targetIds.length !== doc.beats.length || targetIds.some((id) => !doc.beats.some((beat) => beat.id === id))) throw new Error('Reorder must list every beat exactly once.');
       doc.beats = targetIds.map((id) => doc.beats.find((beat) => beat.id === id)!);
     } else if (operation === 'patchLayer') {
-      const patch = parsePatch(layerPatchSchema, options.patch);
+      const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(resolvePatchArgument(options)));
       for (const id of targetIds) {
         const { beat, layer } = findLayer(id);
-        beat.layers = beat.layers.map((item) => item.id === layer.id ? stageLayerSchema.parse(mergeProperties(layer, patch)) : item);
+        beat.layers = beat.layers.map((item) => item.id === layer.id ? parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse(mergeProperties(layer, patch))) : item);
       }
     } else if (operation === 'createLayer' || operation === 'useUploadedModel') {
       const beat = doc.beats.find((item) => item.id === targetIds[0]);
       if (!beat) throw new Error('Select an existing destination beat.');
-      let properties = options.layer;
+      let properties = isPlainObject(options.layer) ? options.layer : isPlainObject(options) && typeof options.id === 'string' ? options : undefined;
       if (operation === 'useUploadedModel') {
         const asset = base.beats.flatMap((item) => item.layers).find((layer) => layer.id === options.assetLayerId && layer.assembly3d === 'CustomGlb' && layer.glbDataUrl);
         if (!asset) throw new Error('Upload a GLB model first, then reference its persistent asset-layer ID.');
         properties = { ...properties, kind: 'model3d', assembly3d: 'CustomGlb', glbDataUrl: asset.glbDataUrl };
       }
-      const layer = operation === 'useUploadedModel' ? stageLayerSchema.parse(properties) : decodeCanonicalLayer(properties, base);
+      if (!isPlainObject(properties)) throw new Error('Supply the new layer object as {layer: {...}}.');
+      const layer = operation === 'useUploadedModel' ? parseOrDescribe('Invalid uploaded-model layer', () => stageLayerSchema.parse(properties)) : decodeCanonicalLayer(properties, base);
       if (doc.beats.some((item) => item.layers.some((candidate) => candidate.id === layer.id))) throw new Error(`Layer ${layer.id} already exists. Use patchLayer.`);
       beat.layers.push(layer);
     } else if (operation === 'replaceLayer') {
       const { beat, layer } = findLayer(targetIds[0]);
-      const replacement = decodeCanonicalLayer({ ...options.layer, id: layer.id }, base);
+      const replacement = decodeCanonicalLayer({ ...(isPlainObject(options.layer) ? options.layer : options), id: layer.id }, base);
       beat.layers = beat.layers.map((item) => item.id === layer.id ? replacement : item);
     } else if (operation === 'deleteLayer') {
       for (const id of targetIds) findLayer(id);
       doc.beats.forEach((beat) => { beat.layers = beat.layers.filter((layer) => !targetIds.includes(layer.id)); });
     } else throw new Error(`Unknown studio operation: ${operation}`);
   }
-  doc = motionDocSchema.parse(doc);
+  doc = parseOrDescribe('Edited document is invalid', () => motionDocSchema.parse(doc));
   if (expectedBeatCount !== undefined && doc.beats.length !== expectedBeatCount) throw new Error(`Expected ${expectedBeatCount} complete beats; received ${doc.beats.length}. No partial film was applied.`);
   assertDocumentLocks(base, doc);
   validateNewAuthoring(doc, base);
@@ -119,10 +271,12 @@ export function canonicalLayer(layer: StageLayer): Record<string, unknown> {
 }
 
 export function decodeCanonicalLayer(value: unknown, base: MotionDoc): StageLayer {
-  const { assetRef, ...properties } = z.record(z.unknown()).parse(value);
+  if (!isPlainObject(value)) throw new Error('Supply a layer object with a persistent id and kind.');
+  const { assetRef, ...properties } = value;
   if (properties.logoDataUrl || properties.glbDataUrl) throw new Error('Use assetRef for existing uploaded media; do not supply model-authored asset bytes or URLs.');
   if (assetRef !== undefined && typeof assetRef !== 'string') throw new Error('Use a persistent uploaded asset reference.');
   const asset = assetRef ? base.beats.flatMap((beat) => beat.layers).find((layer) => layer.id === assetRef) : undefined;
   if (assetRef && !asset) throw new Error(`Uploaded asset ${assetRef} does not exist in this project.`);
-  return stageLayerSchema.parse({ ...(asset ? { logoDataUrl: asset.logoDataUrl, glbDataUrl: asset.glbDataUrl } : {}), ...properties });
+  const normalized = normalizeLayerDialect(properties) as Record<string, unknown>;
+  return parseOrDescribe(`Invalid layer ${String(normalized.id ?? '')}`.trim(), () => stageLayerSchema.parse({ ...(asset ? { logoDataUrl: asset.logoDataUrl, glbDataUrl: asset.glbDataUrl } : {}), ...normalized }));
 }
