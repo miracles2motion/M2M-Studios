@@ -99,6 +99,9 @@ export const StudioEditor: React.FC = () => {
   const theme = useStudioStore((s) => s.theme);
   const toggleTheme = useStudioStore((s) => s.toggleTheme);
   const activeProject = useStudioStore((s) => s.activeProject);
+  const mutateDoc = useStudioStore((s) => s.mutateDoc);
+  const [titleEditing, setTitleEditing] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
   const openProject = useStudioStore((s) => s.openProject);
   const createBlankProject = useStudioStore((s) => s.createBlankProject);
   const undoStack = useStudioStore((s) => s.undoStack);
@@ -246,7 +249,7 @@ export const StudioEditor: React.FC = () => {
                 textOverflow: 'ellipsis',
               }}
             >
-              {activeProject.doc.title}
+              {titleEditing ? <input autoFocus aria-label="Project title" className="m2m-input" value={titleDraft} onClick={(e) => e.stopPropagation()} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => { const title = titleDraft.trim(); if (title && title !== activeProject.doc.title) mutateDoc('rename_project', `Renamed project to ${title}`, (doc) => ({ ...doc, title })); setTitleEditing(false); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitleDraft(activeProject.doc.title); setTitleEditing(false); } }} style={{ height: '30px', minWidth: '120px', maxWidth: '240px', padding: '3px 8px', font: 'inherit', fontWeight: 700 }} /> : <button type="button" title="Rename project" aria-label={`Rename project: ${activeProject.doc.title}`} onClick={() => { setTitleDraft(activeProject.doc.title); setTitleEditing(true); }} style={{ appearance: 'none', border: 0, padding: '3px 5px', margin: '-3px -5px', background: 'transparent', color: 'inherit', font: 'inherit', fontWeight: 'inherit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'text', maxWidth: '100%' }}>{activeProject.doc.title}</button>}
             </span>
 
             {qaReport && (
@@ -490,7 +493,7 @@ export const StudioEditor: React.FC = () => {
                 textOverflow: 'ellipsis',
               }}
             >
-              {activeProject.doc.title}
+              {titleEditing ? <input autoFocus aria-label="Project title" className="m2m-input" value={titleDraft} onClick={(e) => e.stopPropagation()} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => { const title = titleDraft.trim(); if (title && title !== activeProject.doc.title) mutateDoc('rename_project', `Renamed project to ${title}`, (doc) => ({ ...doc, title })); setTitleEditing(false); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitleDraft(activeProject.doc.title); setTitleEditing(false); } }} style={{ height: '30px', minWidth: '120px', maxWidth: '240px', padding: '3px 8px', font: 'inherit', fontWeight: 700 }} /> : <button type="button" title="Rename project" aria-label={`Rename project: ${activeProject.doc.title}`} onClick={() => { setTitleDraft(activeProject.doc.title); setTitleEditing(true); }} style={{ appearance: 'none', border: 0, padding: '3px 5px', margin: '-3px -5px', background: 'transparent', color: 'inherit', font: 'inherit', fontWeight: 'inherit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'text', maxWidth: '100%' }}>{activeProject.doc.title}</button>}
             </span>
             {qaReport && (
               <span
@@ -702,7 +705,7 @@ export const StudioEditor: React.FC = () => {
                 textOverflow: 'ellipsis',
               }}
             >
-              {activeProject.doc.title}
+              {titleEditing ? <input autoFocus aria-label="Project title" className="m2m-input" value={titleDraft} onClick={(e) => e.stopPropagation()} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => { const title = titleDraft.trim(); if (title && title !== activeProject.doc.title) mutateDoc('rename_project', `Renamed project to ${title}`, (doc) => ({ ...doc, title })); setTitleEditing(false); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitleDraft(activeProject.doc.title); setTitleEditing(false); } }} style={{ height: '30px', minWidth: '120px', maxWidth: '240px', padding: '3px 8px', font: 'inherit', fontWeight: 700 }} /> : <button type="button" title="Rename project" aria-label={`Rename project: ${activeProject.doc.title}`} onClick={() => { setTitleDraft(activeProject.doc.title); setTitleEditing(true); }} style={{ appearance: 'none', border: 0, padding: '3px 5px', margin: '-3px -5px', background: 'transparent', color: 'inherit', font: 'inherit', fontWeight: 'inherit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'text', maxWidth: '100%' }}>{activeProject.doc.title}</button>}
             </span>
           </div>
 
@@ -912,7 +915,7 @@ export const StudioEditor: React.FC = () => {
               textOverflow: 'ellipsis',
             }}
           >
-            {activeProject.doc.title}
+            {titleEditing ? <input autoFocus aria-label="Project title" className="m2m-input" value={titleDraft} onClick={(e) => e.stopPropagation()} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => { const title = titleDraft.trim(); if (title && title !== activeProject.doc.title) mutateDoc('rename_project', `Renamed project to ${title}`, (doc) => ({ ...doc, title })); setTitleEditing(false); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitleDraft(activeProject.doc.title); setTitleEditing(false); } }} style={{ height: '30px', minWidth: '120px', maxWidth: '240px', padding: '3px 8px', font: 'inherit', fontWeight: 700 }} /> : <button type="button" title="Rename project" aria-label={`Rename project: ${activeProject.doc.title}`} onClick={() => { setTitleDraft(activeProject.doc.title); setTitleEditing(true); }} style={{ appearance: 'none', border: 0, padding: '3px 5px', margin: '-3px -5px', background: 'transparent', color: 'inherit', font: 'inherit', fontWeight: 'inherit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'text', maxWidth: '100%' }}>{activeProject.doc.title}</button>}
           </span>
         </div>
 

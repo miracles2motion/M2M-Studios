@@ -380,9 +380,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   {/* BEAT IDENTITY, ROLE & DURATION */}
                   <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: '8px' }}>
                     <div>
-                      <label className="m2m-label">Beat Label / Note</label>
+                      <label className="m2m-label">Beat Name</label>
                       <input
                         className="m2m-input"
+                        aria-label="Rename beat"
+                        title="Rename this beat"
                         placeholder={`Scene 0${beatIdx + 1}`}
                         value={selectedBeat.headline}
                         onChange={(e) => updateSelectedBeat('Renamed beat label', { headline: e.target.value })}
