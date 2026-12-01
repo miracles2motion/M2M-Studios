@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addLineNodeAfter, closeVectorPath, compoundVectorPaths, countVectorAnchors, deleteVectorNode, flipVectorPath, joinVectorPaths, listVectorNodes, moveVectorHandle, moveVectorNode, normalizeVectorPath, openVectorPath, pencilPointsToPath, reverseVectorPath, simplifyVectorPath, splitVectorPathAtNode, parseVectorViewBox, rotateVectorPath, vectorPrimitiveToPath } from '../vector/pathEditing';
+import { addLineNodeAfter, closeVectorPath, compoundVectorPaths, convertVectorNodeType, countVectorAnchors, deleteVectorNode, flipVectorPath, joinVectorPaths, listVectorNodes, moveVectorHandle, moveVectorNode, normalizeVectorPath, openVectorPath, pencilPointsToPath, reverseVectorPath, setSymmetricVectorHandle, simplifyVectorPath, splitVectorPathAtNode, parseVectorViewBox, rotateVectorPath, vectorPrimitiveToPath } from '../vector/pathEditing';
 
 describe('Phase 4 — Vector Path Workbench foundation', () => {
   const square = 'M 10 20 L 30 20 L 30 40 L 10 40 Z';
@@ -59,6 +59,17 @@ describe('Phase 4 — Vector Path Workbench foundation', () => {
     expect(listVectorNodes(joinVectorPaths(split![0], split![1]))).toHaveLength(3);
     const compound = compoundVectorPaths(['M 0 0 L 100 0 L 100 100 Z', 'M 25 25 L 25 75 L 75 75 Z']);
     expect((compound.match(/M/g) ?? [])).toHaveLength(2);
+  });
+
+  it('converts corner, smooth, and symmetric nodes with paired handles', () => {
+    const line = 'M 0 0 L 50 50 L 100 0';
+    const smooth = convertVectorNodeType(line, 1, 'smooth');
+    expect(listVectorNodes(smooth)[1].command).toBe('C');
+    const symmetric = setSymmetricVectorHandle(smooth, 1, 'out', 40, 40);
+    const node = listVectorNodes(symmetric)[1];
+    expect(node.outHandle).toEqual({ x: 40, y: 40 });
+    expect(node.inHandle).toEqual({ x: 60, y: 60 });
+    expect(listVectorNodes(convertVectorNodeType(smooth, 1, 'corner'))[1].command).toBe('L');
   });
 
   it('normalizes arbitrary viewBox geometry into editable 0–100 coordinates', () => {

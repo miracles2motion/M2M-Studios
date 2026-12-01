@@ -240,3 +240,44 @@ export function addLineNodeAfter(pathData: string, segmentIndex: number, x: numb
   segments.splice(segmentIndex + 1, 0, ['L', x, y]);
   return finish(path);
 }
+
+export type VectorNodeType = 'corner' | 'smooth' | 'symmetric';
+
+/** Converts the selected segment endpoint between corner, smooth, and symmetric cubic nodes. */
+export function convertVectorNodeType(pathData: string, segmentIndex: number, type: VectorNodeType): string {
+  const path = absolutePath(pathData);
+  const segments = path.segments as any[];
+  if (!Array.isArray(segments) || segmentIndex <= 0 || segmentIndex >= segments.length) return finish(path);
+  const segment = segments[segmentIndex];
+  const end = endpointIndexes(segment);
+  if (!end) return finish(path);
+  const x = Number(segment[end[0]]); const y = Number(segment[end[1]]);
+  const previous = segments[segmentIndex - 1];
+  const previousEnd = endpointIndexes(previous);
+  const px = previousEnd ? Number(previous[previousEnd[0]]) : x;
+  const py = previousEnd ? Number(previous[previousEnd[1]]) : y;
+  if (type === 'corner') {
+    if (String(segment[0]).toUpperCase() === 'C') segments[segmentIndex] = ['L', x, y];
+    else if (String(segment[0]).toUpperCase() === 'Q') segments[segmentIndex] = ['L', x, y];
+    return finish(path);
+  }
+  const dx = (x - px) / 3; const dy = (y - py) / 3;
+  const incomingX = x - dx; const incomingY = y - dy;
+  const outgoingX = type === 'symmetric' ? x + dx : x + dx * 0.65;
+  const outgoingY = type === 'symmetric' ? y + dy : y + dy * 0.65;
+  segments[segmentIndex] = ['C', px + dx, py + dy, incomingX, incomingY, x, y];
+  const next = segments[segmentIndex + 1];
+  if (next && String(next[0]).toUpperCase() === 'C') { next[1] = outgoingX; next[2] = outgoingY; }
+  return finish(path);
+}
+
+export function setSymmetricVectorHandle(pathData: string, segmentIndex: number, handle: 'in' | 'out', x: number, y: number): string {
+  const path = absolutePath(pathData);
+  const segments = path.segments as any[];
+  const segment = segments?.[segmentIndex];
+  if (!segment || String(segment[0]).toUpperCase() !== 'C') return finish(path);
+  const anchorX = Number(segment[5]); const anchorY = Number(segment[6]);
+  if (handle === 'in') { segment[3] = x; segment[4] = y; segment[1] = anchorX * 2 - x; segment[2] = anchorY * 2 - y; }
+  else { segment[1] = x; segment[2] = y; segment[3] = anchorX * 2 - x; segment[4] = anchorY * 2 - y; }
+  return finish(path);
+}
