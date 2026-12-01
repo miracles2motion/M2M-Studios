@@ -275,6 +275,16 @@ export const ShapeLayerComp = defineComponent({
   component: noopRenderer,
 });
 
+export const LogoLayerComp = defineComponent({
+  name: 'LogoLayer',
+  description: 'Existing uploaded raster logo asset. Preserve its statement ID and asset identity. Use this component only to patch x, y, widthPct, scale, rotationDeg, or opacity; never replace it with a ShapeLayer.',
+  props: z.object({
+    name: z.string(), x: z.number().optional(), y: z.number().optional(), widthPct: z.number().optional(),
+    scale: z.number().optional(), rotationDeg: z.number().optional(), opacity: z.number().optional(),
+  }),
+  component: noopRenderer,
+});
+
 export const VectorLayerComp = defineComponent({
   name: 'VectorLayer',
   description: 'Editable SVG-compatible vector geometry. primitive: path|line|rectangle|roundedRectangle|circle|ellipse|triangle|polygon|star|arc|ring|spiral|wave|blob|heart|speechBubble. pathData accepts normalized SVG path data in a 0 0 100 100 viewBox. Supports solid/gradient fill and stroke, trim-path draw-on, points/innerRadius, and deterministic repeaters.',
@@ -294,6 +304,7 @@ const AnyStageLayerRef = z.union([
   WidgetLayerComp.ref,
   Model3DLayerComp.ref,
   ShapeLayerComp.ref,
+  LogoLayerComp.ref,
   VectorLayerComp.ref,
 ]);
 
@@ -360,6 +371,7 @@ export const motionStageLibrary = createLibrary({
     WidgetLayerComp,
     Model3DLayerComp,
     ShapeLayerComp,
+    LogoLayerComp,
     VectorLayerComp,
   ],
   componentGroups: [
@@ -378,7 +390,7 @@ export const motionStageLibrary = createLibrary({
     },
     {
       name: 'Freeform Stage Layers',
-      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'Model3DLayer', 'ShapeLayer', 'VectorLayer'],
+      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'Model3DLayer', 'ShapeLayer', 'LogoLayer', 'VectorLayer'],
     },
   ],
 });
@@ -589,6 +601,8 @@ export function docToOpenUILang(doc: MotionDoc): string {
             (wd.values ?? []).slice(0, 8)
           )}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.entrance)}${chromeArg})`
         );
+      } else if (lyr.kind === 'logo') {
+        lines.push(`${lId} = LogoLayer(${q(lyr.name)}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${n1(lyr.scale)}, ${n1(lyr.rotationDeg)}, ${n1(lyr.opacity)})`);
       } else if (lyr.kind === 'vector') {
         lines.push(`${lId} = VectorLayer(${q(lyr.vectorPrimitive ?? 'path')}, ${q(lyr.vectorPathData ?? '')}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.vectorFill?.color ?? 'currentColor')}, ${q(lyr.vectorFill?.secondaryColor ?? '')}, ${q(lyr.vectorStroke?.color ?? '')}, ${n1(lyr.vectorStrokeWidth ?? 2)}, ${Boolean(lyr.vectorTrimAnimated)}, ${lyr.vectorPoints ?? 5}, ${n1(lyr.vectorInnerRadius ?? 0.48)}, ${lyr.vectorRepeaterCopies ?? 1}, ${n1(lyr.vectorRepeaterRotation ?? 0)}, ${n1(lyr.vectorRepeaterScale ?? 1)})`);
       } else if (lyr.kind === 'model3d') {
@@ -978,6 +992,17 @@ function mapLayerNode(
       loopMotion: commonLoopMotion,
       exitAnimation: commonExitAnimation,
       delaySec: layerIndex > 0 ? 0.14 : 0,
+    });
+  }
+
+  if (node.typeName === 'LogoLayer') {
+    return stageLayerSchema.parse({
+      id, kind: 'logo', name: typeof p.name === 'string' ? p.name : 'Uploaded Logo',
+      x, y, z, widthPct: typeof p.widthPct === 'number' ? p.widthPct : 36,
+      scale: typeof p.scale === 'number' ? p.scale : 1,
+      rotationDeg: typeof p.rotationDeg === 'number' ? p.rotationDeg : 0,
+      opacity: typeof p.opacity === 'number' ? p.opacity : 1,
+      entrance: 'popSpring', easing: commonEasing, loopMotion: commonLoopMotion, exitAnimation: commonExitAnimation,
     });
   }
 
@@ -1455,7 +1480,13 @@ export function compileOpenUILangToDoc(opts: {
     const rawLayerEls = Array.isArray(bp.layers) ? bp.layers.filter(isElementNode) : [];
     const mappedLayers: StageLayer[] = rawLayerEls
       .map((lEl, lIdx) => mapLayerNode(lEl, bIdx, lIdx, rawLayerEls, aspect))
-      .filter((x): x is StageLayer => x !== null);
+      .filter((x): x is StageLayer => x !== null)
+      .map((layer) => {
+        const existing = opts.baseDoc.beats.flatMap((candidate) => candidate.layers).find((candidate) => candidate.id === layer.id);
+        return layer.kind === 'logo' && existing?.kind === 'logo'
+          ? { ...existing, ...layer, logoDataUrl: existing.logoDataUrl }
+          : layer;
+      });
 
     const layers: StageLayer[] =
       bp.staggerMode === 'simultaneous'

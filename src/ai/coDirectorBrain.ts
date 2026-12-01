@@ -553,6 +553,8 @@ export function buildSceneAwarenessSnapshot(
                     ? `widget(${l.widgetKind}${l.widgetTitle ? `:"${l.widgetTitle}"` : ''})`
                     : l.kind === 'metric'
                     ? `metric("${l.metricValue ?? ''}" ${l.metricLabel ?? ''})`
+                    : l.kind === 'logo'
+                    ? `UPLOADED LOGO id=${l.id} name="${l.name}" x=${l.x} y=${l.y} width=${l.widthPct} scale=${l.scale} — preserve this exact ID; patch with LogoLayer only`
                     : `shape(${l.shapeKind ?? 'pillLine'})`
                 )
                 .join(' + ');
