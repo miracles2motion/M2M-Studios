@@ -206,3 +206,37 @@ export function pencilPointsToPath(points: Array<{ x: number; y: number }>, tole
   const raw = points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ');
   return simplifyVectorPath(raw, tolerance);
 }
+
+export function compoundVectorPaths(paths: string[]): string {
+  return paths.map((path) => absolutePath(path).toString()).filter(Boolean).join(' ');
+}
+
+export function splitVectorPathAtNode(pathData: string, segmentIndex: number): [string, string] | null {
+  const path = absolutePath(pathData);
+  const segments = path.segments as any[];
+  if (!Array.isArray(segments) || segmentIndex <= 0 || segmentIndex >= segments.length - 1) return null;
+  const node = listVectorNodes(pathData).find((item) => item.index === segmentIndex);
+  if (!node) return null;
+  const left = segments.slice(0, segmentIndex + 1).filter((segment) => String(segment[0]).toUpperCase() !== 'Z');
+  const right = [['M', node.x, node.y], ...segments.slice(segmentIndex + 1).filter((segment) => String(segment[0]).toUpperCase() !== 'Z')];
+  const serialize = (items: any[][]) => items.map((segment) => segment.join(' ')).join(' ');
+  return [serialize(left), serialize(right)];
+}
+
+export function joinVectorPaths(first: string, second: string, close = false): string {
+  const a = openVectorPath(absolutePath(first).toString());
+  const bPath = absolutePath(second);
+  const bSegments = bPath.segments as any[];
+  if (!Array.isArray(bSegments) || !bSegments.length) return close ? closeVectorPath(a) : a;
+  const tail = bSegments.slice(1).filter((segment) => String(segment[0]).toUpperCase() !== 'Z').map((segment) => segment.join(' ')).join(' ');
+  const result = `${a} ${tail}`.trim();
+  return close ? closeVectorPath(result) : result;
+}
+
+export function addLineNodeAfter(pathData: string, segmentIndex: number, x: number, y: number): string {
+  const path = absolutePath(pathData);
+  const segments = path.segments as any[];
+  if (!Array.isArray(segments) || segmentIndex < 0 || segmentIndex >= segments.length) return finish(path);
+  segments.splice(segmentIndex + 1, 0, ['L', x, y]);
+  return finish(path);
+}
