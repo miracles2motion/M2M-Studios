@@ -1,8 +1,9 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { STARTER_TEMPLATES } from '../data/starterProjects';
 import { compileOpenUILangToDoc, docToOpenUILang } from '../openui/motionStageLibrary';
 import { StageLayerVisual } from '../stage/StageViewport';
+import { DraftNumberInput } from '../inspector/InspectorPanel';
 import { motionDocSchema, stageLayerSchema } from '../types/motionDoc';
 
 describe('M2 Vector foundation and 13+ beat showcase films', () => {
@@ -40,6 +41,19 @@ describe('M2 Vector foundation and 13+ beat showcase films', () => {
     });
     const { container } = render(<StageLayerVisual layer={layer} palette={{ bg: '#000', fg: '#fff', fgSoft: '#aaa', fgAccent: '#f55', accent: '#f55', secondary: '#5de' } as never} mu={8} localProgress={1} localTimeSec={1} isPlaying={false} isEditing={false} doc={{ format: { aspectRatio: '9:16' } } as never} />);
     expect(container.querySelector('path')?.getAttribute('fill')).toBe('none');
+  });
+
+  it('allows numeric property fields to be cleared before typing a replacement', () => {
+    let committed = 64;
+    const { getByLabelText } = render(<DraftNumberInput ariaLabel="Points" value={64} min={3} max={64} step={1} onCommit={(value) => { committed = value; }} />);
+    const input = getByLabelText('Points') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.value).toBe('');
+    expect(committed).toBe(64);
+    fireEvent.change(input, { target: { value: '48' } });
+    expect(input.value).toBe('48');
+    fireEvent.blur(input);
+    expect(committed).toBe(48);
   });
 
   it('gives the Co-Director a round-trip VectorLayer grammar', () => {

@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -75,6 +75,36 @@ import {
   type TypographyArchetype,
 } from '../types/motionDoc';
 import { AudioStudioSection } from './AudioStudioSection';
+
+interface DraftNumberInputProps {
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  ariaLabel: string;
+  onCommit: (value: number) => void;
+}
+
+/** Lets a number field be temporarily empty while editing, then validates once
+ * the user blurs or presses Enter. This prevents controlled forms from snapping
+ * an empty draft to 0/minimum before a replacement value can be typed. */
+export const DraftNumberInput: React.FC<DraftNumberInputProps> = ({ value, min, max, step, ariaLabel, onCommit }) => {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+
+  const commit = () => {
+    if (draft.trim() === '') { setDraft(String(value)); return; }
+    const parsed = Number(draft);
+    if (!Number.isFinite(parsed)) { setDraft(String(value)); return; }
+    const bounded = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, parsed));
+    setDraft(String(bounded));
+    if (bounded !== value) onCommit(bounded);
+  };
+
+  return <input className="m2m-input" type="number" inputMode="decimal" value={draft} min={min} max={max} step={step}
+    aria-label={ariaLabel} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); e.currentTarget.blur(); } else if (e.key === 'Escape') { setDraft(String(value)); e.currentTarget.blur(); } }} />;
+};
 
 interface InspectorPanelProps {
   forcedSection?: 'properties' | 'look' | 'camera' | 'format';
@@ -1211,7 +1241,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                       <div><label className="m2m-label">Vector Primitive</label><select className="m2m-select" value={selectedLayer.vectorPrimitive ?? 'path'} onChange={(e) => updateSelectedLayer('Changed vector primitive', { vectorPrimitive: e.target.value as VectorPrimitive })}>{vectorPrimitiveSchema.options.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
-                      <div><label className="m2m-label">Stroke Width</label><input className="m2m-input" type="number" min={0} max={24} step={0.2} value={selectedLayer.vectorStrokeWidth ?? 2} onChange={(e) => updateSelectedLayer('Changed vector stroke', { vectorStrokeWidth: Number(e.target.value) })} /></div>
+                      <div><label className="m2m-label">Stroke Width</label><DraftNumberInput ariaLabel="Stroke Width" min={0} max={24} step={0.2} value={selectedLayer.vectorStrokeWidth ?? 2} onCommit={(value) => updateSelectedLayer('Changed vector stroke', { vectorStrokeWidth: value })} /></div>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                       <HexColorField label="Fill Color" value={selectedLayer.vectorFill?.color === 'none' ? doc.brandKit.inkDark : (selectedLayer.vectorFill?.color ?? doc.brandKit.accent)} onChange={(color) => updateSelectedLayer('Changed vector fill color', { vectorFill: { ...(selectedLayer.vectorFill ?? { kind: 'solid' }), kind: selectedLayer.vectorFill?.kind === 'none' ? 'solid' : (selectedLayer.vectorFill?.kind ?? 'solid'), color } })} />
@@ -1222,16 +1252,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                       <div><label className="m2m-label">Stroke Paint</label><select className="m2m-select" value={selectedLayer.vectorStroke?.kind ?? 'solid'} onChange={(e) => updateSelectedLayer('Changed vector stroke paint', { vectorStroke: { ...(selectedLayer.vectorStroke ?? { color: doc.brandKit.accent }), kind: e.target.value as 'none' | 'solid' | 'linearGradient' | 'radialGradient' } })}><option value="none">None</option><option value="solid">Solid</option><option value="linearGradient">Linear Gradient</option><option value="radialGradient">Radial Gradient</option></select></div>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-                      <div><label className="m2m-label">Trim Start</label><input className="m2m-input" type="number" min={0} max={1} step={0.01} value={selectedLayer.vectorTrimStart ?? 0} onChange={(e) => updateSelectedLayer('Changed trim start', { vectorTrimStart: Number(e.target.value) })} /></div>
-                      <div><label className="m2m-label">Trim End</label><input className="m2m-input" type="number" min={0} max={1} step={0.01} value={selectedLayer.vectorTrimEnd ?? 1} onChange={(e) => updateSelectedLayer('Changed trim end', { vectorTrimEnd: Number(e.target.value) })} /></div>
-                      <div><label className="m2m-label">Inner Radius</label><input className="m2m-input" type="number" min={0.05} max={0.95} step={0.01} value={selectedLayer.vectorInnerRadius ?? 0.48} onChange={(e) => updateSelectedLayer('Changed inner radius', { vectorInnerRadius: Number(e.target.value) })} /></div>
+                      <div><label className="m2m-label">Trim Start</label><DraftNumberInput ariaLabel="Trim Start" min={0} max={1} step={0.01} value={selectedLayer.vectorTrimStart ?? 0} onCommit={(value) => updateSelectedLayer('Changed trim start', { vectorTrimStart: value })} /></div>
+                      <div><label className="m2m-label">Trim End</label><DraftNumberInput ariaLabel="Trim End" min={0} max={1} step={0.01} value={selectedLayer.vectorTrimEnd ?? 1} onCommit={(value) => updateSelectedLayer('Changed trim end', { vectorTrimEnd: value })} /></div>
+                      <div><label className="m2m-label">Inner Radius</label><DraftNumberInput ariaLabel="Inner Radius" min={0.05} max={0.95} step={0.01} value={selectedLayer.vectorInnerRadius ?? 0.48} onCommit={(value) => updateSelectedLayer('Changed inner radius', { vectorInnerRadius: value })} /></div>
                     </div>
                     <div><label className="m2m-label">SVG ViewBox</label><input className="m2m-input m2m-mono" value={selectedLayer.vectorViewBox ?? '0 0 100 100'} onChange={(e) => updateSelectedLayer('Changed vector viewBox', { vectorViewBox: e.target.value })} /></div>
                     <div><label className="m2m-label">SVG Path Data · 0–100 ViewBox</label><textarea className="m2m-input m2m-mono" rows={3} value={selectedLayer.vectorPathData ?? ''} placeholder="M 8 72 C 18 16 42 12 50 50..." onChange={(e) => updateSelectedLayer('Edited vector path', { vectorPathData: e.target.value })} /></div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-                      <div><label className="m2m-label">Points</label><input className="m2m-input" type="number" min={3} max={64} value={selectedLayer.vectorPoints ?? 5} onChange={(e) => updateSelectedLayer('Changed vector points', { vectorPoints: Number(e.target.value) })} /></div>
-                      <div><label className="m2m-label">Copies</label><input className="m2m-input" type="number" min={1} max={128} value={selectedLayer.vectorRepeaterCopies ?? 1} onChange={(e) => updateSelectedLayer('Changed vector repeater', { vectorRepeaterCopies: Number(e.target.value) })} /></div>
-                      <div><label className="m2m-label">Copy °</label><input className="m2m-input" type="number" min={-360} max={360} value={selectedLayer.vectorRepeaterRotation ?? 0} onChange={(e) => updateSelectedLayer('Changed copy rotation', { vectorRepeaterRotation: Number(e.target.value) })} /></div>
+                      <div><label className="m2m-label">Points</label><DraftNumberInput ariaLabel="Points" min={3} max={64} step={1} value={selectedLayer.vectorPoints ?? 5} onCommit={(value) => updateSelectedLayer('Changed vector points', { vectorPoints: value })} /></div>
+                      <div><label className="m2m-label">Copies</label><DraftNumberInput ariaLabel="Copies" min={1} max={128} step={1} value={selectedLayer.vectorRepeaterCopies ?? 1} onCommit={(value) => updateSelectedLayer('Changed vector repeater', { vectorRepeaterCopies: value })} /></div>
+                      <div><label className="m2m-label">Copy °</label><DraftNumberInput ariaLabel="Copy Rotation" min={-360} max={360} step={1} value={selectedLayer.vectorRepeaterRotation ?? 0} onCommit={(value) => updateSelectedLayer('Changed copy rotation', { vectorRepeaterRotation: value })} /></div>
                     </div>
                     <label className="m2m-check"><input type="checkbox" checked={Boolean(selectedLayer.vectorTrimAnimated)} onChange={(e) => updateSelectedLayer('Toggled vector draw-on', { vectorTrimAnimated: e.target.checked })} /> Animate path drawing</label>
                   </div>
