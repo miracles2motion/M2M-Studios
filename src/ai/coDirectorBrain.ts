@@ -442,6 +442,20 @@ export function buildSceneAwarenessSnapshot(
       box: estimateLayerBoxPct(lyr, doc.format.aspectRatio),
     }));
 
+    const grouped = new Map<string, typeof measuredBoxes>();
+    for (const measured of measuredBoxes) if (measured.lyr.groupId) grouped.set(measured.lyr.groupId, [...(grouped.get(measured.lyr.groupId) ?? []), measured]);
+    for (const [groupId, members] of grouped) {
+      if (members.length < 2) continue;
+      const left = Math.min(...members.map((member) => member.box.left));
+      const right = Math.max(...members.map((member) => member.box.right));
+      const top = Math.min(...members.map((member) => member.box.top));
+      const bottom = Math.max(...members.map((member) => member.box.bottom));
+      const cx = (left + right) / 2; const cy = (top + bottom) / 2;
+      const factorX = Math.min(cx - safeEnv.left, safeEnv.right - cx) / Math.max(0.01, (right - left) / 2);
+      const factorY = Math.min(cy - safeEnv.top, safeEnv.bottom - cy) / Math.max(0.01, (bottom - top) / 2);
+      lines.push(`GROUP TOOL RESULT: id="${groupId}", members=[${members.map((member) => member.lyr.id).join(', ')}], unionBox=[x:${left.toFixed(1)}%..${right.toFixed(1)}%, y:${top.toFixed(1)}%..${bottom.toFixed(1)}%], center=(${cx.toFixed(1)}%,${cy.toFixed(1)}%), maxAdditionalMultiplier=${Math.max(0, Math.min(factorX, factorY)).toFixed(3)}. Transform this group coherently.`);
+    }
+
     measuredBoxes.forEach(({ lyr, box }, i) => {
       const selTag = lyr.id === selectedLayerId ? ' [SELECTED]' : '';
       const boxStr = `box=[x:${Math.round(box.left)}%..${Math.round(box.right)}%, y:${Math.round(

@@ -77,6 +77,26 @@ import {
   type TypographyArchetype,
 } from '../types/motionDoc';
 
+export function verifyAgentGeometryFulfillment(candidate: MotionDoc, base: MotionDoc, prompt: string): { doc: MotionDoc; rejected: boolean; reason: string } {
+  if (!/\b(scale|resize|larger|bigger|smaller|shrink|enlarge|largest)\b/i.test(prompt)) return { doc: candidate, rejected: false, reason: '' };
+  const baseLayers = base.beats.flatMap((beat) => beat.layers);
+  const candidateLayers = candidate.beats.flatMap((beat) => beat.layers);
+  const target = baseLayers.filter((layer) => layer.kind === 'logo').length === 1
+    ? baseLayers.find((layer) => layer.kind === 'logo')
+    : baseLayers[0];
+  if (!target) return { doc: candidate, rejected: false, reason: '' };
+  const next = candidateLayers.find((layer) => layer.id === target.id);
+  if (!next) return { doc: base, rejected: true, reason: `I could not verify the requested resize because ${target.name} was missing from the proposed result.` };
+  const before = target.widthPct * target.scale;
+  const after = next.widthPct * next.scale;
+  const expectsSmaller = /\b(smaller|shrink|reduce|decrease|divide)\b/i.test(prompt);
+  const expectsLarger = /\b(larger|bigger|enlarge|largest|scale again|multiply)\b/i.test(prompt) && !expectsSmaller;
+  const fulfilled = expectsSmaller ? after < before - 0.01 : expectsLarger ? after > before + 0.01 : Math.abs(after - before) > 0.01;
+  return fulfilled
+    ? { doc: candidate, rejected: false, reason: '' }
+    : { doc: base, rejected: true, reason: `The agent response did not actually ${expectsSmaller ? 'reduce' : 'increase'} ${target.name}; I preserved the previous stage instead of reporting false success.` };
+}
+
 export function enforceNonDestructivePatch(candidate: MotionDoc, base: MotionDoc, prompt: string): { doc: MotionDoc; rejected: boolean; reason: string } {
   const destructiveIntent = /\b(delete|remove|discard|clear|replace|start over|wipe)\b/i.test(prompt);
   if (destructiveIntent) return { doc: candidate, rejected: false, reason: '' };
@@ -1609,6 +1629,8 @@ export const AgentRailPanel: React.FC = () => {
         let finalDoc = compiled.doc ?? baseDoc;
         const patchSafety = enforceNonDestructivePatch(finalDoc, baseDoc, trimmed);
         finalDoc = patchSafety.doc;
+        const fulfillment = patchSafety.rejected ? { doc: finalDoc, rejected: false, reason: '' } : verifyAgentGeometryFulfillment(finalDoc, baseDoc, trimmed);
+        finalDoc = fulfillment.doc;
 
         // Non-Destructive Guardrail 1: Never explode a 1-beat canvas into multiple beats unless explicitly requested!
         const userAskedMultiBeat =
@@ -1676,12 +1698,12 @@ export const AgentRailPanel: React.FC = () => {
         const finalQa = lintMotionDoc(finalDoc);
         commitAgentStageStream(
           'openui_patch_stage',
-          patchSafety.rejected ? patchSafety.reason : (finalParsed.replyText.slice(0, 96) || 'Updated stage via Co-Director'),
+          patchSafety.rejected ? patchSafety.reason : fulfillment.rejected ? fulfillment.reason : (finalParsed.replyText.slice(0, 96) || 'Updated stage via Co-Director'),
           finalDoc
         );
 
         const humanReply =
-          patchSafety.rejected ? patchSafety.reason : finalParsed.replyText ||
+          patchSafety.rejected ? patchSafety.reason : fulfillment.rejected ? fulfillment.reason : finalParsed.replyText ||
           `Updated your stage (${finalDoc.beats.length} beat${
             finalDoc.beats.length > 1 ? 's' : ''
           }).`;
