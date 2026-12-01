@@ -1,9 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { BeatNode, MotionDoc } from '../../types/motionDoc';
 import { clamp, evaluateLayerEasingCurve, springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
-import { buildDioramaAssemblyGroup, evaluateDioramaPose } from './dioramaAssemblies';
+import { buildDioramaAssemblyGroup, evaluateDioramaPose, uploadedGlbState } from './dioramaAssemblies';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from './materials3d';
 
@@ -47,6 +47,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   onFrameSample,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [assetRevision, setAssetRevision] = useState(0);
+  useEffect(() => { const ready = () => setAssetRevision((value) => value + 1); window.addEventListener('m2m:glb-ready', ready); return () => window.removeEventListener('m2m:glb-ready', ready); }, []);
   const engineRef = useRef<{
     renderer: THREE.WebGLRenderer;
     bgScene: THREE.Scene;
@@ -276,6 +278,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         layer.bevelSize,
         layer.text3dContent ?? '',
         layer.glbDataUrl ?? '',
+        uploadedGlbState(layer.glbDataUrl),
         layer.castShadow3d,
         layer.opacity.toFixed(2),
         silState,
@@ -432,6 +435,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       onFrameSample(frameMs, renderer.info.render.calls, renderer.info.render.triangles);
     }
   }, [
+    assetRevision,
     doc,
     beat,
     palette,

@@ -16,7 +16,7 @@ import {
   Volume2,
   Wand2,
 } from 'lucide-react';
-import { STARTER_TEMPLATES } from '../data/starterProjects';
+import { AUTHORING_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 import { getSafeZoneEnvelope } from '../ops/safeZoneEngine';
 import { LiveStageShowcasePlayer } from '../stage/LiveStageShowcasePlayer';
@@ -532,7 +532,7 @@ export const LandingPage: React.FC = () => {
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span className="m2m-badge">
-                  <Box size={12} /> 2D → 2.5D → Volumetric 3D
+                  <Box size={12} /> Original vectors and your uploaded 3D models
                 </span>
                 <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-brand)' }}>
                   19 Assemblies

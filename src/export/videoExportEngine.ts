@@ -39,7 +39,7 @@ import {
 } from '../stage/stageContrast';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
-import { buildDioramaAssemblyGroup, evaluateDioramaPose } from '../stage/three/dioramaAssemblies';
+import { buildDioramaAssemblyGroup, evaluateDioramaPose, preloadUserGlb, uploadedGlbState } from '../stage/three/dioramaAssemblies';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
@@ -280,6 +280,7 @@ export async function prepareExportMasterAudio(doc: MotionDoc): Promise<MasterMi
    ========================================================================== */
 
 class OffscreenThreeExportRig {
+  get available(): boolean { return Boolean(this.renderer); }
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer | null = null;
   private bgScene: THREE.Scene | null = null;
@@ -517,6 +518,7 @@ class OffscreenThreeExportRig {
         layer.bevelSize,
         layer.text3dContent ?? '',
         layer.glbDataUrl ?? '',
+        uploadedGlbState(layer.glbDataUrl),
         layer.castShadow3d,
         layer.opacity.toFixed(2),
         silState,
@@ -2469,7 +2471,7 @@ async function preloadDocImages(doc: MotionDoc): Promise<Map<string, HTMLImageEl
               resolve();
             }
           };
-          const timer = setTimeout(finish, 900);
+          const timer = setTimeout(finish, 5000);
           const img = new Image();
           img.crossOrigin = 'anonymous';
           img.onload = () => {
@@ -2486,6 +2488,35 @@ async function preloadDocImages(doc: MotionDoc): Promise<Map<string, HTMLImageEl
     )
   );
   return map;
+}
+
+export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string, frameProgress = 0.55): Promise<{ dataUrl: string; beatId: string; frameProgress: number; timeSec: number; hash: string }> {
+  const index = doc.beats.findIndex((beat) => beat.id === beatId);
+  if (index < 0) throw new Error('The requested beat does not exist.');
+  const beat = doc.beats[index]; const progress = Math.max(0, Math.min(0.9999, frameProgress));
+  const dimensions = resolvePixelDimensions(doc.format.aspectRatio, '1080p');
+  const scale = 720 / Math.max(dimensions.width, dimensions.height);
+  const width = Math.round(dimensions.width * scale); const height = Math.round(dimensions.height * scale);
+  const relevant = { ...doc, beats: doc.beats.slice(Math.max(0, index - 1), index + 2) };
+  await Promise.all(relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => preloadUserGlb(layer.glbDataUrl!)));
+  if (document.fonts?.ready) await document.fonts.ready;
+  const images = await preloadDocImages(relevant);
+  const requiredImages = relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.kind === 'logo' && layer.logoDataUrl).map((layer) => layer.logoDataUrl!);
+  if (doc.background.family === 'photo' && doc.brandKit.customBgPhotoDataUrl) requiredImages.push(doc.brandKit.customBgPhotoDataUrl);
+  if (requiredImages.some((url) => !images.has(url))) throw new Error('An uploaded image is unavailable; an incomplete snapshot was not sent.');
+  const needs3D = doc.background.family === 'threeWorld' || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d'));
+  const rig = needs3D ? new OffscreenThreeExportRig(width, height) : null;
+  if (rig && !rig.available) { rig.dispose(); throw new Error('This browser cannot render the requested 3D snapshot. Structured facts are still available.'); }
+  try {
+    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('Snapshot canvas is unavailable.');
+    const timeSec = doc.beats.slice(0, index).reduce((sum, item) => sum + item.durationSec, 0) + beat.durationSec * progress;
+    renderMotionDocSubframeToCtx({ ctx, doc, timeSec, width, height, threeRig: rig, loadedImages: images });
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(dataUrl));
+    const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    return { dataUrl, beatId, frameProgress: progress, timeSec, hash };
+  } finally { rig?.dispose(); }
 }
 
 function yieldToBrowser(): Promise<void> {
@@ -2750,6 +2781,7 @@ export async function exportStudioDeliverable(
       }
     }
 
+    await Promise.all([...new Set(doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl!))].map(preloadUserGlb));
     const loadedImages = await preloadDocImages(doc);
     const any3D =
       doc.renderMode === '3dTactileClay' ||

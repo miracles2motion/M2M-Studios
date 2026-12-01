@@ -1071,6 +1071,8 @@ export function StageLayerVisual({
 
 export const StageViewport: React.FC<StageViewportProps> = ({ compact = false }) => {
   const activeProject = useStudioStore((s) => s.activeProject);
+  const agentPreviewDoc = useStudioStore((s) => s.agentPreviewDoc);
+  const agentStageTransaction = useStudioStore((s) => s.agentStageTransaction);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const selectedLayerIds = useStudioStore((s) => s.selectedLayerIds);
@@ -1171,7 +1173,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, motionPreview, stepPlayback]);
 
-  const doc = activeProject?.doc;
+  const doc = agentPreviewDoc ?? activeProject?.doc;
   const dims = useMemo(
     () => (doc ? resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier) : { width: 1080, height: 1920 }),
     [doc]
@@ -1234,7 +1236,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
 
   useEffect(() => {
     if (
-      !voDesiredSig ||
+      !voDesiredSig || agentStageTransaction ||
       typeof window === 'undefined' ||
       /jsdom/i.test(navigator.userAgent || '')
     ) {
@@ -1266,6 +1268,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       const curDoc = useStudioStore.getState().activeProject?.doc;
       const curByok = useStudioStore.getState().byok;
       if (!curDoc || !curDoc.audio.voiceoverEnabled) return;
+      const projectId = useStudioStore.getState().activeProject?.id;
+      const signature = JSON.stringify(curDoc);
 
       voAutoSynthBusyRef.current = true;
       try {
@@ -1276,7 +1280,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
           allowBrowserFallback: false,
         });
         const postDoc = useStudioStore.getState().activeProject?.doc;
-        if (!cancelled && postDoc?.audio.voiceoverEnabled && batch.synthesizedCount > 0) {
+        const fitsRequestedTiming = !curDoc.constraints || batch.doc.beats.every((beat) => (beat.voiceoverDurationSec ?? 0) + 0.1 <= beat.durationSec);
+        if (!cancelled && projectId === useStudioStore.getState().activeProject?.id && JSON.stringify(postDoc) === signature && postDoc?.audio.voiceoverEnabled && batch.synthesizedCount > 0 && fitsRequestedTiming) {
           useStudioStore
             .getState()
             .mutateDoc(
@@ -1294,7 +1299,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [voDesiredSig]);
+  }, [voDesiredSig, agentStageTransaction?.id]);
 
   if (!doc) return null;
 
@@ -1953,6 +1958,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         </div>
       </div>
 
+      {agentPreviewDoc && <div className="m2m-agent-status" role="status" data-agent-preview="true">Preview only. Your saved document is unchanged.{agentStageTransaction?.pending && <><button type="button" className="m2m-btn" onClick={() => useStudioStore.getState().confirmAgentStageStream(agentStageTransaction.id)}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => useStudioStore.getState().cancelAgentStageStream(agentStageTransaction.id)}>Keep Current</button></>}</div>}
       <VectorToolbar />
       {/* Center Stage Well */}
       <div
@@ -1974,6 +1980,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         <div
           ref={stageCanvasRef}
           data-m2m-stage-canvas="true"
+          aria-label={agentPreviewDoc ? 'Uncommitted agent preview' : 'Stage canvas'}
           onPointerDown={(e) => {
             if (isOrbitMode || e.altKey) {
               e.stopPropagation();
@@ -2004,6 +2011,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             overflow: 'hidden',
             perspective: '1100px',
             touchAction: 'none',
+            pointerEvents: agentPreviewDoc ? 'none' : undefined,
             cursor: isOrbitMode ? 'move' : undefined,
           }}
         >
@@ -2249,7 +2257,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       left: `${layer.x + driftDx}%`,
                       top: `${layer.y + driftDy}%`,
                       width: `${isEditing && layer.kind === 'widget' ? Math.max(layer.widthPct, 78) : layer.widthPct}%`,
-                      zIndex: isEditing ? 40 : isSelected ? 25 : 10,
+                      zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 40 : isSelected ? 25 : 10,
                       transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(
                         1
                       )}px, ${layer.z}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg)`,

@@ -789,8 +789,24 @@ button {
 .m2m-vector-node-overlay [role="button"]:focus-visible { stroke: var(--m2m-text-primary); stroke-width: 1; }
 .m2m-vector-drawing-overlay { z-index: 100; cursor: crosshair; }
 @media (max-width: 700px) {
+  [data-openui-devtools-root] { display: none !important; }
   .m2m-vector-toolbar { max-height: 112px; padding: 5px; }
   .m2m-vector-toolbar .m2m-btn { min-height: 36px; }
   .m2m-vector-toolbar > .m2m-vector-hint { display: none; }
 }
-
+.m2m-agent-rail { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--m2m-bg-surface); }
+.m2m-agent-header, .m2m-agent-actions, .m2m-agent-status, .m2m-agent-input { display: flex; align-items: center; gap: 7px; padding: 10px 12px; border-bottom: 1px solid var(--m2m-border-subtle); flex-shrink: 0; }
+.m2m-agent-header { justify-content: space-between; min-width: 0; }
+.m2m-agent-header > span, .m2m-agent-message > small { display: flex; align-items: center; gap: 6px; }
+.m2m-agent-header .m2m-btn { min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; font-size: 10px; }
+.m2m-agent-actions { flex-wrap: wrap; padding: 7px 10px; }
+.m2m-agent-actions .m2m-btn { font-size: 11px; padding: 5px 8px; min-height: 30px; }
+.m2m-agent-status { justify-content: space-between; background: var(--m2m-accent-soft); font-size: 11px; line-height: 1.5; }
+.m2m-agent-confirm { padding: 10px; border: 1px solid var(--m2m-border-accent); background: var(--m2m-accent-soft); font-size: 12px; }
+.m2m-agent-confirm .m2m-btn { margin: 3px; font-size: 11px; }
+.m2m-agent-feed { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; }
+.m2m-agent-message { padding: 10px 12px; background: var(--m2m-bg-inset); border: 1px solid var(--m2m-border-subtle); border-radius: var(--m2m-radius-md); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; min-width: 0; }
+.m2m-agent-message > small { font: 10px var(--m2m-font-mono); color: var(--m2m-text-muted); margin-bottom: 6px; }
+.m2m-agent-user { align-self: flex-end; max-width: 86%; background: var(--m2m-accent-soft); border-color: var(--m2m-border-accent); }
+.m2m-agent-input { border-top: 1px solid var(--m2m-border-subtle); border-bottom: 0; }
+.m2m-agent-input input { flex: 1; min-width: 0; }

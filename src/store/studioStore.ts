@@ -1,9 +1,10 @@
 import { create } from 'zustand';
+import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
+import { isRetiredAsset, validateNewAuthoring } from '../ops/creationPolicy';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { synchronizeVectorSymbols } from '../vector/vectorScene';
 import {
   computeEffectivePlaybackDurationSec,
-  ensureActiveDocAudio,
 } from '../audio/eventsBus';
 import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
@@ -11,6 +12,7 @@ import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../op
 import { fitDocToSafeZone, transformDocAspectRatio } from '../ops/safeZoneEngine';
 import {
   deleteProject,
+  appendProjectFlight,
   duplicateProject,
   emptyTrashedProjects,
   getProject,
@@ -41,6 +43,15 @@ import {
 } from '../types/motionDoc';
 
 const MAX_UNDO_STEPS = 50;
+let navigationRequest = 0;
+
+export interface AgentStageTransaction {
+  id: string;
+  projectId: string;
+  baseSignature: string;
+  baseDoc: MotionDoc;
+  pending?: { action: string; summary: string; doc: MotionDoc };
+}
 const BYOK_META_KEY = 'm2m_byok_config_v1';
 const BYOK_SECRET_KEY = 'm2m_byok_secret_v1';
 const BYOK_PROFILES_META_V2 = 'm2m_byok_profiles_meta_v2';
@@ -103,6 +114,7 @@ function loadGlobalBrand(): GlobalBrandProfile {
 }
 
 export interface ByokConfig {
+  visionPreference?: 'auto' | 'enabled' | 'disabled';
   providerId: string;
   baseUrl: string;
   model: string;
@@ -146,6 +158,7 @@ function persistByokProfiles(
         baseUrl: string;
         model: string;
         rememberKeyLocally: boolean;
+        visionPreference?: ByokConfig['visionPreference'];
         discoveredModels: DiscoveredModel[];
       }
     > = {};
@@ -157,6 +170,7 @@ function persistByokProfiles(
         baseUrl: prof.baseUrl,
         model: prof.model,
         rememberKeyLocally: prof.rememberKeyLocally,
+        visionPreference: prof.visionPreference,
         discoveredModels: prof.discoveredModels.slice(0, 300),
       };
       if (prof.apiKey) {
@@ -207,6 +221,7 @@ function loadInitialByokState(): {
           baseUrl: string;
           model: string;
           rememberKeyLocally: boolean;
+          visionPreference: ByokConfig['visionPreference'];
           discoveredModels: DiscoveredModel[];
         }>
       >;
@@ -225,6 +240,7 @@ function loadInitialByokState(): {
           providerId: pid,
           baseUrl: m.baseUrl || base.baseUrl,
           model: m.model ?? '',
+          visionPreference: ['auto', 'enabled', 'disabled'].includes(String(m.visionPreference)) ? m.visionPreference : 'auto',
           rememberKeyLocally: remember,
           apiKey: isolatedKey,
           discoveredModels: Array.isArray(m.discoveredModels) ? m.discoveredModels : [],
@@ -240,6 +256,7 @@ function loadInitialByokState(): {
           model: activeProf.model,
           rememberKeyLocally: activeProf.rememberKeyLocally,
           apiKey: activeProf.apiKey,
+          visionPreference: activeProf.visionPreference,
         },
         byokProfiles: profiles,
       };
@@ -374,6 +391,9 @@ export interface StudioState {
   undoStack: MotionDoc[];
   redoStack: MotionDoc[];
   qaReport: QAReport | null;
+  agentStageTransaction: AgentStageTransaction | null;
+  agentPreviewDoc: MotionDoc | null;
+  agentLastReceipt: AgentChangeReceipt | null;
 
   // Transport & stage HUD
   isPlaying: boolean;
@@ -503,9 +523,12 @@ export interface StudioState {
   clearByokKey: (providerId?: string) => void;
 
   // Co-Director Rail, OpenUI Cards, Progressive Stage Streaming & Flight Recorder
-  beginAgentStageStream: () => void;
-  updateAgentStageStreamLive: (nextDoc: MotionDoc) => void;
-  commitAgentStageStream: (actionName: string, summary: string, finalDoc: MotionDoc) => void;
+  beginAgentStageStream: () => string | null;
+  isAgentStageStreamCurrent: (transactionId: string) => boolean;
+  updateAgentStageStreamLive: (nextDoc: MotionDoc, transactionId: string) => boolean;
+  commitAgentStageStream: (actionName: string, summary: string, finalDoc: MotionDoc, transactionId: string, confirmed?: boolean, requireConfirmation?: boolean) => AgentChangeReceipt;
+  cancelAgentStageStream: (transactionId?: string) => void;
+  confirmAgentStageStream: (transactionId: string) => AgentChangeReceipt | null;
   appendRailMessage: (role: 'user' | 'agent' | 'system', text: string) => void;
   appendRailCard: (card: {
     role?: 'user' | 'agent' | 'system';
@@ -525,7 +548,7 @@ export interface StudioState {
   ) => void;
   setProjectBlueprint: (blueprint: { shotsSummary: string; approved: boolean }) => void;
   recordUIEvent: (event: string, detail?: Record<string, unknown>) => void;
-  recordAIFlight: (entry: AIFlightEntry) => void;
+  recordAIFlight: (entry: AIFlightEntry, projectId?: string) => void;
   recordRenderDiagnostic: (entry: RenderDiagnosticEntry) => void;
 }
 
@@ -553,6 +576,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   undoStack: [],
   redoStack: [],
   qaReport: null,
+  agentStageTransaction: null,
+  agentPreviewDoc: null,
+  agentLastReceipt: null,
 
   isPlaying: false,
   currentTimeSec: 0,
@@ -682,26 +708,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   openProject: async (id) => {
+    const request = ++navigationRequest;
+    get().cancelAgentStageStream();
     let proj = await getProject(id);
     if (!proj) {
       const list = await listProjects();
       proj = list.find((p) => p.id === id) ?? null;
     }
-    if (!proj) return false;
+    if (!proj || request !== navigationRequest) return false;
 
     const rawNormalizedDoc = normalizeMotionDoc(proj.doc);
-    const userExplicitlyMuted = proj.opLog.some(
-      (op) =>
-        op.source === 'user' &&
-        (op.action === 'change_sound_pack' ||
-          op.action === 'toggle_stage_sound' ||
-          op.action === 'change_music_bed' ||
-          /sound|audio|music|mute/i.test(op.action) ||
-          /silent|mute/i.test(op.summary))
-    );
-    const normalizedDoc = userExplicitlyMuted
-      ? rawNormalizedDoc
-      : ensureActiveDocAudio(rawNormalizedDoc);
+    const normalizedDoc = rawNormalizedDoc;
     const normalized: ProjectRecord = { ...proj, doc: normalizedDoc };
     if (normalizedDoc !== rawNormalizedDoc) {
       void saveProject(normalized);
@@ -727,6 +744,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   createBlankProject: async (opts) => {
+    const request = ++navigationRequest;
+    get().cancelAgentStageStream();
     const record = createBlankProjectRecord();
     const gb = get().globalBrand;
     const choice = opts?.brandChoice ?? 'defaultM2';
@@ -761,6 +780,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       },
       brandKit: {
         ...record.doc.brandKit,
+        origin: choice === 'defaultM2' || choice === 'inheritGlobal' && !gb.isConfigured ? 'applicationDefault' : 'user',
         name: chosenBrand.name,
         accent: chosenBrand.accent,
         secondary: chosenBrand.secondary,
@@ -771,6 +791,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const saved = await saveProject(record);
     const list = await listProjects();
     const qa = lintMotionDoc(saved.doc);
+    if (request !== navigationRequest) return saved;
     set({
       projects: list,
       activeProject: saved,
@@ -801,6 +822,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return get().createBlankProject(opts);
     }
     const record = createStarterProjectRecord(templateId);
+    if (record.doc.beats.some((beat) => beat.layers.some(isRetiredAsset))) throw new Error('This archived template uses retired built-in 3D objects. Existing projects remain playable; choose a vector template or upload your own GLB.');
+    const request = ++navigationRequest;
+    get().cancelAgentStageStream();
     const gb = get().globalBrand;
     // Default to 'templateOriginal' so templates display their authentic curated colours out of the box!
     const choice = opts?.brandChoice ?? 'templateOriginal';
@@ -840,6 +864,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       title: opts?.title?.trim() || record.doc.title,
       brandKit: {
         ...record.doc.brandKit,
+        origin: choice === 'templateOriginal' ? 'template' : choice === 'defaultM2' ? 'applicationDefault' : 'user',
         name: chosenBrand.name,
         accent: chosenBrand.accent,
         secondary: chosenBrand.secondary,
@@ -860,6 +885,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const list = await listProjects();
     const firstBeat = saved.doc.beats[0];
     const qa = lintMotionDoc(saved.doc);
+    if (request !== navigationRequest) return saved;
     set({
       projects: list,
       activeProject: saved,
@@ -972,6 +998,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   importProjectRecord: async (record) => {
+    const request = ++navigationRequest;
+    get().cancelAgentStageStream();
     const sanitizedRecord: ProjectRecord = {
       ...record,
       doc: normalizeMotionDoc(motionDocSchema.parse(record.doc)),
@@ -980,6 +1008,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const list = await listProjects();
     const firstBeat = saved.doc.beats[0];
     const qa = lintMotionDoc(saved.doc);
+    if (request !== navigationRequest) return saved;
     set({
       projects: list,
       activeProject: saved,
@@ -1237,10 +1266,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   mutateDoc: (actionName, summary, updater, source = 'user') => {
     const proj = get().activeProject;
     if (!proj) return;
+    get().cancelAgentStageStream();
 
     const prevSnapshot: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
     const draftClone: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
     const nextDoc = synchronizeVectorSymbols(normalizeMotionDoc(motionDocSchema.parse(updater(draftClone))), proj.doc);
+    validateNewAuthoring(nextDoc, proj.doc, source === 'user');
+    if (source === 'user' && ['accent', 'secondary', 'name', 'customLogoDataUrl', 'customFontDataUrl'].some((key) => nextDoc.brandKit[key as keyof typeof nextDoc.brandKit] !== proj.doc.brandKit[key as keyof typeof proj.doc.brandKit])) nextDoc.brandKit.origin = 'user';
+    if (source === 'user' && JSON.stringify(nextDoc.audio) !== JSON.stringify(proj.doc.audio)) {
+      nextDoc.audio.selectionSource = 'user';
+      if (nextDoc.audio.musicBed !== proj.doc.audio.musicBed || nextDoc.audio.openverseMusicUrl !== proj.doc.audio.openverseMusicUrl) nextDoc.audio.usageHistory = [...(nextDoc.audio.usageHistory ?? []), { ...(nextDoc.audio.openverseMusicUrl ? { url: nextDoc.audio.openverseMusicUrl } : { preset: nextDoc.audio.musicBed }), rejected: false }].slice(-80);
+    }
     const qa = lintMotionDoc(nextDoc);
 
     const nextUndo = [...get().undoStack, prevSnapshot].slice(-MAX_UNDO_STEPS);
@@ -1298,6 +1334,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   addLayerToSelectedBeat: (layerInit) => {
     const proj = get().activeProject;
     if (!proj) return null;
+    if (isRetiredAsset(layerInit)) { set({ vectorError: 'Built-in 3D objects are retired. Upload your own GLB or draw original vector artwork.' }); return null; }
     const beatId = get().selectedBeatId ?? proj.doc.beats[0]?.id;
     const beat = proj.doc.beats.find((b) => b.id === beatId);
     if (!beat) return null;
@@ -1315,7 +1352,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const model3dDefaults =
       layerInit.kind === 'model3d'
         ? {
-            assembly3d: 'FocusCoreDome' as const,
+            assembly3d: 'CustomGlb' as const,
             material3d: 'pixarSoftClay' as const,
             colorTone: 'accent' as const,
             widthPct: 58,
@@ -1357,6 +1394,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const beatId = get().selectedBeatId;
     const layerId = get().selectedLayerId;
     if (!proj || !beatId || !layerId) return;
+    const original = proj.doc.beats.find((beat) => beat.id === beatId)?.layers.find((layer) => layer.id === layerId);
+    if (original && isRetiredAsset({ ...original, ...patch }) && (patch.assembly3d !== undefined && patch.assembly3d !== original.assembly3d || patch.widgetKind !== undefined && patch.widgetKind !== original.widgetKind)) { set({ vectorError: 'Retired catalog assets cannot be selected for new artwork. Upload your own model.' }); return; }
 
     const multiIds = get().selectedLayerIds;
     const applyToMulti =
@@ -1408,6 +1447,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   updateLayerLive: (beatId, layerId, patch) => {
     const proj = get().activeProject;
     if (!proj) return;
+    get().cancelAgentStageStream();
     const nextBeats = proj.doc.beats.map((b) =>
       b.id === beatId
         ? {
@@ -1427,6 +1467,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   updateLayersLive: (beatId, patchesById) => {
     const proj = get().activeProject;
     if (!proj) return;
+    get().cancelAgentStageStream();
     const nextBeats = proj.doc.beats.map((b) =>
       b.id === beatId
         ? {
@@ -1497,6 +1538,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ? [get().selectedLayerId as string]
         : [];
     const sources = beat.layers.filter((l) => idsToCopy.includes(l.id));
+    if (sources.some(isRetiredAsset)) { set({ vectorError: 'Retired built-in objects remain playable but cannot be duplicated into new artwork. User-uploaded models are still supported.' }); return; }
     if (sources.length === 0) return;
 
     const nowTag = Date.now().toString(36);
@@ -1676,32 +1718,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   autoFixReadTimeFloors: () => {
-    get().mutateDoc('auto_heal_qa', 'Auto-healed beat read-time floors, spatial bounds & camera clamps', (doc) => ({
-      ...doc,
-      beats: doc.beats.map((b, idx) => {
-        const floor = computeBeatReadTimeFloorSec(b);
-        const isLastCta = idx === doc.beats.length - 1 && b.role === 'cta';
-        return {
-          ...b,
-          durationSec: Math.max(b.durationSec, floor),
-          layers: b.layers.map((l) => ({
-            ...l,
-            x: Math.max(8, Math.min(92, l.x)),
-            y: Math.max(8, Math.min(92, l.y)),
-          })),
-          camera: {
-            ...b.camera,
-            preset: isLastCta ? 'frontClean' : b.camera.preset,
-            pitchX: isLastCta ? 0 : Math.max(-28, Math.min(28, b.camera.pitchX)),
-            yawY: isLastCta ? 0 : Math.max(-28, Math.min(28, b.camera.yawY)),
-            rollZ: isLastCta ? 0 : Math.max(-5, Math.min(5, b.camera.rollZ)),
-          },
-        };
-      }),
-    }));
+    const doc = get().activeProject?.doc;
+    if (!doc) return;
+    const next = { ...doc, beats: doc.beats.map((beat) => beat.locked ? beat : { ...beat, durationSec: Math.max(beat.durationSec, computeBeatReadTimeFloorSec(beat)) }) };
+    if (doc.constraints?.durationSec && Math.abs(next.beats.reduce((sum, beat) => sum + beat.durationSec, 0) - doc.constraints.durationSec) > doc.constraints.toleranceSec) {
+      set({ vectorError: 'Reading-time repair conflicts with the fixed film duration. Revise the timing plan explicitly; no changes were applied.' });
+      return;
+    }
+    if (JSON.stringify(next) !== JSON.stringify(doc)) get().mutateDoc('reading_time_floors', 'Adjusted estimated reading-time floors only', () => next);
   },
 
   undo: () => {
+    get().cancelAgentStageStream();
     const { undoStack, redoStack, activeProject } = get();
     if (!activeProject || undoStack.length === 0) return;
     const previousDoc = undoStack[undoStack.length - 1];
@@ -1732,6 +1760,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   redo: () => {
+    get().cancelAgentStageStream();
     const { undoStack, redoStack, activeProject } = get();
     if (!activeProject || redoStack.length === 0) return;
     const restoredDoc = redoStack[redoStack.length - 1];
@@ -2025,6 +2054,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       model: existing.model,
       rememberKeyLocally: existing.rememberKeyLocally,
       apiKey: existing.apiKey,
+      visionPreference: existing.visionPreference,
     };
 
     set({ byok: isolatedByok, byokProfiles: profiles });
@@ -2051,6 +2081,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ...baseProfile,
       ...(patch.baseUrl !== undefined ? { baseUrl: patch.baseUrl } : {}),
       ...(patch.model !== undefined ? { model: patch.model } : {}),
+      ...(patch.visionPreference !== undefined ? { visionPreference: patch.visionPreference } : {}),
       ...(patch.rememberKeyLocally !== undefined
         ? { rememberKeyLocally: patch.rememberKeyLocally }
         : {}),
@@ -2066,6 +2097,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       model: updatedProfile.model,
       rememberKeyLocally: updatedProfile.rememberKeyLocally,
       apiKey: updatedProfile.apiKey,
+      visionPreference: updatedProfile.visionPreference,
     };
 
     set({ byok: nextByok, byokProfiles: profiles });
@@ -2115,45 +2147,65 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   beginAgentStageStream: () => {
     const proj = get().activeProject;
-    if (!proj) return;
-    const prevSnapshot: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
-    const nextUndo = [...get().undoStack, prevSnapshot].slice(-MAX_UNDO_STEPS);
-    const activeAudioDoc = ensureActiveDocAudio(proj.doc);
-    set({
-      activeProject:
-        activeAudioDoc !== proj.doc
-          ? { ...proj, updatedAt: Date.now(), doc: activeAudioDoc }
-          : proj,
-      undoStack: nextUndo,
-      redoStack: [],
-      isPlaying: false,
-    });
+    if (!proj) return null;
+    const id = `agent-${crypto.randomUUID()}`;
+    const baseDoc = JSON.parse(JSON.stringify(proj.doc)) as MotionDoc;
+    set({ agentStageTransaction: { id, projectId: proj.id, baseDoc, baseSignature: JSON.stringify(baseDoc) }, agentPreviewDoc: null, agentLastReceipt: null, isPlaying: false });
+    return id;
   },
 
-  updateAgentStageStreamLive: (nextDoc) => {
-    const proj = get().activeProject;
-    if (!proj) return;
-    const normalized = normalizeMotionDoc(motionDocSchema.parse(nextDoc));
-    const qa = lintMotionDoc(normalized);
-    const nextBeat =
-      normalized.beats.find((b) => b.id === get().selectedBeatId) ?? normalized.beats[0] ?? null;
-    set({
-      activeProject: {
-        ...proj,
-        updatedAt: Date.now(),
-        doc: normalized,
-      },
-      selectedBeatId: nextBeat?.id ?? null,
-      selectedLayerId: null,
-      selectedLayerIds: [],
-      qaReport: qa,
-    });
+  isAgentStageStreamCurrent: (transactionId) => {
+    const { activeProject, agentStageTransaction: tx } = get();
+    return Boolean(tx && tx.id === transactionId && activeProject?.id === tx.projectId && JSON.stringify(activeProject.doc) === tx.baseSignature);
   },
 
-  commitAgentStageStream: (actionName, summary, finalDoc) => {
+  cancelAgentStageStream: (transactionId) => {
+    if (transactionId && get().agentStageTransaction?.id !== transactionId) return;
+    set({ agentStageTransaction: null, agentPreviewDoc: null });
+  },
+
+  updateAgentStageStreamLive: (nextDoc, transactionId) => {
+    if (!get().isAgentStageStreamCurrent(transactionId)) return false;
+    const parsed = motionDocSchema.safeParse(nextDoc);
+    if (!parsed.success) return false;
+    try { assertDocumentLocks(get().agentStageTransaction!.baseDoc, parsed.data); validateNewAuthoring(parsed.data, get().agentStageTransaction!.baseDoc); } catch { return false; }
+    set({ agentPreviewDoc: normalizeMotionDoc(parsed.data) });
+    return true;
+  },
+
+  confirmAgentStageStream: (transactionId) => {
+    const pending = get().agentStageTransaction?.pending;
+    if (!pending || !get().isAgentStageStreamCurrent(transactionId)) { get().cancelAgentStageStream(transactionId); return null; }
+    return get().commitAgentStageStream(pending.action, pending.summary, pending.doc, transactionId, true);
+  },
+
+  commitAgentStageStream: (actionName, summary, finalDoc, transactionId, confirmed = false, requireConfirmation = false) => {
     const proj = get().activeProject;
-    if (!proj) return;
-    const normalized = normalizeMotionDoc(motionDocSchema.parse(finalDoc));
+    const tx = get().agentStageTransaction;
+    const rejected = (message: string): AgentChangeReceipt => {
+      const receipt: AgentChangeReceipt = { status: 'rejected', message, changedLayerIds: [], removedLayerIds: [], removedBeatIds: [], changedFields: [] };
+      if (tx?.id === transactionId) {
+        get().cancelAgentStageStream(transactionId);
+        if (proj?.id === tx.projectId) set({ agentLastReceipt: receipt });
+      }
+      return receipt;
+    };
+    if (!proj || !tx || !get().isAgentStageStreamCurrent(transactionId)) return rejected('The project changed or generation was cancelled. The late result was not applied.');
+    let normalized: MotionDoc;
+    try {
+      normalized = normalizeMotionDoc(motionDocSchema.parse(finalDoc));
+      if (['accent', 'secondary', 'name'].some((key) => normalized.brandKit[key as keyof typeof normalized.brandKit] !== tx.baseDoc.brandKit[key as keyof typeof tx.baseDoc.brandKit]) && (!normalized.brandKit.origin || normalized.brandKit.origin === 'applicationDefault')) normalized.brandKit.origin = 'agent';
+      assertDocumentLocks(tx.baseDoc, normalized);
+      validateNewAuthoring(normalized, tx.baseDoc);
+    } catch (error) { return rejected(error instanceof Error ? error.message : 'Invalid document; no changes were applied.'); }
+    const receipt = describeDocChange(tx.baseDoc, normalized);
+    if (receipt.status === 'no-op') { get().cancelAgentStageStream(transactionId); set({ agentLastReceipt: receipt }); return receipt; }
+    if ((receipt.status === 'pending-confirmation' || requireConfirmation) && !confirmed) {
+      receipt.status = 'pending-confirmation';
+      if (requireConfirmation) receipt.message = 'An alternative/procedural preview is ready. Confirm before applying this substitute.';
+      set({ agentStageTransaction: { ...tx, pending: { action: actionName, summary, doc: normalized } }, agentPreviewDoc: normalized, agentLastReceipt: receipt });
+      return receipt;
+    }
     const qa = lintMotionDoc(normalized);
     const now = Date.now();
     const updatedProject: ProjectRecord = {
@@ -2176,6 +2228,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       normalized.beats.find((b) => b.id === get().selectedBeatId) ?? normalized.beats[0] ?? null;
     set({
       activeProject: updatedProject,
+      agentStageTransaction: null,
+      agentPreviewDoc: null,
+      agentLastReceipt: { ...receipt, status: 'committed', message: `Applied ${receipt.changedLayerIds.length} layer change(s). Updated ${receipt.changedFields.join(', ')}.` },
+      undoStack: [...get().undoStack, tx.baseDoc].slice(-MAX_UNDO_STEPS),
+      redoStack: [],
       selectedBeatId: nextBeat?.id ?? null,
       selectedLayerId: null,
       selectedLayerIds: [],
@@ -2185,6 +2242,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       listProjects().then((list) => set({ projects: list }))
     );
     get().recordUIEvent(`doc_${actionName}`, { summary, qaScore: qa.score });
+    return get().agentLastReceipt!;
   },
 
   appendRailMessage: (role, text) => {
@@ -2235,7 +2293,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   updateRailCard: (entryId, patch) => {
     const proj = get().activeProject;
-    if (!proj) return;
+    if (!proj || !proj.rail.some((entry) => entry.id === entryId)) return;
     const updated: ProjectRecord = {
       ...proj,
       updatedAt: Date.now(),
@@ -2277,6 +2335,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const route = typeof window !== 'undefined' ? window.location.pathname : '/';
     const entry: UIInteractionEvent = redactSecrets({
       at: Date.now(),
+      projectId: typeof detail?.projectId === 'string' ? detail.projectId : get().activeProject?.id,
       route,
       event,
       detail,
@@ -2286,9 +2345,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
   },
 
-  recordAIFlight: (entry) => {
+  recordAIFlight: (entry, projectId) => {
     const proj = get().activeProject;
     const cleanEntry = redactSecrets(entry);
+    if (projectId && proj?.id !== projectId) { void appendProjectFlight(projectId, cleanEntry).catch(() => undefined); return; }
     if (!proj) return;
     const updated: ProjectRecord = {
       ...proj,
@@ -2300,7 +2360,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   recordRenderDiagnostic: (entry) => {
-    const cleanEntry = redactSecrets(entry);
+    const cleanEntry = redactSecrets({ ...entry, projectId: entry.projectId ?? get().activeProject?.id });
     set((state) => ({
       renderDiagnostics: [...state.renderDiagnostics.slice(-29), cleanEntry],
     }));

@@ -6,7 +6,7 @@ import { type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 // @ts-expect-error — plain ESM Vercel serverless handler shared with dev server
-import { handleAiProxy } from './api/ai/[...path].js';
+import handleAiProxy from './api/ai/[...path].js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -15,8 +15,8 @@ function resolveBuildVersionInfo() {
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
   const [rawMajor = '0', rawMinor = '5', rawPatch = '15'] = String(pkg.version || '0.5.15').split('.');
   const major = Number.parseInt(rawMajor, 10) || 0;
-  const minor = Number.parseInt(rawMinor, 10) || 5;
-  let patch = Number.parseInt(rawPatch, 10) || 15;
+  const minor = Number.parseInt(rawMinor, 10);
+  const patch = Number.parseInt(rawPatch, 10);
 
   let gitSha = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || '';
   try {
@@ -25,14 +25,6 @@ function resolveBuildVersionInfo() {
         .toString()
         .trim();
     }
-    const gitCount =
-      Number.parseInt(
-        execSync('git rev-list --count HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
-          .toString()
-          .trim(),
-        10
-      ) || 0;
-    patch = Math.max(patch, gitCount);
   } catch {
     if (!gitSha) gitSha = 'local';
   }

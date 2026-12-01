@@ -1,5 +1,62 @@
 import { expect, test, type Page } from '@playwright/test';
 
+async function openDirector(page: Page) {
+  await openLab(page);
+  await page.evaluate(() => {
+    const state = window.phase4TestStore.getState();
+    state.updateByok({ providerId: 'meta-ai', model: 'fixture-model', baseUrl: 'https://api.meta.ai/v1', apiKey: 'fixture-only-not-a-real-secret', rememberKeyLocally: false });
+    state.setDesktopLeftTab('director');
+    state.setMobileTab('director');
+    state.setMobileSheetSnap('full');
+  });
+}
+
+function directorResponse(code: string) {
+  const text = `Prepared a precise edit.\n\`\`\`openui-stage\n${code}\n\`\`\``;
+  return `data: ${JSON.stringify({ type: 'delta', text })}\n\ndata: ${JSON.stringify({ type: 'done', completed: true, finishReason: 'stop' })}\n\n`;
+}
+
+test('director commits validated edits and rejects invalid actions without false success', async ({ page }) => {
+  await openDirector(page);
+  const options = JSON.stringify(JSON.stringify({ patch: { text: 'Verified creative edit' } }));
+  let code = `edit = StudioEdit("patchLayer", ["p4-construction-title"], ${options})\nroot = EditBatch([edit])`;
+  await page.route('**/api/ai/stream', (route) => route.fulfill({ contentType: 'text/event-stream', body: directorResponse(code) }));
+  const input = page.locator('.m2m-agent-input input');
+  await input.fill('Change only the construction title.');
+  await page.getByRole('button', { name: 'Send direction', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.phase4TestStore.getState().activeProject.doc.beats[0].layers.find((layer: { id: string }) => layer.id === 'p4-construction-title').text)).toBe('Verified creative edit');
+  await expect(page.getByTestId('director-thinking-bubble')).toHaveCount(0);
+  expect(await page.evaluate(() => window.phase4TestStore.getState().agentLastReceipt.status)).toBe('committed');
+  code = 'root = MotionVideo("Invalid action", missingConfig, [])';
+  await input.fill('Prepare a second precise edit.');
+  await page.getByRole('button', { name: 'Send direction', exact: true }).click();
+  await expect(page.locator('.m2m-agent-message').last()).toContainText('Edit rejected');
+  await expect(page.getByTestId('director-thinking-bubble')).toHaveCount(0);
+  expect(await page.evaluate(() => window.phase4TestStore.getState().activeProject.doc.beats[0].layers.find((layer: { id: string }) => layer.id === 'p4-construction-title').text)).toBe('Verified creative edit');
+  await expect(page.locator('.m2m-agent-message').last()).not.toContainText('Applied to stage');
+});
+
+test('director Stop discards a delayed provider action', async ({ page }) => {
+  await openDirector(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const options = JSON.stringify(JSON.stringify({ patch: { text: 'Must not be applied' } }));
+  await page.route('**/api/ai/stream', async (route) => {
+    await held;
+    await route.fulfill({ contentType: 'text/event-stream', body: directorResponse(`edit = StudioEdit("patchLayer", ["p4-construction-title"], ${options})\nroot = EditBatch([edit])`) }).catch(() => undefined);
+  });
+  const before = await page.evaluate(() => JSON.stringify(window.phase4TestStore.getState().activeProject.doc));
+  const request = page.waitForRequest('**/api/ai/stream');
+  await page.locator('.m2m-agent-input input').fill('Prepare a title edit.');
+  await page.getByRole('button', { name: 'Send direction', exact: true }).click();
+  await request;
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  release();
+  await expect(page.getByTestId('director-thinking-bubble')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(window.phase4TestStore.getState().activeProject.doc))).toBe(before);
+  expect(await page.evaluate(() => window.phase4TestStore.getState().agentStageTransaction)).toBeNull();
+});
+
 declare global {
   interface Window {
     phase4TestStore: { getState: () => any };

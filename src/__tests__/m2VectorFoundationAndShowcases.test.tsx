@@ -58,13 +58,13 @@ describe('M2 Vector foundation and 13+ beat showcase films', () => {
     expect(committed).toBe(48);
   });
 
-  it('repairs an incomplete one-beat Co-Director result when three vector beats were explicitly requested', () => {
+  it('rejects a short film instead of fabricating the same blob/star/spiral fallback', () => {
     const base = STARTER_TEMPLATES.find((t) => t.id === 'm2-vector-signal-story-16x9')!.doc;
     const oneBeat = { ...base, beats: [base.beats[0]] };
     const repaired = enforceVectorSequencePostcondition(oneBeat, oneBeat, 'Create three beats with editable vector blob, star and spiral art');
-    expect(repaired.beats).toHaveLength(3);
-    expect(repaired.beats.map((b) => b.layers[0].vectorPrimitive)).toEqual(['blob', 'star', 'spiral']);
-    expect(repaired.beats.every((b) => b.layers.length === 1 && b.layers[0].kind === 'vector')).toBe(true);
+    expect(repaired).toEqual(oneBeat);
+    const rejected = compileOpenUILangToDoc({ rawModelOutput: docToOpenUILang(oneBeat), baseDoc: oneBeat, expectedBeatCount: 3 });
+    expect(rejected.ok).toBe(false); expect(rejected.doc).toBeNull();
   });
 
   it('normalizes Canvas trim animation against the real path length instead of an arbitrary 100 units', () => {
@@ -78,7 +78,8 @@ describe('M2 Vector foundation and 13+ beat showcase films', () => {
     // proving the same typed grammar is available to the Co-Director and survives compilation.
     const program = docToOpenUILang(base);
     const full = compileOpenUILangToDoc({ rawModelOutput: program, baseDoc: base });
-    expect(program).toContain('VectorLayer');
+    expect(program).toContain('Layer(');
+    expect(program).toContain('vectorPrimitive');
     expect(full.ok).toBe(true);
     expect(full.doc!.beats[0].layers.some((l) => l.kind === 'vector')).toBe(true);
   });

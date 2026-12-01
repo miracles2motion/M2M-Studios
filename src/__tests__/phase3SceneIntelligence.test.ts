@@ -15,9 +15,11 @@ function logoDoc(): MotionDoc {
 }
 
 describe('Phase 3 — measured scene intelligence and verified Co-Director patches', () => {
-  it('serializes uploaded assets as native LogoLayer statements with persistent identity', () => {
+  it('serializes uploaded assets as canonical references with persistent identity and no binary prompt data', () => {
     const program = docToOpenUILang(logoDoc());
-    expect(program).toContain('l1_1 = LogoLayer("square-logo.png", 50, 50, 36, 1, 0, 1)');
+    expect(program).toContain('l1_1 = Layer(');
+    expect(program).toContain('persistent-logo-asset');
+    expect(program).not.toContain('data:image');
     expect(program).not.toContain('l1_1 = ShapeLayer');
   });
 
@@ -35,21 +37,18 @@ describe('Phase 3 — measured scene intelligence and verified Co-Director patch
     expect((logo?.widthPct ?? 0) * (logo?.scale ?? 0)).toBeGreaterThan(36);
   });
 
-  it('supplies exact intrinsic aspect, bounds, persistent ID, and maximum safe scale to the agent', () => {
+  it('supplies intrinsic aspect, persistent ID and honestly labeled measured/estimated bounds', () => {
     const snapshot = buildSceneAwarenessSnapshot(logoDoc(), logoDoc().beats[0].id, 'persistent-logo-asset');
-    expect(snapshot).toContain('[UPLOADED LOGO] [SELECTED]');
-    expect(snapshot).toContain('id="persistent-logo-asset"');
-    expect(snapshot).toContain('intrinsicAspect=1.0000');
-    expect(snapshot).toContain('maxSafeScale=');
-    expect(snapshot).toContain('maxAdditionalMultiplier=');
+    const facts = JSON.parse(snapshot); const item = facts.beats[0].layers[0];
+    expect(item.id).toBe('persistent-logo-asset'); expect(item.logoAspectRatio).toBe(1); expect(item.selected).toBe(true); expect(item.bounds.widthPct).toBeGreaterThan(0); expect(facts.geometryNotice).toContain('not proof of visual quality');
   });
 
   it('rejects destructive substitutions and false geometry success', () => {
     const base = logoDoc();
     const destructive = motionDocSchema.parse({ ...base, beats: [{ ...base.beats[0], layers: [stageLayerSchema.parse({ id: 'line', kind: 'shape', name: 'line', shapeKind: 'pillLine' })] }] });
     expect(enforceNonDestructivePatch(destructive, base, 'make the logo bigger').rejected).toBe(true);
-    expect(verifyAgentGeometryFulfillment(base, base, 'make the logo bigger').rejected).toBe(true);
+    expect(verifyAgentGeometryFulfillment(base, base, 'make the logo bigger', ['persistent-logo-asset']).rejected).toBe(true);
     const enlarged = motionDocSchema.parse({ ...base, beats: [{ ...base.beats[0], layers: base.beats[0].layers.map((layer) => ({ ...layer, scale: 1.5 })) }] });
-    expect(verifyAgentGeometryFulfillment(enlarged, base, 'make the logo bigger').rejected).toBe(false);
+    expect(verifyAgentGeometryFulfillment(enlarged, base, 'make the logo bigger', ['persistent-logo-asset']).rejected).toBe(false);
   });
 });

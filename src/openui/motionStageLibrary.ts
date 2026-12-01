@@ -10,11 +10,14 @@ import {
   type ParseResult,
 } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
+import { applyStudioEdits, canonicalLayer, compactProperties, decodeCanonicalLayer, mergeProperties, type StudioEditRequest } from '../ai/studioEdits';
+import { assertDocumentLocks } from '../ai/changeReceipt';
+import { validateNewAuthoring } from '../ops/creationPolicy';
 import { applyVectorCommand, vectorCommandSchema } from '../vector/vectorCommands';
 import { synchronizeVectorSymbols } from '../vector/vectorScene';
 import { computeVoiceoverAutoSyncDoc } from '../audio/eventsBus';
 import { resolveStudioVoiceProfile } from '../audio/voiceCatalog';
-import { healAndLintAIDoc, type QAReport } from '../ops/lintMotionDoc';
+import { lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
 import {
   fitDocToSafeZone,
   transformBeatForAspectRatio,
@@ -30,11 +33,11 @@ import {
   cameraAnglePresetSchema,
   cardWidgetKindSchema,
   dioramaAssemblySchema,
-  ensureUniqueStageIds,
   layerEasingSchema,
   layerEntranceSchema,
   layerExitSchema,
   layerLoopMotionSchema,
+  layerSoundCueSchema,
   material3dPresetSchema,
   motionDocSchema,
   musicBedSchema,
@@ -42,9 +45,11 @@ import {
   shapeKindSchema,
   soundPackSchema,
   stageLayerSchema,
+  beatNodeSchema,
   stageMoodSchema,
   transitionPresetSchema,
   typographyArchetypeSchema,
+  ttsVoiceSchema,
   vectorPrimitiveSchema,
   voiceStyleSchema,
   type AspectRatio,
@@ -308,7 +313,23 @@ export const VectorEditComp = defineComponent({
   component: noopRenderer,
 });
 
+export const LayerComp = defineComponent({
+  name: 'Layer', description: 'One canonical editable layer. settings is JSON with a stable id, kind and non-default StageLayer properties. Use original vector paths and named parts to construct artwork. For user media, assetRef references an existing uploaded layer ID; never invent media bytes. Built-in foreground 3D assets are retired. User-uploaded CustomGlb assets remain supported.',
+  props: z.object({ settings: z.string().max(100000) }), component: noopRenderer,
+});
+
+export const StudioEditComp = defineComponent({
+  name: 'StudioEdit', description: 'Explicit, stable-ID operation: createFilm, patchProject, patchBeat, createBeat, deleteBeat, reorderBeats, patchLayer, createLayer, replaceLayer, deleteLayer, useUploadedModel, rejectCurrentAudio, or vector:<VectorEdit operation>. targetIds are persistent IDs, not statement aliases. options is JSON. Patches are deep partials preserving unspecified fields. createFilm uses {project:{title,background,typography,brandKit,audio,...},beats:[{id,role,durationSec,camera?,layers:[{id,kind,name,x,y,widthPct,...}],voiceoverLine?,...}]}. createBeat uses {beat:{id,role,durationSec,...},afterId?}; createLayer uses destination beat ID and {layer:{id,kind,...}}; useUploadedModel uses {assetLayerId,layer:{id,name,x,y,...}}. rejectCurrentAudio records the current track in this project history when the owner dislikes it; combine with an intentional new musicSearchQuery, not a canned replacement. Destructive replacements require explicit owner confirmation, not a keyword in prose.',
+  props: z.object({ operation: z.string(), targetIds: z.array(z.string()).max(128), options: z.string().max(250000) }), component: noopRenderer,
+});
+
+export const EditBatchComp = defineComponent({
+  name: 'EditBatch', description: 'Root for an atomic edit transaction. Preserve all unrelated content. expectedBeatCount declares the requested final beat count when applicable. Never claim success before the application validates and commits the transaction.',
+  props: z.object({ edits: z.array(z.union([StudioEditComp.ref, VectorEditComp.ref])).max(128), expectedBeatCount: z.number().int().min(1).max(128).optional() }), component: noopRenderer,
+});
+
 const AnyStageLayerRef = z.union([
+  LayerComp.ref,
   TextLayerComp.ref,
   MetricLayerComp.ref,
   WidgetLayerComp.ref,
@@ -337,6 +358,11 @@ export const BeatComp = defineComponent({
   component: noopRenderer,
 });
 
+export const SceneComp = defineComponent({
+  name: 'Scene', description: 'One complete beat. settings is canonical JSON containing id, role, durationSec, camera and other BeatNode properties except layers. Choose pacing and composition to serve the brief, not a fixed layout. All referenced layers must exist. Use clipRef only to preserve narration already attached to an existing beat.',
+  props: z.object({ settings: z.string().max(100000), layers: z.array(AnyStageLayerRef), camera: z.optional(CameraShotComp.ref) }), component: noopRenderer,
+});
+
 export const SafeZoneFitComp = defineComponent({
   name: 'SafeZoneFit',
   description:
@@ -355,7 +381,7 @@ export const MotionVideoComp = defineComponent({
   props: z.object({
     title: z.string(),
     config: StageConfigComp.ref,
-    beats: z.array(BeatComp.ref),
+    beats: z.array(z.union([BeatComp.ref, SceneComp.ref])),
     brandPalette: z.optional(BrandPaletteComp.ref),
     audioMix: z.optional(AudioMixComp.ref),
     safeZoneFit: z.optional(SafeZoneFitComp.ref),
@@ -385,6 +411,10 @@ export const motionStageLibrary = createLibrary({
     LogoLayerComp,
     VectorLayerComp,
     VectorEditComp,
+    LayerComp,
+    SceneComp,
+    StudioEditComp,
+    EditBatchComp,
   ],
   componentGroups: [
     {
@@ -408,6 +438,7 @@ export const motionStageLibrary = createLibrary({
 });
 
 const motionStageJsonSchema = motionStageLibrary.toJSONSchema();
+const authoringEditLibrary = createLibrary({ id: 'm2m-explicit-editing', root: 'EditBatch', components: [EditBatchComp, StudioEditComp, VectorEditComp] });
 
 /* ==========================================================================
    2. System Prompt Builder for Full Build vs Surgical `mergeStatements` Patch
@@ -422,7 +453,7 @@ export function buildMotionStageSystemPrompt(opts: {
   lockedSummary: string[];
 }): string {
   const basePrompt = generateSystemPrompt({
-    library: motionStageLibrary.toSpec(),
+    library: authoringEditLibrary.toSpec(),
     promptOptions: {
       editMode: opts.editMode,
       inlineMode: false,
@@ -430,53 +461,27 @@ export function buildMotionStageSystemPrompt(opts: {
       bindings: false,
       builtinFunctions: false,
       preamble:
-        'You are the M2M Studio Creative Director & Cinematographer. Output ONLY pure OpenUI Lang statements (no markdown prose outside code, no JSON blobs). Put `root = MotionVideo(...)` and `cfg = StageConfig(...)` FIRST at the top of your output so progressive streaming locks the full beat list immediately.',
+        'Inside the action block, output one complete OpenUI transaction. Choose composition and pacing for the subject. JSON settings are quoted strings, not executable code. Do not copy example content into the design.',
       additionalRules: [
-        'VECTOR WORKBENCH PARITY: VectorLayer settings is authoritative validated StageLayer JSON; preserve exact persistent ids and all unrequested vector properties. Never reconstruct a vector with a reduced preset to edit another property. For geometry operations use VectorEdit, not guessed paths: edit = VectorEdit("union", ["persistent-base-id", "persistent-cutter-id"], "{}"); nofit = SafeZoneFit("", false); root = MotionVideo("Project title", cfg, [b1], palette, audio, nofit, voice, [edit]). Retain EVERY existing beat reference in root. Use set with {"patch":{...}} for precise property changes, masks, gradients and primitive parameters. Symbol instances share master geometry and paint; detach before structural edits. Never claim an operation succeeded if it was rejected.',
-        'ATMOSPHERE & BACKGROUND VARIETY LAW (CRITICAL — NEVER REPEAT THE SAME BACKGROUND TWICE!): We have 12 distinct stageMood color worlds ("midnightNavy", "emeraldNocturne", "espressoVelvet", "cyberViolet", "crimsonNoir", "studioCyclorama", "editorialIvory", "alabasterGrid", "brandWash", "mineralSlate", "obsidianInk", "warmPaper") and 33 backgrounds across 5 families. Match the mood & ground creatively to each specific brief: e.g. History / War / Heritage -> "espressoVelvet" + "lineEngraving" or "editorialIvory" + "topographicSeismic"; Beauty / Fashion / Luxury / Launch -> "crimsonNoir" + "waterCaustics" or "studioCyclorama" + "cottonRagWatercolor"; Global Cloud / Network / Infra -> "midnightNavy" + "dottedGlobe3D" or "gridPulseBeams"; Finance / Wealth / Growth -> "emeraldNocturne" + "concentricArcs" or "flutedGlassRefraction"; AI / Creative / Futurism -> "cyberViolet" + "auroraCurtains" or "perspectiveHorizonGrid". NEVER lazily copy "silkFolds" or "swissHairlineGrid" from an existing blank state!',
-        'CHOREOGRAPHY, TWO-TIER SUBTITLE & ZERO-OVERLAP SPATIAL LAW: On widescreen ("16:9", "5:4", "4:3"), keep Left Column at x=27, widthPct=40, align="left" (if 1 headline only: y=48, fontSizeMu=6.0; if Headline + Factual Subtitle: Headline at y=33, fontSizeMu=5.8 and Subtitle at y=61, fontSizeMu=2.35, colorTone="secondary", entrance="wordBlurRise") paired with Right Column WidgetLayer/Model3DLayer at x=74, y=50, widthPct=38, scale=1.05, entrance="slideRight" or "popSpring". Keep widget items concise (2-4 words per pill, max 4 items) so text never spills past parent card edges! On vertical ("9:16", "4:5"), stack Headline at x=50, y=22, widthPct=84, Subtitle at x=50, y=39, widthPct=82, fontSizeMu=2.35, and Widget/3D at x=50, y=68, widthPct=82.',
-        'SAFE ZONE & CROSS-ORIENTATION LAW (CRITICAL): Every layer’s FULL rendered bounding box [left..right%, top..bottom%] (accounting for widthPct, fontSizeMu, heightScale, and scale!) MUST stay inside the orientation Safe Zone: 9:16 -> X=[7%..93%], Y=[11%..82%] (never place widgets or text below y=69% on 9:16 because the bottom 18% is TikTok/Reels UI!); 16:9 -> X=[7%..93%], Y=[10%..88%] (remember 16:9 has shorter pixel height so widgets & multi-line text occupy ~1.8x more vertical %!); 1:1 -> X=[8%..92%], Y=[9%..89%]; 4:5 -> X=[7%..93%], Y=[9%..87%]. You can invoke `sf = SafeZoneFit("all", true)` in any patch to run the deterministic Safe-Zone Auto-Fit & Resize Solver across the film.',
-        'CTA END-CARD PURITY LAW: NEVER place a ShapeLayer("circleOrb", ...) or random floating ball under text or on CTA beats! Final CTA beat must be a bold, centered hero TextLayer at x=50, y=50, widthPct=78, fontSizeMu=7.2, entrance="scaleSnapLock" (optionally accented by a crisp horizontal ShapeLayer("pillLine", "accent", "solid", 50, 64, 28)).',
-        'VIBRANT 3D & WIDGET TASTE LAW: Always set Model3DLayer colorTone to "accent" or "secondary" (never grey "primary"!) and choose structured assemblies ("SdfHardwarePod", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "RocketStage3D", "BalanceScale3D", "FocusCoreDome"). Vary camera presets ("isometricLeft" -> "gentleDrift" -> "isometricRight" -> "frontClean") and transitions ("zPortalFlyThrough", "whipPanDirectional", "magicMoveMorph", "focusRackDissolve") across beats!',
-        'ANTI-SLOP & DURATION OBEDIENCE LAW: Never emit generic eyebrow chips ("01 · RHYTHM LAW"), never copy placeholder text from syntax examples, and NEVER write meta-jokes about video duration — if an Approved Storyboard Blueprint has N beats, you MUST emit ALL N beats (`b1`..`bN`) faithfully!',
+        'Use stable persistent IDs and deep partial StudioEdit patches. Unmentioned objects and fields remain unchanged. Use VectorEdit or vector:<operation> for path operations rather than approximating geometry with unrelated presets.',
+        'Respect locks, readable text, safe margins, uploaded media and intentional internal component overlap. Request inspection when estimates are insufficient. The application does not prescribe a layout.',
+        'Built-in foreground 3D catalog objects are retired. Use user GLB uploads via useUploadedModel and an existing assetLayerId. Never invent asset bytes or claim arbitrary mesh sculpting.',
+        'For original artwork use canonical Layer settings: id, kind, vectorPrimitive, vectorPathData, vectorViewBox, vectorFill/vectorStroke, masks, gradients, symbols, text and motion properties. Do not replace a requested concept with a catalog stencil.',
+        `Creation field values: layer kind = text|metric|widget|shape|vector|logo|model3d (model3d only references uploaded CustomGlb); vectorPrimitive = ${vectorPrimitiveSchema.options.join('|')}; stageMood = ${stageMoodSchema.options.join('|')}; background family = ${backgroundFamilySchema.options.join('|')}; background preset = ${backgroundPresetSchema.options.join('|')}; type archetype = ${typographyArchetypeSchema.options.join('|')}. Use layerRole="background" for original full-bleed vector backgrounds, layerRole="component" and a shared groupId for intentional multi-part artwork. No preset is mandatory.`,
+        'Background edits use patchProject.background or patchBeat.backgroundOverride with real family/preset/stageMood values. Preserve audio during existing non-audio edits. A new film may use a deliberate score or silence.',
+        `Audio controls use patchProject.audio: sfxEnabled, transitionSfxEnabled, autoLayerSfxEnabled, elementSfxEnabled, sfxVolume, musicEnabled, musicVolume, musicBed, musicSearchQuery, sfxSearchQuery, voiceoverEnabled, voiceoverVolume, voiceRate (0.65..1.45), voicePitch (-6..6), voiceBreathPause, voiceAutoSyncEnabled and metronomeEnabled. ttsVoice IDs: ${ttsVoiceSchema.options.join('|')}; voiceStyle: ${voiceStyleSchema.options.join('|')}; soundPack: ${soundPackSchema.options.join('|')}; musicBed: ${musicBedSchema.options.join('|')}. These are available choices, not mandatory casting or a canned score. Silence is valid. Per-layer patchLayer controls soundCue (${layerSoundCueSchema.options.join('|')}), soundVolume and soundPitch. Preserve unrequested tracks, clips and parameters.`,
+        'Complete the requested beat count and every referenced object. Application receipts, not model prose or a layout score, determine whether work was applied and fulfilled.',
         opts.lockedSummary.length > 0
           ? `LOCKED PATHS (DO NOT MODIFY): ${opts.lockedSummary.join(', ')}`
           : 'Respect user aspect ratio unless explicitly asked to switch orientation.',
       ],
-      examples: [
-        [
-          'root = MotionVideo("Topic Title", cfg, [b1, b2, b3])',
-          'cfg = StageConfig("16:9", "hybridCinema", "midnightNavy", "grid", "gridPulseBeams", "geometricModern", "cleanGlass", 120, false, "softboxCyclorama", "sky", true, "minimalPluck", 0)',
-          'c1 = CameraShot("isometricLeft", 8, -13, 0, 1.04, 0.22)',
-          'l1_1 = TextLayer("Open with a *concrete hook* tailored to the brief.", "hero", 29, 48, 44, "left", 6.4, "primary", "wordBlurRise")',
-          'l1_2 = WidgetLayer("SparklineTrend", "Live Signal", "Momentum", "+142%", [], [18, 31, 49, 68, 86, 94], 74, 50, 42, "slideRight")',
-          'b1 = Beat("hook", 3.6, [l1_1, l1_2], "zPortalFlyThrough", c1, "Spoken voiceover line for beat one.")',
-          'c2 = CameraShot("isometricRight", -6, 12, 0, 1.04, 0.2)',
-          'l2_1 = TextLayer("Show the *core mechanism* in motion.", "title", 30, 46, 44, "left", 6.0, "primary", "scaleSnapLock")',
-          'l2_2 = Model3DLayer("ClockworkGears3D", "brushedMetal", "", 74, 50, 42, 1.05, "popSpring", "accent", 0.6, 0)',
-          'b2 = Beat("mechanism", 3.8, [l2_1, l2_2], "whipPanDirectional", c2, "Spoken voiceover line for beat two.")',
-          'c3 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
-          'l3_1 = TextLayer("Close with *one decisive call*.", "hero", 50, 50, 76, "center", 7.2, "primary", "scaleSnapLock")',
-          'b3 = Beat("cta", 3.2, [l3_1], "blurCrossfade", c3, "Closing voiceover call to action.")',
-        ].join('\n'),
-        [
-          'root = MotionVideo("Archival Chronicle", cfg, [b1, b2])',
-          'cfg = StageConfig("9:16", "2.5dSpatial", "espressoVelvet", "shader", "lineEngraving", "editorialAuthority", "editorialAnalog", 110, false, "macroKeyLight", "sand", true, "editorialDrone", 0)',
-          'c1 = CameraShot("heroTiltReveal", 6, -8, 0, 1.04, 0.18)',
-          'l1_1 = TextLayer("History turns on *unseen hinges*.", "hero", 50, 27, 82, "left", 6.8, "primary", "editorialMaskSlide")',
-          'l1_2 = WidgetLayer("ProcessFlow", "Chronicle", "Key Era", "Turning Point", ["Origin", "Escalation", "Resolution"], [], 50, 65, 82, "slideUp")',
-          'b1 = Beat("hook", 4.2, [l1_1, l1_2], "verticalEditorialPush", c1, "History turns on unseen hinges.")',
-          'c2 = CameraShot("frontClean", 0, 0, 0, 1.0, 0)',
-          'l2_1 = TextLayer("Every era leaves *its mark*.", "hero", 50, 50, 80, "center", 7.0, "primary", "scaleSnapLock")',
-          'b2 = Beat("cta", 3.4, [l2_1], "blurCrossfade", c2, "Every era leaves its mark.")',
-        ].join('\n'),
-      ],
+      examples: [],
     },
   });
 
   const contextSections: string[] = [basePrompt];
   if (opts.artDirectionDirective) {
-    contextSections.push(`\n## Fresh Art Direction Mandate\n${opts.artDirectionDirective}`);
+    contextSections.push(`\n## Owner-Selected Design Direction\n${opts.artDirectionDirective}`);
   }
   if (opts.durationDirective) {
     contextSections.push(`\n## Target Duration & Beat Count Contract\n${opts.durationDirective}`);
@@ -484,11 +489,11 @@ export function buildMotionStageSystemPrompt(opts: {
   if (opts.approvedStoryboardSummary) {
     contextSections.push(`\n## Approved Storyboard Blueprint (YOU MUST BUILD EVERY SINGLE SHOT BELOW!)\n${opts.approvedStoryboardSummary}`);
   }
-  contextSections.push(`\n## Current MotionDoc State (OpenUI Lang)\n\`\`\`openui-lang\n${opts.currentOpenUiProgram}\n\`\`\``);
+  contextSections.push(`\n## Read-Only Project Context\n${opts.currentOpenUiProgram.slice(0, 26000)}${opts.currentOpenUiProgram.length > 26000 ? '\n[Context shortened. Request inspection of relevant IDs rather than guessing.]' : ''}`);
 
   if (opts.editMode) {
     contextSections.push(
-      '\n## Surgical Patch Instructions\nEmit ONLY the changed or newly added OpenUI Lang statements (e.g. `l2_1 = ...`, `b2 = ...`, or `cfg = ...`, plus `root = MotionVideo(...)` only if beat order/count changed). Unmentioned statements are preserved automatically via `mergeStatements`.'
+      '\n## Editing Contract\nReturn root = EditBatch([...]) using explicit intended operations. Do not reconstruct unchanged layers or the entire film for a small edit.'
     );
   }
 
@@ -504,7 +509,7 @@ function q(val: string): string {
 }
 
 function n1(val: number): string {
-  return Number(val.toFixed(2)).toString();
+  return String(val);
 }
 
 export function docToOpenUILang(doc: MotionDoc): string {
@@ -547,7 +552,7 @@ export function docToOpenUILang(doc: MotionDoc): string {
   lines.push(
     `voice = VoiceConfig(${Boolean(doc.audio.voiceoverEnabled)}, ${q(
       doc.audio.ttsVoice ?? 'onyx'
-    )}, ${Number((doc.audio.voiceRate ?? 1.0).toFixed(2))}, ${n1(
+    )}, ${n1(doc.audio.voiceRate ?? 1.0)}, ${n1(
       doc.audio.voicePitch ?? 0
     )}, ${Number((doc.audio.voiceoverVolume ?? 0.95).toFixed(2))}, false, ${q(
       doc.audio.voiceStyle ?? 'natural'
@@ -572,77 +577,12 @@ export function docToOpenUILang(doc: MotionDoc): string {
       const lId = `l${bNum}_${lIdx + 1}`;
       layerRefs.push(lId);
 
-      if (lyr.kind === 'text') {
-        const hasMotionExtras =
-          (lyr.easing && lyr.easing !== 'auto') ||
-          (lyr.loopMotion && lyr.loopMotion !== 'none') ||
-          (lyr.exitAnimation && lyr.exitAnimation !== 'none') ||
-          (lyr.entranceDurationSec && Math.abs(lyr.entranceDurationSec - 0.55) > 0.02) ||
-          (lyr.loopSpeed && Math.abs(lyr.loopSpeed - 1) > 0.02);
-        const extraArgs = hasMotionExtras
-          ? `, ${n1(lyr.delaySec ?? 0)}, ${lyr.fontWeight ?? 700}, ${q(
-              lyr.customColor ?? ''
-            )}, ${q(lyr.easing ?? 'auto')}, ${q(lyr.loopMotion ?? 'none')}, ${q(
-              lyr.exitAnimation ?? 'none'
-            )}, ${n1(lyr.entranceDurationSec ?? 0.55)}, ${n1(lyr.loopSpeed ?? 1)}`
-          : lyr.customColor || lyr.colorTone === 'custom'
-          ? `, ${n1(lyr.delaySec ?? 0)}, ${lyr.fontWeight ?? 700}, ${q(lyr.customColor ?? '')}`
-          : lyr.delaySec && lyr.delaySec > 0
-          ? `, ${n1(lyr.delaySec)}`
-          : '';
-        lines.push(
-          `${lId} = TextLayer(${q(lyr.text ?? '')}, ${q(lyr.textRole ?? 'title')}, ${n1(
-            lyr.x
-          )}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.align)}, ${n1(lyr.fontSizeMu)}, ${q(
-            lyr.colorTone
-          )}, ${q(lyr.entrance)}${extraArgs})`
-        );
-      } else if (lyr.kind === 'metric') {
-        lines.push(
-          `${lId} = MetricLayer(${q(lyr.metricValue ?? '94%')}, ${q(lyr.metricLabel ?? '')}, ${n1(
-            lyr.x
-          )}, ${n1(lyr.y)}, ${n1(lyr.fontSizeMu)}, ${q(lyr.align)}, ${q(lyr.entrance)})`
-        );
-      } else if (lyr.kind === 'widget') {
-        const wk = lyr.widgetKind && lyr.widgetKind !== 'none' ? lyr.widgetKind : 'SparklineTrend';
-        const wd = lyr.widgetData ?? getDefaultWidgetData(wk);
-        const chromeArg = lyr.cardChrome && lyr.cardChrome !== 'glass' ? `, ${q(lyr.cardChrome)}` : '';
-        lines.push(
-          `${lId} = WidgetLayer(${q(wk)}, ${q(lyr.widgetTitle ?? '')}, ${q(wd.primaryText ?? '')}, ${q(
-            wd.secondaryText ?? ''
-          )}, ${JSON.stringify((wd.items ?? []).slice(0, 6))}, ${JSON.stringify(
-            (wd.values ?? []).slice(0, 8)
-          )}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.entrance)}${chromeArg})`
-        );
-      } else if (lyr.kind === 'logo') {
-        lines.push(`${lId} = LogoLayer(${q(lyr.name)}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${n1(lyr.scale)}, ${n1(lyr.rotationDeg)}, ${n1(lyr.opacity)})`);
-      } else if (lyr.kind === 'vector') {
-        lines.push(`${lId} = VectorLayer(${q(lyr.vectorPrimitive ?? 'path')}, ${q(lyr.vectorPathData ?? '')}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.vectorFill?.color ?? 'currentColor')}, ${q(lyr.vectorFill?.secondaryColor ?? '')}, ${q(lyr.vectorStroke?.color ?? '')}, ${n1(lyr.vectorStrokeWidth ?? 2)}, ${Boolean(lyr.vectorTrimAnimated)}, ${lyr.vectorPoints ?? 5}, ${n1(lyr.vectorInnerRadius ?? 0.48)}, ${lyr.vectorRepeaterCopies ?? 1}, ${n1(lyr.vectorRepeaterRotation ?? 0)}, ${n1(lyr.vectorRepeaterScale ?? 1)}, ${q(JSON.stringify(lyr))})`);
-      } else if (lyr.kind === 'model3d') {
-        const tone3d = lyr.colorTone === 'primary' ? 'accent' : lyr.colorTone;
-        lines.push(
-          `${lId} = Model3DLayer(${q(lyr.assembly3d ?? 'FocusCoreDome')}, ${q(
-            lyr.material3d ?? 'pixarSoftClay'
-          )}, ${q(lyr.text3dContent ?? '')}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${n1(
-            lyr.scale
-          )}, ${q(lyr.entrance)}, ${q(tone3d)}, ${n1(lyr.spinSpeed ?? 0)}, ${n1(
-            lyr.squashIntensity ?? 0
-          )})`
-        );
-      } else {
-        lines.push(
-          `${lId} = ShapeLayer(${q(lyr.shapeKind ?? 'pillLine')}, ${q(lyr.colorTone)}, ${q(
-            lyr.fillMode
-          )}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)})`
-        );
-      }
+      lines.push(`${lId} = Layer(${q(JSON.stringify(canonicalLayer(lyr)))})`);
     });
 
-    lines.push(
-      `b${bNum} = Beat(${q(beat.role)}, ${n1(beat.durationSec)}, [${layerRefs.join(', ')}], ${q(
-        beat.transitionOut
-      )}, ${camId}, ${q(beat.voiceoverLine ?? '')}${beat.morphId ? `, ${q(beat.morphId)}` : ''})`
-    );
+    const { layers: _layers, voiceoverAudioDataUrl, camera, ...properties } = beat;
+    const settings = { ...compactProperties(properties, beatNodeSchema.parse({ id: beat.id })), id: beat.id, camera: { locked: camera.locked, shutterBlur: camera.shutterBlur }, ...(voiceoverAudioDataUrl ? { clipRef: beat.id } : {}) };
+    lines.push(`b${bNum} = Scene(${q(JSON.stringify(settings))}, [${layerRefs.join(', ')}], ${camId})`);
   });
 
   lines.push(`root = MotionVideo(${q(doc.title)}, cfg, [${beatRefs.join(', ')}], palette, audio)`);
@@ -717,7 +657,18 @@ function pickEnum<T extends string>(
     const ci = options.find((o) => o.toLowerCase() === candidate.toLowerCase().trim());
     if (ci) return ci;
   }
+  if (candidate !== undefined && candidate !== null && candidate !== '') throw new Error(`Unsupported value "${String(candidate)}". Expected one of: ${options.join(', ')}.`);
   return fallback;
+}
+
+function assertReferencesResolved(source: string): void {
+  const tokens = source.match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|[A-Za-z_$][\w$]*|[^\s]/g) ?? [];
+  const names = new Set(tokens.filter((token, index) => /^[A-Za-z_$][\w$]*$/.test(token) && tokens[index + 1] === '='));
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (!/^[A-Za-z_$][\w$]*$/.test(token) || ['true', 'false', 'null'].includes(token) || tokens[index + 1] === '(' || tokens[index + 1] === ':' || names.has(token)) continue;
+    throw new Error(`Unresolved OpenUI reference: ${token}. Complete every referenced layer and beat before applying.`);
+  }
 }
 
 function mapLayerNode(
@@ -726,9 +677,11 @@ function mapLayerNode(
   layerIndex: number,
   allLayerNodes: ElementNode[],
   aspect: AspectRatio,
-  previous?: StageLayer
+  previous?: StageLayer,
+  baseDoc?: MotionDoc
 ): StageLayer | null {
   const p = node.props;
+  if (node.typeName === 'Layer') return decodeCanonicalLayer(JSON.parse(String(p.settings)), baseDoc!);
   const totalLayersInBeat = allLayerNodes.length;
   const isWide = aspect === '16:9' || aspect === '4:3' || aspect === '5:4';
   const allTextBeat = allLayerNodes.every((el) => el.typeName === 'TextLayer');
@@ -1022,9 +975,14 @@ function mapLayerNode(
 
   if (node.typeName === 'VectorLayer') {
     const settings = typeof p.settings === 'string' && p.settings.trim() ? stageLayerSchema.partial().strict().parse(JSON.parse(p.settings)) : {};
+    const pairs: Array<[string, keyof StageLayer]> = [['primitive', 'vectorPrimitive'], ['pathData', 'vectorPathData'], ['x', 'x'], ['y', 'y'], ['widthPct', 'widthPct'], ['strokeWidth', 'vectorStrokeWidth'], ['points', 'vectorPoints'], ['innerRadius', 'vectorInnerRadius'], ['copies', 'vectorRepeaterCopies']];
+    for (const [parameter, property] of pairs) {
+      const a = p[parameter]; const b = settings[property];
+      if (a !== undefined && b !== undefined && (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) > 0.005001 : JSON.stringify(a) !== JSON.stringify(b))) throw new Error(`Conflicting VectorLayer ${parameter} and settings.${property}. Use one canonical Layer or StudioEdit patch.`);
+    }
     if (typeof p.settings === 'string' && p.settings.trim()) return stageLayerSchema.parse({ ...(previous?.kind === 'vector' ? previous : {}), ...settings, id: settings.id ?? (previous?.kind === 'vector' ? previous.id : id), kind: 'vector' });
     const primitive: VectorPrimitive = pickEnum(vectorPrimitiveSchema.options, p.primitive, 'path');
-    const fillColor = typeof p.fillColor === 'string' && p.fillColor ? p.fillColor : 'currentColor';
+    const fillColor = typeof p.fillColor === 'string' ? p.fillColor || 'none' : 'currentColor';
     const fillColor2 = typeof p.fillColor2 === 'string' ? p.fillColor2 : '';
     const strokeColor = typeof p.strokeColor === 'string' ? p.strokeColor : '';
     return stageLayerSchema.parse({
@@ -1096,9 +1054,23 @@ function compileOpenUILangToDocUnsafe(opts: {
   baseDoc: MotionDoc;
   isPatch?: boolean;
   streaming?: boolean;
+  expectedBeatCount?: number;
 }): OpenUICompileResult {
   const { code, reasoningCharsStripped } = extractOpenUICodeAndReasoning(opts.rawModelOutput);
   let recoveredStatements = 0;
+
+  if (/(?:^|\n)\s*root\s*=\s*EditBatch\s*\(/.test(code)) {
+    assertReferencesResolved(code);
+    const parsed = createParser(motionStageJsonSchema, 'EditBatch').parse(code);
+    if (!parsed.root || parsed.root.typeName !== 'EditBatch' || parsed.meta.errors.length) throw new Error(parsed.meta.errors.map((error) => error.message).join('; ') || 'Incomplete edit batch.');
+    const edits = Array.isArray(parsed.root.props.edits) ? parsed.root.props.edits : [];
+    if (edits.some((edit) => !isElementNode(edit))) throw new Error('An edit operation reference is unresolved.');
+    const operations: StudioEditRequest[] = edits.filter(isElementNode).map((edit) => ({ operation: edit.typeName === 'VectorEdit' ? `vector:${edit.props.operation}` : String(edit.props.operation), targetIds: (edit.typeName === 'VectorEdit' ? edit.props.layerIds : edit.props.targetIds) as string[], options: edit.props.options ? JSON.parse(String(edit.props.options)) : {} }));
+    const expected = opts.expectedBeatCount ?? (typeof parsed.root.props.expectedBeatCount === 'number' ? parsed.root.props.expectedBeatCount : undefined);
+    const doc = applyStudioEdits(opts.baseDoc, operations, expected);
+    return { ok: true, mergedSource: docToOpenUILang(doc), doc, qa: lintMotionDoc(doc), parseResult: parsed, telemetry: { validStatements: parsed.meta.statementCount, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [], autoHealed: [], rejectedOps: [], reasoningCharsStripped } };
+  }
+
 
   const hasExplicitRoot = /(?:^|\n)\s*root\s*=\s*MotionVideo\s*\(/.test(code);
   let mergedSource = code;
@@ -1135,6 +1107,7 @@ function compileOpenUILangToDocUnsafe(opts: {
     }
   }
 
+  if (!opts.streaming) assertReferencesResolved(mergedSource);
   const parseResult = opts.streaming
     ? createStreamingParser(motionStageJsonSchema, 'MotionVideo').set(mergedSource, false)
     : createParser(motionStageJsonSchema, 'MotionVideo').parse(mergedSource);
@@ -1145,6 +1118,8 @@ function compileOpenUILangToDocUnsafe(opts: {
   const syntaxWarnings = parseResult.meta.errors.map(
     (e) => `${e.code} (${e.component}${e.path ? e.path : ''}): ${e.message}`
   );
+  if (!opts.streaming && syntaxWarnings.length) throw new Error(`Invalid OpenUI transaction: ${syntaxWarnings.join('; ')}`);
+  if (!opts.streaming && unknownComponents.length) throw new Error(`Unknown components: ${unknownComponents.join(', ')}.`);
 
   if (!parseResult.root || parseResult.root.typeName !== 'MotionVideo') {
     return {
@@ -1331,7 +1306,7 @@ function compileOpenUILangToDocUnsafe(opts: {
 
   const resolvedVoiceRate =
     rawPatchHasExplicitVoiceConfig && typeof vp.voiceRate === 'number' && Number.isFinite(vp.voiceRate)
-      ? Number(Math.max(0.65, Math.min(1.45, vp.voiceRate)).toFixed(2))
+      ? Math.max(0.65, Math.min(1.45, vp.voiceRate))
       : opts.baseDoc.audio.voiceRate ?? 1.0;
 
   const resolvedVoicePitch =
@@ -1411,6 +1386,8 @@ function compileOpenUILangToDocUnsafe(opts: {
     rawBrandName && rawBrandName.trim() ? rawBrandName.trim().slice(0, 60) : opts.baseDoc.brandKit.name;
 
   const rawBeats = Array.isArray(rootProps.beats) ? rootProps.beats.filter(isElementNode) : [];
+  if (!opts.streaming && Array.isArray(rootProps.beats) && rawBeats.length !== rootProps.beats.length) throw new Error('The film references undefined beats. Complete every referenced scene before applying.');
+  if (!opts.streaming && opts.expectedBeatCount !== undefined && rawBeats.length !== opts.expectedBeatCount) throw new Error(`Expected ${opts.expectedBeatCount} complete beats; received ${rawBeats.length}. No partial film was applied.`);
   if (rawBeats.length === 0) {
     return {
       ok: false,
@@ -1431,9 +1408,34 @@ function compileOpenUILangToDocUnsafe(opts: {
   }
 
   const claimedBeatIds = new Set<string>();
+  const priorBindings = new Map<string, StageLayer>(opts.baseDoc.beats.flatMap((beat, beatIndex) => beat.layers.map((layer, layerIndex) => [`l${beatIndex + 1}_${layerIndex + 1}`, layer] as const)));
+  const mapPreservingLayer = (node: ElementNode, beatIndex: number, layerIndex: number, siblings: ElementNode[], fallback?: StageLayer): StageLayer | null => {
+    const previous = priorBindings.get(node.statementId ?? '') ?? opts.baseDoc.beats.flatMap((beat) => beat.layers).find((layer) => layer.id === node.statementId) ?? fallback;
+    const mapped = mapLayerNode(node, beatIndex, layerIndex, siblings, aspect, previous, opts.baseDoc);
+    if (!mapped || !previous || node.typeName === 'Layer' || node.typeName === 'VectorLayer' && node.props.settings) return mapped;
+    const patch: Partial<StageLayer> = { id: previous.id, kind: mapped.kind };
+    for (const [key, value] of Object.entries(node.props)) if (value !== undefined && key in stageLayerSchema.shape && key !== 'id' && key !== 'kind') Object.assign(patch, { [key]: mapped[key as keyof StageLayer] });
+    const aliases: Record<string, keyof StageLayer> = { title: 'widgetTitle', primitive: 'vectorPrimitive', pathData: 'vectorPathData', strokeWidth: 'vectorStrokeWidth', trimAnimated: 'vectorTrimAnimated', points: 'vectorPoints', innerRadius: 'vectorInnerRadius', copies: 'vectorRepeaterCopies', copyRotation: 'vectorRepeaterRotation', copyScale: 'vectorRepeaterScale' };
+    for (const [parameter, property] of Object.entries(aliases)) if (node.props[parameter] !== undefined) Object.assign(patch, { [property]: mapped[property] });
+    if (['primaryText', 'secondaryText', 'items', 'values'].some((key) => node.props[key] !== undefined)) patch.widgetData = mergeProperties(previous.widgetData ?? {}, Object.fromEntries(['primaryText', 'secondaryText', 'items', 'values'].filter((key) => node.props[key] !== undefined).map((key) => [key, node.props[key]])));
+    if (node.props.fillColor !== undefined || node.props.fillColor2 !== undefined) patch.vectorFill = { ...previous.vectorFill, color: mapped.vectorFill.color, ...(node.props.fillColor2 !== undefined ? { secondaryColor: mapped.vectorFill.secondaryColor, kind: mapped.vectorFill.kind } : {}) };
+    if (node.props.strokeColor !== undefined) patch.vectorStroke = { ...previous.vectorStroke, color: mapped.vectorStroke.color, kind: mapped.vectorStroke.kind };
+    return stageLayerSchema.parse({ ...previous, ...patch });
+  };
 
   const compiledBeats: BeatNode[] = rawBeats.map((beatEl, bIdx) => {
     const bp = beatEl.props;
+    if (beatEl.typeName === 'Scene') {
+      const { clipRef, ...settings } = JSON.parse(String(bp.settings));
+      const existing = opts.baseDoc.beats.find((beat) => beat.id === (clipRef ?? settings.id));
+      if (clipRef && !existing) throw new Error('The referenced narration clip no longer exists.');
+      const layerNodes = Array.isArray(bp.layers) ? bp.layers : [];
+      if (layerNodes.some((layer) => !isElementNode(layer))) throw new Error('A scene references an undefined layer.');
+      const cameraNode = isElementNode(bp.camera) ? bp.camera : null;
+      const camera = cameraNode ? { ...settings.camera, ...cameraNode.props } : settings.camera;
+      const layers = layerNodes.filter(isElementNode).map((layer, index) => mapPreservingLayer(layer, bIdx, index, layerNodes.filter(isElementNode), existing?.layers[index])).filter((layer): layer is StageLayer => Boolean(layer));
+      return beatNodeSchema.parse({ ...settings, camera, layers, ...(clipRef ? { voiceoverAudioDataUrl: existing?.voiceoverAudioDataUrl } : {}) });
+    }
     const stmtId = (beatEl.statementId || '').trim();
     const stmtNumMatch = stmtId.match(/^b(\d+)$/i);
     const stmtIdx = stmtNumMatch ? parseInt(stmtNumMatch[1], 10) - 1 : -1;
@@ -1498,7 +1500,7 @@ function compileOpenUILangToDocUnsafe(opts: {
     );
     const rawLayerEls = Array.isArray(bp.layers) ? bp.layers.filter(isElementNode) : [];
     const mappedLayers: StageLayer[] = rawLayerEls
-      .map((lEl, lIdx) => mapLayerNode(lEl, bIdx, lIdx, rawLayerEls, aspect, priorBeat?.layers.find((layer) => layer.id === lEl.statementId) ?? priorBeat?.layers[lIdx]))
+      .map((lEl, lIdx) => mapPreservingLayer(lEl, bIdx, lIdx, rawLayerEls, priorBeat?.layers[lIdx]))
       .filter((x): x is StageLayer => x !== null)
       .map((layer) => {
         const baseLayers = opts.baseDoc.beats.flatMap((candidate) => candidate.layers);
@@ -1714,7 +1716,11 @@ function compileOpenUILangToDocUnsafe(opts: {
     }).doc;
   }
 
-  const healed = healAndLintAIDoc(ensureUniqueStageIds(candidateDoc), opts.baseDoc);
+  if (!opts.streaming) {
+    assertDocumentLocks(opts.baseDoc, candidateDoc);
+    validateNewAuthoring(candidateDoc, opts.baseDoc);
+  }
+  const healed = { doc: candidateDoc, qa: lintMotionDoc(candidateDoc), autoHealed: [] as string[], rejectedOps: [] as string[] };
 
   return {
     ok: true,

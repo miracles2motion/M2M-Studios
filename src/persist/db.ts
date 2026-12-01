@@ -6,6 +6,7 @@ import {
   normalizeMotionDoc,
   projectRecordSchema,
   type ProjectRecord,
+  type AIFlightEntry,
 } from '../types/motionDoc';
 import { redactSecrets } from './redactSecrets';
 
@@ -28,6 +29,13 @@ function getDb(): Promise<IDBPDatabase> {
     });
   }
   return dbPromise;
+}
+
+export async function appendProjectFlight(projectId: string, entry: AIFlightEntry): Promise<void> {
+  const db = await getDb(); const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+  const record = await tx.store.get(projectId);
+  if (record) { record.aiFlightLog = [...(record.aiFlightLog ?? []).slice(-49), redactSecrets(entry)]; await tx.store.put(record); }
+  await tx.done;
 }
 
 /**

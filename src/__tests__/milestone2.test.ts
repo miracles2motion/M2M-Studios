@@ -24,7 +24,8 @@ describe('Milestone 2 — Freeform Stage, WCAG Contrast, 32 Grounds, 13 Transiti
     const blank = createBlankProjectRecord();
     expect(blank.doc.beats.length).toBe(1);
     expect(blank.doc.beats[0].layers.length).toBe(0);
-    expect(blank.doc.brandKit.name).toBe('');
+    expect(blank.doc.brandKit.origin).toBe('applicationDefault');
+    expect(blank.doc.audio.musicBed).toBe('none');
     expect(blank.doc.watermark.enabled).toBe(true);
     expect(blank.doc.watermark.tier).toBe('free');
   });
@@ -41,10 +42,10 @@ describe('Milestone 2 — Freeform Stage, WCAG Contrast, 32 Grounds, 13 Transiti
   });
 
   it('prevents duplicate starter template clutter via claimOrOpenTemplate', async () => {
-    const first = await useStudioStore.getState().claimOrOpenTemplate('swiss-metric-4x5');
+    const first = await useStudioStore.getState().claimOrOpenTemplate('phase4-workbench-lab');
     const countAfterFirst = useStudioStore.getState().projects.length;
 
-    const second = await useStudioStore.getState().claimOrOpenTemplate('swiss-metric-4x5');
+    const second = await useStudioStore.getState().claimOrOpenTemplate('phase4-workbench-lab');
     const countAfterSecond = useStudioStore.getState().projects.length;
 
     expect(second.id).toBe(first.id);

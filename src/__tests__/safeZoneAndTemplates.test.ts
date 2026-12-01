@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { buildSceneAwarenessSnapshot } from '../ai/coDirectorBrain';
-import { STARTER_TEMPLATES } from '../data/starterProjects';
+import { AUTHORING_TEMPLATES } from '../data/starterProjects';
 import { compileOpenUILangToDoc } from '../openui/motionStageLibrary';
 import {
   auditDocSafeZone,
@@ -143,8 +143,9 @@ describe('Safe Zone Engine, Cross-Orientation Reflow, AI SafeZoneFit Tool & Temp
     // (a) Verify AI scene awareness explicitly surfaces Safe Zone envelope + violation diagnostic
     const snapshot = buildSceneAwarenessSnapshot(overflowingDoc, overflowingDoc.beats[0].id, null);
     const env916 = getSafeZoneEnvelope('9:16');
-    expect(snapshot).toContain(`X=[${env916.left}%..${env916.right}%]`);
-    expect(snapshot).toContain('SAFE ZONE VIOLATIONS DETECTED');
+    const facts = JSON.parse(snapshot);
+    expect(facts.project.safeZone.left).toBe(env916.left); expect(facts.project.safeZone.right).toBe(env916.right);
+    expect(facts.beats[0].layers[0].bounds.bottom).toBeGreaterThan(env916.bottom);
     expect(snapshot).toContain('Hero Telemetry');
 
     // (b) Verify AI surgical OpenUI patch `sf = SafeZoneFit("all", true)` heals violations
@@ -183,7 +184,7 @@ describe('Safe Zone Engine, Cross-Orientation Reflow, AI SafeZoneFit Tool & Temp
     });
     expect(useStudioStore.getState().globalBrand.isConfigured).toBe(true);
 
-    for (const tpl of STARTER_TEMPLATES) {
+    for (const tpl of AUTHORING_TEMPLATES) {
       const created = await useStudioStore.getState().createNewProject(tpl.id);
       expect(created.doc.brandKit.accent).toBe(tpl.doc.brandKit.accent);
       expect(created.doc.brandKit.secondary).toBe(tpl.doc.brandKit.secondary);
@@ -194,7 +195,7 @@ describe('Safe Zone Engine, Cross-Orientation Reflow, AI SafeZoneFit Tool & Temp
     // Also verify explicit 'inheritGlobal' still works when the user deliberately chooses it
     const explicitGlobal = await useStudioStore
       .getState()
-      .createNewProject('longest-war-335-years', { brandChoice: 'inheritGlobal' });
+      .createNewProject('phase4-workbench-lab', { brandChoice: 'inheritGlobal' });
     expect(explicitGlobal.doc.brandKit.accent).toBe('#FF0066');
     expect(explicitGlobal.doc.brandKit.secondary).toBe('#00FFAA');
   });

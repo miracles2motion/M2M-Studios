@@ -13,8 +13,8 @@
 - Push the implemented Phase 4 work first, with an incremented version.
 - Investigate creativity loss, repeated backgrounds, palettes, sounds and preinstalled 3D assemblies across providers/projects using the three supplied project exports and the existing source/history.
 - Persist the evidence, defects, recommendations, risks, proposed tests and implementation order in `CREATIVITY AUDIT - Findings and Upgrade Proposal.md` so the investigation survives context loss.
-- The proposal to remove preinstalled 3D objects is NOT final approval. Do not remove catalog objects, renderers, Three.js dependencies, templates or compatibility for saved projects until the owner reviews the audit and explicitly authorizes building.
-- Do not begin the proposed bug-fix/creativity upgrade implementation during the audit. Version/release bookkeeping and audit documentation are authorized now.
+- The owner has now approved implementing F01-F20. Retire built-in foreground 3D assets and equivalent preinstalled widget stencils from NEW authoring, while keeping USER GLB UPLOADS enabled. Preserve legacy decoding/rendering/export and the Three.js infrastructure needed by uploads and existing projects. This is not permission for destructive saved-project migration.
+- Remove the 15-second retry cutoff and forced "thinking off" / "think faster" model instructions. Use longer progress-aware, bounded provider budgets and truthful completion/error reporting, not unbounded execution.
 - Raw attached projects remain in the workspace uploads directory, outside the repository. Commit only redacted findings and minimal supporting excerpts, not raw conversations, inline media or credentials.
 
 ## Audit Handoff
@@ -23,4 +23,4 @@
 - The completed report records F01-F20 and an approval-gated build order. Read it and its reproduction evidence before changing agent behavior or retiring 3D.
 - Highest-priority reproduced issues include stale/cross-project agent commits, non-vector property/lock loss, misleading applied status, and ambiguous regex authorization. Preserve user work before increasing creative autonomy.
 - The old vector auto-healer's art-separation behavior is already prevented by Phase 4. Do not reintroduce it or misdiagnose Undo-restored 3D as failed removal.
-- Await owner approval and scope selection for 3D retirement. Keep the two pre-existing hook/script executable-bit changes untouched unless the owner authorizes that infrastructure fix.
+- Implementation is approved under the scope above. Record progress and verification in `CREATIVITY FIXES - Implementation and Verification.md`. Keep the two pre-existing hook/script executable-bit changes untouched; release safety must not depend on local hooks being installed.

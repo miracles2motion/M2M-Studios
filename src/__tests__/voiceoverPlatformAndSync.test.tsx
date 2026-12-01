@@ -116,7 +116,7 @@ describe('Multi-Voice AI TTS Platform, Co-Director Voice Casting, ON/OFF Switch 
     expect(mutedCompiled.doc!.audio.ttsVoice).toBe('ryan');
     expect(mutedCompiled.doc!.beats[0].voiceoverLine.length).toBeGreaterThan(10);
 
-    // Keyless Co-Director natural language commands
+    // Casting advice may inform an explicit native voice patch; no fake model-designed content is generated offline.
     const turnOnTurn = runKeylessCoDirectorTurn({
       userPrompt: 'Switch narrator to a female British voice, slower and deeper pitch',
       doc: starter.doc,
@@ -126,7 +126,7 @@ describe('Multi-Voice AI TTS Platform, Co-Director Voice Casting, ON/OFF Switch 
     expect(turnOnTurn.actionKind).toBe('stage');
     expect(turnOnTurn.mutatedDoc!.audio.voiceoverEnabled).toBe(true);
     expect(turnOnTurn.mutatedDoc!.audio.ttsVoice).toBe('sonia');
-    expect(turnOnTurn.mutatedDoc!.audio.voiceRate).toBeLessThan(1.0);
+    expect(turnOnTurn.mutatedDoc!.audio.voiceRate).toBeLessThan(1);
     expect(turnOnTurn.mutatedDoc!.audio.voicePitch).toBeLessThan(0);
 
     const turnOffTurn = runKeylessCoDirectorTurn({

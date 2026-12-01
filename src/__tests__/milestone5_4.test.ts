@@ -152,9 +152,10 @@ describe('Milestone 5.4 — Audio Independence & Transitions, Universal Motion +
     expect(lyr.loopSpeed).toBeCloseTo(1.4, 2);
 
     const serialized = docToOpenUILang(marqueeCompile.doc!);
-    expect(serialized).toContain('"marqueeScroll"');
-    expect(serialized).toContain('"marqueeLeft"');
-    expect(serialized).toContain('"blurDissolveOut"');
+    expect(serialized).toContain('marqueeScroll');
+    expect(serialized).toContain('marqueeLeft');
+    expect(serialized).toContain('blurDissolveOut');
+    expect(compileOpenUILangToDoc({ rawModelOutput: serialized, baseDoc: marqueeCompile.doc! }).doc!.beats[0].layers[0]).toEqual(lyr);
   });
 
   it('5. renders Markdown pipe tables cleanly in ChatMarkdown with column alignment and inline bold/code', () => {
@@ -184,7 +185,7 @@ describe('Milestone 5.4 — Audio Independence & Transitions, Universal Motion +
     expect(container.textContent).not.toContain(':---');
   });
 
-  it('6. detects vision-capable models, supports automatic text-only fallback, and heals 9:16 4-layer crowding', () => {
+  it('6. detects/overrides visual capability and reports 9:16 crowding without rewriting artwork', async () => {
     expect(isVisionCapableModel('openai', 'gpt-4o')).toBe(true);
     expect(isVisionCapableModel('anthropic', 'claude-sonnet-4-20250514')).toBe(true);
     expect(isVisionCapableModel('gemini', 'gemini-2.5-pro')).toBe(true);
@@ -200,9 +201,10 @@ describe('Milestone 5.4 — Audio Independence & Transitions, Universal Motion +
     const crowdedCompile = compileOpenUILangToDoc({
       rawModelOutput: [
         `cfg = StageConfig("9:16", "hybridCinema", "obsidianInk", "shader", "volumetricGodRays", "geometricModern", "silent", 110, false)`,
+        `c1 = CameraShot("frontClean", 0, 0, 0, 1, 0)`,
         `l1_1 = TextLayer("AI Co-Director *Motion Engine*", "hero", 50, 22, 86, "center", 6.6, "primary", "wordBlurRise")`,
         `l1_2 = TextLayer("Build, choreograph, and ship cinema-grade motion reels in seconds with live 3D physics.", "subtitle", 50, 32, 84, "center", 3.6, "secondary", "wordBlurRise")`,
-        `l1_3 = Model3DLayer("SdfHardwarePod", "pixarSoftClay", "", 50, 48, 62, 1.18, "popSpring", "accent", 0.5, 0.1)`,
+        `l1_3 = VectorLayer("circle", "", 50, 48, 62, "#23B5D3", "", "#FFFFFF", 2)`,
         `l1_4 = WidgetLayer("ProcessFlow", "Pipeline", "3 Stages", "Live", ["Prompt", "Choreograph", "Export"], [33, 66, 100], 50, 68, 84, "slideUp")`,
         `b1 = Beat("mechanism", 3.8, [l1_1, l1_2, l1_3, l1_4], "blurCrossfade", c1, "")`,
         `root = MotionVideo("Crowded Test", cfg, [b1])`,
@@ -213,23 +215,19 @@ describe('Milestone 5.4 — Audio Independence & Transitions, Universal Motion +
 
     expect(crowdedCompile.ok).toBe(true);
     const healedBeat = crowdedCompile.doc!.beats[0];
-    // Subtitle & 3D scale were tightened automatically and no two layers overlap vertically!
+    // A technical advisory does not claim to fix an intentional artistic layout.
     const subLayer = healedBeat.layers.find((l) => l.textRole === 'subtitle')!;
-    const modelLayer = healedBeat.layers.find((l) => l.kind === 'model3d')!;
-    expect(subLayer.fontSizeMu).toBeLessThanOrEqual(2.85);
-    expect(modelLayer.scale).toBeLessThanOrEqual(0.88);
-
-    const boxes = healedBeat.layers.map((l) => estimateLayerBoxPct(l, '9:16'));
-    for (let i = 1; i < boxes.length; i++) {
-      expect(boxes[i].top).toBeGreaterThanOrEqual(boxes[i - 1].bottom - 0.5);
-    }
+    expect(subLayer.fontSizeMu).toBe(3.6);
+    expect(healedBeat.layers.find((l) => l.kind === 'vector')!.y).toBe(48);
+    expect(crowdedCompile.qa!.checks.some((check) => check.id.startsWith('overlap-'))).toBe(true);
+    expect(estimateLayerBoxPct(subLayer, '9:16').widthPct).toBeGreaterThan(0);
 
     // Scene awareness snapshot exposes exact [x:..%, y:..%] boxes to the AI
     const snapshot = buildSceneAwarenessSnapshot(crowdedCompile.doc!, healedBeat.id, null);
-    expect(snapshot).toContain('box=[x:');
-    expect(snapshot).toContain('Audio Mix State:');
+    expect(JSON.parse(snapshot).beats[0].layers[0].bounds).toBeTruthy();
+    expect(JSON.parse(snapshot).project.audio).toBeTruthy();
 
     // Vision snapshot helper safely runs in jsdom without throwing
-    expect(() => captureBeatStageVisionSnapshot(crowdedCompile.doc!, healedBeat.id)).not.toThrow();
+    await expect(captureBeatStageVisionSnapshot(crowdedCompile.doc!, healedBeat.id)).resolves.toBeNull();
   });
 });

@@ -73,15 +73,15 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
     fireEvent.click(beat4Tab);
     expect(player.textContent).toContain('Beat 4/6');
 
-    // Switch live hero stage to "The Longest War in Human History" (12 beats)
+    // New authoring advertises vector templates, not the archived 3D catalog.
     const switcherGroup = screen.getByRole('group', { name: /Switch live hero film/i });
     const longestWarPill = Array.from(switcherGroup.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('The Longest War in Human History')
+      b.textContent?.includes('Signal Becomes Story')
     )!;
     fireEvent.click(longestWarPill);
 
-    expect(player.textContent).toContain('The Longest War in Human History');
-    expect(player.textContent).toContain('Beat 1/12');
+    expect(player.textContent).toContain('Signal Becomes Story');
+    expect(player.textContent).toContain('Beat 1/14');
   });
 
   it('3. launches a new project from the Landing Page prompt box directly into Studio Co-Director with prompt pre-filled', async () => {

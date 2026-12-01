@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  Box,
   Command,
   Download,
   Film,
@@ -23,7 +22,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { STARTER_TEMPLATES } from '../data/starterProjects';
+import { AUTHORING_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
 import { useStudioStore } from '../store/studioStore';
 import type { AspectRatio } from '../types/motionDoc';
 
@@ -161,22 +160,6 @@ export const CommandPaletteModal: React.FC = () => {
               name: 'Metric Card',
               widgetKind: 'OdometerStat',
               widgetTitle: 'Live Performance',
-            });
-          },
-        },
-        {
-          id: 'studio-add-3d',
-          group: 'Studio Director',
-          label: 'Add Volumetric 3D Object',
-          subtitle: 'Insert sculpted Pixar-clay / SDF 3D assembly',
-          icon: <Box size={15} />,
-          keywords: 'add 3d clay sdf model diorama object',
-          run: () => {
-            addLayerToSelectedBeat({
-              kind: 'model3d',
-              name: '3D Sculpture',
-              assembly3d: 'FocusCoreDome',
-              material3d: 'brushedMetal',
             });
           },
         },

@@ -30,7 +30,7 @@ describe('Milestone 5.5 — Reopen Audio Fix, Live Motion Preview, Kinetic Text,
 
     // Leave to another project, then reopen the original project
     const second = await useStudioStore.getState().createBlankProject({ title: 'Second Studio Project' });
-    expect(second.doc.audio.soundPack).toBe('warmTactile');
+    expect(second.doc.audio.soundPack).toBe('silent');
 
     const reopened = await useStudioStore.getState().openProject(proj.id);
     expect(reopened).toBe(true);

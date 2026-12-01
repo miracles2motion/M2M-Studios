@@ -401,6 +401,7 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 export const stageLayerSchema = z.object({
+  layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
   id: z.string().min(1),
   kind: layerKindSchema,
   name: z.string().max(60).default('Layer'),
@@ -616,6 +617,7 @@ export type BeatNode = z.infer<typeof beatNodeSchema>;
    4. User Brand Kit (Blank/Custom by Default) vs. Free M2 Platform Watermark
    ========================================================================== */
 export const brandKitSchema = z.object({
+  origin: z.enum(['applicationDefault', 'user', 'template', 'imported', 'agent']).optional(),
   id: z.string().default('custom'),
   name: z.string().default(''),
   accent: z.string().default('#6A3FD0'),
@@ -651,6 +653,7 @@ export const watermarkSchema = z.object({
 export type WatermarkSpec = z.infer<typeof watermarkSchema>;
 
 export const motionDocSchema = z.object({
+  constraints: z.object({ durationSec: z.number().positive(), toleranceSec: z.number().min(0).max(5).default(0.5) }).optional(),
   title: z.string().min(1).max(90).default('Untitled Motion Film'),
   templateId: z.string().default('blank'),
   renderMode: renderModeSchema.default('2.5dSpatial'),
@@ -700,6 +703,8 @@ export const motionDocSchema = z.object({
       musicFadeCurve: z.enum(['sCurve', 'linear', 'cinematicSwell']).default('sCurve'),
       beatTransitionStyle: z.enum(['none', 'subtleDip', 'riserSwell']).default('subtleDip'),
       musicSearchQuery: z.string().max(120).default(''),
+      selectionSource: z.enum(['unset', 'user', 'agent', 'template', 'imported']).optional(),
+      usageHistory: z.array(z.object({ preset: z.string().optional(), url: z.string().optional(), rejected: z.boolean().default(false) })).max(80).optional(),
       sfxSearchQuery: z.string().max(120).default(''),
       voiceoverEnabled: z.boolean().default(false),
       voiceoverVolume: z.number().min(0).max(1).default(0.95),
@@ -917,6 +922,8 @@ export function normalizeMotionDoc(rawDoc: MotionDoc): MotionDoc {
    5. Multi-Provider BYOK Registry (Isolated Keys + Live Model Discovery)
    ========================================================================== */
 export interface DiscoveredModel {
+  supportsVision?: boolean;
+  maxOutputTokens?: number;
   id: string;
   label: string;
   contextLength?: number;
@@ -1062,6 +1069,7 @@ export const railEntrySchema = z.object({
 export type RailEntry = z.infer<typeof railEntrySchema>;
 
 export const uiInteractionEventSchema = z.object({
+  projectId: z.string().optional(),
   at: z.number(),
   route: z.string(),
   event: z.string(),
@@ -1070,6 +1078,13 @@ export const uiInteractionEventSchema = z.object({
 export type UIInteractionEvent = z.infer<typeof uiInteractionEventSchema>;
 
 export const aiFlightEntrySchema = z.object({
+  requestId: z.string().optional(),
+  generationId: z.string().optional(),
+  attemptIndex: z.number().int().optional(),
+  finishReason: z.string().optional(),
+  inputChars: z.number().optional(),
+  snapshot: z.object({ beatId: z.string(), frameProgress: z.number(), source: z.enum(['canonical-renderer', 'none']), hash: z.string().optional() }).optional(),
+  execution: z.object({ status: z.enum(['committed', 'no-op', 'rejected', 'pending-confirmation', 'cancelled', 'proposal', 'reply', 'failed']), message: z.string(), changedLayerIds: z.array(z.string()).optional(), changedFields: z.array(z.string()).optional() }).optional(),
   turnId: z.string(),
   at: z.number(),
   phase: z.enum(['clarify', 'storyboard', 'build', 'patch', 'vision_ref', 'tts', 'bg_gen', 'keytest']),
@@ -1119,6 +1134,7 @@ export const aiFlightEntrySchema = z.object({
 export type AIFlightEntry = z.infer<typeof aiFlightEntrySchema>;
 
 export const renderDiagnosticEntrySchema = z.object({
+  projectId: z.string().optional(),
   at: z.number(),
   kind: z.enum(['audio_sync_audit', 'mp4_export', 'transition_contact_sheet', 'webgl3d_telemetry']),
   fps: z.number(),
@@ -1157,6 +1173,9 @@ export const projectRecordSchema = z.object({
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
 export const m2mProjectExportSchema = z.object({
+  appVersion: z.string().optional(),
+  gitSha: z.string().optional(),
+  buildIso: z.string().optional(),
   format: z.literal('m2m-studio/1'),
   schemaVersion: z.number().default(2),
   exportedAt: z.string(),

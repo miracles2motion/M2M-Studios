@@ -125,11 +125,11 @@ describe('Active Studio Audio Across Templates/Projects/Agent & 1:1 Stage-to-Exp
     }
   });
 
-  it('2. enables studio sound on new projects, untouched reopened projects, and Co-Director agent runs unless explicitly muted', async () => {
-    // Blank project starts with active studio sound
+  it('2. preserves deliberate silence on blank, reopened and agent-inspected projects', async () => {
+    // A blank project has no mandatory score or SFX pack.
     const blank = await useStudioStore.getState().createBlankProject({ title: 'Audio Ready Project' });
-    expect(blank.doc.audio.soundPack).toBe('warmTactile');
-    expect(blank.doc.audio.musicBed).toBe('warmPulse');
+    expect(blank.doc.audio.soundPack).toBe('silent');
+    expect(blank.doc.audio.musicBed).toBe('none');
 
     // Legacy untouched silent project in IndexedDB auto-upgrades on openProject
     const legacySilent = createStarterProjectRecord('editorial-pacing-9x16');
@@ -143,8 +143,8 @@ describe('Active Studio Audio Across Templates/Projects/Agent & 1:1 Stage-to-Exp
 
     await useStudioStore.getState().openProject('legacy-silent-editorial');
     const upgraded = useStudioStore.getState().activeProject!;
-    expect(upgraded.doc.audio.soundPack).toBe('editorialAnalog');
-    expect(upgraded.doc.audio.musicBed).toBe('pianoChord');
+    expect(upgraded.doc.audio.soundPack).toBe('silent');
+    expect(upgraded.doc.audio.musicBed).toBe('none');
 
     // Explicit user mute in opLog is strictly respected on reopen
     useStudioStore.getState().mutateDoc(
@@ -162,13 +162,14 @@ describe('Active Studio Audio Across Templates/Projects/Agent & 1:1 Stage-to-Exp
     expect(useStudioStore.getState().activeProject!.doc.audio.soundPack).toBe('silent');
 
     // Agent working on a silent project automatically activates sound unless prompt asks for silence
-    useStudioStore.getState().beginAgentStageStream();
+    const transactionId = useStudioStore.getState().beginAgentStageStream()!;
     const liveStreamedDoc = useStudioStore.getState().activeProject!.doc;
-    expect(liveStreamedDoc.audio.soundPack).not.toBe('silent');
-    expect(liveStreamedDoc.audio.musicBed).not.toBe('none');
-    useStudioStore
+    expect(liveStreamedDoc.audio.soundPack).toBe('silent');
+    expect(liveStreamedDoc.audio.musicBed).toBe('none');
+    const receipt = useStudioStore
       .getState()
-      .commitAgentStageStream('openui_patch_stage', 'Completed agent build', liveStreamedDoc);
+      .commitAgentStageStream('openui_patch_stage', 'No creative changes', liveStreamedDoc, transactionId);
+    expect(receipt.status).toBe('no-op');
 
     expect(userPromptRequestsAudioSilence('Make a dramatic 6-beat launch trailer')).toBe(false);
     expect(userPromptRequestsAudioSilence('Please mute the audio and keep no sound')).toBe(true);
@@ -183,8 +184,8 @@ describe('Active Studio Audio Across Templates/Projects/Agent & 1:1 Stage-to-Exp
       selectedBeatId: silentInput.beats[0].id,
       hasKey: false,
     });
-    expect(coDirActive.mutatedDoc?.audio.soundPack).not.toBe('silent');
-    expect(coDirActive.mutatedDoc?.audio.musicBed).not.toBe('none');
+    expect(coDirActive.actionKind).toBe('none');
+    expect(coDirActive.mutatedDoc).toBeUndefined();
 
     const coDirSilent = ensureActiveDocAudio(silentInput, 'Keep silent audio with no music');
     expect(coDirSilent.audio.soundPack).toBe('silent');

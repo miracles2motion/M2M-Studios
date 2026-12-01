@@ -1,6 +1,6 @@
 import { M2M_UI_TOKENS } from '../design/m2mTokens';
 import { redactSecrets } from '../persist/redactSecrets';
-import { M2M_ENGINE_VERSION, M2M_GIT_SHA } from '../version';
+import { M2M_ENGINE_VERSION, M2M_GIT_SHA, M2M_BUILD_ISO } from '../version';
 import {
   m2mProjectExportSchema,
   motionDocSchema,
@@ -51,6 +51,9 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
   const rawPayload: M2MProjectExport = {
     format: 'm2m-studio/1',
     schemaVersion: 3,
+    appVersion: M2M_ENGINE_VERSION,
+    gitSha: M2M_GIT_SHA,
+    buildIso: M2M_BUILD_ISO,
     exportedAt: new Date().toISOString(),
     appMilestone:
       opts.appMilestone ?? `M5-Audio-Sync-Engine (${M2M_ENGINE_VERSION} · ${M2M_GIT_SHA})`,
@@ -64,9 +67,9 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
     diagnostics: opts.includeDiagnostics
       ? {
           environment: detectEnvironment(),
-          uiInteractionLog: opts.uiInteractionLog.slice(-150),
+          uiInteractionLog: opts.uiInteractionLog.filter((entry) => entry.projectId === opts.project.id || !entry.projectId && entry.route === `/studio/${opts.project.id}` && (!entry.detail?.projectId || entry.detail.projectId === opts.project.id)).slice(-150),
           aiFlightLog: opts.project.aiFlightLog.slice(-50),
-          renderDiagnostics: opts.renderDiagnostics.slice(-30),
+          renderDiagnostics: opts.renderDiagnostics.filter((entry) => entry.projectId === opts.project.id).slice(-30),
         }
       : undefined,
   };

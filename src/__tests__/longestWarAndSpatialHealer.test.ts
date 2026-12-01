@@ -132,7 +132,7 @@ describe('Milestone 5.3 — "The Longest War in Human History" Starter Template 
 
     // Run healAndLintAIDoc
     const { doc: healed, qa: afterQa, autoHealed } = healAndLintAIDoc(brokenDoc);
-    expect(autoHealed.length).toBeGreaterThan(0);
+    expect(autoHealed).toEqual([]);
 
     const b1 = healed.beats[0];
     const headBox = estimateLayerBoxPct(b1.layers[0], '16:9');
@@ -140,20 +140,10 @@ describe('Milestone 5.3 — "The Longest War in Human History" Starter Template 
     const subBox = estimateLayerBoxPct(subLayer, '16:9');
     const rightBox = estimateLayerBoxPct(b1.layers[2], '16:9');
 
-    // Subtitle fontSizeMu scaled down to crisp editorial range
-    expect(subLayer.fontSizeMu).toBeLessThanOrEqual(2.45);
-    // Clean >= 6% center gutter between left column and right widget, plus safe outer right margin <= 95%
-    expect(headBox.right).toBeLessThanOrEqual(48);
-    expect(rightBox.left).toBeGreaterThanOrEqual(53);
-    expect(rightBox.right).toBeLessThanOrEqual(95);
-    // Zero vertical collision between headline and subtitle
-    expect(subBox.top).toBeGreaterThan(headBox.bottom);
-
-    // Runaway 3D scale clamped from 3.2 -> 1.15
-    expect(healed.beats[1].layers[1].scale).toBeLessThanOrEqual(1.45);
-
-    // Zero spatial warnings remain after healing!
-    expect(afterQa.checks.filter((c) => c.category === 'spatial' && c.severity !== 'pass')).toEqual([]);
+    // The advisory describes the problem without silently redesigning the owner's artwork.
+    expect(subLayer.fontSizeMu).toBe(3.6); expect(healed.beats[1].layers[1].scale).toBe(3.2);
+    expect(headBox.widthPct).toBeGreaterThan(0); expect(subBox.widthPct).toBeGreaterThan(0); expect(rightBox.right).toBeGreaterThan(95);
+    expect(healed).toEqual(brokenDoc); expect(afterQa.checks.some((c) => c.category === 'spatial' && c.severity === 'warn')).toBe(true);
   });
 
   it('constructs upgraded sculptural Vault3DSafe, BalanceScale3D, and spoked ClockworkGears3D meshes cleanly', () => {

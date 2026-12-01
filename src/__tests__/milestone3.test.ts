@@ -110,14 +110,15 @@ describe('Milestone 3 — Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Silho
     }
   });
 
-  it('supports adding & editing model3d layers in store and exports schemaVersion 3 WebGL telemetry', async () => {
+  it('supports user-uploaded model layers and exports schemaVersion 3 WebGL telemetry', async () => {
     const store = useStudioStore.getState();
     await store.createBlankProject();
 
     const layer3d = useStudioStore.getState().addLayerToSelectedBeat({
       kind: 'model3d',
-      name: 'SDF Pod',
-      assembly3d: 'SdfHardwarePod',
+      name: 'Owner uploaded model',
+      assembly3d: 'CustomGlb',
+      glbDataUrl: 'data:model/gltf-binary;base64,AAAA',
       material3d: 'glossyVinylToy',
     });
     expect(layer3d).not.toBeNull();
@@ -341,8 +342,9 @@ describe('Milestone 3 — Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Silho
     })!;
     const l2 = useStudioStore.getState().addLayerToSelectedBeat({
       kind: 'model3d',
-      name: '3D Dome',
-      assembly3d: 'FocusCoreDome',
+      name: 'Owner model',
+      assembly3d: 'CustomGlb',
+      glbDataUrl: 'data:model/gltf-binary;base64,AAAA',
       x: 78,
       y: 50,
     })!;

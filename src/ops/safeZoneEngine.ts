@@ -5,6 +5,7 @@ import {
   type MotionDoc,
   type StageLayer,
 } from '../types/motionDoc';
+import { measureVectorInkBox } from '../vector/vectorBounds';
 
 export interface SafeZoneEnvelope {
   aspectRatio: AspectRatio;
@@ -136,6 +137,13 @@ export function measureLayerSafeBox(
   layer: StageLayer,
   aspectRatio: AspectRatio
 ): LayerSafeMeasurement {
+  if (layer.kind === 'vector') {
+    const bounds = measureVectorInkBox(layer, aspectRatio); const env = getSafeZoneEnvelope(aspectRatio);
+    const overflowLeft = Math.max(0, env.left - bounds.left); const overflowRight = Math.max(0, bounds.right - env.right);
+    const overflowTop = Math.max(0, env.top - bounds.top); const overflowBottom = Math.max(0, bounds.bottom - env.bottom);
+    const maxOverflowPct = Math.max(overflowLeft, overflowRight, overflowTop, overflowBottom);
+    return { ...bounds, overflowLeft, overflowRight, overflowTop, overflowBottom, maxOverflowPct, isOutsideSafeZone: maxOverflowPct > 0.45 };
+  }
   const { width: W, height: H } = resolvePixelDimensions(aspectRatio, '1080p');
   const minDim = Math.min(W, H);
   const mu = minDim / 100;
@@ -182,10 +190,6 @@ export function measureLayerSafeBox(
   } else if (layer.kind === 'model3d') {
     unscaledWidthPx = Math.min(unscaledWidthPx, 30 * mu);
     unscaledHeightPx = 24.5 * mu * hScale;
-  } else if (layer.kind === 'vector') {
-    const viewBox = layer.vectorViewBox.trim().split(/[\s,]+/).map(Number);
-    const ratio = viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0 ? viewBox[3] / viewBox[2] : 1;
-    unscaledHeightPx = unscaledWidthPx * ratio * hScale;
   } else if (layer.kind === 'logo') {
     unscaledHeightPx = layer.logoAspectRatio
       ? (unscaledWidthPx / layer.logoAspectRatio) * hScale + (layer.logoCaption ? 4.2 * mu : 0)
@@ -436,8 +440,9 @@ function clampSingleLayerToSafeEnvelope(
       dScale = 0;
       resized = true;
     }
-    const maxSpanX = Math.max(0, env.widthPct - box.widthPct);
-    const maxSpanY = Math.max(0, env.heightPct - box.heightPct);
+    const footprint = measureLayerSafeBox({ ...next, motionTarget: { ...next.motionTarget, dxPct: 0, dyPct: 0, dScale } }, env.aspectRatio);
+    const maxSpanX = Math.max(0, env.widthPct - footprint.widthPct);
+    const maxSpanY = Math.max(0, env.heightPct - footprint.heightPct);
     if (Math.abs(dxPct) > maxSpanX) {
       dxPct = Number((Math.sign(dxPct) * maxSpanX).toFixed(1));
     }
@@ -452,20 +457,15 @@ function clampSingleLayerToSafeEnvelope(
   }
 
   // 4. Clamp center (x, y) so full bounding box (including drift) stays strictly inside [left..right] x [top..bottom]
-  const dx = next.motionTarget?.dxPct ?? 0;
-  const dy = next.motionTarget?.dyPct ?? 0;
-  const halfW = box.widthPct / 2;
-  const halfH = box.heightPct / 2;
-
-  const minX = env.left + halfW - Math.min(0, dx);
-  const maxX = env.right - halfW - Math.max(0, dx);
-  const minY = env.top + halfH - Math.min(0, dy);
-  const maxY = env.bottom - halfH - Math.max(0, dy);
+  const minX = next.x + env.left - box.left;
+  const maxX = next.x + env.right - box.right;
+  const minY = next.y + env.top - box.top;
+  const maxY = next.y + env.bottom - box.bottom;
 
   const safeCenterX =
-    minX <= maxX ? Math.max(minX, Math.min(maxX, next.x)) : (env.left + env.right) / 2;
+    minX <= maxX ? Math.max(minX, Math.min(maxX, next.x)) : next.x + (env.left + env.right - box.left - box.right) / 2;
   const safeCenterY =
-    minY <= maxY ? Math.max(minY, Math.min(maxY, next.y)) : (env.top + env.bottom) / 2;
+    minY <= maxY ? Math.max(minY, Math.min(maxY, next.y)) : next.y + (env.top + env.bottom - box.top - box.bottom) / 2;
 
   next = {
     ...next,

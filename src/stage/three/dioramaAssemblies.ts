@@ -8,6 +8,24 @@ import { getBeveledText3DGeometry } from './text3dGeometry';
 
 const glbCache = new Map<string, THREE.Group>();
 const glbPending = new Set<string>();
+const glbLoads = new Map<string, Promise<void>>();
+const glbFailures = new Set<string>();
+
+export function uploadedGlbState(url = ''): string { return glbCache.has(url) ? 'ready' : glbFailures.has(url) ? 'failed' : 'loading'; }
+
+export function preloadUserGlb(url: string): Promise<void> {
+  if (glbCache.has(url)) return Promise.resolve();
+  const pending = glbLoads.get(url); if (pending) return pending;
+  const load = new GLTFLoader().loadAsync(url).then((gltf) => {
+    const root = gltf.scene; const box = new THREE.Box3().setFromObject(root);
+    const center = box.getCenter(new THREE.Vector3()); const size = box.getSize(new THREE.Vector3());
+    const wrapper = new THREE.Group(); root.position.sub(center); wrapper.add(root);
+    wrapper.scale.setScalar(1.85 / Math.max(0.001, size.x, size.y, size.z));
+    glbCache.set(url, wrapper); glbFailures.delete(url);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('m2m:glb-ready'));
+  }).catch((error) => { glbFailures.add(url); throw new Error(`The uploaded GLB could not be loaded: ${error instanceof Error ? error.message : 'invalid model'}`); }).finally(() => { glbPending.delete(url); glbLoads.delete(url); });
+  glbLoads.set(url, load); return load;
+}
 
 export interface AssemblyBuildParams {
   assembly: DioramaAssemblyKind;
@@ -568,32 +586,9 @@ export function buildDioramaAssemblyGroup(params: AssemblyBuildParams): THREE.Gr
       const url = params.glbDataUrl;
       if (url && glbCache.has(url)) {
         group.add(glbCache.get(url)!.clone(true));
-      } else if (url && !glbPending.has(url)) {
+      } else if (url && !glbPending.has(url) && !glbFailures.has(url)) {
         glbPending.add(url);
-        const loader = new GLTFLoader();
-        loader.load(
-          url,
-          (gltf) => {
-            const root = gltf.scene;
-            const box = new THREE.Box3().setFromObject(root);
-            const center = new THREE.Vector3();
-            const size = new THREE.Vector3();
-            box.getCenter(center);
-            box.getSize(size);
-            const maxDim = Math.max(0.001, size.x, size.y, size.z);
-            const normScale = 1.85 / maxDim;
-            const wrapper = new THREE.Group();
-            root.position.sub(center);
-            wrapper.add(root);
-            wrapper.scale.setScalar(normScale);
-            glbCache.set(url, wrapper);
-            glbPending.delete(url);
-          },
-          undefined,
-          () => {
-            glbPending.delete(url);
-          }
-        );
+        void preloadUserGlb(url).catch(() => undefined);
         group.add(new THREE.Mesh(makeSmoothRoundedBox(1.2, 1.2, 1.2, 0.24, 0.08), matPrimary));
       } else {
         group.add(new THREE.Mesh(makeSmoothRoundedBox(1.2, 1.2, 1.2, 0.24, 0.08), matPrimary));

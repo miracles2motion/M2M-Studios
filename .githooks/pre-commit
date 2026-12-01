@@ -1,8 +1,3 @@
 #!/usr/bin/env sh
-# Automatically increment M2 Engine build version (vX.XX.XX) on every commit/push
-if [ "${M2M_SKIP_VERSION_BUMP:-0}" = "1" ]; then
-  exit 0
-fi
-
-node scripts/bump-version.mjs patch
-git add package.json
+# Fail closed without silently staging unrelated manifest changes or bumping twice.
+node scripts/check-version.mjs --staged --base HEAD

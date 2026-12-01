@@ -118,23 +118,32 @@ function writeSseEvent(res, obj) {
   res.write(`data: ${JSON.stringify(obj)}\n\n`);
 }
 
-async function pipeNormalizedProviderSse(upstreamRes, res, dialect) {
+async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
+  if ((upstreamRes.headers.get('content-type') || '').includes('application/json')) return sendJson(res, 200, await upstreamRes.json());
   res.statusCode = 200;
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Connection', 'keep-alive');
 
   const reader = upstreamRes.body.getReader();
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal?.addEventListener('abort', cancel, { once: true });
   const decoder = new TextDecoder();
   let buffer = '';
   let promptTokens;
   let completionTokens;
+  let completed = false;
+  let finishReason;
+  let failed = false;
+  res.flushHeaders?.();
+  const heartbeat = setInterval(() => { if (!res.destroyed && !res.writableEnded) writeSseEvent(res, { type: 'heartbeat' }); }, 10000);
 
   const processLine = (rawLine) => {
     const line = rawLine.trim();
     if (!line.startsWith('data:')) return;
     const payload = line.slice(5).trim();
-    if (!payload || payload === '[DONE]') return;
+    if (!payload) return;
+    if (payload === '[DONE]') { completed = true; return; }
 
     let parsed;
     try {
@@ -142,6 +151,7 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect) {
     } catch {
       return;
     }
+    if (parsed.error) { failed = true; writeSseEvent(res, { type: 'error', code: parsed.error.code || parsed.error.type || 'provider_stream_error', message: parsed.error.message || 'Provider stream error' }); return; }
 
     if (dialect === 'anthropic') {
       if (parsed.type === 'message_start' && parsed.message?.usage) {
@@ -152,8 +162,11 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect) {
         } else if (parsed.delta?.type === 'thinking_delta' && parsed.delta.thinking) {
           writeSseEvent(res, { type: 'reasoning', chars: String(parsed.delta.thinking).length });
         }
-      } else if (parsed.type === 'message_delta' && parsed.usage) {
-        completionTokens = parsed.usage.output_tokens;
+      } else if (parsed.type === 'message_delta') {
+        completionTokens = parsed.usage?.output_tokens ?? completionTokens;
+        if (parsed.delta?.stop_reason) finishReason = parsed.delta.stop_reason;
+      } else if (parsed.type === 'message_stop') {
+        completed = true;
       } else if (parsed.type === 'error') {
         writeSseEvent(res, {
           type: 'error',
@@ -169,6 +182,8 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect) {
         promptTokens = parsed.usageMetadata.promptTokenCount ?? promptTokens;
         completionTokens = parsed.usageMetadata.candidatesTokenCount ?? completionTokens;
       }
+      if (parsed.candidates?.[0]?.finishReason) { completed = true; finishReason = parsed.candidates[0].finishReason; }
+      if (parsed.promptFeedback?.blockReason) { failed = true; writeSseEvent(res, { type: 'error', code: 'provider_blocked', message: String(parsed.promptFeedback.blockReason) }); }
       const parts = parsed.candidates?.[0]?.content?.parts;
       if (Array.isArray(parts)) {
         for (const pt of parts) {
@@ -188,6 +203,7 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect) {
       completionTokens = parsed.usage.completion_tokens ?? completionTokens;
     }
     const choice = parsed.choices?.[0];
+    if (choice?.finish_reason) { completed = true; finishReason = choice.finish_reason; }
     if (choice?.delta) {
       const reasoning = choice.delta.reasoning_content || choice.delta.reasoning;
       if (typeof reasoning === 'string' && reasoning.length > 0) {
@@ -207,20 +223,27 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const l of lines) {
-        processLine(l);
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() ?? '';
+      for (const block of blocks) {
+        const data = block.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
+        if (data) processLine(`data: ${data}`);
       }
     }
     if (buffer.trim()) {
-      processLine(buffer);
+      const data = buffer.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
+      if (data) processLine(`data: ${data}`);
     }
     if (promptTokens !== undefined || completionTokens !== undefined) {
       writeSseEvent(res, { type: 'usage', promptTokens, completionTokens });
     }
-    writeSseEvent(res, { type: 'done' });
+    if (!failed && !res.destroyed) writeSseEvent(res, completed ? { type: 'done', finishReason } : { type: 'error', code: 'incomplete_stream', message: 'The upstream stream closed without a completion marker.' });
+  } catch (error) {
+    if (!signal?.aborted && !res.destroyed) writeSseEvent(res, { type: 'error', code: 'provider_stream_error', message: error instanceof Error ? error.message.slice(0, 500) : 'The upstream stream was interrupted.' });
   } finally {
+    clearInterval(heartbeat);
+    signal?.removeEventListener('abort', cancel);
+    try { reader.releaseLock(); } catch { /* A disconnected client may still own a pending read. */ }
     res.end();
   }
 }
@@ -346,6 +369,8 @@ export async function handleAiProxy(req, res) {
         label: label.replace(/^models\//, ''),
         contextLength,
         ownedBy: typeof item.owned_by === 'string' ? item.owned_by : undefined,
+        supportsVision: typeof item.supports_vision === 'boolean' ? item.supports_vision : typeof item.capabilities?.vision === 'boolean' ? item.capabilities.vision : Array.isArray(item.architecture?.input_modalities ?? item.input_modalities) ? (item.architecture?.input_modalities ?? item.input_modalities).includes('image') : undefined,
+        maxOutputTokens: typeof item.outputTokenLimit === 'number' ? item.outputTokenLimit : typeof item.max_output_tokens === 'number' ? item.max_output_tokens : undefined,
       });
     }
 
@@ -461,17 +486,10 @@ export async function handleAiProxy(req, res) {
           ]
         : userPrompt;
 
-      const isNvidiaNemotron =
-        (providerId === 'nvidia' || baseUrl.includes('nvidia.com')) && /nemotron/i.test(model);
-      const effectiveSystemPrompt =
-        isNvidiaNemotron && systemPrompt && !/^detailed thinking\b/i.test(systemPrompt)
-          ? `detailed thinking off\n\n${systemPrompt}`
-          : systemPrompt;
-
       const messages =
         body.messages ??
         [
-          ...(effectiveSystemPrompt ? [{ role: 'system', content: effectiveSystemPrompt }] : []),
+          ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
           { role: 'user', content: userContent },
         ];
 
@@ -479,7 +497,7 @@ export async function handleAiProxy(req, res) {
       upstreamPayload = {
         model,
         messages,
-        ...(isReasoningSeries ? {} : { temperature: body.temperature ?? 0.3 }),
+        ...(isReasoningSeries || typeof body.temperature !== 'number' ? {} : { temperature: body.temperature }),
         ...(typeof body.max_tokens === 'number'
           ? isReasoningSeries
             ? { max_completion_tokens: body.max_tokens }
@@ -489,17 +507,24 @@ export async function handleAiProxy(req, res) {
       };
     }
 
+    const controller = new AbortController();
+    const disconnected = () => { if (!res.writableEnded) controller.abort(); };
+    req.on?.('aborted', disconnected);
+    res.on?.('close', disconnected);
+    const deadline = setTimeout(() => controller.abort(), 270000);
+    try {
     const requestBodyJson = JSON.stringify(upstreamPayload);
     let upstreamRes = await fetch(targetUrl, {
       method: 'POST',
       headers,
       body: requestBodyJson,
+      signal: controller.signal,
     });
 
     // Automatic 1-shot retry on transient 502 / 503 / 504 gateway hiccups (e.g. NVIDIA NIM shard warmup)
     if (
       (upstreamRes.status === 502 || upstreamRes.status === 503 || upstreamRes.status === 504) &&
-      Date.now() - started < 15000
+      !controller.signal.aborted && Date.now() - started < 240000
     ) {
       await upstreamRes.text().catch(() => '');
       await new Promise((resolve) => setTimeout(resolve, 900));
@@ -507,6 +532,7 @@ export async function handleAiProxy(req, res) {
         method: 'POST',
         headers,
         body: requestBodyJson,
+        signal: controller.signal,
       });
     }
 
@@ -523,8 +549,17 @@ export async function handleAiProxy(req, res) {
       });
     }
 
-    await pipeNormalizedProviderSse(upstreamRes, res, dialect);
+    await pipeNormalizedProviderSse(upstreamRes, res, dialect, controller.signal);
     return;
+    } catch (error) {
+      if (res.destroyed || res.writableEnded) return;
+      if (res.headersSent) { writeSseEvent(res, { type: 'error', code: controller.signal.aborted ? 'request_cancelled' : 'provider_connection_error', message: 'The provider connection ended without a complete response.' }); res.end(); return; }
+      return sendJson(res, controller.signal.aborted ? 504 : 502, { ok: false, code: controller.signal.aborted ? 'provider_timeout' : 'provider_connection_error', detail: error instanceof Error ? error.message.slice(0, 500) : 'Could not complete the provider request.' });
+    } finally {
+      clearTimeout(deadline);
+      req.off?.('aborted', disconnected);
+      res.off?.('close', disconnected);
+    }
   }
 
   // Optional BYOK AI Background Image Generator (`/api/ai/image`)

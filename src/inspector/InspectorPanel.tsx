@@ -1357,10 +1357,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '8px' }}>
                       <div>
-                        <label className="m2m-label">3D Assembly / SDF Model</label>
+                        <label className="m2m-label">{selectedLayer.assembly3d === 'CustomGlb' ? 'User-Uploaded GLB Model' : 'Archived 3D Object'}</label>
                         <select
                           className="m2m-select"
                           value={selectedLayer.assembly3d ?? 'FocusCoreDome'}
+                          disabled
                           onChange={(e) =>
                             updateSelectedLayer('Switched 3D diorama assembly', {
                               assembly3d: e.target.value as DioramaAssemblyKind,
@@ -1368,7 +1369,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                             })
                           }
                         >
-                          {dioramaAssemblySchema.options.map((a) => (
+                          {dioramaAssemblySchema.options.filter((a) => a === (selectedLayer.assembly3d ?? 'FocusCoreDome')).map((a) => (
                             <option key={a} value={a}>
                               {a}
                             </option>

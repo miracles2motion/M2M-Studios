@@ -537,6 +537,11 @@ export const ByokSettingsPanel: React.FC<{
             </label>
           </div>
 
+          <label className="m2m-label" htmlFor="byok-vision">VISUAL INPUT CAPABILITY</label>
+          <select id="byok-vision" className="m2m-select" value={byok.visionPreference ?? 'auto'} onChange={(e) => updateByok({ visionPreference: e.target.value as 'auto' | 'enabled' | 'disabled' })}>
+            <option value="auto">Auto: use discovered capabilities or known support</option><option value="enabled">Enable images for this provider profile</option><option value="disabled">Structured scene facts only</option>
+          </select>
+          <p className="m2m-vector-hint">Unknown model names do not prove image support. Enable images only for a capable model. The director is told explicitly when no image is attached.</p>
           {/* 3. Live Model Discovery + Type-to-Search */}
           <div
             style={{

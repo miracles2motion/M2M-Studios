@@ -1,6 +1,7 @@
 import { fitDocToSafeZone } from '../ops/safeZoneEngine';
 import { motionDocSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 import { createPhase4WorkbenchFixture } from '../vector/phase4Fixture';
+import { isRetiredAsset } from '../ops/creationPolicy';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
   return fitDocToSafeZone(motionDocSchema.parse(raw), {
@@ -2806,7 +2807,7 @@ function makeVectorShowcaseTemplate(opts: {
           vectorRepeaterRotation: opts.family === 'geometry' ? 17 : 11,
           vectorRepeaterScale: 0.96, vectorRepeaterOpacityEnd: 0.25,
           vectorSemanticParts: [opts.family, primitive, `beat-${i + 1}`],
-          x: isVertical ? 50 : i % 2 ? 72 : 28, y: isVertical ? 58 : 52, z: 12,
+          x: isVertical ? 50 : i % 2 ? 72 : 28, y: isVertical ? 58 : 50, z: 12,
           widthPct: isVertical ? 72 : 38, heightScale: 1.3, entrance: 'focusPull', morphId: `${opts.family}-signal`,
           soundCue: i % 3 === 0 ? 'softWhoosh' : 'tactileTap',
         },
@@ -2868,12 +2869,16 @@ STARTER_TEMPLATES.push(
  * Creates a genuinely BLANK 1-beat empty canvas project for "+ New Motion Film"
  * (zero preset text, zero slop pills — ready for direct component adding, typing, or AI direction).
  */
+export const AUTHORING_TEMPLATES = STARTER_TEMPLATES.filter((template) => !template.doc.beats.some((beat) => beat.layers.some(isRetiredAsset)));
+
 export function createBlankProjectRecord(): ProjectRecord {
   const now = Date.now();
   const id = `proj_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const blankDoc = motionDocSchema.parse({
     title: 'Untitled Motion Film',
     templateId: 'blank',
+    brandKit: { name: 'M2 Studio', accent: '#7C5CFF', secondary: '#23B5D3', origin: 'applicationDefault' },
+    audio: { soundPack: 'silent', musicBed: 'none', sfxEnabled: false, musicEnabled: false, selectionSource: 'unset' },
     renderMode: '2.5dSpatial',
     format: { aspectRatio: '9:16', resolutionTier: '1080p', fps: 30, posterizeFps: 0, seamlessLoop: false },
     background: {
