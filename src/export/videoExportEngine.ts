@@ -2332,7 +2332,14 @@ export function renderMotionDocSubframeToCtx(params: {
         localSec
       );
     } else if (effectiveLayer.kind === 'vector') {
-      paintVectorLayerCanvas(ctx, effectiveLayer, bw, bh, localProgress);
+      // The Stage SVG has width:100% and derives its intrinsic height from viewBox.
+      // Recreate that box here instead of using the generic safe-zone height estimate.
+      const vectorViewBox = (effectiveLayer.vectorViewBox ?? '0 0 100 100')
+        .trim().split(/[ ,]+/).map(Number);
+      const vectorAspect = vectorViewBox.length === 4 && vectorViewBox.every(Number.isFinite) && vectorViewBox[2] > 0 && vectorViewBox[3] > 0
+        ? vectorViewBox[3] / vectorViewBox[2]
+        : 1;
+      paintVectorLayerCanvas(ctx, effectiveLayer, bw, bw * vectorAspect, localProgress);
     } else if (effectiveLayer.kind === 'logo') {
       const url = effectiveLayer.logoDataUrl || effectiveBeatDoc.brandKit.customLogoDataUrl;
       const img = url ? loadedImages.get(url) : undefined;
