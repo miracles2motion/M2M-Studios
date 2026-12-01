@@ -329,6 +329,13 @@ function vectorPaintValue(layer: StageLayer, target: 'fill' | 'stroke', id: stri
   return `url(#${id}-${target})`;
 }
 
+function vectorGradientStops(paint: StageLayer['vectorFill']): Array<{ offset: number; color: string; opacity: number }> {
+  if (!paint) return [];
+  return paint.stops && paint.stops.length >= 2
+    ? [...paint.stops].sort((a, b) => a.offset - b.offset)
+    : [{ offset: 0, color: paint.color, opacity: 1 }, { offset: 1, color: paint.secondaryColor || paint.color, opacity: 1 }];
+}
+
 export function StageLayerVisual({
   layer,
   doc,
@@ -928,10 +935,10 @@ export function StageLayerVisual({
     return (
       <svg viewBox={layer.vectorViewBox ?? '0 0 100 100'} style={{ width: '100%', height: '100%', minHeight: `${mu * 16 * (layer.heightScale ?? 1)}px`, overflow: 'visible' }} role="img" aria-label={layer.name}>
         <defs>
-          {fill?.kind === 'linearGradient' ? <linearGradient id={`${safeId}-fill`} gradientTransform={`rotate(${fill.angleDeg ?? 0} .5 .5)`}><stop offset="0" stopColor={fill.color} /><stop offset="1" stopColor={fill.secondaryColor} /></linearGradient> : null}
-          {fill?.kind === 'radialGradient' ? <radialGradient id={`${safeId}-fill`}><stop offset="0" stopColor={fill.color} /><stop offset="1" stopColor={fill.secondaryColor} /></radialGradient> : null}
-          {stroke?.kind === 'linearGradient' ? <linearGradient id={`${safeId}-stroke`} gradientTransform={`rotate(${stroke.angleDeg ?? 0} .5 .5)`}><stop offset="0" stopColor={stroke.color} /><stop offset="1" stopColor={stroke.secondaryColor} /></linearGradient> : null}
-          {stroke?.kind === 'radialGradient' ? <radialGradient id={`${safeId}-stroke`}><stop offset="0" stopColor={stroke.color} /><stop offset="1" stopColor={stroke.secondaryColor} /></radialGradient> : null}
+          {fill?.kind === 'linearGradient' ? <linearGradient id={`${safeId}-fill`} gradientTransform={`rotate(${fill.angleDeg ?? 0} .5 .5)`}>{vectorGradientStops(fill).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</linearGradient> : null}
+          {fill?.kind === 'radialGradient' ? <radialGradient id={`${safeId}-fill`}>{vectorGradientStops(fill).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</radialGradient> : null}
+          {stroke?.kind === 'linearGradient' ? <linearGradient id={`${safeId}-stroke`} gradientTransform={`rotate(${stroke.angleDeg ?? 0} .5 .5)`}>{vectorGradientStops(stroke).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</linearGradient> : null}
+          {stroke?.kind === 'radialGradient' ? <radialGradient id={`${safeId}-stroke`}>{vectorGradientStops(stroke).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</radialGradient> : null}
         </defs>
         {Array.from({ length: copies }, (_, i) => {
           const t = copies <= 1 ? 0 : i / (copies - 1);

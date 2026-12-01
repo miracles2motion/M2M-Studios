@@ -356,12 +356,15 @@ export const vectorPrimitiveSchema = z.enum([
 ]);
 export type VectorPrimitive = z.infer<typeof vectorPrimitiveSchema>;
 
+export const vectorGradientStopSchema = z.object({ offset: z.number().min(0).max(1), color: z.string(), opacity: z.number().min(0).max(1).default(1) });
+
 export const vectorPaintSchema = z.object({
   kind: z.enum(['none', 'solid', 'linearGradient', 'radialGradient']).default('solid'),
   color: z.string().default('#FFFFFF'),
   secondaryColor: z.string().default('#7BC5D8'),
   angleDeg: z.number().min(-360).max(360).default(0),
   opacity: z.number().min(0).max(1).default(1),
+  stops: z.array(vectorGradientStopSchema).max(16).optional(),
 });
 export type VectorPaint = z.infer<typeof vectorPaintSchema>;
 

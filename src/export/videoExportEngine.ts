@@ -1975,8 +1975,9 @@ function paintVectorLayerCanvas(ctx: CanvasRenderingContext2D, layer: StageLayer
   const makePaint = (paint: typeof fill): string | CanvasGradient => {
     if (!paint || paint.kind === 'none' || !paint.color || paint.color === 'none') return 'rgba(0,0,0,0)';
     if (paint.kind === 'solid') return paint.color;
-    if (paint.kind === 'radialGradient') { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(bw, bh) * 0.5); g.addColorStop(0, paint.color); g.addColorStop(1, paint.secondaryColor || paint.color); return g; }
-    const a = ((paint.angleDeg ?? 0) * Math.PI) / 180; const dx = Math.cos(a) * bw * 0.5; const dy = Math.sin(a) * bh * 0.5; const g = ctx.createLinearGradient(-dx, -dy, dx, dy); g.addColorStop(0, paint.color); g.addColorStop(1, paint.secondaryColor || paint.color); return g;
+    const stops = paint.stops && paint.stops.length >= 2 ? [...paint.stops].sort((a, b) => a.offset - b.offset) : [{ offset: 0, color: paint.color }, { offset: 1, color: paint.secondaryColor || paint.color }];
+    if (paint.kind === 'radialGradient') { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(bw, bh) * 0.5); for (const stop of stops) g.addColorStop(stop.offset, stop.color); return g; }
+    const a = ((paint.angleDeg ?? 0) * Math.PI) / 180; const dx = Math.cos(a) * bw * 0.5; const dy = Math.sin(a) * bh * 0.5; const g = ctx.createLinearGradient(-dx, -dy, dx, dy); for (const stop of stops) g.addColorStop(stop.offset, stop.color); return g;
   };
   const fillPaint = makePaint(fill); const strokePaint = makePaint(stroke);
   for (let i = 0; i < copies; i += 1) {
