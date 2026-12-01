@@ -447,6 +447,7 @@ export interface StudioState {
   duplicateSelectedLayer: () => void;
   deleteSelectedLayer: () => void;
   reorderSelectedLayer: (dir: 'forward' | 'backward') => void;
+  reorderLayerToIndex: (layerId: string, targetIndex: number) => void;
 
   // Beat CRUD
   addBeatAfterSelected: () => void;
@@ -1505,6 +1506,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       })
     );
     set({ editingLayerId: null, selectedLayerIds: [] });
+  },
+
+  reorderLayerToIndex: (layerId, targetIndex) => {
+    const beatId = get().selectedBeatId; const proj = get().activeProject;
+    const beat = proj?.doc.beats.find((b) => b.id === beatId); if (!beat || !beatId) return;
+    const from = beat.layers.findIndex((l) => l.id === layerId); const to = Math.max(0, Math.min(beat.layers.length - 1, targetIndex));
+    if (from < 0 || from === to) return;
+    get().mutateDoc('drag_reorder_layer', `Reordered layer "${beat.layers[from].name}"`, (d) => ({ ...d, beats: d.beats.map((b) => { if (b.id !== beatId) return b; const layers = [...b.layers]; const [moved] = layers.splice(from, 1); layers.splice(to, 0, moved); return { ...b, layers }; }) }));
   },
 
   reorderSelectedLayer: (dir) => {
