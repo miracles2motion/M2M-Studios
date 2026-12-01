@@ -2124,3 +2124,16 @@ This template should ship with the feature and appear prominently on the landing
 6. **Phase 8 — Rendering & Export Parity:** exhaustive Stage/Canvas/WebCodecs parity, masks/blends/effects, color management, transparent export, SVG/Lottie/image-sequence deliverables, performance and memory hardening.
 7. **Phase 9 — Co-Director Autonomy & Verification:** real tool-calling loop, plan/execute/observe/revise, transactional rollback, fulfillment tests, truthful reports, multi-beat reliability, and user/agent capability parity.
 8. **Phase 10 — Production Platform:** collaboration, comments, history/branching, cloud assets, templates/marketplace, accessibility, onboarding, telemetry/privacy, offline/PWA, and release QA across mobile/desktop/browser/device matrices.
+
+## Non-Negotiable Phase Gate Rule
+
+This rule governs every remaining phase and must not be bypassed:
+
+1. Complete the full agreed implementation scope for the current phase.
+2. Add internal automated tests, parity checks, and a dedicated showcase/test fixture.
+3. Run the complete repository verification suite and production build.
+4. Only then provide the user one final copy-box acceptance prompt (or a purpose-built template) for testing.
+5. Fix every acceptance issue before declaring the phase closed.
+6. Move to the next phase only after acceptance. Never ask the user to test an unfinished phase or an incremental foundation release.
+
+Intermediate commits may be shipped for engineering safety, but they are not user acceptance candidates and must not be presented as such.

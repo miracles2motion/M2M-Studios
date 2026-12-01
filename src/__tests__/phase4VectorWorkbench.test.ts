@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countVectorAnchors, flipVectorPath, normalizeVectorPath, parseVectorViewBox, rotateVectorPath } from '../vector/pathEditing';
+import { countVectorAnchors, flipVectorPath, normalizeVectorPath, parseVectorViewBox, rotateVectorPath, vectorPrimitiveToPath } from '../vector/pathEditing';
 
 describe('Phase 4 — Vector Path Workbench foundation', () => {
   const square = 'M 10 20 L 30 20 L 30 40 L 10 40 Z';
@@ -18,6 +18,13 @@ describe('Phase 4 — Vector Path Workbench foundation', () => {
     const rotated = rotateVectorPath(square, '0 0 100 100', 90);
     expect(rotated).toContain('M80 10');
     expect(rotated).toContain('Z');
+  });
+
+  it('converts parametric primitives into genuine editable path geometry', () => {
+    expect(vectorPrimitiveToPath('star', 5, 0.48)).toMatch(/^M /);
+    expect(countVectorAnchors(vectorPrimitiveToPath('star', 5, 0.48))).toBeGreaterThanOrEqual(10);
+    expect(vectorPrimitiveToPath('roundedRectangle')).toContain('Q');
+    expect(vectorPrimitiveToPath('spiral')).toContain(' L ');
   });
 
   it('normalizes arbitrary viewBox geometry into editable 0–100 coordinates', () => {
