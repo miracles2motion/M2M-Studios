@@ -478,6 +478,7 @@ export const stageLayerSchema = z.object({
 
   // Kind === 'logo'
   logoDataUrl: z.string().optional(),
+  logoAspectRatio: z.number().min(0.05).max(20).optional(),
   logoCaption: z.string().max(80).optional(),
 
   // Kind === 'model3d' (Milestone 3 Volumetric 3D Pixar-Clay, SDF Hardware, Beveled Text3D & .glb)

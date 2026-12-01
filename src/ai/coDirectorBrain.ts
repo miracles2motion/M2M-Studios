@@ -22,6 +22,7 @@ import {
   transformDocAspectRatio,
 } from '../ops/safeZoneEngine';
 import {
+  resolvePixelDimensions,
   stageLayerSchema,
   type BackgroundFamily,
   type BackgroundPreset,
@@ -406,7 +407,7 @@ export function buildSceneAwarenessSnapshot(
 
   const lines: string[] = [
     `Project Title: "${doc.title}"`,
-    `Canvas Format: ${doc.format.aspectRatio} · ${doc.format.fps}fps · posterizeFps=${doc.format.posterizeFps} · renderMode="${doc.renderMode}"`,
+    `Canvas Format: ${doc.format.aspectRatio} · ${resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier).width}×${resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier).height}px · ${doc.format.fps}fps · posterizeFps=${doc.format.posterizeFps} · renderMode="${doc.renderMode}"`,
     `Safe Zone Envelope (${doc.format.aspectRatio} — ${safeEnv.label}): X=[${safeEnv.left}%..${safeEnv.right}%], Y=[${safeEnv.top}%..${safeEnv.bottom}%] (${safeEnv.platformHint}) — Status: ${
       safeAudit.allSafe
         ? 'ALL ELEMENTS INSIDE SAFE ZONE ✓'
@@ -446,6 +447,12 @@ export function buildSceneAwarenessSnapshot(
       const boxStr = `box=[x:${Math.round(box.left)}%..${Math.round(box.right)}%, y:${Math.round(
         box.top
       )}%..${Math.round(box.bottom)}%]`;
+      const halfW = Math.max(0.01, box.widthPct / 2);
+      const halfH = Math.max(0.01, box.heightPct / 2);
+      const safeFactorX = Math.min(lyr.x - safeEnv.left, safeEnv.right - lyr.x) / halfW;
+      const safeFactorY = Math.min(lyr.y - safeEnv.top, safeEnv.bottom - lyr.y) / halfH;
+      const maxUniformMultiplier = Math.max(0, Math.min(safeFactorX, safeFactorY));
+      const geometryFacts = `id="${lyr.id}", center=(${lyr.x.toFixed(1)}%,${lyr.y.toFixed(1)}%), width=${lyr.widthPct.toFixed(1)}%, scale=${lyr.scale.toFixed(2)}, rotation=${lyr.rotationDeg.toFixed(1)}deg, opacity=${lyr.opacity.toFixed(2)}, maxSafeScale=${(lyr.scale * maxUniformMultiplier).toFixed(2)}, maxAdditionalMultiplier=${maxUniformMultiplier.toFixed(3)}`;
       const motionExtras = [
         lyr.easing && lyr.easing !== 'auto' ? `easing=${lyr.easing}` : '',
         lyr.loopMotion && lyr.loopMotion !== 'none' ? `loop=${lyr.loopMotion}` : '',
@@ -492,6 +499,10 @@ export function buildSceneAwarenessSnapshot(
           }" fontSizeMu=${lyr.fontSizeMu} at (${Math.round(lyr.x)}%, ${Math.round(
             lyr.y
           )}%), ${boxStr}${extraSuffix}`
+        );
+      } else if (lyr.kind === 'logo') {
+        lines.push(
+          `  ${i + 1}. [UPLOADED LOGO]${selTag} name="${lyr.name}" (${geometryFacts}, intrinsicAspect=${lyr.logoAspectRatio?.toFixed(4) ?? 'measuring'}, ${boxStr}) — use LogoLayer with this exact persistent ID; the app already calculated maxSafeScale.`
         );
       } else {
         lines.push(
@@ -655,6 +666,7 @@ export function buildCoDirectorSystemPrompt(opts: {
       ? 'LIVE MULTIMODAL VISION ATTACHED: A live rendered JPEG snapshot of the active stage beat is attached to the user\'s message alongside the exact 2D bounding-box coordinates below! Inspect BOTH the visual screenshot and the bounding-box radar when judging spacing, sizing, contrast, margins, or visual crowding.'
       : 'You can see the user\'s live canvas via the exact 2D bounding-box & crowding radar below, remember the conversation history, talk naturally like a sharp creative partner, and ONLY modify the stage when the user actually wants an edit or build.',
     'REASONING SPEED BUDGET: If your model uses internal `<think>` reasoning, keep `<think>` concise and decisive (under 80 words) so your visible response streams within seconds and never times out.',
+    'SCENE INTELLIGENCE CONTRACT: M2M has already measured exact IDs, bounds, aspect ratios, safe-zone limits, and maxSafeScale values below. Trust these supplied facts; do not spend reasoning tokens recalculating geometry from the screenshot. Use the visual snapshot for artistic judgment and the structured measurements for exact edits.',
     'CLEAN CHAT PROSE: Write crisp, natural prose in chat. Markdown tables (`| Col | Col |`), short bullet lists, and concise bold headings render cleanly in the Studio chat UI — NEVER scatter excessive asterisks around every other word.',
     '',
     '## CRITICAL BEHAVIORAL RULES (READ FIRST!)',

@@ -2113,3 +2113,14 @@ The showcase should automatically verify:
 - Reduced-motion fallback is available
 
 This template should ship with the feature and appear prominently on the landing page as an interactive proof that M2M is no longer only arranging motion—it is creating visual language from first principles.
+
+## Remaining Delivery Phases (updated after v0.07.66)
+
+1. **Phase 3 — Scene Intelligence & Agent Tool Contract (active):** exact canvas/layer/group bounds, intrinsic asset dimensions, safe-zone limits, collision facts, deterministic measurements supplied to Co-Director; next add iterative inspect → tool request → execute → verify loop.
+2. **Phase 4 — Vector Authoring Workbench:** node/Bezier editing, boolean operations, compound paths, masks, clipping, gradient handles, pen/pencil workflows, reusable symbols, and complete primitive controls for both human and Co-Director.
+3. **Phase 5 — Motion Systems:** keyframe timeline, graph editor, path motion, parent/child rigs, constraints, morph correspondence, repeaters, trim/effects, procedural modifiers, and agent-operable animation tools.
+4. **Phase 6 — Composition & Asset Intelligence:** nested comps, reusable components, group bounding boxes, responsive constraints, asset library/versioning, image/vector replacement, font/media preflight, and non-destructive revisions.
+5. **Phase 7 — Audio/Voice Intelligence:** finish every Audio-tab control, waveform editing, beat/transient analysis, ducking, per-layer cues, multilingual casting, pronunciation, timing repair, and deterministic final mix.
+6. **Phase 8 — Rendering & Export Parity:** exhaustive Stage/Canvas/WebCodecs parity, masks/blends/effects, color management, transparent export, SVG/Lottie/image-sequence deliverables, performance and memory hardening.
+7. **Phase 9 — Co-Director Autonomy & Verification:** real tool-calling loop, plan/execute/observe/revise, transactional rollback, fulfillment tests, truthful reports, multi-beat reliability, and user/agent capability parity.
+8. **Phase 10 — Production Platform:** collaboration, comments, history/branching, cloud assets, templates/marketplace, accessibility, onboarding, telemetry/privacy, offline/PWA, and release QA across mobile/desktop/browser/device matrices.

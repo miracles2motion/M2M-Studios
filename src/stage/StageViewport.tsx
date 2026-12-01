@@ -1033,7 +1033,8 @@ export function StageLayerVisual({
           <img
             src={src}
             alt={layer.logoCaption || doc.brandKit.name || 'Brand Logo'}
-            style={{ display: 'block', width: '100%', height: 'auto', aspectRatio: 'auto', objectFit: 'contain', transform: hMul !== 1 ? `scaleY(${hMul})` : undefined }}
+            onLoad={(event) => { const img = event.currentTarget; const ratio = img.naturalWidth / Math.max(1, img.naturalHeight); if (!layer.logoAspectRatio && Number.isFinite(ratio)) onPatchLayer?.('Measured uploaded image aspect ratio', { logoAspectRatio: Number(ratio.toFixed(4)) }); }}
+            style={{ display: 'block', width: '100%', height: 'auto', aspectRatio: layer.logoAspectRatio ? String(layer.logoAspectRatio) : 'auto', objectFit: 'contain', transform: hMul !== 1 ? `scaleY(${hMul})` : undefined }}
           />
         ) : (
           <div

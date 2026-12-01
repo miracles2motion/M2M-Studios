@@ -183,7 +183,9 @@ export function measureLayerSafeBox(
     unscaledWidthPx = Math.min(unscaledWidthPx, 30 * mu);
     unscaledHeightPx = 24.5 * mu * hScale;
   } else if (layer.kind === 'logo') {
-    unscaledHeightPx = (14 * hScale + (layer.logoCaption ? 4.2 : 0)) * mu;
+    unscaledHeightPx = layer.logoAspectRatio
+      ? (unscaledWidthPx / layer.logoAspectRatio) * hScale + (layer.logoCaption ? 4.2 * mu : 0)
+      : (14 * hScale + (layer.logoCaption ? 4.2 : 0)) * mu;
   } else if (layer.kind === 'shape') {
     const sk = layer.shapeKind ?? 'pillLine';
     if (sk === 'pillLine') unscaledHeightPx = 2.2 * mu * hScale;
