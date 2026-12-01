@@ -1665,9 +1665,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
+        position: 'relative',
         userSelect: 'none',
       }}
     >
+      {compact && <button type="button" className="m2m-btn" aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))} style={{ position: 'absolute', top: '43px', left: '18px', zIndex: 35, width: '42px', height: '42px', minWidth: '42px', padding: 0, borderRadius: '50%', background: 'var(--m2m-bg-panel)', border: '1px solid var(--m2m-border-strong)', boxShadow: 'var(--m2m-shadow-lg)' }}><Layers size={21} strokeWidth={2.3} /></button>}
+
       {/* Top Non-Overlapping Stage Selection & Guides Bar */}
       <div
         style={{
@@ -1706,7 +1709,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               </option>
             ))}
           </select>
-          <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px' }} aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))}><Layers size={14} /></button>
+          {!compact && <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px' }} aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))}><Layers size={14} /></button>}
 
           {!compact && (
             <span className="m2m-badge">
