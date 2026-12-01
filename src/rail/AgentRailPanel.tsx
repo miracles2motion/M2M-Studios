@@ -839,11 +839,11 @@ export const AgentRailPanel: React.FC = () => {
           turnSalt: String(currentProj.rail.length),
         })
       );
-      const { doc: finalDoc } = await resolveAiAudioSearchAndAntiRepeat({
-        candidateDoc: bgAdjustedDoc,
-        baseDoc,
-        userPrompt: `${opts.approvedTitle ?? ''} ${opts.instruction}`,
-      });
+      const buildPrompt = `${opts.approvedTitle ?? ''} ${opts.instruction}`;
+      const buildHasAudioIntent = /\b(audio|music|sound|sfx|voice|voiceover|narrat|mute|volume|track|beat sync|metronome)\b/i.test(buildPrompt);
+      const { doc: finalDoc } = buildHasAudioIntent || opts.phase === 'build'
+        ? await resolveAiAudioSearchAndAntiRepeat({ candidateDoc: bgAdjustedDoc, baseDoc, userPrompt: buildPrompt })
+        : { doc: { ...bgAdjustedDoc, audio: baseDoc.audio } };
       const finalQa = lintMotionDoc(finalDoc);
 
       commitAgentStageStream(
@@ -1688,11 +1688,10 @@ export const AgentRailPanel: React.FC = () => {
         );
 
         // Live Audio Search & Anti-Repeat Guardrail 4: Execute CC0 audio search + never repeat disliked tracks!
-        const audioResolved = await resolveAiAudioSearchAndAntiRepeat({
-          candidateDoc: finalDoc,
-          baseDoc,
-          userPrompt: trimmed,
-        });
+        const hasAudioIntent = /\b(audio|music|sound|sfx|voice|voiceover|narrat|mute|volume|track|beat sync|metronome)\b/i.test(trimmed);
+        const audioResolved = hasAudioIntent
+          ? await resolveAiAudioSearchAndAntiRepeat({ candidateDoc: finalDoc, baseDoc, userPrompt: trimmed })
+          : { doc: { ...finalDoc, audio: baseDoc.audio }, audioNote: '' };
         finalDoc = audioResolved.doc;
 
         const finalQa = lintMotionDoc(finalDoc);
