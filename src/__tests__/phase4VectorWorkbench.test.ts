@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countVectorAnchors, flipVectorPath, normalizeVectorPath, parseVectorViewBox, rotateVectorPath, vectorPrimitiveToPath } from '../vector/pathEditing';
+import { closeVectorPath, countVectorAnchors, deleteVectorNode, flipVectorPath, listVectorNodes, moveVectorHandle, moveVectorNode, normalizeVectorPath, openVectorPath, parseVectorViewBox, rotateVectorPath, vectorPrimitiveToPath } from '../vector/pathEditing';
 
 describe('Phase 4 — Vector Path Workbench foundation', () => {
   const square = 'M 10 20 L 30 20 L 30 40 L 10 40 Z';
@@ -25,6 +25,18 @@ describe('Phase 4 — Vector Path Workbench foundation', () => {
     expect(countVectorAnchors(vectorPrimitiveToPath('star', 5, 0.48))).toBeGreaterThanOrEqual(10);
     expect(vectorPrimitiveToPath('roundedRectangle')).toContain('Q');
     expect(vectorPrimitiveToPath('spiral')).toContain(' L ');
+  });
+
+  it('edits anchors, Bezier handles, closure, and node deletion without rasterizing', () => {
+    const curve = 'M 10 10 C 20 0 80 100 90 90 Z';
+    const nodes = listVectorNodes(curve);
+    expect(nodes).toHaveLength(2);
+    expect(nodes[1].outHandle).toEqual({ x: 20, y: 0 });
+    expect(moveVectorNode(curve, nodes[1].index, 75, 65)).toContain('75 65');
+    expect(moveVectorHandle(curve, nodes[1].index, 'out', 25, 5)).toContain('C25 5');
+    expect(openVectorPath(curve)).not.toMatch(/Z$/i);
+    expect(closeVectorPath(openVectorPath(curve))).toMatch(/Z$/i);
+    expect(listVectorNodes(deleteVectorNode(curve, nodes[1].index))).toHaveLength(1);
   });
 
   it('normalizes arbitrary viewBox geometry into editable 0–100 coordinates', () => {

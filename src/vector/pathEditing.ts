@@ -73,3 +73,90 @@ export function vectorPrimitiveToPath(primitive: string, points = 5, innerRadius
   for (let i = 0; i < count; i++) { const angle = -Math.PI / 2 + Math.PI * 2 * i / count; const radius = primitive === 'star' && i % 2 ? inner : outer; coords.push(`${(50 + Math.cos(angle) * radius).toFixed(3)},${(50 + Math.sin(angle) * radius).toFixed(3)}`); }
   return `M ${coords.join(' L ')} Z`;
 }
+
+export interface EditablePathNode {
+  index: number;
+  command: string;
+  x: number;
+  y: number;
+  inHandle?: { x: number; y: number };
+  outHandle?: { x: number; y: number };
+}
+
+function absolutePath(pathData: string): any {
+  return svgpath(pathData).abs().unshort();
+}
+
+function endpointIndexes(segment: any[]): [number, number] | null {
+  const command = String(segment[0]).toUpperCase();
+  if (command === 'M' || command === 'L' || command === 'T') return [1, 2];
+  if (command === 'C') return [5, 6];
+  if (command === 'S' || command === 'Q') return [3, 4];
+  if (command === 'A') return [6, 7];
+  return null;
+}
+
+export function listVectorNodes(pathData: string): EditablePathNode[] {
+  if (!pathData.trim()) return [];
+  const path = absolutePath(pathData);
+  const nodes: EditablePathNode[] = [];
+  path.iterate((segment: any[], index: number) => {
+    const end = endpointIndexes(segment);
+    if (!end) return;
+    const command = String(segment[0]).toUpperCase();
+    nodes.push({
+      index,
+      command,
+      x: Number(segment[end[0]]),
+      y: Number(segment[end[1]]),
+      inHandle: command === 'C' ? { x: Number(segment[3]), y: Number(segment[4]) } : command === 'Q' ? { x: Number(segment[1]), y: Number(segment[2]) } : undefined,
+      outHandle: command === 'C' ? { x: Number(segment[1]), y: Number(segment[2]) } : undefined,
+    });
+  }, true);
+  return nodes;
+}
+
+export function moveVectorNode(pathData: string, segmentIndex: number, x: number, y: number): string {
+  const path = absolutePath(pathData);
+  path.iterate((segment: any[], index: number) => {
+    if (index !== segmentIndex) return;
+    const end = endpointIndexes(segment);
+    if (!end) return;
+    segment[end[0]] = x;
+    segment[end[1]] = y;
+  }, true);
+  return finish(path);
+}
+
+export function moveVectorHandle(pathData: string, segmentIndex: number, handle: 'in' | 'out', x: number, y: number): string {
+  const path = absolutePath(pathData);
+  path.iterate((segment: any[], index: number) => {
+    if (index !== segmentIndex) return;
+    const command = String(segment[0]).toUpperCase();
+    if (command === 'C') {
+      const offset = handle === 'out' ? 1 : 3;
+      segment[offset] = x; segment[offset + 1] = y;
+    } else if (command === 'Q' && handle === 'in') {
+      segment[1] = x; segment[2] = y;
+    }
+  }, true);
+  return finish(path);
+}
+
+export function deleteVectorNode(pathData: string, segmentIndex: number): string {
+  const path = absolutePath(pathData);
+  const segments = path.segments as any[];
+  if (!Array.isArray(segments) || segmentIndex <= 0 || segmentIndex >= segments.length) return finish(path);
+  segments.splice(segmentIndex, 1);
+  return finish(path);
+}
+
+export function closeVectorPath(pathData: string): string {
+  const trimmed = pathData.trim();
+  if (!trimmed || /z\s*$/i.test(trimmed)) return trimmed;
+  return `${trimmed} Z`;
+}
+
+export function openVectorPath(pathData: string): string {
+  return pathData.trim().replace(/\s*z\s*$/i, '').trim();
+}
