@@ -1,3 +1,4 @@
+import ImageTracer from 'imagetracerjs';
 export type LogoTraceMode = 'monochrome' | 'color';
 
 export interface LogoTraceOptions {
@@ -44,7 +45,7 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement> {
  * reported rather than hidden. */
 export async function traceLogoDataUrl(dataUrl: string, options: LogoTraceOptions): Promise<LogoTraceResult> {
   const image = await loadImage(dataUrl);
-  const sampleMax = Math.round(28 + Math.max(0, Math.min(1, options.fidelity)) * 100);
+  const sampleMax = Math.round(160 + Math.max(0, Math.min(1, options.fidelity)) * 352);
   const scale = Math.min(1, sampleMax / Math.max(image.naturalWidth, image.naturalHeight));
   const width = Math.max(8, Math.round(image.naturalWidth * scale));
   const height = Math.max(8, Math.round(image.naturalHeight * scale));
@@ -69,20 +70,43 @@ export async function traceLogoDataUrl(dataUrl: string, options: LogoTraceOption
   }
   const selected = [...bins.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, options.mode === 'monochrome' ? 1 : Math.max(2, options.colors));
   const selectedKeys = new Set(selected.map(([key]) => key));
-  const paths: LogoTracePath[] = [];
-  selected.forEach(([key, bin], colorIndex) => {
-    const commands: string[] = []; let pixels = 0;
-    for (let y = 0; y < height; y++) {
-      let x = 0;
-      while (x < width) {
-        while (x < width && keys[y * width + x] !== key) x++;
-        const start = x;
-        while (x < width && keys[y * width + x] === key) { x++; pixels++; }
-        if (x > start) commands.push(`M ${start} ${y} H ${x} V ${y + 1} H ${start} Z`);
-      }
-    }
-    if (commands.length) paths.push({ pathData: commands.join(' '), color: hex(bin.rgb[0] / bin.count, bin.rgb[1] / bin.count, bin.rgb[2] / bin.count), pixelCount: pixels, semanticName: colorIndex === 0 ? 'Primary mark' : `Logo color ${colorIndex + 1}` });
+
+  // Curve-fit the isolated raster into genuine SVG paths rather than retaining
+  // one rectangle per sampled pixel. Fidelity controls curve tolerance and
+  // speck omission while the palette control remains deterministic.
+  const traceImage = new ImageData(new Uint8ClampedArray(source.data), width, height);
+  for (let p = 0; p < width * height; p++) {
+    if (keys[p] === null) traceImage.data[p * 4 + 3] = 0;
+  }
+  const svg = ImageTracer.imagedataToSVG(traceImage, {
+    ltres: 1.6 - options.fidelity * 1.35,
+    qtres: 1.8 - options.fidelity * 1.45,
+    pathomit: Math.round(18 - options.fidelity * 16),
+    colorsampling: 2,
+    numberofcolors: options.mode === 'monochrome' ? 2 : Math.max(2, options.colors),
+    mincolorratio: 0.01,
+    colorquantcycles: 4,
+    layering: 0,
+    roundcoords: 2,
+    viewbox: true,
+    desc: false,
   });
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const grouped = new Map<string, string[]>();
+  parsed.querySelectorAll('path').forEach((node) => {
+    const d = node.getAttribute('d')?.trim();
+    const fillRaw = node.getAttribute('fill') ?? node.getAttribute('style')?.match(/fill:\s*([^;]+)/)?.[1] ?? '';
+    const nums = fillRaw.match(/\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+    const color = nums.length >= 3 ? hex(nums[0], nums[1], nums[2]) : fillRaw.toUpperCase();
+    if (!d || !/^#[0-9A-F]{6}$/.test(color)) return;
+    const rgb = nums.length >= 3 ? nums : [parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16), parseInt(color.slice(5, 7), 16)];
+    if (options.backgroundIsolation && distance(rgb, background) < 30) return;
+    grouped.set(color, [...(grouped.get(color) ?? []), d]);
+  });
+  const paths: LogoTracePath[] = [...grouped.entries()]
+    .map(([color, segments], colorIndex) => ({ pathData: segments.join(' '), color, pixelCount: selected[colorIndex]?.[1].count ?? 0, semanticName: colorIndex === 0 ? 'Primary mark' : `Logo color ${colorIndex + 1}` }))
+    .sort((a, b) => b.pixelCount - a.pixelCount)
+    .slice(0, options.mode === 'monochrome' ? 1 : Math.max(2, options.colors));
   const heat = ctx.createImageData(width, height); let error = 0; let compared = 0;
   for (let p = 0; p < width * height; p++) {
     const i = p * 4; const key = keys[p]; const bin = key && selectedKeys.has(key) ? bins.get(key) : null;

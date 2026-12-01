@@ -47,6 +47,7 @@ import {
   lightingRigSchema,
   material3dPresetSchema,
   renderModeSchema,
+  resolvePixelDimensions,
   resolutionTierSchema,
   shapeKindSchema,
   stageMoodSchema,
@@ -133,7 +134,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
   const bgPhotoRef = useRef<HTMLInputElement | null>(null);
   const replaceLogoRef = useRef<HTMLInputElement | null>(null);
   const replaceGlbRef = useRef<HTMLInputElement | null>(null);
-  const [logoTrace, setLogoTrace] = useState<{ result: LogoTraceResult; vectorIds: string[] } | null>(null);
+  const [logoTrace, setLogoTrace] = useState<{ result: LogoTraceResult; vectorIds: string[]; originalOpacity: number } | null>(null);
   const [logoTraceBusy, setLogoTraceBusy] = useState(false);
   const [logoTraceMode, setLogoTraceMode] = useState<'monochrome' | 'color'>('color');
   const [logoTraceColors, setLogoTraceColors] = useState(6);
@@ -231,9 +232,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
     try {
       const result = await traceLogoDataUrl(selectedLayer.logoDataUrl, { mode: logoTraceMode, colors: logoTraceColors, fidelity: logoTraceFidelity, backgroundIsolation: logoTraceIsolate });
       const vectorIds = result.paths.map((_, i) => `logo-trace-${Date.now().toString(36)}-${i}`);
-      mutateDoc('trace_logo_dna', `Traced logo at ${result.similarity}% similarity`, (d) => ({ ...d, beats: d.beats.map((beat) => beat.id !== selectedBeat.id ? beat : ({ ...beat, layers: [...beat.layers, ...result.paths.map((path, i) => ({ ...selectedLayer, id: vectorIds[i], kind: 'vector' as const, name: path.semanticName, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: path.pathData, vectorViewBox: `0 0 ${result.width} ${result.height}`, vectorFill: { kind: 'solid' as const, color: path.color, secondaryColor: path.color, angleDeg: 0, opacity: 1 }, vectorStroke: { kind: 'none' as const, color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 }, vectorStrokeWidth: 0, vectorSemanticParts: [path.semanticName] }))] })) }));
-      setLogoTrace({ result, vectorIds });
+      const traceDims = resolvePixelDimensions(doc.format.aspectRatio, '1080p');
+      const traceWidthPct = Math.min(selectedLayer.widthPct, 14 * (Math.min(traceDims.width, traceDims.height) / traceDims.width) * (result.width / result.height) * (selectedLayer.heightScale ?? 1));
+      mutateDoc('trace_logo_dna', `Traced logo at ${result.similarity}% similarity`, (d) => ({ ...d, beats: d.beats.map((beat) => beat.id !== selectedBeat.id ? beat : ({ ...beat, layers: [...beat.layers.map((layer) => layer.id === selectedLayer.id ? { ...layer, opacity: 0 } : layer), ...result.paths.map((path, i) => ({ ...selectedLayer, id: vectorIds[i], kind: 'vector' as const, name: path.semanticName, widthPct: traceWidthPct, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: path.pathData, vectorViewBox: `0 0 ${result.width} ${result.height}`, vectorFill: { kind: 'solid' as const, color: path.color, secondaryColor: path.color, angleDeg: 0, opacity: 1 }, vectorStroke: { kind: 'none' as const, color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 }, vectorStrokeWidth: 0, vectorSemanticParts: [path.semanticName] }))] })) }));
+      setLogoTrace({ result, vectorIds, originalOpacity: selectedLayer.opacity });
     } finally { setLogoTraceBusy(false); }
+  };
+
+  const rejectLogoTrace = () => {
+    if (!selectedLayer || !logoTrace) return;
+    const traced = new Set(logoTrace.vectorIds);
+    mutateDoc('reject_logo_dna', 'Rejected logo trace and restored original raster', (d) => ({ ...d, beats: d.beats.map((beat) => ({ ...beat, layers: beat.layers.filter((layer) => !traced.has(layer.id)).map((layer) => layer.id === selectedLayer.id ? { ...layer, opacity: logoTrace.originalOpacity } : layer) })) }));
+    setLogoTrace(null);
   };
 
   const approveLogoTrace = () => {
@@ -1309,7 +1319,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                       <Upload size={13} /> Replace Graphic / Logo
                     </button>
                     {selectedLayer.logoDataUrl && <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}><span className="m2m-label">LOGO DNA TRACE</span><div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}><select className="m2m-select" aria-label="Trace Mode" value={logoTraceMode} onChange={(e) => setLogoTraceMode(e.target.value as 'monochrome' | 'color')}><option value="color">Color Trace</option><option value="monochrome">Monochrome</option></select><DraftNumberInput ariaLabel="Trace Colors" value={logoTraceColors} min={2} max={12} step={1} onCommit={setLogoTraceColors} /></div><label className="m2m-label">Fidelity · {Math.round(logoTraceFidelity * 100)}%</label><input type="range" min={0.2} max={1} step={0.05} value={logoTraceFidelity} onChange={(e) => setLogoTraceFidelity(Number(e.target.value))} /><label className="m2m-check"><input type="checkbox" checked={logoTraceIsolate} onChange={(e) => setLogoTraceIsolate(e.target.checked)} /> Isolate corner-connected background</label><button type="button" className="m2m-btn m2m-btn-primary" disabled={logoTraceBusy} onClick={() => void handleTraceSelectedLogo()}><Wand2 size={13} /> {logoTraceBusy ? 'Tracing Logo DNA…' : 'Trace to Editable Vectors'}</button></div>}
-                    {logoTrace && <div style={{ padding: '9px', border: '1px solid var(--m2m-border-strong)', borderRadius: 'var(--m2m-radius-sm)', fontSize: '11px', lineHeight: 1.5 }}><strong>Trace preview ready</strong><br />Similarity {logoTrace.result.similarity}% · {logoTrace.result.paths.length} colors · {logoTrace.result.complexity} paths · detected {logoTrace.result.primitiveHint}<br />Original raster is still preserved.<div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px', marginTop: '6px' }}><img src={selectedLayer.logoDataUrl} alt="Original logo" style={{ width: '100%', maxHeight: '72px', objectFit: 'contain' }} /><img src={logoTrace.result.heatmapDataUrl} alt="Trace difference heatmap" style={{ width: '100%', maxHeight: '72px', objectFit: 'contain' }} /></div><div style={{ display: 'flex', gap: '6px', marginTop: '7px' }}><button type="button" className="m2m-btn m2m-btn-primary" onClick={approveLogoTrace}>Approve & Remove Raster</button><button type="button" className="m2m-btn" onClick={() => setLogoTrace(null)}>Keep Both</button></div></div>}
+                    {logoTrace && <div style={{ padding: '9px', border: '1px solid var(--m2m-border-strong)', borderRadius: 'var(--m2m-radius-sm)', fontSize: '11px', lineHeight: 1.5 }}><strong>Trace preview ready</strong><br />Similarity {logoTrace.result.similarity}% · {logoTrace.result.paths.length} colors · {logoTrace.result.complexity} paths · detected {logoTrace.result.primitiveHint}<br />Original raster is still preserved.<div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px', marginTop: '6px' }}><img src={selectedLayer.logoDataUrl} alt="Original logo" style={{ width: '100%', maxHeight: '72px', objectFit: 'contain' }} /><img src={logoTrace.result.heatmapDataUrl} alt="Trace difference heatmap" style={{ width: '100%', maxHeight: '72px', objectFit: 'contain' }} /></div><div style={{ display: 'flex', gap: '6px', marginTop: '7px' }}><button type="button" className="m2m-btn m2m-btn-primary" onClick={approveLogoTrace}>Approve & Remove Raster</button><button type="button" className="m2m-btn" onClick={() => { mutateDoc('keep_logo_dna', 'Kept raster and vector logo layers', (d) => ({ ...d, beats: d.beats.map((beat) => ({ ...beat, layers: beat.layers.map((layer) => layer.id === selectedLayer.id ? { ...layer, opacity: logoTrace.originalOpacity } : layer) })) })); setLogoTrace(null); }}>Keep Both</button><button type="button" className="m2m-btn" onClick={rejectLogoTrace}>Reject</button></div></div>}
                     <div>
                       <label className="m2m-label">Optional Caption</label>
                       <input

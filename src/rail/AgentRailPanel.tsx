@@ -69,6 +69,7 @@ import {
   ensureUniqueStageIds,
   isDarkStageMood,
   musicBedSchema,
+  resolvePixelDimensions,
   type AspectRatio,
   type MotionDoc,
   type RenderMode,
@@ -1231,7 +1232,9 @@ export const AgentRailPanel: React.FC = () => {
         appendRailMessage('agent', 'Tracing the selected logo into editable Logo DNA vectors…');
         try {
           const result = await traceLogoDataUrl(selected.logoDataUrl, { mode: /monochrome|single.?colou?r/i.test(trimmed) ? 'monochrome' : 'color', colors: 6, fidelity: 0.82, backgroundIsolation: true });
-          mutateDoc('agent_trace_logo_dna', `Co-Director traced logo at ${result.similarity}% similarity`, (d) => ({ ...d, beats: d.beats.map((beat) => ({ ...beat, layers: [...beat.layers, ...(beat.layers.some((l) => l.id === selected.id) ? result.paths.map((path, i) => ({ ...selected, id: `agent-logo-trace-${Date.now().toString(36)}-${i}`, kind: 'vector' as const, name: path.semanticName, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: path.pathData, vectorViewBox: `0 0 ${result.width} ${result.height}`, vectorFill: { kind: 'solid' as const, color: path.color, secondaryColor: path.color, angleDeg: 0, opacity: 1 }, vectorStroke: { kind: 'none' as const, color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 }, vectorStrokeWidth: 0, vectorSemanticParts: [path.semanticName] })) : [])] })) }), 'agent');
+          const traceDims = resolvePixelDimensions(activeProject.doc.format.aspectRatio, '1080p');
+          const traceWidthPct = Math.min(selected.widthPct, 14 * (Math.min(traceDims.width, traceDims.height) / traceDims.width) * (result.width / result.height) * (selected.heightScale ?? 1));
+          mutateDoc('agent_trace_logo_dna', `Co-Director traced logo at ${result.similarity}% similarity`, (d) => ({ ...d, beats: d.beats.map((beat) => ({ ...beat, layers: [...beat.layers.map((layer) => layer.id === selected.id ? { ...layer, opacity: 0 } : layer), ...(beat.layers.some((l) => l.id === selected.id) ? result.paths.map((path, i) => ({ ...selected, id: `agent-logo-trace-${Date.now().toString(36)}-${i}`, kind: 'vector' as const, name: path.semanticName, widthPct: traceWidthPct, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: path.pathData, vectorViewBox: `0 0 ${result.width} ${result.height}`, vectorFill: { kind: 'solid' as const, color: path.color, secondaryColor: path.color, angleDeg: 0, opacity: 1 }, vectorStroke: { kind: 'none' as const, color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 }, vectorStrokeWidth: 0, vectorSemanticParts: [path.semanticName] })) : [])] })) }), 'agent');
           appendRailMessage('agent', `Logo DNA trace complete: ${result.paths.length} editable color layers, ${result.similarity}% measured similarity, ${result.complexity} path runs. I preserved the original raster for approval.`);
         } catch (error) { appendRailMessage('agent', `Logo tracing failed safely: ${error instanceof Error ? error.message : 'Image could not be decoded.'}`); }
       } else {
