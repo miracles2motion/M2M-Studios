@@ -5,6 +5,7 @@ import { compileOpenUILangToDoc, docToOpenUILang } from '../openui/motionStageLi
 import { StageLayerVisual } from '../stage/StageViewport';
 import { DraftNumberInput } from '../inspector/InspectorPanel';
 import { enforceVectorSequencePostcondition } from '../rail/AgentRailPanel';
+import { measureSvgPathLength } from '../export/videoExportEngine';
 import { motionDocSchema, stageLayerSchema } from '../types/motionDoc';
 
 describe('M2 Vector foundation and 13+ beat showcase films', () => {
@@ -64,6 +65,11 @@ describe('M2 Vector foundation and 13+ beat showcase films', () => {
     expect(repaired.beats).toHaveLength(3);
     expect(repaired.beats.map((b) => b.layers[0].vectorPrimitive)).toEqual(['blob', 'star', 'spiral']);
     expect(repaired.beats.every((b) => b.layers.length === 1 && b.layers[0].kind === 'vector')).toBe(true);
+  });
+
+  it('normalizes Canvas trim animation against the real path length instead of an arbitrary 100 units', () => {
+    expect(measureSvgPathLength('M 0 0 L 300 0')).toBeCloseTo(300, 4);
+    expect(measureSvgPathLength('M 0 0 L 300 0 L 300 400')).toBeCloseTo(700, 4);
   });
 
   it('gives the Co-Director a round-trip VectorLayer grammar', () => {

@@ -1944,10 +1944,27 @@ function exportVectorPrimitivePath(layer: StageLayer): string {
   return `M ${pts.join(' L ')} Z`;
 }
 
+const vectorPathLengthCache = new Map<string, number>();
+export function measureSvgPathLength(pathData: string): number {
+  const cached = vectorPathLengthCache.get(pathData); if (cached) return cached;
+  let length = 0;
+  if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
+    try { const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', pathData); const measured = path.getTotalLength(); if (Number.isFinite(measured) && measured > 0) length = measured; } catch { /* fallback below */ }
+  }
+  // Deterministic fallback for generated polyline primitives (notably spiral).
+  if (!(length > 0)) {
+    const pairs = [...pathData.matchAll(/(?:M|L)?\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/gi)].map((m) => [Number(m[1]), Number(m[2])]);
+    for (let i = 1; i < pairs.length; i++) length += Math.hypot(pairs[i][0] - pairs[i - 1][0], pairs[i][1] - pairs[i - 1][1]);
+  }
+  const safe = length > 0 ? length : 100; vectorPathLengthCache.set(pathData, safe); return safe;
+}
+
 function paintVectorLayerCanvas(ctx: CanvasRenderingContext2D, layer: StageLayer, bw: number, bh: number, progress: number): void {
   if (typeof Path2D === 'undefined') return;
   let path: Path2D;
-  try { path = new Path2D(exportVectorPrimitivePath(layer)); } catch { return; }
+  const pathData = exportVectorPrimitivePath(layer);
+  try { path = new Path2D(pathData); } catch { return; }
+  const pathLength = measureSvgPathLength(pathData);
   const vb = (layer.vectorViewBox ?? '0 0 100 100').trim().split(/[ ,]+/).map(Number);
   const [vx, vy, vw, vh] = vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0 ? vb : [0, 0, 100, 100];
   // SVG's default preserveAspectRatio is xMidYMid meet. Use one uniform scale
@@ -1972,8 +1989,8 @@ function paintVectorLayerCanvas(ctx: CanvasRenderingContext2D, layer: StageLayer
       ctx.strokeStyle = strokePaint; ctx.lineWidth = layer.vectorStrokeWidth ?? 2; ctx.lineCap = layer.vectorStrokeLinecap ?? 'round'; ctx.lineJoin = layer.vectorStrokeLinejoin ?? 'round';
       const trimStart = Math.max(0, Math.min(1, layer.vectorTrimStart ?? 0)); const target = Math.max(trimStart, Math.min(1, layer.vectorTrimEnd ?? 1)); const end = layer.vectorTrimAnimated ? trimStart + (target - trimStart) * progress : target;
       if (layer.vectorDashArray) ctx.setLineDash(layer.vectorDashArray.split(/[ ,]+/).map(Number).filter((n) => Number.isFinite(n) && n >= 0));
-      else if (trimStart > 0 || end < 1 || layer.vectorTrimAnimated) ctx.setLineDash([Math.max(0.001, (end - trimStart) * 100), Math.max(0.001, (1 - end + trimStart) * 100)]);
-      ctx.lineDashOffset = -trimStart * 100; ctx.save(); ctx.globalAlpha *= stroke.opacity ?? 1; ctx.stroke(path); ctx.restore();
+      else if (trimStart > 0 || end < 1 || layer.vectorTrimAnimated) ctx.setLineDash([Math.max(0.001, (end - trimStart) * pathLength), Math.max(0.001, (1 - end + trimStart) * pathLength)]);
+      ctx.lineDashOffset = -trimStart * pathLength; ctx.save(); ctx.globalAlpha *= stroke.opacity ?? 1; ctx.stroke(path); ctx.restore();
     }
     ctx.restore();
   }
