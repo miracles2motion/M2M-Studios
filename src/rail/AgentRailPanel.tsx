@@ -1260,6 +1260,43 @@ export const AgentRailPanel: React.FC = () => {
       return;
     }
 
+    // Deterministic geometry authority: simple move/scale requests never wait on a remote model.
+    if (/\b(scale|resize|larger|bigger|smaller|shrink|enlarge)\b/i.test(trimmed) && selectedLayerId) {
+      const beat = activeProject.doc.beats.find((candidate) => candidate.layers.some((layer) => layer.id === selectedLayerId));
+      const selected = beat?.layers.find((layer) => layer.id === selectedLayerId);
+      if (beat && selected && !selected.locked) {
+        const members = selected.groupId
+          ? beat.layers.filter((layer) => layer.groupId === selected.groupId && !layer.locked)
+          : beat.layers.filter((layer) => layer.id === selected.id);
+        const explicitPct = trimmed.match(/(\d+(?:\.\d+)?)\s*%/);
+        const fillSafe = /\b(fill|fit)\b.*\b(safe|canvas|frame)\b/i.test(trimmed);
+        const shrink = /\b(smaller|shrink|reduce|decrease)\b/i.test(trimmed);
+        const factor = fillSafe
+          ? Math.min(3.2, 78 / Math.max(1, Math.max(...members.map((layer) => layer.widthPct * layer.scale))))
+          : explicitPct
+          ? Math.max(0.1, Number(explicitPct[1]) / 100)
+          : shrink ? 0.85 : 1.15;
+        const centerX = members.reduce((sum, layer) => sum + layer.x, 0) / members.length;
+        const centerY = members.reduce((sum, layer) => sum + layer.y, 0) / members.length;
+        const ids = new Set(members.map((layer) => layer.id));
+        appendRailMessage('user', userPrompt);
+        mutateDoc('agent_scale_selection', `Scaled ${members.length > 1 ? 'selected group' : selected.name} ${Number((factor * 100).toFixed(0))}%`, (doc) => ({
+          ...doc,
+          beats: doc.beats.map((candidate) => candidate.id !== beat.id ? candidate : ({
+            ...candidate,
+            layers: candidate.layers.map((layer) => !ids.has(layer.id) ? layer : ({
+              ...layer,
+              x: Number((centerX + (layer.x - centerX) * factor).toFixed(1)),
+              y: Number((centerY + (layer.y - centerY) * factor).toFixed(1)),
+              scale: Number(Math.max(0.3, Math.min(3.2, layer.scale * factor)).toFixed(2)),
+            })),
+          })),
+        }), 'agent');
+        appendRailMessage('agent', `${members.length > 1 ? `Scaled all ${members.length} grouped layers` : `Scaled ${selected.name}`} immediately${fillSafe ? ' to fit the safe frame' : shrink ? ' down by 15%' : explicitPct ? ` to ${explicitPct[1]}% of its current size` : ' up by 15%'}. No remote model was needed.`);
+        return;
+      }
+    }
+
     // 1. Standalone N:M aspect ratio switch (fast deterministic reflow + natural reply)
     const ratioMatch = lower.match(/\b(\d+)\s*[:x/]\s*(\d+)\b/);
     if (ratioMatch && trimmed.split(/\s+/).length <= 8) {

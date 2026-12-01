@@ -49,7 +49,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
   let timedOut = false;
   const forwardAbort = () => requestController.abort();
   opts.signal?.addEventListener('abort', forwardAbort, { once: true });
-  const timeoutId = setTimeout(() => { timedOut = true; requestController.abort(); }, 75_000);
+  const timeoutId = setTimeout(() => { timedOut = true; requestController.abort(); }, 45_000);
 
   try {
     let res: Response;
@@ -226,7 +226,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       completionTokens,
       reasoningCharsStripped,
       error: timedOut
-        ? { code: 'stream_timeout', message: 'The Co-Director exceeded 75 seconds and was stopped safely. Please retry with a shorter request.' }
+        ? { code: 'stream_timeout', message: 'The Co-Director exceeded 45 seconds and was stopped safely. Please retry with a shorter request.' }
         : isAbort
         ? undefined
         : {
