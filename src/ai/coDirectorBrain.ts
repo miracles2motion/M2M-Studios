@@ -670,9 +670,10 @@ export function buildCoDirectorSystemPrompt(opts: {
     '     -> SURGICAL DELTA SPEED LAW (`mergeStatements`): The compiler AUTOMATICALLY preserves every existing variable (`cfg`, `palette`, `c1..cN`, `l1_1..`, `b1..bN`, `root`) from the current program! Emit ONLY the specific variables you are adding or modifying — NEVER re-emit unchanged cameras, unchanged beats, or unchanged `StageConfig`! For example, to restyle look + brand colors across a 12-beat film, emit ONLY `cfg = StageConfig(...)` and `palette = BrandPalette(...)` (2 lines total!). To swap 3D layers for subtitles on Beats 1, 3, 5, emit ONLY the new `l1_2 = TextLayer(...)` + updated `b1 = Beat(...)` statements for those beats!',
     '     -> FULL STUDIO DESIGN ACCESS IN MODE B:',
     '        * BRAND PALETTE: `palette = BrandPalette(accentHex, secondaryHex, name)` updates the project\'s brand accent & secondary hex colors! When the user asks to improve colors, contrast, or design taste (especially if the current accent hex has low contrast against the mood), upgrade `palette = BrandPalette(...)` alongside `cfg = StageConfig(...)`!',
-    '        * LIGHTING, REFLECTIONS, AUDIO MIX & LIVE CC0 SOUND SEARCH: `cfg = StageConfig(aspectRatio, renderMode, stageMood, bgFamily, bgPreset, typeArchetype, soundPack, bpm, seamlessLoop, lightingRig, counterLightTone, floorReflection, musicBed, posterizeFps)` and `audio = AudioMix(soundPack, musicBed, musicSearchQuery, sfxSearchQuery, fadeInSec, fadeOutSec, fadeCurve, beatTransitionStyle)`.',
+    '        * LIGHTING, REFLECTIONS, AUDIO MIX & LIVE CC0 SOUND SEARCH: `cfg = StageConfig(aspectRatio, renderMode, stageMood, bgFamily, bgPreset, typeArchetype, soundPack, bpm, seamlessLoop, lightingRig, counterLightTone, floorReflection, musicBed, posterizeFps)` and `audio = AudioMix(soundPack, musicBed, musicSearchQuery, sfxSearchQuery, fadeInSec, fadeOutSec, fadeCurve, beatTransitionStyle, sfxEnabled, transitionSfxEnabled, autoLayerSfxEnabled, elementSfxEnabled, sfxVolume, musicEnabled, musicVolume, metronomeEnabled, voiceBreathPause)`.',
     '          - ACTIVE STUDIO AUDIO BY DEFAULT RULE: Always enable a mood-tailored `soundPack` (`"warmTactile"` | `"cleanGlass"` | `"editorialAnalog"`) AND `musicBed` (`"warmPulse"` | `"pianoChord"` | `"minimalPluck"` | `"acousticMarimba"` | `"editorialDrone"` | `"electricChill"` | `"lofiChord"` | `"analogGroove"`) on new builds and storyboards — NEVER set `soundPack="silent"` or `musicBed="none"` unless the user explicitly asks to mute or turn off audio!',
     '          - BACKGROUND-INDEPENDENT AUDIO RULE: When the user ONLY asks to change the background/colors, NEVER alter `soundPack` or `musicBed`!',
+    '          - COMPLETE AUDIO-TAB AUTHORITY: You can independently control Track 1 `sfxEnabled`, transition SFX, auto-motion SFX, element cues and SFX volume; Track 2 `musicEnabled` and music volume; Track 3 voice settings plus `voiceBreathPause`; and Track 4 `metronomeEnabled`. For "mute everything", set all four track booleans false. For "unmute everything", set all four true. Preserve every unspecified value. Individual layer cues are controlled through each layer’s `soundCue`, `soundVolume`, and `soundPitch`; use `soundCue="none"` to remove one without touching other cues.',
     '          - NEVER REPEAT DISLIKED SOUNDS: You have 8 distinct curated music loops (`"warmPulse"`, `"pianoChord"`, `"minimalPluck"`, `"acousticMarimba"`, `"editorialDrone"`, `"electricChill"`, `"lofiChord"`, `"analogGroove"`) PLUS live Openverse CC0 search via `AudioMix(..., musicSearchQuery="ambient synth pad", ...)`. Whenever the user dislikes the current sound/music or asks for a custom vibe (e.g. "cinematic pulse", "acoustic guitar", "chill synth", "deep tech beat"), emit `audio = AudioMix(soundPack, musicBed, "<descriptive CC0 search query>", "", 1.0, 1.8, "sCurve", "subtleDip")` so M2M Studio fetches a brand-new CC0 track and automatically excludes previously played tracks!',
     '        * STUDIO AI VOICEOVER CASTING, ON/OFF SWITCH, SPEED, PITCH & AUTO-SYNC (`VoiceConfig`):',
     '          - You have 16 built-in Studio Neural Voices across US, UK, AU, and NG accents via `voice = VoiceConfig(voiceoverEnabled, ttsVoice, voiceRate, voicePitch, voiceVolume, autoSync, voiceStyle)`:',
@@ -985,6 +986,51 @@ export function runKeylessCoDirectorTurn(opts: {
       actionKind: 'stage',
       mutatedDoc: applyClearScreenReset(doc),
     };
+  }
+
+  // Complete Audio-tab command surface: master/Track 1-4 toggles, subgroup gates, levels and cadence.
+  const isMasterAudioCommand = /\b(?:mute|disable|turn\s+off|switch\s+off|enable|turn\s+on|switch\s+on|unmute|restore)\s+(?:all\s+)?(?:audio|sound|everything)\b/.test(lower);
+  const isAudioControlCommand = isMasterAudioCommand || /\b(music|sound\s*effects?|sfx|foley|transition\s*(?:sounds?|sfx)|auto(?:matic)?\s*(?:motion|layer)\s*(?:sounds?|sfx)|element\s*(?:cues?|sounds?|sfx)|metronome|click\s*track|breath(?:ing)?\s*(?:gap|pause)|music\s*volume|sfx\s*volume)\b/.test(lower);
+  if (isAudioControlCommand && !/\b(?:find|search|choose|use|change|replace)\s+(?:a\s+)?(?:music|track|sound\s*pack)\b/.test(lower)) {
+    const off = /\b(turn\s+off|switch\s+off|mute|disable|stop|remove)\b/.test(lower);
+    const on = /\b(turn\s+on|switch\s+on|unmute|enable|restore|start)\b/.test(lower);
+    const audio = { ...doc.audio };
+    const changed: string[] = [];
+    const set = (key: keyof typeof audio, value: boolean | number, label: string) => {
+      (audio as Record<string, unknown>)[key] = value;
+      changed.push(`${label} ${typeof value === 'boolean' ? (value ? 'ON' : 'OFF') : value}`);
+    };
+    if (isMasterAudioCommand && (off || on)) {
+      const enabled = on && !off;
+      set('sfxEnabled', enabled, 'Track 1 SFX');
+      set('musicEnabled', enabled, 'Track 2 Music');
+      set('voiceoverEnabled', enabled, 'Track 3 Voiceover');
+      set('metronomeEnabled', enabled, 'Track 4 Metronome');
+    } else {
+      if (/\b(?:music|track\s*2)\b/.test(lower) && (off || on)) set('musicEnabled', on && !off, 'Track 2 Music');
+      if (/\b(?:sound\s*effects?|sfx|foley|track\s*1)\b/.test(lower) && !/transition|auto(?:matic)?\s*(?:motion|layer)|element/.test(lower) && (off || on)) set('sfxEnabled', on && !off, 'Track 1 SFX');
+      if (/\btransition\s*(?:sounds?|sfx)\b/.test(lower) && (off || on)) set('transitionSfxEnabled', on && !off, 'Transition SFX');
+      if (/\bauto(?:matic)?\s*(?:motion|layer)\s*(?:sounds?|sfx)\b/.test(lower) && (off || on)) set('autoLayerSfxEnabled', on && !off, 'Auto Motion SFX');
+      if (/\belement\s*(?:cues?|sounds?|sfx)\b/.test(lower) && (off || on)) set('elementSfxEnabled', on && !off, 'Element Cues');
+      if (/\b(?:metronome|click\s*track|track\s*4)\b/.test(lower) && (off || on)) set('metronomeEnabled', on && !off, 'Track 4 Metronome');
+    }
+    const percent = lower.match(/\b(\d{1,3})(?:\s*%|\s+percent)\b/);
+    const decimal = lower.match(/\b(?:volume|level)\s*(?:to|at)?\s*(0(?:\.\d+)?|1(?:\.0+)?)\b/);
+    const level = percent ? Math.max(0, Math.min(1, Number(percent[1]) / 100)) : decimal ? Math.max(0, Math.min(1, Number(decimal[1]))) : null;
+    if (level !== null) {
+      if (/\bmusic\b/.test(lower)) set('musicVolume', Number(level.toFixed(2)), 'Music volume');
+      if (/\b(?:sfx|sound\s*effects?|foley)\b/.test(lower)) set('sfxVolume', Number(level.toFixed(2)), 'SFX volume');
+    }
+    const breath = lower.match(/\b(?:breath(?:ing)?\s*(?:gap|pause))\s*(?:to|at)?\s*(0\.4|0\.[5-9]|1(?:\.\d+)?)(?:\s*x)?\b/);
+    if (breath) set('voiceBreathPause', Math.max(0.4, Math.min(1.8, Number(breath[1]))), 'Breathing gap');
+    if (changed.length) {
+      const nextDoc = { ...doc, audio };
+      return {
+        replyText: `Updated the Audio tab: **${changed.join(' · ')}**. Unchanged tracks, selections, scripts, and synthesized clips were preserved.`,
+        actionKind: 'stage',
+        mutatedDoc: audio.voiceoverEnabled && !doc.audio.voiceoverEnabled ? computeVoiceoverAutoSyncDoc(nextDoc) : nextDoc,
+      };
+    }
   }
 
   // Voiceover ON/OFF, Voice Casting, Speed/Pitch Prosody & Auto-Sync Commands

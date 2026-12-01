@@ -119,6 +119,15 @@ export const AudioMixComp = defineComponent({
     fadeOutSec: z.number().optional(),
     fadeCurve: z.string().optional(),
     beatTransitionStyle: z.string().optional(),
+    sfxEnabled: z.boolean().optional(),
+    transitionSfxEnabled: z.boolean().optional(),
+    autoLayerSfxEnabled: z.boolean().optional(),
+    elementSfxEnabled: z.boolean().optional(),
+    sfxVolume: z.number().optional(),
+    musicEnabled: z.boolean().optional(),
+    musicVolume: z.number().optional(),
+    metronomeEnabled: z.boolean().optional(),
+    voiceBreathPause: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -484,6 +493,12 @@ export function docToOpenUILang(doc: MotionDoc): string {
       doc.audio.musicFadeOutSec ?? 1.6
     )}, ${q(doc.audio.musicFadeCurve ?? 'sCurve')}, ${q(
       doc.audio.beatTransitionStyle ?? 'subtleDip'
+    )}, ${Boolean(doc.audio.sfxEnabled)}, ${Boolean(doc.audio.transitionSfxEnabled)}, ${Boolean(
+      doc.audio.autoLayerSfxEnabled
+    )}, ${Boolean(doc.audio.elementSfxEnabled)}, ${n1(doc.audio.sfxVolume ?? 0.82)}, ${Boolean(
+      doc.audio.musicEnabled
+    )}, ${n1(doc.audio.musicVolume ?? 0.35)}, ${Boolean(doc.audio.metronomeEnabled)}, ${n1(
+      doc.audio.voiceBreathPause ?? 1
     )})`
   );
 
@@ -1105,7 +1120,7 @@ export function compileOpenUILangToDoc(opts: {
   if (!audioNode) {
     const audioMatches = [
       ...mergedSource.matchAll(
-        /\bAudioMix\(\s*"([^"]*)"(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*([0-9.]+))?(?:\s*,\s*([0-9.]+))?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?\s*\)/g
+        /\bAudioMix\(\s*"([^"]*)"(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*([0-9.]+))?(?:\s*,\s*([0-9.]+))?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*"([^"]*)")?(?:\s*,\s*(true|false))?(?:\s*,\s*(true|false))?(?:\s*,\s*(true|false))?(?:\s*,\s*(true|false))?(?:\s*,\s*([0-9.]+))?(?:\s*,\s*(true|false))?(?:\s*,\s*([0-9.]+))?(?:\s*,\s*(true|false))?(?:\s*,\s*([0-9.]+))?\s*\)/g
       ),
     ];
     const latestAudio = audioMatches[audioMatches.length - 1];
@@ -1119,6 +1134,15 @@ export function compileOpenUILangToDoc(opts: {
         fadeOutSec: latestAudio[6] ? Number(latestAudio[6]) : undefined,
         fadeCurve: latestAudio[7],
         beatTransitionStyle: latestAudio[8],
+        sfxEnabled: latestAudio[9] !== undefined ? latestAudio[9] === 'true' : undefined,
+        transitionSfxEnabled: latestAudio[10] !== undefined ? latestAudio[10] === 'true' : undefined,
+        autoLayerSfxEnabled: latestAudio[11] !== undefined ? latestAudio[11] === 'true' : undefined,
+        elementSfxEnabled: latestAudio[12] !== undefined ? latestAudio[12] === 'true' : undefined,
+        sfxVolume: latestAudio[13] !== undefined ? Number(latestAudio[13]) : undefined,
+        musicEnabled: latestAudio[14] !== undefined ? latestAudio[14] === 'true' : undefined,
+        musicVolume: latestAudio[15] !== undefined ? Number(latestAudio[15]) : undefined,
+        metronomeEnabled: latestAudio[16] !== undefined ? latestAudio[16] === 'true' : undefined,
+        voiceBreathPause: latestAudio[17] !== undefined ? Number(latestAudio[17]) : undefined,
       };
     }
   }
@@ -1165,6 +1189,21 @@ export function compileOpenUILangToDoc(opts: {
     ap.beatTransitionStyle,
     opts.baseDoc.audio.beatTransitionStyle ?? 'subtleDip'
   );
+
+  const explicitAudioValue = <T,>(key: string, fallback: T): T =>
+    rawPatchHasExplicitAudioMix && ap[key] !== undefined ? (ap[key] as T) : fallback;
+  const sfxEnabled = explicitAudioValue('sfxEnabled', opts.baseDoc.audio.sfxEnabled);
+  const transitionSfxEnabled = explicitAudioValue('transitionSfxEnabled', opts.baseDoc.audio.transitionSfxEnabled);
+  const autoLayerSfxEnabled = explicitAudioValue('autoLayerSfxEnabled', opts.baseDoc.audio.autoLayerSfxEnabled);
+  const elementSfxEnabled = explicitAudioValue('elementSfxEnabled', opts.baseDoc.audio.elementSfxEnabled);
+  const musicEnabled = explicitAudioValue('musicEnabled', opts.baseDoc.audio.musicEnabled);
+  const metronomeEnabled = explicitAudioValue('metronomeEnabled', opts.baseDoc.audio.metronomeEnabled);
+  const sfxVolume = typeof ap.sfxVolume === 'number' && rawPatchHasExplicitAudioMix
+    ? Math.max(0, Math.min(1, ap.sfxVolume)) : opts.baseDoc.audio.sfxVolume;
+  const musicVolume = typeof ap.musicVolume === 'number' && rawPatchHasExplicitAudioMix
+    ? Math.max(0, Math.min(1, ap.musicVolume)) : opts.baseDoc.audio.musicVolume;
+  const voiceBreathPause = typeof ap.voiceBreathPause === 'number' && rawPatchHasExplicitAudioMix
+    ? Math.max(0.4, Math.min(1.8, ap.voiceBreathPause)) : opts.baseDoc.audio.voiceBreathPause;
 
   // If user/AI explicitly changed musicBed to a curated preset without a new search query, clear stale Openverse URL
   // so the newly selected preset actually plays; otherwise preserve existing openverseMusicUrl untouched!
@@ -1497,7 +1536,16 @@ export function compileOpenUILangToDoc(opts: {
     audio: {
       ...opts.baseDoc.audio,
       soundPack,
+      sfxEnabled,
+      transitionSfxEnabled,
+      autoLayerSfxEnabled,
+      elementSfxEnabled,
+      sfxVolume,
       musicBed,
+      musicEnabled,
+      musicVolume,
+      metronomeEnabled,
+      voiceBreathPause,
       bpm,
       musicFadeInSec,
       musicFadeOutSec,
