@@ -45,6 +45,11 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
   let reasoningCharsStripped = 0;
   let promptTokens: number | undefined;
   let completionTokens: number | undefined;
+  const requestController = new AbortController();
+  let timedOut = false;
+  const forwardAbort = () => requestController.abort();
+  opts.signal?.addEventListener('abort', forwardAbort, { once: true });
+  const timeoutId = setTimeout(() => { timedOut = true; requestController.abort(); }, 75_000);
 
   try {
     let res: Response;
@@ -67,7 +72,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       res = await fetch(chatUrl, {
         method: 'POST',
         headers,
-        signal: opts.signal,
+        signal: requestController.signal,
         body: JSON.stringify({
           model: opts.byok.model,
           messages: [
@@ -85,7 +90,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
           'Content-Type': 'application/json',
           ...(opts.byok.apiKey.trim() ? { 'x-m2m-key': opts.byok.apiKey.trim() } : {}),
         },
-        signal: opts.signal,
+        signal: requestController.signal,
         body: JSON.stringify({
           providerId: opts.byok.providerId,
           baseUrl: trimmedUrl,
@@ -208,7 +213,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     };
   } catch (err) {
     const isAbort =
-      (err instanceof DOMException && err.name === 'AbortError') || Boolean(opts.signal?.aborted);
+      (err instanceof DOMException && err.name === 'AbortError') || requestController.signal.aborted;
     return {
       ok: false,
       httpStatus: null,
@@ -216,16 +221,21 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       ttftMs,
       totalMs: Math.round(performance.now() - started),
       streamChunks,
-      aborted: isAbort,
+      aborted: isAbort && !timedOut,
       promptTokens,
       completionTokens,
       reasoningCharsStripped,
-      error: isAbort
+      error: timedOut
+        ? { code: 'stream_timeout', message: 'The Co-Director exceeded 75 seconds and was stopped safely. Please retry with a shorter request.' }
+        : isAbort
         ? undefined
         : {
             code: 'stream_exception',
             message: err instanceof Error ? err.message : 'Streaming connection interrupted.',
           },
     };
+  } finally {
+    clearTimeout(timeoutId);
+    opts.signal?.removeEventListener('abort', forwardAbort);
   }
 }

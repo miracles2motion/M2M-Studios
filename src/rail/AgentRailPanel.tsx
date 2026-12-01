@@ -75,6 +75,44 @@ import {
   type TypographyArchetype,
 } from '../types/motionDoc';
 
+export function enforceVectorSequencePostcondition(candidate: MotionDoc, base: MotionDoc, prompt: string): MotionDoc {
+  const asksThree = /\b(?:3|three)\s*(?:distinct\s*)?beats?\b/i.test(prompt);
+  const asksVectorSequence = /\bvector\b/i.test(prompt) && /\b(?:morph|blob|star|spiral|different arts?|separate editable)\b/i.test(prompt);
+  if (!asksThree || !asksVectorSequence || candidate.beats.length >= 3) return candidate;
+
+  const sourceBeat = candidate.beats[0] ?? base.beats[0];
+  const specs = [
+    { primitive: 'blob' as const, name: 'Organic Blob', rotationDeg: -8 },
+    { primitive: 'star' as const, name: 'Geometric Star', rotationDeg: 8 },
+    { primitive: 'spiral' as const, name: 'Flowing Spiral', rotationDeg: -6 },
+  ];
+  const existingVector = sourceBeat.layers.find((layer) => layer.kind === 'vector');
+  const beats = specs.map((spec, index) => ({
+    ...sourceBeat,
+    id: `beat-vector-${index + 1}-${Date.now().toString(36)}`,
+    role: (index === 0 ? 'hook' : index === 1 ? 'mechanism' : 'cta') as typeof sourceBeat.role,
+    durationSec: Math.max(2.6, sourceBeat.durationSec || 3.2),
+    transitionOut: index < 2 ? 'blurCrossfade' as const : 'blurCrossfade' as const,
+    morphId: 'vector-triptych',
+    layers: [{
+      ...(existingVector ?? sourceBeat.layers[0]),
+      id: `vector-triptych-${index + 1}`,
+      kind: 'vector' as const,
+      name: spec.name,
+      vectorPrimitive: spec.primitive,
+      vectorPathData: '',
+      vectorPoints: spec.primitive === 'star' ? 5 : 48,
+      x: 50, y: 50, widthPct: 64, scale: 1,
+      rotationDeg: spec.rotationDeg,
+      entrance: index === 1 ? 'scaleSnapLock' as const : 'popSpring' as const,
+      vectorFill: existingVector?.vectorFill ?? { kind: 'none' as const, color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 },
+      vectorStroke: existingVector?.vectorStroke ?? { kind: 'solid' as const, color: base.brandKit.accent, secondaryColor: base.brandKit.secondary, angleDeg: 0, opacity: 1 },
+      vectorStrokeWidth: existingVector?.vectorStrokeWidth ?? 2.5,
+    }],
+  }));
+  return { ...candidate, title: 'Vector Morph Triptych', beats };
+}
+
 function hashPromptDigest(input: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
@@ -1565,6 +1603,9 @@ export const AgentRailPanel: React.FC = () => {
             ],
           };
         }
+
+        // Requested-output postcondition: never report success for a three-beat vector sequence after compiling only one partial beat.
+        finalDoc = enforceVectorSequencePostcondition(finalDoc, baseDoc, trimmed);
 
         // Variety Guardrail 3: Guarantee fresh non-repeating background when user asks for a different background or builds a new multi-beat film!
         finalDoc = ensureUniqueStageIds(

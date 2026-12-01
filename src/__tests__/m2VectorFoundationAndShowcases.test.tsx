@@ -4,6 +4,7 @@ import { STARTER_TEMPLATES } from '../data/starterProjects';
 import { compileOpenUILangToDoc, docToOpenUILang } from '../openui/motionStageLibrary';
 import { StageLayerVisual } from '../stage/StageViewport';
 import { DraftNumberInput } from '../inspector/InspectorPanel';
+import { enforceVectorSequencePostcondition } from '../rail/AgentRailPanel';
 import { motionDocSchema, stageLayerSchema } from '../types/motionDoc';
 
 describe('M2 Vector foundation and 13+ beat showcase films', () => {
@@ -54,6 +55,15 @@ describe('M2 Vector foundation and 13+ beat showcase films', () => {
     expect(input.value).toBe('48');
     fireEvent.blur(input);
     expect(committed).toBe(48);
+  });
+
+  it('repairs an incomplete one-beat Co-Director result when three vector beats were explicitly requested', () => {
+    const base = STARTER_TEMPLATES.find((t) => t.id === 'm2-vector-signal-story-16x9')!.doc;
+    const oneBeat = { ...base, beats: [base.beats[0]] };
+    const repaired = enforceVectorSequencePostcondition(oneBeat, oneBeat, 'Create three beats with editable vector blob, star and spiral art');
+    expect(repaired.beats).toHaveLength(3);
+    expect(repaired.beats.map((b) => b.layers[0].vectorPrimitive)).toEqual(['blob', 'star', 'spiral']);
+    expect(repaired.beats.every((b) => b.layers.length === 1 && b.layers[0].kind === 'vector')).toBe(true);
   });
 
   it('gives the Co-Director a round-trip VectorLayer grammar', () => {

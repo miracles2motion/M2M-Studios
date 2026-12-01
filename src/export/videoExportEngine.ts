@@ -1936,6 +1936,7 @@ function exportVectorPrimitivePath(layer: StageLayer): string {
   if (primitive === 'heart') return 'M 50 88 C 42 78 10 60 10 34 C 10 10 40 8 50 28 C 60 8 90 10 90 34 C 90 60 58 78 50 88 Z';
   if (primitive === 'speechBubble') return 'M 12 14 H 88 Q 96 14 96 22 V 68 Q 96 76 88 76 H 42 L 22 92 L 28 76 H 12 Q 4 76 4 68 V 22 Q 4 14 12 14 Z';
   if (primitive === 'wave') return 'M 4 52 C 18 12 32 92 48 52 S 78 12 96 52';
+  if (primitive === 'blob') return 'M 50 8 C 69 5 91 20 90 41 C 96 62 78 88 57 88 C 37 96 10 79 12 57 C 3 36 20 12 40 14 C 43 10 46 9 50 8 Z';
   if (primitive === 'spiral') { const pts: string[] = []; for (let i = 0; i <= 90; i += 1) { const a = i * 0.28; const r = 1 + i * 0.48; pts.push(`${50 + Math.cos(a) * r},${50 + Math.sin(a) * r}`); } return `M ${pts.join(' L ')}`; }
   if (primitive === 'ring') return 'M 50 5 A 45 45 0 1 1 49.99 5 M 50 25 A 25 25 0 1 0 50.01 25 Z';
   const outer = 43; const inner = outer * (layer.vectorInnerRadius ?? 0.48); const count = primitive === 'star' ? n * 2 : n; const pts: string[] = [];
