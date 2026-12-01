@@ -62,6 +62,7 @@ import {
 } from '../stage/captureStageSnapshot';
 import { useStudioStore } from '../store/studioStore';
 import { ChatMarkdown } from './ChatMarkdown';
+import { traceLogoDataUrl } from '../vector/logoDnaEngine';
 import {
   AI_PROVIDER_PRESETS,
   aspectRatioSchema,
@@ -1221,6 +1222,23 @@ export const AgentRailPanel: React.FC = () => {
   const runDirectorTurn = async (userPrompt: string) => {
     const trimmed = userPrompt.trim();
     const lower = trimmed.toLowerCase();
+
+    // Deterministic Logo DNA authority: the Co-Director invokes the same tracer as the human UI.
+    if (/\b(trace|vectori[sz]e|convert)\b/i.test(trimmed) && /\b(logo|image|raster|png|jpe?g|webp)\b/i.test(trimmed)) {
+      const selected = activeProject.doc.beats.flatMap((b) => b.layers).find((l) => l.id === selectedLayerId);
+      if (selected?.kind === 'logo' && selected.logoDataUrl) {
+        appendRailMessage('user', userPrompt);
+        appendRailMessage('agent', 'Tracing the selected logo into editable Logo DNA vectors…');
+        try {
+          const result = await traceLogoDataUrl(selected.logoDataUrl, { mode: /monochrome|single.?colou?r/i.test(trimmed) ? 'monochrome' : 'color', colors: 6, fidelity: 0.82, backgroundIsolation: true });
+          mutateDoc('agent_trace_logo_dna', `Co-Director traced logo at ${result.similarity}% similarity`, (d) => ({ ...d, beats: d.beats.map((beat) => ({ ...beat, layers: [...beat.layers, ...(beat.layers.some((l) => l.id === selected.id) ? result.paths.map((path, i) => ({ ...selected, id: `agent-logo-trace-${Date.now().toString(36)}-${i}`, kind: 'vector' as const, name: path.semanticName, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: path.pathData, vectorViewBox: `0 0 ${result.width} ${result.height}`, vectorFill: { kind: 'solid' as const, color: path.color, secondaryColor: path.color, angleDeg: 0, opacity: 1 }, vectorStroke: { kind: 'none' as const, color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 }, vectorStrokeWidth: 0, vectorSemanticParts: [path.semanticName] })) : [])] })) }), 'agent');
+          appendRailMessage('agent', `Logo DNA trace complete: ${result.paths.length} editable color layers, ${result.similarity}% measured similarity, ${result.complexity} path runs. I preserved the original raster for approval.`);
+        } catch (error) { appendRailMessage('agent', `Logo tracing failed safely: ${error instanceof Error ? error.message : 'Image could not be decoded.'}`); }
+      } else {
+        appendRailMessage('user', userPrompt); appendRailMessage('agent', 'Select an uploaded Logo layer first, then ask me to trace or vectorize it.');
+      }
+      return;
+    }
 
     // 1. Standalone N:M aspect ratio switch (fast deterministic reflow + natural reply)
     const ratioMatch = lower.match(/\b(\d+)\s*[:x/]\s*(\d+)\b/);
