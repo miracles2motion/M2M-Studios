@@ -399,7 +399,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                   className="m2m-mono"
                   style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--m2m-text-brand)', whiteSpace: 'nowrap' }}
                 >
-                  0{idx + 1} · {beat.role.toUpperCase()}
+                  0{idx + 1} · {(beat.displayName || beat.role).toUpperCase()}
                 </span>
                 <span
                   className="m2m-mono"

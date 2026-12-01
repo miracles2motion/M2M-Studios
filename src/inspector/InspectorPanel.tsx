@@ -361,7 +361,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                           textOverflow: 'ellipsis',
                         }}
                       >
-                        {selectedBeat.headline || selectedBeat.role.toUpperCase()}
+                        {selectedBeat.displayName || selectedBeat.role.toUpperCase()}
                       </strong>
                     </div>
 
@@ -386,8 +386,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                         aria-label="Rename beat"
                         title="Rename this beat"
                         placeholder={`Scene 0${beatIdx + 1}`}
-                        value={selectedBeat.headline}
-                        onChange={(e) => updateSelectedBeat('Renamed beat label', { headline: e.target.value })}
+                        value={selectedBeat.displayName}
+                        onChange={(e) => updateSelectedBeat('Renamed beat', { displayName: e.target.value })}
                       />
                     </div>
                     <div>

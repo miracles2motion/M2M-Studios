@@ -1485,6 +1485,7 @@ export function compileOpenUILangToDoc(opts: {
       role,
       durationSec,
       layers,
+      displayName: priorBeat?.displayName ?? '',
       headline: '',
       voiceoverLine: typeof bp.voiceoverLine === 'string' ? bp.voiceoverLine : priorBeat?.voiceoverLine ?? '',
       voiceoverAudioDataUrl: priorBeat?.voiceoverAudioDataUrl,

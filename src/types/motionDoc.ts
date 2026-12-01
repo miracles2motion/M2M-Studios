@@ -554,6 +554,8 @@ export const beatNodeSchema = z.object({
   durationSec: z.number().min(1.0).max(30.0).default(3.2),
   // Freeform spatial layers (primary M2+ representation)
   layers: z.array(stageLayerSchema).default([]),
+  // Editor-only beat name; never rendered as Stage content.
+  displayName: z.string().max(120).default(''),
   // Legacy M1 compatibility fields (auto-migrated if layers is absent)
   headline: z.string().max(240).default(''),
   voiceoverLine: z.string().max(320).default(''),

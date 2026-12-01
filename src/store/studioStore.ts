@@ -1552,6 +1552,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       role: 'mechanism',
       durationSec: 3.0,
       layers: [],
+      displayName: '',
       headline: '',
       voiceoverLine: '',
       layout: 'autoReflow',
