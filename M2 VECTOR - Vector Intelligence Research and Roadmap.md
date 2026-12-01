@@ -2137,3 +2137,6 @@ This rule governs every remaining phase and must not be bypassed:
 6. Move to the next phase only after acceptance. Never ask the user to test an unfinished phase or an incremental foundation release.
 
 Intermediate commits may be shipped for engineering safety, but they are not user acceptance candidates and must not be presented as such.
+
+### Phase 4 Delivery Rule Revision — 2026-11-29
+The user explicitly revised the delivery workflow: Phase 4 must now be completed as one continuous engineering pass rather than surfaced as a sequence of incremental internal releases. Do not send incremental completion updates or acceptance prompts. Finish the entire Phase 4 scope, fixtures, parity checks, full regression suite, production build, and security verification first; then provide the single final Co-Director acceptance prompt.
