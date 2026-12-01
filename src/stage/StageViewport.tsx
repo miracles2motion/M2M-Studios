@@ -320,7 +320,10 @@ function vectorPrimitivePath(layer: StageLayer): string {
 
 function vectorPaintValue(layer: StageLayer, target: 'fill' | 'stroke', id: string): string {
   const paint = target === 'fill' ? layer.vectorFill : layer.vectorStroke;
-  if (!paint || paint.kind === 'none') return 'none';
+  // `none` is a transparent paint sentinel even in legacy/imported documents
+  // whose paint kind was left as gradient or solid. Never feed it to an SVG stop,
+  // where browsers can resolve the invalid color as black.
+  if (!paint || paint.kind === 'none' || paint.color === 'none') return 'none';
   if (paint.kind === 'solid') return paint.color;
   return `url(#${id}-${target})`;
 }

@@ -32,6 +32,16 @@ describe('M2 Vector foundation and 13+ beat showcase films', () => {
     expect(container.querySelector('path')?.getAttribute('stroke-dasharray')).toBeTruthy();
   });
 
+  it('keeps the transparent `none` sentinel transparent even when an imported paint says gradient', () => {
+    const layer = stageLayerSchema.parse({
+      id: 'transparent-vector', kind: 'vector', name: 'Transparent wave', vectorPrimitive: 'wave',
+      vectorFill: { kind: 'linearGradient', color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 },
+      vectorStroke: { kind: 'solid', color: '#7C5CFF' }, vectorStrokeWidth: 2,
+    });
+    const { container } = render(<StageLayerVisual layer={layer} palette={{ bg: '#000', fg: '#fff', fgSoft: '#aaa', fgAccent: '#f55', accent: '#f55', secondary: '#5de' } as never} mu={8} localProgress={1} localTimeSec={1} isPlaying={false} isEditing={false} doc={{ format: { aspectRatio: '9:16' } } as never} />);
+    expect(container.querySelector('path')?.getAttribute('fill')).toBe('none');
+  });
+
   it('gives the Co-Director a round-trip VectorLayer grammar', () => {
     const base = STARTER_TEMPLATES.find((t) => t.id === 'm2-vector-signal-story-16x9')!.doc;
     // The deterministic serializer emits VectorLayer statements referenced by their Beat nodes,
