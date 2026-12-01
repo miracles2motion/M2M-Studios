@@ -706,13 +706,41 @@ export function fitDocToSafeZone(
       return beat;
     }
     const res = fitBeatToSafeZone(beat, doc.format.aspectRatio, opts);
+    // A persisted group is one visual object. Safe-zone fitting must apply the
+    // representative member's transform to every child instead of decolliding
+    // and resizing children independently.
+    const groupedIds = new Map<string, StageLayer[]>();
+    for (const layer of beat.layers) if (layer.groupId) groupedIds.set(layer.groupId, [...(groupedIds.get(layer.groupId) ?? []), layer]);
+    let fittedBeat = res.beat;
+    for (const members of groupedIds.values()) {
+      if (members.length < 2) continue;
+      const anchor = members[0];
+      const fittedAnchor = fittedBeat.layers.find((layer) => layer.id === anchor.id);
+      if (!fittedAnchor) continue;
+      const widthRatio = fittedAnchor.widthPct / Math.max(0.01, anchor.widthPct);
+      const scaleRatio = fittedAnchor.scale / Math.max(0.01, anchor.scale);
+      const heightRatio = (fittedAnchor.heightScale ?? 1) / Math.max(0.01, anchor.heightScale ?? 1);
+      const memberIds = new Set(members.map((member) => member.id));
+      fittedBeat = { ...fittedBeat, layers: fittedBeat.layers.map((layer) => {
+        if (!memberIds.has(layer.id)) return layer;
+        const original = members.find((member) => member.id === layer.id)!;
+        return {
+          ...layer,
+          x: Number((fittedAnchor.x + (original.x - anchor.x) * widthRatio).toFixed(1)),
+          y: Number((fittedAnchor.y + (original.y - anchor.y) * heightRatio).toFixed(1)),
+          widthPct: Number((original.widthPct * widthRatio).toFixed(1)),
+          scale: Number((original.scale * scaleRatio).toFixed(2)),
+          heightScale: Number(((original.heightScale ?? 1) * heightRatio).toFixed(2)),
+        };
+      }) };
+    }
     if (res.changedLayers > 0) {
       changedBeats++;
       changedLayers += res.changedLayers;
       resizedLayers += res.resizedLayers;
       notes.push(...res.notes.map((n) => `Beat ${idx + 1}: ${n}`));
     }
-    return res.beat;
+    return fittedBeat;
   });
 
   return {

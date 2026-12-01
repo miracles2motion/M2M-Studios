@@ -1194,6 +1194,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     layerId: string;
     groupMembers?: Array<{ id: string; startX: number; startY: number; startScale: number; startWidthPct: number; startHeightScale: number }>;
     clickedMemberOfMulti?: boolean;
+    groupCenterX?: number;
+    groupCenterY?: number;
     startClientX: number;
     startClientY: number;
     centerClientX: number;
@@ -1461,6 +1463,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       beatId: currentBeat.id,
       layerId: layer.id,
       groupMembers: resizeMembers,
+      groupCenterX: resizeMembers && resizeMembers.length > 1 ? resizeMembers.reduce((sum, member) => sum + member.startX, 0) / resizeMembers.length : layer.x,
+      groupCenterY: resizeMembers && resizeMembers.length > 1 ? resizeMembers.reduce((sum, member) => sum + member.startY, 0) / resizeMembers.length : layer.y,
       startClientX: e.clientX,
       startClientY: e.clientY,
       centerClientX,
@@ -1557,8 +1561,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         const patches: Record<string, Partial<StageLayer>> = {};
         const ratioFromStart = nextScale / Math.max(0.01, drag.startScale);
         for (const member of drag.groupMembers) patches[member.id] = {
-          x: Number((drag.startX + (member.startX - drag.startX) * ratioFromStart).toFixed(1)),
-          y: Number((drag.startY + (member.startY - drag.startY) * ratioFromStart).toFixed(1)),
+          x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratioFromStart).toFixed(1)),
+          y: Number(((drag.groupCenterY ?? drag.startY) + (member.startY - (drag.groupCenterY ?? drag.startY)) * ratioFromStart).toFixed(1)),
           scale: Number(clamp(member.startScale * ratioFromStart, 0.3, 3.2).toFixed(2)),
         };
         updateLayersLive(drag.beatId, patches);
@@ -1572,7 +1576,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       const nextWidth = clamp(drag.startWidthPct + sign * dxPct * 1.8, 12, 95);
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const ratio = nextWidth / Math.max(1, drag.startWidthPct); const patches: Record<string, Partial<StageLayer>> = {};
-        for (const member of drag.groupMembers) patches[member.id] = { x: Number((drag.startX + (member.startX - drag.startX) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 4, 95).toFixed(1)) };
+        for (const member of drag.groupMembers) patches[member.id] = { x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 4, 95).toFixed(1)) };
         updateLayersLive(drag.beatId, patches);
       } else updateLayerLive(drag.beatId, drag.layerId, { widthPct: Number(nextWidth.toFixed(1)) });
       return;
@@ -1584,7 +1588,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       const nextHeightScale = clamp(drag.startHeightScale + (sign * dyPct) / 28, 0.45, 2.8);
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const ratio = nextHeightScale / Math.max(0.01, drag.startHeightScale); const patches: Record<string, Partial<StageLayer>> = {};
-        for (const member of drag.groupMembers) patches[member.id] = { y: Number((drag.startY + (member.startY - drag.startY) * ratio).toFixed(1)), heightScale: Number(clamp(member.startHeightScale * ratio, 0.45, 2.8).toFixed(2)) };
+        for (const member of drag.groupMembers) patches[member.id] = { y: Number(((drag.groupCenterY ?? drag.startY) + (member.startY - (drag.groupCenterY ?? drag.startY)) * ratio).toFixed(1)), heightScale: Number(clamp(member.startHeightScale * ratio, 0.45, 2.8).toFixed(2)) };
         updateLayersLive(drag.beatId, patches);
       } else updateLayerLive(drag.beatId, drag.layerId, { heightScale: Number(nextHeightScale.toFixed(2)) });
     }
