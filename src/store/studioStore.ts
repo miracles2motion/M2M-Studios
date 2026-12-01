@@ -1460,7 +1460,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       stageLayerSchema.parse({
         ...JSON.parse(JSON.stringify(src)),
         id: `lyr_${nowTag}_${i}_${Math.random().toString(36).slice(2, 5)}`,
-        name: `${src.name} Copy`,
+        name: `${src.name} (Duplicate)`,
         x: Math.min(90, src.x + 4),
         y: Math.min(90, src.y + 5),
       })
