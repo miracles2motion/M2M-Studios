@@ -1487,6 +1487,7 @@ export const AgentRailPanel: React.FC = () => {
       }, 1000);
 
       let outcome;
+      let autoRetryTriggered = false;
       try {
         outcome = await streamByokOpenUI({
           byok,
@@ -1494,6 +1495,7 @@ export const AgentRailPanel: React.FC = () => {
           userPrompt: contextualUserPrompt,
           imageDataUrl: visionImageDataUrl ?? undefined,
           temperature: 0.35,
+          timeoutMs: 30_000,
           signal: controller.signal,
           onReasoning: (chars) => {
             if (chars > 120) {
@@ -1538,16 +1540,19 @@ export const AgentRailPanel: React.FC = () => {
           !outcome.aborted &&
           !controller.signal.aborted &&
           (outcome.error?.code === 'empty_stream' ||
+            outcome.error?.code === 'stream_timeout' ||
             outcome.httpStatus === 502 ||
             outcome.httpStatus === 503 ||
             outcome.httpStatus === 504)
         ) {
-          setStatusLabel(`Retrying concise stream via ${activePreset.name}...`);
+          autoRetryTriggered = true;
+          setStatusLabel(`Provider stalled — retrying a concise agent patch via ${activePreset.name}...`);
           outcome = await streamByokOpenUI({
             byok,
             system: `detailed thinking off\n\n${systemPrompt}`,
             userPrompt: `${contextualUserPrompt}\n\nIMPORTANT: Skip long internal thinking and stream your concise reply immediately. If updating the stage, emit ONLY the modified OpenUI statements inside \`\`\`openui-stage (surgical delta — do NOT re-emit unchanged beats or cameras!).`,
             temperature: 0.25,
+            timeoutMs: 15_000,
             signal: controller.signal,
             onText: handleStreamText,
           });
@@ -1733,7 +1738,7 @@ export const AgentRailPanel: React.FC = () => {
         linterReactions: {
           autoHealed: [],
           rejectedOps: [],
-          autoRetryTriggered: false,
+          autoRetryTriggered,
         },
         error: outcome.error,
       });

@@ -6,6 +6,7 @@ export interface StreamOpenUIOptions {
   userPrompt: string;
   imageDataUrl?: string;
   temperature?: number;
+  timeoutMs?: number;
   signal?: AbortSignal;
   onText?: (accumulatedText: string) => void;
   onReasoning?: (totalReasoningChars: number) => void;
@@ -49,7 +50,8 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
   let timedOut = false;
   const forwardAbort = () => requestController.abort();
   opts.signal?.addEventListener('abort', forwardAbort, { once: true });
-  const timeoutId = setTimeout(() => { timedOut = true; requestController.abort(); }, 45_000);
+  const timeoutMs = Math.max(5_000, Math.min(90_000, opts.timeoutMs ?? 45_000));
+  const timeoutId = setTimeout(() => { timedOut = true; requestController.abort(); }, timeoutMs);
 
   try {
     let res: Response;
@@ -226,7 +228,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       completionTokens,
       reasoningCharsStripped,
       error: timedOut
-        ? { code: 'stream_timeout', message: 'The Co-Director exceeded 45 seconds and was stopped safely. Please retry with a shorter request.' }
+        ? { code: 'stream_timeout', message: `The Co-Director exceeded ${Math.round(timeoutMs / 1000)} seconds and was stopped safely.` }
         : isAbort
         ? undefined
         : {
