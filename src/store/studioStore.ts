@@ -426,6 +426,8 @@ export interface StudioState {
   selectLayer: (layerId: string | null, opts?: { additive?: boolean }) => void;
   selectAllSceneLayers: () => void;
   centralizeSelectedLayers: () => void;
+  groupSelectedLayers: () => void;
+  ungroupSelectedLayers: () => void;
   setEditingLayerId: (layerId: string | null) => void;
 
   mutateDoc: (
@@ -1165,6 +1167,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ),
       })
     );
+  },
+
+  groupSelectedLayers: () => {
+    const beatId = get().selectedBeatId; const ids = get().selectedLayerIds;
+    if (!beatId || ids.length < 2) return;
+    const groupId = `grp_${Date.now().toString(36)}`; const targets = new Set(ids);
+    get().mutateDoc('group_layers', `Grouped ${ids.length} layers`, (d) => ({ ...d, beats: d.beats.map((b) => b.id === beatId ? { ...b, layers: b.layers.map((l) => targets.has(l.id) ? { ...l, groupId } : l) } : b) }));
+  },
+
+  ungroupSelectedLayers: () => {
+    const proj = get().activeProject; const beatId = get().selectedBeatId; const ids = get().selectedLayerIds;
+    if (!proj || !beatId || ids.length === 0) return;
+    const beat = proj.doc.beats.find((b) => b.id === beatId); const selected = new Set(ids);
+    const groups = new Set((beat?.layers ?? []).filter((l) => selected.has(l.id) && l.groupId).map((l) => l.groupId));
+    get().mutateDoc('ungroup_layers', 'Ungrouped selected layers', (d) => ({ ...d, beats: d.beats.map((b) => b.id === beatId ? { ...b, layers: b.layers.map((l) => l.groupId && groups.has(l.groupId) ? { ...l, groupId: undefined } : l) } : b) }));
   },
 
   setEditingLayerId: (layerId) => {

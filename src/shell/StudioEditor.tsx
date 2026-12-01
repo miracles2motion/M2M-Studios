@@ -9,6 +9,9 @@ import {
   Download,
   Film,
   KeyRound,
+  Layers,
+  Link2,
+  Unlink2,
   Moon,
   Palette,
   Plus,
@@ -82,6 +85,7 @@ export const StudioEditor: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const viewportMode = useStudioViewportMode();
+  const [layersDrawerOpen, setLayersDrawerOpen] = useState(false);
 
   const theme = useStudioStore((s) => s.theme);
   const toggleTheme = useStudioStore((s) => s.toggleTheme);
@@ -95,6 +99,12 @@ export const StudioEditor: React.FC = () => {
   const togglePlaying = useStudioStore((s) => s.togglePlaying);
   const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
+  const selectedLayerIds = useStudioStore((s) => s.selectedLayerIds);
+  const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
+  const selectLayer = useStudioStore((s) => s.selectLayer);
+  const setMultiSelectMode = useStudioStore((s) => s.setMultiSelectMode);
+  const groupSelectedLayers = useStudioStore((s) => s.groupSelectedLayers);
+  const ungroupSelectedLayers = useStudioStore((s) => s.ungroupSelectedLayers);
   const editingLayerId = useStudioStore((s) => s.editingLayerId);
   const qaReport = useStudioStore((s) => s.qaReport);
   const byok = useStudioStore((s) => s.byok);
@@ -411,7 +421,12 @@ export const StudioEditor: React.FC = () => {
           </aside>
         </div>
 
-        <ProviderSettingsModal />
+        {layersDrawerOpen && (() => {
+        const beat = activeProject.doc.beats.find((b) => b.id === selectedBeatId) ?? activeProject.doc.beats[0];
+        return <div onClick={() => setLayersDrawerOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'var(--m2m-overlay)', display: 'flex', justifyContent: 'flex-end' }}><aside onClick={(e) => e.stopPropagation()} style={{ width: 'min(88vw, 360px)', height: '100%', background: 'var(--m2m-bg-panel)', borderLeft: '1px solid var(--m2m-border-strong)', padding: '14px', overflowY: 'auto', boxShadow: 'var(--m2m-shadow-lg)' }}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}><strong><Layers size={15} style={{ verticalAlign: 'middle' }} /> Layers · {beat.layers.length}</strong><button className="m2m-btn" onClick={() => setLayersDrawerOpen(false)}>Done</button></div><div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}><button className="m2m-btn" disabled={selectedLayerIds.length < 2} onClick={groupSelectedLayers}><Link2 size={12} /> Group</button><button className="m2m-btn" disabled={selectedLayerIds.length === 0} onClick={ungroupSelectedLayers}><Unlink2 size={12} /> Ungroup</button></div><div style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', marginBottom: '10px' }}>Tap layers to select. Select two or more and Group them so dragging any member moves the complete logo or artwork together.</div><div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>{beat.layers.map((layer) => { const selected = selectedLayerIds.includes(layer.id); return <button key={layer.id} type="button" className="m2m-btn" onClick={() => { setMultiSelectMode(true); selectLayer(layer.id, { additive: true }); }} style={{ justifyContent: 'space-between', borderColor: selected ? 'var(--m2m-border-accent)' : undefined, background: selected ? 'var(--m2m-accent-soft)' : undefined }}><span>[{layer.kind}] {layer.name}</span><span className="m2m-mono" style={{ fontSize: '9px' }}>{layer.groupId ? 'GROUPED' : ''}</span></button>; })}</div></aside></div>;
+      })()}
+
+      <ProviderSettingsModal />
         <ExportFlightModal />
       </div>
     );
@@ -911,6 +926,8 @@ export const StudioEditor: React.FC = () => {
             ))}
           </select>
 
+          <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 6px' }} onClick={() => setLayersDrawerOpen(true)} aria-label="Layers" title="Show all layers"><Layers size={15} /></button>
+
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
@@ -1064,6 +1081,11 @@ export const StudioEditor: React.FC = () => {
           {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" />}
         </div>
       </section>
+
+      {layersDrawerOpen && (() => {
+        const beat = activeProject.doc.beats.find((b) => b.id === selectedBeatId) ?? activeProject.doc.beats[0];
+        return <div onClick={() => setLayersDrawerOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'var(--m2m-overlay)', display: 'flex', justifyContent: 'flex-end' }}><aside onClick={(e) => e.stopPropagation()} style={{ width: 'min(88vw, 360px)', height: '100%', background: 'var(--m2m-bg-panel)', borderLeft: '1px solid var(--m2m-border-strong)', padding: '14px', overflowY: 'auto' }}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}><strong><Layers size={15} style={{ verticalAlign: 'middle' }} /> Layers · {beat.layers.length}</strong><button className="m2m-btn" onClick={() => setLayersDrawerOpen(false)}>Done</button></div><div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}><button className="m2m-btn" disabled={selectedLayerIds.length < 2} onClick={groupSelectedLayers}><Link2 size={12} /> Group</button><button className="m2m-btn" disabled={selectedLayerIds.length === 0} onClick={ungroupSelectedLayers}><Unlink2 size={12} /> Ungroup</button></div><div style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', marginBottom: '10px' }}>Tap multiple layers, then Group. Dragging any grouped member moves the entire artwork together.</div><div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>{beat.layers.map((layer) => { const selected = selectedLayerIds.includes(layer.id); return <button key={layer.id} type="button" className="m2m-btn" onClick={() => { setMultiSelectMode(true); selectLayer(layer.id, { additive: true }); }} style={{ justifyContent: 'space-between', borderColor: selected ? 'var(--m2m-border-accent)' : undefined, background: selected ? 'var(--m2m-accent-soft)' : undefined }}><span>[{layer.kind}] {layer.name}</span><span className="m2m-mono" style={{ fontSize: '9px' }}>{layer.groupId ? 'GROUPED' : ''}</span></button>; })}</div></aside></div>;
+      })()}
 
       <ProviderSettingsModal />
       <ExportFlightModal />

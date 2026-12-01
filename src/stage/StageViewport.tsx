@@ -2240,7 +2240,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       beginLayerDrag();
                       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 
-                      const activeGroupIds = alreadyInMulti ? selectedLayerIds : [layer.id];
+                      const activeGroupIds = alreadyInMulti
+                        ? selectedLayerIds
+                        : layer.groupId
+                        ? currentBeat.layers.filter((candidate) => candidate.groupId === layer.groupId).map((candidate) => candidate.id)
+                        : [layer.id];
                       const groupMembers =
                         activeGroupIds.length > 1
                           ? currentBeat.layers

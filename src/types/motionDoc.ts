@@ -416,6 +416,7 @@ export const stageLayerSchema = z.object({
   soundVolume: z.number().min(0).max(1.5).default(1),
   soundPitch: z.number().min(0.65).max(1.45).default(1),
   morphId: z.string().max(40).optional(),
+  groupId: z.string().max(64).optional(),
   locked: z.boolean().default(false),
   // Optional continuous motion drift / keyframe target across the beat
   motionTarget: z

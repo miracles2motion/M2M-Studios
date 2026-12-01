@@ -231,10 +231,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
     setLogoTraceBusy(true);
     try {
       const result = await traceLogoDataUrl(selectedLayer.logoDataUrl, { mode: logoTraceMode, colors: logoTraceColors, fidelity: logoTraceFidelity, backgroundIsolation: logoTraceIsolate });
-      const vectorIds = result.paths.map((_, i) => `logo-trace-${Date.now().toString(36)}-${i}`);
+      const traceStamp = Date.now().toString(36);
+      const traceGroupId = `logo-dna-${traceStamp}`;
+      const vectorIds = result.paths.map((_, i) => `logo-trace-${traceStamp}-${i}`);
       const traceDims = resolvePixelDimensions(doc.format.aspectRatio, '1080p');
       const traceWidthPct = Math.min(selectedLayer.widthPct, 14 * (Math.min(traceDims.width, traceDims.height) / traceDims.width) * (result.width / result.height) * (selectedLayer.heightScale ?? 1));
-      mutateDoc('trace_logo_dna', `Traced logo at ${result.similarity}% similarity`, (d) => ({ ...d, beats: d.beats.map((beat) => beat.id !== selectedBeat.id ? beat : ({ ...beat, layers: [...beat.layers.map((layer) => layer.id === selectedLayer.id ? { ...layer, opacity: 0 } : layer), ...result.paths.map((path, i) => ({ ...selectedLayer, id: vectorIds[i], kind: 'vector' as const, name: path.semanticName, widthPct: traceWidthPct, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: path.pathData, vectorViewBox: `0 0 ${result.width} ${result.height}`, vectorFill: { kind: 'solid' as const, color: path.color, secondaryColor: path.color, angleDeg: 0, opacity: 1 }, vectorStroke: { kind: 'none' as const, color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 }, vectorStrokeWidth: 0, vectorSemanticParts: [path.semanticName] }))] })) }));
+      mutateDoc('trace_logo_dna', `Traced logo at ${result.similarity}% similarity`, (d) => ({ ...d, beats: d.beats.map((beat) => beat.id !== selectedBeat.id ? beat : ({ ...beat, layers: [...beat.layers.map((layer) => layer.id === selectedLayer.id ? { ...layer, opacity: 0 } : layer), ...result.paths.map((path, i) => ({ ...selectedLayer, id: vectorIds[i], kind: 'vector' as const, name: path.semanticName, groupId: traceGroupId, widthPct: traceWidthPct, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: path.pathData, vectorViewBox: `0 0 ${result.width} ${result.height}`, vectorFill: { kind: 'solid' as const, color: path.color, secondaryColor: path.color, angleDeg: 0, opacity: 1 }, vectorStroke: { kind: 'none' as const, color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 }, vectorStrokeWidth: 0, vectorSemanticParts: [path.semanticName] }))] })) }));
       setLogoTrace({ result, vectorIds, originalOpacity: selectedLayer.opacity });
     } finally { setLogoTraceBusy(false); }
   };
