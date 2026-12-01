@@ -458,6 +458,10 @@ export const stageLayerSchema = z.object({
   // Kind === 'vector' — editable SVG-compatible geometry & live motion modifiers
   vectorPrimitive: vectorPrimitiveSchema.optional(),
   vectorPathData: z.string().max(24000).optional(),
+  vectorClipPathData: z.string().max(24000).optional(),
+  vectorMaskMode: z.enum(['none', 'clip', 'alpha', 'inverted']).default('none'),
+  vectorSymbolId: z.string().max(120).optional(),
+  vectorSymbolSourceId: z.string().max(120).optional(),
   vectorViewBox: z.string().max(80).default('0 0 100 100'),
   vectorFill: vectorPaintSchema.default({}),
   vectorStroke: vectorPaintSchema.default({ kind: 'none' }),

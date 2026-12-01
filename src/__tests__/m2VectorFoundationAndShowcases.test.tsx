@@ -82,4 +82,13 @@ describe('M2 Vector foundation and 13+ beat showcase films', () => {
     expect(full.ok).toBe(true);
     expect(full.doc!.beats[0].layers.some((l) => l.kind === 'vector')).toBe(true);
   });
+
+  it('persists and renders editable vector clipping paths', () => {
+    const layer = stageLayerSchema.parse({ id: 'clip', kind: 'vector', name: 'Clipped vector', vectorPrimitive: 'path', vectorPathData: 'M 0 0 L 100 0 L 100 100 Z', vectorClipPathData: 'M 0 0 L 50 0 L 50 50 Z', vectorMaskMode: 'clip' });
+    expect(layer.vectorClipPathData).toContain('L 50');
+    const { container } = render(<StageLayerVisual layer={layer} palette={{ bg: '#000', fg: '#fff', fgSoft: '#aaa', fgAccent: '#f55', accent: '#f55', secondary: '#5de' } as never} mu={8} localProgress={1} localTimeSec={1} isPlaying={false} isEditing={false} doc={{ format: { aspectRatio: '9:16' } } as never} />);
+    expect(container.querySelector('clipPath path')?.getAttribute('d')).toBe(layer.vectorClipPathData);
+    expect(container.querySelector('svg > path')?.getAttribute('clip-path')).toContain('-clip');
+  });
+
 });

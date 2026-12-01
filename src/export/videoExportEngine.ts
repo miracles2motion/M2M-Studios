@@ -1985,6 +1985,7 @@ function paintVectorLayerCanvas(ctx: CanvasRenderingContext2D, layer: StageLayer
     ctx.save(); ctx.globalAlpha *= 1 + ((layer.vectorRepeaterOpacityEnd ?? 1) - 1) * t;
     ctx.rotate((((layer.vectorRepeaterRotation ?? 0) * i) * Math.PI) / 180); ctx.scale(repeatScale, repeatScale);
     ctx.scale(viewScale, viewScale); ctx.translate(-vx - vw / 2, -vy - vh / 2);
+    if (layer.vectorClipPathData && layer.vectorMaskMode !== 'none') { try { ctx.clip(new Path2D(layer.vectorClipPathData), 'evenodd'); } catch { /* invalid clip data is non-destructive */ } }
     if (fill?.kind !== 'none' && fill?.color !== 'none') { ctx.save(); ctx.fillStyle = fillPaint; ctx.globalAlpha *= fill.opacity ?? 1; ctx.fill(path, 'evenodd'); ctx.restore(); }
     if (stroke?.kind !== 'none' && stroke?.color !== 'none' && (layer.vectorStrokeWidth ?? 0) > 0) {
       ctx.strokeStyle = strokePaint; ctx.lineWidth = layer.vectorStrokeWidth ?? 2; ctx.lineCap = layer.vectorStrokeLinecap ?? 'round'; ctx.lineJoin = layer.vectorStrokeLinejoin ?? 'round';

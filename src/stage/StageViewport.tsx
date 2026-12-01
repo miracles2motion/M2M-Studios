@@ -939,13 +939,14 @@ export function StageLayerVisual({
           {fill?.kind === 'radialGradient' ? <radialGradient id={`${safeId}-fill`}>{vectorGradientStops(fill).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</radialGradient> : null}
           {stroke?.kind === 'linearGradient' ? <linearGradient id={`${safeId}-stroke`} gradientTransform={`rotate(${stroke.angleDeg ?? 0} .5 .5)`}>{vectorGradientStops(stroke).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</linearGradient> : null}
           {stroke?.kind === 'radialGradient' ? <radialGradient id={`${safeId}-stroke`}>{vectorGradientStops(stroke).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</radialGradient> : null}
+          {layer.vectorClipPathData && layer.vectorMaskMode !== 'none' ? <clipPath id={`${safeId}-clip`}><path d={layer.vectorClipPathData} fillRule="evenodd" /></clipPath> : null}
         </defs>
         {Array.from({ length: copies }, (_, i) => {
           const t = copies <= 1 ? 0 : i / (copies - 1);
           const rot = (layer.vectorRepeaterRotation ?? 0) * i;
           const scale = Math.pow(layer.vectorRepeaterScale ?? 1, i);
           const opacity = 1 + ((layer.vectorRepeaterOpacityEnd ?? 1) - 1) * t;
-          return <path key={i} d={d} pathLength={100} fill={vectorPaintValue(layer, 'fill', safeId)} fillOpacity={(fill?.opacity ?? 1) * opacity} fillRule="evenodd" stroke={vectorPaintValue(layer, 'stroke', safeId)} strokeOpacity={(stroke?.opacity ?? 1) * opacity} strokeWidth={layer.vectorStrokeWidth ?? 2} strokeLinecap={layer.vectorStrokeLinecap ?? 'round'} strokeLinejoin={layer.vectorStrokeLinejoin ?? 'round'} strokeDasharray={layer.vectorDashArray || (trimStart > 0 || trimEnd < 1 || layer.vectorTrimAnimated ? `${dashSpan} ${100 - dashSpan}` : undefined)} strokeDashoffset={trimStart > 0 || trimEnd < 1 || layer.vectorTrimAnimated ? dashOffset : undefined} transform={`translate(50 50) rotate(${rot}) scale(${scale}) translate(-50 -50)`} />;
+          return <path key={i} clipPath={layer.vectorClipPathData && layer.vectorMaskMode !== 'none' ? `url(#${safeId}-clip)` : undefined} d={d} pathLength={100} fill={vectorPaintValue(layer, 'fill', safeId)} fillOpacity={(fill?.opacity ?? 1) * opacity} fillRule="evenodd" stroke={vectorPaintValue(layer, 'stroke', safeId)} strokeOpacity={(stroke?.opacity ?? 1) * opacity} strokeWidth={layer.vectorStrokeWidth ?? 2} strokeLinecap={layer.vectorStrokeLinecap ?? 'round'} strokeLinejoin={layer.vectorStrokeLinejoin ?? 'round'} strokeDasharray={layer.vectorDashArray || (trimStart > 0 || trimEnd < 1 || layer.vectorTrimAnimated ? `${dashSpan} ${100 - dashSpan}` : undefined)} strokeDashoffset={trimStart > 0 || trimEnd < 1 || layer.vectorTrimAnimated ? dashOffset : undefined} transform={`translate(50 50) rotate(${rot}) scale(${scale}) translate(-50 -50)`} />;
         })}
       </svg>
     );
