@@ -2226,13 +2226,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
 
                       const additive =
                         e.shiftKey || e.metaKey || e.ctrlKey || isMultiSelectMode;
-                      if (additive) {
+                      const alreadyInMulti =
+                        selectedLayerIds.length > 1 && selectedLayerIds.includes(layer.id);
+                      if (additive && !selectedLayerIds.includes(layer.id)) {
                         selectLayer(layer.id, { additive: true });
                         return;
                       }
 
-                      const alreadyInMulti =
-                        selectedLayerIds.length > 1 && selectedLayerIds.includes(layer.id);
                       if (!alreadyInMulti) {
                         selectLayer(layer.id);
                       }
