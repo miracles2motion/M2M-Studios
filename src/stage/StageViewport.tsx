@@ -1192,7 +1192,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     mode: 'move' | HandleDirection;
     beatId: string;
     layerId: string;
-    groupMembers?: Array<{ id: string; startX: number; startY: number }>;
+    groupMembers?: Array<{ id: string; startX: number; startY: number; startScale: number; startWidthPct: number; startHeightScale: number }>;
     clickedMemberOfMulti?: boolean;
     startClientX: number;
     startClientY: number;
@@ -1453,10 +1453,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     const centerClientY = rect.top + (layer.y / 100) * rect.height;
     const startRadiusPx = Math.max(18, Math.hypot(e.clientX - centerClientX, e.clientY - centerClientY));
 
+    const resizeMembers = layer.groupId
+      ? currentBeat.layers.filter((member) => member.groupId === layer.groupId && !member.locked).map((member) => ({ id: member.id, startX: member.x, startY: member.y, startScale: member.scale, startWidthPct: member.widthPct, startHeightScale: member.heightScale ?? 1 }))
+      : undefined;
     dragStateRef.current = {
       mode: handle,
       beatId: currentBeat.id,
       layerId: layer.id,
+      groupMembers: resizeMembers,
       startClientX: e.clientX,
       startClientY: e.clientY,
       centerClientX,
@@ -1549,9 +1553,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       const curRadius = Math.max(8, Math.hypot(e.clientX - drag.centerClientX, e.clientY - drag.centerClientY));
       const ratio = curRadius / drag.startRadiusPx;
       const nextScale = clamp(drag.startScale * ratio, 0.3, 3.2);
-      updateLayerLive(drag.beatId, drag.layerId, {
-        scale: Number(nextScale.toFixed(2)),
-      });
+      if (drag.groupMembers && drag.groupMembers.length > 1) {
+        const patches: Record<string, Partial<StageLayer>> = {};
+        const ratioFromStart = nextScale / Math.max(0.01, drag.startScale);
+        for (const member of drag.groupMembers) patches[member.id] = {
+          x: Number((drag.startX + (member.startX - drag.startX) * ratioFromStart).toFixed(1)),
+          y: Number((drag.startY + (member.startY - drag.startY) * ratioFromStart).toFixed(1)),
+          scale: Number(clamp(member.startScale * ratioFromStart, 0.3, 3.2).toFixed(2)),
+        };
+        updateLayersLive(drag.beatId, patches);
+      } else updateLayerLive(drag.beatId, drag.layerId, { scale: Number(nextScale.toFixed(2)) });
       return;
     }
 
@@ -1559,9 +1570,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     if (drag.mode === 'e' || drag.mode === 'w') {
       const sign = drag.mode === 'e' ? 1 : -1;
       const nextWidth = clamp(drag.startWidthPct + sign * dxPct * 1.8, 12, 95);
-      updateLayerLive(drag.beatId, drag.layerId, {
-        widthPct: Number(nextWidth.toFixed(1)),
-      });
+      if (drag.groupMembers && drag.groupMembers.length > 1) {
+        const ratio = nextWidth / Math.max(1, drag.startWidthPct); const patches: Record<string, Partial<StageLayer>> = {};
+        for (const member of drag.groupMembers) patches[member.id] = { x: Number((drag.startX + (member.startX - drag.startX) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 4, 95).toFixed(1)) };
+        updateLayersLive(drag.beatId, patches);
+      } else updateLayerLive(drag.beatId, drag.layerId, { widthPct: Number(nextWidth.toFixed(1)) });
       return;
     }
 
@@ -1569,9 +1582,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     if (drag.mode === 'n' || drag.mode === 's') {
       const sign = drag.mode === 's' ? 1 : -1;
       const nextHeightScale = clamp(drag.startHeightScale + (sign * dyPct) / 28, 0.45, 2.8);
-      updateLayerLive(drag.beatId, drag.layerId, {
-        heightScale: Number(nextHeightScale.toFixed(2)),
-      });
+      if (drag.groupMembers && drag.groupMembers.length > 1) {
+        const ratio = nextHeightScale / Math.max(0.01, drag.startHeightScale); const patches: Record<string, Partial<StageLayer>> = {};
+        for (const member of drag.groupMembers) patches[member.id] = { y: Number((drag.startY + (member.startY - drag.startY) * ratio).toFixed(1)), heightScale: Number(clamp(member.startHeightScale * ratio, 0.45, 2.8).toFixed(2)) };
+        updateLayersLive(drag.beatId, patches);
+      } else updateLayerLive(drag.beatId, drag.layerId, { heightScale: Number(nextHeightScale.toFixed(2)) });
     }
   };
 
@@ -2252,7 +2267,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                         activeGroupIds.length > 1
                           ? currentBeat.layers
                               .filter((l) => activeGroupIds.includes(l.id) && !l.locked)
-                              .map((l) => ({ id: l.id, startX: l.x, startY: l.y }))
+                              .map((l) => ({ id: l.id, startX: l.x, startY: l.y, startScale: l.scale, startWidthPct: l.widthPct, startHeightScale: l.heightScale ?? 1 }))
                           : undefined;
 
                       dragStateRef.current = {
