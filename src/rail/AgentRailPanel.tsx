@@ -77,6 +77,21 @@ import {
   type TypographyArchetype,
 } from '../types/motionDoc';
 
+export function enforceNonDestructivePatch(candidate: MotionDoc, base: MotionDoc, prompt: string): { doc: MotionDoc; rejected: boolean; reason: string } {
+  const destructiveIntent = /\b(delete|remove|discard|clear|replace|start over|wipe)\b/i.test(prompt);
+  if (destructiveIntent) return { doc: candidate, rejected: false, reason: '' };
+  const candidateIds = new Set(candidate.beats.flatMap((beat) => beat.layers.map((layer) => layer.id)));
+  const missing = base.beats.flatMap((beat) => beat.layers.filter((layer) => !candidateIds.has(layer.id)));
+  if (missing.length === 0) return { doc: candidate, rejected: false, reason: '' };
+  const protectedMissing = missing.filter((layer) => layer.kind === 'logo' || layer.kind === 'vector' || Boolean(layer.groupId));
+  const names = (protectedMissing.length > 0 ? protectedMissing : missing).slice(0, 3).map((layer) => layer.name).join(', ');
+  return {
+    doc: base,
+    rejected: true,
+    reason: `The proposed patch would remove ${missing.length} existing layer${missing.length === 1 ? '' : 's'}${names ? ` (${names})` : ''}. I preserved the current stage instead.`,
+  };
+}
+
 export function enforceVectorSequencePostcondition(candidate: MotionDoc, base: MotionDoc, prompt: string): MotionDoc {
   const asksThree = /\b(?:3|three)\s*(?:distinct\s*)?beats?\b/i.test(prompt);
   const asksVectorSequence = /\bvector\b/i.test(prompt) && /\b(?:morph|blob|star|spiral|different arts?|separate editable)\b/i.test(prompt);
@@ -794,9 +809,10 @@ export const AgentRailPanel: React.FC = () => {
       }
 
       const rawBuiltDoc = compiled.doc ?? baseDoc;
+      const patchSafety = opts.phase === 'patch' ? enforceNonDestructivePatch(rawBuiltDoc, baseDoc, opts.instruction) : { doc: rawBuiltDoc, rejected: false, reason: '' };
       const bgAdjustedDoc = ensureUniqueStageIds(
         enforceFreshBackgroundIfNeeded({
-          compiledDoc: rawBuiltDoc,
+          compiledDoc: patchSafety.doc,
           baseDoc,
           userPrompt: `${opts.approvedTitle ?? ''} ${opts.instruction}`,
           turnSalt: String(currentProj.rail.length),
@@ -813,13 +829,13 @@ export const AgentRailPanel: React.FC = () => {
         opts.phase === 'build' ? 'openui_build_stage' : 'openui_patch_stage',
         opts.phase === 'build'
           ? `Built ${finalDoc.beats.length}-beat film from approved StoryboardBlueprint`
-          : `Patched stage via OpenUI mergeStatements`,
+          : patchSafety.rejected ? patchSafety.reason : `Patched stage via OpenUI mergeStatements`,
         finalDoc
       );
 
       appendRailCard({
         role: 'agent',
-        text: `Stage compiled (${finalDoc.beats.length} beats · QA ${finalQa.score}/100):`,
+        text: patchSafety.rejected ? patchSafety.reason : `Stage compiled (${finalDoc.beats.length} beats · QA ${finalQa.score}/100):`,
         openUiCode: buildQAReportOpenUICode({
           qa: finalQa,
           validStatements: compiled.telemetry.validStatements,
@@ -1583,6 +1599,8 @@ export const AgentRailPanel: React.FC = () => {
         });
 
         let finalDoc = compiled.doc ?? baseDoc;
+        const patchSafety = enforceNonDestructivePatch(finalDoc, baseDoc, trimmed);
+        finalDoc = patchSafety.doc;
 
         // Non-Destructive Guardrail 1: Never explode a 1-beat canvas into multiple beats unless explicitly requested!
         const userAskedMultiBeat =
@@ -1650,12 +1668,12 @@ export const AgentRailPanel: React.FC = () => {
         const finalQa = lintMotionDoc(finalDoc);
         commitAgentStageStream(
           'openui_patch_stage',
-          finalParsed.replyText.slice(0, 96) || 'Updated stage via Co-Director',
+          patchSafety.rejected ? patchSafety.reason : (finalParsed.replyText.slice(0, 96) || 'Updated stage via Co-Director'),
           finalDoc
         );
 
         const humanReply =
-          finalParsed.replyText ||
+          patchSafety.rejected ? patchSafety.reason : finalParsed.replyText ||
           `Updated your stage (${finalDoc.beats.length} beat${
             finalDoc.beats.length > 1 ? 's' : ''
           }).`;
