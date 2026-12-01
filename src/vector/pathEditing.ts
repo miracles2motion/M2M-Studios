@@ -160,3 +160,49 @@ export function closeVectorPath(pathData: string): string {
 export function openVectorPath(pathData: string): string {
   return pathData.trim().replace(/\s*z\s*$/i, '').trim();
 }
+
+function distanceToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax; const dy = by - ay;
+  if (dx === 0 && dy === 0) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function simplifyPoints(points: Array<[number, number]>, tolerance: number): Array<[number, number]> {
+  if (points.length <= 2) return points;
+  let maximum = 0; let index = 0;
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const distance = distanceToSegment(points[i][0], points[i][1], points[0][0], points[0][1], points.at(-1)![0], points.at(-1)![1]);
+    if (distance > maximum) { maximum = distance; index = i; }
+  }
+  if (maximum <= tolerance) return [points[0], points.at(-1)!];
+  return [...simplifyPoints(points.slice(0, index + 1), tolerance).slice(0, -1), ...simplifyPoints(points.slice(index), tolerance)];
+}
+
+/** Loss-controlled simplification for pencil/polyline paths. Curves are preserved unchanged. */
+export function simplifyVectorPath(pathData: string, tolerance = 1): string {
+  const absolute = absolutePath(pathData);
+  const segments = absolute.segments as any[];
+  if (!Array.isArray(segments) || segments.some((segment) => !['M', 'L', 'Z'].includes(String(segment[0]).toUpperCase()))) return finish(absolute);
+  const closed = segments.some((segment) => String(segment[0]).toUpperCase() === 'Z');
+  const points = segments.filter((segment) => ['M', 'L'].includes(String(segment[0]).toUpperCase())).map((segment) => [Number(segment[1]), Number(segment[2])] as [number, number]);
+  const reduced = simplifyPoints(points, Math.max(0, tolerance));
+  if (reduced.length < 2) return finish(absolute);
+  return `${reduced.map(([x, y], index) => `${index ? 'L' : 'M'} ${x} ${y}`).join(' ')}${closed ? ' Z' : ''}`;
+}
+
+/** Reverses line-based path direction while preserving closure. */
+export function reverseVectorPath(pathData: string): string {
+  const absolute = absolutePath(pathData);
+  const segments = absolute.segments as any[];
+  if (!Array.isArray(segments) || segments.some((segment) => !['M', 'L', 'Z'].includes(String(segment[0]).toUpperCase()))) return finish(absolute);
+  const closed = segments.some((segment) => String(segment[0]).toUpperCase() === 'Z');
+  const points = segments.filter((segment) => ['M', 'L'].includes(String(segment[0]).toUpperCase())).map((segment) => [Number(segment[1]), Number(segment[2])] as [number, number]).reverse();
+  return `${points.map(([x, y], index) => `${index ? 'L' : 'M'} ${x} ${y}`).join(' ')}${closed ? ' Z' : ''}`;
+}
+
+export function pencilPointsToPath(points: Array<{ x: number; y: number }>, tolerance = 0.8): string {
+  if (points.length < 2) return '';
+  const raw = points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ');
+  return simplifyVectorPath(raw, tolerance);
+}

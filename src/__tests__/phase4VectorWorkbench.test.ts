@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeVectorPath, countVectorAnchors, deleteVectorNode, flipVectorPath, listVectorNodes, moveVectorHandle, moveVectorNode, normalizeVectorPath, openVectorPath, parseVectorViewBox, rotateVectorPath, vectorPrimitiveToPath } from '../vector/pathEditing';
+import { closeVectorPath, countVectorAnchors, deleteVectorNode, flipVectorPath, listVectorNodes, moveVectorHandle, moveVectorNode, normalizeVectorPath, openVectorPath, pencilPointsToPath, reverseVectorPath, simplifyVectorPath, parseVectorViewBox, rotateVectorPath, vectorPrimitiveToPath } from '../vector/pathEditing';
 
 describe('Phase 4 — Vector Path Workbench foundation', () => {
   const square = 'M 10 20 L 30 20 L 30 40 L 10 40 Z';
@@ -37,6 +37,16 @@ describe('Phase 4 — Vector Path Workbench foundation', () => {
     expect(openVectorPath(curve)).not.toMatch(/Z$/i);
     expect(closeVectorPath(openVectorPath(curve))).toMatch(/Z$/i);
     expect(listVectorNodes(deleteVectorNode(curve, nodes[1].index))).toHaveLength(1);
+  });
+
+  it('creates, simplifies, and reverses pencil paths deterministically', () => {
+    const pencil = pencilPointsToPath([{ x: 0, y: 0 }, { x: 25, y: 0.1 }, { x: 50, y: 0 }, { x: 100, y: 100 }], 0.5);
+    expect(listVectorNodes(pencil).length).toBe(3);
+    const simplified = simplifyVectorPath('M 0 0 L 25 0.1 L 50 0 L 100 100', 0.5);
+    expect(listVectorNodes(simplified).length).toBe(3);
+    const reversed = reverseVectorPath('M 0 0 L 50 0 L 100 100 Z');
+    expect(listVectorNodes(reversed)[0]).toMatchObject({ x: 100, y: 100 });
+    expect(reversed).toMatch(/Z$/i);
   });
 
   it('normalizes arbitrary viewBox geometry into editable 0–100 coordinates', () => {
