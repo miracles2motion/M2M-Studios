@@ -214,7 +214,7 @@ export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
    3. Freeform 2D / 2.5D Spatial Scene-Graph Layer Schema (StageLayer)
       100% Spatial Autonomy for BOTH Direct User Dragging & AI Co-Director
    ========================================================================== */
-export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'logo', 'model3d']);
+export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'model3d']);
 export type LayerKind = z.infer<typeof layerKindSchema>;
 
 export const dioramaAssemblySchema = z.enum([
@@ -350,6 +350,21 @@ export const shapeKindSchema = z.enum([
 ]);
 export type ShapeKind = z.infer<typeof shapeKindSchema>;
 
+export const vectorPrimitiveSchema = z.enum([
+  'path', 'line', 'rectangle', 'roundedRectangle', 'circle', 'ellipse', 'triangle',
+  'polygon', 'star', 'arc', 'ring', 'spiral', 'wave', 'blob', 'heart', 'speechBubble',
+]);
+export type VectorPrimitive = z.infer<typeof vectorPrimitiveSchema>;
+
+export const vectorPaintSchema = z.object({
+  kind: z.enum(['none', 'solid', 'linearGradient', 'radialGradient']).default('solid'),
+  color: z.string().default('#FFFFFF'),
+  secondaryColor: z.string().default('#7BC5D8'),
+  angleDeg: z.number().min(-360).max(360).default(0),
+  opacity: z.number().min(0).max(1).default(1),
+});
+export type VectorPaint = z.infer<typeof vectorPaintSchema>;
+
 export const widgetDataSchema = z.object({
   primaryText: z.string().max(180).optional(),
   secondaryText: z.string().max(180).optional(),
@@ -435,6 +450,30 @@ export const stageLayerSchema = z.object({
   // Kind === 'shape'
   shapeKind: shapeKindSchema.optional(),
   fillMode: z.enum(['solid', 'outline', 'glass']).default('solid'),
+
+  // Kind === 'vector' — editable SVG-compatible geometry & live motion modifiers
+  vectorPrimitive: vectorPrimitiveSchema.optional(),
+  vectorPathData: z.string().max(24000).optional(),
+  vectorViewBox: z.string().max(80).default('0 0 100 100'),
+  vectorFill: vectorPaintSchema.default({}),
+  vectorStroke: vectorPaintSchema.default({ kind: 'none' }),
+  vectorStrokeWidth: z.number().min(0).max(24).default(2),
+  vectorStrokeLinecap: z.enum(['butt', 'round', 'square']).default('round'),
+  vectorStrokeLinejoin: z.enum(['miter', 'round', 'bevel']).default('round'),
+  vectorDashArray: z.string().max(80).default(''),
+  vectorTrimStart: z.number().min(0).max(1).default(0),
+  vectorTrimEnd: z.number().min(0).max(1).default(1),
+  vectorTrimAnimated: z.boolean().default(false),
+  vectorPoints: z.number().min(3).max(64).default(5),
+  vectorInnerRadius: z.number().min(0).max(1).default(0.48),
+  vectorCornerRadius: z.number().min(0).max(50).default(0),
+  vectorRepeaterCopies: z.number().int().min(1).max(128).default(1),
+  vectorRepeaterRotation: z.number().min(-360).max(360).default(0),
+  vectorRepeaterScale: z.number().min(0.1).max(2).default(1),
+  vectorRepeaterOpacityEnd: z.number().min(0).max(1).default(1),
+  vectorRoughness: z.number().min(0).max(1).default(0),
+  vectorSeed: z.number().int().min(0).max(999999).default(1),
+  vectorSemanticParts: z.array(z.string().max(60)).max(80).default([]),
 
   // Kind === 'logo'
   logoDataUrl: z.string().optional(),

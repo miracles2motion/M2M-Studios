@@ -43,6 +43,7 @@ import {
   stageMoodSchema,
   transitionPresetSchema,
   typographyArchetypeSchema,
+  vectorPrimitiveSchema,
   voiceStyleSchema,
   type AspectRatio,
   type BackgroundFamily,
@@ -58,6 +59,7 @@ import {
   type ShapeKind,
   type SoundPack,
   type StageLayer,
+  type VectorPrimitive,
   type StageMood,
   type TransitionPreset,
   type TtsVoiceId,
@@ -273,12 +275,26 @@ export const ShapeLayerComp = defineComponent({
   component: noopRenderer,
 });
 
+export const VectorLayerComp = defineComponent({
+  name: 'VectorLayer',
+  description: 'Editable SVG-compatible vector geometry. primitive: path|line|rectangle|roundedRectangle|circle|ellipse|triangle|polygon|star|arc|ring|spiral|wave|blob|heart|speechBubble. pathData accepts normalized SVG path data in a 0 0 100 100 viewBox. Supports solid/gradient fill and stroke, trim-path draw-on, points/innerRadius, and deterministic repeaters.',
+  props: z.object({
+    primitive: z.string(), pathData: z.string().optional(), x: z.number().optional(), y: z.number().optional(),
+    widthPct: z.number().optional(), fillColor: z.string().optional(), fillColor2: z.string().optional(),
+    strokeColor: z.string().optional(), strokeWidth: z.number().optional(), trimAnimated: z.boolean().optional(),
+    points: z.number().optional(), innerRadius: z.number().optional(), copies: z.number().optional(),
+    copyRotation: z.number().optional(), copyScale: z.number().optional(),
+  }),
+  component: noopRenderer,
+});
+
 const AnyStageLayerRef = z.union([
   TextLayerComp.ref,
   MetricLayerComp.ref,
   WidgetLayerComp.ref,
   Model3DLayerComp.ref,
   ShapeLayerComp.ref,
+  VectorLayerComp.ref,
 ]);
 
 export const BeatComp = defineComponent({
@@ -344,6 +360,7 @@ export const motionStageLibrary = createLibrary({
     WidgetLayerComp,
     Model3DLayerComp,
     ShapeLayerComp,
+    VectorLayerComp,
   ],
   componentGroups: [
     {
@@ -361,7 +378,7 @@ export const motionStageLibrary = createLibrary({
     },
     {
       name: 'Freeform Stage Layers',
-      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'Model3DLayer', 'ShapeLayer'],
+      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'Model3DLayer', 'ShapeLayer', 'VectorLayer'],
     },
   ],
 });
@@ -572,6 +589,8 @@ export function docToOpenUILang(doc: MotionDoc): string {
             (wd.values ?? []).slice(0, 8)
           )}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.entrance)}${chromeArg})`
         );
+      } else if (lyr.kind === 'vector') {
+        lines.push(`${lId} = VectorLayer(${q(lyr.vectorPrimitive ?? 'path')}, ${q(lyr.vectorPathData ?? '')}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.vectorFill?.color ?? 'currentColor')}, ${q(lyr.vectorFill?.secondaryColor ?? '')}, ${q(lyr.vectorStroke?.color ?? '')}, ${n1(lyr.vectorStrokeWidth ?? 2)}, ${Boolean(lyr.vectorTrimAnimated)}, ${lyr.vectorPoints ?? 5}, ${n1(lyr.vectorInnerRadius ?? 0.48)}, ${lyr.vectorRepeaterCopies ?? 1}, ${n1(lyr.vectorRepeaterRotation ?? 0)}, ${n1(lyr.vectorRepeaterScale ?? 1)})`);
       } else if (lyr.kind === 'model3d') {
         const tone3d = lyr.colorTone === 'primary' ? 'accent' : lyr.colorTone;
         lines.push(
@@ -959,6 +978,28 @@ function mapLayerNode(
       loopMotion: commonLoopMotion,
       exitAnimation: commonExitAnimation,
       delaySec: layerIndex > 0 ? 0.14 : 0,
+    });
+  }
+
+  if (node.typeName === 'VectorLayer') {
+    const primitive: VectorPrimitive = pickEnum(vectorPrimitiveSchema.options, p.primitive, 'path');
+    const fillColor = typeof p.fillColor === 'string' && p.fillColor ? p.fillColor : 'currentColor';
+    const fillColor2 = typeof p.fillColor2 === 'string' ? p.fillColor2 : '';
+    const strokeColor = typeof p.strokeColor === 'string' ? p.strokeColor : '';
+    return stageLayerSchema.parse({
+      id, kind: 'vector', name: `${primitive} Vector`, vectorPrimitive: primitive,
+      vectorPathData: typeof p.pathData === 'string' ? p.pathData : '', x, y, z,
+      widthPct: typeof p.widthPct === 'number' ? p.widthPct : 48,
+      vectorFill: fillColor ? { kind: fillColor2 ? 'linearGradient' : 'solid', color: fillColor, secondaryColor: fillColor2 || fillColor } : { kind: 'none' },
+      vectorStroke: strokeColor ? { kind: 'solid', color: strokeColor } : { kind: 'none' },
+      vectorStrokeWidth: typeof p.strokeWidth === 'number' ? p.strokeWidth : 2,
+      vectorTrimAnimated: p.trimAnimated === true,
+      vectorPoints: typeof p.points === 'number' ? p.points : 5,
+      vectorInnerRadius: typeof p.innerRadius === 'number' ? p.innerRadius : 0.48,
+      vectorRepeaterCopies: typeof p.copies === 'number' ? p.copies : 1,
+      vectorRepeaterRotation: typeof p.copyRotation === 'number' ? p.copyRotation : 0,
+      vectorRepeaterScale: typeof p.copyScale === 'number' ? p.copyScale : 1,
+      entrance: 'popSpring', easing: commonEasing, loopMotion: commonLoopMotion, exitAnimation: commonExitAnimation,
     });
   }
 

@@ -2767,6 +2767,101 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
   },
 ];
 
+/* M2 VECTOR preview showcase family — each film has 13+ beats and uses the same editable
+   vector primitives exposed to users and the Co-Director. These are intentionally generated
+   from declarative beat recipes so the templates themselves exercise deterministic geometry. */
+function makeVectorShowcaseTemplate(opts: {
+  id: string; label: string; tagline: string; aspectRatio: '16:9' | '9:16' | '1:1';
+  accent: string; secondary: string; titles: string[]; family: 'geometry' | 'writing' | 'data';
+}): StarterTemplate {
+  const primitives = opts.family === 'geometry'
+    ? ['line', 'circle', 'triangle', 'star', 'ring', 'spiral', 'wave', 'heart', 'roundedRectangle', 'polygon', 'speechBubble', 'ellipse', 'path', 'star'] as const
+    : opts.family === 'writing'
+    ? ['wave', 'path', 'line', 'heart', 'spiral', 'roundedRectangle', 'star', 'path', 'ring', 'wave', 'path', 'circle', 'line'] as const
+    : ['line', 'wave', 'ring', 'polygon', 'circle', 'star', 'spiral', 'ellipse', 'ring', 'wave', 'polygon', 'circle', 'star', 'path', 'ring'] as const;
+  const beats = opts.titles.map((title, i) => {
+    const isVertical = opts.aspectRatio === '9:16';
+    const primitive = primitives[i % primitives.length];
+    const final = i === opts.titles.length - 1;
+    const vectorPathData = primitive === 'path'
+      ? (opts.family === 'writing' ? 'M 5 62 C 18 18 28 84 42 44 C 54 10 64 78 78 38 C 86 20 91 30 96 18' : 'M 8 72 C 18 16 42 12 50 50 C 58 88 82 84 92 28')
+      : '';
+    return {
+      id: `${opts.id}-b${i + 1}`,
+      role: final ? 'cta' : i === 0 ? 'hook' : i < 4 ? 'premise' : i < 10 ? 'mechanism' : 'consequence',
+      durationSec: final ? 4.4 : 3.8 + (i % 3) * 0.15,
+      transitionOut: final ? 'blurCrossfade' : i % 2 ? 'magicMoveMorph' : 'baselineMaskWipe',
+      voiceoverLine: title,
+      camera: { preset: final ? 'frontClean' : i % 3 === 0 ? 'gentleDrift' : 'frontClean', pitchX: 0, yawY: 0, rollZ: 0, zoom: 1, dof: 0.1 },
+      layers: [
+        {
+          id: `${opts.id}-v${i + 1}`, kind: 'vector', name: `${title} Vector`,
+          vectorPrimitive: primitive, vectorPathData,
+          vectorFill: { kind: primitive === 'line' || primitive === 'wave' || primitive === 'spiral' || primitive === 'path' ? 'none' : 'linearGradient', color: opts.accent, secondaryColor: opts.secondary, angleDeg: i * 23, opacity: 0.92 },
+          vectorStroke: { kind: 'solid', color: opts.accent, secondaryColor: opts.secondary, angleDeg: 0, opacity: 1 },
+          vectorStrokeWidth: 1.8 + (i % 3) * 0.7, vectorTrimAnimated: true,
+          vectorPoints: 5 + (i % 6), vectorInnerRadius: 0.36 + (i % 3) * 0.1,
+          vectorRepeaterCopies: opts.family === 'geometry' && i % 4 === 2 ? 8 : opts.family === 'data' && i % 3 === 1 ? 6 : 1,
+          vectorRepeaterRotation: opts.family === 'geometry' ? 17 : 11,
+          vectorRepeaterScale: 0.96, vectorRepeaterOpacityEnd: 0.25,
+          vectorSemanticParts: [opts.family, primitive, `beat-${i + 1}`],
+          x: isVertical ? 50 : i % 2 ? 72 : 28, y: isVertical ? 58 : 52, z: 12,
+          widthPct: isVertical ? 72 : 38, heightScale: 1.3, entrance: 'focusPull', morphId: `${opts.family}-signal`,
+          soundCue: i % 3 === 0 ? 'softWhoosh' : 'tactileTap',
+        },
+        {
+          id: `${opts.id}-t${i + 1}`, kind: 'text', name: 'Capability Title', text: title,
+          textRole: final ? 'hero' : i === 0 ? 'hero' : 'title', x: isVertical ? 50 : i % 2 ? 27 : 72,
+          y: isVertical ? 22 : 42, z: 24, widthPct: isVertical ? 82 : 39,
+          align: isVertical || final ? 'center' : 'left', fontSizeMu: final ? 6.8 : 4.8,
+          fontWeight: final ? 800 : 650, colorTone: 'primary', entrance: i % 2 ? 'wordStagger' : 'editorialMaskSlide',
+        },
+        {
+          id: `${opts.id}-s${i + 1}`, kind: 'text', name: 'Editable Recipe',
+          text: `EDITABLE · AGENT READY · ${primitive.toUpperCase()} · ${i + 1}/${opts.titles.length}`,
+          textRole: 'monoLabel', x: isVertical ? 50 : i % 2 ? 27 : 72, y: isVertical ? 35 : 65,
+          z: 20, widthPct: isVertical ? 76 : 38, align: isVertical ? 'center' : 'left', fontSizeMu: 1.75,
+          fontWeight: 500, colorTone: 'secondary', entrance: 'typewriter', delaySec: 0.22,
+        },
+      ],
+    };
+  });
+  return {
+    id: opts.id, label: opts.label, tagline: opts.tagline,
+    doc: parseStarterDoc({
+      title: opts.label, templateId: opts.id, renderMode: 'hybridCinema',
+      format: { aspectRatio: opts.aspectRatio, resolutionTier: '1080p', fps: 30, posterizeFps: 0, seamlessLoop: false },
+      audio: { soundPack: 'cleanGlass', sfxEnabled: true, musicBed: opts.family === 'writing' ? 'lofiChord' : opts.family === 'data' ? 'electricChill' : 'analogGroove', musicEnabled: true, musicVolume: 0.3, bpm: 120, voiceoverEnabled: false },
+      brandKit: { name: opts.label, accent: opts.accent, secondary: opts.secondary },
+      background: { family: opts.family === 'writing' ? 'materialStock' : 'grid', preset: opts.family === 'writing' ? 'cottonRagWatercolor' : opts.family === 'data' ? 'dotMatrixMargin' : 'perspectiveHorizonGrid', stageMood: opts.family === 'writing' ? 'warmPaper' : 'obsidianInk', lightingRig: 'softboxCyclorama', floorReflection: false, textZoneClearMask: true, counterLightTone: 'brand' },
+      typography: { archetype: opts.family === 'writing' ? 'humanistCreator' : opts.family === 'data' ? 'systemsMono' : 'geometricModern', entranceMode: 'wordBlurRise', enableText3DHero: false },
+      beats,
+    }),
+  };
+}
+
+STARTER_TEMPLATES.push(
+  makeVectorShowcaseTemplate({
+    id: 'm2-vector-signal-story-16x9', label: 'Signal Becomes Story',
+    tagline: '16:9 · 14 Beats · Vector Construction, Boolean Forms, Modifiers & Identity', aspectRatio: '16:9',
+    accent: '#FF5B5B', secondary: '#56D9E8', family: 'geometry',
+    titles: ['One Point Starts Everything', 'A Line Learns Direction', 'Primitives Become Language', 'Boolean Geometry Builds Meaning', 'Corners Learn to Breathe', 'One Shape Becomes a System', 'Paths Draw Themselves', 'Geometry Writes a Signature', 'Negative Space Makes the Mark', 'A Symbol Becomes Identity', 'Identity Learns Motion', 'Motion Enters Dimension', 'Every Part Stays Editable', 'DRAW IT. BUILD IT. MOVE IT.'],
+  }),
+  makeVectorShowcaseTemplate({
+    id: 'm2-vector-written-alive-9x16', label: 'Written Alive',
+    tagline: '9:16 · 13 Beats · Handwriting, Lettering, Kinetic Type & Editorial Motion', aspectRatio: '9:16',
+    accent: '#E44C7A', secondary: '#385A78', family: 'writing',
+    titles: ['Words Can Have a Pulse', 'The Stroke Remembers the Hand', 'Pressure Changes Character', 'Speed Leaves a Signature', 'Letters Become Shapes', 'Shapes Become a Voice', 'Type Stretches With Meaning', 'Weight Lands on the Beat', 'A Sentence Finds Its Path', 'Annotations Join the Story', 'The Wordmark Draws Itself', 'Writing Becomes Motion', 'WRITE WHAT MOVES YOU'],
+  }),
+  makeVectorShowcaseTemplate({
+    id: 'm2-vector-data-orbit-1x1', label: 'Data in Orbit',
+    tagline: '1:1 · 15 Beats · Data Shapes, Procedural Systems, Audio Fields & Morphing', aspectRatio: '1:1',
+    accent: '#7CFFB2', secondary: '#6A8CFF', family: 'data',
+    titles: ['A Number Is Only the Beginning', 'Values Become Coordinates', 'Coordinates Become a Line', 'The Line Becomes an Area', 'An Area Becomes a Signal', 'One Signal Repeats', 'The Repeater Becomes a Field', 'The Field Avoids the Story', 'Sound Pushes the System', 'Data Changes the Geometry', 'Geometry Becomes a Diagram', 'The Diagram Becomes a Mark', 'The Mark Becomes a World', 'Every Frame Remains Deterministic', 'TURN INFORMATION INTO MOTION'],
+  })
+);
+
+
 /**
  * Creates a genuinely BLANK 1-beat empty canvas project for "+ New Motion Film"
  * (zero preset text, zero slop pills — ready for direct component adding, typing, or AI direction).

@@ -18,7 +18,7 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
   });
 
   it('1. upgrades all 6 starter templates to >=6-beat narrative films with 100/100 QA, 100% Safe Zone, bespoke widgets & voiceover lines', () => {
-    expect(STARTER_TEMPLATES.length).toBe(6);
+    expect(STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(9);
 
     for (const tpl of STARTER_TEMPLATES) {
       expect(tpl.doc.beats.length).toBeGreaterThanOrEqual(6);

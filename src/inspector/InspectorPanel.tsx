@@ -50,6 +50,7 @@ import {
   shapeKindSchema,
   stageMoodSchema,
   transitionPresetSchema,
+  vectorPrimitiveSchema,
   type AspectRatio,
   type BackgroundFamily,
   type BackgroundPreset,
@@ -63,6 +64,7 @@ import {
   type LayerExit,
   type LayerLoopMotion,
   type LayerSoundCue,
+  type VectorPrimitive,
   type LightingRig,
   type Material3DPreset,
   type RenderMode,
@@ -1202,6 +1204,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                         <option value="glass">Liquid Glass</option>
                       </select>
                     </div>
+                  </div>
+                )}
+
+                {selectedLayer.kind === 'vector' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div><label className="m2m-label">Vector Primitive</label><select className="m2m-select" value={selectedLayer.vectorPrimitive ?? 'path'} onChange={(e) => updateSelectedLayer('Changed vector primitive', { vectorPrimitive: e.target.value as VectorPrimitive })}>{vectorPrimitiveSchema.options.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
+                      <div><label className="m2m-label">Stroke Width</label><input className="m2m-input" type="number" min={0} max={24} step={0.2} value={selectedLayer.vectorStrokeWidth ?? 2} onChange={(e) => updateSelectedLayer('Changed vector stroke', { vectorStrokeWidth: Number(e.target.value) })} /></div>
+                    </div>
+                    <div><label className="m2m-label">SVG Path Data · 0–100 ViewBox</label><textarea className="m2m-input m2m-mono" rows={3} value={selectedLayer.vectorPathData ?? ''} placeholder="M 8 72 C 18 16 42 12 50 50..." onChange={(e) => updateSelectedLayer('Edited vector path', { vectorPathData: e.target.value })} /></div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                      <div><label className="m2m-label">Points</label><input className="m2m-input" type="number" min={3} max={64} value={selectedLayer.vectorPoints ?? 5} onChange={(e) => updateSelectedLayer('Changed vector points', { vectorPoints: Number(e.target.value) })} /></div>
+                      <div><label className="m2m-label">Copies</label><input className="m2m-input" type="number" min={1} max={128} value={selectedLayer.vectorRepeaterCopies ?? 1} onChange={(e) => updateSelectedLayer('Changed vector repeater', { vectorRepeaterCopies: Number(e.target.value) })} /></div>
+                      <div><label className="m2m-label">Copy °</label><input className="m2m-input" type="number" min={-360} max={360} value={selectedLayer.vectorRepeaterRotation ?? 0} onChange={(e) => updateSelectedLayer('Changed copy rotation', { vectorRepeaterRotation: Number(e.target.value) })} /></div>
+                    </div>
+                    <label className="m2m-check"><input type="checkbox" checked={Boolean(selectedLayer.vectorTrimAnimated)} onChange={(e) => updateSelectedLayer('Toggled vector draw-on', { vectorTrimAnimated: e.target.checked })} /> Animate path drawing</label>
                   </div>
                 )}
 

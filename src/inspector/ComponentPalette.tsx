@@ -172,6 +172,17 @@ export const ComponentPalette: React.FC = () => {
     });
   };
 
+  const handleAddVector = (primitive: 'path' | 'circle' | 'star' | 'wave' | 'spiral' | 'ring', label: string) => {
+    addLayerToSelectedBeat({
+      kind: 'vector', name: label, vectorPrimitive: primitive, widthPct: 48, heightScale: 1.2,
+      vectorFill: { kind: primitive === 'wave' || primitive === 'spiral' || primitive === 'path' ? 'none' : 'linearGradient', color: 'var(--m2m-accent)' , secondaryColor: 'var(--m2m-info)' , angleDeg: 35, opacity: 0.94 },
+      vectorStroke: { kind: 'solid', color: 'var(--m2m-accent)' , secondaryColor: 'var(--m2m-info)' , angleDeg: 0, opacity: 1 },
+      vectorStrokeWidth: 2.4, vectorTrimAnimated: true, vectorPoints: 5,
+      entrance: 'focusPull', soundCue: 'softWhoosh',
+    });
+    setInspectorTab('properties');
+  };
+
   const handleUploadLogoLayer = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -320,6 +331,18 @@ export const ComponentPalette: React.FC = () => {
               onClick={() => handleAddShape(sh.id, sh.label)}
             >
               <Box size={12} /> {sh.label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ marginTop: '10px' }} className="m2m-label">EDITABLE VECTOR STUDIO</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginTop: '6px' }}>
+          {[
+            ['path', 'Bezier Path'], ['circle', 'Vector Circle'], ['star', 'Parametric Star'],
+            ['wave', 'Draw-on Wave'], ['spiral', 'Vector Spiral'], ['ring', 'Gradient Ring'],
+          ].map(([id, label]) => (
+            <button key={id} type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: '11.5px' }} onClick={() => handleAddVector(id as 'path' | 'circle' | 'star' | 'wave' | 'spiral' | 'ring', label)}>
+              <Shapes size={12} /> {label}
             </button>
           ))}
         </div>

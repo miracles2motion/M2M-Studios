@@ -475,7 +475,9 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
       totalBeats,
       breathPause,
     });
-    const syncedSec = Math.min(28.0, Math.max(1.8, readFloor, voFloor));
+    // Auto-sync may extend a visual beat for speech, but must never shorten the user's
+    // authored visual timing (including long-form vector showcase pacing).
+    const syncedSec = Math.min(28.0, Math.max(1.8, preservedVisualSec, readFloor, voFloor));
 
     return {
       ...beat,

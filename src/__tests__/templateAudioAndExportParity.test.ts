@@ -105,7 +105,7 @@ function createRecordingCanvasCtx() {
 
 describe('Active Studio Audio Across Templates/Projects/Agent & 1:1 Stage-to-Export Parity', () => {
   it('1. enables mood-tailored soundPack + musicBed across all 6 STARTER_TEMPLATES with audible master mix output', () => {
-    expect(STARTER_TEMPLATES.length).toBe(6);
+    expect(STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(9);
     const sprite = buildMockSprite(12000);
 
     for (const tpl of STARTER_TEMPLATES) {
