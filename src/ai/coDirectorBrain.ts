@@ -518,6 +518,8 @@ export function buildSceneAwarenessSnapshot(
         lines.push(
           `  ${i + 1}. [UPLOADED LOGO]${selTag} name="${lyr.name}" (${geometryFacts}, intrinsicAspect=${lyr.logoAspectRatio?.toFixed(4) ?? 'measuring'}, ${boxStr}) — use LogoLayer with this exact persistent ID; the app already calculated maxSafeScale.`
         );
+      } else if (lyr.kind === 'vector') {
+        lines.push(`  ${i + 1}. [vector]${selTag} "${lyr.name}" (${geometryFacts}, ${boxStr}), primitive=${lyr.vectorPrimitive}, viewBox="${lyr.vectorViewBox}", fill=${JSON.stringify(lyr.vectorFill)}, stroke=${JSON.stringify(lyr.vectorStroke)}, mask=${lyr.vectorMaskMode}, symbolMaster=${lyr.vectorSymbolId ?? 'none'}, symbolSource=${lyr.vectorSymbolSourceId ?? 'none'}, semanticParts=${JSON.stringify(lyr.vectorSemanticParts)}. Use VectorLayer settings or transactional VectorEdit with this persistent id; preserve all unrequested properties.`);
       } else {
         lines.push(
           `  ${i + 1}. [${lyr.kind}]${selTag} shape="${lyr.shapeKind ?? lyr.name}" tone=${

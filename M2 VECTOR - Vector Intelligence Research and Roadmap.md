@@ -2116,8 +2116,8 @@ This template should ship with the feature and appear prominently on the landing
 
 ## Remaining Delivery Phases (updated after v0.07.66)
 
-1. **Phase 3 — Scene Intelligence & Agent Tool Contract (active):** exact canvas/layer/group bounds, intrinsic asset dimensions, safe-zone limits, collision facts, deterministic measurements supplied to Co-Director; next add iterative inspect → tool request → execute → verify loop.
-2. **Phase 4 — Vector Authoring Workbench:** node/Bezier editing, boolean operations, compound paths, masks, clipping, gradient handles, pen/pencil workflows, reusable symbols, and complete primitive controls for both human and Co-Director.
+1. **Phase 3 — Scene Intelligence & Agent Tool Contract (accepted):** exact canvas/layer/group bounds, intrinsic asset dimensions, safe-zone limits, collision facts, deterministic measurements supplied to Co-Director. Further autonomy-loop work remains assigned to Phase 9.
+2. **Phase 4 — Vector Authoring Workbench (implementation verified; final user acceptance pending):** node/Bezier editing, boolean operations, compound paths, masks, clipping, gradient handles, pen/pencil workflows, reusable symbols, and complete primitive controls for both human and Co-Director. See `PHASE 4 - VECTOR WORKBENCH ACCEPTANCE.md` for the single final acceptance handoff.
 3. **Phase 5 — Motion Systems:** keyframe timeline, graph editor, path motion, parent/child rigs, constraints, morph correspondence, repeaters, trim/effects, procedural modifiers, and agent-operable animation tools.
 4. **Phase 6 — Composition & Asset Intelligence:** nested comps, reusable components, group bounding boxes, responsive constraints, asset library/versioning, image/vector replacement, font/media preflight, and non-destructive revisions.
 5. **Phase 7 — Audio/Voice Intelligence:** finish every Audio-tab control, waveform editing, beat/transient analysis, ducking, per-layer cues, multilingual casting, pronunciation, timing repair, and deterministic final mix.
@@ -2140,3 +2140,11 @@ Intermediate commits may be shipped for engineering safety, but they are not use
 
 ### Phase 4 Delivery Rule Revision — 2026-11-29
 The user explicitly revised the delivery workflow: Phase 4 must now be completed as one continuous engineering pass rather than surfaced as a sequence of incremental internal releases. Do not send incremental completion updates or acceptance prompts. Finish the entire Phase 4 scope, fixtures, parity checks, full regression suite, production build, and security verification first; then provide the single final Co-Director acceptance prompt.
+
+### Phase 4 Engineering Handoff - 2026-12-01
+
+The working implementation now connects the visual drawing/node/gradient tools, inspector operations and Co-Director to shared validated vector commands. Bezier-aware geometry replaces anchor-only Boolean approximations. Agent serialization preserves full vector properties and persistent identity; incidental agent edits no longer reflow authored vectors. Masks, linked symbols, expanded primitive controls, editable SVG round trips and undo/cancellation are integrated rather than schema-only placeholders.
+
+The dedicated six-beat `phase4-workbench-lab` template exercises construction, nodes, compounds, masks, gradients and symbols. Verification includes the complete regression/build gate, desktop/mobile Chromium pointer and SVG/Canvas pixel checks, and a clean dependency audit. Input budgets and SVG active-content rejection are documented in README.
+
+This is the final implementation handoff, not user acceptance. Phase 4 remains open until `PHASE 4 - VECTOR WORKBENCH ACCEPTANCE.md` passes. No later phase is implicitly completed or started.

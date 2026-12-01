@@ -1,4 +1,5 @@
 import { z } from 'zod/v3';
+import { isSafeVectorColor, vectorPathError } from '../vector/pathValidation';
 
 /* ==========================================================================
    1. Aspect Ratios, Resolutions & Frame Rates (Even-Pixel H.264 Matrix)
@@ -353,18 +354,25 @@ export type ShapeKind = z.infer<typeof shapeKindSchema>;
 export const vectorPrimitiveSchema = z.enum([
   'path', 'line', 'rectangle', 'roundedRectangle', 'circle', 'ellipse', 'triangle',
   'polygon', 'star', 'arc', 'ring', 'spiral', 'wave', 'blob', 'heart', 'speechBubble',
+  'pie', 'capsule', 'diamond', 'trapezoid', 'parallelogram', 'chevron', 'cross', 'cloud', 'superellipse', 'arrow',
 ]);
 export type VectorPrimitive = z.infer<typeof vectorPrimitiveSchema>;
 
-export const vectorGradientStopSchema = z.object({ offset: z.number().min(0).max(1), color: z.string(), opacity: z.number().min(0).max(1).default(1) });
+const vectorColorSchema = z.string().refine(isSafeVectorColor, 'Use a CSS color, not an external paint URL.');
+const vectorPathDataSchema = z.string().max(24000).refine((value) => !vectorPathError(value), 'Invalid or over-budget SVG path.');
+export const vectorGradientStopSchema = z.object({ offset: z.number().min(0).max(1), color: vectorColorSchema, opacity: z.number().min(0).max(1).default(1) });
 
 export const vectorPaintSchema = z.object({
   kind: z.enum(['none', 'solid', 'linearGradient', 'radialGradient']).default('solid'),
-  color: z.string().default('#FFFFFF'),
-  secondaryColor: z.string().default('#7BC5D8'),
+  color: vectorColorSchema.default('#FFFFFF'),
+  secondaryColor: vectorColorSchema.default('#7BC5D8'),
   angleDeg: z.number().min(-360).max(360).default(0),
   opacity: z.number().min(0).max(1).default(1),
   stops: z.array(vectorGradientStopSchema).max(16).optional(),
+  startX: z.number().min(-4).max(4).optional(),
+  startY: z.number().min(-4).max(4).optional(),
+  endX: z.number().min(-4).max(4).optional(),
+  endY: z.number().min(-4).max(4).optional(),
 });
 export type VectorPaint = z.infer<typeof vectorPaintSchema>;
 
@@ -457,17 +465,24 @@ export const stageLayerSchema = z.object({
 
   // Kind === 'vector' — editable SVG-compatible geometry & live motion modifiers
   vectorPrimitive: vectorPrimitiveSchema.optional(),
-  vectorPathData: z.string().max(24000).optional(),
-  vectorClipPathData: z.string().max(24000).optional(),
-  vectorMaskMode: z.enum(['none', 'clip', 'alpha', 'inverted']).default('none'),
+  vectorPathData: vectorPathDataSchema.optional(),
+  vectorClipPathData: vectorPathDataSchema.optional(),
+  vectorFillRule: z.enum(['evenodd', 'nonzero']).default('evenodd'),
+  vectorNodeTypes: z.record(z.enum(['corner', 'smooth', 'symmetric'])).refine((nodes) => Object.keys(nodes).length <= 2048 && Object.keys(nodes).every((key) => /^\d+$/.test(key) && Number(key) < 2048), 'Invalid vector node indexes.').default({}),
+  vectorMaskMode: z.enum(['none', 'clip', 'alpha', 'luminance', 'inverted']).default('none'),
+  vectorMaskOpacity: z.number().min(0).max(1).default(1),
+  vectorMaskPaint: vectorPaintSchema.default({ color: '#FFFFFF' }),
   vectorSymbolId: z.string().max(120).optional(),
   vectorSymbolSourceId: z.string().max(120).optional(),
-  vectorViewBox: z.string().max(80).default('0 0 100 100'),
+  vectorSourceIds: z.array(z.string().max(120)).max(32).default([]),
+  vectorViewBox: z.string().max(80).refine((value) => { const n = value.trim().split(/[\s,]+/).map(Number); return n.length === 4 && n.every((v) => Number.isFinite(v) && Math.abs(v) <= 1e6) && n[2] > 0 && n[3] > 0; }, 'Use minX minY width height with positive dimensions.').default('0 0 100 100'),
   vectorFill: vectorPaintSchema.default({}),
   vectorStroke: vectorPaintSchema.default({ kind: 'none' }),
   vectorStrokeWidth: z.number().min(0).max(24).default(2),
   vectorStrokeLinecap: z.enum(['butt', 'round', 'square']).default('round'),
   vectorStrokeLinejoin: z.enum(['miter', 'round', 'bevel']).default('round'),
+  vectorMiterLimit: z.number().min(1).max(100).default(10),
+  vectorDashOffset: z.number().min(-10000).max(10000).default(0),
   vectorDashArray: z.string().max(80).default(''),
   vectorTrimStart: z.number().min(0).max(1).default(0),
   vectorTrimEnd: z.number().min(0).max(1).default(1),
@@ -475,6 +490,12 @@ export const stageLayerSchema = z.object({
   vectorPoints: z.number().min(3).max(64).default(5),
   vectorInnerRadius: z.number().min(0).max(1).default(0.48),
   vectorCornerRadius: z.number().min(0).max(50).default(0),
+  vectorOuterRadius: z.number().min(1).max(49).default(43),
+  vectorArcStart: z.number().min(-360).max(360).default(0),
+  vectorArcEnd: z.number().min(-360).max(720).default(270),
+  vectorTurns: z.number().min(0.25).max(12).default(3),
+  vectorWaves: z.number().min(0.25).max(12).default(2),
+  vectorAmplitude: z.number().min(0).max(45).default(25),
   vectorRepeaterCopies: z.number().int().min(1).max(128).default(1),
   vectorRepeaterRotation: z.number().min(-360).max(360).default(0),
   vectorRepeaterScale: z.number().min(0.1).max(2).default(1),

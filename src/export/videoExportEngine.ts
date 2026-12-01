@@ -1,4 +1,6 @@
 import JSZip from 'jszip';
+import { paintVectorCanvas, vectorPathLength } from '../vector/vectorRendering';
+import { resolveVectorSymbol } from '../vector/vectorScene';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import * as THREE from 'three';
 import {
@@ -1923,79 +1925,8 @@ function paintWidgetLayerCanvas(
   runBody(true, startX, cursorY);
 }
 
-function exportVectorPrimitivePath(layer: StageLayer): string {
-  if (layer.vectorPathData?.trim()) return layer.vectorPathData.trim();
-  const primitive = layer.vectorPrimitive ?? 'path';
-  const n = Math.max(3, Math.min(64, layer.vectorPoints ?? 5));
-  if (primitive === 'line') return 'M 8 50 L 92 50';
-  if (primitive === 'rectangle') return 'M 10 15 H 90 V 85 H 10 Z';
-  if (primitive === 'roundedRectangle') return 'M 22 14 H 78 Q 90 14 90 26 V 74 Q 90 86 78 86 H 22 Q 10 86 10 74 V 26 Q 10 14 22 14 Z';
-  if (primitive === 'circle') return 'M 50 8 A 42 42 0 1 1 49.99 8 Z';
-  if (primitive === 'ellipse') return 'M 50 18 A 42 32 0 1 1 49.99 18 Z';
-  if (primitive === 'triangle') return 'M 50 8 L 94 88 L 6 88 Z';
-  if (primitive === 'heart') return 'M 50 88 C 42 78 10 60 10 34 C 10 10 40 8 50 28 C 60 8 90 10 90 34 C 90 60 58 78 50 88 Z';
-  if (primitive === 'speechBubble') return 'M 12 14 H 88 Q 96 14 96 22 V 68 Q 96 76 88 76 H 42 L 22 92 L 28 76 H 12 Q 4 76 4 68 V 22 Q 4 14 12 14 Z';
-  if (primitive === 'wave') return 'M 4 52 C 18 12 32 92 48 52 S 78 12 96 52';
-  if (primitive === 'blob') return 'M 50 8 C 69 5 91 20 90 41 C 96 62 78 88 57 88 C 37 96 10 79 12 57 C 3 36 20 12 40 14 C 43 10 46 9 50 8 Z';
-  if (primitive === 'spiral') { const pts: string[] = []; for (let i = 0; i <= 90; i += 1) { const a = i * 0.28; const r = 1 + i * 0.48; pts.push(`${50 + Math.cos(a) * r},${50 + Math.sin(a) * r}`); } return `M ${pts.join(' L ')}`; }
-  if (primitive === 'ring') return 'M 50 5 A 45 45 0 1 1 49.99 5 M 50 25 A 25 25 0 1 0 50.01 25 Z';
-  const outer = 43; const inner = outer * (layer.vectorInnerRadius ?? 0.48); const count = primitive === 'star' ? n * 2 : n; const pts: string[] = [];
-  for (let i = 0; i < count; i += 1) { const a = -Math.PI / 2 + (Math.PI * 2 * i) / count; const r = primitive === 'star' && i % 2 ? inner : outer; pts.push(`${50 + Math.cos(a) * r},${50 + Math.sin(a) * r}`); }
-  return `M ${pts.join(' L ')} Z`;
-}
-
-const vectorPathLengthCache = new Map<string, number>();
 export function measureSvgPathLength(pathData: string): number {
-  const cached = vectorPathLengthCache.get(pathData); if (cached) return cached;
-  let length = 0;
-  if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
-    try { const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', pathData); const measured = path.getTotalLength(); if (Number.isFinite(measured) && measured > 0) length = measured; } catch { /* fallback below */ }
-  }
-  // Deterministic fallback for generated polyline primitives (notably spiral).
-  if (!(length > 0)) {
-    const pairs = [...pathData.matchAll(/(?:M|L)?\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/gi)].map((m) => [Number(m[1]), Number(m[2])]);
-    for (let i = 1; i < pairs.length; i++) length += Math.hypot(pairs[i][0] - pairs[i - 1][0], pairs[i][1] - pairs[i - 1][1]);
-  }
-  const safe = length > 0 ? length : 100; vectorPathLengthCache.set(pathData, safe); return safe;
-}
-
-function paintVectorLayerCanvas(ctx: CanvasRenderingContext2D, layer: StageLayer, bw: number, bh: number, progress: number): void {
-  if (typeof Path2D === 'undefined') return;
-  let path: Path2D;
-  const pathData = exportVectorPrimitivePath(layer);
-  try { path = new Path2D(pathData); } catch { return; }
-  const pathLength = measureSvgPathLength(pathData);
-  const vb = (layer.vectorViewBox ?? '0 0 100 100').trim().split(/[ ,]+/).map(Number);
-  const [vx, vy, vw, vh] = vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0 ? vb : [0, 0, 100, 100];
-  // SVG's default preserveAspectRatio is xMidYMid meet. Use one uniform scale
-  // and center the viewBox so Canvas export cannot stretch vectors to the layer box.
-  const viewScale = Math.min(bw / vw, bh / vh);
-  const fill = layer.vectorFill; const stroke = layer.vectorStroke;
-  const copies = Math.max(1, Math.min(128, layer.vectorRepeaterCopies ?? 1));
-  const makePaint = (paint: typeof fill): string | CanvasGradient => {
-    if (!paint || paint.kind === 'none' || !paint.color || paint.color === 'none') return 'rgba(0,0,0,0)';
-    if (paint.kind === 'solid') return paint.color;
-    const stops = paint.stops && paint.stops.length >= 2 ? [...paint.stops].sort((a, b) => a.offset - b.offset) : [{ offset: 0, color: paint.color }, { offset: 1, color: paint.secondaryColor || paint.color }];
-    if (paint.kind === 'radialGradient') { const g = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(bw, bh) * 0.5); for (const stop of stops) g.addColorStop(stop.offset, stop.color); return g; }
-    const a = ((paint.angleDeg ?? 0) * Math.PI) / 180; const dx = Math.cos(a) * bw * 0.5; const dy = Math.sin(a) * bh * 0.5; const g = ctx.createLinearGradient(-dx, -dy, dx, dy); for (const stop of stops) g.addColorStop(stop.offset, stop.color); return g;
-  };
-  const fillPaint = makePaint(fill); const strokePaint = makePaint(stroke);
-  for (let i = 0; i < copies; i += 1) {
-    const t = copies <= 1 ? 0 : i / (copies - 1); const repeatScale = Math.pow(layer.vectorRepeaterScale ?? 1, i);
-    ctx.save(); ctx.globalAlpha *= 1 + ((layer.vectorRepeaterOpacityEnd ?? 1) - 1) * t;
-    ctx.rotate((((layer.vectorRepeaterRotation ?? 0) * i) * Math.PI) / 180); ctx.scale(repeatScale, repeatScale);
-    ctx.scale(viewScale, viewScale); ctx.translate(-vx - vw / 2, -vy - vh / 2);
-    if (layer.vectorClipPathData && layer.vectorMaskMode !== 'none') { try { ctx.clip(new Path2D(layer.vectorClipPathData), 'evenodd'); } catch { /* invalid clip data is non-destructive */ } }
-    if (fill?.kind !== 'none' && fill?.color !== 'none') { ctx.save(); ctx.fillStyle = fillPaint; ctx.globalAlpha *= fill.opacity ?? 1; ctx.fill(path, 'evenodd'); ctx.restore(); }
-    if (stroke?.kind !== 'none' && stroke?.color !== 'none' && (layer.vectorStrokeWidth ?? 0) > 0) {
-      ctx.strokeStyle = strokePaint; ctx.lineWidth = layer.vectorStrokeWidth ?? 2; ctx.lineCap = layer.vectorStrokeLinecap ?? 'round'; ctx.lineJoin = layer.vectorStrokeLinejoin ?? 'round';
-      const trimStart = Math.max(0, Math.min(1, layer.vectorTrimStart ?? 0)); const target = Math.max(trimStart, Math.min(1, layer.vectorTrimEnd ?? 1)); const end = layer.vectorTrimAnimated ? trimStart + (target - trimStart) * progress : target;
-      if (layer.vectorDashArray) ctx.setLineDash(layer.vectorDashArray.split(/[ ,]+/).map(Number).filter((n) => Number.isFinite(n) && n >= 0));
-      else if (trimStart > 0 || end < 1 || layer.vectorTrimAnimated) ctx.setLineDash([Math.max(0.001, (end - trimStart) * pathLength), Math.max(0.001, (1 - end + trimStart) * pathLength)]);
-      ctx.lineDashOffset = -trimStart * pathLength; ctx.save(); ctx.globalAlpha *= stroke.opacity ?? 1; ctx.stroke(path); ctx.restore();
-    }
-    ctx.restore();
-  }
+  return vectorPathLength(pathData);
 }
 
 export function renderMotionDocSubframeToCtx(params: {
@@ -2352,14 +2283,15 @@ export function renderMotionDocSubframeToCtx(params: {
         localSec
       );
     } else if (effectiveLayer.kind === 'vector') {
+      const vectorLayer = resolveVectorSymbol(doc, effectiveLayer);
       // The Stage SVG has width:100% and derives its intrinsic height from viewBox.
       // Recreate that box here instead of using the generic safe-zone height estimate.
-      const vectorViewBox = (effectiveLayer.vectorViewBox ?? '0 0 100 100')
+      const vectorViewBox = (vectorLayer.vectorViewBox ?? '0 0 100 100')
         .trim().split(/[ ,]+/).map(Number);
       const vectorAspect = vectorViewBox.length === 4 && vectorViewBox.every(Number.isFinite) && vectorViewBox[2] > 0 && vectorViewBox[3] > 0
         ? vectorViewBox[3] / vectorViewBox[2]
         : 1;
-      paintVectorLayerCanvas(ctx, effectiveLayer, bw, bw * vectorAspect, localProgress);
+      paintVectorCanvas(ctx, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, localProgress, palette.fgAccent);
     } else if (effectiveLayer.kind === 'logo') {
       const url = effectiveLayer.logoDataUrl || effectiveBeatDoc.brandKit.customLogoDataUrl;
       const img = url ? loadedImages.get(url) : undefined;

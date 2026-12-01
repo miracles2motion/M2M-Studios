@@ -1,9 +1,12 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.7.79",
+  "version": "0.7.80",
   "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
   "type": "module",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
     "version:bump": "node scripts/bump-version.mjs patch",
@@ -15,6 +18,7 @@
     "check:tokens": "node scripts/check-tokens.mjs",
     "check:motion-qa": "node scripts/check-motion-qa.mjs",
     "test": "vitest run",
+    "test:browser": "playwright test",
     "check:all": "npm run typecheck && npm run check:tokens && npm run check:motion-qa && npm run test && vite build"
   },
   "dependencies": {
@@ -37,7 +41,8 @@
     "lucide-react": "^0.511.0",
     "mp4-muxer": "^5.2.1",
     "opentype.js": "^2.0.0",
-    "polygon-clipping": "^0.15.7",
+    "paper": "^0.17.0",
+    "paperjs-offset": "^2.2.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.18.7",
@@ -48,6 +53,7 @@
     "zustand": "^5.0.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
     "@types/node": "^22.15.21",
@@ -60,6 +66,6 @@
     "jsdom": "^26.1.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
-    "vitest": "^3.1.4"
+    "vitest": "^5.1.2"
   }
 }

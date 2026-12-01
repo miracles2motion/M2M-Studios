@@ -22,6 +22,7 @@ async function main() {
     server: { middlewareMode: true },
     appType: 'custom',
     logLevel: 'error',
+    optimizeDeps: { noDiscovery: true, include: [] },
   });
 
   let failed = false;

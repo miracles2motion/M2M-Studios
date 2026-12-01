@@ -1,5 +1,6 @@
 import { fitDocToSafeZone } from '../ops/safeZoneEngine';
 import { motionDocSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { createPhase4WorkbenchFixture } from '../vector/phase4Fixture';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
   return fitDocToSafeZone(motionDocSchema.parse(raw), {
@@ -2841,6 +2842,7 @@ function makeVectorShowcaseTemplate(opts: {
 }
 
 STARTER_TEMPLATES.push(
+  { id: 'phase4-workbench-lab', label: 'Vector Workbench Lab', tagline: 'Phase 4 - Curves, Boolean Geometry, Compound Paths, Masks, Gradients and Linked Symbols', doc: createPhase4WorkbenchFixture() },
   makeVectorShowcaseTemplate({
     id: 'm2-vector-signal-story-16x9', label: 'Signal Becomes Story',
     tagline: '16:9 · 14 Beats · Vector Construction, Boolean Forms, Modifiers & Identity', aspectRatio: '16:9',

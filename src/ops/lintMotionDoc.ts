@@ -195,6 +195,7 @@ export function lintMotionDoc(rawDoc: MotionDoc): QAReport {
     const contentLayers = beat.layers.filter((l) => l.kind !== 'shape');
     for (let i = 0; i < contentLayers.length; i++) {
       for (let j = i + 1; j < contentLayers.length; j++) {
+        if (contentLayers[i].kind === 'vector' && contentLayers[j].kind === 'vector' && contentLayers[i].groupId && contentLayers[i].groupId === contentLayers[j].groupId) continue;
         const a = estimateLayerBoxPct(contentLayers[i], doc.format.aspectRatio);
         const b = estimateLayerBoxPct(contentLayers[j], doc.format.aspectRatio);
         const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
@@ -423,6 +424,8 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
     // Layer-level typography, Anti-Grey-Orb, Golden 3D Font Law, and safe spatial bounds
     nextBeat.layers = nextBeat.layers.map((lyr) => {
       const patched = { ...lyr };
+      // Authored vector geometry is intentional. Only explicit vector/fit tools may reflow it.
+      if (patched.kind === 'vector') return patched;
 
       const ctaTextLayers = nextBeat.layers.filter((l) => l.kind === 'text');
 
@@ -567,6 +570,7 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
       nextBeat.layers[0].kind === 'text' &&
       nextBeat.layers[1].kind !== 'text' &&
       nextBeat.layers[1].kind !== 'shape' &&
+      nextBeat.layers[1].kind !== 'vector' &&
       Math.abs(nextBeat.layers[0].x - 50) <= 6 &&
       Math.abs(nextBeat.layers[1].x - 50) <= 6 &&
       nextBeat.layers[0].y < 38 &&
@@ -593,7 +597,7 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
     // 2D Bounding-Box Gutter & Vertical Stack De-Collision Solver!
     const contentIndices = nextBeat.layers
       .map((l, i) => ({ l, i }))
-      .filter(({ l }) => l.kind !== 'shape');
+      .filter(({ l }) => l.kind !== 'shape' && l.kind !== 'vector');
 
     // (a) Enforce clean center gutter on widescreen split beats (`left <= 47.5%`, `right >= 53.5%`)
     if (isWideFormat && contentIndices.length >= 2) {
@@ -734,13 +738,14 @@ export function healAndLintAIDoc(candidateRaw: MotionDoc, baseDoc?: MotionDoc): 
     }
 
     // Enforce aspect-ratio-aware Safe Zone Envelope (including automatic element resizing if needed!)
-    const safeFit = fitBeatToSafeZone(nextBeat, doc.format.aspectRatio, {
+    const vectorLocks = new Map(nextBeat.layers.filter((layer) => layer.kind === 'vector').map((layer) => [layer.id, layer.locked]));
+    const safeFit = fitBeatToSafeZone({ ...nextBeat, layers: nextBeat.layers.map((layer) => layer.kind === 'vector' ? { ...layer, locked: true } : layer) }, doc.format.aspectRatio, {
       allowResize: true,
       respectLocks: true,
       decollide: true,
     });
     if (safeFit.changedLayers > 0) {
-      nextBeat.layers = safeFit.beat.layers;
+      nextBeat.layers = safeFit.beat.layers.map((layer) => layer.kind === 'vector' ? { ...layer, locked: vectorLocks.get(layer.id) ?? false } : layer);
       const env = getSafeZoneEnvelope(doc.format.aspectRatio);
       autoHealed.push(
         `Beat ${idx + 1}: fitted ${safeFit.changedLayers} layer(s) into ${doc.format.aspectRatio} Safe Zone (X ${env.left}%–${env.right}%, Y ${env.top}%–${env.bottom}%)`

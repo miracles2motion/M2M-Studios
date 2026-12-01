@@ -175,8 +175,8 @@ export const ComponentPalette: React.FC = () => {
   const handleAddVector = (primitive: 'path' | 'circle' | 'star' | 'wave' | 'spiral' | 'ring', label: string) => {
     addLayerToSelectedBeat({
       kind: 'vector', name: label, vectorPrimitive: primitive, widthPct: 48, heightScale: 1.2,
-      vectorFill: { kind: primitive === 'wave' || primitive === 'spiral' || primitive === 'path' ? 'none' : 'linearGradient', color: 'var(--m2m-accent)' , secondaryColor: 'var(--m2m-info)' , angleDeg: 35, opacity: 0.94 },
-      vectorStroke: { kind: 'solid', color: 'var(--m2m-accent)' , secondaryColor: 'var(--m2m-info)' , angleDeg: 0, opacity: 1 },
+      vectorFill: { kind: primitive === 'wave' || primitive === 'spiral' || primitive === 'path' ? 'none' : 'linearGradient', color: activeProject.doc.brandKit.accent, secondaryColor: activeProject.doc.brandKit.secondary, angleDeg: 35, opacity: 0.94 },
+      vectorStroke: { kind: 'solid', color: activeProject.doc.brandKit.accent, secondaryColor: activeProject.doc.brandKit.secondary, angleDeg: 0, opacity: 1 },
       vectorStrokeWidth: 2.4, vectorTrimAnimated: true, vectorPoints: 5,
       entrance: 'focusPull', soundCue: 'softWhoosh',
     });

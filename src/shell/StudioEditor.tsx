@@ -182,6 +182,11 @@ export const StudioEditor: React.FC = () => {
 
       if (!inInput && !editingLayerId && selectedLayerId && (e.key === 'Delete' || e.key === 'Backspace')) {
         e.preventDefault();
+        const state = useStudioStore.getState();
+        if (state.vectorMode && state.vectorTool === 'node' && state.vectorSelectedNodes.length) {
+          state.executeVectorCommand('deleteNode', { nodes: state.vectorSelectedNodes });
+          return;
+        }
         deleteSelectedLayer();
       }
     };

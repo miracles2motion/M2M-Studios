@@ -103,6 +103,9 @@ export function enforceNonDestructivePatch(candidate: MotionDoc, base: MotionDoc
   const candidateIds = new Set(candidate.beats.flatMap((beat) => beat.layers.map((layer) => layer.id)));
   const missing = base.beats.flatMap((beat) => beat.layers.filter((layer) => !candidateIds.has(layer.id)));
   if (missing.length === 0) return { doc: candidate, rejected: false, reason: '' };
+  const vectorIntent = /\b(union|unite|subtract|intersect|exclude|xor|divide|trim|merge|compound|join|mask|clip|combine|cut|punch|hole|weld)\b/i.test(prompt);
+  const consumed = new Set(candidate.beats.flatMap((beat) => beat.layers.flatMap((layer) => layer.vectorSourceIds ?? [])));
+  if (vectorIntent && missing.every((layer) => layer.kind === 'vector' && !layer.locked && consumed.has(layer.id))) return { doc: candidate, rejected: false, reason: '' };
   const protectedMissing = missing.filter((layer) => layer.kind === 'logo' || layer.kind === 'vector' || Boolean(layer.groupId));
   const names = (protectedMissing.length > 0 ? protectedMissing : missing).slice(0, 3).map((layer) => layer.name).join(', ');
   return {

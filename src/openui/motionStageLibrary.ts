@@ -10,6 +10,8 @@ import {
   type ParseResult,
 } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
+import { applyVectorCommand, vectorCommandSchema } from '../vector/vectorCommands';
+import { synchronizeVectorSymbols } from '../vector/vectorScene';
 import { computeVoiceoverAutoSyncDoc } from '../audio/eventsBus';
 import { resolveStudioVoiceProfile } from '../audio/voiceCatalog';
 import { healAndLintAIDoc, type QAReport } from '../ops/lintMotionDoc';
@@ -287,14 +289,22 @@ export const LogoLayerComp = defineComponent({
 
 export const VectorLayerComp = defineComponent({
   name: 'VectorLayer',
-  description: 'Editable SVG-compatible vector geometry. primitive: path|line|rectangle|roundedRectangle|circle|ellipse|triangle|polygon|star|arc|ring|spiral|wave|blob|heart|speechBubble. pathData accepts normalized SVG path data in a 0 0 100 100 viewBox. Supports solid/gradient fill and stroke, trim-path draw-on, points/innerRadius, and deterministic repeaters.',
+  description: `Editable SVG-compatible geometry. primitive: ${vectorPrimitiveSchema.options.join('|')}. pathData is SVG geometry. The optional final settings string is authoritative StageLayer JSON: preserve exact persistent id, vectorViewBox, vectorFill/vectorStroke/vectorMaskPaint (kind, color, secondaryColor, angleDeg, opacity, stops [{offset,color,opacity}], startX/startY/endX/endY), vectorClipPathData, vectorMaskMode/Opacity, vectorNodeTypes, vectorFillRule, vectorStrokeWidth/Linecap/Linejoin, vectorMiterLimit, vectorDashArray/Offset, vectorTrimStart/End/Animated, vectorPoints/InnerRadius/OuterRadius/CornerRadius, vectorArcStart/End, vectorTurns/Waves/Amplitude, vectorRepeaterCopies/Rotation/Scale/OpacityEnd, vectorSymbolId/SourceId and layer transforms.`,
   props: z.object({
     primitive: z.string(), pathData: z.string().optional(), x: z.number().optional(), y: z.number().optional(),
     widthPct: z.number().optional(), fillColor: z.string().optional(), fillColor2: z.string().optional(),
     strokeColor: z.string().optional(), strokeWidth: z.number().optional(), trimAnimated: z.boolean().optional(),
     points: z.number().optional(), innerRadius: z.number().optional(), copies: z.number().optional(),
     copyRotation: z.number().optional(), copyScale: z.number().optional(),
+    settings: z.string().max(100000).optional().describe('Authoritative JSON object of StageLayer properties. Preserve the persistent id and all unrequested properties. Supports every vector paint (kind/color/secondaryColor/angleDeg/opacity/stops/startX/startY/endX/endY), viewBox, fill rule, nodes, caps/joins/miter/dashes, trim, primitive parameters, masks, symbols, transforms and motion property.'),
   }),
+  component: noopRenderer,
+});
+
+export const VectorEditComp = defineComponent({
+  name: 'VectorEdit',
+  description: 'Transactional vector operation shared with the human editor. operation: set|convert|union|subtract|intersect|exclude|divide|trim|merge|compound|release|join|split|outline|offset|repair|round|insertNode|deleteNode|moveNode|moveHandle|nodeType|alignNodes|reverse|simplify|open|close|flipHorizontal|flipVertical|rotate|normalize|mask|unmask|createSymbol|createInstance|detachSymbol. layerIds are persistent vector ids in selection order (base first, cutter/mask second). options is a JSON object: patch, node, nodes, x, y, handle(in|out), nodeType(corner|smooth|symmetric), alignment(x|y|distributeX|distributeY), tolerance, distance, radius, degrees, close, maskMode or symbolId. Add the operation reference to MotionVideo vectorEdits (8th argument). Invalid or locked edits reject the whole transaction.',
+  props: z.object({ operation: z.string(), layerIds: z.array(z.string()), options: z.string().max(100000).optional() }),
   component: noopRenderer,
 });
 
@@ -350,6 +360,7 @@ export const MotionVideoComp = defineComponent({
     audioMix: z.optional(AudioMixComp.ref),
     safeZoneFit: z.optional(SafeZoneFitComp.ref),
     voiceConfig: z.optional(VoiceConfigComp.ref),
+    vectorEdits: z.array(VectorEditComp.ref).max(32).optional(),
   }),
   component: noopRenderer,
 });
@@ -373,6 +384,7 @@ export const motionStageLibrary = createLibrary({
     ShapeLayerComp,
     LogoLayerComp,
     VectorLayerComp,
+    VectorEditComp,
   ],
   componentGroups: [
     {
@@ -390,7 +402,7 @@ export const motionStageLibrary = createLibrary({
     },
     {
       name: 'Freeform Stage Layers',
-      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'Model3DLayer', 'ShapeLayer', 'LogoLayer', 'VectorLayer'],
+      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'Model3DLayer', 'ShapeLayer', 'LogoLayer', 'VectorLayer', 'VectorEdit'],
     },
   ],
 });
@@ -420,6 +432,7 @@ export function buildMotionStageSystemPrompt(opts: {
       preamble:
         'You are the M2M Studio Creative Director & Cinematographer. Output ONLY pure OpenUI Lang statements (no markdown prose outside code, no JSON blobs). Put `root = MotionVideo(...)` and `cfg = StageConfig(...)` FIRST at the top of your output so progressive streaming locks the full beat list immediately.',
       additionalRules: [
+        'VECTOR WORKBENCH PARITY: VectorLayer settings is authoritative validated StageLayer JSON; preserve exact persistent ids and all unrequested vector properties. Never reconstruct a vector with a reduced preset to edit another property. For geometry operations use VectorEdit, not guessed paths: edit = VectorEdit("union", ["persistent-base-id", "persistent-cutter-id"], "{}"); nofit = SafeZoneFit("", false); root = MotionVideo("Project title", cfg, [b1], palette, audio, nofit, voice, [edit]). Retain EVERY existing beat reference in root. Use set with {"patch":{...}} for precise property changes, masks, gradients and primitive parameters. Symbol instances share master geometry and paint; detach before structural edits. Never claim an operation succeeded if it was rejected.',
         'ATMOSPHERE & BACKGROUND VARIETY LAW (CRITICAL — NEVER REPEAT THE SAME BACKGROUND TWICE!): We have 12 distinct stageMood color worlds ("midnightNavy", "emeraldNocturne", "espressoVelvet", "cyberViolet", "crimsonNoir", "studioCyclorama", "editorialIvory", "alabasterGrid", "brandWash", "mineralSlate", "obsidianInk", "warmPaper") and 33 backgrounds across 5 families. Match the mood & ground creatively to each specific brief: e.g. History / War / Heritage -> "espressoVelvet" + "lineEngraving" or "editorialIvory" + "topographicSeismic"; Beauty / Fashion / Luxury / Launch -> "crimsonNoir" + "waterCaustics" or "studioCyclorama" + "cottonRagWatercolor"; Global Cloud / Network / Infra -> "midnightNavy" + "dottedGlobe3D" or "gridPulseBeams"; Finance / Wealth / Growth -> "emeraldNocturne" + "concentricArcs" or "flutedGlassRefraction"; AI / Creative / Futurism -> "cyberViolet" + "auroraCurtains" or "perspectiveHorizonGrid". NEVER lazily copy "silkFolds" or "swissHairlineGrid" from an existing blank state!',
         'CHOREOGRAPHY, TWO-TIER SUBTITLE & ZERO-OVERLAP SPATIAL LAW: On widescreen ("16:9", "5:4", "4:3"), keep Left Column at x=27, widthPct=40, align="left" (if 1 headline only: y=48, fontSizeMu=6.0; if Headline + Factual Subtitle: Headline at y=33, fontSizeMu=5.8 and Subtitle at y=61, fontSizeMu=2.35, colorTone="secondary", entrance="wordBlurRise") paired with Right Column WidgetLayer/Model3DLayer at x=74, y=50, widthPct=38, scale=1.05, entrance="slideRight" or "popSpring". Keep widget items concise (2-4 words per pill, max 4 items) so text never spills past parent card edges! On vertical ("9:16", "4:5"), stack Headline at x=50, y=22, widthPct=84, Subtitle at x=50, y=39, widthPct=82, fontSizeMu=2.35, and Widget/3D at x=50, y=68, widthPct=82.',
         'SAFE ZONE & CROSS-ORIENTATION LAW (CRITICAL): Every layer’s FULL rendered bounding box [left..right%, top..bottom%] (accounting for widthPct, fontSizeMu, heightScale, and scale!) MUST stay inside the orientation Safe Zone: 9:16 -> X=[7%..93%], Y=[11%..82%] (never place widgets or text below y=69% on 9:16 because the bottom 18% is TikTok/Reels UI!); 16:9 -> X=[7%..93%], Y=[10%..88%] (remember 16:9 has shorter pixel height so widgets & multi-line text occupy ~1.8x more vertical %!); 1:1 -> X=[8%..92%], Y=[9%..89%]; 4:5 -> X=[7%..93%], Y=[9%..87%]. You can invoke `sf = SafeZoneFit("all", true)` in any patch to run the deterministic Safe-Zone Auto-Fit & Resize Solver across the film.',
@@ -604,7 +617,7 @@ export function docToOpenUILang(doc: MotionDoc): string {
       } else if (lyr.kind === 'logo') {
         lines.push(`${lId} = LogoLayer(${q(lyr.name)}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${n1(lyr.scale)}, ${n1(lyr.rotationDeg)}, ${n1(lyr.opacity)})`);
       } else if (lyr.kind === 'vector') {
-        lines.push(`${lId} = VectorLayer(${q(lyr.vectorPrimitive ?? 'path')}, ${q(lyr.vectorPathData ?? '')}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.vectorFill?.color ?? 'currentColor')}, ${q(lyr.vectorFill?.secondaryColor ?? '')}, ${q(lyr.vectorStroke?.color ?? '')}, ${n1(lyr.vectorStrokeWidth ?? 2)}, ${Boolean(lyr.vectorTrimAnimated)}, ${lyr.vectorPoints ?? 5}, ${n1(lyr.vectorInnerRadius ?? 0.48)}, ${lyr.vectorRepeaterCopies ?? 1}, ${n1(lyr.vectorRepeaterRotation ?? 0)}, ${n1(lyr.vectorRepeaterScale ?? 1)})`);
+        lines.push(`${lId} = VectorLayer(${q(lyr.vectorPrimitive ?? 'path')}, ${q(lyr.vectorPathData ?? '')}, ${n1(lyr.x)}, ${n1(lyr.y)}, ${n1(lyr.widthPct)}, ${q(lyr.vectorFill?.color ?? 'currentColor')}, ${q(lyr.vectorFill?.secondaryColor ?? '')}, ${q(lyr.vectorStroke?.color ?? '')}, ${n1(lyr.vectorStrokeWidth ?? 2)}, ${Boolean(lyr.vectorTrimAnimated)}, ${lyr.vectorPoints ?? 5}, ${n1(lyr.vectorInnerRadius ?? 0.48)}, ${lyr.vectorRepeaterCopies ?? 1}, ${n1(lyr.vectorRepeaterRotation ?? 0)}, ${n1(lyr.vectorRepeaterScale ?? 1)}, ${q(JSON.stringify(lyr))})`);
       } else if (lyr.kind === 'model3d') {
         const tone3d = lyr.colorTone === 'primary' ? 'accent' : lyr.colorTone;
         lines.push(
@@ -712,7 +725,8 @@ function mapLayerNode(
   beatIndex: number,
   layerIndex: number,
   allLayerNodes: ElementNode[],
-  aspect: AspectRatio
+  aspect: AspectRatio,
+  previous?: StageLayer
 ): StageLayer | null {
   const p = node.props;
   const totalLayersInBeat = allLayerNodes.length;
@@ -1007,12 +1021,15 @@ function mapLayerNode(
   }
 
   if (node.typeName === 'VectorLayer') {
+    const settings = typeof p.settings === 'string' && p.settings.trim() ? stageLayerSchema.partial().strict().parse(JSON.parse(p.settings)) : {};
+    if (typeof p.settings === 'string' && p.settings.trim()) return stageLayerSchema.parse({ ...(previous?.kind === 'vector' ? previous : {}), ...settings, id: settings.id ?? (previous?.kind === 'vector' ? previous.id : id), kind: 'vector' });
     const primitive: VectorPrimitive = pickEnum(vectorPrimitiveSchema.options, p.primitive, 'path');
     const fillColor = typeof p.fillColor === 'string' && p.fillColor ? p.fillColor : 'currentColor';
     const fillColor2 = typeof p.fillColor2 === 'string' ? p.fillColor2 : '';
     const strokeColor = typeof p.strokeColor === 'string' ? p.strokeColor : '';
     return stageLayerSchema.parse({
-      id, kind: 'vector', name: `${primitive} Vector`, vectorPrimitive: primitive,
+      ...(previous?.kind === 'vector' ? previous : {}),
+      id: previous?.kind === 'vector' ? previous.id : id, name: previous?.name ?? `${primitive} Vector`, vectorPrimitive: primitive,
       vectorPathData: typeof p.pathData === 'string' ? p.pathData : '', x, y, z,
       widthPct: typeof p.widthPct === 'number' ? p.widthPct : 48,
       vectorFill: fillColor ? { kind: fillColor2 ? 'linearGradient' : 'solid', color: fillColor, secondaryColor: fillColor2 || fillColor } : { kind: 'none' },
@@ -1025,6 +1042,8 @@ function mapLayerNode(
       vectorRepeaterRotation: typeof p.copyRotation === 'number' ? p.copyRotation : 0,
       vectorRepeaterScale: typeof p.copyScale === 'number' ? p.copyScale : 1,
       entrance: 'popSpring', easing: commonEasing, loopMotion: commonLoopMotion, exitAnimation: commonExitAnimation,
+      ...settings,
+      kind: 'vector',
     });
   }
 
@@ -1072,7 +1091,7 @@ export interface OpenUICompileResult {
  * Compiles full or surgical-patch OpenUI Lang text into a validated, QA-healed `MotionDoc`.
  * Supports progressive streaming (`streaming: true`) as well as final transactional commit!
  */
-export function compileOpenUILangToDoc(opts: {
+function compileOpenUILangToDocUnsafe(opts: {
   rawModelOutput: string;
   baseDoc: MotionDoc;
   isPatch?: boolean;
@@ -1479,7 +1498,7 @@ export function compileOpenUILangToDoc(opts: {
     );
     const rawLayerEls = Array.isArray(bp.layers) ? bp.layers.filter(isElementNode) : [];
     const mappedLayers: StageLayer[] = rawLayerEls
-      .map((lEl, lIdx) => mapLayerNode(lEl, bIdx, lIdx, rawLayerEls, aspect))
+      .map((lEl, lIdx) => mapLayerNode(lEl, bIdx, lIdx, rawLayerEls, aspect, priorBeat?.layers.find((layer) => layer.id === lEl.statementId) ?? priorBeat?.layers[lIdx]))
       .filter((x): x is StageLayer => x !== null)
       .map((layer) => {
         const baseLayers = opts.baseDoc.beats.flatMap((candidate) => candidate.layers);
@@ -1647,6 +1666,18 @@ export function compileOpenUILangToDoc(opts: {
     candidateDoc = computeVoiceoverAutoSyncDoc(candidateDoc);
   }
 
+  for (const layer of opts.baseDoc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.kind === 'vector' && layer.locked)) {
+    const next = candidateDoc.beats.flatMap((beat) => beat.layers).find((candidate) => candidate.id === layer.id);
+    if (JSON.stringify(next) !== JSON.stringify(layer)) throw new Error(`Unlock ${layer.name} before changing or deleting it.`);
+  }
+  if (!opts.streaming && Array.isArray(rootProps.vectorEdits)) {
+    for (const edit of rootProps.vectorEdits.filter(isElementNode)) {
+      const operation = vectorCommandSchema.parse({ operation: edit.props.operation, layerIds: edit.props.layerIds, options: typeof edit.props.options === 'string' ? JSON.parse(edit.props.options) : {} });
+      candidateDoc = applyVectorCommand(candidateDoc, operation);
+    }
+  }
+  candidateDoc = synchronizeVectorSymbols(candidateDoc, opts.baseDoc);
+
   // Check if AI explicitly invoked `SafeZoneFit(scope, allowResize)`
   const safeFitNode = isElementNode(rootProps.safeZoneFit) ? rootProps.safeZoneFit : null;
   let explicitSafeScope: string | null =
@@ -1701,4 +1732,14 @@ export function compileOpenUILangToDoc(opts: {
       reasoningCharsStripped,
     },
   };
+}
+
+export function compileOpenUILangToDoc(opts: Parameters<typeof compileOpenUILangToDocUnsafe>[0]): OpenUICompileResult {
+  try { return compileOpenUILangToDocUnsafe(opts); }
+  catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid vector transaction.';
+    return { ok: false, mergedSource: docToOpenUILang(opts.baseDoc), doc: null, qa: null,
+      parseResult: createParser(motionStageJsonSchema, 'MotionVideo').parse(''),
+      telemetry: { validStatements: 0, recoveredStatements: 0, syntaxWarnings: [message], unknownComponents: [], autoHealed: [], rejectedOps: [message], reasoningCharsStripped: 0 } };
+  }
 }

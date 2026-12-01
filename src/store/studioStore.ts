@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
+import { synchronizeVectorSymbols } from '../vector/vectorScene';
 import {
   computeEffectivePlaybackDurationSec,
   ensureActiveDocAudio,
@@ -361,6 +363,13 @@ export interface StudioState {
   isMultiSelectMode: boolean;
   editingLayerId: string | null;
   dragStartDocSnapshot: MotionDoc | null;
+  vectorMode: boolean;
+  vectorTool: 'select' | 'node' | 'pen' | 'pencil' | 'gradient';
+  vectorSelectedNodes: number[];
+  vectorContinueLayerId: string | null;
+  vectorPaintTarget: 'fill' | 'stroke';
+  vectorSnap: boolean;
+  vectorError: string;
 
   undoStack: MotionDoc[];
   redoStack: MotionDoc[];
@@ -429,6 +438,11 @@ export interface StudioState {
   groupSelectedLayers: () => void;
   ungroupSelectedLayers: () => void;
   setEditingLayerId: (layerId: string | null) => void;
+  setVectorMode: (enabled: boolean) => void;
+  setVectorTool: (tool: StudioState['vectorTool'], continueLayerId?: string) => void;
+  setVectorSelectedNodes: (nodes: number[]) => void;
+  executeVectorCommand: (operation: VectorCommand['operation'], options?: VectorCommand['options'], layerIds?: string[]) => boolean;
+  cancelLayerDrag: () => void;
 
   mutateDoc: (
     actionName: string,
@@ -528,6 +542,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   isMultiSelectMode: false,
   editingLayerId: null,
   dragStartDocSnapshot: null,
+  vectorMode: false,
+  vectorTool: 'select',
+  vectorSelectedNodes: [],
+  vectorContinueLayerId: null,
+  vectorPaintTarget: 'fill',
+  vectorSnap: true,
+  vectorError: '',
 
   undoStack: [],
   redoStack: [],
@@ -1194,13 +1215,32 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     });
   },
 
+  setVectorMode: (enabled) => set({ vectorMode: enabled, vectorTool: 'select', vectorSelectedNodes: [], vectorContinueLayerId: null, vectorError: '', isPlaying: false, editingLayerId: null }),
+  setVectorTool: (tool, continueLayerId) => set({ vectorMode: true, vectorTool: tool, vectorContinueLayerId: continueLayerId ?? null, vectorSelectedNodes: [], vectorError: '', isPlaying: false, editingLayerId: null, isOrbitMode: false }),
+  setVectorSelectedNodes: (nodes) => set({ vectorSelectedNodes: [...new Set(nodes)].filter((n) => n >= 0 && n < 2048) }),
+  executeVectorCommand: (operation, options = {}, layerIds) => {
+    const state = get(); const doc = state.activeProject?.doc;
+    if (!doc) return false;
+    const ids = layerIds ?? (state.selectedLayerIds.length ? state.selectedLayerIds : state.selectedLayerId ? [state.selectedLayerId] : []);
+    try {
+      const next = applyVectorCommand(doc, { operation, layerIds: ids, options });
+      get().mutateDoc(`vector_${operation}`, `Vector ${operation}`, () => next);
+      set({ vectorError: '', vectorSelectedNodes: ['set', 'nodeType', 'moveNode', 'moveHandle', 'alignNodes'].includes(operation) ? state.vectorSelectedNodes : [] });
+      return true;
+    } catch (error) { set({ vectorError: error instanceof Error ? error.message : 'Vector operation failed. No changes were applied.' }); return false; }
+  },
+  cancelLayerDrag: () => {
+    const { activeProject, dragStartDocSnapshot } = get();
+    if (activeProject && dragStartDocSnapshot) set({ activeProject: { ...activeProject, doc: dragStartDocSnapshot }, dragStartDocSnapshot: null });
+  },
+
   mutateDoc: (actionName, summary, updater, source = 'user') => {
     const proj = get().activeProject;
     if (!proj) return;
 
     const prevSnapshot: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
     const draftClone: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
-    const nextDoc = normalizeMotionDoc(motionDocSchema.parse(updater(draftClone)));
+    const nextDoc = synchronizeVectorSymbols(normalizeMotionDoc(motionDocSchema.parse(updater(draftClone))), proj.doc);
     const qa = lintMotionDoc(nextDoc);
 
     const nextUndo = [...get().undoStack, prevSnapshot].slice(-MAX_UNDO_STEPS);
@@ -1324,7 +1364,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       patch.text === undefined &&
       patch.name === undefined &&
       patch.id === undefined;
-    const targetSet = new Set(applyToMulti ? multiIds : [layerId]);
+    const geometryOnly = patch.vectorPathData !== undefined || patch.vectorViewBox !== undefined || patch.vectorClipPathData !== undefined || patch.vectorNodeTypes !== undefined;
+    const targetSet = new Set(applyToMulti && !geometryOnly ? multiIds : [layerId]);
 
     get().mutateDoc('update_layer', summary, (draft) => ({
       ...draft,
@@ -1378,7 +1419,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({
       activeProject: {
         ...proj,
-        doc: { ...proj.doc, beats: nextBeats },
+        doc: synchronizeVectorSymbols({ ...proj.doc, beats: nextBeats }, proj.doc),
       },
     });
   },
@@ -1399,7 +1440,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({
       activeProject: {
         ...proj,
-        doc: { ...proj.doc, beats: nextBeats },
+        doc: synchronizeVectorSymbols({ ...proj.doc, beats: nextBeats }, proj.doc),
       },
     });
   },
@@ -1410,6 +1451,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       set({ dragStartDocSnapshot: null });
       return;
     }
+    if (JSON.stringify(dragStartDocSnapshot) === JSON.stringify(activeProject.doc)) { set({ dragStartDocSnapshot: null }); return; }
+    const validated = motionDocSchema.safeParse(activeProject.doc);
+    if (!validated.success) { get().cancelLayerDrag(); set({ vectorError: 'Invalid geometry. The drag was rolled back.' }); return; }
     const qa = lintMotionDoc(activeProject.doc);
     const nextUndo = [...get().undoStack, dragStartDocSnapshot].slice(-MAX_UNDO_STEPS);
     const now = Date.now();
@@ -1461,6 +1505,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ...JSON.parse(JSON.stringify(src)),
         id: `lyr_${nowTag}_${i}_${Math.random().toString(36).slice(2, 5)}`,
         name: `${src.name} (Duplicate)`,
+        ...(src.kind === 'vector' && src.vectorSymbolId ? { vectorSymbolId: undefined, vectorSymbolSourceId: src.vectorSymbolId } : {}),
         x: Math.min(90, src.x + 4),
         y: Math.min(90, src.y + 5),
       })

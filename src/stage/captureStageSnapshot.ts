@@ -1,6 +1,9 @@
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import { resolveAccessibleStagePalette } from './stageContrast';
 import { resolvePixelDimensions, type MotionDoc } from '../types/motionDoc';
+import { paintVectorCanvas } from '../vector/vectorRendering';
+import { parseVectorViewBox } from '../vector/pathEditing';
+import { resolveVectorSymbol } from '../vector/vectorScene';
 
 const rejectedVisionEndpoints = new Set<string>();
 
@@ -165,7 +168,12 @@ export function captureBeatStageVisionSnapshot(
         : palette.fgPrimary;
 
     ctx.save();
-    if (layer.kind === 'widget') {
+    if (layer.kind === 'vector') {
+      const resolved = resolveVectorSymbol(doc, layer); const viewBox = parseVectorViewBox(resolved.vectorViewBox);
+      ctx.translate(layer.x / 100 * cw, layer.y / 100 * ch); ctx.rotate(layer.rotationDeg * Math.PI / 180); ctx.scale(layer.scale, layer.scale); ctx.globalAlpha = layer.opacity;
+      const width = layer.widthPct / 100 * cw;
+      paintVectorCanvas(ctx, resolved, width, width * viewBox.height / viewBox.width * resolved.heightScale, 0.55, palette.fgAccent);
+    } else if (layer.kind === 'widget') {
       ctx.fillStyle = palette.cardBg;
       ctx.strokeStyle = palette.cardBorder;
       ctx.lineWidth = 1.25;

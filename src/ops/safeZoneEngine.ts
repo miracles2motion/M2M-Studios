@@ -182,6 +182,10 @@ export function measureLayerSafeBox(
   } else if (layer.kind === 'model3d') {
     unscaledWidthPx = Math.min(unscaledWidthPx, 30 * mu);
     unscaledHeightPx = 24.5 * mu * hScale;
+  } else if (layer.kind === 'vector') {
+    const viewBox = layer.vectorViewBox.trim().split(/[\s,]+/).map(Number);
+    const ratio = viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0 ? viewBox[3] / viewBox[2] : 1;
+    unscaledHeightPx = unscaledWidthPx * ratio * hScale;
   } else if (layer.kind === 'logo') {
     unscaledHeightPx = layer.logoAspectRatio
       ? (unscaledWidthPx / layer.logoAspectRatio) * hScale + (layer.logoCaption ? 4.2 * mu : 0)

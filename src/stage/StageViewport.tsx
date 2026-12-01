@@ -38,6 +38,9 @@ import {
   getSafeZoneEnvelope,
 } from '../ops/safeZoneEngine';
 import { useStudioStore } from '../store/studioStore';
+import { VectorGraphic } from '../vector/VectorGraphic';
+import { resolveVectorSymbol } from '../vector/vectorScene';
+import { VectorDrawingOverlay, VectorNodeOverlay, VectorToolbar } from '../vector/VectorWorkbench';
 import {
   aspectRatioSchema,
   resolvePixelDimensions,
@@ -286,54 +289,6 @@ export function computeLayerEntranceTransform(
   }
 
   return { opacity, dxPx, dyPx, scaleMul, rotAddDeg, blurPx, clipInsetPct };
-}
-
-function vectorPrimitivePath(layer: StageLayer): string {
-  if (layer.vectorPathData?.trim()) return layer.vectorPathData.trim();
-  const primitive = layer.vectorPrimitive ?? 'path';
-  const n = Math.max(3, Math.min(64, layer.vectorPoints ?? 5));
-  if (primitive === 'line') return 'M 8 50 L 92 50';
-  if (primitive === 'rectangle') return 'M 10 15 H 90 V 85 H 10 Z';
-  if (primitive === 'roundedRectangle') return 'M 22 14 H 78 Q 90 14 90 26 V 74 Q 90 86 78 86 H 22 Q 10 86 10 74 V 26 Q 10 14 22 14 Z';
-  if (primitive === 'circle') return 'M 50 8 A 42 42 0 1 1 49.99 8 Z';
-  if (primitive === 'ellipse') return 'M 50 18 A 42 32 0 1 1 49.99 18 Z';
-  if (primitive === 'triangle') return 'M 50 8 L 94 88 L 6 88 Z';
-  if (primitive === 'heart') return 'M 50 88 C 42 78 10 60 10 34 C 10 10 40 8 50 28 C 60 8 90 10 90 34 C 90 60 58 78 50 88 Z';
-  if (primitive === 'speechBubble') return 'M 12 14 H 88 Q 96 14 96 22 V 68 Q 96 76 88 76 H 42 L 22 92 L 28 76 H 12 Q 4 76 4 68 V 22 Q 4 14 12 14 Z';
-  if (primitive === 'wave') return 'M 4 52 C 18 12 32 92 48 52 S 78 12 96 52';
-  if (primitive === 'blob') return 'M 50 8 C 69 5 91 20 90 41 C 96 62 78 88 57 88 C 37 96 10 79 12 57 C 3 36 20 12 40 14 C 43 10 46 9 50 8 Z';
-  if (primitive === 'spiral') {
-    const pts: string[] = [];
-    for (let i = 0; i <= 90; i += 1) { const a = i * 0.28; const r = 1 + i * 0.48; pts.push(`${50 + Math.cos(a) * r},${50 + Math.sin(a) * r}`); }
-    return `M ${pts.join(' L ')}`;
-  }
-  if (primitive === 'ring') return 'M 50 5 A 45 45 0 1 1 49.99 5 M 50 25 A 25 25 0 1 0 50.01 25 Z';
-  const outer = 43; const inner = outer * (layer.vectorInnerRadius ?? 0.48);
-  const count = primitive === 'star' ? n * 2 : n;
-  const pts: string[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const a = -Math.PI / 2 + (Math.PI * 2 * i) / count;
-    const r = primitive === 'star' && i % 2 ? inner : outer;
-    pts.push(`${50 + Math.cos(a) * r},${50 + Math.sin(a) * r}`);
-  }
-  return `M ${pts.join(' L ')} Z`;
-}
-
-function vectorPaintValue(layer: StageLayer, target: 'fill' | 'stroke', id: string): string {
-  const paint = target === 'fill' ? layer.vectorFill : layer.vectorStroke;
-  // `none` is a transparent paint sentinel even in legacy/imported documents
-  // whose paint kind was left as gradient or solid. Never feed it to an SVG stop,
-  // where browsers can resolve the invalid color as black.
-  if (!paint || paint.kind === 'none' || paint.color === 'none') return 'none';
-  if (paint.kind === 'solid') return paint.color;
-  return `url(#${id}-${target})`;
-}
-
-function vectorGradientStops(paint: StageLayer['vectorFill']): Array<{ offset: number; color: string; opacity: number }> {
-  if (!paint) return [];
-  return paint.stops && paint.stops.length >= 2
-    ? [...paint.stops].sort((a, b) => a.offset - b.offset)
-    : [{ offset: 0, color: paint.color, opacity: 1 }, { offset: 1, color: paint.secondaryColor || paint.color, opacity: 1 }];
 }
 
 export function StageLayerVisual({
@@ -921,36 +876,7 @@ export function StageLayerVisual({
     );
   }
 
-  if (layer.kind === 'vector') {
-    const d = vectorPrimitivePath(layer);
-    const safeId = `vec-${layer.id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-    const fill = layer.vectorFill;
-    const stroke = layer.vectorStroke;
-    const copies = Math.max(1, Math.min(128, layer.vectorRepeaterCopies ?? 1));
-    const trimStart = Math.max(0, Math.min(1, layer.vectorTrimStart ?? 0));
-    const trimTarget = Math.max(trimStart, Math.min(1, layer.vectorTrimEnd ?? 1));
-    const trimEnd = layer.vectorTrimAnimated ? trimStart + (trimTarget - trimStart) * localProgress : trimTarget;
-    const dashSpan = Math.max(0, (trimEnd - trimStart) * 100);
-    const dashOffset = -trimStart * 100;
-    return (
-      <svg viewBox={layer.vectorViewBox ?? '0 0 100 100'} style={{ width: '100%', height: '100%', minHeight: `${mu * 16 * (layer.heightScale ?? 1)}px`, overflow: 'visible' }} role="img" aria-label={layer.name}>
-        <defs>
-          {fill?.kind === 'linearGradient' ? <linearGradient id={`${safeId}-fill`} gradientTransform={`rotate(${fill.angleDeg ?? 0} .5 .5)`}>{vectorGradientStops(fill).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</linearGradient> : null}
-          {fill?.kind === 'radialGradient' ? <radialGradient id={`${safeId}-fill`}>{vectorGradientStops(fill).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</radialGradient> : null}
-          {stroke?.kind === 'linearGradient' ? <linearGradient id={`${safeId}-stroke`} gradientTransform={`rotate(${stroke.angleDeg ?? 0} .5 .5)`}>{vectorGradientStops(stroke).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</linearGradient> : null}
-          {stroke?.kind === 'radialGradient' ? <radialGradient id={`${safeId}-stroke`}>{vectorGradientStops(stroke).map((stop, index) => <stop key={index} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />)}</radialGradient> : null}
-          {layer.vectorClipPathData && layer.vectorMaskMode !== 'none' ? <clipPath id={`${safeId}-clip`}><path d={layer.vectorClipPathData} fillRule="evenodd" /></clipPath> : null}
-        </defs>
-        {Array.from({ length: copies }, (_, i) => {
-          const t = copies <= 1 ? 0 : i / (copies - 1);
-          const rot = (layer.vectorRepeaterRotation ?? 0) * i;
-          const scale = Math.pow(layer.vectorRepeaterScale ?? 1, i);
-          const opacity = 1 + ((layer.vectorRepeaterOpacityEnd ?? 1) - 1) * t;
-          return <path key={i} clipPath={layer.vectorClipPathData && layer.vectorMaskMode !== 'none' ? `url(#${safeId}-clip)` : undefined} d={d} pathLength={100} fill={vectorPaintValue(layer, 'fill', safeId)} fillOpacity={(fill?.opacity ?? 1) * opacity} fillRule="evenodd" stroke={vectorPaintValue(layer, 'stroke', safeId)} strokeOpacity={(stroke?.opacity ?? 1) * opacity} strokeWidth={layer.vectorStrokeWidth ?? 2} strokeLinecap={layer.vectorStrokeLinecap ?? 'round'} strokeLinejoin={layer.vectorStrokeLinejoin ?? 'round'} strokeDasharray={layer.vectorDashArray || (trimStart > 0 || trimEnd < 1 || layer.vectorTrimAnimated ? `${dashSpan} ${100 - dashSpan}` : undefined)} strokeDashoffset={trimStart > 0 || trimEnd < 1 || layer.vectorTrimAnimated ? dashOffset : undefined} transform={`translate(50 50) rotate(${rot}) scale(${scale}) translate(-50 -50)`} />;
-        })}
-      </svg>
-    );
-  }
+  if (layer.kind === 'vector') return <VectorGraphic layer={resolveVectorSymbol(doc, layer)} progress={localProgress} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
 
   if (layer.kind === 'shape') {
     const sk = layer.shapeKind ?? 'pillLine';
@@ -1155,6 +1081,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
   const safeZoneOverlay = useStudioStore((s) => s.safeZoneOverlay);
   const isOrbitMode = useStudioStore((s) => s.isOrbitMode);
+  const vectorMode = useStudioStore((s) => s.vectorMode);
+  const vectorTool = useStudioStore((s) => s.vectorTool);
+  const vectorContinueLayerId = useStudioStore((s) => s.vectorContinueLayerId);
   const setOrbitMode = useStudioStore((s) => s.setOrbitMode);
   const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
   const fitSafeZone = useStudioStore((s) => s.fitSafeZone);
@@ -1682,7 +1611,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         userSelect: 'none',
       }}
     >
-      {compact && <button type="button" className="m2m-btn" aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))} style={{ position: 'absolute', top: '43px', left: '18px', zIndex: 35, width: '42px', height: '42px', minWidth: '42px', padding: 0, borderRadius: '50%', background: 'var(--m2m-bg-panel)', border: '1px solid var(--m2m-border-strong)', boxShadow: 'var(--m2m-shadow-lg)' }}><Layers size={21} strokeWidth={2.3} /></button>}
+      {compact && <button type="button" className="m2m-btn" aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))} style={{ position: 'absolute', bottom: '44px', left: '8px', zIndex: 35, width: '42px', height: '42px', minWidth: '42px', padding: 0, borderRadius: '50%', background: 'var(--m2m-bg-panel)', border: '1px solid var(--m2m-border-strong)', boxShadow: 'var(--m2m-shadow-lg)' }}><Layers size={21} strokeWidth={2.3} /></button>}
 
       {/* Top Non-Overlapping Stage Selection & Guides Bar */}
       <div
@@ -2024,6 +1953,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         </div>
       </div>
 
+      <VectorToolbar />
       {/* Center Stage Well */}
       <div
         ref={stageWellRef}
@@ -2085,6 +2015,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             width={stageSize.w}
             height={stageSize.h}
           />
+
+          {vectorMode && !isPlaying && (vectorTool === 'pen' || vectorTool === 'pencil') && <VectorDrawingOverlay key={`${currentBeat.id}-${vectorTool}-${vectorContinueLayerId}`} doc={doc} beatId={currentBeat.id} />}
 
           {/* Volumetric 3D Pixar-Clay, SDF Hardware, Beveled Text3D & Instanced Worlds Pass */}
           {hasVolumetric3D && (
@@ -2254,7 +2186,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   <div
                     key={layer.id}
                     onPointerDown={(e) => {
-                      if (isPlaying || isEditing || isOrbitMode) return;
+                      if (isPlaying || isEditing || isOrbitMode || vectorMode && layer.id === selectedLayerId && layer.kind === 'vector' && (vectorTool === 'node' || vectorTool === 'gradient')) return;
                       e.stopPropagation();
 
                       const additive =
@@ -2348,6 +2280,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />
 
+                    {vectorMode && !isPlaying && isSelected && layer.kind === 'vector' && !layer.locked && (vectorTool === 'node' || vectorTool === 'gradient') && <VectorNodeOverlay key={layer.id} layer={resolveVectorSymbol(doc, layer)} beatId={currentBeat.id} />}
+
                     {/* Multi-Select Badge Indicator */}
                     {isSelected && isMultiGroup && !isEditing && !isOrbitMode && (
                       <div
@@ -2411,7 +2345,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                     )}
 
                     {/* FULL 8-HANDLE BOUNDING BOX: 4 Corners (Scale Size) + 4 Edges (Width & Height)! */}
-                    {isSelected && !isMultiGroup && !isEditing && !isOrbitMode && !layer.locked && (
+                    {isSelected && !isMultiGroup && !isEditing && !isOrbitMode && !layer.locked && !(vectorMode && layer.kind === 'vector' && vectorTool !== 'select') && (
                       <>
                         {(
                           [

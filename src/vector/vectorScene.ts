@@ -1,0 +1,174 @@
+import {
+  resolvePixelDimensions,
+  type MotionDoc,
+  type StageLayer,
+  type VectorPaint,
+} from '../types/motionDoc';
+import { parseVectorViewBox, transformVectorPath, vectorPrimitiveToPath } from './pathEditing';
+
+export function vectorPath(layer: StageLayer): string {
+  if (layer.vectorPrimitive === 'path') return layer.vectorPathData ?? '';
+  if (layer.vectorPathData?.trim()) return layer.vectorPathData;
+  return vectorPrimitiveToPath(
+    layer.vectorPrimitive ?? 'path',
+    layer.vectorPoints,
+    layer.vectorInnerRadius,
+    layer.vectorCornerRadius,
+    {
+      outerRadius: layer.vectorOuterRadius,
+      arcStart: layer.vectorArcStart,
+      arcEnd: layer.vectorArcEnd,
+      turns: layer.vectorTurns,
+      waves: layer.vectorWaves,
+      amplitude: layer.vectorAmplitude,
+    }
+  );
+}
+
+export function vectorProperties(layer: StageLayer): Partial<StageLayer> {
+  return Object.fromEntries(
+    Object.entries(layer).filter(
+      ([key]) =>
+        key.startsWith('vector') &&
+        !['vectorSymbolId', 'vectorSymbolSourceId', 'vectorSourceIds'].includes(key)
+    )
+  ) as Partial<StageLayer>;
+}
+
+export function resolveVectorSymbol(doc: MotionDoc, layer: StageLayer): StageLayer {
+  if (layer.kind !== 'vector' || !layer.vectorSymbolSourceId) return layer;
+  const master = doc.beats
+    .flatMap((beat) => beat.layers)
+    .find(
+      (candidate) =>
+        candidate.vectorSymbolId === layer.vectorSymbolSourceId && !candidate.vectorSymbolSourceId
+    );
+  return master ? { ...layer, ...vectorProperties(master) } : layer;
+}
+
+export function synchronizeVectorSymbols(doc: MotionDoc, previous?: MotionDoc): MotionDoc {
+  const all = doc.beats.flatMap((beat) => beat.layers);
+  const masters = new Map<string, StageLayer>();
+  for (const layer of all)
+    if (layer.kind === 'vector' && layer.vectorSymbolId && !layer.vectorSymbolSourceId) {
+      if (masters.has(layer.vectorSymbolId))
+        throw new Error(`Duplicate vector symbol master: ${layer.vectorSymbolId}`);
+      masters.set(layer.vectorSymbolId, layer);
+    }
+  if (previous) {
+    const before = previous.beats.flatMap((beat) => beat.layers);
+    for (const instance of all.filter((layer) => layer.vectorSymbolSourceId)) {
+      const old = before.find((layer) => layer.id === instance.id);
+      const master = masters.get(instance.vectorSymbolSourceId!);
+      const oldMaster = before.find(
+        (layer) =>
+          layer.vectorSymbolId === instance.vectorSymbolSourceId && !layer.vectorSymbolSourceId
+      );
+      if (
+        old &&
+        master &&
+        oldMaster &&
+        JSON.stringify(vectorProperties(master)) === JSON.stringify(vectorProperties(oldMaster)) &&
+        JSON.stringify(vectorProperties(instance)) !== JSON.stringify(vectorProperties(old))
+      ) {
+        masters.set(instance.vectorSymbolSourceId!, { ...master, ...vectorProperties(instance) });
+      }
+    }
+  }
+  return {
+    ...doc,
+    beats: doc.beats.map((beat) => ({
+      ...beat,
+      layers: beat.layers.map((layer) => {
+        if (layer.vectorSymbolId && !layer.vectorSymbolSourceId)
+          return masters.get(layer.vectorSymbolId) ?? layer;
+        if (!layer.vectorSymbolSourceId) return layer;
+        const master = masters.get(layer.vectorSymbolSourceId);
+        return master
+          ? { ...layer, ...vectorProperties(master) }
+          : { ...layer, vectorSymbolSourceId: undefined };
+      }),
+    })),
+  };
+}
+
+export function vectorLayerMatrix(
+  layer: StageLayer,
+  doc: MotionDoc
+): [number, number, number, number, number, number] {
+  const dims = resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier);
+  const box = parseVectorViewBox(layer.vectorViewBox);
+  const scale = ((dims.width * layer.widthPct) / 100 / box.width) * layer.scale;
+  const angle = (layer.rotationDeg * Math.PI) / 180;
+  const a = Math.cos(angle) * scale;
+  const b = Math.sin(angle) * scale;
+  const c = -Math.sin(angle) * scale * layer.heightScale;
+  const d = Math.cos(angle) * scale * layer.heightScale;
+  const cx = box.minX + box.width / 2;
+  const cy = box.minY + box.height / 2;
+  return [
+    a,
+    b,
+    c,
+    d,
+    (layer.x / 100) * dims.width - a * cx - c * cy,
+    (layer.y / 100) * dims.height - b * cx - d * cy,
+  ];
+}
+
+export function inverseVectorMatrix(m: number[]): [number, number, number, number, number, number] {
+  const determinant = m[0] * m[3] - m[1] * m[2];
+  if (Math.abs(determinant) < 1e-12) throw new Error('Cannot edit a singular vector transform.');
+  return [
+    m[3] / determinant,
+    -m[1] / determinant,
+    -m[2] / determinant,
+    m[0] / determinant,
+    (m[2] * m[5] - m[3] * m[4]) / determinant,
+    (m[1] * m[4] - m[0] * m[5]) / determinant,
+  ];
+}
+
+export function vectorPathInLayer(source: StageLayer, target: StageLayer, doc: MotionDoc): string {
+  const resolved = resolveVectorSymbol(doc, source);
+  return transformVectorPath(
+    transformVectorPath(vectorPath(resolved), vectorLayerMatrix(resolved, doc)),
+    inverseVectorMatrix(vectorLayerMatrix(target, doc))
+  );
+}
+
+export function vectorGradientStops(
+  paint: VectorPaint
+): Array<{ offset: number; color: string; opacity: number }> {
+  return paint.stops && paint.stops.length >= 2
+    ? [...paint.stops].sort((a, b) => a.offset - b.offset)
+    : [
+        { offset: 0, color: paint.color, opacity: 1 },
+        { offset: 1, color: paint.secondaryColor || paint.color, opacity: 1 },
+      ];
+}
+
+export function vectorGradientPoints(
+  paint: VectorPaint,
+  viewBox?: string
+): { x1: number; y1: number; x2: number; y2: number; radius: number } {
+  const box = parseVectorViewBox(viewBox);
+  const angle = (paint.angleDeg * Math.PI) / 180;
+  const radial = paint.kind === 'radialGradient';
+  const x1 = box.minX + (paint.startX ?? (radial ? 0.5 : 0.5 - Math.cos(angle) / 2)) * box.width;
+  const y1 = box.minY + (paint.startY ?? (radial ? 0.5 : 0.5 - Math.sin(angle) / 2)) * box.height;
+  const x2 = box.minX + (paint.endX ?? 0.5 + Math.cos(angle) / 2) * box.width;
+  const y2 = box.minY + (paint.endY ?? 0.5 + Math.sin(angle) / 2) * box.height;
+  return { x1, y1, x2, y2, radius: Math.max(0.001, Math.hypot(x2 - x1, y2 - y1)) };
+}
+
+export function resolveVectorColor(value: string, fallback = '#FFFFFF'): string {
+  if (value === 'currentColor') return fallback;
+  if (value.startsWith('var(')) {
+    const name = value.slice(4, -1);
+    return typeof document === 'undefined'
+      ? fallback
+      : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  }
+  return value;
+}
