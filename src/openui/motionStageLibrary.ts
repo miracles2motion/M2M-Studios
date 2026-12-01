@@ -1482,9 +1482,14 @@ export function compileOpenUILangToDoc(opts: {
       .map((lEl, lIdx) => mapLayerNode(lEl, bIdx, lIdx, rawLayerEls, aspect))
       .filter((x): x is StageLayer => x !== null)
       .map((layer) => {
-        const existing = opts.baseDoc.beats.flatMap((candidate) => candidate.layers).find((candidate) => candidate.id === layer.id);
+        const baseLayers = opts.baseDoc.beats.flatMap((candidate) => candidate.layers);
+        const exact = baseLayers.find((candidate) => candidate.id === layer.id);
+        const uniqueLogo = layer.kind === 'logo' && baseLayers.filter((candidate) => candidate.kind === 'logo').length === 1
+          ? baseLayers.find((candidate) => candidate.kind === 'logo')
+          : undefined;
+        const existing = exact ?? uniqueLogo;
         return layer.kind === 'logo' && existing?.kind === 'logo'
-          ? { ...existing, ...layer, logoDataUrl: existing.logoDataUrl }
+          ? { ...existing, ...layer, id: existing.id, logoDataUrl: existing.logoDataUrl }
           : layer;
       });
 
