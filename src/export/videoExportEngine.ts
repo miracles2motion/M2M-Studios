@@ -1949,7 +1949,9 @@ function paintVectorLayerCanvas(ctx: CanvasRenderingContext2D, layer: StageLayer
   try { path = new Path2D(exportVectorPrimitivePath(layer)); } catch { return; }
   const vb = (layer.vectorViewBox ?? '0 0 100 100').trim().split(/[ ,]+/).map(Number);
   const [vx, vy, vw, vh] = vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0 ? vb : [0, 0, 100, 100];
-  const sx = bw / vw; const sy = bh / vh;
+  // SVG's default preserveAspectRatio is xMidYMid meet. Use one uniform scale
+  // and center the viewBox so Canvas export cannot stretch vectors to the layer box.
+  const viewScale = Math.min(bw / vw, bh / vh);
   const fill = layer.vectorFill; const stroke = layer.vectorStroke;
   const copies = Math.max(1, Math.min(128, layer.vectorRepeaterCopies ?? 1));
   const makePaint = (paint: typeof fill): string | CanvasGradient => {
@@ -1963,7 +1965,7 @@ function paintVectorLayerCanvas(ctx: CanvasRenderingContext2D, layer: StageLayer
     const t = copies <= 1 ? 0 : i / (copies - 1); const repeatScale = Math.pow(layer.vectorRepeaterScale ?? 1, i);
     ctx.save(); ctx.globalAlpha *= 1 + ((layer.vectorRepeaterOpacityEnd ?? 1) - 1) * t;
     ctx.rotate((((layer.vectorRepeaterRotation ?? 0) * i) * Math.PI) / 180); ctx.scale(repeatScale, repeatScale);
-    ctx.scale(sx, sy); ctx.translate(-vx - vw / 2, -vy - vh / 2);
+    ctx.scale(viewScale, viewScale); ctx.translate(-vx - vw / 2, -vy - vh / 2);
     if (fill?.kind !== 'none' && fill?.color !== 'none') { ctx.save(); ctx.fillStyle = fillPaint; ctx.globalAlpha *= fill.opacity ?? 1; ctx.fill(path, 'evenodd'); ctx.restore(); }
     if (stroke?.kind !== 'none' && stroke?.color !== 'none' && (layer.vectorStrokeWidth ?? 0) > 0) {
       ctx.strokeStyle = strokePaint; ctx.lineWidth = layer.vectorStrokeWidth ?? 2; ctx.lineCap = layer.vectorStrokeLinecap ?? 'round'; ctx.lineJoin = layer.vectorStrokeLinejoin ?? 'round';
