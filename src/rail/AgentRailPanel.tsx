@@ -713,7 +713,8 @@ export const AgentRailPanel: React.FC = () => {
               streaming: true,
             });
             if (preview.ok && preview.doc) {
-              updateAgentStageStreamLive(preview.doc);
+              const previewSafety = opts.isPatch ? enforceNonDestructivePatch(preview.doc, baseDoc, opts.instruction) : { doc: preview.doc, rejected: false, reason: '' };
+              if (!previewSafety.rejected) updateAgentStageStreamLive(previewSafety.doc);
             }
           }
         },
@@ -1261,10 +1262,14 @@ export const AgentRailPanel: React.FC = () => {
     }
 
     // Deterministic geometry authority: simple move/scale requests never wait on a remote model.
-    if (/\b(scale|resize|larger|bigger|smaller|shrink|enlarge)\b/i.test(trimmed) && selectedLayerId) {
-      const beat = activeProject.doc.beats.find((candidate) => candidate.layers.some((layer) => layer.id === selectedLayerId));
-      const selected = beat?.layers.find((layer) => layer.id === selectedLayerId);
-      if (beat && selected && !selected.locked) {
+    const allStageLayers = activeProject.doc.beats.flatMap((beat) => beat.layers.map((layer) => ({ beat, layer })));
+    const geometryTarget = allStageLayers.find(({ layer }) => layer.id === selectedLayerId)
+      ?? (allStageLayers.filter(({ layer }) => layer.kind === 'logo').length === 1 ? allStageLayers.find(({ layer }) => layer.kind === 'logo') : undefined)
+      ?? (allStageLayers.length === 1 ? allStageLayers[0] : undefined);
+    if (/\b(scale|resize|larger|bigger|smaller|shrink|enlarge)\b/i.test(trimmed) && geometryTarget) {
+      const beat = geometryTarget.beat;
+      const selected = geometryTarget.layer;
+      if (!selected.locked) {
         const members = selected.groupId
           ? beat.layers.filter((layer) => layer.groupId === selected.groupId && !layer.locked)
           : beat.layers.filter((layer) => layer.id === selected.id);
@@ -1491,7 +1496,9 @@ export const AgentRailPanel: React.FC = () => {
               streaming: true,
             });
             if (preview.ok && preview.doc) {
-              updateAgentStageStreamLive(preview.doc);
+              const previewSafety = enforceNonDestructivePatch(preview.doc, baseDoc, trimmed);
+              if (!previewSafety.rejected) updateAgentStageStreamLive(previewSafety.doc);
+              else setStatusLabel('Validating patch — existing layers are protected…');
             }
           }
         } else {
