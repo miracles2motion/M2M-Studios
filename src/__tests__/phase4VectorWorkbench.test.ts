@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { countVectorAnchors, flipVectorPath, normalizeVectorPath, parseVectorViewBox, rotateVectorPath } from '../vector/pathEditing';
+
+describe('Phase 4 — Vector Path Workbench foundation', () => {
+  const square = 'M 10 20 L 30 20 L 30 40 L 10 40 Z';
+
+  it('parses safe viewBoxes and falls back deterministically', () => {
+    expect(parseVectorViewBox('10 20 40 80')).toEqual({ minX: 10, minY: 20, width: 40, height: 80 });
+    expect(parseVectorViewBox('broken')).toEqual({ minX: 0, minY: 0, width: 100, height: 100 });
+  });
+
+  it('flips editable paths around the real viewBox center', () => {
+    expect(flipVectorPath(square, '0 0 100 100', 'horizontal')).toContain('M90 20');
+    expect(flipVectorPath(square, '0 0 100 100', 'vertical')).toContain('M10 80');
+  });
+
+  it('rotates path geometry without converting it to raster content', () => {
+    const rotated = rotateVectorPath(square, '0 0 100 100', 90);
+    expect(rotated).toContain('M80 10');
+    expect(rotated).toContain('Z');
+  });
+
+  it('normalizes arbitrary viewBox geometry into editable 0–100 coordinates', () => {
+    const normalized = normalizeVectorPath(square, '10 20 20 20');
+    expect(normalized.viewBox).toBe('0 0 100 100');
+    expect(normalized.pathData).toContain('M0 0');
+    expect(normalized.pathData).toContain('100 100');
+    expect(countVectorAnchors(square)).toBe(4);
+  });
+});
