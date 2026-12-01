@@ -1677,8 +1677,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               padding: '0 22px 0 8px',
               fontSize: compact ? '10.5px' : '11px',
               fontWeight: 700,
-              width: 'auto',
-              minWidth: '66px',
+              width: compact ? '78px' : '82px',
+              minWidth: compact ? '78px' : '82px',
+              flex: compact ? '0 0 78px' : '0 0 82px',
+              textOverflow: 'clip',
               borderRadius: '999px',
             }}
             title="Switch Canvas Aspect Ratio (9:16, 16:9, 1:1, 4:5, 5:4, 4:3)"
