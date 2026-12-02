@@ -21,6 +21,7 @@ import { extractOwnerDecision, guardFinishedBeats, isRetryableProviderError, bui
 import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
 import { dealMusicBed, describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
+import { applyLaunchFloor } from '../ai/launchFloor';
 import { applyBackgroundFloor, scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
@@ -207,6 +208,14 @@ export const AgentRailPanel: React.FC = () => {
       if (floor.momentsApplied.length || floor.entrancesVaried || floor.transitionsVaried || floor.cameraMovesDealt) {
         doc = floor.doc;
         note = `${note ? `${note} ` : ''}Motion floor (dealt, since the draft had none): moments on ${floor.momentsApplied.length} beat(s)${floor.momentsApplied.length ? ` (${floor.momentsApplied.slice(0, 3).join('; ')}${floor.momentsApplied.length > 3 ? '…' : ''})` : ''}${floor.entrancesVaried ? `, entrance variety on ${floor.entrancesVaried} beat(s)` : ''}${floor.transitionsVaried ? `, varied transitions` : ''}${floor.cameraMovesDealt ? `, camera moves on ${floor.cameraMovesDealt} beat(s)` : ''}.`;
+      }
+    }
+    // Launch-film floor: narration-timed type (estimated, disclosed) + dealt celebration.
+    if (brief) {
+      const launch = applyLaunchFloor(doc, brief);
+      if (launch.wordSyncedBeats || launch.particlesDealt) {
+        doc = launch.doc;
+        note = `${note ? `${note} ` : ''}Launch floor (dealt): ${launch.wordSyncedBeats ? `narration-timed word reveals on ${launch.wordSyncedBeats} beat(s) (estimated word timing)` : ''}${launch.wordSyncedBeats && launch.particlesDealt ? '; ' : ''}${launch.particlesDealt ? 'confetti celebration on the CTA' : ''}.`;
       }
     }
     // Music dealer + background floor for fresh builds (catalogs exist; habit is not a choice).

@@ -2,6 +2,7 @@ import { z } from 'zod/v3';
 import { beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { assertDocumentLocks } from './changeReceipt';
+import { buildDeviceSceneLayers, buildMascotLayers } from './compounds';
 import { validateNewAuthoring } from '../ops/creationPolicy';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
@@ -330,6 +331,14 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     } else if (operation === 'deleteLayer') {
       for (const id of targetIds) findLayer(id);
       doc.beats.forEach((beat) => { beat.layers = beat.layers.filter((layer) => !targetIds.includes(layer.id)); });
+    } else if (operation === 'setMascot' || operation === 'setDeviceScene') {
+      const beat = doc.beats.find((item) => item.id === targetIds[0]);
+      if (!beat) throw new Error('Select an existing destination beat.');
+      const groupId = operation === 'setMascot' ? 'mascot' : 'device';
+      const generated = operation === 'setMascot'
+        ? buildMascotLayers(beat.id, isPlainObject(options.mascot) ? options.mascot : options)
+        : buildDeviceSceneLayers(beat.id, isPlainObject(options.device) ? options.device : options);
+      beat.layers = [...beat.layers.filter((layer) => layer.groupId !== groupId), ...generated];
     } else throw new Error(`Unknown studio operation: ${operation}`);
   }
   doc = parseOrDescribe('Edited document is invalid', () => motionDocSchema.parse(doc));

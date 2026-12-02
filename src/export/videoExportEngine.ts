@@ -39,6 +39,7 @@ import {
 } from '../stage/stageContrast';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { cameraFocusBlur, evaluateCameraMove, focalVerticalFovDeg } from '../stage/cameraEvaluator';
+import { evaluateParticles } from '../stage/particleEvaluator';
 import { ensureMinContrast } from '../stage/stageContrast';
 
 /** Blend two #rgb/#rrggbb colors (t = weight of b). */
@@ -2088,6 +2089,7 @@ export function renderMotionDocSubframeToCtx(params: {
   ctx.globalAlpha *= clamp(beatAlpha, 0, 1);
 
   // 4. Foreground 2D Layers in Z-Order
+  const particleBursts: Array<{ layer: StageLayer; cx: number; cy: number }> = [];
   const sortedLayers = [...currentBeat.layers]
     .filter((l) => l.kind !== 'model3d')
     .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
@@ -2134,6 +2136,7 @@ export function renderMotionDocSubframeToCtx(params: {
     const box = estimateLayerBoxPct(effectiveLayer, doc.format.aspectRatio);
     const cx = ((effectiveLayer.x + driftDxPct) / 100) * width + ent.dxPx * (mu / 3.4);
     const cy = ((effectiveLayer.y + driftDyPct) / 100) * height + ent.dyPx * (mu / 3.4);
+    if (effectiveLayer.particleBurst) particleBursts.push({ layer: effectiveLayer, cx, cy });
     const bw = Math.max(24, (effectiveLayer.widthPct / 100) * width);
     const bh = Math.max(18, (box.heightPct / 100) * height);
 
@@ -2239,7 +2242,8 @@ export function renderMotionDocSubframeToCtx(params: {
           let wordAlpha = 1;
           let wordDy = 0;
           if (effectiveLayer.entrance === 'wordStagger' || effectiveLayer.entrance === 'letterWave') {
-            const wStart = (wIdx / allWordsCount) * (inDurText * 0.68);
+            const syncedStart = effectiveLayer.wordTimingsSec?.[wIdx];
+            const wStart = syncedStart !== undefined ? syncedStart : (wIdx / allWordsCount) * (inDurText * 0.68);
             const wp = easeOutQuint(clamp((tRelText - wStart) / Math.max(0.16, inDurText * 0.42), 0, 1));
             wordAlpha = wp;
             wordDy = (1 - wp) * fontPx * 0.35;
@@ -2357,6 +2361,28 @@ export function renderMotionDocSubframeToCtx(params: {
     }
 
     ctx.restore();
+  }
+
+  // Particle bursts (Phase 7): same deterministic evaluator as the Stage.
+  for (const burst of particleBursts) {
+    const parts = evaluateParticles(burst.layer, localSec, [palette.fgAccent, palette.fgAccent2, '#FFFFFF']);
+    for (const part of parts) {
+      ctx.save();
+      ctx.globalAlpha *= part.opacity;
+      ctx.translate(burst.cx + (part.dxPct / 100) * width, burst.cy + (part.dyPct / 100) * width);
+      ctx.rotate((part.rotDeg * Math.PI) / 180);
+      ctx.fillStyle = part.color;
+      const pw = (part.wPct / 100) * width;
+      const ph = (part.hPct / 100) * width;
+      if (burst.layer.particleBurst?.kind === 'sparkle') {
+        ctx.beginPath();
+        ctx.moveTo(0, -ph / 2); ctx.lineTo(pw / 2, 0); ctx.lineTo(0, ph / 2); ctx.lineTo(-pw / 2, 0);
+        ctx.closePath(); ctx.fill();
+      } else {
+        ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
+      }
+      ctx.restore();
+    }
   }
 
   ctx.restore();
