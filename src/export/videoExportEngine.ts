@@ -50,6 +50,8 @@ import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
+import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
+import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
 import {
   normalizeMotionDoc,
   resolvePixelDimensions,
@@ -905,14 +907,7 @@ function paintWidgetLayerCanvas(
 
     switch (kind) {
       case 'OdometerStat': {
-        const match = (primaryText || '94%').match(/^([^0-9+-]*)([+-]?\d+(?:\.\d+)?)(.*)$/);
-        let renderedVal = primaryText || '94%';
-        if (match) {
-          const [, prefix, numStr, suffix] = match;
-          const num = parseFloat(numStr);
-          const decimals = numStr.includes('.') ? numStr.split('.')[1].length : 0;
-          renderedVal = `${prefix}${(num * eased).toFixed(decimals)}${suffix}`;
-        }
+        const renderedVal = formatAnimatedNumber(primaryText || '94%', eased);
         const scaleMul = renderedVal.length > 7 ? 1.65 : renderedVal.length > 5 ? 1.95 : 2.25;
         const valPx = Math.round(baseFontPx * scaleMul);
         const subPx = Math.round(baseFontPx * 0.82);
@@ -948,6 +943,59 @@ function paintWidgetLayerCanvas(
           if (valW + secW + mu * 1.6 > innerW) {
             return rowH + subPx * 1.45;
           }
+        }
+        return rowH;
+      }
+
+      case 'CountdownTimer': {
+        const cells = formatCountdownParts(countdownParts(values, localTimeSec));
+        const headerPx = Math.round(baseFontPx * 0.78);
+        const headerH = primaryText || secondaryText ? headerPx * 1.35 + mu * 0.85 : 0;
+        const gap = mu * 0.85;
+        const cellW = Math.max(24, (innerW - gap * 3) / 4);
+        const valuePx = Math.round(baseFontPx * 1.48);
+        const unitPx = Math.max(8, Math.round(baseFontPx * 0.52));
+        const cellH = valuePx * 1.08 + unitPx * 1.45 + mu * 1.7 * hMul;
+        const rowH = headerH + cellH;
+        if (paint) {
+          let cursorY = y;
+          if (primaryText || secondaryText) {
+            ctx.textBaseline = 'top';
+            if (primaryText) {
+              ctx.font = `750 ${headerPx}px ${bodyFont}`;
+              ctx.fillStyle = palette.fgPrimary;
+              ctx.textAlign = 'left';
+              ctx.fillText(primaryText, startX, cursorY, innerW * 0.68);
+            }
+            if (secondaryText) {
+              ctx.font = `700 ${Math.round(headerPx * 0.72)}px ${monoFont}`;
+              ctx.fillStyle = accent;
+              ctx.textAlign = 'right';
+              ctx.fillText(secondaryText, startX + innerW, cursorY + headerPx * 0.12, innerW * 0.3);
+              ctx.textAlign = 'left';
+            }
+            cursorY += headerH;
+          }
+          cells.forEach((cell, index) => {
+            const cellX = startX + index * (cellW + gap);
+            ctx.save();
+            ctx.fillStyle = index === 3 ? `${accent}24` : trackBg;
+            ctx.strokeStyle = index === 3 ? `${accent}66` : palette.cardBorder;
+            ctx.lineWidth = Math.max(1, mu * 0.1);
+            drawRoundedRect(ctx, cellX, cursorY, cellW, cellH, mu * 1.25);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            ctx.font = `800 ${valuePx}px ${monoFont}`;
+            ctx.fillStyle = index === 3 ? accent : palette.fgPrimary;
+            ctx.fillText(cell.value, cellX + cellW / 2, cursorY + mu * 0.8 * hMul);
+            ctx.font = `700 ${unitPx}px ${monoFont}`;
+            ctx.fillStyle = palette.fgSecondary;
+            ctx.fillText(cell.unit, cellX + cellW / 2, cursorY + mu * 0.9 * hMul + valuePx * 1.08);
+            ctx.textAlign = 'left';
+          });
         }
         return rowH;
       }
@@ -2291,17 +2339,9 @@ export function renderMotionDocSubframeToCtx(params: {
       }
     } else if (effectiveLayer.kind === 'metric') {
       const valStr = effectiveLayer.metricValue || '94%';
-      let displayVal = valStr;
-      if (effectiveLayer.countUp) {
-        const match = valStr.match(/^([+-]?)(\d+(?:\.\d+)?)(.*)$/);
-        if (match) {
-          const [, sign, numPart, suffix] = match;
-          const target = parseFloat(numPart);
-          const decimals = numPart.includes('.') ? numPart.split('.')[1].length : 0;
-          const cur = target * easeOutQuint(clamp(localProgress * 1.5, 0, 1));
-          displayVal = `${sign}${cur.toFixed(decimals)}${suffix}`;
-        }
-      }
+      const displayVal = effectiveLayer.countUp
+        ? formatAnimatedNumber(valStr, easeOutQuint(clamp(localProgress * 1.5, 0, 1)))
+        : valStr;
       const statMonoFont = resolveStageFontStack(
         effectiveBeatDoc.typography.archetype,
         'mono',
@@ -2688,7 +2728,7 @@ export async function exportStudioDeliverable(
   options: VideoExportOptions
 ): Promise<VideoExportOutcome> {
   const startedAt = Date.now();
-  let doc = normalizeMotionDoc(options.doc);
+  let doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc)).doc;
   const tier = options.resolutionTier ?? doc.format.resolutionTier;
   const dims = resolvePixelDimensions(doc.format.aspectRatio, tier);
   // Enforce strict even pixel dimensions for H.264 / YUV420p compatibility

@@ -1,4 +1,5 @@
 import type { MotionDoc } from '../types/motionDoc';
+import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 
 /**
  * Launch-film trait scoring (Phase 7): measures whether a film uses the systems
@@ -23,7 +24,7 @@ export function scoreLaunchTraits(doc: MotionDoc): LaunchTraits {
   const beats = doc.beats;
   const total = Math.max(1, beats.length);
   const mascotBeats = beats.filter((beat) => beat.layers.some((layer) => layer.groupId === 'mascot' || layer.kind === 'rig_anchor' || (layer.groupId?.startsWith('rig:') ?? false))).length;
-  const narrated = beats.filter((beat) => beat.voiceoverLine?.trim());
+  const narrated = beats.filter((beat) => sanitizeNarrationLine(beat.voiceoverLine));
   const wordSyncBeats = beats.filter((beat) => beat.layers.some((layer) => (layer.wordTimingsSec?.length ?? 0) > 0)).length;
   const deviceBeats = beats.filter((beat) => beat.layers.some((layer) => layer.groupId === 'device' || layer.widgetKind === 'DeviceFrameCard')).length;
   const particleBeats = beats.filter((beat) => beat.layers.some((layer) => layer.particleBurst)).length;

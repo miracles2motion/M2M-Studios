@@ -56,6 +56,7 @@ import {
   resolveStudioVoiceProfile,
 } from '../audio/voiceCatalog';
 import { countCleanWords } from '../ops/lintMotionDoc';
+import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { useStudioStore } from '../store/studioStore';
 import {
   type LayerSoundCue,
@@ -143,7 +144,7 @@ export const AudioStudioSection: React.FC = () => {
   const activeVoiceProfile = resolveStudioVoiceProfile(
     activeBeat?.beatVoice || doc.audio.ttsVoice || 'onyx'
   );
-  const scriptedBeatCount = doc.beats.filter((b) => Boolean(b.voiceoverLine?.trim())).length;
+  const scriptedBeatCount = doc.beats.filter((b) => Boolean(sanitizeNarrationLine(b.voiceoverLine))).length;
   const synthesizedClipCount = doc.beats.filter((b) => Boolean(b.voiceoverAudioDataUrl)).length;
 
   // Collect every layer across the film that has an explicit `soundCue` (e.g. baked onto starter templates!)
@@ -404,7 +405,7 @@ export const AudioStudioSection: React.FC = () => {
     }
 
     const needsSynthesis = latestDoc.beats.some((b) => {
-      const line = b.voiceoverLine?.trim() || '';
+      const line = sanitizeNarrationLine(b.voiceoverLine);
       if (!line) return false;
       if (!b.voiceoverAudioDataUrl) return true;
       if (!b.voiceoverClipSig) return false; // user mic/file recording
@@ -514,7 +515,7 @@ export const AudioStudioSection: React.FC = () => {
     }
     setIsAuditioningVoice(true);
     setPlayingClipKey('voice_audition');
-    const sample = activeBeat?.voiceoverLine?.trim() || undefined;
+    const sample = sanitizeNarrationLine(activeBeat?.voiceoverLine) || undefined;
     const res = await auditionStudioVoice({
       voice: activeBeat?.beatVoice || doc.audio.ttsVoice || 'onyx',
       byok,
@@ -567,7 +568,7 @@ export const AudioStudioSection: React.FC = () => {
     const profile = resolveStudioVoiceProfile(chosenVoice);
     setStatusMessage(`Synthesizing Beat ${activeBeatIdx + 1} with ${profile.name}...`);
     const result = await requestBeatTtsVoiceover({
-      text: activeBeat.voiceoverLine || '',
+      text: sanitizeNarrationLine(activeBeat.voiceoverLine),
       voice: chosenVoice,
       byok,
       engine: doc.audio.ttsEngine ?? 'auto',
@@ -672,7 +673,7 @@ export const AudioStudioSection: React.FC = () => {
     const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
     const latestDoc = useStudioStore.getState().activeProject?.doc ?? doc;
     const missingClips = latestDoc.beats.some(
-      (b) => Boolean(b.voiceoverLine?.trim()) && !b.voiceoverAudioDataUrl
+      (b) => Boolean(sanitizeNarrationLine(b.voiceoverLine)) && !b.voiceoverAudioDataUrl
     );
 
     if (

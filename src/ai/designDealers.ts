@@ -254,7 +254,7 @@ export function formatDealtGuidance(brief: CreativeBrief, doc: MotionDoc): strin
   return [
     'DEALT DESIGN (engine-dealt from the Creative Brief — use this system by default, not only when asked):',
     ...lines,
-    'Build artwork as kind=vector compound illustration with bound labels; bare shape primitives alone read as clip-art. Write one concrete voiceoverLine per beat and make an intentional sound plan (voiceover and/or music) — never leave a narrated film silent by accident.',
+    'Build artwork as kind=vector compound illustration with bound labels; bare shape primitives alone read as clip-art. Make an intentional sound plan: for a narrated film write one concrete speakable voiceoverLine per beat; for a music-only or silent film leave every voiceoverLine empty and keep voiceover disabled — never write production notes in a narration field and never leave a narrated film silent by accident.',
   ].join('\n');
 }
 

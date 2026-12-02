@@ -1,6 +1,7 @@
 import { resolveAccessibleStagePalette } from '../stage/stageContrast';
 import { auditBeatSafeZone, measureLayerSafeBox } from './safeZoneEngine';
 import { normalizeMotionDoc, resolvePixelDimensions, type AspectRatio, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { sanitizeNarrationLine } from './narrationIntegrity';
 import { assertDocumentLocks } from '../ai/changeReceipt';
 
 export function estimateLayerBoxPct(layer: StageLayer, aspectRatio: AspectRatio): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
@@ -34,6 +35,24 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
   if (palette.primaryContrast < 4.5 || palette.accentContrast < 4.5) { checks.push({ id: 'stage-wcag', severity: 'warn', category: 'contrast', message: `Theme WCAG contrast warning (${palette.primaryContrast}:1 primary, ${palette.accentContrast}:1 accent). Inspect actual artwork and custom paints separately.` }); penalty += 10; }
   else checks.push({ id: 'stage-wcag', severity: 'pass', category: 'contrast', message: `Theme WCAG AA contrast (${palette.primaryContrast}:1 primary, ${palette.accentContrast}:1 accent). This is not visual certification of every painted element.` });
   if (doc.format.posterizeFps > 0 && doc.format.fps % doc.format.posterizeFps !== 0) { checks.push({ id: 'posterize-fps', severity: 'warn', category: 'format', message: 'Posterized frame holds do not divide the selected frame rate evenly.' }); penalty += 8; }
+  if (doc.beats.length >= 4) {
+    const moveCounts = new Map<string, number>();
+    for (const beat of doc.beats) moveCounts.set(beat.camera.move, (moveCounts.get(beat.camera.move) ?? 0) + 1);
+    const [dominantMove, dominantCount] = [...moveCounts.entries()].sort((a, b) => b[1] - a[1])[0] ?? ['static', 0];
+    let longestRun = 1; let run = 1;
+    for (let i = 1; i < doc.beats.length; i++) { run = doc.beats[i].camera.move === doc.beats[i - 1].camera.move ? run + 1 : 1; longestRun = Math.max(longestRun, run); }
+    if (dominantMove !== 'static' && (dominantCount / doc.beats.length >= 0.6 || longestRun >= 3)) {
+      checks.push({ id: 'camera-monotony', severity: 'warn', category: 'camera', message: `Camera monotony: ${dominantCount} of ${doc.beats.length} beats use ${dominantMove} (longest run ${longestRun}). Vary the move family or use stillness deliberately.` });
+      penalty += 10;
+    } else checks.push({ id: 'camera-variety', severity: 'pass', category: 'camera', message: 'Camera moves are not mechanically repeated across the film.' });
+  }
+  if (doc.audio.voiceoverEnabled) {
+    const productionNotes = doc.beats.filter((beat) => beat.voiceoverLine?.trim() && !sanitizeNarrationLine(beat.voiceoverLine));
+    if (productionNotes.length) {
+      checks.push({ id: 'narration-integrity', severity: 'warn', category: 'harmony', message: `${productionNotes.length} narration field(s) contain production notes rather than speakable words; they must not be synthesized as voiceover.` });
+      penalty += 12;
+    }
+  }
   for (const [index, beat] of doc.beats.entries()) {
     const floor = computeBeatReadTimeFloorSec(beat);
     if (beat.durationSec + 0.05 < floor) { checks.push({ id: `read-${beat.id}`, severity: 'warn', category: 'readTime', beatId: beat.id, message: `Beat ${index + 1}: ${beat.durationSec.toFixed(1)}s is below the estimated ${floor.toFixed(1)}s reading floor. Timing was not changed.` }); penalty += 7; }

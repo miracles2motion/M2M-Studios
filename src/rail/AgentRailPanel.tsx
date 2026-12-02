@@ -10,7 +10,7 @@ import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
 import { chatRailLibrary, buildStoryboardSystemPrompt, OpenUIRailCardRenderer } from '../openui/chatRailLibrary';
 import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/motionStageLibrary';
 import { applyStudioEdits } from '../ai/studioEdits';
-import { analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
+import { analyzeBeatOverlaps, analyzeBeatRichness, analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
 import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicLoop } from '../audio/openverseAudioClient';
 import { isVisionCapableModel, markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
@@ -95,7 +95,7 @@ export function conversationGateApplies(input: { text: string; mode: 'conversati
 }
 
 export function buildFirstBeatInstruction(original: string, totalBeats?: number, targetSec?: number): string {
-  return `Build this film ONE beat at a time. In THIS response emit only: (1) any patchProject setup (format, background, audio) and (2) the FIRST beat, complete — createBeat with a fresh ID (or patchBeat on beat 1) with its full artwork, rig casting, motion and voiceoverLine. Do NOT emit the remaining beats in this response: the app commits this beat, shows it on the canvas, and then asks you for the next beat automatically until the film is complete (${totalBeats ? `about ${totalBeats} beats` : 'the planned beat count'}${targetSec ? `, about ${targetSec} seconds in total` : ''}). Keep each response small and complete. Original request: ${original}`;
+  return `Build this film ONE beat at a time. In THIS response emit only: (1) any patchProject setup (format, background, audio) and (2) the FIRST beat, complete — createBeat with a fresh ID (or patchBeat on beat 1) with its full artwork, rig casting, motion and narration only if this film is narrated (for a music-only film leave voiceoverLine empty and voiceover disabled — never write production notes there). Do NOT emit the remaining beats in this response: the app commits this beat, shows it on the canvas, and then asks you for the next beat automatically until the film is complete (${totalBeats ? `about ${totalBeats} beats` : 'the planned beat count'}${targetSec ? `, about ${targetSec} seconds in total` : ''}). Keep each response small and complete. Original request: ${original}`;
 }
 
 export function buildTruncationRetryPrompt(original: string): string {
@@ -499,7 +499,7 @@ export const AgentRailPanel: React.FC = () => {
                   g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
                   g.signature = JSON.stringify(freshProject.doc);
                   image = undefined;
-                  inspection = `Chunk committed (${freshProject.doc.beats.length} beat(s) so far of about ${Math.max(expected ?? 0, 5)}). Emit ONLY the next beat now (beat ${freshProject.doc.beats.length + 1}) via createBeat with a fresh ID, continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and voiceoverLine. Do not repeat or rebuild earlier beats.`;
+                  inspection = `Chunk committed (${freshProject.doc.beats.length} beat(s) so far of about ${Math.max(expected ?? 0, 5)}). Emit ONLY the next beat now (beat ${freshProject.doc.beats.length + 1}) via createBeat with a fresh ID, continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and narration only if this film is narrated. Do not repeat or rebuild earlier beats.`;
                   if (current(g)) setStatusLabel(`Building beat ${freshProject.doc.beats.length + 1}…`);
                   salvaged = true;
                 } else if (result.status === 'committed') { return; }
@@ -610,13 +610,16 @@ export const AgentRailPanel: React.FC = () => {
           let designNote = durationNote;
           let overlaps = analyzeLayoutOverlaps(finalDoc);
           let richness = analyzeDesignRichness(finalDoc);
-          // Foundation audit §4.3: only measured overlaps buy a refinement
-          // round (max one); richness issues are advisory — the deterministic
-          // repairer below handles placement, and notes disclose the rest.
-          if (shouldRefineLayout({ overlapCount: overlaps.length, alreadyRefined: layoutRefined }) && current(g)) {
+          // Foundation audit §4.3: only measured overlaps bought a refinement
+          // round (max one); other richness issues were advisory. The Long
+          // Tail film showed why that was too weak: camera monotony, stamped
+          // entrances and plain-text hero numbers are also measured facts,
+          // so they buy the same single correction round. Taste stays free.
+          const hardRichness = richness.issues.filter((issue) => /same camera move|Two entrances account|hero number\(s\) are plain text/.test(issue));
+          if ((shouldRefineLayout({ overlapCount: overlaps.length, alreadyRefined: layoutRefined }) || hardRichness.length > 0) && !layoutRefined && current(g)) {
             layoutRefined = true;
-            const facts = [...overlaps.slice(0, 6).map((o) => `- ${o.message}`), ...richness.issues.slice(0, 3).map((issue) => `- ${issue}`)].join('\n');
-            inspection = `Your previous EditBatch was applied, but a measured layout audit found reading-area collisions:\n${facts}\nRe-emit the COMPLETE corrected EditBatch: move artwork or labels so nothing covers or crosses text (labels ON their own card are fine), keep groups grouped, vary shape vocabulary, use soft fills instead of heavy dark outlines, and keep every text clear.`;
+            const facts = [...overlaps.slice(0, 6).map((o) => `- ${o.message}`), ...hardRichness.slice(0, 3).map((issue) => `- ${issue}`)].join('\n');
+            inspection = `Your previous EditBatch was applied, but a measured quality audit found problems:\n${facts}\nRe-emit the COMPLETE corrected EditBatch: move artwork or labels so nothing covers or crosses text (labels ON their own card are fine), keep groups grouped, vary shape vocabulary, use soft fills instead of heavy dark outlines, vary the camera move family and entrances by role, put hero numbers on metric/Odometer layers (CountdownTimer for a deadline), and keep every text clear.`;
             if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: 'Composition check found overlaps. Asking the model to refine…', openUiCode: '', cardState: 'notes_requested' });
             setStatusLabel('Refining the layout…');
             continue;
@@ -657,8 +660,8 @@ export const AgentRailPanel: React.FC = () => {
             image = undefined;
             const remainingSec = targetDuration ? Math.max(1, Math.round(targetDuration - freshTotalSec)) : 0;
             inspection = chunkCommit && targetDuration
-              ? `Chunk committed: the film is ${freshTotalSec.toFixed(1)}s of the requested ${targetDuration}s across ${freshProject.doc.beats.length} beat(s), with about ${remainingSec}s still to build. Emit ONLY the next beat now via createBeat with a fresh ID (2–30s, sized from the remaining ${remainingSec}s), continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and voiceoverLine. Do not repeat or rebuild earlier beats.`
-              : `Chunk committed (${freshProject.doc.beats.length} beat(s) so far of about ${targetBeats}). Emit ONLY the next beat now (beat ${freshProject.doc.beats.length + 1}) via createBeat with a fresh ID, continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and voiceoverLine. Do not repeat or rebuild earlier beats.`;
+              ? `Chunk committed: the film is ${freshTotalSec.toFixed(1)}s of the requested ${targetDuration}s across ${freshProject.doc.beats.length} beat(s), with about ${remainingSec}s still to build. Emit ONLY the next beat now via createBeat with a fresh ID (2–30s, sized from the remaining ${remainingSec}s), continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and narration only if this film is narrated. Do not repeat or rebuild earlier beats.`
+              : `Chunk committed (${freshProject.doc.beats.length} beat(s) so far of about ${targetBeats}). Emit ONLY the next beat now (beat ${freshProject.doc.beats.length + 1}) via createBeat with a fresh ID, continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and narration only if this film is narrated. Do not repeat or rebuild earlier beats.`;
             if (current(g)) setStatusLabel(`Building beat ${freshProject.doc.beats.length + 1} of the film…`);
             continue;
           }
@@ -797,6 +800,24 @@ export const AgentRailPanel: React.FC = () => {
         setPlanRetryBeat(n);
         fail(g, `Beat ${n} could not be built after corrections, so the plan is paused with nothing half-applied. Retry this beat, or revise the plan.`);
         return 'halted';
+      }
+      // Measured quality correction for THIS beat before anything commits.
+      // Plan beats used to skip the refinement round that free builds get,
+      // so a beat could tick as "done" while its bars, pills and numbers
+      // were visibly wrong. Overlaps and stamped/plain-number facts are
+      // objective enough to send back once or twice; taste is not policed.
+      const scopedBeat = compiled.doc.beats[n - 1] ?? compiled.doc.beats.find((candidate) => candidate.id === docBeatId);
+      const beatOverlaps = scopedBeat ? analyzeBeatOverlaps(compiled.doc, scopedBeat) : [];
+      const beatRichness = scopedBeat ? analyzeBeatRichness(compiled.doc, scopedBeat) : [];
+      if ((beatOverlaps.length || beatRichness.length) && round < 2 && current(g)) {
+        const facts = [
+          ...beatOverlaps.slice(0, 6).map((overlap) => `- ${overlap.message}`),
+          ...beatRichness.slice(0, 3).map((issue) => `- ${issue}`),
+        ].join('\n');
+        inspection = `Your previous EditBatch for beat ${n} was NOT committed because a measured quality audit found problems in that beat:\n${facts}\nRe-emit ONLY beat ${n}, complete and corrected: keep text clear, keep each label/pill/highlight bar centred on and grouped with the text it backs (artwork below, text above), vary entrances by role, and put hero numbers on metric/Odometer layers (CountdownTimer for a deadline) instead of plain text. Do not rebuild other beats.`;
+        log(g, outcome, system, 'build', { status: 'rejected', message: `Plan beat ${n} quality correction requested: ${beatOverlaps.length} overlap(s), ${beatRichness.length} richness fact(s).` }, compiled);
+        setStatusLabel('Refining this beat…');
+        continue;
       }
       // Ahead-of-plan work is set aside by the beat-scope compile; the owner
       // hears only that this beat was built (the plan panel shows the rest).

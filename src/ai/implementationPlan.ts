@@ -2,6 +2,7 @@ import { createParser, isElementNode } from '@openuidev/lang-core';
 import { chatRailLibrary } from '../openui/chatRailLibrary';
 import type { ImplementationPlan, ImplementationPlanBeat, MotionDoc } from '../types/motionDoc';
 import { isConversationOnlyPrompt, parseRequestedBeatCount, parseRequestedFilmDurationSec } from './coDirectorBrain';
+import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 
 /**
  * Implementation Plan — pure logic (owner directive 2026-12-02).
@@ -92,7 +93,7 @@ export function planFromStoryboardCode(code: string, meta: { sourcePrompt: strin
       title: clip(headline, 160) || `Beat ${index + 1}`,
       idea: clip(moves || headline, 600),
       headline: clip(headline, 200),
-      voiceoverLine: clip(String(p.voiceoverLine ?? '').trim(), 500),
+      voiceoverLine: clip(sanitizeNarrationLine(String(p.voiceoverLine ?? '')), 500),
       visualDirection: clip(moves, 800),
       motionNotes: clip(String(p.morphToNext ?? '').trim(), 500),
       durationSec: typeof p.durationSec === 'number' ? Math.min(30, Math.max(1, p.durationSec)) : 4,

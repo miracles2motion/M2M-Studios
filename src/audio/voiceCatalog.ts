@@ -1,4 +1,5 @@
 import type { BeatNode, MotionDoc, StageMood } from '../types/motionDoc';
+import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 
 export const STUDIO_VOICE_IDS = [
   // Original 9 IDs (100% backward-compatible with saved projects, now mapped to distinct neural voices)
@@ -381,7 +382,7 @@ export function recommendStudioVoiceForDoc(
   const corpus = [
     userPrompt,
     doc.title,
-    ...doc.beats.slice(0, 6).map((b) => `${b.voiceoverLine ?? ''} ${b.layers.map((l) => l.text ?? '').join(' ')}`),
+    ...doc.beats.slice(0, 6).map((b) => `${sanitizeNarrationLine(b.voiceoverLine)} ${b.layers.map((l) => l.text ?? '').join(' ')}`),
   ]
     .join(' ')
     .toLowerCase();
@@ -703,7 +704,7 @@ export function computeBeatVoiceCadence(
   }
   const unitJitter = ((seed >>> 0) % 1000) / 1000; // 0.000 .. 0.999
 
-  const script = (beat.voiceoverLine || '').trim();
+  const script = sanitizeNarrationLine(beat.voiceoverLine);
   const endsWithQuestion = /\?\s*$/.test(script);
   const endsWithSuspension = /(?:\.\.\.|…|—)\s*$/.test(script);
 

@@ -55,6 +55,29 @@ describe('Motion floor (Phase 5 x 6)', () => {
     expect(floor.transitionsVaried).toBe(3);
   });
 
+  it('re-deals entrances when two stamps dominate a large long-form build', () => {
+    const stamped = motionDocSchema.parse({
+      title: 'Stamped film',
+      format: { aspectRatio: '1:1' },
+      beats: Array.from({ length: 6 }, (_, i) => ({
+        id: `s${i + 1}`,
+        role: i === 0 ? 'hook' : i === 5 ? 'cta' : 'mechanism',
+        durationSec: 4,
+        displayName: `Beat ${i + 1}`,
+        voiceoverLine: '',
+        layers: [
+          { id: `s${i + 1}-title`, kind: 'text', text: `Title ${i + 1}`, x: 50, y: 18, widthPct: 70, fontSizeMu: 5, entrance: 'dropBounce' },
+          { id: `s${i + 1}-body`, kind: 'text', text: `Body ${i + 1}`, x: 50, y: 50, widthPct: 60, fontSizeMu: 2.5, entrance: 'focusPull', delaySec: 0.5 },
+          { id: `s${i + 1}-art`, kind: 'vector', vectorPrimitive: 'roundedRectangle', x: 50, y: 72, widthPct: 30, scale: 1, entrance: 'dropBounce', vectorFill: { kind: 'solid', color: '#111111' } },
+        ],
+      })),
+    });
+    const floor = applyMotionFloor(stamped, draftCreativeBrief(stamped, 'launch promo'));
+    expect(floor.entrancesVaried).toBe(6);
+    expect(new Set(floor.doc.beats.flatMap((beat) => beat.layers.map((layer) => layer.entrance))).size).toBeGreaterThan(2);
+    expect(floor.doc.beats[0].layers.find((layer) => layer.id.endsWith('-body'))?.delaySec).toBe(0.5);
+  });
+
   it('is deterministic and inert without a brief', () => {
     const doc = plainFilm();
     const brief = draftCreativeBrief(doc, 'api explainer');

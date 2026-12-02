@@ -3,6 +3,7 @@ import { compileMotionEvents, type MotionAudioEvent } from './eventsBus';
 import { extractRealCueFromSprite, resolveCueMixStartSample } from './foleySynth';
 import type { DecodedStereoClip } from './openverseAudioClient';
 import { computeBeatVoiceCadence } from './voiceCatalog';
+import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 
 export interface DecodedBeatVoiceover {
   beatId: string;
@@ -304,9 +305,11 @@ export function renderMasterMixBuffer(
   let beatStartCursor = 0;
   doc.beats.forEach((beat, bIdx) => {
     const cadence = computeBeatVoiceCadence(beat, bIdx, totalBeats, breathPause);
-    const decodedVo = doc.audio.voiceoverEnabled ? opts.decodedVoiceovers?.[beat.id] : undefined;
-    const hasScriptVo =
-      doc.audio.voiceoverEnabled && Boolean(beat.voiceoverLine && beat.voiceoverLine.trim());
+    const decodedVo =
+      doc.audio.voiceoverEnabled && (!beat.voiceoverLine?.trim() || sanitizeNarrationLine(beat.voiceoverLine))
+        ? opts.decodedVoiceovers?.[beat.id]
+        : undefined;
+    const hasScriptVo = doc.audio.voiceoverEnabled && Boolean(sanitizeNarrationLine(beat.voiceoverLine));
 
     if (decodedVo && decodedVo.length > 0 && (doc.audio.voiceoverVolume ?? 0.95) > 0.001) {
       const startSample = Math.round((beatStartCursor + cadence.leadInSec) * sampleRate);
