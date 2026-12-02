@@ -10,7 +10,7 @@ import {
   type ParseResult,
 } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
-import { applyStudioEdits, canonicalLayer, compactProperties, decodeCanonicalLayer, mergeProperties, type StudioEditRequest } from '../ai/studioEdits';
+import { applyStudioEdits, canonicalLayer, compactProperties, decodeCanonicalLayer, mergeProperties, parseStudioEditOptions, type StudioEditRequest } from '../ai/studioEdits';
 import { assertDocumentLocks } from '../ai/changeReceipt';
 import { validateNewAuthoring } from '../ops/creationPolicy';
 import { applyVectorCommand, vectorCommandSchema } from '../vector/vectorCommands';
@@ -1071,10 +1071,18 @@ function compileOpenUILangToDocUnsafe(opts: {
     if (!parsed.root || parsed.root.typeName !== 'EditBatch' || parsed.meta.errors.length) throw new Error(parsed.meta.errors.map((error) => error.message).join('; ') || 'Incomplete edit batch.');
     const edits = Array.isArray(parsed.root.props.edits) ? parsed.root.props.edits : [];
     if (edits.some((edit) => !isElementNode(edit))) throw new Error('An edit operation reference is unresolved.');
-    const operations: StudioEditRequest[] = edits.filter(isElementNode).map((edit) => ({ operation: edit.typeName === 'VectorEdit' ? `vector:${edit.props.operation}` : String(edit.props.operation), targetIds: (edit.typeName === 'VectorEdit' ? edit.props.layerIds : edit.props.targetIds) as string[], options: edit.props.options ? JSON.parse(String(edit.props.options)) : {} }));
+    const autoHealed: string[] = [];
+    const operations: StudioEditRequest[] = edits.filter(isElementNode).map((edit) => {
+      // F4 (export 9, entry 0): heal model JSON syntax slips in options
+      // (doubled quotes, trailing commas, truncated tails) instead of
+      // discarding an otherwise valid batch for one stray character.
+      const parsedOptions = edit.props.options ? parseStudioEditOptions(String(edit.props.options)) : { options: {}, healed: false };
+      if (parsedOptions.healed) autoHealed.push(String(edit.props.operation));
+      return { operation: edit.typeName === 'VectorEdit' ? `vector:${edit.props.operation}` : String(edit.props.operation), targetIds: (edit.typeName === 'VectorEdit' ? edit.props.layerIds : edit.props.targetIds) as string[], options: parsedOptions.options };
+    });
     const expected = opts.expectedBeatCount ?? (typeof parsed.root.props.expectedBeatCount === 'number' ? parsed.root.props.expectedBeatCount : undefined);
     const doc = applyStudioEdits(opts.baseDoc, operations, expected);
-    return { ok: true, mergedSource: docToOpenUILang(doc), doc, qa: lintMotionDoc(doc), parseResult: parsed, telemetry: { validStatements: parsed.meta.statementCount, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [], autoHealed: [], rejectedOps: [], reasoningCharsStripped } };
+    return { ok: true, mergedSource: docToOpenUILang(doc), doc, qa: lintMotionDoc(doc), parseResult: parsed, telemetry: { validStatements: parsed.meta.statementCount, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [], autoHealed, rejectedOps: [], reasoningCharsStripped } };
   }
 
 
@@ -1686,7 +1694,7 @@ function compileOpenUILangToDocUnsafe(opts: {
   }
   if (!opts.streaming && Array.isArray(rootProps.vectorEdits)) {
     for (const edit of rootProps.vectorEdits.filter(isElementNode)) {
-      const operation = vectorCommandSchema.parse({ operation: edit.props.operation, layerIds: edit.props.layerIds, options: typeof edit.props.options === 'string' ? JSON.parse(edit.props.options) : {} });
+      const operation = vectorCommandSchema.parse({ operation: edit.props.operation, layerIds: edit.props.layerIds, options: typeof edit.props.options === 'string' ? parseStudioEditOptions(edit.props.options).options : {} });
       candidateDoc = applyVectorCommand(candidateDoc, operation);
     }
   }

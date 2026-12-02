@@ -140,11 +140,16 @@ export function summarizeRailHistory(rail: RailEntry[], budgetChars = 7000): { t
   return { text: `${digestBlock}${recent.join('\n')}`.trim(), compactedTurns, preservedSignals: signals.length };
 }
 
-export function isRetryableProviderError(outcome: { ok: boolean; httpStatus?: number | null; error?: { code?: string } | null }): boolean {
+export function isRetryableProviderError(outcome: { ok: boolean; httpStatus?: number | null; error?: { code?: string; message?: string } | null }): boolean {
   if (outcome.ok) return false;
   if (outcome.httpStatus === 429 || outcome.httpStatus === 408 || (outcome.httpStatus != null && outcome.httpStatus >= 500)) return true;
   const code = outcome.error?.code ?? '';
-  return /rate|limit|timeout|timed_out|overloaded|unavailable/i.test(code);
+  // Export (9), entry 1: proxy-wrapped 5xx arrives as httpStatus 200 with a
+  // numeric-string code ("503") and a "high demand" message — still fail over.
+  if (/^5\d{2}$/.test(code.trim())) return true;
+  const message = outcome.error?.message ?? '';
+  return /rate|limit|timeout|timed_out|overloaded|unavailable/i.test(code)
+    || /high demand|try again later|temporar|overloaded|unavailable/i.test(message);
 }
 
 export interface FailoverCandidate {

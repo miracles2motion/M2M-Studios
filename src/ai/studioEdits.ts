@@ -67,11 +67,12 @@ export function resolvePatchArgument(options: Record<string, any>): unknown {
   return options;
 }
 
-/** Unwrap a color given as "#hex", {"color":"#hex"}, {"hex":"#hex"} or {"value":"#hex"}. */
+/** Unwrap a color given as "#hex", {"color":"#hex"}, {"hex":"#hex"}, {"value":"#hex"},
+ * or the export-(9) dialect {"colorTone":"custom","customHex":"#hex"} / {"colorHex":"#hex"}. */
 function unwrapColorString(value: unknown): string | undefined {
   if (typeof value === 'string' && value.trim()) return value;
   if (isPlainObject(value)) {
-    for (const key of ['color', 'hex', 'value']) if (typeof value[key] === 'string' && value[key].trim()) return value[key];
+    for (const key of ['color', 'hex', 'customHex', 'colorHex', 'value']) if (typeof value[key] === 'string' && value[key].trim()) return value[key];
   }
   return undefined;
 }
@@ -202,6 +203,20 @@ export function normalizeBeatDialect(value: unknown): unknown {
   delete beat.name;
   if (typeof beat.role === 'string' && !(beatRoleSchema.options as readonly string[]).includes(beat.role)) beat.role = BEAT_ROLE_ALIASES[beat.role.trim().toLowerCase()] ?? 'premise';
   if (typeof beat.durationSec === 'number' && Number.isFinite(beat.durationSec)) beat.durationSec = clampNumber(beat.durationSec, 1, 30);
+  // Export (9), entry 3: models put camera intent in flat keys
+  // ("cameraPreset":"frontClean","cameraMove":"pushIn","focalLengthMm":35).
+  // Fold them into the canonical camera object instead of rejecting.
+  {
+    const flatCamera: Record<string, unknown> = {};
+    if (!isPlainObject(beat.camera) && typeof beat.cameraPreset === 'string') flatCamera.preset = beat.cameraPreset;
+    if (typeof beat.cameraMove === 'string') flatCamera.move = beat.cameraMove;
+    if (typeof beat.cameraZoom === 'number') flatCamera.zoom = beat.cameraZoom;
+    if (typeof beat.cameraPitch === 'number') flatCamera.pitchX = beat.cameraPitch;
+    if (typeof beat.cameraYaw === 'number') flatCamera.yawY = beat.cameraYaw;
+    if (typeof beat.focalLengthMm === 'number') flatCamera.focalLengthMm = clampNumber(beat.focalLengthMm, 16, 200);
+    delete beat.cameraPreset; delete beat.cameraMove; delete beat.cameraZoom; delete beat.cameraPitch; delete beat.cameraYaw; delete beat.focalLengthMm;
+    if (Object.keys(flatCamera).length) beat.camera = { ...(isPlainObject(beat.camera) ? beat.camera : {}), ...flatCamera };
+  }
   if ('camera' in beat) beat.camera = normalizeCameraDialect(beat.camera);
   return beat;
 }
@@ -420,4 +435,67 @@ export function decodeCanonicalLayer(value: unknown, base: MotionDoc): StageLaye
   if (assetRef && !asset) throw new Error(`Uploaded asset ${assetRef} does not exist in this project.`);
   const normalized = normalizeLayerDialect(properties) as Record<string, unknown>;
   return parseOrDescribe(`Invalid layer ${String(normalized.id ?? '')}`.trim(), () => stageLayerSchema.parse({ ...(asset ? { logoDataUrl: asset.logoDataUrl, glbDataUrl: asset.glbDataUrl } : {}), ...normalized }));
+}
+
+/**
+ * Export (9), entry 0 (F4): a complete 12-beat createFilm was discarded
+ * because the options JSON contained one doubled quote
+ * ("text":"…",""fontSizeMu":4.2). Model JSON syntax slips are healed before
+ * the batch is thrown away: strict parse first, then repair, then parse
+ * again. Healing is deterministic and conservative — it only collapses
+ * doubled quotes outside strings, drops trailing commas, and closes a
+ * truncated options object — and it is disclosed via `healed: true`.
+ */
+export function healOptionsJsonText(text: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      // A doubled quote right before a key ("…",""key":) collapses to one.
+      if (text[i + 1] === '"' && /[A-Za-z_]/.test(text[i + 2] ?? '')) { inString = true; out += '"'; i += 1; continue; }
+      inString = true; out += ch; continue;
+    }
+    if (ch === ',') {
+      const ahead = text.slice(i + 1).match(/^\s*([}\]])/);
+      if (ahead) continue; // trailing comma
+      out += ch; continue;
+    }
+    out += ch;
+  }
+  // Close a truncated object/array so a cut-off batch still applies.
+  const stack: string[] = [];
+  inString = false; escaped = false;
+  for (const ch of out) {
+    if (inString) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') inString = false; continue; }
+    if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') stack.pop();
+  }
+  if (inString) out += '"';
+  while (stack.length) out += stack.pop() === '{' ? '}' : ']';
+  return out;
+}
+
+export function parseStudioEditOptions(raw: string): { options: Record<string, any>; healed: boolean } {
+  const text = String(raw ?? '').trim();
+  if (!text) return { options: {}, healed: false };
+  try {
+    const parsed = JSON.parse(text);
+    if (isPlainObject(parsed)) return { options: parsed as Record<string, any>, healed: false };
+  } catch { /* fall through to healing */ }
+  const healedText = healOptionsJsonText(text);
+  try {
+    const parsed = JSON.parse(healedText);
+    if (isPlainObject(parsed)) return { options: parsed as Record<string, any>, healed: true };
+  } catch { /* genuinely unparseable */ }
+  throw new Error('The film batch contained malformed JSON that could not be repaired automatically.');
 }

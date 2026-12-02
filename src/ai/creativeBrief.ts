@@ -85,7 +85,9 @@ export function dealBriefMascot(subjectText: string, palette: CreativeBrief['pal
   const explicit = /\bmascot\b|\bcharacter\b|\bnamed character\b|\bmeet\s+[A-Z][a-z]+\b|\bour (?:hero|guide|host)\s+(?:is|called)\b/i.test(subjectText);
   const characterLed = /\b(?:companion|sidekick|buddy|pocket pal|mascot-led|character-led|starring|protagonist)\b/i.test(subjectText);
   if (!explicit && !characterLed) return undefined;
-  const nameMatch = docTitle.match(/[A-Z][a-zA-Z]{2,}/);
+  // Never name the mascot after a placeholder document title ("Untitled…",
+  // export 9): an untitled project deals the neutral fallback instead.
+  const nameMatch = /untitled/i.test(docTitle) ? null : docTitle.match(/[A-Z][a-zA-Z]{2,}/);
   return { name: nameMatch?.[0] ?? 'Buddy', body: palette.accent, belly: palette.paper, accent: palette.secondary, style: 'soft-blob' };
 }
 
