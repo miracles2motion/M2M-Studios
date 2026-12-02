@@ -1,4 +1,5 @@
 import { computeBeatReadTimeFloorSec, countCleanWords } from '../ops/lintMotionDoc';
+import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import type {
   BeatNode,
   MotionDoc,
@@ -429,7 +430,7 @@ export function estimateVoiceoverDurationSec(
     return Number((cadence.leadInSec + beat.voiceoverDurationSec + cadence.breathAfterSec).toFixed(2));
   }
 
-  const script = beat.voiceoverLine?.trim() || '';
+  const script = sanitizeNarrationLine(beat.voiceoverLine);
   if (!script) return beat.durationSec;
   const words = countCleanWords(script);
   if (words === 0) return beat.durationSec;
@@ -457,7 +458,7 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
     const isFinalBeat = idx === totalBeats - 1;
     const isFinalCta = isFinalBeat && beat.role === 'cta';
     const hasVo =
-      Boolean(beat.voiceoverLine && beat.voiceoverLine.trim().length > 0) ||
+      Boolean(sanitizeNarrationLine(beat.voiceoverLine)) ||
       Boolean(beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2);
     if (!hasVo) return beat;
 
@@ -544,9 +545,9 @@ export function computeEffectivePlaybackDurationSec(doc: MotionDoc): number {
       const endNeeded =
         cursor + cadence.leadInSec + beat.voiceoverDurationSec + (isFinal ? 0.85 : 0.25);
       if (endNeeded > maxRequiredEnd) maxRequiredEnd = endNeeded;
-    } else if (isFinal && beat.voiceoverLine?.trim()) {
+    } else if (isFinal && sanitizeNarrationLine(beat.voiceoverLine)) {
       const measured = measureScriptSpeechTiming(
-        beat.voiceoverLine,
+        sanitizeNarrationLine(beat.voiceoverLine),
         doc.audio.voiceRate ?? 1.0
       );
       if (measured.estimatedSpokenSec > 0.2) {

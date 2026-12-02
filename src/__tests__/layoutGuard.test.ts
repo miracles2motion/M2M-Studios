@@ -66,6 +66,21 @@ describe('layout guard analysis', () => {
     const doc = docWith([text('a', 50, 30), text('b', 52, 31)]);
     expect(analyzeLayoutOverlaps(doc).some((o) => o.kind === 'text-overlaps-text')).toBe(true);
   });
+
+  it('does not let one locked overlap block repair of a later movable overlap', () => {
+    const doc = docWith([
+      text('locked-victim', 25, 30),
+      layer({ id: 'locked-art', kind: 'vector', name: 'locked-art', locked: true, vectorPrimitive: 'circle', vectorFill: { kind: 'solid', color: '#E76F51' }, widthPct: 20, x: 25, y: 30, z: 9 }),
+      text('free-victim', 75, 70),
+      layer({ id: 'free-art', kind: 'vector', name: 'free-art', vectorPrimitive: 'circle', vectorFill: { kind: 'solid', color: '#2A9D8F' }, widthPct: 20, x: 75, y: 70, z: 9 }),
+    ]);
+    expect(analyzeLayoutOverlaps(doc)).toHaveLength(2);
+    const repaired = repairLayoutOverlaps(doc);
+    expect(repaired.movedLayerIds).toContain('free-art');
+    expect(repaired.movedLayerIds).not.toContain('locked-art');
+    expect(repaired.unresolved).toHaveLength(1);
+    expect(repaired.unresolved[0].otherLayerId).toBe('locked-art');
+  });
 });
 
 describe('safe zone fit quality', () => {

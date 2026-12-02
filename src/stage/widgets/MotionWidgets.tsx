@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AspectRatio, CardWidgetKind, WidgetData } from '../../types/motionDoc';
 import { clamp, easeOutQuint, springEval } from '../physics';
+import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../numericMotion';
 import type { AccessibleStagePalette } from '../stageContrast';
 
 export interface WidgetFieldDescriptor {
@@ -37,6 +38,11 @@ export const WIDGET_FIELD_CONFIG: Record<Exclude<CardWidgetKind, 'none'>, Widget
   OdometerStat: {
     primaryLabel: 'Target Value (e.g. 94% or $1.8M)',
     secondaryLabel: 'Supporting Label',
+  },
+  CountdownTimer: {
+    primaryLabel: 'Countdown Headline (e.g. Registration closes in)',
+    secondaryLabel: 'Target Label / Date (e.g. 15 DEC 2026)',
+    valuesLabel: 'Time Remaining at Beat Start (days, hours, minutes, seconds)',
   },
   BeforeAfterWipe: {
     primaryLabel: 'Left Reveal Text (After)',
@@ -126,6 +132,13 @@ export function getDefaultWidgetData(kind: CardWidgetKind): Required<WidgetData>
       };
     case 'OdometerStat':
       return { primaryText: '94%', secondaryText: 'Measured Lift', items: [], values: [] };
+    case 'CountdownTimer':
+      return {
+        primaryText: 'Registration closes in',
+        secondaryText: '15 DEC 2026',
+        items: [],
+        values: [14, 8, 42, 18],
+      };
     case 'BeforeAfterWipe':
       return { primaryText: 'After', secondaryText: 'Before', items: [], values: [] };
     case 'ProcessFlow':
@@ -611,14 +624,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'OdometerStat': {
-        const match = (primaryText || '94%').match(/^([^0-9+-]*)([+-]?\d+(?:\.\d+)?)(.*)$/);
-        let renderedVal = primaryText || '94%';
-        if (match) {
-          const [, prefix, numStr, suffix] = match;
-          const num = parseFloat(numStr);
-          const decimals = numStr.includes('.') ? numStr.split('.')[1].length : 0;
-          renderedVal = `${prefix}${(num * eased).toFixed(decimals)}${suffix}`;
-        }
+        const renderedVal = formatAnimatedNumber(primaryText || '94%', eased);
         const valScale = renderedVal.length > 7 ? '1.65em' : renderedVal.length > 5 ? '1.95em' : '2.25em';
         return (
           <div
@@ -650,6 +656,85 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 {secondaryText}
               </span>
             )}
+          </div>
+        );
+      }
+
+      case 'CountdownTimer': {
+        const cells = formatCountdownParts(countdownParts(values, localTimeSec));
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.25 * hMul}px`, minWidth: 0 }}>
+            {(primaryText || secondaryText) && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'baseline',
+                  gap: `${mu * 1.2}px`,
+                  flexWrap: 'wrap',
+                  minWidth: 0,
+                }}
+              >
+                {primaryText && (
+                  <span style={{ fontWeight: 750, color: palette.fgPrimary, lineHeight: 1.2 }}>{primaryText}</span>
+                )}
+                {secondaryText && (
+                  <span
+                    style={{
+                      fontFamily: 'var(--m2m-font-mono)',
+                      fontSize: '0.72em',
+                      fontWeight: 700,
+                      letterSpacing: '0.08em',
+                      color: accent,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {secondaryText}
+                  </span>
+                )}
+              </div>
+            )}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: `${mu * 0.85}px` }}>
+              {cells.map((cell, index) => (
+                <div
+                  key={cell.unit}
+                  style={{
+                    background: index === 3 ? `${accent}24` : trackBg,
+                    border: `1px solid ${index === 3 ? `${accent}66` : palette.cardBorder}`,
+                    borderRadius: `${mu * 1.25}px`,
+                    padding: `${mu * 0.95 * hMul}px ${mu * 0.35}px ${mu * 0.75 * hMul}px`,
+                    textAlign: 'center',
+                    minWidth: 0,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontFamily: 'var(--m2m-font-mono)',
+                      fontSize: '1.48em',
+                      fontWeight: 800,
+                      lineHeight: 1,
+                      letterSpacing: '-0.045em',
+                      fontVariantNumeric: 'tabular-nums',
+                      color: index === 3 ? accent : palette.fgPrimary,
+                    }}
+                  >
+                    {cell.value}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: `${mu * 0.55}px`,
+                      fontFamily: 'var(--m2m-font-mono)',
+                      fontSize: '0.52em',
+                      fontWeight: 700,
+                      letterSpacing: '0.14em',
+                      color: palette.fgSecondary,
+                    }}
+                  >
+                    {cell.unit}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         );
       }

@@ -1,6 +1,7 @@
 import type { MotionDoc } from '../types/motionDoc';
 import type { CreativeBrief } from '../types/motionDoc';
 import { estimateWordTimings, splitNarrationWords } from './wordTiming';
+import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 
 /**
  * Launch-film floor (Phase 7): a deterministic guarantee applied at commit, in
@@ -29,7 +30,7 @@ export function applyLaunchFloor(doc: MotionDoc, brief: CreativeBrief | undefine
   const next = structuredClone(doc);
 
   for (const beat of next.beats) {
-    const line = beat.voiceoverLine?.trim();
+    const line = sanitizeNarrationLine(beat.voiceoverLine);
     if (!line) continue;
     const lineWords = new Set(wordsOf(line));
     if (!lineWords.size) continue;

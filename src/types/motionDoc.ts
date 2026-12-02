@@ -193,6 +193,7 @@ export const cardWidgetKindSchema = z.enum([
   'StaggerBars',
   'JitterGrid',
   'OdometerStat',
+  'CountdownTimer',
   'BeforeAfterWipe',
   'ProcessFlow',
   'LockSecurity',

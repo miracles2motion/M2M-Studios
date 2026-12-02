@@ -17,6 +17,7 @@ import {
   cardWidgetKindSchema,
   motionDocSchema,
   normalizeMotionDoc,
+  stageLayerSchema,
 } from '../types/motionDoc';
 
 function buildMockSprite(sampleRate = 12000): DecodedStereoClip {
@@ -356,5 +357,49 @@ describe('Active Studio Audio Across Templates/Projects/Agent & 1:1 Stage-to-Exp
       });
       expect(rec.texts).toContain(`${wk} Card`);
     }
+  });
+
+  it('5. export paints a CountdownTimer that borrows across time units', () => {
+    const doc = motionDocSchema.parse({
+      id: 'countdown-export-doc',
+      title: 'Countdown export',
+      renderMode: '2dMinimal',
+      format: { aspectRatio: '1:1' },
+      typography: {},
+      background: {},
+      brandKit: {},
+      audio: {},
+      beats: [{
+        id: 'deadline',
+        role: 'cta',
+        durationSec: 5,
+        displayName: 'Deadline',
+        layers: [
+          stageLayerSchema.parse({
+            id: 'countdown',
+            kind: 'widget',
+            name: 'CountdownTimer',
+            widgetKind: 'CountdownTimer',
+            widgetData: {
+              primaryText: 'Registration closes in',
+              secondaryText: '15 DEC 2026',
+              items: [],
+              values: [0, 0, 1, 30],
+            },
+            x: 50,
+            y: 50,
+            widthPct: 80,
+          }),
+        ],
+      }],
+    });
+    const rec = createRecordingCanvasCtx();
+    renderMotionDocSubframeToCtx({ ctx: rec.ctx, doc, timeSec: 2, width: 1080, height: 1080 });
+    expect(rec.texts).toContain('Registration closes in');
+    expect(rec.texts).toContain('15 DEC 2026');
+    expect(rec.texts).toContain('01');
+    expect(rec.texts).toContain('28');
+    expect(rec.texts).toContain('MIN');
+    expect(rec.texts).toContain('SEC');
   });
 });

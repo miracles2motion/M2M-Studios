@@ -31,6 +31,7 @@ import {
   useLiveStudioAudioSync,
 } from '../audio/liveStudioAudioPlayer';
 import { computeVoiceClipSignature } from '../audio/voiceCatalog';
+import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import {
   auditBeatSafeZone,
@@ -56,6 +57,7 @@ import {
   springEval,
 } from './physics';
 import { evaluateMotionLayer } from './motionEvaluator';
+import { formatAnimatedNumber } from './numericMotion';
 import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg } from './cameraEvaluator';
 import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
@@ -712,17 +714,10 @@ export function StageLayerVisual({
 
     const stack = resolveStageFontStack(doc.typography.archetype, 'display', doc.brandKit.customFontName);
     const valStr = layer.metricValue || '94%';
-    let displayVal = valStr;
-    if (isPlaying && layer.countUp) {
-      const match = valStr.match(/^([+-]?)(\d+(?:\.\d+)?)(.*)$/);
-      if (match) {
-        const [, sign, numPart, suffix] = match;
-        const target = parseFloat(numPart);
-        const decimals = numPart.includes('.') ? numPart.split('.')[1].length : 0;
-        const current = target * easeOutQuint(clamp(localProgress * 1.5, 0, 1));
-        displayVal = `${sign}${current.toFixed(decimals)}${suffix}`;
-      }
-    }
+    const displayVal =
+      isPlaying && layer.countUp
+        ? formatAnimatedNumber(valStr, easeOutQuint(clamp(localProgress * 1.5, 0, 1)))
+        : valStr;
     return (
       <div style={{ width: '100%', textAlign: layer.align }}>
         <div
@@ -1230,13 +1225,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     }
     return doc.beats
       .map((b) =>
-        b.voiceoverLine?.trim()
+        sanitizeNarrationLine(b.voiceoverLine)
           ? `${b.id}:${computeVoiceClipSignature({
               voice: b.beatVoice || doc.audio.ttsVoice || 'onyx',
               rate: doc.audio.voiceRate ?? 1.0,
               pitch: doc.audio.voicePitch ?? 0,
               style: doc.audio.voiceStyle ?? 'natural',
-              text: b.voiceoverLine,
+              text: sanitizeNarrationLine(b.voiceoverLine),
             })}:${b.voiceoverAudioDataUrl ? b.voiceoverClipSig ?? 'custom' : 'missing'}`
           : ''
       )
@@ -1255,7 +1250,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     if (!latest || !latest.audio.voiceoverEnabled) return;
 
     const anyMissingOrStale = latest.beats.some((b) => {
-      const line = b.voiceoverLine?.trim() || '';
+      const line = sanitizeNarrationLine(b.voiceoverLine);
       if (!line) return false;
       if (!b.voiceoverAudioDataUrl) return true;
       if (!b.voiceoverClipSig) return false;
@@ -1294,7 +1289,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         if (!cancelled && projectId === useStudioStore.getState().activeProject?.id && JSON.stringify(postDoc) === signature && postDoc?.audio.voiceoverEnabled && batch.synthesizedCount > 0 && fitsRequestedTiming) {
           // Playback guard: when the final clips land, restart from the top if playback was
           // already running, so the film is never heard half-silent / half in another voice.
-          const allClipsReady = batch.doc.beats.every((beat) => !beat.voiceoverLine?.trim() || beat.voiceoverAudioDataUrl);
+          const allClipsReady = batch.doc.beats.every((beat) => !sanitizeNarrationLine(beat.voiceoverLine) || beat.voiceoverAudioDataUrl);
           if (allClipsReady && useStudioStore.getState().isPlaying) {
             useStudioStore.getState().setPlaying(false);
             useStudioStore.getState().seekTo(0);

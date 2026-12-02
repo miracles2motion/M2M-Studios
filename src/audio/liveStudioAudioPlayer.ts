@@ -9,6 +9,7 @@ import type {
   VoiceStyle,
 } from '../types/motionDoc';
 import { computeVoiceoverAutoSyncDoc } from './eventsBus';
+import { sanitizeNarrationDoc, sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { extractRealCueFromSprite, mapLayerSoundCueToSpriteSlice } from './foleySynth';
 import { computeWaveformPeaks, renderMasterMixBuffer } from './musicAndMixEngine';
 import {
@@ -524,7 +525,7 @@ export function speakBrowserSystemUtterance(opts: {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return { ok: false, voiceName: '' };
   }
-  const clean = opts.text.replace(/[*~/]/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = sanitizeNarrationLine(opts.text).replace(/[*~/]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!clean) return { ok: false, voiceName: '' };
 
   const profile = resolveStudioVoiceProfile(opts.voice);
@@ -740,13 +741,13 @@ export async function requestBeatTtsVoiceover(opts: {
   volume?: number;
   allowBrowserFallback?: boolean;
 }): Promise<TtsSynthesisResult> {
-  const cleanText = opts.text.replace(/[*~/]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleanText = sanitizeNarrationLine(opts.text).replace(/[*~/]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!cleanText) {
     return {
       ok: false,
       usedBrowserPreview: false,
       engineUsed: 'none',
-      message: 'Enter voiceover script text first.',
+      message: 'Enter speakable voiceover script text first — production notes are not narration.',
     };
   }
 
@@ -940,15 +941,18 @@ export async function requestAllBeatsTtsVoiceover(opts: {
   engineUsed: string;
 }> {
   const {
-    doc,
+    doc: rawDoc,
     byok,
     autoSyncTiming = true,
     forceRegenerate = false,
     allowBrowserFallback = true,
     onProgress,
   } = opts;
+  // Speech boundary: even a legacy/imported doc that still stores production
+  // notes in narration fields must never send those words to a TTS engine.
+  const doc = sanitizeNarrationDoc(rawDoc).doc;
   const scriptedIndices = doc.beats
-    .map((b, idx) => (b.voiceoverLine?.trim() ? idx : -1))
+    .map((b, idx) => (sanitizeNarrationLine(b.voiceoverLine) ? idx : -1))
     .filter((idx) => idx >= 0);
 
   if (scriptedIndices.length === 0) {
@@ -1062,7 +1066,7 @@ export async function auditionStudioVoice(opts: {
 }): Promise<{ ok: boolean; message: string }> {
   const profile = resolveStudioVoiceProfile(opts.voice);
   const text =
-    opts.sampleText?.trim() ||
+    sanitizeNarrationLine(opts.sampleText) ||
     `${profile.name} studio narrator ready. Crisp timing and clean audio ducking.`;
 
   const res = await requestBeatTtsVoiceover({
@@ -1245,7 +1249,7 @@ export function useLiveStudioAudioSync(
       const decodedVoiceovers: Record<string, Float32Array> = {};
       if (doc.audio.voiceoverEnabled && doc.audio.ttsEngine !== 'browserSystem') {
         for (const beat of doc.beats) {
-          if (beat.voiceoverAudioDataUrl) {
+          if (beat.voiceoverAudioDataUrl && sanitizeNarrationLine(beat.voiceoverLine)) {
             const decodedVo = await decodeAudioDataUrlToPcm(beat.voiceoverAudioDataUrl);
             if (decodedVo) {
               decodedVoiceovers[beat.id] = decodedVo.left;
@@ -1381,9 +1385,10 @@ export function useLiveStudioAudioSync(
             : !doc.audio.voiceoverEnabled
               ? !currentBeat.voiceoverAudioDataUrl
               : false;
-          if (useLiveWebSpeech && currentBeat.voiceoverLine?.trim()) {
+          const speakableLine = sanitizeNarrationLine(currentBeat.voiceoverLine);
+          if (useLiveWebSpeech && speakableLine) {
             speakBrowserSystemUtterance({
-              text: currentBeat.voiceoverLine,
+              text: speakableLine,
               voice: currentBeat.beatVoice || doc.audio.ttsVoice || 'onyx',
               rate: doc.audio.voiceRate ?? 1.0,
               pitch: doc.audio.voicePitch ?? 0,

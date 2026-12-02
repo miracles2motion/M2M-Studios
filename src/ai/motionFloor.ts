@@ -75,6 +75,12 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
   const result: MotionFloorResult = { doc, momentsApplied: [], entrancesVaried: 0, transitionsVaried: 0, cameraMovesDealt: 0 };
   if (!brief) return result;
   const next = structuredClone(doc);
+  const filmEntrances = next.beats.flatMap((beat) => beat.layers.map((layer) => layer.entrance ?? 'none'));
+  const filmEntranceCounts = new Map<string, number>();
+  for (const entrance of filmEntrances) filmEntranceCounts.set(entrance, (filmEntranceCounts.get(entrance) ?? 0) + 1);
+  const filmTopTwoEntranceShare =
+    [...filmEntranceCounts.values()].sort((a, b) => b - a).slice(0, 2).reduce((sum, count) => sum + count, 0) /
+    Math.max(1, filmEntrances.length);
 
   next.beats.forEach((beat, index) => {
     if (!beat.layers.some(hasMotion)) {
@@ -83,7 +89,12 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
     }
     // Entrance variety: a beat where every layer shares one entrance is a default, not a choice.
     const entrances = new Set(beat.layers.map((layer) => layer.entrance));
-    if (beat.layers.length > 1 && entrances.size === 1) {
+    const beatEntranceCounts = new Map<string, number>();
+    for (const layer of beat.layers) beatEntranceCounts.set(layer.entrance, (beatEntranceCounts.get(layer.entrance) ?? 0) + 1);
+    const beatDominantEntranceShare =
+      Math.max(0, ...beatEntranceCounts.values()) / Math.max(1, beat.layers.length);
+    const filmStamped = next.beats.length >= 6 && filmTopTwoEntranceShare > 0.85 && beatDominantEntranceShare >= 0.55;
+    if (beat.layers.length > 1 && (entrances.size === 1 || filmStamped)) {
       const rng = seededRng(hashSeed(`${brief.seed}:entrance:${index}`));
       const pick = (options: string[]) => options[Math.floor(rng() * options.length)];
       const titlePick = pick(TITLE_ENTRANCES);
@@ -111,6 +122,71 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
       previous = pick;
       result.transitionsVaried++;
     });
+  }
+  // Camera monotony floor: one authored move is a choice; the same move
+  // running through beat after beat is a default that slipped through. The
+  // Long Tail build used pushIn on all 16 beats, so the "camera work" read
+  // as one minute-long zoom. Break a run at the third consecutive beat,
+  // preserving the opening beats and rotating by role. A single authored
+  // variation anywhere still leaves this floor inert unless a real run forms.
+  if (next.beats.length >= 5) {
+    const outputMoves = next.beats.map((beat) => beat.camera.move);
+    const VARIETY: Record<string, string[]> = {
+      hook: ['pullOut', 'panRight', 'orbitLeft'],
+      premise: ['panRight', 'orbitLeft', 'tiltUp'],
+      mechanism: ['orbitLeft', 'tiltUp', 'panLeft', 'pullOut'],
+      rule: ['tiltUp', 'panRight', 'orbitRight'],
+      consequence: ['pullOut', 'orbitRight', 'panLeft'],
+      cta: ['pullOut', 'panRight', 'orbitLeft'],
+    };
+    next.beats.forEach((beat, index) => {
+      if (index < 2) return;
+      const move = outputMoves[index];
+      if (move === 'static' || move !== outputMoves[index - 1] || move !== outputMoves[index - 2]) return;
+      const candidates = VARIETY[beat.role] ?? VARIETY.mechanism;
+      const replacement = candidates.find((candidate) => candidate !== move && candidate !== outputMoves[index - 1]) ?? 'pullOut';
+      beat.camera = {
+        ...beat.camera,
+        move: replacement as never,
+        moveAmount: Math.min(0.6, Math.max(0.35, beat.camera.moveAmount || 0.45)),
+      };
+      outputMoves[index] = replacement as never;
+      result.cameraMovesDealt++;
+    });
+    // Whole-film dominance cap: breaking a run is not enough if the same
+    // move still occupies most of the film (the repaired Long Tail sequence
+    // was still 11/16 pushIn). In a long film, no non-static move should
+    // account for more than half the beats unless it is the only move the
+    // author supplied at a short length. Replace spaced later occurrences.
+    if (next.beats.length >= 8) {
+      const counts = new Map<string, number>();
+      for (const move of outputMoves) counts.set(move, (counts.get(move) ?? 0) + 1);
+      const [dominantMove, dominantCount] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0] ?? ['static', 0];
+      const maxDominant = Math.ceil(next.beats.length / 2);
+      if (dominantMove !== 'static' && dominantCount > maxDominant) {
+        let replacementsNeeded = dominantCount - maxDominant;
+        let dominantSeen = 0;
+        next.beats.forEach((beat, index) => {
+          if (replacementsNeeded <= 0 || index < 2 || outputMoves[index] !== dominantMove) return;
+          dominantSeen++;
+          if (dominantSeen < 3 || dominantSeen % 2 === 0) return;
+          const candidates = VARIETY[beat.role] ?? VARIETY.mechanism;
+          const replacement = candidates.find(
+            (candidate) =>
+              candidate !== dominantMove && candidate !== outputMoves[index - 1] && candidate !== outputMoves[index + 1]
+          );
+          if (!replacement) return;
+          beat.camera = {
+            ...beat.camera,
+            move: replacement as never,
+            moveAmount: Math.min(0.6, Math.max(0.35, beat.camera.moveAmount || 0.45)),
+          };
+          outputMoves[index] = replacement as never;
+          replacementsNeeded--;
+          result.cameraMovesDealt++;
+        });
+      }
+    }
   }
   // Camera floor: a multi-beat film where every camera is static reads as slides.
   // Deal one pro move per beat by role (deterministic, disclosed in the receipt).
