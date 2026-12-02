@@ -38,7 +38,7 @@ import {
   type AccessibleStagePalette,
 } from '../stage/stageContrast';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
-import { cameraFocusBlur, evaluateCameraMove, focalVerticalFovDeg } from '../stage/cameraEvaluator';
+import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg } from '../stage/cameraEvaluator';
 import { evaluateParticles } from '../stage/particleEvaluator';
 import { ensureMinContrast } from '../stage/stageContrast';
 
@@ -519,7 +519,8 @@ class OffscreenThreeExportRig {
     let sumShadowX = 0;
     let shadowCount = 0;
 
-    for (const layer of model3dLayers) {
+    for (const rawLayer of model3dLayers) {
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
       activeIds.add(layer.id);
       const primaryColor =
         layer.colorTone === 'custom' && layer.customColor
@@ -675,7 +676,8 @@ class OffscreenThreeExportRig {
       );
     }
 
-    for (const layer of rigLayers) {
+    for (const rawLayer of rigLayers) {
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
       const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
       if (!def) continue;
       const colored = withRigColors(def, { body: layer.customColor && layer.colorTone === 'custom' ? layer.customColor : undefined });
@@ -2034,7 +2036,7 @@ export function renderMotionDocSubframeToCtx(params: {
   const camRoll = monotoneSpline(beatMidTimes, rolls, evalTimeSec);
   const camZoom = monotoneSpline(beatMidTimes, zooms, evalTimeSec);
   const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
-  const camFocus = cameraFocusBlur(currentBeat);
+  const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
 
   // 1. Background Pass (1:1 WYSIWYG shared with StageBackgroundRenderer)
   ctx.save();

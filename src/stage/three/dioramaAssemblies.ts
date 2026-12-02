@@ -781,5 +781,6 @@ export function evaluateDioramaPose(
       if (ring && isPlaying) ring.rotation.z = localTimeSec * 0.6;
       break;
     }
+
   }
 }

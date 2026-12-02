@@ -4,6 +4,7 @@ import type { BeatNode, MotionDoc } from '../../types/motionDoc';
 import { clamp, evaluateLayerEasingCurve, springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
 import { buildDioramaAssemblyGroup, evaluateDioramaPose, uploadedGlbState } from './dioramaAssemblies';
+import { evaluateMotionLayer } from '../motionEvaluator';
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
@@ -261,7 +262,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     let sumShadowX = 0;
     let shadowCount = 0;
 
-    for (const layer of active3DLayers) {
+    for (const rawLayer of active3DLayers) {
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
       const assembly = layer.assembly3d ?? 'FocusCoreDome';
       const primaryColor =
         layer.colorTone === 'custom' && layer.customColor
@@ -412,7 +414,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       );
     }
 
-    for (const layer of rigLayers) {
+    for (const rawLayer of rigLayers) {
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
       const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
       if (!def) continue;
       const colored = withRigColors(def, { body: layer.customColor && layer.colorTone === 'custom' ? layer.customColor : undefined });

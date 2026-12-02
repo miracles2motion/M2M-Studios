@@ -168,10 +168,14 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
     case 'vectorRepeaterCopies': layer.vectorRepeaterCopies = clamp(Math.round(value), 1, 128); break;
     case 'vectorStrokeWidth': layer.vectorStrokeWidth = clamp(value, 0, 24); break;
     case 'morphProgress': break; // consumed by path morph below
+    // Phase 9: 3D transform channels for model3d/rig layers (Stage+export parity).
+    case 'rot3dX': layer.rot3dX = clamp(value, -180, 180); break;
+    case 'rot3dY': layer.rot3dY = clamp(value, -180, 180); break;
+    case 'zDepth': layer.z = clamp(value, -240, 240); break;
   }
 }
 
-const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth'];
+const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'zDepth'];
 
 /**
  * Resolve a layer's explicit Phase 5 pose at a beat-local time.

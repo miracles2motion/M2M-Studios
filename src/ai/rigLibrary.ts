@@ -24,6 +24,7 @@ export interface RigBuildOptions {
   dimension?: '2d' | '3d';
   poseId?: string;
   clipId?: string;
+  material3d?: 'pixarSoftClay' | 'glossyVinylToy' | 'brushedMetal' | 'frostedGlass' | 'mattePaperCraft';
   jointAngles?: Record<string, number>;
   body?: string;
   belly?: string;
@@ -218,7 +219,127 @@ function quadruped(): RigDefinition {
   });
 }
 
-export const BUILTIN_RIGS: RigDefinition[] = [softCharacter(), deskLamp(), robotArm(), quadruped()];
+/**
+ * Phase 9 (Prop Cinema): glossy hero props are RIGS TOO — single-skeleton
+ * object rigs (root joint + bound parts), per the codebase rule that built-in
+ * 3D catalog assemblies are retired from new authoring. Unrigged in spirit
+ * (one root joint), posable via transform-3D keyframes on the anchor, glossy
+ * via the studio material system. PROP_RIG_IDS is the trait-scoring set.
+ */
+export const PROP_RIG_IDS = ['gloss-tile', 'gloss-coin', 'gloss-card', 'phone-hero', 'jelly-stack'];
+
+function glossTile(): RigDefinition {
+  return rigDefinitionSchema.parse({
+    id: 'gloss-tile', name: 'Gloss Tile', kind: 'object',
+    body: '#6C4CF1', belly: '#8F7BF5', accent: '#FFD166', ink: '#241B4D',
+    joints: [{ id: 'root', restX: 0, restY: 0 }, { id: 'face', parentId: 'root', restX: 0, restY: 0 }],
+    parts: [
+      { id: 'shadow', jointId: 'root', shape2d: 'ellipse', primitive3d: 'none', colorSlot: 'ink', offsetY: 52, sizePct: 90, heightScale: 0.4 },
+      { id: 'tilePart', jointId: 'root', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'body', sizePct: 92, heightScale: 0.92 },
+      { id: 'facePart', jointId: 'face', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'belly', offsetZ: 14, sizePct: 66, heightScale: 0.66 },
+      { id: 'dotPart', jointId: 'face', shape2d: 'circle', primitive3d: 'sphere', colorSlot: 'accent', offsetZ: 22, sizePct: 20, heightScale: 1 },
+    ],
+    poses: [
+      { id: 'rest', name: 'Rest', jointAngles: {} },
+      { id: 'tilt', name: 'Tilt', jointAngles: { root: -10 } },
+      { id: 'hero', name: 'Hero lean', jointAngles: { root: 7 } },
+    ],
+    clips: [{ id: 'flip', name: 'Flip', durationSec: 1.4, loop: false, tracks: [{ jointId: 'root', keys: [{ timeSec: 0, deg: 0, easing: 'easeInOut' }, { timeSec: 0.7, deg: 92, easing: 'springGentle' }, { timeSec: 1.4, deg: 180, easing: 'easeInOut' }] }] }],
+  });
+}
+
+function glossCoin(): RigDefinition {
+  return rigDefinitionSchema.parse({
+    id: 'gloss-coin', name: 'Gloss Coin', kind: 'object',
+    body: '#F5C86B', belly: '#FFE1A1', accent: '#B97F26', ink: '#4A3208',
+    joints: [{ id: 'root', restX: 0, restY: 0 }, { id: 'face', parentId: 'root', restX: 0, restY: 0 }],
+    parts: [
+      { id: 'shadow', jointId: 'root', shape2d: 'ellipse', primitive3d: 'none', colorSlot: 'ink', offsetY: 50, sizePct: 84, heightScale: 0.4 },
+      { id: 'coinPart', jointId: 'root', shape2d: 'circle', primitive3d: 'cylinder', colorSlot: 'body', sizePct: 84, heightScale: 1 },
+      { id: 'rimPart', jointId: 'root', shape2d: 'circle', primitive3d: 'torus', colorSlot: 'accent', offsetZ: 4, sizePct: 84, heightScale: 1 },
+      { id: 'facePart', jointId: 'face', shape2d: 'circle', primitive3d: 'sphere', colorSlot: 'belly', offsetZ: 12, sizePct: 34, heightScale: 0.6 },
+    ],
+    poses: [
+      { id: 'rest', name: 'Rest', jointAngles: {} },
+      { id: 'tilt', name: 'Tilt', jointAngles: { root: -14 } },
+    ],
+    clips: [{ id: 'spin', name: 'Spin', durationSec: 1.6, loop: true, tracks: [{ jointId: 'root', keys: [{ timeSec: 0, deg: 0, easing: 'linear' }, { timeSec: 1.6, deg: 360, easing: 'linear' }] }] }],
+  });
+}
+
+function glossCard(): RigDefinition {
+  return rigDefinitionSchema.parse({
+    id: 'gloss-card', name: 'Gloss Card', kind: 'object',
+    body: '#232946', belly: '#3A4166', accent: '#8FD7EF', ink: '#12152A',
+    joints: [{ id: 'root', restX: 0, restY: 0 }],
+    parts: [
+      { id: 'shadow', jointId: 'root', shape2d: 'ellipse', primitive3d: 'none', colorSlot: 'ink', offsetY: 48, sizePct: 96, heightScale: 0.4 },
+      { id: 'cardPart', jointId: 'root', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'body', sizePct: 96, heightScale: 0.6 },
+      { id: 'stripePart', jointId: 'root', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'ink', offsetY: -26, offsetZ: 10, sizePct: 92, heightScale: 0.2 },
+      { id: 'chipPart', jointId: 'root', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'accent', offsetX: -30, offsetY: 6, offsetZ: 10, sizePct: 20, heightScale: 0.22 },
+    ],
+    poses: [
+      { id: 'rest', name: 'Rest', jointAngles: {} },
+      { id: 'hero', name: 'Hero lean', jointAngles: { root: -9 } },
+    ],
+    clips: [{ id: 'flip', name: 'Flip', durationSec: 1.4, loop: false, tracks: [{ jointId: 'root', keys: [{ timeSec: 0, deg: 0, easing: 'easeInOut' }, { timeSec: 1.4, deg: 180, easing: 'springGentle' }] }] }],
+  });
+}
+
+function phoneHero(): RigDefinition {
+  return rigDefinitionSchema.parse({
+    id: 'phone-hero', name: 'Phone Hero', kind: 'object',
+    body: '#17141F', belly: '#DCD2FF', accent: '#6C4CF1', ink: '#17141F',
+    joints: [{ id: 'root', restX: 0, restY: 0 }],
+    parts: [
+      { id: 'shadow', jointId: 'root', shape2d: 'ellipse', primitive3d: 'none', colorSlot: 'ink', offsetY: 54, sizePct: 70, heightScale: 0.4 },
+      { id: 'shellPart', jointId: 'root', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'ink', sizePct: 52, heightScale: 1.9 },
+      { id: 'screenPart', jointId: 'root', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'belly', offsetZ: 10, sizePct: 45, heightScale: 1.78 },
+      { id: 'glowPart', jointId: 'root', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'accent', offsetY: -24, offsetZ: 16, sizePct: 30, heightScale: 0.2 },
+    ],
+    poses: [
+      { id: 'rest', name: 'Rest', jointAngles: {} },
+      { id: 'showcase', name: 'Showcase lean', jointAngles: { root: -6 } },
+    ],
+    clips: [{ id: 'bob', name: 'Gentle bob', durationSec: 2.6, loop: true, tracks: [{ jointId: 'root', keys: [{ timeSec: 0, deg: -2, easing: 'easeInOut' }, { timeSec: 1.3, deg: 2, easing: 'easeInOut' }, { timeSec: 2.6, deg: -2, easing: 'easeInOut' }] }] }],
+  });
+}
+
+function jellyStack(): RigDefinition {
+  return rigDefinitionSchema.parse({
+    id: 'jelly-stack', name: 'Jelly Stack', kind: 'object',
+    body: '#F26D8D', belly: '#FFB3C6', accent: '#7A1F3D', ink: '#4A1226',
+    joints: [
+      { id: 'root', restX: 0, restY: 0 },
+      { id: 'slab1', parentId: 'root', restX: 0, restY: 30 },
+      { id: 'slab2', parentId: 'slab1', restX: 0, restY: -22, minDeg: -40, maxDeg: 40 },
+      { id: 'slab3', parentId: 'slab2', restX: 0, restY: -22, minDeg: -40, maxDeg: 40 },
+      { id: 'top', parentId: 'slab3', restX: 0, restY: -24 },
+    ],
+    parts: [
+      { id: 'shadow', jointId: 'root', shape2d: 'ellipse', primitive3d: 'none', colorSlot: 'ink', offsetY: 52, sizePct: 92, heightScale: 0.4 },
+      { id: 'slab1Part', jointId: 'slab1', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'body', sizePct: 88, heightScale: 0.42 },
+      { id: 'slab2Part', jointId: 'slab2', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'belly', sizePct: 72, heightScale: 0.42 },
+      { id: 'slab3Part', jointId: 'slab3', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'body', sizePct: 56, heightScale: 0.42 },
+      { id: 'topPart', jointId: 'top', shape2d: 'circle', primitive3d: 'sphere', colorSlot: 'accent', sizePct: 22, heightScale: 1 },
+    ],
+    poses: [
+      { id: 'rest', name: 'Rest', jointAngles: {} },
+      { id: 'lean', name: 'Lean', jointAngles: { slab2: 7, slab3: -9 } },
+    ],
+    clips: [
+      { id: 'settle', name: 'Stack settle', durationSec: 1.1, loop: false, tracks: [
+        { jointId: 'slab2', keys: [{ timeSec: 0, deg: -7, easing: 'springBouncy' }, { timeSec: 0.55, deg: 3, easing: 'easeInOut' }, { timeSec: 1.1, deg: 0, easing: 'easeInOut' }] },
+        { jointId: 'slab3', keys: [{ timeSec: 0, deg: 8, easing: 'springBouncy' }, { timeSec: 0.6, deg: -3, easing: 'easeInOut' }, { timeSec: 1.1, deg: 0, easing: 'easeInOut' }] },
+      ] },
+      { id: 'wobble', name: 'Wobble', durationSec: 1.8, loop: true, tracks: [
+        { jointId: 'slab3', keys: [{ timeSec: 0, deg: -4, easing: 'easeInOut' }, { timeSec: 0.9, deg: 4, easing: 'easeInOut' }, { timeSec: 1.8, deg: -4, easing: 'easeInOut' }] },
+      ] },
+    ],
+  });
+}
+
+export const BUILTIN_RIGS: RigDefinition[] = [softCharacter(), deskLamp(), robotArm(), quadruped(), glossTile(), glossCoin(), glossCard(), phoneHero(), jellyStack()];
 
 export function resolveRigDefinition(doc: MotionDoc | undefined, rigId: string): RigDefinition | undefined {
   return BUILTIN_RIGS.find((rig) => rig.id === rigId) ?? doc?.rigDefinitions?.find((rig) => rig.id === rigId);
@@ -321,6 +442,7 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
     id: `${prefix}-root`, kind: 'rig_anchor', name: o.name, groupId,
     x: o.x, y: o.y, z: o.z, widthPct: o.widthPct, heightScale: 1,
     entrance: 'none', delaySec: o.delaySec, rig: instance,
+    material3d: raw.material3d ?? (def.kind === 'object' ? 'glossyVinylToy' : 'pixarSoftClay'),
   };
   if (o.dimension === '3d') return [stageLayerSchema.parse(anchor)];
 

@@ -19,14 +19,16 @@ const palette = { accent: '#6C4CF1', secondary: '#FF9FB2', ink: '#17141F', paper
 
 describe('Phase 8 rig definitions', () => {
   it('ships four families spanning characters and movable objects', () => {
-    expect(BUILTIN_RIGS.map((r) => r.id)).toEqual(['soft-character', 'desk-lamp', 'robot-arm', 'quadruped']);
+    expect(BUILTIN_RIGS.map((r) => r.id)).toEqual(expect.arrayContaining(['soft-character', 'desk-lamp', 'robot-arm', 'quadruped']));
     expect(BUILTIN_RIGS.find((r) => r.id === 'desk-lamp')?.kind).toBe('object');
     expect(BUILTIN_RIGS.find((r) => r.id === 'quadruped')?.kind).toBe('character');
     for (const rig of BUILTIN_RIGS) {
-      expect(rig.poses.length).toBeGreaterThanOrEqual(3);
+      expect(rig.poses.length).toBeGreaterThanOrEqual(2);
       expect(rig.clips.length).toBeGreaterThanOrEqual(1);
       expect(() => validateRigDefinition(rig)).not.toThrow();
     }
+    // The four Phase 8 families carry fuller pose libraries (Phase 9 prop rigs are leaner).
+    for (const rig of BUILTIN_RIGS.slice(0, 4)) expect(rig.poses.length).toBeGreaterThanOrEqual(3);
   });
 
   it('validateRigDefinition rejects cycles, unknown parents and dangling parts', () => {

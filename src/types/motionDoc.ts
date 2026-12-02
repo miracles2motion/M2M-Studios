@@ -483,7 +483,7 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 /* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
-export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress']);
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
 export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold']);
@@ -722,6 +722,12 @@ export const cameraRigSchema = z.object({
   moveAmount: z.number().min(0).max(1).default(0.5),
   moveEasing: layerEasingSchema.default('easeInOut'),
   focusDistance: z.number().min(0).max(1).default(0.5),
+  // Camera 2.1 (Phase 9): rack focus between two layer anchors by stage depth
+  // (z). When both are set, focus travels A -> B across focusRackSec; the
+  // anchors' z values map into focusDistance space at evaluation time.
+  focusAnchorA: z.string().max(120).optional(),
+  focusAnchorB: z.string().max(120).optional(),
+  focusRackSec: z.number().min(0).max(30).optional(),
   aperture: z.number().min(1.2).max(16).default(8),
 });
 export type CameraRig = z.infer<typeof cameraRigSchema>;
