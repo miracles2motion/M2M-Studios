@@ -510,6 +510,23 @@ export const stageLayerSchema = z.object({
     })
     .optional(),
 
+  // Phase 7 (Launch Film): narration-timed word reveals. Timings are seconds from this
+  // layer's entrance start; source is always disclosed ('estimated' unless a provider
+  // supplied measured word timestamps). Never present estimated timing as measured.
+  wordTimingsSec: z.array(z.number().min(0).max(30)).max(160).optional(),
+  wordTimingSource: z.enum(['estimated', 'provider']).optional(),
+  // Phase 7: deterministic seeded particle burst anchored to this layer (confetti/sparkle).
+  particleBurst: z
+    .object({
+      kind: z.enum(['confetti', 'sparkle']).default('confetti'),
+      count: z.number().int().min(1).max(160).default(64),
+      startSec: z.number().min(0).max(30).default(0),
+      durationSec: z.number().min(0.3).max(6).default(1.8),
+      spreadPct: z.number().min(4).max(90).default(32),
+      seed: z.number().int().min(0).max(999999).default(1),
+    })
+    .optional(),
+
   // Kind === 'text'
   text: z.string().max(360).optional(),
   textRole: textRoleSchema.optional(),
@@ -1296,6 +1313,16 @@ export const creativeBriefSchema = z.object({
   typePairing: z.object({ display: z.string().max(60).default(''), body: z.string().max(60).default('') }).default({ display: '', body: '' }),
   illustrationStyle: z.string().max(60).default('flat-spot'),
   seed: z.number().int().default(1),
+  // Phase 7: dealt mascot identity for launch/character films (colors are brief tokens).
+  mascot: z
+    .object({
+      name: z.string().min(1).max(40),
+      body: z.string().max(32),
+      belly: z.string().max(32),
+      accent: z.string().max(32),
+      style: z.string().max(60).default('soft-blob'),
+    })
+    .optional(),
   banList: z.array(z.string().max(120)).max(24).default([]),
   positiveRules: z.array(z.string().max(200)).max(12).default([]),
   updatedAt: z.number().default(0),

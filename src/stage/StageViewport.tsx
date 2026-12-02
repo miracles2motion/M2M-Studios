@@ -59,6 +59,7 @@ import {
 } from './physics';
 import { evaluateMotionLayer } from './motionEvaluator';
 import { cameraFocusBlur, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg } from './cameraEvaluator';
+import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
   ensureMinContrast,
@@ -528,7 +529,8 @@ export function StageLayerVisual({
                 {words.map((w, wIdx) => {
                   const idx = globalWordIdx++;
                   const staggerSpan = inDurText * 0.68;
-                  const wordStart = wordCount > 1 ? (idx / (wordCount - 1)) * staggerSpan : 0;
+                  const syncedStart = layer.wordTimingsSec?.[idx];
+                  const wordStart = syncedStart !== undefined ? syncedStart : wordCount > 1 ? (idx / (wordCount - 1)) * staggerSpan : 0;
                   const wordDur = Math.max(0.18, inDurText * 0.45);
                   const wp = clamp((tRelText - wordStart) / wordDur, 0, 1);
                   const wEase = easeOutQuint(wp);
@@ -2445,6 +2447,31 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   </div>
                 );
               })}
+              {isMotionActive &&
+                currentBeat.layers.map((layer) => {
+                  if (!layer.particleBurst) return null;
+                  const motionLayer = evaluateMotionLayer(layer, localSec, currentBeat.layers);
+                  const parts = evaluateParticles(motionLayer, localSec, [palette.fgAccent, palette.fgAccent2, '#FFFFFF']);
+                  if (!parts.length) return null;
+                  return (
+                    <div key={`${layer.id}-particles`} style={{ position: 'absolute', left: `${motionLayer.x}%`, top: `${motionLayer.y}%`, width: 0, height: 0, pointerEvents: 'none', zIndex: 40 }}>
+                      {parts.map((part, partIdx) => (
+                        <span
+                          key={partIdx}
+                          style={{
+                            position: 'absolute',
+                            width: `${(part.wPct / 100) * stageSize.w}px`,
+                            height: `${(part.hPct / 100) * stageSize.w}px`,
+                            background: part.color,
+                            opacity: part.opacity,
+                            borderRadius: layer.particleBurst?.kind === 'sparkle' ? '1px' : '2px',
+                            transform: `translate(-50%, -50%) translate(${(part.dxPct / 100) * stageSize.w}px, ${(part.dyPct / 100) * stageSize.w}px) rotate(${part.rotDeg}deg)`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
             </div>
           </div>
 

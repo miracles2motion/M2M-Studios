@@ -68,10 +68,18 @@ export function draftCreativeBrief(doc: MotionDoc, ownerText = ''): CreativeBrie
     typePairing: pack.typePairing,
     illustrationStyle: pack.illustrationStyle,
     seed: hashSeed(`${doc.title}:${kind}`) % 100000,
+    mascot: dealBriefMascot(subjectText, palette, doc.title),
     banList: DEFAULT_BAN_LIST,
     positiveRules: pack.positiveRules,
     updatedAt: Date.now(),
   });
+}
+
+/** Deal a mascot identity only when the film is character-led (assistant/agent/companion stories). */
+export function dealBriefMascot(subjectText: string, palette: CreativeBrief['palette'], docTitle = ''): CreativeBrief['mascot'] {
+  if (!/mascot|character|companion|assistant|agent|buddy|sidekick|pocket pal/i.test(subjectText)) return undefined;
+  const nameMatch = docTitle.match(/[A-Z][a-zA-Z]{2,}/);
+  return { name: nameMatch?.[0] ?? 'Buddy', body: palette.accent, belly: palette.paper, accent: palette.secondary, style: 'soft-blob' };
 }
 
 export function formatCreativeBrief(brief: CreativeBrief): string {
@@ -81,6 +89,7 @@ export function formatCreativeBrief(brief: CreativeBrief): string {
     `Visual thesis: ${brief.visualThesis}`,
     `Positive rules: ${brief.positiveRules.join(' ')}`,
     `Copy ban list (never use): ${brief.banList.join('; ')}. One concrete idea per beat; name real actions, objects and numbers.`,
+    ...(brief.mascot ? [`Mascot (dealt): ${brief.mascot.name}, a soft-blob character (body ${brief.mascot.body}, belly ${brief.mascot.belly}, accent ${brief.mascot.accent}). Stamp it with StudioEdit setMascot in most beats and VARY pose (idle|wave|celebrate|hold|point), expression (happy|wow|calm) and prop (none|sailorHat|chefHat|bouquet|giftBox) per beat — a launch film lives on its character.`] : []),
   ].join('\n');
 }
 
