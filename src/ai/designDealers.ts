@@ -26,6 +26,13 @@ export interface CreativeSkillPack {
   id: string;
   kinds: string[];
   palette: CreativeBrief['palette'];
+  /**
+   * Foundation audit §5: one fixed palette per pack meant every film on a
+   * subject — for every user — wore identical colors. Each pack now carries
+   * palette variants inside its own art direction; the brief's per-project
+   * seed chooses one. `palette` stays variant 0 for compatibility.
+   */
+  paletteVariants: CreativeBrief['palette'][];
   backgroundFamilies: string[];
   typePairing: { display: string; body: string };
   illustrationStyle: string;
@@ -37,6 +44,11 @@ export const CREATIVE_SKILLS: CreativeSkillPack[] = [
   {
     id: 'explainer-diagram', kinds: ['explainer', 'technology', 'education'],
     palette: { accent: '#0E7C7B', secondary: '#FF6B4A', ink: '#1A2E35', paper: '#FFF8EC', stage: '#12262B' },
+    paletteVariants: [
+      { accent: '#0E7C7B', secondary: '#FF6B4A', ink: '#1A2E35', paper: '#FFF8EC', stage: '#12262B' },
+      { accent: '#3B5BDB', secondary: '#FFB454', ink: '#141C2E', paper: '#F7F3E9', stage: '#10182B' },
+      { accent: '#2F7D4F', secondary: '#F2C14E', ink: '#16241A', paper: '#FAF6EA', stage: '#0F1D13' },
+    ],
     backgroundFamilies: ['editorialIvory', 'alabasterGrid', 'mineralSlate'],
     typePairing: { display: 'Friendly grotesque, big plain words', body: 'Short sans lines, one idea each' },
     illustrationStyle: 'flat-spot',
@@ -46,6 +58,11 @@ export const CREATIVE_SKILLS: CreativeSkillPack[] = [
   {
     id: 'clinic-calm', kinds: ['healthcare', 'clinic', 'care'],
     palette: { accent: '#0E7C86', secondary: '#7FC8BC', ink: '#10222B', paper: '#F4FAF9', stage: '#0C1B21' },
+    paletteVariants: [
+      { accent: '#0E7C86', secondary: '#7FC8BC', ink: '#10222B', paper: '#F4FAF9', stage: '#0C1B21' },
+      { accent: '#2E6E8E', secondary: '#9FD4C5', ink: '#0F2432', paper: '#F2F8F7', stage: '#0B1C26' },
+      { accent: '#6C5B9E', secondary: '#B8A9D9', ink: '#1E1A2E', paper: '#F7F4FA', stage: '#171226' },
+    ],
     backgroundFamilies: ['alabasterGrid', 'mineralSlate', 'editorialIvory'],
     typePairing: { display: 'Humanist grotesque, sentence case', body: 'Plain-language sans, generous line height' },
     illustrationStyle: 'flat-spot',
@@ -55,6 +72,11 @@ export const CREATIVE_SKILLS: CreativeSkillPack[] = [
   {
     id: 'ceramics-handmade', kinds: ['craft', 'ceramics', 'artisan'],
     palette: { accent: '#B4552D', secondary: '#D9A05B', ink: '#2B1A12', paper: '#F7EFE6', stage: '#1D130D' },
+    paletteVariants: [
+      { accent: '#B4552D', secondary: '#D9A05B', ink: '#2B1A12', paper: '#F7EFE6', stage: '#1D130D' },
+      { accent: '#7A4E21', secondary: '#D9B380', ink: '#241407', paper: '#F9F1E3', stage: '#170D05' },
+      { accent: '#5F7355', secondary: '#C4B393', ink: '#1E241A', paper: '#F6F3E8', stage: '#131810' },
+    ],
     backgroundFamilies: ['warmPaper', 'espressoVelvet', 'editorialIvory'],
     typePairing: { display: 'Warm serif with irregular rhythm', body: 'Quiet sans, letterspaced labels' },
     illustrationStyle: 'ink-sketch',
@@ -64,6 +86,11 @@ export const CREATIVE_SKILLS: CreativeSkillPack[] = [
   {
     id: 'agri-field', kinds: ['agriculture', 'farming'],
     palette: { accent: '#3E7C2B', secondary: '#E4C65B', ink: '#1C2A14', paper: '#F8F6EC', stage: '#14210F' },
+    paletteVariants: [
+      { accent: '#3E7C2B', secondary: '#E4C65B', ink: '#1C2A14', paper: '#F8F6EC', stage: '#14210F' },
+      { accent: '#59751F', secondary: '#E0B13C', ink: '#1B2410', paper: '#F8F5E6', stage: '#111A0C' },
+      { accent: '#2E6E6A', secondary: '#D9C25A', ink: '#122726', paper: '#F6F7EC', stage: '#0C1D1C' },
+    ],
     backgroundFamilies: ['editorialIvory', 'warmPaper', 'emeraldNocturne'],
     typePairing: { display: 'Sturdy slab for headings', body: 'Clear instructional sans' },
     illustrationStyle: 'halftone-line',
@@ -73,6 +100,11 @@ export const CREATIVE_SKILLS: CreativeSkillPack[] = [
   {
     id: 'memorial-quiet', kinds: ['memorial', 'remembrance', 'heritage'],
     palette: { accent: '#8A7B52', secondary: '#4C5A6A', ink: '#1A1D24', paper: '#F2EFE9', stage: '#10131A' },
+    paletteVariants: [
+      { accent: '#8A7B52', secondary: '#4C5A6A', ink: '#1A1D24', paper: '#F2EFE9', stage: '#10131A' },
+      { accent: '#6E6250', secondary: '#7A8699', ink: '#191713', paper: '#F1EEE6', stage: '#12100D' },
+      { accent: '#7C8DA6', secondary: '#565F52', ink: '#141A22', paper: '#EFF1F4', stage: '#0D1117' },
+    ],
     backgroundFamilies: ['midnightNavy', 'mineralSlate', 'obsidianInk'],
     typePairing: { display: 'Classical serif, restrained sizes', body: 'Soft serif body, wide margins' },
     illustrationStyle: 'ink-sketch',
@@ -82,6 +114,11 @@ export const CREATIVE_SKILLS: CreativeSkillPack[] = [
   {
     id: 'finance-clarity', kinds: ['finance', 'fintech', 'banking'],
     palette: { accent: '#2563EB', secondary: '#22C3AA', ink: '#0E1626', paper: '#F5F8FD', stage: '#0A1220' },
+    paletteVariants: [
+      { accent: '#2563EB', secondary: '#22C3AA', ink: '#0E1626', paper: '#F5F8FD', stage: '#0A1220' },
+      { accent: '#0E7490', secondary: '#38BDF8', ink: '#0A1E2A', paper: '#F2F9FC', stage: '#071820' },
+      { accent: '#6D4BD8', secondary: '#2BC8B0', ink: '#171233', paper: '#F6F3FD', stage: '#100C26' },
+    ],
     backgroundFamilies: ['mineralSlate', 'midnightNavy', 'alabasterGrid'],
     typePairing: { display: 'Precise grotesque, tabular numerals', body: 'Neutral sans, short lines' },
     illustrationStyle: 'flat-spot',
@@ -91,6 +128,11 @@ export const CREATIVE_SKILLS: CreativeSkillPack[] = [
   {
     id: 'music-expressive', kinds: ['music', 'concert', 'announcement'],
     palette: { accent: '#D63DD8', secondary: '#FFB454', ink: '#160A24', paper: '#FBF3FF', stage: '#12071F' },
+    paletteVariants: [
+      { accent: '#D63DD8', secondary: '#FFB454', ink: '#160A24', paper: '#FBF3FF', stage: '#12071F' },
+      { accent: '#E04536', secondary: '#FFD23F', ink: '#220D0A', paper: '#FFF6EC', stage: '#1C0805' },
+      { accent: '#2EC4B6', secondary: '#F15BB5', ink: '#0A2027', paper: '#F2FCFA', stage: '#061519' },
+    ],
     backgroundFamilies: ['cyberViolet', 'crimsonNoir', 'obsidianInk'],
     typePairing: { display: 'Oversized expressive display type', body: 'Tight grotesque, high contrast' },
     illustrationStyle: 'flat-spot',
@@ -103,6 +145,11 @@ export function skillForKind(kind: string): CreativeSkillPack {
   return CREATIVE_SKILLS.find((pack) => pack.kinds.includes(kind)) ?? {
     id: 'general-craft', kinds: ['general'],
     palette: { accent: '#6A3FD0', secondary: '#2BB8E6', ink: '#0B0D14', paper: '#F6F5F0', stage: '#090B12' },
+    paletteVariants: [
+      { accent: '#6A3FD0', secondary: '#2BB8E6', ink: '#0B0D14', paper: '#F6F5F0', stage: '#090B12' },
+      { accent: '#B34700', secondary: '#E0A100', ink: '#26130A', paper: '#FBF3E4', stage: '#1C0E06' },
+      { accent: '#1F6FEB', secondary: '#3FD08C', ink: '#0B1526', paper: '#F2F7FD', stage: '#080F1D' },
+    ],
     backgroundFamilies: ['obsidianInk', 'mineralSlate', 'editorialIvory'],
     typePairing: { display: 'Confident grotesque', body: 'Readable sans' },
     illustrationStyle: 'flat-spot',

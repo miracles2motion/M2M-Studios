@@ -2362,7 +2362,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ...proj,
       updatedAt: Date.now(),
       intentLedger,
-      creativeBrief: blueprint.approved && !proj.creativeBrief ? draftCreativeBrief(proj.doc, blueprint.shotsSummary) : proj.creativeBrief,
+      creativeBrief: blueprint.approved && !proj.creativeBrief ? draftCreativeBrief(proj.doc, blueprint.shotsSummary, proj.id) : proj.creativeBrief,
       blueprint: {
         shotsSummary: redactSecrets(blueprint.shotsSummary),
         approved: blueprint.approved,

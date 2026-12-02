@@ -129,6 +129,23 @@ export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | nul
   });
 }
 
+/**
+ * Foundation audit §4.4: chunk auto-continue rounds used to re-send up to
+ * 7,000 chars of rail history although the only new fact the model needs is
+ * what is already committed. This compact summary (one line per beat) replaces
+ * history on continuation rounds — same continuity, a fraction of the fare.
+ */
+export function formatCommittedBeatsSummary(doc: MotionDoc): string {
+  const totalSec = doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0);
+  const lines = doc.beats.map((beat, index) => {
+    const vo = (beat.voiceoverLine ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    const name = beat.displayName ? ` "${beat.displayName}"` : '';
+    return `- Beat ${index + 1} (${beat.role}, ${beat.durationSec}s, ${beat.layers.length} layers${name})${vo ? `: "${vo}"` : ''}`;
+  });
+  const text = [`Film so far: ${doc.beats.length} beat(s) committed, ${totalSec.toFixed(1)}s total. Do not repeat or rebuild these beats.`, ...lines].join('\n');
+  return text.length > 2600 ? `${text.slice(0, 2600)}…` : text;
+}
+
 export function formatRecentRailHistory(project: ProjectRecord, maxTurns = 20): string {
   void maxTurns;
   // Phase 5.5: structured compaction instead of raw truncation. Approvals and
