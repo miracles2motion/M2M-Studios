@@ -118,9 +118,11 @@ export const AgentRailPanel: React.FC = () => {
   // own plan text; 'revise' = next message is revision notes for the plan.
   const [planInputMode, setPlanInputMode] = useState<'paste' | 'revise' | null>(null);
   const [planRetryBeat, setPlanRetryBeat] = useState<number | null>(null);
-  // The plan panel rests MINIMISED (owner directive): it expands only when
-  // the owner taps it, and collapses again when they leave the Director tab,
-  // so it can never block the chat (at half drawer it used to cover it).
+  // The plan panel rests MINIMISED so it can never block the chat (owner
+  // directive) — with two choreographed exceptions: it auto-EXPANDS when a
+  // plan is offered for a decision, and auto-MINIMISES when approved. It
+  // also collapses when the owner leaves the Director tab. Manual toggle
+  // works at any other time.
   const [planExpanded, setPlanExpanded] = useState(false);
   const generationRef = useRef<Generation | null>(null);
   const videoRef = useRef<HTMLInputElement>(null); const feedRef = useRef<HTMLDivElement>(null);
@@ -152,6 +154,19 @@ export const AgentRailPanel: React.FC = () => {
   }), []);
   useEffect(() => { const el = feedRef.current; if (el) el.scrollTop = el.scrollHeight; }, [activeProject?.rail.length, isStreaming]);
   useEffect(() => { if (mobileActiveTab !== 'director' && desktopLeftTab !== 'director') setPlanExpanded(false); }, [mobileActiveTab, desktopLeftTab]);
+  // Offer/approve choreography (owner directive): when a plan is OFFERED
+  // (draft awaiting its decision) the panel opens itself, so the beats and
+  // the Approve/Reject/Paste actions are right there — a minimised offer
+  // just confuses. Approving minimises it back to the one-line bar for the
+  // build. A revised draft is a new offer and opens again; the owner's own
+  // manual minimise in between is respected.
+  const lastPlanOfferRef = useRef<string | null>(null);
+  const offeredPlan = activeProject?.implementationPlan;
+  useEffect(() => {
+    if (!offeredPlan || offeredPlan.status !== 'draft') return;
+    const offerKey = `${offeredPlan.id}:${offeredPlan.updatedAt}`;
+    if (lastPlanOfferRef.current !== offerKey) { lastPlanOfferRef.current = offerKey; setPlanExpanded(true); }
+  }, [offeredPlan]);
   useEffect(() => { const params = new URLSearchParams(window.location.search); if (params.has('prompt')) { params.delete('prompt'); window.history.replaceState({}, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`); } }, []);
 
   if (!activeProject) return null;
@@ -849,6 +864,7 @@ export const AgentRailPanel: React.FC = () => {
     state().setProjectBlueprint({ approved: true, shotsSummary: planSummaryText(plan) });
     const building = withPlanStatus(plan, 'building');
     state().setImplementationPlan(building, { summary: `Implementation plan approved: ${plan.title} (${plan.beats.length} beats). Building one beat at a time.`, source: 'user' });
+    setPlanExpanded(false); // approved -> the panel minimises for the build (owner directive)
     const awaiting = awaitingBeat(building);
     if (awaiting) { state().appendRailMessage('agent', `Plan approved. Beat ${awaiting.n} is still waiting for your review — say "continue" when you're satisfied, or tell me what to change.`); return; }
     const next = nextPendingBeat(building);
@@ -1002,6 +1018,7 @@ export const AgentRailPanel: React.FC = () => {
         state().updateRailCard(entryId, { cardState: 'approved' });
         state().setProjectBlueprint({ approved: true, shotsSummary: String(event.params.shotsSummary ?? event.params.title ?? planSummaryText(plan)) });
         state().setImplementationPlan(withPlanStatus(plan, 'building'), { summary: `Implementation plan approved from storyboard card: ${plan.title} (${plan.beats.length} beats).`, source: 'user' });
+        setPlanExpanded(false); // approved -> panel minimises for the build
         const next = nextPendingBeat(plan);
         if (next) void runPlanDriver(next.n);
       } catch (error) { state().appendRailMessage('agent', error instanceof Error ? error.message : 'Invalid storyboard.'); }
