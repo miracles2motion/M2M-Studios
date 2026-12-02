@@ -38,7 +38,7 @@ import {
   type AccessibleStagePalette,
 } from '../stage/stageContrast';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
-import { cameraFocusBlur, evaluateCameraMove, focalVerticalFovDeg } from '../stage/cameraEvaluator';
+import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg } from '../stage/cameraEvaluator';
 import { evaluateParticles } from '../stage/particleEvaluator';
 import { ensureMinContrast } from '../stage/stageContrast';
 
@@ -58,6 +58,8 @@ function mixHexColors(a: string, b: string, t: number): string {
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
 import { evaluateMotionLayer } from '../stage/motionEvaluator';
 import { buildDioramaAssemblyGroup, evaluateDioramaPose, preloadUserGlb, uploadedGlbState } from '../stage/three/dioramaAssemblies';
+import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
+import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
@@ -505,6 +507,9 @@ class OffscreenThreeExportRig {
 
     const activeIds = new Set<string>();
     const model3dLayers = beat.layers.filter((l) => l.kind === 'model3d');
+    // Phase 8: procedural rig instances render through the same builder as Stage.
+    const rigLayers = beat.layers.filter(isRig3dLayer);
+    for (const layer of rigLayers) activeIds.add(layer.id);
     const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * orbitRadius;
     const frustumHalfW = frustumHalfH * aspect;
 
@@ -514,7 +519,8 @@ class OffscreenThreeExportRig {
     let sumShadowX = 0;
     let shadowCount = 0;
 
-    for (const layer of model3dLayers) {
+    for (const rawLayer of model3dLayers) {
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
       activeIds.add(layer.id);
       const primaryColor =
         layer.colorTone === 'custom' && layer.customColor
@@ -669,6 +675,35 @@ class OffscreenThreeExportRig {
         true
       );
     }
+
+    for (const rawLayer of rigLayers) {
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
+      const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
+      if (!def) continue;
+      const colored = withRigColors(def, { body: layer.customColor && layer.colorTone === 'custom' ? layer.customColor : undefined });
+      const sig = rigLayerSignature(colored, layer);
+      let entry = this.layerCache.get(layer.id);
+      if (!entry || entry.sig !== sig) {
+        if (entry) this.layersGroup.remove(entry.group);
+        const built = buildRigGroup3d(colored, layer.material3d);
+        this.layersGroup.add(built);
+        entry = { sig, group: built };
+        this.layerCache.set(layer.id, entry);
+      }
+      const worldX = ((layer.x - 50) / 50) * frustumHalfW;
+      const worldY = ((50 - layer.y) / 50) * frustumHalfH;
+      entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
+      const baseScale = Math.min(1.38, (layer.widthPct / 62) * Math.min(1.65, Math.max(0.35, layer.scale)) * 0.86);
+      entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
+      poseRigGroup3d(entry.group, colored, layer, localSec);
+      if (layer.castShadow3d) {
+        minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
+        sumShadowX += worldX;
+        shadowCount += 1;
+      }
+    }
+    if (rigLayers.length) this.shadowFloor.visible = shadowCount > 0;
 
     if (shadowCount > 0 && Number.isFinite(minShadowBaseY)) {
       this.shadowFloor.position.set(sumShadowX / shadowCount, minShadowBaseY, 0);
@@ -2001,7 +2036,7 @@ export function renderMotionDocSubframeToCtx(params: {
   const camRoll = monotoneSpline(beatMidTimes, rolls, evalTimeSec);
   const camZoom = monotoneSpline(beatMidTimes, zooms, evalTimeSec);
   const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
-  const camFocus = cameraFocusBlur(currentBeat);
+  const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
 
   // 1. Background Pass (1:1 WYSIWYG shared with StageBackgroundRenderer)
   ctx.save();
@@ -2028,7 +2063,7 @@ export function renderMotionDocSubframeToCtx(params: {
     effectiveBeatDoc.renderMode === '3dTactileClay' ||
     effectiveBeatDoc.renderMode === 'hybridCinema' ||
     effectiveBeatDoc.background.family === 'threeWorld' ||
-    currentBeat.layers.some((l) => l.kind === 'model3d');
+    currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
   if (hasVolumetric3D && threeRig) {
     const threeCanvas = threeRig.renderPass({
@@ -2316,7 +2351,7 @@ export function renderMotionDocSubframeToCtx(params: {
         localProgress,
         localSec
       );
-    } else if (effectiveLayer.kind === 'vector') {
+    } else if (effectiveLayer.kind === 'vector' || effectiveLayer.kind === 'rig_part') {
       const vectorLayer = resolveVectorSymbol(doc, effectiveLayer);
       // The Stage SVG has width:100% and derives its intrinsic height from viewBox.
       // Recreate that box here instead of using the generic safe-zone height estimate.
@@ -2558,7 +2593,7 @@ export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string
   const requiredImages = relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.kind === 'logo' && layer.logoDataUrl).map((layer) => layer.logoDataUrl!);
   if (doc.background.family === 'photo' && doc.brandKit.customBgPhotoDataUrl) requiredImages.push(doc.brandKit.customBgPhotoDataUrl);
   if (requiredImages.some((url) => !images.has(url))) throw new Error('An uploaded image is unavailable; an incomplete snapshot was not sent.');
-  const needs3D = doc.background.family === 'threeWorld' || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d'));
+  const needs3D = doc.background.family === 'threeWorld' || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')));
   const rig = needs3D ? new OffscreenThreeExportRig(width, height) : null;
   if (rig && !rig.available) { rig.dispose(); throw new Error('This browser cannot render the requested 3D snapshot. Structured facts are still available.'); }
   try {
@@ -2841,7 +2876,7 @@ export async function exportStudioDeliverable(
       doc.renderMode === '3dTactileClay' ||
       doc.renderMode === 'hybridCinema' ||
       doc.background.family === 'threeWorld' ||
-      doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d'));
+      doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d')));
 
     const threeRig =
       any3D && typeof document !== 'undefined' ? new OffscreenThreeExportRig(width, height) : null;

@@ -58,7 +58,7 @@ import {
   springEval,
 } from './physics';
 import { evaluateMotionLayer } from './motionEvaluator';
-import { cameraFocusBlur, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg } from './cameraEvaluator';
+import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg } from './cameraEvaluator';
 import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
@@ -881,7 +881,9 @@ export function StageLayerVisual({
     );
   }
 
-  if (layer.kind === 'vector') return <VectorGraphic layer={resolveVectorSymbol(doc, layer)} progress={localProgress} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
+  if (layer.kind === 'vector' || layer.kind === 'rig_part') return <VectorGraphic layer={resolveVectorSymbol(doc, layer)} progress={localProgress} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
+  // Rig anchors/joints are skeleton scaffolding: never painted (posed via children).
+  if (layer.kind === 'rig_anchor' || layer.kind === 'rig_joint') return null;
 
   if (layer.kind === 'shape') {
     const sk = layer.shapeKind ?? 'pillLine';
@@ -1373,7 +1375,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const camZoom = isMotionActive ? monotoneSpline(beatMidTimes, zooms, evalTimeSec) : currentBeat.camera.zoom;
   // Camera 2.0: within-beat move + lens + focus, evaluated deterministically.
   const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
-  const camFocus = cameraFocusBlur(currentBeat);
+  const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
   const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, Math.max(320, stageSize.w));
   const cameraWantsPlane = doc.renderMode === '2.5dSpatial' || currentBeat.camera.move !== 'static' || Math.abs(currentBeat.camera.focalLengthMm - 35) > 0.5 || Math.abs(camPitch) > 0.5 || Math.abs(camYaw) > 0.5 || Math.abs(camZoom - 1) > 0.005;
 
@@ -1399,7 +1401,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     doc.background.family === 'threeWorld' ||
     doc.background.flatSilhouetteMode ||
     (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
-    currentBeat.layers.some((l) => l.kind === 'model3d');
+    currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
   const cameraPlaneActive = isMotionActive && !hasVolumetric3D && cameraWantsPlane;
 

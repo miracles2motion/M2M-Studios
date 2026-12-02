@@ -37,6 +37,9 @@ function baseValue(layer: StageLayer, channel: MotionChannel): number {
     case 'vectorRepeaterCopies': return layer.vectorRepeaterCopies ?? 1;
     case 'vectorStrokeWidth': return layer.vectorStrokeWidth ?? 2;
     case 'morphProgress': return layer.pathMorph?.progress ?? 0;
+    case 'rot3dX': return layer.rot3dX ?? 0;
+    case 'rot3dY': return layer.rot3dY ?? 0;
+    case 'zDepth': return layer.z ?? 0;
   }
 }
 

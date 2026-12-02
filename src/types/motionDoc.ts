@@ -215,7 +215,7 @@ export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
    3. Freeform 2D / 2.5D Spatial Scene-Graph Layer Schema (StageLayer)
       100% Spatial Autonomy for BOTH Direct User Dragging & AI Co-Director
    ========================================================================== */
-export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'model3d']);
+export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part']);
 export type LayerKind = z.infer<typeof layerKindSchema>;
 
 export const dioramaAssemblySchema = z.enum([
@@ -252,6 +252,88 @@ export type Material3DPreset = z.infer<typeof material3dPresetSchema>;
 
 export const lightingRigSchema = z.enum(['softboxCyclorama', 'macroKeyLight']);
 export type LightingRig = z.infer<typeof lightingRigSchema>;
+
+/* Phase 8 — Rigged Characters & Objects: a rig is DATA (skeleton of joints,
+   parts bound to joints, named poses, animation clips), authored once and
+   incarnated as grouped 2D vector layers or a procedural Three.js hierarchy.
+   "Mascot" therefore covers characters AND movable objects (desk lamp, robot
+   arm). See "PHASE 8, 9, 10 PROPOSAL - RIGGED CHARACTERS, PROP CINEMA,
+   RELIABLE BUILDS.md". */
+export const rigJointSchema = z.object({
+  id: z.string().min(1).max(60),
+  parentId: z.string().min(1).max(60).optional(),
+  restX: z.number().min(-100).max(100).default(0),
+  restY: z.number().min(-100).max(100).default(0),
+  restRotDeg: z.number().min(-360).max(360).default(0),
+  minDeg: z.number().min(-360).max(360).optional(),
+  maxDeg: z.number().min(-360).max(360).optional(),
+});
+export type RigJoint = z.infer<typeof rigJointSchema>;
+
+export const rigPartSchema = z.object({
+  id: z.string().min(1).max(60),
+  jointId: z.string().min(1).max(60),
+  shape2d: z.enum(['ellipse', 'circle', 'blob', 'roundedRectangle', 'capsule', 'path', 'heart', 'triangle', 'cloud']).default('ellipse'),
+  pathData2d: z.string().max(1600).optional(),
+  primitive3d: z.enum(['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus', 'none']).default('sphere'),
+  colorSlot: z.enum(['body', 'belly', 'accent', 'ink', 'paper', 'metal']).default('body'),
+  offsetX: z.number().min(-100).max(100).default(0),
+  offsetY: z.number().min(-100).max(100).default(0),
+  offsetZ: z.number().min(-100).max(100).default(0),
+  sizePct: z.number().min(2).max(200).default(40),
+  heightScale: z.number().min(0.2).max(4).default(1),
+  restRotDeg: z.number().min(-360).max(360).default(0),
+});
+export type RigPart = z.infer<typeof rigPartSchema>;
+
+export const rigPoseSchema = z.object({
+  id: z.string().min(1).max(60),
+  name: z.string().min(1).max(60),
+  jointAngles: z.record(z.number().min(-360).max(360)).default({}),
+});
+export type RigPose = z.infer<typeof rigPoseSchema>;
+
+export const rigClipTrackSchema = z.object({
+  jointId: z.string().min(1).max(60),
+  keys: z.array(z.object({
+    timeSec: z.number().min(0).max(30),
+    deg: z.number().min(-360).max(360),
+    easing: z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold']).default('easeInOut'),
+  })).min(1).max(64),
+});
+export const rigClipSchema = z.object({
+  id: z.string().min(1).max(60),
+  name: z.string().min(1).max(60),
+  durationSec: z.number().min(0.2).max(30).default(2),
+  loop: z.boolean().default(false),
+  tracks: z.array(rigClipTrackSchema).max(32).default([]),
+});
+export type RigClip = z.infer<typeof rigClipSchema>;
+
+export const rigDefinitionSchema = z.object({
+  id: z.string().min(1).max(60),
+  name: z.string().min(1).max(80),
+  kind: z.enum(['character', 'object']).default('character'),
+  joints: z.array(rigJointSchema).min(1).max(48),
+  parts: z.array(rigPartSchema).min(1).max(64),
+  poses: z.array(rigPoseSchema).max(32).default([]),
+  clips: z.array(rigClipSchema).max(32).default([]),
+  body: z.string().max(16).default('#B7A6F5'),
+  belly: z.string().max(16).default('#EFE9FF'),
+  accent: z.string().max(16).default('#FF9FB2'),
+  ink: z.string().max(16).default('#262040'),
+});
+export type RigDefinition = z.infer<typeof rigDefinitionSchema>;
+
+/** Per-layer rig instance: which rig, which dimension, pose/clip, joint overrides. */
+export const rigInstanceSchema = z.object({
+  rigId: z.string().min(1).max(60),
+  dimension: z.enum(['2d', '3d']).default('2d'),
+  poseId: z.string().max(60).optional(),
+  clipId: z.string().max(60).optional(),
+  jointAngles: z.record(z.number().min(-360).max(360)).default({}),
+});
+export type RigInstance = z.infer<typeof rigInstanceSchema>;
 
 export const layerEntranceSchema = z.enum([
   'wordBlurRise',
@@ -401,7 +483,7 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 /* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
-export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress']);
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
 export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold']);
@@ -526,6 +608,15 @@ export const stageLayerSchema = z.object({
       seed: z.number().int().min(0).max(999999).default(1),
     })
     .optional(),
+  // Phase 8: rig instance carried by rig_anchor (root), rig_joint (invisible
+  // joint anchors) and rig_part layers stamped from a RigDefinition.
+  rig: rigInstanceSchema.optional(),
+  rigJointId: z.string().max(60).optional(),
+  rigPartId: z.string().max(60).optional(),
+  rigClipTimeSec: z.number().min(0).max(30).optional(),
+  // Phase 10: component instance membership (definition id + source layer id).
+  componentId: z.string().max(60).optional(),
+  componentSourceId: z.string().max(120).optional(),
 
   // Kind === 'text'
   text: z.string().max(360).optional(),
@@ -634,6 +725,12 @@ export const cameraRigSchema = z.object({
   moveAmount: z.number().min(0).max(1).default(0.5),
   moveEasing: layerEasingSchema.default('easeInOut'),
   focusDistance: z.number().min(0).max(1).default(0.5),
+  // Camera 2.1 (Phase 9): rack focus between two layer anchors by stage depth
+  // (z). When both are set, focus travels A -> B across focusRackSec; the
+  // anchors' z values map into focusDistance space at evaluation time.
+  focusAnchorA: z.string().max(120).optional(),
+  focusAnchorB: z.string().max(120).optional(),
+  focusRackSec: z.number().min(0).max(30).optional(),
   aperture: z.number().min(1.2).max(16).default(8),
 });
 export type CameraRig = z.infer<typeof cameraRigSchema>;
@@ -776,6 +873,21 @@ export const motionDocSchema = z.object({
   constraints: z.object({ durationSec: z.number().positive(), toleranceSec: z.number().min(0).max(5).default(0.5) }).optional(),
   title: z.string().min(1).max(90).default('Untitled Motion Film'),
   templateId: z.string().default('blank'),
+  // Phase 8: project-authored rig definitions (built-ins live in code; custom
+  // rigs authored by owner/agent via defineRig persist here).
+  rigDefinitions: z.array(rigDefinitionSchema).max(32).default([]),
+  // Phase 10: reusable composition components (saved layer groups instanced
+  // across beats with per-instance overrides; instances keep a live link so
+  // non-destructive replacement propagates — see src/ai/components.ts).
+  componentDefinitions: z
+    .array(z.object({
+      id: z.string().min(1).max(60),
+      name: z.string().min(1).max(80),
+      layers: z.array(stageLayerSchema).max(64),
+      updatedAt: z.number().default(0),
+    }))
+    .max(32)
+    .default([]),
   renderMode: renderModeSchema.default('2.5dSpatial'),
   format: z
     .object({

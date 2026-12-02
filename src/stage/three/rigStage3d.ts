@@ -1,0 +1,83 @@
+import * as THREE from 'three';
+import type { RigDefinition, StageLayer } from '../../types/motionDoc';
+import { evaluateRigJointAngles } from '../../ai/rigLibrary';
+import { createStudio3DMaterial } from './materials3d';
+
+/**
+ * Phase 8 — procedural Three.js incarnation of a RigDefinition. Shared by the
+ * live ThreeVolumetricStage and the export engine's Three rig so a posed rig
+ * renders identical frames in preview and export. Native 3D here is
+ * procedural (code-authored joints/parts the agent can pose); GLB stays
+ * import-only via the existing diorama path.
+ */
+
+const slotColor = (def: RigDefinition, slot: string): string => slot === 'belly' ? def.belly : slot === 'accent' ? def.accent : slot === 'ink' ? def.ink : slot === 'paper' ? '#FFFFFF' : def.body;
+
+function partGeometry(primitive: string, size: number, heightScale: number): THREE.BufferGeometry {
+  const s = Math.max(0.02, size);
+  switch (primitive) {
+    case 'box': return new THREE.BoxGeometry(s, s * heightScale, s * 0.7);
+    case 'capsule': return new THREE.CapsuleGeometry(s * 0.32, s * 0.7 * heightScale, 6, 14);
+    case 'cylinder': return new THREE.CylinderGeometry(s * 0.5, s * 0.56, s * 0.4 * heightScale, 28);
+    case 'cone': return new THREE.ConeGeometry(s * 0.55, s * 0.8 * heightScale, 28);
+    case 'torus': return new THREE.TorusGeometry(s * 0.42, s * 0.16, 12, 28);
+    default: return new THREE.SphereGeometry(s * 0.5, 24, 18);
+  }
+}
+
+/** Build the joint hierarchy. Object3D names: `joint:<id>` and `part:<id>`. */
+export function buildRigGroup3d(def: RigDefinition, materialPreset: StageLayer['material3d'] = 'pixarSoftClay'): THREE.Group {
+  const root = new THREE.Group();
+  root.name = `rig:${def.id}`;
+  const jointObjects = new Map<string, THREE.Group>();
+  const jointById = new Map(def.joints.map((j) => [j.id, j]));
+
+  const makeJoint = (jointId: string, guard: Set<string>): THREE.Group => {
+    const existing = jointObjects.get(jointId);
+    if (existing) return existing;
+    const joint = jointById.get(jointId);
+    const group = new THREE.Group();
+    group.name = `joint:${jointId}`;
+    jointObjects.set(jointId, group);
+    if (!joint || guard.has(jointId)) { root.add(group); return group; }
+    guard.add(jointId);
+    group.position.set(joint.restX / 28, -joint.restY / 28, 0);
+    group.rotation.z = THREE.MathUtils.degToRad(-(joint.restRotDeg ?? 0));
+    if (joint.parentId && jointById.has(joint.parentId)) makeJoint(joint.parentId, guard).add(group);
+    else root.add(group);
+    return group;
+  };
+  for (const joint of def.joints) makeJoint(joint.id, new Set());
+
+  for (const part of def.parts) {
+    if (part.primitive3d === 'none' || part.id === 'shadow') continue;
+    const parent = jointObjects.get(part.jointId) ?? root;
+    const material = createStudio3DMaterial({ preset: materialPreset, colorHex: slotColor(def, part.colorSlot), opacity: 1, silhouetteState: 'normal', isAccentSubpart: part.colorSlot === 'accent' });
+    const mesh = new THREE.Mesh(partGeometry(part.primitive3d, (part.sizePct / 100) * 1.9, part.heightScale), material);
+    mesh.name = `part:${part.id}`;
+    mesh.position.set(part.offsetX / 28, -part.offsetY / 28, (part.offsetZ ?? 0) / 28);
+    mesh.rotation.z = THREE.MathUtils.degToRad(-(part.restRotDeg ?? 0));
+    if (part.shape2d === 'blob' || part.primitive3d === 'sphere') mesh.scale.y = Math.max(0.3, part.heightScale);
+    mesh.castShadow = true;
+    parent.add(mesh);
+  }
+  return root;
+}
+
+/** Pose the hierarchy at a beat-local time (pose → clip → overrides, limits clamped). */
+export function poseRigGroup3d(group: THREE.Group, def: RigDefinition, layer: StageLayer, timeSec: number): void {
+  const angles = evaluateRigJointAngles(def, { poseId: layer.rig?.poseId, clipId: layer.rig?.clipId, jointAngles: layer.rig?.jointAngles ?? {} }, Math.max(0, timeSec - (layer.delaySec ?? 0)));
+  for (const joint of def.joints) {
+    const object = group.getObjectByName(`joint:${joint.id}`);
+    if (object) object.rotation.z = THREE.MathUtils.degToRad(-((joint.restRotDeg ?? 0) + (angles[joint.id] ?? 0)));
+  }
+}
+
+/** Cache signature for a 3D rig layer (definition identity + paint + pose selectors). */
+export function rigLayerSignature(def: RigDefinition, layer: StageLayer): string {
+  return ['rig3d', def.id, def.body, def.belly, def.accent, def.ink, layer.material3d, layer.rig?.poseId ?? '', layer.rig?.clipId ?? '', JSON.stringify(layer.rig?.jointAngles ?? {}), layer.opacity.toFixed(2)].join('|');
+}
+
+export function isRig3dLayer(layer: StageLayer): boolean {
+  return layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d';
+}

@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import { BUILTIN_RIGS, evaluateRigJointAngles, rigForwardKinematics, sampleClipDeg, validateRigDefinition } from '../ai/rigLibrary';
+import { applyStudioEdits } from '../ai/studioEdits';
+import { dealBriefMascot, draftCreativeBrief } from '../ai/creativeBrief';
+import { scoreLaunchTraits } from '../ai/launchTraits';
+import { evaluateBeatMotion } from '../stage/motionEvaluator';
+import { motionDocSchema, type MotionDoc } from '../types/motionDoc';
+
+const baseDoc = (): MotionDoc => motionDocSchema.parse({
+  title: 'Rig Test',
+  format: { aspectRatio: '16:9' },
+  beats: [
+    { id: 'b1', role: 'hook', durationSec: 4, displayName: 'One', layers: [] },
+    { id: 'b2', role: 'cta', durationSec: 4, displayName: 'Two', layers: [] },
+  ],
+});
+
+const palette = { accent: '#6C4CF1', secondary: '#FF9FB2', ink: '#17141F', paper: '#FFF8EC', stage: '#12262B' };
+
+describe('Phase 8 rig definitions', () => {
+  it('ships four families spanning characters and movable objects', () => {
+    expect(BUILTIN_RIGS.map((r) => r.id)).toEqual(expect.arrayContaining(['soft-character', 'desk-lamp', 'robot-arm', 'quadruped']));
+    expect(BUILTIN_RIGS.find((r) => r.id === 'desk-lamp')?.kind).toBe('object');
+    expect(BUILTIN_RIGS.find((r) => r.id === 'quadruped')?.kind).toBe('character');
+    for (const rig of BUILTIN_RIGS) {
+      expect(rig.poses.length).toBeGreaterThanOrEqual(2);
+      expect(rig.clips.length).toBeGreaterThanOrEqual(1);
+      expect(() => validateRigDefinition(rig)).not.toThrow();
+    }
+    // The four Phase 8 families carry fuller pose libraries (Phase 9 prop rigs are leaner).
+    for (const rig of BUILTIN_RIGS.slice(0, 4)) expect(rig.poses.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('validateRigDefinition rejects cycles, unknown parents and dangling parts', () => {
+    const bad = { id: 'x', name: 'X', joints: [{ id: 'a', parentId: 'b' }, { id: 'b', parentId: 'a' }], parts: [{ id: 'p', jointId: 'a' }] };
+    expect(() => validateRigDefinition(bad)).toThrow();
+    const dangling = { id: 'x', name: 'X', joints: [{ id: 'a' }], parts: [{ id: 'p', jointId: 'nope' }] };
+    expect(() => validateRigDefinition(dangling)).toThrow();
+  });
+});
+
+describe('Phase 8 pose & clip evaluation', () => {
+  const lamp = BUILTIN_RIGS.find((r) => r.id === 'desk-lamp')!;
+
+  it('is deterministic and respects joint limits', () => {
+    const a = evaluateRigJointAngles(lamp, { poseId: 'lookDown', jointAngles: { head: 999 } }, 0);
+    const b = evaluateRigJointAngles(lamp, { poseId: 'lookDown', jointAngles: { head: 999 } }, 0);
+    expect(a).toEqual(b);
+    expect(a.head).toBeLessThanOrEqual(120); // head joint maxDeg
+    expect(a.armLower).toBe(-28); // pose value passes through
+  });
+
+  it('samples looping clips deterministically (wrap = same angle)', () => {
+    const at0 = sampleClipDeg(lamp, 'scan', 'head', 0);
+    const at36 = sampleClipDeg(lamp, 'scan', 'head', 3.6);
+    const at72 = sampleClipDeg(lamp, 'scan', 'head', 7.2);
+    expect(at0).toBeCloseTo(-24);
+    expect(at36).toBeCloseTo(at0);
+    expect(at72).toBeCloseTo(at0);
+    const mid = sampleClipDeg(lamp, 'scan', 'head', 0.9);
+    expect(mid).toBeGreaterThan(-24);
+    expect(mid).toBeLessThan(24);
+  });
+
+  it('FK moves children with parents: lamp head travels when the lower arm rotates', () => {
+    const rest = rigForwardKinematics(lamp, evaluateRigJointAngles(lamp, { poseId: 'rest' }, 0));
+    const down = rigForwardKinematics(lamp, evaluateRigJointAngles(lamp, { poseId: 'lookDown' }, 0));
+    expect(rest.shade).toBeDefined();
+    const moved = Math.hypot(down.shade.x - rest.shade.x, down.shade.y - rest.shade.y);
+    expect(moved).toBeGreaterThan(2);
+    expect(down.armLower.y).toBeCloseTo(rest.armLower.y); // the pivot itself does not translate
+  });
+});
+
+describe('Phase 8 stamping & agent ops', () => {
+  it('setRig stamps a jointed 2D group; re-stamp replaces (never duplicates)', () => {
+    let doc = applyStudioEdits(baseDoc(), [{ operation: 'setRig', targetIds: ['b1'], options: { rig: { rigId: 'soft-character', poseId: 'idle' } } }]);
+    const group = () => doc.beats[0].layers.filter((l) => l.groupId === 'rig:soft-character');
+    const count = group().length;
+    expect(count).toBeGreaterThanOrEqual(15);
+    expect(group().some((l) => l.kind === 'rig_anchor')).toBe(true);
+    expect(group().some((l) => l.kind === 'rig_joint')).toBe(true);
+    expect(group().some((l) => l.kind === 'rig_part')).toBe(true);
+    const armJoint = group().find((l) => l.rigJointId === 'armR' && l.kind === 'rig_joint')!;
+    expect(armJoint.parentLayerId).toBeTruthy();
+
+    doc = applyStudioEdits(doc, [{ operation: 'setRig', targetIds: ['b1'], options: { rig: { rigId: 'soft-character', poseId: 'wave', clipId: 'wave-loop' } } }]);
+    expect(group().length).toBe(count);
+    const anchor = group().find((l) => l.kind === 'rig_anchor')!;
+    expect(anchor.rig?.poseId).toBe('wave');
+    expect(anchor.rig?.clipId).toBe('wave-loop');
+    const wavedArm = group().find((l) => l.rigJointId === 'armR' && l.kind === 'rig_joint')!;
+    expect(wavedArm.rotationDeg).toBeLessThan(-90);
+    expect(wavedArm.motionKeyframes.length).toBeGreaterThan(4);
+  });
+
+  it('the shared motion evaluator animates rig children through parents (Stage/export parity path)', () => {
+    const doc = applyStudioEdits(baseDoc(), [{ operation: 'setRig', targetIds: ['b1'], options: { rig: { rigId: 'soft-character', poseId: 'wave', clipId: 'wave-loop' } } }]);
+    const layers = doc.beats[0].layers;
+    const at0 = evaluateBeatMotion(layers, 0.1);
+    const atHalf = evaluateBeatMotion(layers, 0.65);
+    const handAt0 = at0.find((l) => l.rigPartId === 'armRPart')!;
+    const handAtHalf = atHalf.find((l) => l.rigPartId === 'armRPart')!;
+    expect(Math.abs(handAtHalf.rotationDeg - handAt0.rotationDeg)).toBeGreaterThan(3);
+    const eyes = at0.find((l) => l.rigPartId === 'eyesPart')!;
+    expect(eyes).toBeDefined();
+    // Determinism: same time, same pose.
+    const again = evaluateBeatMotion(layers, 0.65);
+    expect(again.find((l) => l.rigPartId === 'armRPart')!.rotationDeg).toBeCloseTo(handAtHalf.rotationDeg, 6);
+  });
+
+  it('3D instances stamp as a single anchor; setRigPose re-poses in place', () => {
+    let doc = applyStudioEdits(baseDoc(), [{ operation: 'setRig', targetIds: ['b2'], options: { rig: { rigId: 'desk-lamp', dimension: '3d', poseId: 'rest' } } }]);
+    const anchors = doc.beats[1].layers.filter((l) => l.kind === 'rig_anchor');
+    expect(anchors).toHaveLength(1);
+    expect(anchors[0].rig?.dimension).toBe('3d');
+    doc = applyStudioEdits(doc, [{ operation: 'setRigPose', targetIds: [anchors[0].id], options: { rig: { poseId: 'lookAt', clipId: 'scan' } } }]);
+    const after = doc.beats[1].layers.filter((l) => l.kind === 'rig_anchor');
+    expect(after).toHaveLength(1);
+    expect(after[0].rig?.poseId).toBe('lookAt');
+    expect(after[0].rig?.clipId).toBe('scan');
+  });
+
+  it('defineRig registers a custom skeleton that setRig can then stamp', () => {
+    const custom = {
+      id: 'wind-up-key', name: 'Wind-up Key Toy', kind: 'object',
+      joints: [
+        { id: 'root', restX: 0, restY: 0 },
+        { id: 'stem', parentId: 'root', restX: 0, restY: -20 },
+        { id: 'key', parentId: 'stem', restX: 0, restY: -22 },
+      ],
+      parts: [
+        { id: 'bodyPart', jointId: 'root', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'body', sizePct: 60, heightScale: 0.8 },
+        { id: 'keyPart', jointId: 'key', shape2d: 'ellipse', primitive3d: 'torus', colorSlot: 'accent', sizePct: 40, heightScale: 0.7 },
+      ],
+      poses: [{ id: 'idle', name: 'Idle', jointAngles: {} }],
+      clips: [{ id: 'wind', name: 'Winding', durationSec: 1.2, loop: true, tracks: [{ jointId: 'key', keys: [{ timeSec: 0, deg: 0, easing: 'linear' }, { timeSec: 1.2, deg: 360, easing: 'linear' }] }] }],
+    };
+    let doc = applyStudioEdits(baseDoc(), [{ operation: 'defineRig', targetIds: [], options: { rig: custom } }]);
+    expect(doc.rigDefinitions?.some((r) => r.id === 'wind-up-key')).toBe(true);
+    doc = applyStudioEdits(doc, [{ operation: 'setRig', targetIds: ['b1'], options: { rig: { rigId: 'wind-up-key', clipId: 'wind' } } }]);
+    expect(doc.beats[0].layers.some((l) => l.groupId === 'rig:wind-up-key')).toBe(true);
+    expect(() => applyStudioEdits(baseDoc(), [{ operation: 'setRig', targetIds: ['b1'], options: { rig: { rigId: 'does-not-exist' } } }])).toThrow();
+  });
+});
+
+describe('Phase 8 casting rule (owner: no default mascots)', () => {
+  it('does NOT deal a mascot for an AI-assistant product film alone', () => {
+    expect(dealBriefMascot('Build a launch film for an AI pocket assistant app', palette, 'Wisp')).toBeUndefined();
+    expect(dealBriefMascot('Explain how our agent platform works', palette, 'Platform')).toBeUndefined();
+  });
+
+  it('deals a mascot only for explicit character requests', () => {
+    expect(dealBriefMascot('Give the film a mascot, a small robot guide', palette, 'Robo Launch')?.name).toBeTruthy();
+    expect(dealBriefMascot('A character-led story starring a companion fox', palette, 'Fox Tales')).toBeTruthy();
+  });
+
+  it('rig-stamped films count toward launch traits like the legacy compound', () => {
+    let doc = baseDoc();
+    doc = applyStudioEdits(doc, [{ operation: 'setRig', targetIds: ['b1'], options: { rig: { rigId: 'soft-character', poseId: 'idle' } } }]);
+    doc = applyStudioEdits(doc, [{ operation: 'setRig', targetIds: ['b2'], options: { rig: { rigId: 'desk-lamp', dimension: '3d' } } }]);
+    const traits = scoreLaunchTraits(doc);
+    expect(traits.mascotBeats).toBeGreaterThanOrEqual(1);
+    expect(draftCreativeBrief).toBeTypeOf('function');
+  });
+});

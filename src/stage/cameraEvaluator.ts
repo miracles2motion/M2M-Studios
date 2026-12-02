@@ -66,6 +66,25 @@ export function cameraFocusBlur(beat: BeatNode): { backgroundBlurPx: number; for
   return { backgroundBlurPx: Math.round(base * (1 - camera.focusDistance * 0.5) * 10) / 10, foregroundBlurPx: Math.round(base * camera.focusDistance * 0.6 * 10) / 10 };
 }
 
+/**
+ * Camera 2.1 rack focus (Phase 9): when both focus anchors are set, the
+ * effective focusDistance travels from anchor A's depth to anchor B's depth
+ * across focusRackSec (default: the full beat). Layer z (-240..240) maps to
+ * focus space (0 near .. 1 far). Per-layer blur remains plane-approximated;
+ * this moves the focal plane honestly, it does not fake per-object DOF.
+ */
+export function evaluateFocusDistance(beat: BeatNode, localSec: number): number {
+  const camera = beat.camera;
+  if (!camera) return 0.5;
+  const a = camera.focusAnchorA ? beat.layers.find((l) => l.id === camera.focusAnchorA) : undefined;
+  const b = camera.focusAnchorB ? beat.layers.find((l) => l.id === camera.focusAnchorB) : undefined;
+  if (!a || !b) return camera.focusDistance;
+  const toFocus = (z: number) => Math.min(1, Math.max(0, (z + 240) / 480));
+  const rackSec = Math.max(0.1, camera.focusRackSec ?? beat.durationSec);
+  const u = applyMotionEasing('easeInOut', clamp01(localSec / rackSec), rackSec);
+  return Math.round((toFocus(a.z) + (toFocus(b.z) - toFocus(a.z)) * u) * 1000) / 1000;
+}
+
 /** Vertical field of view (deg) for a 24mm-tall full-frame sensor. */
 export function focalVerticalFovDeg(focalMm: number): number {
   return (2 * Math.atan(12 / Math.max(16, focalMm)) * 180) / Math.PI;

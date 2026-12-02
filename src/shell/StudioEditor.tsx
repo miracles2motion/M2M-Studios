@@ -27,8 +27,10 @@ import {
   Sun,
   Undo2,
   Volume2,
+  Bone,
 } from 'lucide-react';
 import { ComponentPalette } from '../inspector/ComponentPalette';
+import { CharactersPanel } from '../inspector/CharactersPanel';
 import { InspectorPanel } from '../inspector/InspectorPanel';
 import { AgentRailPanel } from '../rail/AgentRailPanel';
 import { StageViewport } from '../stage/StageViewport';
@@ -409,10 +411,27 @@ export const StudioEditor: React.FC = () => {
               >
                 <Bot size={13} /> AI Director
               </button>
+
+              <button
+                type="button"
+                onClick={() => setDesktopLeftTab('characters')}
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
+                  padding: '6px 4px', fontSize: '12px', fontWeight: 700,
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  border: `1px solid ${desktopLeftTab === 'characters' ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                  background: desktopLeftTab === 'characters' ? 'var(--m2m-accent-soft)' : 'transparent',
+                  color: desktopLeftTab === 'characters' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                  cursor: 'pointer', gridColumn: '1 / -1',
+                }}
+              >
+                <Bone size={13} /> Characters
+              </button>
             </div>
 
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
               {desktopLeftTab === 'add' && <ComponentPalette />}
+              {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
                 style={{
                   flex: 1,
@@ -808,6 +827,7 @@ export const StudioEditor: React.FC = () => {
                 { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={12} /> },
                 { id: 'beats' as const, label: 'Beats', icon: <Film size={12} /> },
                 { id: 'director' as const, label: 'AI', icon: <Bot size={12} /> },
+                { id: 'characters' as const, label: 'Rig', icon: <Bone size={12} /> },
                 { id: 'look' as const, label: 'Style', icon: <Palette size={12} /> },
                 { id: 'camera' as const, label: 'Cam', icon: <Camera size={12} /> },
                 { id: 'format' as const, label: 'Audio', icon: <Volume2 size={12} /> },
@@ -857,6 +877,7 @@ export const StudioEditor: React.FC = () => {
               >
                 <AgentRailPanel />
               </div>
+              {mobileActiveTab === 'characters' && <CharactersPanel />}
               {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" />}
               {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" />}
               {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" />}
@@ -1020,6 +1041,7 @@ export const StudioEditor: React.FC = () => {
               { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={13} /> },
               { id: 'beats' as const, label: 'Beats', icon: <Film size={13} /> },
               { id: 'director' as const, label: 'Director', icon: <Bot size={13} /> },
+              { id: 'characters' as const, label: 'Chars', icon: <Bone size={13} /> },
               { id: 'look' as const, label: 'Style', icon: <Palette size={13} /> },
               { id: 'camera' as const, label: 'Camera', icon: <Camera size={13} /> },
               { id: 'format' as const, label: 'Audio', icon: <Volume2 size={13} /> },
