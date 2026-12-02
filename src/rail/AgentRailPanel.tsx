@@ -3,7 +3,7 @@ import { Bot, Clapperboard, Film, ImagePlus, KeyRound, Send, Sparkles, Square, W
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
-import { applyClearScreenReset, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
+import { applyClearScreenReset, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
 import { describeDocChange, isPendingEditConfirmation, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
@@ -71,6 +71,17 @@ export function shouldAutoContinueChunks(input: { chunked: boolean; committed: b
  */
 export function expectedBeatCountForCompile(input: { chunked: boolean; expected?: number }): number | undefined {
   return input.chunked ? undefined : input.expected;
+}
+
+/**
+ * Foundation audit §4.3: a "design richness" critique used to buy a full extra
+ * provider generation (complete re-emit) on top of compile corrections, even
+ * though the deterministic layout repairer runs afterwards anyway. Only
+ * measured reading-area overlaps justify spending a model round on refinement,
+ * and at most one such round per turn; richness findings stay advisory notes.
+ */
+export function shouldRefineLayout(input: { overlapCount: number; alreadyRefined: boolean }): boolean {
+  return input.overlapCount > 0 && !input.alreadyRefined;
 }
 
 export function buildFirstBeatInstruction(original: string, totalBeats?: number, targetSec?: number): string {
@@ -329,7 +340,7 @@ export const AgentRailPanel: React.FC = () => {
     // storyboard-approved ones. Draft it deterministically before the turn starts so the
     // prompt, token enforcement and Creative QA all engage on this very turn.
     const projectNow = state().activeProject;
-    if (projectNow && !projectNow.creativeBrief) { try { state().setCreativeBrief(draftCreativeBrief(projectNow.doc, text)); } catch { /* brief is advisory; never block a turn */ } }
+    if (projectNow && !projectNow.creativeBrief) { try { state().setCreativeBrief(draftCreativeBrief(projectNow.doc, text, projectNow.id)); } catch { /* brief is advisory; never block a turn */ } }
     const g = begin(text); let image: string | undefined = referenceImage; let snapshot: AIFlightEntry['snapshot'];
     let truncationRetried = false; let chunksUsed = 0;
     // F8: the scoped first-part instruction applies to exactly ONE round.
@@ -360,13 +371,17 @@ export const AgentRailPanel: React.FC = () => {
       if (!vision()) image = undefined;
       let inspection = '';
       let corrections = 0;
+      let layoutRefined = false;
       let committedChunks = 0;
       for (let round = 0; round < roundBudget; round++) {
         if (!current(g)) throw new Error('Generation was cancelled.');
         const expected = blueprint?.count ?? parseRequestedBeatCount(text, mode === 'build' ? undefined : g.project.doc.beats.length);
         const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)) })
           : buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
-        const instruction = [formatRecentRailHistory(g.project), round === scopedRound ? (truncationRetried ? buildTruncationRetryPrompt(text) : buildFirstBeatInstruction(text, plannedBeatTotal, targetDurationSec ?? undefined)) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
+        // Foundation audit §4.4: continuation rounds of a chunked build carry
+        // the compact committed-beats summary, not the full rail history.
+        const history = g.chunkedRebuild && round > 0 ? formatCommittedBeatsSummary(g.project.doc) : formatRecentRailHistory(g.project);
+        const instruction = [history, round === scopedRound ? (truncationRetried ? buildTruncationRetryPrompt(text) : buildFirstBeatInstruction(text, plannedBeatTotal, targetDurationSec ?? undefined)) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
         let outcome = await requestWithFailover(g, system, instruction, image, mode !== 'conversation');
         if (!outcome.ok && image && [400, 415, 422].includes(outcome.httpStatus ?? 0) && current(g)) {
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
@@ -530,11 +545,14 @@ export const AgentRailPanel: React.FC = () => {
           let designNote = durationNote;
           let overlaps = analyzeLayoutOverlaps(finalDoc);
           let richness = analyzeDesignRichness(finalDoc);
-          if ((overlaps.length || richness.issues.length) && corrections < 2 && current(g)) {
-            corrections++;
+          // Foundation audit §4.3: only measured overlaps buy a refinement
+          // round (max one); richness issues are advisory — the deterministic
+          // repairer below handles placement, and notes disclose the rest.
+          if (shouldRefineLayout({ overlapCount: overlaps.length, alreadyRefined: layoutRefined }) && current(g)) {
+            layoutRefined = true;
             const facts = [...overlaps.slice(0, 6).map((o) => `- ${o.message}`), ...richness.issues.slice(0, 3).map((issue) => `- ${issue}`)].join('\n');
-            inspection = `Your previous EditBatch was applied, but a measured layout audit found reading-area collisions and design poverty:\n${facts}\nRe-emit the COMPLETE corrected EditBatch: move artwork or labels so nothing covers or crosses text (labels ON their own card are fine), keep groups grouped, vary shape vocabulary, use soft fills instead of heavy dark outlines, and keep every text clear.`;
-            if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: 'Composition check found overlaps or flat design. Asking the model to refine…', openUiCode: '', cardState: 'notes_requested' });
+            inspection = `Your previous EditBatch was applied, but a measured layout audit found reading-area collisions:\n${facts}\nRe-emit the COMPLETE corrected EditBatch: move artwork or labels so nothing covers or crosses text (labels ON their own card are fine), keep groups grouped, vary shape vocabulary, use soft fills instead of heavy dark outlines, and keep every text clear.`;
+            if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: 'Composition check found overlaps. Asking the model to refine…', openUiCode: '', cardState: 'notes_requested' });
             setStatusLabel('Refining the layout…');
             continue;
           }

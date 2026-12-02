@@ -47,17 +47,24 @@ export function deriveDocPalette(doc: MotionDoc): { accent: string; secondary: s
   return ranked.length ? { accent: ranked[0], secondary: ranked[1] ?? ranked[0] } : null;
 }
 
-export function draftCreativeBrief(doc: MotionDoc, ownerText = ''): CreativeBrief {
+export function draftCreativeBrief(doc: MotionDoc, ownerText = '', entropy = ''): CreativeBrief {
   const subjectText = `${doc.title} ${ownerText} ${doc.beats.map((beat) => beat.headline ?? '').join(' ')}`;
   const kind = classifySubjectKind(subjectText);
   const pack = skillForKind(kind);
   const authored = doc.brandKit.origin === 'user' || doc.brandKit.origin === 'template' || doc.brandKit.origin === 'imported';
   const docPalette = !authored && doc.beats.some((beat) => beat.layers.length) ? deriveDocPalette(doc) : null;
+  // Foundation audit §5: the seed used to be hash(title + kind) only, so every
+  // user asking the same question on an untitled canvas received the identical
+  // deal — same palette, shells, backgrounds, moments. Callers pass per-project
+  // entropy (the project ID) so identical prompts deal differently across
+  // projects while staying fully deterministic inside one project.
+  const seed = hashSeed(`${doc.title}:${kind}:${entropy}`) % 100000;
+  const variants = pack.paletteVariants?.length ? pack.paletteVariants : [pack.palette];
   const palette = authored
     ? { accent: doc.brandKit.accent, secondary: doc.brandKit.secondary, ink: doc.brandKit.inkDark, paper: doc.brandKit.paperWarm, stage: doc.brandKit.stageDark }
     : docPalette
       ? { ...pack.palette, accent: docPalette.accent, secondary: docPalette.secondary, ink: doc.brandKit.inkDark, paper: doc.brandKit.paperWarm, stage: doc.brandKit.stageDark }
-      : pack.palette;
+      : variants[seed % variants.length];
   return creativeBriefSchema.parse({
     subjectKind: kind,
     audience: '',
@@ -67,7 +74,7 @@ export function draftCreativeBrief(doc: MotionDoc, ownerText = ''): CreativeBrie
     backgroundFamily: pack.backgroundFamilies[0],
     typePairing: pack.typePairing,
     illustrationStyle: pack.illustrationStyle,
-    seed: hashSeed(`${doc.title}:${kind}`) % 100000,
+    seed,
     mascot: dealBriefMascot(subjectText, palette, doc.title),
     banList: DEFAULT_BAN_LIST,
     positiveRules: pack.positiveRules,
