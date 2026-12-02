@@ -453,6 +453,82 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
   return doc;
 }
 
+export interface BeatScope {
+  /** Doc beat ID the current plan beat maps to, when it already exists. */
+  currentBeatId?: string;
+  /** True when the plan beat has no doc beat yet and one createBeat is allowed. */
+  allowCreateBeat: boolean;
+}
+
+export interface BeatScopeFilterResult {
+  operations: StudioEditRequest[];
+  filtered: { operation: string; reason: string }[];
+}
+
+const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent']);
+const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose']);
+const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig']);
+
+/**
+ * Plan-first enforcement (owner directive 2026-12-02): during an
+ * Implementation Plan build, a provider turn may only touch the CURRENT plan
+ * beat. Models that build ahead despite instructions have the ahead work
+ * filtered out here — in app code, not by asking nicely — and every filtered
+ * operation is reported so the rail can disclose it in plain language.
+ * Project-level setup (patchProject, defineRig) is always allowed; plan
+ * structure operations (createFilm/deleteBeat/reorderBeats) never are.
+ */
+export function filterStudioEditsToBeatScope(operations: StudioEditRequest[], baseDoc: MotionDoc, scope: BeatScope): BeatScopeFilterResult {
+  const layerBeat = new Map<string, string>();
+  for (const beat of baseDoc.beats) for (const layer of beat.layers) layerBeat.set(layer.id, beat.id);
+  let currentBeatId = scope.currentBeatId;
+  let createBeatUsed = false;
+  const kept: StudioEditRequest[] = [];
+  const filtered: { operation: string; reason: string }[] = [];
+  const drop = (operation: string, reason: string) => filtered.push({ operation, reason });
+
+  for (const op of operations) {
+    const { operation, targetIds } = op;
+    const options = isPlainObject(op.options) ? op.options : {};
+    if (PROJECT_OPS.has(operation)) { kept.push(op); continue; }
+    if (operation === 'createFilm' || operation === 'deleteBeat' || operation === 'reorderBeats') {
+      drop(operation, 'the plan owns film structure — only the current beat may be built');
+      continue;
+    }
+    if (operation === 'createBeat') {
+      if (!scope.allowCreateBeat || createBeatUsed || currentBeatId) { drop(operation, 'only the current plan beat may be created in this turn'); continue; }
+      createBeatUsed = true;
+      kept.push(op);
+      const beatInput = isPlainObject(options.beat) ? options.beat : options;
+      if (typeof beatInput?.id === 'string') {
+        currentBeatId = beatInput.id;
+        const layers = Array.isArray(beatInput.layers) ? beatInput.layers : [];
+        for (const layer of layers) if (isPlainObject(layer) && typeof layer.id === 'string') layerBeat.set(layer.id, currentBeatId);
+      }
+      continue;
+    }
+    if (BEAT_TARGET_OPS.has(operation)) {
+      if (!currentBeatId) { drop(operation, 'targets a beat outside the current plan beat'); continue; }
+      if (!targetIds.length || targetIds.some((id) => id !== currentBeatId)) { drop(operation, 'targets a beat outside the current plan beat'); continue; }
+      kept.push(op);
+      if (operation === 'createLayer') {
+        const layer = isPlainObject(options.layer) ? options.layer : undefined;
+        if (layer && typeof layer.id === 'string') layerBeat.set(layer.id, currentBeatId);
+      }
+      continue;
+    }
+    if (LAYER_TARGET_OPS.has(operation) || operation.startsWith('vector:')) {
+      if (!currentBeatId) { drop(operation, 'targets a layer outside the current plan beat'); continue; }
+      const outside = targetIds.filter((id) => layerBeat.get(id) !== currentBeatId);
+      if (outside.length) { drop(operation, 'targets a layer outside the current plan beat'); continue; }
+      kept.push(op);
+      continue;
+    }
+    drop(operation, 'not allowed during a plan build');
+  }
+  return { operations: kept, filtered };
+}
+
 export function canonicalLayer(layer: StageLayer): Record<string, unknown> {
   const properties = compactProperties(layer, stageLayerSchema.parse({ id: layer.id, kind: layer.kind }));
   const { logoDataUrl, glbDataUrl, ...safe } = properties;

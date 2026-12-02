@@ -803,6 +803,24 @@ button {
 .m2m-agent-actions .m2m-btn { font-size: 11px; padding: 5px 8px; min-height: 30px; }
 .m2m-agent-status { justify-content: space-between; background: var(--m2m-accent-soft); font-size: 11px; line-height: 1.5; }
 .m2m-agent-confirm { padding: 10px; border: 1px solid var(--m2m-border-accent); background: var(--m2m-accent-soft); font-size: 12px; }
+.m2m-agent-modebar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 7px 10px; border-bottom: 1px solid var(--m2m-border-subtle); font-size: 11px; flex-shrink: 0; }
+.m2m-agent-modebar .m2m-btn { font-size: 11px; padding: 5px 10px; min-height: 30px; }
+.m2m-agent-modebar small { flex-basis: 100%; color: var(--m2m-text-muted); line-height: 1.4; }
+.m2m-agent-plan { margin: 10px 12px 0; padding: 10px 12px; background: var(--m2m-bg-inset); border: 1px solid var(--m2m-border-accent); border-radius: var(--m2m-radius-md); font-size: 12px; line-height: 1.5; flex-shrink: 0; }
+.m2m-agent-plan-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.m2m-agent-plan-head small { color: var(--m2m-text-muted); }
+.m2m-agent-plan-promise { margin: 6px 0 0; color: var(--m2m-text-muted); }
+.m2m-agent-plan-beats { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.m2m-agent-plan-beat { display: flex; gap: 7px; align-items: center; text-align: left; padding: 5px 8px; font-size: 11.5px; color: inherit; background: var(--m2m-bg-surface); border: 1px solid var(--m2m-border-subtle); border-radius: var(--m2m-radius-sm); cursor: pointer; overflow-wrap: anywhere; }
+.m2m-agent-plan-beat:disabled { cursor: default; opacity: 0.75; }
+.m2m-agent-plan-beat.is-building { border-color: var(--m2m-border-accent); }
+.m2m-agent-plan-beat.is-awaiting-owner { border-color: var(--m2m-border-accent); background: var(--m2m-accent-soft); }
+.m2m-agent-plan-beat.is-needs-change { border-color: var(--m2m-border-accent); }
+.m2m-agent-plan-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 9px; }
+.m2m-agent-plan-actions .m2m-btn { font-size: 11px; padding: 5px 9px; min-height: 30px; }
+.m2m-agent-plan-actions small { flex-basis: 100%; color: var(--m2m-text-muted); line-height: 1.4; }
+.m2m-agent-planmode { display: flex; align-items: center; gap: 7px; margin: 10px 12px 0; padding: 8px 10px; background: var(--m2m-accent-soft); border: 1px solid var(--m2m-border-accent); border-radius: var(--m2m-radius-sm); font-size: 11px; line-height: 1.45; flex-shrink: 0; }
+.m2m-agent-planmode .m2m-btn { font-size: 11px; padding: 4px 8px; }
 .m2m-agent-confirm .m2m-btn { margin: 3px; font-size: 11px; }
 .m2m-agent-feed { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; }
 .m2m-agent-message { padding: 10px 12px; background: var(--m2m-bg-inset); border: 1px solid var(--m2m-border-subtle); border-radius: var(--m2m-radius-md); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; min-width: 0; }

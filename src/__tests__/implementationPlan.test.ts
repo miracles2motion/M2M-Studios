@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import {
+  advancePlanAfterCommit, applyRevisionPreservingProgress, isBuildRequest, nextPendingBeat,
+  planFromStoryboardCode, summarizePlanDiff, tickAwaitingBeat,
+} from '../ai/implementationPlan';
+import { filterStudioEditsToBeatScope, type StudioEditRequest } from '../ai/studioEdits';
+import { compileOpenUILangToDoc } from '../openui/motionStageLibrary';
+import { conversationGateApplies } from '../rail/AgentRailPanel';
+import { motionDocSchema, type ImplementationPlan } from '../types/motionDoc';
+
+const blankDoc = () => motionDocSchema.parse({ title: 'Untitled Motion Film', format: { aspectRatio: '16:9' }, beats: [{ id: 'beat-1', role: 'hook', durationSec: 3, layers: [] }] });
+const builtDoc = () => motionDocSchema.parse({
+  title: 'Existing film', format: { aspectRatio: '16:9' },
+  beats: [
+    { id: 'beat-1', role: 'hook', durationSec: 4, layers: [{ id: 'l1', kind: 'text', text: 'Title', x: 50, y: 20, widthPct: 60 }] },
+    { id: 'beat-2', role: 'cta', durationSec: 4, layers: [{ id: 'l2', kind: 'text', text: 'End', x: 50, y: 20, widthPct: 60 }] },
+  ],
+});
+
+const PLAN_CODE = [
+  's1 = BeatRow(1, "hook", 4, "An API is a restaurant for apps", "Imagine your app walks into a restaurant.", "Draw a storefront with a sign and a waiting app character.", "Push into the door.")',
+  's2 = BeatRow(2, "mechanism", 5, "The waiter is the API", "The waiter takes your order to the kitchen.", "Three labeled nodes: app, waiter, kitchen, with arrows.", "Follow the arrow.")',
+  's3 = BeatRow(3, "cta", 4, "Remember the waiter", "An API carries orders and brings back answers.", "Three numbered circles recap the moves.", "")',
+  'root = StoryboardBlueprint("What Is an API?", "16:9", "2.5dSpatial", 13, [s1, s2, s3])',
+].join('\n');
+
+describe('Implementation Plan — build-request classification (plan §2, §9)', () => {
+  it('routes the owner\'s two canonical prompts to plan-first', () => {
+    expect(isBuildRequest('In 6 beats explain what an API is to a complete beginner', blankDoc())).toBe(true);
+    expect(isBuildRequest('Okay describe what an API means to a complete newbie use complex vector graphics to catch users attention while explaining the core meaning so they grasp it. So this is about retaining attention.', blankDoc())).toBe(true);
+    expect(isBuildRequest('Create a 6 beat film about bees', builtDoc())).toBe(true);
+  });
+
+  it('keeps conversation and small edits out of the plan path', () => {
+    expect(isBuildRequest('Hey', blankDoc())).toBe(false);
+    expect(isBuildRequest("So you don't know how to have a conversation?", blankDoc())).toBe(false);
+    expect(isBuildRequest('make beat 2 shorter', builtDoc())).toBe(false);
+    expect(isBuildRequest('change the title of beat 1', builtDoc())).toBe(false);
+    expect(isBuildRequest('what is an API?', blankDoc())).toBe(false);
+  });
+});
+
+describe('Implementation Plan — drafting from a storyboard program', () => {
+  it('parses beats with narration, direction and pending status', () => {
+    const plan = planFromStoryboardCode(PLAN_CODE, { sourcePrompt: 'In 6 beats explain what an API is', source: 'agent' });
+    expect(plan.status).toBe('draft');
+    expect(plan.title).toBe('What Is an API?');
+    expect(plan.beats).toHaveLength(3);
+    expect(plan.beats[0]).toMatchObject({ n: 1, role: 'hook', title: 'An API is a restaurant for apps', status: 'pending' });
+    expect(plan.beats[1].voiceoverLine).toContain('waiter takes your order');
+    expect(plan.beats[2].durationSec).toBe(4);
+  });
+
+  it('rejects garbage without producing a plan', () => {
+    expect(() => planFromStoryboardCode('root = MotionVideo("x")', { sourcePrompt: 'x', source: 'agent' })).toThrow(/No plan was saved/);
+  });
+});
+
+describe('Implementation Plan — beat state machine', () => {
+  const plan = (): ImplementationPlan => planFromStoryboardCode(PLAN_CODE, { sourcePrompt: 'api', source: 'agent' });
+
+  it('manual: commit halts at awaiting-owner; continue ticks and advances', () => {
+    const p = plan();
+    const advanced = advancePlanAfterCommit(p, 1, 'manual', 'beat-1');
+    expect(advanced.outcome).toBe('awaiting-owner');
+    expect(advanced.plan.beats[0]).toMatchObject({ status: 'awaiting-owner', beatId: 'beat-1' });
+    expect(advanced.plan.status).toBe('building');
+    const ticked = tickAwaitingBeat(advanced.plan);
+    expect(ticked.plan.beats[0].status).toBe('done');
+    expect(ticked.next?.n).toBe(2);
+  });
+
+  it('auto: commits tick done and the plan completes on the last beat', () => {
+    let p = plan();
+    for (const n of [1, 2]) {
+      const step = advancePlanAfterCommit(p, n, 'auto', `beat-${n}`);
+      expect(step.outcome).toBe('continue');
+      p = step.plan;
+    }
+    const last = advancePlanAfterCommit(p, 3, 'auto', 'beat-3');
+    expect(last.outcome).toBe('complete');
+    expect(last.plan.status).toBe('complete');
+    expect(nextPendingBeat(last.plan)).toBeUndefined();
+  });
+
+  it('revision preserves built beats and returns the plan to draft', () => {
+    let p = plan();
+    p = advancePlanAfterCommit(p, 1, 'auto', 'beat-1').plan;
+    p = advancePlanAfterCommit(p, 2, 'manual', 'beat-2').plan; // beat 2 awaiting review
+    const revisedCode = PLAN_CODE.replace('The waiter is the API', 'The waiter takes the order').replace('Remember the waiter', 'Remember the waiter, tip included');
+    const revised = planFromStoryboardCode(revisedCode, { sourcePrompt: 'api', source: 'agent' });
+    const merged = applyRevisionPreservingProgress(p, revised);
+    expect(merged.status).toBe('draft');
+    expect(merged.id).toBe(p.id);
+    expect(merged.beats[0]).toMatchObject({ status: 'done', beatId: 'beat-1' });
+    expect(merged.beats[1]).toMatchObject({ status: 'awaiting-owner', beatId: 'beat-2', title: 'The waiter takes the order' });
+    const diff = summarizePlanDiff(p, merged);
+    expect(diff.join(' ')).toMatch(/Beat 2/);
+  });
+});
+
+describe('Implementation Plan — beat-scope enforcement (app-enforced one beat per turn)', () => {
+  const op = (operation: string, targetIds: string[] = [], options: Record<string, unknown> = {}): StudioEditRequest => ({ operation, targetIds, options });
+
+  it('keeps only current-beat work and reports everything filtered', () => {
+    const doc = builtDoc();
+    const result = filterStudioEditsToBeatScope([
+      op('patchProject', [], { patch: { title: 'New title' } }),
+      op('createBeat', [], { beat: { id: 'beat-3', layers: [] } }),
+      op('patchBeat', ['beat-2'], { patch: { durationSec: 6 } }),
+      op('patchLayer', ['l1'], { patch: { x: 40 } }),
+      op('patchLayer', ['l2'], { patch: { x: 40 } }),
+      op('setMotionKeyframes', ['l1'], { keyframes: [] }),
+      op('createFilm', [], { beats: [] }),
+      op('deleteBeat', ['beat-2']),
+    ], doc, { currentBeatId: 'beat-1', allowCreateBeat: false });
+    expect(result.operations.map((item) => item.operation)).toEqual(['patchProject', 'patchLayer', 'setMotionKeyframes']);
+    expect(result.filtered.map((item) => item.operation)).toEqual(['createBeat', 'patchBeat', 'patchLayer', 'createFilm', 'deleteBeat']);
+  });
+
+  it('allows exactly one createBeat when the plan beat does not exist yet, then scopes to it', () => {
+    const doc = builtDoc();
+    const result = filterStudioEditsToBeatScope([
+      op('createBeat', [], { beat: { id: 'beat-3', layers: [{ id: 'n1', kind: 'text' }] } }),
+      op('createBeat', [], { beat: { id: 'beat-4', layers: [] } }),
+      op('patchBeat', ['beat-3'], { patch: { durationSec: 5 } }),
+      op('patchLayer', ['n1'], { patch: { x: 30 } }),
+      op('patchLayer', ['l1'], { patch: { x: 30 } }),
+    ], doc, { allowCreateBeat: true });
+    expect(result.operations.map((item) => item.operation)).toEqual(['createBeat', 'patchBeat', 'patchLayer']);
+    expect(result.filtered).toHaveLength(2);
+  });
+
+  it('compiler: a declared final count no longer rejects a scoped first beat (export (11) hole)', () => {
+    const stmt = (id: string, operation: string, targets: unknown, options: unknown) => `${id} = StudioEdit(${JSON.stringify(operation)}, ${JSON.stringify(targets)}, ${JSON.stringify(JSON.stringify(options))})`;
+    const code = [
+      stmt('e1', 'patchProject', [], { patch: { title: 'What Is an API?' } }),
+      stmt('e2', 'patchBeat', ['beat-1'], { patch: { durationSec: 4, displayName: 'Hook' } }),
+      stmt('e3', 'createLayer', ['beat-1'], { layer: { id: 'b1-title', kind: 'text', text: 'An API is a restaurant for apps', x: 50, y: 16, widthPct: 80, fontSizeMu: 6 } }),
+      stmt('e4', 'createBeat', [], { beat: { id: 'beat-2', role: 'mechanism', durationSec: 5, layers: [] } }),
+      'root = EditBatch([e1, e2, e3, e4], 6)',
+    ].join('\n');
+    // The old path: the model's declared 6 gated the chunk and killed the turn.
+    const legacy = compileOpenUILangToDoc({ rawModelOutput: code, baseDoc: blankDoc(), isPatch: true });
+    expect(legacy.ok).toBe(false);
+    // The plan path: scope applies beat 1 only, ahead work filtered + disclosed.
+    const scoped = compileOpenUILangToDoc({ rawModelOutput: code, baseDoc: blankDoc(), isPatch: true, beatScope: { currentBeatId: 'beat-1', allowCreateBeat: false, beatIndex: 0 } });
+    expect(scoped.ok, scoped.telemetry.syntaxWarnings.join('; ')).toBe(true);
+    expect(scoped.doc!.beats).toHaveLength(1);
+    expect(scoped.doc!.beats[0].layers.some((layer) => layer.id === 'b1-title')).toBe(true);
+    expect(scoped.telemetry.filteredAheadOps?.join(' ')).toMatch(/createBeat/);
+  });
+});
+
+describe('Implementation Plan — structural conversation gate', () => {
+  it('gates greetings at the runner for conversation turns only', () => {
+    expect(conversationGateApplies({ text: 'Hey', mode: 'conversation', hasBlueprint: false })).toBe(true);
+    expect(conversationGateApplies({ text: 'Hey', mode: 'build', hasBlueprint: false })).toBe(false);
+    expect(conversationGateApplies({ text: 'Hey', mode: 'conversation', hasBlueprint: true })).toBe(false);
+    expect(conversationGateApplies({ text: 'In 6 beats explain what an API is to a complete beginner', mode: 'conversation', hasBlueprint: false })).toBe(false);
+  });
+});

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
-import { resolveFailoverCandidate } from '../ai/continuity';
+
 import { draftCreativeBrief } from '../ai/creativeBrief';
 import { isRetiredAsset, validateNewAuthoring } from '../ops/creationPolicy';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
@@ -42,7 +42,9 @@ import {
   type ProjectRecord,
   type IntentLedger,
   type BeatProgressStatus,
+  type BuildMode,
   type CreativeBrief,
+  type ImplementationPlan,
   type RenderDiagnosticEntry,
   type StageLayer,
   type UIInteractionEvent,
@@ -557,8 +559,10 @@ export interface StudioState {
   setBeatProgress: (beatId: string, status: BeatProgressStatus, note?: string) => void;
   recordIntentDecision: (summary: string, rejected?: string) => void;
   syncIntentAfterCommit: (changedBeatIds: string[], note: string) => void;
-  failoverProvider: (failedProviderId: string) => { providerId: string; model: string } | null;
   setCreativeBrief: (brief: CreativeBrief) => void;
+  /** Implementation Plan (app-held): set/clear the plan, optionally recording an op-log event. */
+  setImplementationPlan: (plan: ImplementationPlan | undefined, event?: { summary: string; source?: 'user' | 'agent' | 'system' }) => void;
+  setBuildMode: (mode: BuildMode) => void;
   recordUIEvent: (event: string, detail?: Record<string, unknown>) => void;
   recordAIFlight: (entry: AIFlightEntry, projectId?: string) => void;
   recordRenderDiagnostic: (entry: RenderDiagnosticEntry) => void;
@@ -2429,15 +2433,39 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     void saveProject(updated);
   },
 
-  failoverProvider: (failedProviderId) => {
-    const candidate = resolveFailoverCandidate(get().byokProfiles, failedProviderId, AI_PROVIDER_PRESETS.map((preset) => preset.id));
-    if (!candidate) return null;
-    get().selectByokProvider(candidate.providerId);
-    const profile = get().byokProfiles[candidate.providerId];
-    if (profile && profile.model !== candidate.model) get().updateByok({ model: candidate.model });
-    get().recordUIEvent('byok_provider_failover', { from: failedProviderId, to: candidate.providerId, model: candidate.model });
-    return candidate;
+  setImplementationPlan: (plan, event) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const now = Date.now();
+    const updated: ProjectRecord = {
+      ...proj,
+      updatedAt: now,
+      implementationPlan: plan ? { ...plan, updatedAt: now } : undefined,
+      ...(event
+        ? {
+            opLog: [
+              ...proj.opLog.slice(-99),
+              { id: `op_${now}_${Math.random().toString(36).slice(2, 5)}`, at: now, source: event.source ?? 'agent', action: 'implementation_plan', summary: event.summary.slice(0, 300), qaScoreAfter: lintMotionDoc(proj.doc).score },
+            ],
+          }
+        : {}),
+    };
+    set({ activeProject: updated });
+    void saveProject(updated);
   },
+
+  setBuildMode: (mode) => {
+    const proj = get().activeProject;
+    if (!proj || proj.buildMode === mode) return;
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), buildMode: mode };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  // No-switch law (owner directive 2026-12-02): there is deliberately no
+  // provider failover action. The app never changes the owner's provider or
+  // model on its own; a failed turn stops and the owner decides what happens
+  // next (retry the same model, or pick another provider themselves).
 
   recordUIEvent: (event, detail) => {
     const route = typeof window !== 'undefined' ? window.location.pathname : '/';

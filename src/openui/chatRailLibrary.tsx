@@ -144,13 +144,17 @@ export const BeatRowComp = defineComponent({
 export const StoryboardBlueprintComp = defineComponent({
   name: 'StoryboardBlueprint',
   description:
-    'Mandatory Pre-Build Numbered Storyboard Gate. Presents 4-9 timed shots for user approval before heavy stage compilation.',
+    'Mandatory Pre-Build Numbered Storyboard Gate — this IS the Implementation Plan draft. Presents timed shots for owner approval (approve / reject / revise / overwrite) before any stage compilation. Nothing builds from an unapproved blueprint.',
   props: z.object({
     title: z.string(),
     aspectRatio: z.string(),
     renderMode: z.string(),
     totalSeconds: z.number(),
     shots: z.array(BeatRowComp.ref),
+    // Optional plan fields come AFTER shots: OpenUI Lang maps positional
+    // arguments in schema order, and existing programs pass shots fifth.
+    promise: z.string().optional().describe('One sentence: what this film promises the viewer.'),
+    soundPlan: z.string().optional().describe('Intentional sound direction: voice casting, music direction, or deliberate silence.'),
   }),
   component: ({ props, renderNode }) => {
     const triggerAction = useTriggerAction();

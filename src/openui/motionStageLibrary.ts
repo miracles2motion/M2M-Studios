@@ -10,7 +10,7 @@ import {
   type ParseResult,
 } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
-import { applyStudioEdits, canonicalLayer, compactProperties, decodeCanonicalLayer, mergeProperties, parseStudioEditOptions, type StudioEditRequest } from '../ai/studioEdits';
+import { applyStudioEdits, canonicalLayer, compactProperties, decodeCanonicalLayer, filterStudioEditsToBeatScope, mergeProperties, parseStudioEditOptions, type BeatScope, type StudioEditRequest } from '../ai/studioEdits';
 import { assertDocumentLocks } from '../ai/changeReceipt';
 import { validateNewAuthoring } from '../ops/creationPolicy';
 import { applyVectorCommand, vectorCommandSchema } from '../vector/vectorCommands';
@@ -1048,6 +1048,8 @@ export interface OpenUICompileResult {
     autoHealed: string[];
     rejectedOps: string[];
     reasoningCharsStripped: number;
+    /** Plan builds: work the model emitted for other beats, filtered out by the app (plan-first enforcement). */
+    filteredAheadOps?: string[];
   };
 }
 
@@ -1124,6 +1126,14 @@ function compileOpenUILangToDocUnsafe(opts: {
   isPatch?: boolean;
   streaming?: boolean;
   expectedBeatCount?: number;
+  /**
+   * Plan-first building: when set, only the current plan beat may be built.
+   * EditBatch operations are filtered to the beat scope and the model's own
+   * declared expectedBeatCount is ignored (the app owns beat counts — the
+   * model-declared fallback was export (11)'s rejection root cause).
+   */
+  beatScope?: BeatScope & { beatIndex: number };
+  ignoreModelExpectedBeatCount?: boolean;
 }): OpenUICompileResult {
   const { code, reasoningCharsStripped } = extractOpenUICodeAndReasoning(opts.rawModelOutput);
   let recoveredStatements = 0;
@@ -1148,9 +1158,20 @@ function compileOpenUILangToDocUnsafe(opts: {
       if (parsedOptions.healed) autoHealed.push(String(edit.props.operation));
       return { operation: edit.typeName === 'VectorEdit' ? `vector:${edit.props.operation}` : String(edit.props.operation), targetIds: (edit.typeName === 'VectorEdit' ? edit.props.layerIds : edit.props.targetIds) as string[], options: parsedOptions.options };
     });
-    const expected = opts.expectedBeatCount ?? (typeof parsed.root.props.expectedBeatCount === 'number' ? parsed.root.props.expectedBeatCount : undefined);
-    const doc = applyStudioEdits(opts.baseDoc, operations, expected);
-    return { ok: true, mergedSource: docToOpenUILang(doc), doc, qa: lintMotionDoc(doc), parseResult: parsed, telemetry: { validStatements: parsed.meta.statementCount, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [], autoHealed, rejectedOps: [], reasoningCharsStripped } };
+    // Plan-first scope: filter ahead-of-plan operations in app code before
+    // anything applies, and never let the model's declared expectedBeatCount
+    // gate a scoped chunk (export (11): a correct first beat was rejected
+    // because the model declared the film's final count in the root props).
+    let scopedOperations = operations;
+    let filteredAheadOps: string[] | undefined;
+    if (opts.beatScope) {
+      const scoped = filterStudioEditsToBeatScope(operations, opts.baseDoc, opts.beatScope);
+      scopedOperations = scoped.operations;
+      filteredAheadOps = scoped.filtered.map((item) => `${item.operation}: ${item.reason}`);
+    }
+    const expected = (opts.beatScope || opts.ignoreModelExpectedBeatCount) ? opts.expectedBeatCount : (opts.expectedBeatCount ?? (typeof parsed.root.props.expectedBeatCount === 'number' ? parsed.root.props.expectedBeatCount : undefined));
+    const doc = applyStudioEdits(opts.baseDoc, scopedOperations, expected);
+    return { ok: true, mergedSource: docToOpenUILang(doc), doc, qa: lintMotionDoc(doc), parseResult: parsed, telemetry: { validStatements: parsed.meta.statementCount, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [], autoHealed, rejectedOps: [], reasoningCharsStripped, ...(filteredAheadOps ? { filteredAheadOps } : {}) } };
   }
 
 
@@ -1810,11 +1831,29 @@ function compileOpenUILangToDocUnsafe(opts: {
   }
   const healed = { doc: candidateDoc, qa: lintMotionDoc(candidateDoc), autoHealed: [] as string[], rejectedOps: [] as string[] };
 
+  // Plan-first scope for the MotionVideo dialect: only the current plan
+  // beat's content crosses into the document (positionally). Beats the model
+  // built ahead stay unapplied and are disclosed via telemetry; project-level
+  // setup (title, background, audio) still comes from the compiled film.
+  let finalDoc = healed.doc;
+  let scopedQa = healed.qa;
+  let filteredAheadOps: string[] | undefined;
+  if (opts.beatScope) {
+    const k = opts.beatScope.beatIndex;
+    const compiledBeats = healed.doc.beats;
+    const scopedBeats = opts.baseDoc.beats.map((baseBeat, i) => (i === k && compiledBeats[k] ? { ...compiledBeats[k], id: baseBeat.id } : baseBeat));
+    if (k >= opts.baseDoc.beats.length && compiledBeats[k]) scopedBeats.push({ ...compiledBeats[k] });
+    finalDoc = { ...healed.doc, beats: scopedBeats };
+    scopedQa = lintMotionDoc(finalDoc);
+    const dropped = Math.max(0, compiledBeats.length - (k + 1));
+    filteredAheadOps = dropped ? [`${dropped} beat(s) built ahead of the plan were not applied`] : [];
+  }
+
   return {
     ok: true,
     mergedSource,
-    doc: healed.doc,
-    qa: healed.qa,
+    doc: finalDoc,
+    qa: scopedQa,
     parseResult,
     telemetry: {
       validStatements: parseResult.meta.statementCount,
@@ -1824,6 +1863,7 @@ function compileOpenUILangToDocUnsafe(opts: {
       autoHealed: healed.autoHealed,
       rejectedOps: healed.rejectedOps,
       reasoningCharsStripped,
+      ...(filteredAheadOps ? { filteredAheadOps } : {}),
     },
   };
 }
