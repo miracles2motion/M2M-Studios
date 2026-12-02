@@ -319,3 +319,11 @@ Partially right, with one honest correction:
    dealers, judges apply to 3D identically) and inside the renumbered Composition & Asset
    phase — not as a shortcut around Phase 5.
 
+
+## A5. Context / continuity research (2026-12-02, Phase 5.5)
+
+Full register lives in `CONTEXT RESEARCH - Agent Continuity and Provider Handover.md`.
+Key links: https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents ·
+https://www.anthropic.com/engineering/managed-agents ·
+https://docs.langchain.com/oss/python/langgraph/memory ·
+https://www.digitalapplied.com/blog/context-engineering-agent-reliability-playbook-2026
