@@ -24,7 +24,6 @@ import {
 } from 'lucide-react';
 import { AUTHORING_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
 import { useStudioStore } from '../store/studioStore';
-import type { AspectRatio } from '../types/motionDoc';
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'm2m:open-command-palette';
 
@@ -65,7 +64,6 @@ export const CommandPaletteModal: React.FC = () => {
   const addBeatAfterSelected = useStudioStore((s) => s.addBeatAfterSelected);
   const selectBeat = useStudioStore((s) => s.selectBeat);
   const fitSafeZone = useStudioStore((s) => s.fitSafeZone);
-  const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
   const setExportModalOpen = useStudioStore((s) => s.setExportModalOpen);
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const undoStack = useStudioStore((s) => s.undoStack);
@@ -192,19 +190,9 @@ export const CommandPaletteModal: React.FC = () => {
         }
       );
 
-      for (const ratio of ['9:16', '16:9', '1:1', '4:5'] as AspectRatio[]) {
-        if (ratio !== activeProject.doc.format.aspectRatio) {
-          list.push({
-            id: `studio-aspect-${ratio}`,
-            group: 'Studio Director',
-            label: `Reflow Canvas to ${ratio}`,
-            subtitle: 'Smart cross-orientation layout & safe-zone reflow',
-            icon: <Film size={15} />,
-            keywords: `aspect ratio format ${ratio} portrait landscape square reflow`,
-            run: () => setProjectAspectRatio(ratio, 'user'),
-          });
-        }
-      }
+      // Orientation switching is intentionally absent: the aspect ratio is
+      // locked at project creation (a mid-project switch scatters the
+      // layout). A different orientation means starting a new project.
 
       if (undoStack.length > 0) {
         list.push({
@@ -342,7 +330,6 @@ export const CommandPaletteModal: React.FC = () => {
     addBeatAfterSelected,
     setExportModalOpen,
     setProviderModalOpen,
-    setProjectAspectRatio,
     undoStack.length,
     redoStack.length,
     undo,

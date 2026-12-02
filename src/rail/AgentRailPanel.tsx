@@ -1,31 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Clapperboard, Film, ImagePlus, KeyRound, Send, Sparkles, Square, Wand2 } from 'lucide-react';
+import { Bot, ChevronDown, ChevronRight, Clapperboard, Film, ImagePlus, KeyRound, Send, Sparkles, Square, Wand2 } from 'lucide-react';
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import { applyClearScreenReset, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
-import { describeDocChange, isPendingEditConfirmation, type AgentChangeReceipt } from '../ai/changeReceipt';
+import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
 import { chatRailLibrary, buildStoryboardSystemPrompt, OpenUIRailCardRenderer } from '../openui/chatRailLibrary';
 import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/motionStageLibrary';
 import { applyStudioEdits } from '../ai/studioEdits';
-import { lintMotionDoc } from '../ops/lintMotionDoc';
 import { analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
 import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicLoop } from '../audio/openverseAudioClient';
 import { isVisionCapableModel, markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
-import { AI_PROVIDER_PRESETS, aspectRatioSchema, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { AI_PROVIDER_PRESETS, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, isContinueRequest, buildHandoverPacket } from '../ai/continuity';
-import { advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, buildPlanStructureInstruction, formatPlanChecklist, formatPlanForPrompt, isBuildRequest, markBeatBuilding, nextPendingBeat, planFromStoryboardCode, planSummaryText, summarizePlanDiff, tickAwaitingBeat, withBeatStatus, withPlanStatus } from '../ai/implementationPlan';
-import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
-import { dealMusicBed, describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
+import { advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, buildPlanStructureInstruction, formatPlanChecklist, formatPlanForPrompt, isBuildRequest, isCompletePlanRequest, markBeatBuilding, nextPendingBeat, planFromStoryboardCode, planSummaryText, reconcilePlanWithDoc, summarizePlanDiff, tickAwaitingBeat, withBeatStatus, withPlanStatus } from '../ai/implementationPlan';
+import { draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
+import { dealMusicBed, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
 import { buildSalvageBatchCode, countCompleteBeatStatements, decideDurationAction, extractCompleteEditStatements, humanizeRejection, rescaleDocToDuration, sanitizeOwnerText } from '../ai/buildSalvage';
 import { activityForStreamText } from './agentActivity';
-import { applyBackgroundFloor, scoreDesign } from '../ai/designDealers';
+import { applyBackgroundFloor } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
 export function enforceNonDestructivePatch(candidate: MotionDoc, base: MotionDoc, _prompt: string, confirmed = false): { doc: MotionDoc; rejected: boolean; reason: string } {
@@ -119,6 +118,10 @@ export const AgentRailPanel: React.FC = () => {
   // own plan text; 'revise' = next message is revision notes for the plan.
   const [planInputMode, setPlanInputMode] = useState<'paste' | 'revise' | null>(null);
   const [planRetryBeat, setPlanRetryBeat] = useState<number | null>(null);
+  // The plan panel rests MINIMISED (owner directive): it expands only when
+  // the owner taps it, and collapses again when they leave the Director tab,
+  // so it can never block the chat (at half drawer it used to cover it).
+  const [planExpanded, setPlanExpanded] = useState(false);
   const generationRef = useRef<Generation | null>(null);
   const videoRef = useRef<HTMLInputElement>(null); const feedRef = useRef<HTMLDivElement>(null);
   const activeProject = useStudioStore((state) => state.activeProject);
@@ -128,6 +131,8 @@ export const AgentRailPanel: React.FC = () => {
   const profiles = useStudioStore((state) => state.byokProfiles);
   const transaction = useStudioStore((state) => state.agentStageTransaction);
   const receipt = useStudioStore((state) => state.agentLastReceipt);
+  const mobileActiveTab = useStudioStore((state) => state.mobileActiveTab);
+  const desktopLeftTab = useStudioStore((state) => state.desktopLeftTab);
   const state = () => useStudioStore.getState();
   const current = (g: Generation, requireBase = true) => generationRef.current?.id === g.id && !g.controller.signal.aborted && state().activeProject?.id === g.project.id && (!requireBase || state().isAgentStageStreamCurrent(g.transactionId));
 
@@ -146,6 +151,7 @@ export const AgentRailPanel: React.FC = () => {
     if (g && !g.committing && (next.activeProject?.id !== g.project.id || JSON.stringify(next.activeProject.doc) !== g.signature)) stop('The project changed. Generation was cancelled without overwriting your work.');
   }), []);
   useEffect(() => { const el = feedRef.current; if (el) el.scrollTop = el.scrollHeight; }, [activeProject?.rail.length, isStreaming]);
+  useEffect(() => { if (mobileActiveTab !== 'director' && desktopLeftTab !== 'director') setPlanExpanded(false); }, [mobileActiveTab, desktopLeftTab]);
   useEffect(() => { const params = new URLSearchParams(window.location.search); if (params.has('prompt')) { params.delete('prompt'); window.history.replaceState({}, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`); } }, []);
 
   if (!activeProject) return null;
@@ -176,7 +182,10 @@ export const AgentRailPanel: React.FC = () => {
     state().cancelAgentStageStream(g.transactionId);
     // Chat hygiene (v0.08.02): the owner never sees raw errors or JSON — the
     // full detail stays in the flight log; the card gets plain language.
-    const safeMessage = sanitizeOwnerText(message);
+    // Final guarantee (owner directive): if any brace/bracket payload
+    // survives sanitising, the owner gets a plain sentence, never the JSON.
+    const cleaned = sanitizeOwnerText(message);
+    const safeMessage = /[{[]/.test(cleaned) ? 'Something went wrong with that request. No changes were applied — try again, or ask for a smaller change.' : cleaned;
     if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: safeMessage, openUiCode: '', cardState: 'notes_requested' });
     if (originalPrompt && generationRef.current?.id === g.id) setRetryPrompt(originalPrompt);
   };
@@ -249,6 +258,21 @@ export const AgentRailPanel: React.FC = () => {
     return { doc, note };
   };
 
+  /**
+   * Keep the Implementation Plan honest against the canvas (owner report:
+   * "the plan never ticked"). Any committed change that built into pending
+   * plan beats ticks them; a beat wedged at 'building' by an interruption
+   * resolves to awaiting/done. Called from the single commit choke point so
+   * no road — driver, free edit, confirmed replacement — can desync it.
+   */
+  const syncPlanAfterExternalCommit = (changedLayerIds?: ReadonlySet<string>) => {
+    const project = state().activeProject;
+    const plan = project?.implementationPlan;
+    if (!project || !plan) return;
+    const rec = reconcilePlanWithDoc(plan, project.doc, project.buildMode ?? 'manual', changedLayerIds);
+    if (rec.changed) state().setImplementationPlan(rec.plan, { summary: 'Plan updated to match the canvas.', source: 'system' });
+  };
+
   const apply = async (g: Generation, candidate: MotionDoc, summary: string, audio = false, extraNote = ''): Promise<AgentChangeReceipt> => {
     let note = ''; let doc = candidate;
     // Live activity (v0.08.02): the purple bar tracks the real commit phases.
@@ -257,43 +281,26 @@ export const AgentRailPanel: React.FC = () => {
     if (audio) try { const resolved = await resolveAudio(g, candidate); doc = resolved.doc; note = resolved.note; } catch (error) { if (!current(g)) throw error; doc = { ...candidate, audio: g.project.doc.audio }; note = 'Audio lookup failed; existing audio was preserved.'; }
     phase('Directing the motion…');
     if (extraNote) note = note ? `${note} ${extraNote}` : extraNote;
-    // Phase 6 executor boundary: spend Creative Brief tokens; off-brief paints map to the nearest token, disclosed.
+    // Internal quality machinery (brief token enforcement, motion/launch
+    // floors, music/background dealers, sound-plan guarantee) still RUNS —
+    // but its diagnostics never reach the chat any more (owner directive:
+    // purge the jargon). They live in the flight log and diagnostics export;
+    // the chat receipt below is one short plain sentence.
     const brief = g.project.creativeBrief;
+    if (brief) doc = enforceBriefTokens(doc, brief).doc;
+    if (brief) doc = applyMotionFloor(doc, brief).doc;
+    if (brief) doc = applyLaunchFloor(doc, brief).doc;
     if (brief) {
-      const enforced = enforceBriefTokens(doc, brief);
-      if (enforced.mappings.length) { doc = enforced.doc; note = `${note ? `${note} ` : ''}Creative Brief token mapping (${enforced.mappings.length}): ${enforced.mappings.slice(0, 4).join('; ')}${enforced.mappings.length > 4 ? '…' : ''}.`; }
+      doc = applyBackgroundFloor(doc, g.project.doc, brief).doc;
+      doc = dealMusicBed(doc, g.project.doc, brief).doc;
     }
-    // Motion floor: deal the brief's moment + entrance/transition variety into beats the
-    // model left on defaults. Model-authored motion is never overwritten; all disclosed.
-    if (brief) {
-      const floor = applyMotionFloor(doc, brief);
-      if (floor.momentsApplied.length || floor.entrancesVaried || floor.transitionsVaried || floor.cameraMovesDealt) {
-        doc = floor.doc;
-        note = `${note ? `${note} ` : ''}Motion floor (dealt, since the draft had none): moments on ${floor.momentsApplied.length} beat(s)${floor.momentsApplied.length ? ` (${floor.momentsApplied.slice(0, 3).join('; ')}${floor.momentsApplied.length > 3 ? '…' : ''})` : ''}${floor.entrancesVaried ? `, entrance variety on ${floor.entrancesVaried} beat(s)` : ''}${floor.transitionsVaried ? `, varied transitions` : ''}${floor.cameraMovesDealt ? `, camera moves on ${floor.cameraMovesDealt} beat(s)` : ''}.`;
-      }
-    }
-    // Launch-film floor: narration-timed type (estimated, disclosed) + dealt celebration.
-    if (brief) {
-      const launch = applyLaunchFloor(doc, brief);
-      if (launch.wordSyncedBeats || launch.particlesDealt) {
-        doc = launch.doc;
-        note = `${note ? `${note} ` : ''}Launch floor (dealt): ${launch.wordSyncedBeats ? `narration-timed word reveals on ${launch.wordSyncedBeats} beat(s) (estimated word timing)` : ''}${launch.wordSyncedBeats && launch.particlesDealt ? '; ' : ''}${launch.particlesDealt ? 'confetti celebration on the CTA' : ''}.`;
-      }
-    }
-    // Music dealer + background floor for fresh builds (catalogs exist; habit is not a choice).
-    if (brief) {
-      const bgFloor = applyBackgroundFloor(doc, g.project.doc, brief);
-      if (bgFloor.dealt) { doc = bgFloor.doc; note = `${note ? `${note} ` : ''}Background: dealt ${bgFloor.dealt} from the brief (the draft kept the blank-canvas background).`; }
-      const music = dealMusicBed(doc, g.project.doc, brief);
-      if (music.notes.length) { doc = music.doc; note = `${note ? `${note} ` : ''}${music.notes.join(' ')}`; }
-    }
-    // Sound-plan guarantee: never commit narration-lines-with-voice-off (a silent film) undisclosed.
-    const sound = ensureSoundPlan(doc, g.project.doc);
-    if (sound.notes.length) { doc = sound.doc; note = `${note ? `${note} ` : ''}${sound.notes.join(' ')}`; }
-    // Honest voice readiness: committed script lines without synthesized clips are NOT a finished voiceover.
+    doc = ensureSoundPlan(doc, g.project.doc).doc;
+    // The one sound fact the owner needs in plain words: narration exists but
+    // the voice clips are still generating.
+    let voiceNote = '';
     if (doc.audio.voiceoverEnabled) {
       const pendingVoice = doc.beats.filter((beat) => beat.voiceoverLine?.trim() && !beat.voiceoverAudioDataUrl).length;
-      if (pendingVoice) note = `${note ? `${note} ` : ''}Voiceover: ${pendingVoice} clip(s) still need synthesis — the final voice is not ready yet. Wait for synthesis to finish before playing or exporting, or the voice will be incomplete.`;
+      if (pendingVoice) voiceNote = 'The voiceover is still generating — wait a few seconds before exporting if you need the voice.';
     }
     if (g.failoverNote) note = note ? `${note} ${g.failoverNote}` : g.failoverNote;
     const guard = guardFinishedBeats(g.project.doc, doc, ensureIntentLedger(g.project.intentLedger), g.prompt);
@@ -313,19 +320,19 @@ export const AgentRailPanel: React.FC = () => {
       const navBeat = changedBeat ?? [...doc.beats].reverse().find((beat) => beat.layers.length);
       if (navBeat && state().activeProject?.id === g.project.id) state().selectBeat(navBeat.id);
     }
-    if (guard.blockedBeatIds.length && result.status === 'pending-confirmation') note = `${note ? `${note} ` : ''}Continuity guard: this would wholesale-rebuild finished beat(s) ${guard.blockedBeatNames.join(', ')}, so it is held as a proposal — confirm only if you want those beats rebuilt.`;
-    if (g.chunkedRebuild && result.status === 'committed') { for (const beat of doc.beats) if (beat.id !== doc.beats[0]?.id) state().setBeatProgress(beat.id, 'in-progress', 'Chunked build in progress.'); note = `${note ? `${note} ` : ''}Chunked build (the full response hit the provider output limit): ${doc.beats.length} beat(s) committed so far; the build continues automatically, or say "continue" if any beats are still missing.`; }
-    if (result.status === 'committed') note = `${note ? `${note} ` : ''}Sound: ${describeSoundPlan(doc)}.`;
-    if (brief && result.status === 'committed') { const design = scoreDesign(doc, brief); const copy = briefCopyIssues(doc); note = `${note ? `${note} ` : ''}Creative QA${g.chunkedRebuild ? ' (committed beats only — film still building)' : ''}: ${design.score}/100 (${Object.entries(design.breakdown).map(([k, v]) => `${k} ${v}`).join(', ')}).${design.notes.length ? ` ${design.notes.join(' ')}` : ''}${copy.length ? ` Copy-lint: ${copy.slice(0, 3).join('; ')}.` : ''}`; }
+    if (g.chunkedRebuild && result.status === 'committed') { for (const beat of doc.beats) if (beat.id !== doc.beats[0]?.id) state().setBeatProgress(beat.id, 'in-progress', 'Building in parts.'); note = `${note ? `${note} ` : ''}Building in parts — say "continue" if anything is missing.`; }
     if (state().activeProject?.id === g.project.id) {
-      phase('Reviewing the film…');
-      const qa = lintMotionDoc(doc);
       // The model's markdown reply is preserved at the top; the app receipt
-      // (plain language, sanitized) follows it — never replaces it (v0.08.02).
-      const receipt = sanitizeOwnerText(`${result.message}${note ? `\n${note}` : ''}${result.status === 'committed' ? `\nTechnical advisory: ${qa.score}/100. Visual quality is not certified by this score.` : ''}`);
+      // (one short plain sentence, owner directive) follows it — the guard,
+      // QA scores and internal notes stay out of the chat from here on.
+      const extras = [note, voiceNote].filter(Boolean).join('\n');
+      const receipt = sanitizeOwnerText(`${plainCommitMessage(result)}${extras ? `\n${extras}` : ''}`);
       const reply = g.replyText?.trim() ? sanitizeOwnerText(g.replyText) : '';
       state().updateRailCard(g.replyId, { text: reply ? `${reply}\n\n${receipt}` : receipt, openUiCode: '', cardState: result.status === 'committed' ? 'completed' : 'pending' });
     }
+    // The plan must always match the canvas, whichever road built the work:
+    // a commit that built into pending plan beats ticks them here.
+    if (result.status === 'committed') syncPlanAfterExternalCommit(new Set(result.changedLayerIds));
     return result;
   };
 
@@ -428,7 +435,7 @@ export const AgentRailPanel: React.FC = () => {
                 g.chunkedRebuild = true;
                 log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: `Provider output hit its limit; salvaged ${recovered.doc.beats.length - g.project.doc.beats.length} complete beat(s) from the partial response and continuing in chunks.` }, recovered, snapshot);
                 const beatsBeforeSalvage = g.project.doc.beats.length;
-                const result = await apply(g, recovered.doc, text, true, 'Recovered complete beats from a truncated provider response; the build continues automatically.');
+                const result = await apply(g, recovered.doc, text, true, 'Recovered the finished part of a cut-off reply — building continues.');
                 log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, recovered, snapshot);
                 const freshProject = state().activeProject;
                 if (result.status === 'committed' && freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: true, committed: true, chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: freshProject.doc.beats.length > beatsBeforeSalvage, targetBeats: Math.max(expected ?? 0, statedBeats ?? 0, plannedBeatTotal ?? 0, 5), maxChunks: chunkBudget })) {
@@ -534,10 +541,10 @@ export const AgentRailPanel: React.FC = () => {
               const decision = decideDurationAction({ totalSec, targetSec: targetDuration, beats: compiled.doc.beats.length, chunked: Boolean(g.chunkedRebuild) || chunksUsed > 0 || mode === 'build', canRescale: rescaled.rescaled });
               if (decision.action === 'rescale') {
                 compiled.doc = rescaled.doc;
-                durationNote = `Duration normalized: the draft totalled ${rescaled.fromSec.toFixed(1)}s; beat durations were rescaled proportionally to the requested ${targetDuration}s (pacing proportions preserved).`;
+                durationNote = 'Adjusted the beat timing to fit the length you asked for.';
               } else if (decision.action === 'commit-and-continue') {
                 g.chunkedRebuild = true; chunkCommit = true;
-                durationNote = `Building toward ${targetDuration}s in parts: ${decision.reason}; the build continues automatically.`;
+                durationNote = '';
               } else { const reason = decision.action === 'reject' ? decision.reason : 'the draft total did not match the requested duration'; const message = `Duration requirement was not met (${targetDuration}s): ${reason}. No incomplete film was applied.`; log(g, outcome, system, 'build', { status: 'rejected', message }, compiled); fail(g, message, text); return; }
             }
           }
@@ -560,12 +567,12 @@ export const AgentRailPanel: React.FC = () => {
             continue;
           }
           const repaired = repairLayoutOverlaps(finalDoc);
-          if (repaired.movedLayerIds.length) designNote = `Layout guard moved ${repaired.movedLayerIds.length} artwork layer(s) clear of text.`;
+          if (repaired.movedLayerIds.length) designNote = 'Tidied a few overlaps so the text stays readable.';
           finalDoc = repaired.doc;
           overlaps = analyzeLayoutOverlaps(finalDoc);
           richness = analyzeDesignRichness(finalDoc);
-          if (overlaps.length) designNote = `${designNote ? `${designNote} ` : ''}${overlaps.length} overlap(s) could not be auto-repaired — adjust those layers manually.`;
-          if (richness.issues.length) designNote = `${designNote ? `${designNote} ` : ''}Design notes: ${richness.issues.slice(0, 2).join(' ')}`;
+          if (overlaps.length) designNote = `${designNote ? `${designNote} ` : ''}A few items still overlap the text — ask me to fix the layout, or nudge them on the canvas.`;
+          if (richness.issues.length) designNote = `${designNote ? `${designNote} ` : ''}${richness.issues[0]}`;
           const beatsBefore = g.project.doc.beats.length;
           const layersBefore = g.project.doc.beats.reduce((sum, beat) => sum + beat.layers.length, 0);
           const totalSecBefore = g.project.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0);
@@ -713,7 +720,7 @@ export const AgentRailPanel: React.FC = () => {
         const partial = parseCoDirectorStream(outcome.rawText);
         if (partial.openUiCode) {
           try { compiled = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: freshProject.doc, isPatch: true, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } }); } catch { compiled = undefined; }
-          if (compiled?.ok) salvagedNote = 'Recovered the complete part of a truncated response for this beat.';
+          if (compiled?.ok) salvagedNote = 'Part of that reply was cut off; I kept the finished part.';
         }
       }
       if (!outcome.ok && !compiled?.ok) {
@@ -736,10 +743,10 @@ export const AgentRailPanel: React.FC = () => {
         fail(g, `Beat ${n} could not be built after corrections, so the plan is paused with nothing half-applied. Retry this beat, or revise the plan.`);
         return 'halted';
       }
-      const filtered = compiled.telemetry.filteredAheadOps ?? [];
-      const filteredNote = filtered.length ? `The model tried to build ahead of the plan; only beat ${n} was applied.` : '';
+      // Ahead-of-plan work is set aside by the beat-scope compile; the owner
+      // hears only that this beat was built (the plan panel shows the rest).
       const repaired = repairLayoutOverlaps(compiled.doc);
-      const result = await apply(g, repaired.doc, `Plan beat ${n}: ${beat.title}`, true, [salvagedNote, filteredNote].filter(Boolean).join(' '));
+      const result = await apply(g, repaired.doc, `Plan beat ${n}: ${beat.title}`, true, salvagedNote);
       log(g, outcome, system, 'build', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled);
       if (result.status !== 'committed') {
         pausePlanForBeat(n, 'pending', `Beat ${n} was not committed (${result.status}). Plan paused.`);
@@ -767,22 +774,40 @@ export const AgentRailPanel: React.FC = () => {
     return 'halted';
   };
 
-  /** Drive the plan from beat `fromN`: one beat (Manual) or sequentially to the end (Auto) — never more than one beat per turn. */
-  const runPlanDriver = async (fromN: number) => {
+  /** Drive the plan from beat `fromN`: one beat (Manual) or sequentially to the end (Auto) — never more than one beat per turn. `sequenceAll` is the owner's one-off "complete all beats" instruction: it runs the remaining beats back-to-back without changing their saved Manual/Auto mode. */
+  const runPlanDriver = async (fromN: number, opts?: { sequenceAll?: boolean }) => {
     const startProject = state().activeProject;
     if (!startProject?.implementationPlan || generationRef.current) return;
+    // Un-wedge first: a beat left 'building' by an interruption whose work
+    // is on the canvas becomes awaiting-owner (Manual) or done (Auto).
+    syncPlanAfterExternalCommit();
+    const reconciled = state().activeProject?.implementationPlan;
+    if (!opts?.sequenceAll && (startProject.buildMode ?? 'manual') === 'manual' && reconciled && awaitingBeat(reconciled)) return;
     const g = begin(`Build the approved plan: ${startProject.implementationPlan.title}`, false);
     let lastBuiltN = fromN;
     try {
       let n: number | undefined = fromN;
       while (n !== undefined) {
+        // A beat the owner already has on the canvas (ticked by the
+        // reconcile above) is never rebuilt — skip to the next pending one.
+        const liveNow = state().activeProject!.implementationPlan!;
+        if (liveNow.beats.find((beat) => beat.n === n)?.status === 'done') {
+          const nx = nextPendingBeat(liveNow);
+          if (!nx) {
+            if (liveNow.status !== 'complete') state().setImplementationPlan(withPlanStatus(liveNow, 'complete'), { summary: 'Implementation plan complete: every beat is on the canvas.' });
+            state().appendRailMessage('agent', `✓ The film is built — all ${liveNow.beats.length} beats, one at a time.\n\n${formatPlanChecklist(liveNow.status === 'complete' ? liveNow : { ...liveNow, status: 'complete' })}\n\nPlay it from the top, export it, or ask me for edits beat by beat.`);
+            return;
+          }
+          n = nx.n;
+          continue;
+        }
         lastBuiltN = n;
         const built = await buildOnePlanBeat(g, n);
         if (built !== 'committed' || !current(g)) return;
         const fresh = state().activeProject!;
         const livePlan = fresh.implementationPlan!;
         const docBeatNow = fresh.doc.beats[n - 1];
-        const modeNow = fresh.buildMode ?? 'manual';
+        const modeNow = opts?.sequenceAll ? 'auto' : fresh.buildMode ?? 'manual';
         const advanced = advancePlanAfterCommit(livePlan, n, modeNow, docBeatNow?.id);
         state().setImplementationPlan(advanced.plan, { summary: `Beat ${n} of ${livePlan.beats.length} committed: ${livePlan.beats.find((beat) => beat.n === n)?.title ?? ''}.` });
         if (advanced.outcome === 'complete') {
@@ -840,8 +865,12 @@ export const AgentRailPanel: React.FC = () => {
 
   const continuePlan = () => {
     const project = state().activeProject;
-    const plan = project?.implementationPlan;
+    let plan = project?.implementationPlan;
     if (!plan || isStreaming) return;
+    // Never decide from a stale plan: tick whatever the canvas already proves.
+    syncPlanAfterExternalCommit();
+    plan = state().activeProject?.implementationPlan ?? plan;
+    if (plan.status === 'complete') { state().appendRailMessage('agent', '✓ The film is complete — every planned beat is built. Play it from the top or ask me for edits.'); return; }
     const awaiting = awaitingBeat(plan);
     if (awaiting) {
       const ticked = tickAwaitingBeat(plan);
@@ -872,6 +901,38 @@ export const AgentRailPanel: React.FC = () => {
     void runPlanDriver(n);
   };
 
+  /**
+   * Flipping to Auto mid-plan means "run it" (owner report: after two Manual
+   * beats, switching to Auto did nothing and nothing ticked). Tick any beat
+   * waiting on review and drive the rest without stopping. A draft still
+   * needs explicit approval — Auto is not an approval.
+   */
+  const switchBuildMode = (mode: 'manual' | 'auto') => {
+    state().setBuildMode(mode);
+    if (mode !== 'auto' || isStreaming) return;
+    const plan = state().activeProject?.implementationPlan;
+    if (plan && (plan.status === 'building' || plan.status === 'paused')) continuePlan();
+  };
+
+  /** "Complete all beats": tick the beat under review, then build the rest back-to-back (the saved Manual/Auto preference is untouched). */
+  const finishPlanNow = () => {
+    const project = state().activeProject;
+    const plan = project?.implementationPlan;
+    if (!plan || isStreaming) return;
+    syncPlanAfterExternalCommit();
+    const live = state().activeProject?.implementationPlan ?? plan;
+    const awaiting = awaitingBeat(live);
+    let working = live;
+    if (awaiting) {
+      const ticked = tickAwaitingBeat(live);
+      state().setImplementationPlan(ticked.plan, { summary: `Beat ${awaiting.n} approved by owner ✓ (${awaiting.title}).`, source: 'user' });
+      working = ticked.plan;
+    }
+    const next = nextPendingBeat(working);
+    if (next) void runPlanDriver(next.n, { sequenceAll: true });
+    else state().appendRailMessage('agent', '✓ The film is complete — every planned beat is built. Play it from the top or ask me for edits.');
+  };
+
   const reviseCurrentPlan = async (notes: string, echo: boolean) => {
     const plan = state().activeProject?.implementationPlan;
     if (!plan) return;
@@ -880,12 +941,15 @@ export const AgentRailPanel: React.FC = () => {
 
   const runDirectorTurn = async (text: string) => {
     const pending = state().agentStageTransaction;
-    if (pending?.pending && isPendingEditConfirmation(text)) { state().appendRailMessage('user', text); const result = state().confirmAgentStageStream(pending.id); state().appendRailMessage('agent', result?.message ?? 'The proposal expired; please request it again.'); return; }
+    if (pending?.pending && isPendingEditConfirmation(text)) { state().appendRailMessage('user', text); const result = state().confirmAgentStageStream(pending.id); state().appendRailMessage('agent', result ? plainCommitMessage(result) : 'The proposal expired; please request it again.'); return; }
     if (isClearScreenCommand(text)) { const g = begin(text); try { await apply(g, applyClearScreenReset(g.project.doc), text); } finally { finish(g); } return; }
     const utility = runKeylessCoDirectorTurn({ userPrompt: text, doc: state().activeProject!.doc, selectedBeatId, hasKey: canStream });
     if (utility.actionKind === 'stage' && utility.mutatedDoc) { const g = begin(text); try { await apply(g, utility.mutatedDoc, 'Explicit owner audio control'); } finally { finish(g); } return; }
     const ratio = text.trim().match(/^(?:(?:switch|change|set)(?: the)?(?: canvas| aspect ratio)?(?: to)?\s+|to\s+)?(\d+:\d+|square|widescreen|landscape|vertical)[.!\s]*$/i);
-    if (ratio) { const value = ratio[1].toLowerCase(); const aspect = value === 'square' ? '1:1' : /widescreen|landscape/.test(value) ? '16:9' : value === 'vertical' ? '9:16' : value; if (aspectRatioSchema.options.includes(aspect as AspectRatio)) { state().appendRailMessage('user', text); state().setProjectAspectRatio(aspect as AspectRatio, 'user'); state().appendRailMessage('agent', `Canvas changed to ${aspect}. Review the reflowed composition.`); return; } }
+    // Orientation is locked at project creation (owner directive): switching
+    // mid-project scatters the composed layout, so chat switches are refused
+    // in plain words — a different orientation means a new project.
+    if (ratio) { state().appendRailMessage('user', text); state().appendRailMessage('agent', `This project is locked to ${state().activeProject!.doc.format.aspectRatio} — the orientation is chosen once when a project is created and can't be switched afterwards, so nothing you've composed gets scattered. For a different orientation, start a new project and pick it there.`); return; }
     if (/^(?:fit safe zone|fit all into safe zone)$/i.test(text.trim())) { state().appendRailMessage('user', text); const result = state().fitSafeZone('all', true); state().appendRailMessage('agent', `Adjusted ${result.changedLayers} layer(s). Inspect reading areas and intentional overlaps.`); return; }
     if (/\b(trace|vectori[sz]e)\b/i.test(text) && /\b(logo|image|raster|png|jpe?g|webp)\b/i.test(text)) {
       const g = begin(text);
@@ -919,6 +983,9 @@ export const AgentRailPanel: React.FC = () => {
     // Building: "continue" ticks the awaiting beat (Manual) or resumes a
     // paused plan; anything else is chat or a scoped edit on the current beat.
     if (plan && (plan.status === 'building' || plan.status === 'paused') && isContinueRequest(text)) { state().appendRailMessage('user', text); continuePlan(); return; }
+    // "Complete all beats" / "finish the rest": finish the approved plan now,
+    // one beat per turn back-to-back — never a wholesale off-plan build.
+    if (plan && (plan.status === 'building' || plan.status === 'paused') && isCompletePlanRequest(text)) { state().appendRailMessage('user', text); finishPlanNow(); return; }
     // Plan-first law: build requests draft a plan. Small edits to an existing
     // film go straight to the edit path (owner decision, 2026-12-02).
     if (canStream && isBuildRequest(text, projectNow.doc)) { await draftPlan(text); return; }
@@ -974,7 +1041,7 @@ export const AgentRailPanel: React.FC = () => {
       if (!current(g)) return;
       const doc = { ...base, brandKit: { ...base.brandKit, customBgPhotoDataUrl: result.dataUrl }, background: { ...base.background, family: 'photo' as const, preset: 'aiGeneratedPhoto' as const, textZoneClearMask: true } };
       g.committing = true; const resultReceipt = state().commitAgentStageStream('agent_backdrop', result.note, doc, g.transactionId, false, result.source !== 'byok-image-api');
-      state().updateRailCard(g.replyId, { text: `${result.note}\n${resultReceipt.message}` });
+      state().updateRailCard(g.replyId, { text: `${result.note}\n${plainCommitMessage(resultReceipt)}` });
     } catch (error) { fail(g, error instanceof Error ? error.message : 'Backdrop generation failed.'); } finally { finish(g); }
   };
 
@@ -986,17 +1053,21 @@ export const AgentRailPanel: React.FC = () => {
 
   return <div className="m2m-agent-rail">
     <input ref={videoRef} type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={referenceUpload} />
-    <header className="m2m-agent-header"><span><Bot size={15} /> AI Co-Director <small>OpenUI</small></span><span style={{ display: 'inline-flex', gap: '6px' }}><button type="button" className="m2m-btn" title="Copy a provider-agnostic handover packet (ledger, snapshot, history digest) — paste it into any provider to resume this project" onClick={() => { const project = state().activeProject; if (!project) return; const packet = buildHandoverPacket(project); void navigator.clipboard?.writeText(packet).catch(() => undefined); state().appendRailMessage('agent', `Handover packet copied to clipboard (also shown here). Paste it into any provider session to resume "${project.doc.title}" with full continuity:\n\n${packet}`); }}>Handover</button><button type="button" className="m2m-btn" onClick={() => state().setProviderModalOpen(true)}><KeyRound size={12} />{canStream ? `${provider.id} - ${byok.model.split('/').pop()}` : 'BYOK Vault'}</button></span></header>
+    <header className="m2m-agent-header"><span><Bot size={15} /> AI Co-Director <small>OpenUI</small></span><span style={{ display: 'inline-flex', gap: '6px' }}><button type="button" className="m2m-btn" title="Copy a provider-agnostic handover packet (ledger, snapshot, history digest) — paste it into any provider to resume this project" onClick={() => { const project = state().activeProject; if (!project) return; const packet = buildHandoverPacket(project); void navigator.clipboard?.writeText(packet).catch(() => undefined); state().appendRailMessage('agent', 'Handover packet copied to your clipboard. Paste it into any provider session to resume this project with full continuity.'); }}>Handover</button><button type="button" className="m2m-btn" onClick={() => state().setProviderModalOpen(true)}><KeyRound size={12} />{canStream ? `${provider.id} - ${byok.model.split('/').pop()}` : 'BYOK Vault'}</button></span></header>
     <div className="m2m-agent-modebar" role="group" aria-label="Build mode">
       <span>Build mode</span>
-      <button type="button" className={buildMode === 'manual' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'manual'} onClick={() => state().setBuildMode('manual')}>Manual</button>
-      <button type="button" className={buildMode === 'auto' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'auto'} onClick={() => state().setBuildMode('auto')}>Auto</button>
+      <button type="button" className={buildMode === 'manual' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'manual'} onClick={() => switchBuildMode('manual')}>Manual</button>
+      <button type="button" className={buildMode === 'auto' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'auto'} onClick={() => switchBuildMode('auto')}>Auto</button>
       <small>{buildMode === 'manual' ? 'Plan first — I stop after each beat for your approval.' : 'Plan first — then I build every beat back-to-back, one at a time.'}</small>
     </div>
     <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void draftPlan(prompt.trim() || `Draft a film plan about ${activeProject.doc.title}`)}><Clapperboard size={12} />Plan Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Directions</button></div>
     {(isStreaming || statusLabel) && <div className="m2m-agent-status" role="status"><span>{statusLabel || 'Working…'}</span>{isStreaming && <button className="m2m-btn" type="button" onClick={() => stop()}><Square size={10} />Stop</button>}</div>}
     {showPlanPanel && plan && <section className="m2m-agent-plan" aria-label="Implementation plan">
-      <div className="m2m-agent-plan-head"><strong>Implementation plan</strong><span>{plan.title}</span><small>{plan.status === 'draft' ? 'Waiting for your decision — nothing is built yet.' : plan.status === 'complete' ? 'Complete ✓' : plan.status === 'paused' ? 'Paused' : `${plan.beats.filter((beat) => beat.status === 'done').length}/${plan.beats.length} beats done`}</small></div>
+      <button type="button" className="m2m-agent-plan-head" aria-expanded={planExpanded} onClick={() => setPlanExpanded((value) => !value)} title={planExpanded ? 'Minimise the plan' : 'Expand the plan'}>
+        {planExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        <strong>Implementation plan</strong><span>{plan.title}</span><small>{plan.status === 'draft' ? 'Waiting for your decision — nothing is built yet.' : plan.status === 'complete' ? 'Complete ✓' : plan.status === 'paused' ? 'Paused' : `${plan.beats.filter((beat) => beat.status === 'done').length}/${plan.beats.length} beats done`}</small>
+      </button>
+      {planExpanded && <>
       {plan.promise && <p className="m2m-agent-plan-promise">{plan.promise}</p>}
       <div className="m2m-agent-plan-beats">{plan.beats.map((beat) => <button type="button" key={beat.n} className={`m2m-agent-plan-beat is-${beat.status}`} disabled={!beat.beatId} onClick={() => beat.beatId && state().selectBeat(beat.beatId)} title={beat.idea || beat.title}><span>{beat.status === 'done' ? '✓' : beat.status === 'building' ? '▶' : beat.status === 'awaiting-owner' ? '⏸' : beat.status === 'needs-change' ? '⚠' : '○'}</span> Beat {beat.n} — {beat.title}</button>)}</div>
       {plan.status === 'draft' && <div className="m2m-agent-plan-actions">
@@ -1007,7 +1078,7 @@ export const AgentRailPanel: React.FC = () => {
         <small>Approving builds beat 1 only{buildMode === 'manual' ? ', then stops for your review' : ', then continues beat by beat'}. Or just type changes below to revise the plan.</small>
       </div>}
       {plan.status === 'building' && planAwaiting && <div className="m2m-agent-plan-actions">
-        <button type="button" className="m2m-btn m2m-btn-primary" disabled={isStreaming} onClick={continuePlan}>Continue to beat {planAwaiting.n + 1 <= plan.beats.length ? planAwaiting.n + 1 : planAwaiting.n}</button>
+        <button type="button" className="m2m-btn m2m-btn-primary" disabled={isStreaming} onClick={continuePlan}>{plan.beats.some((beat) => beat.status === 'pending') ? `Continue to beat ${planAwaiting.n + 1}` : 'Finish the film ✓'}</button>
         <button type="button" className="m2m-btn" disabled={isStreaming} onClick={() => setPlanInputMode('revise')}>Revise plan</button>
         <small>Beat {planAwaiting.n} is waiting for you. Edit it in chat or on the canvas — building stays here until you continue.</small>
       </div>}
@@ -1026,10 +1097,11 @@ export const AgentRailPanel: React.FC = () => {
         <button type="button" className="m2m-btn" disabled={isStreaming} onClick={() => state().setImplementationPlan(undefined)}>Start a new plan</button>
         <small>Every beat was built one at a time from this plan.</small>
       </div>}
+      </>}
     </section>}
     {planInputMode && <div className="m2m-agent-planmode" role="status"><span>{planInputMode === 'paste' ? 'Paste your own plan below and send it — I\'ll structure it and show it back for your approval. Nothing builds yet.' : 'Type your revision notes below and send them — I\'ll update the plan only. Nothing builds until you approve.'}</span><button type="button" className="m2m-btn" onClick={() => setPlanInputMode(null)}>Cancel</button></div>}
-    {transaction?.pending && <div className="m2m-agent-confirm" role="status"><strong>Replacement preview, not applied</strong><p>{receipt?.message}</p><button type="button" className="m2m-btn m2m-btn-primary" onClick={() => { const result = state().confirmAgentStageStream(transaction.id); state().appendRailMessage('agent', result?.message ?? 'The proposal expired.'); }}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => { state().cancelAgentStageStream(transaction.id); state().appendRailMessage('agent', 'Proposal discarded. Your original document is unchanged.'); }}>Keep Current</button></div>}
-    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <article className={`m2m-agent-message ${entry.role === 'user' ? 'm2m-agent-user' : ''}`} key={entry.id}>{entry.role !== 'user' && <small><Sparkles size={11} />{entry.role === 'agent' ? 'CO-DIRECTOR' : 'SYSTEM'}</small>}{entry.text && <ChatMarkdown text={entry.text} isUser={entry.role === 'user'} />}{entry.openUiCode && <OpenUIRailCardRenderer openUiCode={entry.openUiCode} isStreaming={false} cardState={entry.cardState} onAction={(event) => onCardAction(entry.id, entry.openUiCode!, event)} />}</article>)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span>{statusLabel || 'Working...'}</div>}{planRetryBeat !== null && !isStreaming && <button type="button" className="m2m-btn" onClick={() => retryPlanBeatNow(planRetryBeat)}>Retry beat {planRetryBeat} (same model)</button>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void run(retryPrompt)}>Retry Provider Request</button>}</div>
+    {transaction?.pending && <div className="m2m-agent-confirm" role="status"><strong>Replacement preview, not applied</strong><p>{receipt ? plainCommitMessage(receipt) : 'A preview is waiting for your decision.'}</p><button type="button" className="m2m-btn m2m-btn-primary" onClick={() => { const result = state().confirmAgentStageStream(transaction.id); state().appendRailMessage('agent', result ? plainCommitMessage(result) : 'The proposal expired.'); }}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => { state().cancelAgentStageStream(transaction.id); state().appendRailMessage('agent', 'Proposal discarded. Your original document is unchanged.'); }}>Keep Current</button></div>}
+    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <article className={`m2m-agent-message ${entry.role === 'user' ? 'm2m-agent-user' : ''}`} key={entry.id}>{entry.role !== 'user' && <small><Sparkles size={11} />{entry.role === 'agent' ? 'CO-DIRECTOR' : 'SYSTEM'}</small>}{entry.text && <ChatMarkdown text={entry.text} isUser={entry.role === 'user'} />}{entry.openUiCode && <OpenUIRailCardRenderer openUiCode={entry.openUiCode} isStreaming={false} cardState={entry.cardState} onAction={(event) => onCardAction(entry.id, entry.openUiCode!, event)} />}</article>)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span>{statusLabel || 'Working...'}</div>}{planRetryBeat !== null && !isStreaming && <button type="button" className="m2m-btn" onClick={() => retryPlanBeatNow(planRetryBeat)}>Retry beat {planRetryBeat} (same model)</button>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void run(retryPrompt)}>Retry Provider Request</button>}{planAwaiting && plan?.status === 'building' && !isStreaming && (() => { const upcoming = plan.beats.find((beat) => beat.status === 'pending'); return <div className="m2m-agent-nextcard" role="status"><strong>✓ Beat {planAwaiting.n} of {plan.beats.length} — "{planAwaiting.title}" is on the canvas.</strong><div className="m2m-agent-nextcard-actions"><button type="button" className="m2m-btn m2m-btn-primary" onClick={continuePlan}>{upcoming ? `Next: build beat ${upcoming.n}` : 'Finish the film ✓'}</button><button type="button" className="m2m-btn" onClick={() => setPlanInputMode('revise')}>Revise plan</button></div><small>Happy with this beat? Go next — or type a correction below and we stay on this beat until you're happy with it.</small></div>; })()}</div>
     <form className="m2m-agent-input" onSubmit={(event) => { event.preventDefault(); const text = prompt.trim(); if (!text || isStreaming) return; setPrompt(''); void runDirectorTurn(text); }}><input className="m2m-input" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={planInputMode === 'paste' ? 'Paste your plan here...' : planInputMode === 'revise' ? 'What should change in the plan?' : plan?.status === 'draft' ? 'Type changes to revise the plan, or approve it above...' : 'Describe an idea, inspect a beat, or request a precise edit...'} /><button type="submit" className="m2m-btn m2m-btn-primary" disabled={isStreaming} aria-label="Send direction"><Send size={14} /></button></form>
   </div>;
 };
