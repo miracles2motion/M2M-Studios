@@ -1,4 +1,5 @@
 import { buildFailureDigest, formatIntentLedger, isContinueRequest, resumeTarget, summarizeRailHistory } from './continuity';
+import { formatCreativeBrief } from './creativeBrief';
 import { buildMotionStageSystemPrompt, extractOpenUICodeAndReasoning } from '../openui/motionStageLibrary';
 import { buildStoryboardSystemPrompt } from '../openui/chatRailLibrary';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
@@ -102,6 +103,7 @@ export function buildCoDirectorSystemPrompt(opts: { project: ProjectRecord; sele
     buildDurationPacingContract(parseRequestedFilmDurationSec(userPrompt)) ?? '',
     parseRequestedBeatCount(userPrompt, project.doc.beats.length) ? `Expected final beat count: ${parseRequestedBeatCount(userPrompt, project.doc.beats.length)}. Complete every referenced beat; do not report partial content as fulfilled.` : '',
     formatIntentLedger(ensureIntentLedger(project.intentLedger), project.doc),
+    project.creativeBrief ? formatCreativeBrief(project.creativeBrief) : '',
     buildFailureDigest(project.aiFlightLog),
     isContinueRequest(userPrompt) ? (() => { const target = resumeTarget(ensureIntentLedger(project.intentLedger), project.doc); return target ? `RESUME PROTOCOL: the owner said "continue". Resume beat "${target.beatName}" (${target.beatId}, status ${target.status}) — the first unfinished beat. Do not restart finished beats; if everything is done, say so and ask what to change.` : 'RESUME PROTOCOL: the owner said "continue" but every beat is done or owner-approved. Do not rebuild anything; summarize status and ask what to change.'; })() : '',
     buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: buildSceneAwarenessSnapshot(project.doc, selectedBeatId, selectedLayerId, userPrompt), lockedSummary: [] }),

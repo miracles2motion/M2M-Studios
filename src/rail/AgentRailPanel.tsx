@@ -18,6 +18,8 @@ import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
 import { AI_PROVIDER_PRESETS, aspectRatioSchema, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, isRetryableProviderError, buildHandoverPacket } from '../ai/continuity';
+import { briefCopyIssues, enforceBriefTokens } from '../ai/creativeBrief';
+import { scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
 export function enforceNonDestructivePatch(candidate: MotionDoc, base: MotionDoc, _prompt: string, confirmed = false): { doc: MotionDoc; rejected: boolean; reason: string } {
@@ -180,6 +182,12 @@ export const AgentRailPanel: React.FC = () => {
 
   const apply = async (g: Generation, candidate: MotionDoc, summary: string, audio = false, extraNote = ''): Promise<AgentChangeReceipt> => {
     let note = ''; let doc = candidate;
+    // Phase 6 executor boundary: spend Creative Brief tokens; off-brief paints map to the nearest token, disclosed.
+    const brief = g.project.creativeBrief;
+    if (brief) {
+      const enforced = enforceBriefTokens(doc, brief);
+      if (enforced.mappings.length) { doc = enforced.doc; note = `Creative Brief token mapping (${enforced.mappings.length}): ${enforced.mappings.slice(0, 4).join('; ')}${enforced.mappings.length > 4 ? '…' : ''}.`; }
+    }
     if (audio) try { const resolved = await resolveAudio(g, candidate); doc = resolved.doc; note = resolved.note; } catch (error) { if (!current(g)) throw error; doc = { ...candidate, audio: g.project.doc.audio }; note = 'Audio lookup failed; existing audio was preserved.'; }
     if (extraNote) note = note ? `${note} ${extraNote}` : extraNote;
     // Honest voice readiness: committed script lines without synthesized clips are NOT a finished voiceover.
@@ -195,6 +203,7 @@ export const AgentRailPanel: React.FC = () => {
       ? state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId, false, true)
       : state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
     if (guard.blockedBeatIds.length && result.status === 'pending-confirmation') note = `${note ? `${note} ` : ''}Continuity guard: this would wholesale-rebuild finished beat(s) ${guard.blockedBeatNames.join(', ')}, so it is held as a proposal — confirm only if you want those beats rebuilt.`;
+    if (brief && result.status === 'committed') { const design = scoreDesign(doc, brief); const copy = briefCopyIssues(doc); note = `${note ? `${note} ` : ''}Creative QA: ${design.score}/100 (${Object.entries(design.breakdown).map(([k, v]) => `${k} ${v}`).join(', ')}).${design.notes.length ? ` ${design.notes.join(' ')}` : ''}${copy.length ? ` Copy-lint: ${copy.slice(0, 3).join('; ')}.` : ''}`; }
     if (state().activeProject?.id === g.project.id) {
       const qa = lintMotionDoc(doc);
       state().updateRailCard(g.replyId, { text: `${result.message}${note ? `\n${note}` : ''}${result.status === 'committed' ? `\nTechnical advisory: ${qa.score}/100. Visual quality is not certified by this score.` : ''}`, openUiCode: '', cardState: result.status === 'committed' ? 'completed' : 'pending' });

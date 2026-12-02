@@ -66,6 +66,7 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
     rail: opts.project.rail,
     opLog: opts.project.opLog,
     intentLedger: opts.project.intentLedger,
+    creativeBrief: opts.project.creativeBrief,
     diagnostics: opts.includeDiagnostics
       ? {
           environment: detectEnvironment(),
@@ -122,6 +123,7 @@ export function importProjectJson(jsonText: string): ProjectRecord {
       ],
       aiFlightLog: data.diagnostics?.aiFlightLog ?? [],
       intentLedger: data.intentLedger ?? createEmptyIntentLedger(),
+      creativeBrief: data.creativeBrief,
     });
   }
 
