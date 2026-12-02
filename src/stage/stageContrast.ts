@@ -82,6 +82,39 @@ export function ensureMinContrast(fgHex: string, bgHex: string, minRatio: number
 }
 
 /**
+ * Highlight-sweep marker band — ONE rule shared by the stage (CSS) and the
+ * export engine (canvas).
+ *
+ * The band sits BEHIND text, so its colour decides whether it reads as a
+ * highlighter tint or as a dirty drop shadow. It is therefore ALWAYS the
+ * pure accent hue (never blended toward the text colour — that blend inverts
+ * meaning across stage polarity and produced a near-black smear under dark
+ * text on light stages); only its strength adapts: ~34% opacity on light
+ * stages, ~60% on dark stages where a tint needs more presence.
+ */
+export interface HighlightMarkerFill {
+  cssColor: string;
+  canvasFill: string;
+}
+
+export function resolveHighlightMarker(
+  palette: Pick<AccessibleStagePalette, 'isDarkStage' | 'fgAccent'>
+): HighlightMarkerFill {
+  const [r, g, b] = parseHexToRgb(palette.fgAccent);
+  const accentHex = rgbToHex(r, g, b);
+  if (!palette.isDarkStage) {
+    return {
+      cssColor: `color-mix(in srgb, ${accentHex} 34%, transparent)`,
+      canvasFill: `${accentHex}57`,
+    };
+  }
+  return {
+    cssColor: `color-mix(in srgb, ${accentHex} 60%, transparent)`,
+    canvasFill: `${accentHex}99`,
+  };
+}
+
+/**
  * Returns a MotionDoc with `beat.backgroundOverride` merged into `doc.background` when
  * `beat.backgroundOverride.enabled === true`, allowing per-beat custom backgrounds while
  * defaulting cleanly to the global film background.
