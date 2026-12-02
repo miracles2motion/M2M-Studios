@@ -38,6 +38,22 @@ describe('Implementation Plan — build-request classification (plan §2, §9)',
     expect(isBuildRequest('change the title of beat 1', builtDoc())).toBe(false);
     expect(isBuildRequest('what is an API?', blankDoc())).toBe(false);
   });
+
+  it('routes a beat-by-beat new-film SPEC to plan-first (owner export 14)', () => {
+    // The exact camera-showcase prompt the owner pasted: its "Beat 1: …
+    // Beat 7:" spec lines + the word "move" misrouted it to the edit path,
+    // where it died as "Edit rejected: Expected 7 complete beats; received 1".
+    const showcase = 'Build me a 7-beat camera showcase film called "Camera Test Reel". Keep the same scene in every beat: a glowing lantern on a stone pedestal in the centre of a dark studio. Each beat is 5 seconds. This is a camera test, so no beat may be static and every move must be strong and clearly visible (moveAmount 0.9). Beat 1: slow push-in toward the lantern. Beat 2: orbit left around the pedestal. Beat 3: orbit right. Beat 4: dolly zoom. Beat 5: pan left to right. Beat 6: tilt up from the floor. Beat 7: handheld energy, then settle. In your reply, list which camera move you set on each beat.';
+    expect(isBuildRequest(showcase, blankDoc())).toBe(true);
+    // Same on a touched canvas (owner had added a headline first): the
+    // plan-first law has no exceptions for a declared new film.
+    expect(isBuildRequest(showcase, builtDoc())).toBe(true);
+    // A spec without a stated count but with 3+ enumerated beats is a build.
+    expect(isBuildRequest('Create a film about tides. Beat 1: the moon pulls. Beat 2: water rises. Beat 3: the shore floods.', builtDoc())).toBe(true);
+    // …while genuine scoped camera edits stay edits.
+    expect(isBuildRequest('change beat 2 to an orbit move', builtDoc())).toBe(false);
+    expect(isBuildRequest('make beat 1 move slower', builtDoc())).toBe(false);
+  });
 });
 
 describe('Implementation Plan — drafting from a storyboard program', () => {
