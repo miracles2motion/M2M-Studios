@@ -4,6 +4,7 @@ import { CREATIVE_SKILLS, dealBackground, dealCompositionShell, dealIllustration
 import { buildBlindJudgeRequest, judgeFixPolicy, parseJudgeVerdict, runBlindJudge } from '../ai/designJudge';
 import { lintCopy } from '../ai/copyLint';
 import { createCreativeLabFixture } from '../stage/creativeLabFixture';
+import { buildTruncationRetryPrompt } from '../rail/AgentRailPanel';
 import { createStarterProjectRecord } from '../data/starterProjects';
 import { motionDocSchema } from '../types/motionDoc';
 
@@ -89,6 +90,36 @@ describe('Phase 6 — Token enforcement & Design Verification 2.0', () => {
     expect(lintCopy(['Wedged, thrown, trimmed: three days from lump to form.'])).toEqual([]);
     const { doc } = createCreativeLabFixture();
     expect(briefCopyIssues(doc)).toEqual([]);
+  });
+});
+
+describe('Phase 6 — Engagement fixes (owner export diagnosis, v0.07.92)', () => {
+  it('classifies tech explainers to the diagram pack, not general', () => {
+    expect(classifySubjectKind("Explain what an API is to a newbie")).toBe('explainer');
+    const brief = draftCreativeBrief(docFor("What's an API? A Newbie's Guide"), 'Explain what an API is to a newbie');
+    expect(brief.skillPackId).toBe('explainer-diagram');
+    expect(brief.illustrationStyle).toBe('flat-spot');
+  });
+
+  it('a late-drafted brief preserves an existing film palette instead of recoloring it', () => {
+    const doc = motionDocSchema.parse({
+      title: "What's an API?", format: { aspectRatio: '16:9' },
+      beats: [{ id: 'b1', role: 'hook', durationSec: 5, layers: [
+        { id: 'bg', kind: 'vector', vectorPrimitive: 'rectangle', x: 50, y: 50, widthPct: 90, vectorFill: { kind: 'solid', color: '#FFF8EC' } },
+        { id: 'a', kind: 'vector', vectorPrimitive: 'circle', x: 50, y: 52, widthPct: 24, vectorFill: { kind: 'solid', color: '#FF6B4A' } },
+        { id: 'b', kind: 'vector', vectorPrimitive: 'circle', x: 30, y: 52, widthPct: 18, vectorFill: { kind: 'solid', color: '#0E7C7B' } },
+      ] }],
+    });
+    const brief = draftCreativeBrief(doc, 'explain what an API is');
+    expect(brief.palette.accent).toBe('#FF6B4A');
+    expect(brief.palette.secondary).toBe('#0E7C7B');
+  });
+
+  it('truncation recovery prompt scopes the retry to the first part only', () => {
+    const prompt = buildTruncationRetryPrompt('delete all beats and recreate this project');
+    expect(prompt).toContain('ONLY the first beat');
+    expect(prompt).toContain('"continue"');
+    expect(prompt).toContain('nothing was applied');
   });
 });
 

@@ -9,6 +9,7 @@ import { lintCopy } from './copyLint';
  */
 
 const KIND_KEYWORDS: [string, string[]][] = [
+  ['explainer', ['api', 'app ', 'software', 'code', 'coding', 'data', 'server', 'database', 'explain', 'what is', 'how does', 'newbie', 'beginner', 'guide', 'tutorial', 'intro to']],
   ['healthcare', ['clinic', 'health', 'doctor', 'patient', 'dental', 'therapy', 'hospital', 'care home']],
   ['craft', ['ceramic', 'pottery', 'handmade', 'hand-built', 'artisan', 'kiln', 'glaze', 'weaver', 'woodwork']],
   ['agriculture', ['farm', 'agricultur', 'crop', 'soil', 'harvest', 'livestock', 'seed']],
@@ -34,14 +35,29 @@ const DEFAULT_BAN_LIST = ['buckle up', "let's dive in", 'game-changer', "in toda
  * Draft a brief from project facts. Authored brand (user/template/imported)
  * is preserved exactly; only applicationDefault brands take the dealt palette.
  */
+/** Dominant paints of an already-built doc (backdrops excluded) so a late-drafted brief never recolors existing work. */
+export function deriveDocPalette(doc: MotionDoc): { accent: string; secondary: string } | null {
+  const counts = new Map<string, number>();
+  for (const beat of doc.beats) for (const layer of beat.layers) {
+    if (layer.kind === 'text' || (layer.widthPct ?? 0) >= 80) continue;
+    const fill = (layer as { vectorFill?: { kind?: string; color?: string } }).vectorFill;
+    if (fill?.kind === 'solid' && fill.color && fill.color !== 'none') counts.set(fill.color, (counts.get(fill.color) ?? 0) + 1);
+  }
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([color]) => color);
+  return ranked.length ? { accent: ranked[0], secondary: ranked[1] ?? ranked[0] } : null;
+}
+
 export function draftCreativeBrief(doc: MotionDoc, ownerText = ''): CreativeBrief {
   const subjectText = `${doc.title} ${ownerText} ${doc.beats.map((beat) => beat.headline ?? '').join(' ')}`;
   const kind = classifySubjectKind(subjectText);
   const pack = skillForKind(kind);
   const authored = doc.brandKit.origin === 'user' || doc.brandKit.origin === 'template' || doc.brandKit.origin === 'imported';
+  const docPalette = !authored && doc.beats.some((beat) => beat.layers.length) ? deriveDocPalette(doc) : null;
   const palette = authored
     ? { accent: doc.brandKit.accent, secondary: doc.brandKit.secondary, ink: doc.brandKit.inkDark, paper: doc.brandKit.paperWarm, stage: doc.brandKit.stageDark }
-    : pack.palette;
+    : docPalette
+      ? { ...pack.palette, accent: docPalette.accent, secondary: docPalette.secondary, ink: doc.brandKit.inkDark, paper: doc.brandKit.paperWarm, stage: doc.brandKit.stageDark }
+      : pack.palette;
   return creativeBriefSchema.parse({
     subjectKind: kind,
     audience: '',

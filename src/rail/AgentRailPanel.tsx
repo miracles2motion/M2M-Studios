@@ -18,7 +18,7 @@ import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
 import { AI_PROVIDER_PRESETS, aspectRatioSchema, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, isRetryableProviderError, buildHandoverPacket } from '../ai/continuity';
-import { briefCopyIssues, enforceBriefTokens } from '../ai/creativeBrief';
+import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
 import { scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
@@ -42,10 +42,14 @@ export function verifyAgentGeometryFulfillment(candidate: MotionDoc, base: Motio
   return { doc: candidate, rejected: false, reason: '' };
 }
 
+export function buildTruncationRetryPrompt(original: string): string {
+  return `Your previous response was cut off by the provider output limit and nothing was applied. Rebuild in small parts: emit ONLY the first beat (or the first scoped change) for this request now — complete and valid. Do not emit the remaining beats in this response; the owner will say "continue" for each next part. Original request: ${original}`;
+}
+
 /** Historical API retained for callers; missing scenes are never fabricated. */
 export function enforceVectorSequencePostcondition(candidate: MotionDoc, _base: MotionDoc, _prompt: string): MotionDoc { return candidate; }
 
-interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
+interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
 const inspectSchema = z.object({ beatId: z.string(), frameProgress: z.number().min(0).max(1).default(0.55) }).strict();
 const digest = (value: string) => { let hash = 2166136261; for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619); return `fnv1a_${(hash >>> 0).toString(16)}`; };
 
@@ -203,6 +207,7 @@ export const AgentRailPanel: React.FC = () => {
       ? state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId, false, true)
       : state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
     if (guard.blockedBeatIds.length && result.status === 'pending-confirmation') note = `${note ? `${note} ` : ''}Continuity guard: this would wholesale-rebuild finished beat(s) ${guard.blockedBeatNames.join(', ')}, so it is held as a proposal — confirm only if you want those beats rebuilt.`;
+    if (g.chunkedRebuild && result.status === 'committed') { for (const beat of doc.beats) if (beat.id !== doc.beats[0]?.id) state().setBeatProgress(beat.id, 'in-progress', 'Chunked rebuild pending — say "continue".'); note = `${note ? `${note} ` : ''}This was part 1 of a chunked rebuild (the full response hit the provider output limit). Say "continue" to rebuild the next beat.`; }
     if (brief && result.status === 'committed') { const design = scoreDesign(doc, brief); const copy = briefCopyIssues(doc); note = `${note ? `${note} ` : ''}Creative QA: ${design.score}/100 (${Object.entries(design.breakdown).map(([k, v]) => `${k} ${v}`).join(', ')}).${design.notes.length ? ` ${design.notes.join(' ')}` : ''}${copy.length ? ` Copy-lint: ${copy.slice(0, 3).join('; ')}.` : ''}`; }
     if (state().activeProject?.id === g.project.id) {
       const qa = lintMotionDoc(doc);
@@ -222,7 +227,13 @@ export const AgentRailPanel: React.FC = () => {
 
   const run = async (text: string, mode: 'conversation' | 'storyboard' | 'build' = 'conversation', blueprint?: { code: string; count: number }, referenceImage?: string) => {
     if (!canStream) { state().appendRailMessage('user', text); state().appendRailMessage('agent', 'Configure a provider and model for original creative direction. No canned film or built-in 3D asset was substituted. Manual vector tools and user GLB uploads remain available.'); return; }
+    // Phase 6 engagement fix: a Creative Brief must exist for EVERY build path, not only
+    // storyboard-approved ones. Draft it deterministically before the turn starts so the
+    // prompt, token enforcement and Creative QA all engage on this very turn.
+    const projectNow = state().activeProject;
+    if (projectNow && !projectNow.creativeBrief) { try { state().setCreativeBrief(draftCreativeBrief(projectNow.doc, text)); } catch { /* brief is advisory; never block a turn */ } }
     const g = begin(text); let image: string | undefined = referenceImage; let snapshot: AIFlightEntry['snapshot'];
+    let truncationRetried = false;
     try {
       const beatMatch = text.match(/\bbeat\s*(\d+)\b/i);
       const requestedBeat = beatMatch ? g.project.doc.beats[Number(beatMatch[1]) - 1]?.id : selectedBeatId ?? g.project.doc.beats[0].id;
@@ -237,7 +248,7 @@ export const AgentRailPanel: React.FC = () => {
         const expected = blueprint?.count ?? parseRequestedBeatCount(text, mode === 'build' ? undefined : g.project.doc.beats.length);
         const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)) })
           : buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
-        const instruction = [formatRecentRailHistory(g.project), `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
+        const instruction = [formatRecentRailHistory(g.project), truncationRetried ? buildTruncationRetryPrompt(text) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && !truncationRetried ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
         let outcome = await requestWithFailover(g, system, instruction, image, mode !== 'conversation');
         if (!outcome.ok && image && [400, 415, 422].includes(outcome.httpStatus ?? 0) && current(g)) {
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
@@ -245,8 +256,14 @@ export const AgentRailPanel: React.FC = () => {
           const textSystem = buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
           outcome = await requestWithFailover(g, textSystem, instruction, undefined, mode !== 'conversation');
         }
+        if (!outcome.ok && outcome.error?.code === 'output_truncated' && !truncationRetried && current(g)) {
+          truncationRetried = true; g.chunkedRebuild = true;
+          log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider output hit its limit; retrying once with a scoped first-part instruction. Nothing was applied from the truncated response.' }, undefined, snapshot);
+          if (current(g)) setStatusLabel('That response hit the output limit. Retrying with a smaller first part...');
+          continue;
+        }
         if (!outcome.ok || !current(g)) {
-          const message = outcome.aborted || g.controller.signal.aborted ? 'Generation cancelled. No partial changes were applied.' : `Provider response not applied (${outcome.error?.code ?? 'request_failed'}): ${outcome.error?.message ?? 'The request did not complete.'}`;
+          const message = outcome.aborted || g.controller.signal.aborted ? 'Generation cancelled. No partial changes were applied.' : outcome.error?.code === 'output_truncated' ? 'Provider response not applied (output_truncated): the model hit its output limit twice, so no partial work was applied. Ask for a beat-by-beat rebuild (e.g. "rebuild beat 1"), then say "continue" for each next beat.' : `Provider response not applied (${outcome.error?.code ?? 'request_failed'}): ${outcome.error?.message ?? 'The request did not complete.'}`;
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: outcome.aborted ? 'cancelled' : 'failed', message }, undefined, snapshot); fail(g, message, text); return;
         }
         const parsed = parseCoDirectorStream(outcome.rawText);

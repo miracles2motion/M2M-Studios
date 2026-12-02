@@ -35,6 +35,15 @@ export interface CreativeSkillPack {
 
 export const CREATIVE_SKILLS: CreativeSkillPack[] = [
   {
+    id: 'explainer-diagram', kinds: ['explainer', 'technology', 'education'],
+    palette: { accent: '#0E7C7B', secondary: '#FF6B4A', ink: '#1A2E35', paper: '#FFF8EC', stage: '#12262B' },
+    backgroundFamilies: ['editorialIvory', 'alabasterGrid', 'mineralSlate'],
+    typePairing: { display: 'Friendly grotesque, big plain words', body: 'Short sans lines, one idea each' },
+    illustrationStyle: 'flat-spot',
+    moments: ['pathReveal', 'countSnap', 'pulseRing'],
+    positiveRules: ['One concept per beat, shown as a labeled diagram (nodes + arrows + bound labels).', 'Use a real-world analogy object, drawn — not bare circles with text.'],
+  },
+  {
     id: 'clinic-calm', kinds: ['healthcare', 'clinic', 'care'],
     palette: { accent: '#0E7C86', secondary: '#7FC8BC', ink: '#10222B', paper: '#F4FAF9', stage: '#0C1B21' },
     backgroundFamilies: ['alabasterGrid', 'mineralSlate', 'editorialIvory'],
@@ -53,7 +62,7 @@ export const CREATIVE_SKILLS: CreativeSkillPack[] = [
     positiveRules: ['Show the hand-made process (wheel, glaze, kiln), not generic pottery clip-art.', 'Earth tones only; no neon.'],
   },
   {
-    id: 'agri-field', kinds: ['agriculture', 'education', 'farming'],
+    id: 'agri-field', kinds: ['agriculture', 'farming'],
     palette: { accent: '#3E7C2B', secondary: '#E4C65B', ink: '#1C2A14', paper: '#F8F6EC', stage: '#14210F' },
     backgroundFamilies: ['editorialIvory', 'warmPaper', 'emeraldNocturne'],
     typePairing: { display: 'Sturdy slab for headings', body: 'Clear instructional sans' },
