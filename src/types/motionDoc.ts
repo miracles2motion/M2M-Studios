@@ -1268,6 +1268,29 @@ export const createEmptyIntentLedger = (): IntentLedger => ({ goal: '', beats: [
 /** Read-side guarantee: older persisted records predate the ledger; fill rather than migrate. */
 export const ensureIntentLedger = (ledger: IntentLedger | null | undefined): IntentLedger => ledger ?? createEmptyIntentLedger();
 
+/** Phase 6 Creative Brief: the dealt design system the agent spends. Persisted per project. */
+export const creativeBriefSchema = z.object({
+  subjectKind: z.string().min(1).max(60).default('general'),
+  audience: z.string().max(200).default(''),
+  visualThesis: z.string().max(500).default(''),
+  skillPackId: z.string().max(60).default(''),
+  palette: z.object({
+    accent: z.string().max(32).default('#6A3FD0'),
+    secondary: z.string().max(32).default('#2BB8E6'),
+    ink: z.string().max(32).default('#0B0D14'),
+    paper: z.string().max(32).default('#F6F5F0'),
+    stage: z.string().max(32).default('#090B12'),
+  }).default({}),
+  backgroundFamily: z.string().max(60).default('obsidianInk'),
+  typePairing: z.object({ display: z.string().max(60).default(''), body: z.string().max(60).default('') }).default({ display: '', body: '' }),
+  illustrationStyle: z.string().max(60).default('flat-spot'),
+  seed: z.number().int().default(1),
+  banList: z.array(z.string().max(120)).max(24).default([]),
+  positiveRules: z.array(z.string().max(200)).max(12).default([]),
+  updatedAt: z.number().default(0),
+});
+export type CreativeBrief = z.infer<typeof creativeBriefSchema>;
+
 export const projectRecordSchema = z.object({
   id: z.string().min(1),
   sourceTemplateId: z.string().optional(),
@@ -1286,6 +1309,7 @@ export const projectRecordSchema = z.object({
   opLog: z.array(opLogEntrySchema).default([]),
   aiFlightLog: z.array(aiFlightEntrySchema).default([]),
   intentLedger: intentLedgerSchema.default({ goal: '', beats: [], decisions: [], openQuestions: [], updatedAt: 0 }),
+  creativeBrief: creativeBriefSchema.optional(),
 });
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
@@ -1311,6 +1335,7 @@ export const m2mProjectExportSchema = z.object({
   rail: z.array(railEntrySchema).default([]),
   opLog: z.array(opLogEntrySchema).default([]),
   intentLedger: intentLedgerSchema.optional(),
+  creativeBrief: creativeBriefSchema.optional(),
   diagnostics: z
     .object({
       environment: z.object({

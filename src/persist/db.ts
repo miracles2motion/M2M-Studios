@@ -3,6 +3,7 @@ import { createStarterProjectRecord } from '../data/starterProjects';
 import {
   PROJECT_TRASH_RETENTION_MS,
   createEmptyIntentLedger,
+  creativeBriefSchema,
   intentLedgerSchema,
   motionDocSchema,
   normalizeMotionDoc,
@@ -77,6 +78,7 @@ export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
     intentLedger: intentLedgerSchema.safeParse(candidate.intentLedger).success
       ? intentLedgerSchema.parse(candidate.intentLedger)
       : createEmptyIntentLedger(),
+    creativeBrief: creativeBriefSchema.safeParse(candidate.creativeBrief).success ? creativeBriefSchema.parse(candidate.creativeBrief) : undefined,
   };
 }
 

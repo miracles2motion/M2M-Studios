@@ -1,0 +1,251 @@
+import type { CreativeBrief, MotionDoc } from '../types/motionDoc';
+import { lintCopy } from './copyLint';
+
+/**
+ * Phase 6 — deterministic design dealers + Creative Skills.
+ * Templates look good because they are dealt, not improvised: same seed +
+ * brief always deals the same shells, backgrounds, moments and illustration.
+ * The model art-directs inside the deal; the engine owns the floor.
+ */
+
+export function hashSeed(text: string): number {
+  let hash = 2166136261;
+  for (const ch of text) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+  return Math.abs(hash >>> 0);
+}
+
+export function seededRng(seed: number): () => number {
+  let state = seed >>> 0 || 1;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+export interface CreativeSkillPack {
+  id: string;
+  kinds: string[];
+  palette: CreativeBrief['palette'];
+  backgroundFamilies: string[];
+  typePairing: { display: string; body: string };
+  illustrationStyle: string;
+  moments: string[];
+  positiveRules: string[];
+}
+
+export const CREATIVE_SKILLS: CreativeSkillPack[] = [
+  {
+    id: 'clinic-calm', kinds: ['healthcare', 'clinic', 'care'],
+    palette: { accent: '#0E7C86', secondary: '#7FC8BC', ink: '#10222B', paper: '#F4FAF9', stage: '#0C1B21' },
+    backgroundFamilies: ['alabasterGrid', 'mineralSlate', 'editorialIvory'],
+    typePairing: { display: 'Humanist grotesque, sentence case', body: 'Plain-language sans, generous line height' },
+    illustrationStyle: 'flat-spot',
+    moments: ['pulseRing', 'pathReveal', 'gentleRise'],
+    positiveRules: ['Name the care action concretely (book, visit, check).', 'One calm accent per beat; whitespace is a feature.'],
+  },
+  {
+    id: 'ceramics-handmade', kinds: ['craft', 'ceramics', 'artisan'],
+    palette: { accent: '#B4552D', secondary: '#D9A05B', ink: '#2B1A12', paper: '#F7EFE6', stage: '#1D130D' },
+    backgroundFamilies: ['warmPaper', 'espressoVelvet', 'editorialIvory'],
+    typePairing: { display: 'Warm serif with irregular rhythm', body: 'Quiet sans, letterspaced labels' },
+    illustrationStyle: 'ink-sketch',
+    moments: ['morphClay', 'slowSpin', 'pathReveal'],
+    positiveRules: ['Show the hand-made process (wheel, glaze, kiln), not generic pottery clip-art.', 'Earth tones only; no neon.'],
+  },
+  {
+    id: 'agri-field', kinds: ['agriculture', 'education', 'farming'],
+    palette: { accent: '#3E7C2B', secondary: '#E4C65B', ink: '#1C2A14', paper: '#F8F6EC', stage: '#14210F' },
+    backgroundFamilies: ['editorialIvory', 'warmPaper', 'emeraldNocturne'],
+    typePairing: { display: 'Sturdy slab for headings', body: 'Clear instructional sans' },
+    illustrationStyle: 'halftone-line',
+    moments: ['growScale', 'pathReveal', 'sunArc'],
+    positiveRules: ['Teach one field concept per beat with a labeled diagram.', 'Seasons and growth stages drive the sequence.'],
+  },
+  {
+    id: 'memorial-quiet', kinds: ['memorial', 'remembrance', 'heritage'],
+    palette: { accent: '#8A7B52', secondary: '#4C5A6A', ink: '#1A1D24', paper: '#F2EFE9', stage: '#10131A' },
+    backgroundFamilies: ['midnightNavy', 'mineralSlate', 'obsidianInk'],
+    typePairing: { display: 'Classical serif, restrained sizes', body: 'Soft serif body, wide margins' },
+    illustrationStyle: 'ink-sketch',
+    moments: ['gentleRise', 'candleGlow', 'slowFade'],
+    positiveRules: ['Restraint is the design: one motif, generous silence.', 'Names and dates are typography, not decoration.'],
+  },
+  {
+    id: 'finance-clarity', kinds: ['finance', 'fintech', 'banking'],
+    palette: { accent: '#2563EB', secondary: '#22C3AA', ink: '#0E1626', paper: '#F5F8FD', stage: '#0A1220' },
+    backgroundFamilies: ['mineralSlate', 'midnightNavy', 'alabasterGrid'],
+    typePairing: { display: 'Precise grotesque, tabular numerals', body: 'Neutral sans, short lines' },
+    illustrationStyle: 'flat-spot',
+    moments: ['barGrow', 'pathReveal', 'countSnap'],
+    positiveRules: ['Every number earns its place; label axes and units.', 'No vague wealth promises — show the mechanism.'],
+  },
+  {
+    id: 'music-expressive', kinds: ['music', 'concert', 'announcement'],
+    palette: { accent: '#D63DD8', secondary: '#FFB454', ink: '#160A24', paper: '#FBF3FF', stage: '#12071F' },
+    backgroundFamilies: ['cyberViolet', 'crimsonNoir', 'obsidianInk'],
+    typePairing: { display: 'Oversized expressive display type', body: 'Tight grotesque, high contrast' },
+    illustrationStyle: 'flat-spot',
+    moments: ['pulseRing', 'waveRide', 'springKey'],
+    positiveRules: ['Rhythm drives layout: repeat motifs on the beat.', 'Date/venue typography is the hero.'],
+  },
+];
+
+export function skillForKind(kind: string): CreativeSkillPack {
+  return CREATIVE_SKILLS.find((pack) => pack.kinds.includes(kind)) ?? {
+    id: 'general-craft', kinds: ['general'],
+    palette: { accent: '#6A3FD0', secondary: '#2BB8E6', ink: '#0B0D14', paper: '#F6F5F0', stage: '#090B12' },
+    backgroundFamilies: ['obsidianInk', 'mineralSlate', 'editorialIvory'],
+    typePairing: { display: 'Confident grotesque', body: 'Readable sans' },
+    illustrationStyle: 'flat-spot',
+    moments: ['pathReveal', 'springKey', 'pulseRing'],
+    positiveRules: ['One idea per beat, stated concretely.', 'Compound grouped illustration on every beat.'],
+  };
+}
+
+const SHELLS: Record<string, string[]> = {
+  hook: ['title-top/art-center/caption-bottom', 'art-left/title-right', 'oversize-type/art-anchor'],
+  premise: ['title-top/art-center/caption-bottom', 'split-duo', 'art-right/text-stack-left'],
+  mechanism: ['diagram-center/labels-bound', 'title-top/art-center/caption-bottom', 'three-step-band'],
+  rule: ['diagram-center/labels-bound', 'split-duo', 'title-top/art-center/caption-bottom'],
+  consequence: ['art-left/title-right', 'title-top/art-center/caption-bottom', 'oversize-type/art-anchor'],
+  cta: ['oversize-type/art-anchor', 'title-top/art-center/caption-bottom', 'art-center/cta-band'],
+};
+
+export function dealCompositionShell(brief: CreativeBrief, role: string, beatIndex: number): string {
+  const rng = seededRng(hashSeed(`${brief.seed}:${brief.subjectKind}:${role}:${beatIndex}`));
+  const options = SHELLS[role] ?? SHELLS.premise;
+  return options[Math.floor(rng() * options.length)];
+}
+
+/** Background dealer: family variation without identity loss (never 3 identical moods in a row). */
+export function dealBackground(brief: CreativeBrief, beatIndex: number, previous: string[] = []): string {
+  const pack = skillForKind(brief.subjectKind);
+  const families = pack.backgroundFamilies.length ? pack.backgroundFamilies : [brief.backgroundFamily];
+  const rng = seededRng(hashSeed(`${brief.seed}:bg:${beatIndex}`));
+  let pick = families[Math.floor(rng() * families.length)];
+  if (previous.length >= 2 && previous[previous.length - 1] === pick && previous[previous.length - 2] === pick) {
+    pick = families.find((family) => family !== pick) ?? pick;
+  }
+  return pick;
+}
+
+export interface DealtMoment { kind: string; channel?: string; easing?: string; modifier?: string }
+
+/** Moment dealer: one crafted highlight per beat from the Phase 5 motion vocabulary. */
+export function dealMoment(brief: CreativeBrief, role: string, beatIndex: number): DealtMoment {
+  const pack = skillForKind(brief.subjectKind);
+  const rng = seededRng(hashSeed(`${brief.seed}:moment:${role}:${beatIndex}`));
+  const kind = pack.moments[Math.floor(rng() * pack.moments.length)] ?? 'pathReveal';
+  switch (kind) {
+    case 'pulseRing': return { kind, channel: 'scale', modifier: 'pulse' };
+    case 'springKey': return { kind, channel: 'scale', easing: 'springBouncy' };
+    case 'pathReveal': return { kind, channel: 'vectorTrimEnd', easing: 'easeInOut' };
+    case 'morphClay': case 'morph': return { kind: 'morph', channel: 'morphProgress', easing: 'easeInOut' };
+    case 'growScale': case 'barGrow': return { kind, channel: 'scale', easing: 'easeOut' };
+    case 'waveRide': return { kind, channel: 'y', modifier: 'oscillate' };
+    case 'slowSpin': return { kind, channel: 'rotationDeg', modifier: 'spin' };
+    default: return { kind, channel: 'opacity', easing: 'easeOut' };
+  }
+}
+
+const STYLE_PAINT: Record<string, { fill: 'solid' | 'none'; strokeWidth: number }> = {
+  'flat-spot': { fill: 'solid', strokeWidth: 0 },
+  'ink-sketch': { fill: 'solid', strokeWidth: 2 },
+  'halftone-line': { fill: 'none', strokeWidth: 2 },
+  'isometric-mono': { fill: 'solid', strokeWidth: 1 },
+};
+
+/**
+ * Compound illustration dealer: a grouped, labeled multi-part illustration in
+ * the brief's named style — never loose primitive soup. Deterministic per seed.
+ */
+export function dealIllustration(brief: CreativeBrief, beatId: string, label: string, beatIndex: number): Record<string, unknown>[] {
+  const pack = skillForKind(brief.subjectKind);
+  const style = STYLE_PAINT[brief.illustrationStyle] ?? STYLE_PAINT['flat-spot'];
+  const rng = seededRng(hashSeed(`${brief.seed}:illustration:${beatIndex}`));
+  const groupId = `deal-${beatId}`;
+  const primitives = ['circle', 'star', 'arc', 'wave', 'ring', 'triangle'];
+  const main = primitives[Math.floor(rng() * 3)];
+  const accentShape = primitives[3 + Math.floor(rng() * 3)];
+  const base = (id: string, name: string, vectorPrimitive: string, x: number, y: number, widthPct: number, color: string, z: number, stroke = false) => ({
+    id, kind: 'vector', name, vectorPrimitive, x, y, z, widthPct, groupId, entrance: 'none',
+    vectorFill: { kind: stroke ? 'none' : style.fill, color: style.fill === 'none' && !stroke ? 'none' : color },
+    vectorStroke: { kind: stroke || style.strokeWidth ? 'solid' : 'none', color: brief.palette.ink },
+    vectorStrokeWidth: stroke ? 2 : style.strokeWidth,
+  });
+  return [
+    base(`${beatId}-art-main`, `${label} motif`, main, 50, 46, 30, brief.palette.accent, 4),
+    base(`${beatId}-art-accent`, `${label} accent`, accentShape, 63, 34, 14, brief.palette.secondary, 5),
+    base(`${beatId}-art-ring`, `${label} ring`, 'ring', 38, 58, 16, brief.palette.secondary, 3, true),
+    {
+      id: `${beatId}-art-label`, kind: 'text', name: label, text: label.toUpperCase(), x: 50, y: 66, z: 6, widthPct: 40,
+      fontSizeMu: 2.2, fontWeight: 600, colorTone: 'secondary', align: 'center', entrance: 'none', groupId,
+    },
+    ...(pack.id === 'ceramics-handmade' || brief.illustrationStyle === 'halftone-line'
+      ? [0, 1, 2].map((i) => base(`${beatId}-art-dot-${i}`, `${label} tone dot`, 'circle', 34 + i * 6, 30 + (i % 2) * 4, 8, brief.palette.accent, 4))
+      : []),
+  ];
+}
+
+export interface DesignScore {
+  score: number;
+  breakdown: Record<string, number>;
+  notes: string[];
+}
+
+/** Design Verification 2.0 (deterministic layer): creative QA beside the technical lint. */
+export function scoreDesign(doc: MotionDoc, brief?: CreativeBrief): DesignScore {
+  const notes: string[] = [];
+  const beats = doc.beats;
+  if (!beats.length) return { score: 0, breakdown: {}, notes: ['No beats to score.'] };
+
+  const shells = new Set<string>(); let illustrated = 0; let grouped = 0; let typeOk = 0;
+  const moods = new Set<string>(); let copyIssues = 0;
+  for (const [index, beat] of beats.entries()) {
+    const vectors = beat.layers.filter((layer) => layer.kind === 'vector');
+    const groups = new Set(beat.layers.map((layer) => layer.groupId).filter(Boolean));
+    if (vectors.length >= 2) illustrated++;
+    if (vectors.length >= 2 && groups.size >= 1) grouped++;
+    const sizes = new Set(beat.layers.filter((layer) => layer.kind === 'text').map((layer) => Math.round((layer.fontSizeMu ?? 3) * 2) / 2));
+    if (sizes.size >= 2) typeOk++;
+    if (brief) shells.add(dealCompositionShell(brief, beat.role, index));
+    moods.add(doc.background.stageMood);
+    copyIssues += lintCopy([beat.headline ?? '', ...(beat.layers.filter((l) => l.kind === 'text').map((l) => l.text ?? ''))]).length;
+  }
+  const compositionVariety = beats.length > 1 ? Math.min(1, shells.size / Math.min(3, beats.length)) : 1;
+  const illustration = illustrated / beats.length;
+  const grouping = beats.length ? grouped / beats.length : 0;
+  const typeHierarchy = typeOk / beats.length;
+  const palette = brief ? tokenConformance(doc, brief) : 1;
+  const copy = Math.max(0, 1 - copyIssues / (beats.length * 2));
+  const backgroundRichness = beats.length > 2 ? Math.min(1, 0.55 + moods.size * 0.15) : 0.8;
+  const breakdown = {
+    compositionVariety: Math.round(compositionVariety * 100),
+    tokenConformance: Math.round(palette * 100),
+    illustration: Math.round(illustration * 100),
+    grouping: Math.round(grouping * 100),
+    typeHierarchy: Math.round(typeHierarchy * 100),
+    backgroundRichness: Math.round(backgroundRichness * 100),
+    copy: Math.round(copy * 100),
+  };
+  const score = Math.round((compositionVariety * 0.15 + palette * 0.2 + illustration * 0.2 + grouping * 0.1 + typeHierarchy * 0.1 + backgroundRichness * 0.1 + copy * 0.15) * 100);
+  if (illustration < 1) notes.push(`${beats.length - illustrated} beat(s) lack compound illustration.`);
+  if (palette < 0.85) notes.push('Palette drifts from the Creative Brief tokens.');
+  if (copyIssues) notes.push(`${copyIssues} copy-lint issue(s).`);
+  return { score, breakdown, notes };
+}
+
+/** Fraction of solid vector paints that spend brief palette tokens (or neutrals). */
+export function tokenConformance(doc: MotionDoc, brief: CreativeBrief): number {
+  const tokens = new Set([brief.palette.accent, brief.palette.secondary, brief.palette.ink, brief.palette.paper, brief.palette.stage].map((c) => c.toLowerCase()));
+  let total = 0; let onToken = 0;
+  for (const beat of doc.beats) for (const layer of beat.layers) {
+    if (layer.kind === 'text') continue;
+    const fill = (layer as { vectorFill?: { kind?: string; color?: string } }).vectorFill;
+    if (fill?.kind === 'solid' && fill.color && fill.color !== 'none') {
+      total++;
+      if (tokens.has(fill.color.toLowerCase())) onToken++;
+    }
+  }
+  return total ? onToken / total : 1;
+}

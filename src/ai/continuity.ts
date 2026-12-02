@@ -187,6 +187,7 @@ export function buildHandoverPacket(project: ProjectRecord): string {
     '',
     history.text ? `History digest:\n${history.text}` : 'History digest: (none)',
     '',
+    ...(project.creativeBrief ? [`Creative Brief: subject=${project.creativeBrief.subjectKind}, pack=${project.creativeBrief.skillPackId}, style=${project.creativeBrief.illustrationStyle}, palette accent ${project.creativeBrief.palette.accent} / secondary ${project.creativeBrief.palette.secondary}, thesis: ${project.creativeBrief.visualThesis}`] : []),
     'Resume protocol: honor the ledger; never rebuild done/owner-approved beats wholesale without owner confirmation; consult failure memory before retrying a construction; record decisions in the ledger.',
   ].join('\n');
 }

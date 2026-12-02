@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { resolveFailoverCandidate } from '../ai/continuity';
+import { draftCreativeBrief } from '../ai/creativeBrief';
 import { isRetiredAsset, validateNewAuthoring } from '../ops/creationPolicy';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { synchronizeVectorSymbols } from '../vector/vectorScene';
@@ -41,6 +42,7 @@ import {
   type ProjectRecord,
   type IntentLedger,
   type BeatProgressStatus,
+  type CreativeBrief,
   type RenderDiagnosticEntry,
   type StageLayer,
   type UIInteractionEvent,
@@ -556,6 +558,7 @@ export interface StudioState {
   recordIntentDecision: (summary: string, rejected?: string) => void;
   syncIntentAfterCommit: (changedBeatIds: string[], note: string) => void;
   failoverProvider: (failedProviderId: string) => { providerId: string; model: string } | null;
+  setCreativeBrief: (brief: CreativeBrief) => void;
   recordUIEvent: (event: string, detail?: Record<string, unknown>) => void;
   recordAIFlight: (entry: AIFlightEntry, projectId?: string) => void;
   recordRenderDiagnostic: (entry: RenderDiagnosticEntry) => void;
@@ -2345,6 +2348,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ...proj,
       updatedAt: Date.now(),
       intentLedger,
+      creativeBrief: blueprint.approved && !proj.creativeBrief ? draftCreativeBrief(proj.doc, blueprint.shotsSummary) : proj.creativeBrief,
       blueprint: {
         shotsSummary: redactSecrets(blueprint.shotsSummary),
         approved: blueprint.approved,
@@ -2399,6 +2403,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       } else beats.push({ beatId, status: 'done', note: note.slice(0, 300) });
     }
     const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), intentLedger: { ...ledger, beats, updatedAt: Date.now() } };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  setCreativeBrief: (brief) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), creativeBrief: { ...brief, updatedAt: Date.now() } };
     set({ activeProject: updated });
     void saveProject(updated);
   },

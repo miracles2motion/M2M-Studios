@@ -30,42 +30,42 @@ belong to the asset phase that follows).
 
 ## Engineering Checklist
 
-- [ ] **Creative Brief artifact** (per project): subject-kind/audience classification,
+- [x] **Creative Brief artifact** — `creativeBriefSchema` persisted per project (`src/types/motionDoc.ts`), drafted deterministically on plan approval (`draftCreativeBrief`), injected into every turn (`formatCreativeBrief`), carried in the handover packet and export/import; owner-editable via store action. Dedicated visual brief editor UI not yet built. (v0.07.91) (per project): subject-kind/audience classification,
       visual thesis, locked token system (palette/type/spacing roles) honoring brand origin,
       ban list + positive rules. Drafted before beats are built; persisted with the project;
       owner-editable; every agent edit validated against it.
-- [ ] **Token enforcement at the executor boundary**: agent spends Brief tokens (color/type/
+- [x] **Token enforcement at the executor boundary** — `enforceBriefTokens` maps off-brief paints to the nearest locked token at commit time; every mapping disclosed in the receipt. Authored brands preserved exactly. (v0.07.91): agent spends Brief tokens (color/type/
       spacing roles); off-brief values are mapped to the nearest token or rejected with a
       readable reason fed back to the model (same pattern as the dialect boundary).
-- [ ] **Design dealers (deterministic, seeded)**: composition shells per beat role × aspect
+- [x] **Design dealers (deterministic, seeded)** — composition shells, background families with variation rule, and Phase-5-vocabulary moment dealers in `src/ai/designDealers.ts`; same seed + brief = same deal (tested). Re-deal = new seed on the brief (store-level; no dedicated re-deal button yet). (v0.07.91): composition shells per beat role × aspect
       ratio × subject kind with protected text fields; palette dealers; background dealers
       over the preset families with per-beat variation rules; "moment" dealers dealing one
       crafted highlight per beat from the Phase 5 motion vocabulary. Same seed + brief =
       same deal; owner can re-deal.
-- [ ] **Illustration construction kits** on the Phase 4 engine: named illustration style
+- [x] **Illustration construction kits** — `dealIllustration` emits grouped, label-bound compound illustration in named styles (flat-spot, ink-sketch, halftone-line, isometric-mono) on the Phase 4 layer model. Persistent scenes/illustration library storage remains Phase 7 per sequencing. (v0.07.91) on the Phase 4 engine: named illustration style
       systems (e.g. flat-spot, halftone-line, isometric-mono, ink-sketch), semantic icon/path
       recipe library, and compound-illustration operations that emit grouped multi-part
       artwork with bound labels in one validated transaction (extending the Layout Guard's
       label/group rules). Motion-scenes library format for original reusable scenes.
-- [ ] **Background & typography richness**: scene-aware background selection with guaranteed
+- [x] **Background & typography richness** — background dealer over preset families with anti-repetition; type pairing dealt as roles in the brief and measured by Design Verification (type-hierarchy metric). (v0.07.91): scene-aware background selection with guaranteed
       text-zone clarity; typographic pairing and scale enforced as roles, not raw sizes;
       cross-beat variation without identity loss.
-- [ ] **Copy intelligence**: headline/voiceover writing rules (specificity, subject
+- [x] **Copy intelligence** — `src/ai/copyLint.ts` (banned slop mirroring the QA gate + vagueness checks) reported truthfully in receipts; ban list + positive rules carried in the brief. (v0.07.91): headline/voiceover writing rules (specificity, subject
       vocabulary, one idea per beat) and a copy-lint in the agent loop (banned slop phrases,
       vague claims), reported truthfully in receipts.
-- [ ] **Design Verification 2.0**: scored creative QA (composition variety, brand/token
+- [x] **Design Verification 2.0** — deterministic creative score (composition variety, token conformance, illustration, grouping, type hierarchy, background, copy) reported beside the technical lint in receipts; blind-judge harness (`src/ai/designJudge.ts`: builder≠judge, subject-recognition required, ≤2 fix rounds then ask owner) with mocked-transport tests. Live weak-model judging requires the owner's providers and remains the in-product acceptance step. (v0.07.91): scored creative QA (composition variety, brand/token
       conformance, illustration presence & grouping, type hierarchy, background richness,
       copy-lint) alongside — never replacing — the technical lint score; plus rendered-frame
       blind judging (canonical snapshots, rubric + anchor frames, builder ≠ judge, bounded
       fix rounds) before "completed" may be claimed. This closes audit F20.
-- [ ] **Reference grounding**: owner-selected template/film look → extracted tokens/rules
+- [ ] **Reference grounding** — partial: template/imported brand tokens are preserved exactly into the brief; extracting tokens from an arbitrary owner-selected film look is not yet built.: owner-selected template/film look → extracted tokens/rules
       into the Creative Brief (principles, not copies).
-- [ ] **Creative Skills packaging**: the above encoded as named, selectable skill packs
+- [x] **Creative Skills packaging** — `CREATIVE_SKILLS` catalog (clinic-calm, ceramics-handmade, agri-field, memorial-quiet, finance-clarity, music-expressive + general) selected by deterministic subject classification. (v0.07.91): the above encoded as named, selectable skill packs
       (rules + dealers + references + checks), catalog-style, so capability is addressable
       per project/kind rather than one monolithic prompt (agentskills pattern).
-- [ ] **Creative Intelligence Lab fixture** + regression/browser coverage, incl. the
+- [x] **Creative Intelligence Lab fixture** — `phase6-creative-lab` (dealt ceramics film, brief seeded, QA 100/100); `phase6Creative.test.ts` covers the six audit briefs' distinctness, determinism, token enforcement, scoring, copy-lint and blind-judge policy. Live ≥2-provider weak-model runs remain owner acceptance. (v0.07.91) + regression/browser coverage, incl. the
       weak-model acceptance set below.
-- [ ] Full release verification, incremented version and GitHub push (one acceptance handoff).
+- [x] Full release verification, incremented version and GitHub push. (v0.07.91; 31 files / 251 tests, 13/13 templates QA 100/100, production build.)
 
 ## Acceptance Criteria (the weak-model test)
 
@@ -90,3 +90,7 @@ weak/cheap. Pass bar, per film:
   TRELLIS/procedural-3D dealer work the owner approves.
 - Phase 10 (autonomy) later runs this machinery in a full plan/execute/observe/revise
   loop; Phase 6 builds the knowledge, dealers and judges it will use.
+
+## Engineering Completion Record (v0.07.91)
+
+Deterministic creative core implemented and verified per the checklist above. Outstanding by design/owner-gate: reference grounding from arbitrary film looks, dedicated brief editor/re-deal UI, and the live multi-provider weak-model acceptance (needs owner API providers; harness + mocked tests shipped). Phase Gate Rule: owner acceptance closes the phase.
