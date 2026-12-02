@@ -2661,21 +2661,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-              <div>
-                <label className="m2m-label">Aspect</label>
-                {/* Orientation is locked at project creation (owner directive):
-                    switching mid-project scatters the composed layout, so the
-                    editor shows it read-only. A new orientation = a new project. */}
-                <div
-                  className="m2m-input"
-                  aria-label={`Aspect ratio ${doc.format.aspectRatio}, locked at project creation`}
-                  style={{ display: 'flex', alignItems: 'center', height: '32px', fontWeight: 600 }}
-                >
-                  {doc.format.aspectRatio} · locked
-                </div>
-              </div>
-
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
               <div>
                 <label className="m2m-label">Resolution</label>
                 <select

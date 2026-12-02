@@ -438,7 +438,6 @@ export interface StudioState {
   setBrandModalState: (state: BrandModalState) => void;
   updateGlobalBrand: (patch: Partial<GlobalBrandProfile>) => void;
   resetGlobalBrandToM2: () => void;
-  setProjectAspectRatio: (aspect: AspectRatio, source?: 'user' | 'agent') => void;
   fitSafeZone: (
     scope?: 'beat' | 'all',
     allowResize?: boolean,
@@ -670,16 +669,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().recordUIEvent('reset_global_brand_m2');
   },
 
-  setProjectAspectRatio: (aspect, source = 'user') => {
-    const proj = get().activeProject;
-    if (!proj) return;
-    get().mutateDoc(
-      'switch_aspect_ratio',
-      `Switched canvas aspect ratio to ${aspect} & fitted Safe Zone`,
-      (draft) => transformDocAspectRatio(draft, aspect),
-      source
-    );
-  },
+  // NOTE: there is deliberately NO setProjectAspectRatio action. Orientation
+  // is stamped once at project creation (BrandSetupModal -> createNewProject /
+  // claimOrOpenTemplate, the only transformDocAspectRatio caller) and locked
+  // for the project's lifetime (owner directive). No editor control, agent
+  // compile, or local pathway may switch it — mid-project switches scatter
+  // the composed layout. Do not re-add a switch action.
 
   fitSafeZone: (scope = 'beat', allowResize = true, source = 'user') => {
     const proj = get().activeProject;

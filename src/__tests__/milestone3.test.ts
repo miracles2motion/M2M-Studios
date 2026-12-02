@@ -14,6 +14,7 @@ import {
 import { extractSurfaceNetsGeometry, getPresetSdf, sdSphere, smin, smaxSubtract } from '../stage/three/sdfMesh';
 import { getBeveledText3DGeometry } from '../stage/three/text3dGeometry';
 import { filterDiscoveredModels } from '../shell/ProviderSettingsModal';
+import { transformDocAspectRatio } from '../ops/safeZoneEngine';
 import { estimateLayerVisualHeightPct, useStudioStore } from '../store/studioStore';
 import { dioramaAssemblySchema, material3dPresetSchema } from '../types/motionDoc';
 
@@ -209,7 +210,7 @@ describe('Milestone 3 — Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Silho
     }
   });
 
-  it('supports Top-Toolbar aspect switching (including 5:4 & 1:1), full 360° orbit, and per-project vs global brand palettes', async () => {
+  it('stamps orientation at creation (5:4 & 1:1 included), locks it in the editor, supports full 360° orbit, and per-project vs global brand palettes', async () => {
     // 1. Configure a Global Brand Profile
     useStudioStore.getState().updateGlobalBrand({
       name: 'Nova Studio',
@@ -243,11 +244,14 @@ describe('Milestone 3 — Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Silho
     });
     expect(projM2.doc.brandKit.accent).toBe('#7C5CFF');
 
-    // 5. Switch aspect ratios via Top Toolbar action & verify full 360° camera yaw validation
+    // 5. Orientation is locked after creation (owner directive): every ratio
+    // is available AT CREATION (incl. 5:4 & 1:1), and the store exposes no
+    // switch action any editor control, agent, or local path could call.
     for (const ar of ['16:9', '1:1', '4:5', '5:4', '9:16'] as const) {
-      useStudioStore.getState().setProjectAspectRatio(ar);
-      expect(useStudioStore.getState().activeProject?.doc.format.aspectRatio).toBe(ar);
+      const stamped = await useStudioStore.getState().createBlankProject({ title: `Stamped ${ar}`, aspectRatio: ar });
+      expect(stamped.doc.format.aspectRatio).toBe(ar);
     }
+    expect((useStudioStore.getState() as unknown as Record<string, unknown>).setProjectAspectRatio).toBeUndefined();
 
     useStudioStore.getState().setOrbitMode(true);
     expect(useStudioStore.getState().isOrbitMode).toBe(true);
@@ -367,7 +371,8 @@ describe('Milestone 3 — Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Silho
 
     for (const aspect of ['9:16', '16:9'] as const) {
       if (aspect === '16:9') {
-        useStudioStore.getState().setProjectAspectRatio('16:9');
+        // Creation-engine reflow exercised directly (no editor switch exists).
+        useStudioStore.getState().mutateDoc('test_creation_reflow', 'Creation reflow to 16:9', (d) => transformDocAspectRatio(d, '16:9'));
         useStudioStore.getState().selectAllSceneLayers();
         useStudioStore.getState().centralizeSelectedLayers();
       }

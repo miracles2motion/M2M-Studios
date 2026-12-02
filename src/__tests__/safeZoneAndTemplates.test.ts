@@ -98,12 +98,15 @@ describe('Safe Zone Engine, Cross-Orientation Reflow, AI SafeZoneFit Tool & Temp
       ],
     }));
 
-    // Fit 9:16 first, then cycle through EVERY orientation and verify 0 safe-zone violations on each!
+    // Fit 9:16 first, then run the creation-time reflow engine through EVERY
+    // orientation and verify 0 safe-zone violations on each. (The engine is
+    // exercised directly: the editor no longer exposes a switch action —
+    // orientation is stamped at creation and locked.)
     useStudioStore.getState().fitSafeZone('all', true, 'user');
     expect(auditDocSafeZone(useStudioStore.getState().activeProject!.doc).allSafe).toBe(true);
 
     for (const targetAspect of aspectRatioSchema.options) {
-      useStudioStore.getState().setProjectAspectRatio(targetAspect, 'user');
+      useStudioStore.getState().mutateDoc('test_creation_reflow', `Creation reflow to ${targetAspect}`, (d) => transformDocAspectRatio(d, targetAspect));
       const currentDoc = useStudioStore.getState().activeProject!.doc;
       expect(currentDoc.format.aspectRatio).toBe(targetAspect);
 

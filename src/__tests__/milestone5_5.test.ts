@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlankProjectRecord } from '../data/starterProjects';
 import { compileOpenUILangToDoc } from '../openui/motionStageLibrary';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from '../stage/stageContrast';
+import { transformDocAspectRatio } from '../ops/safeZoneEngine';
 import { useStudioStore } from '../store/studioStore';
 import { layerEntranceSchema, layerExitSchema } from '../types/motionDoc';
 
@@ -182,8 +183,9 @@ describe('Milestone 5.5 — Reopen Audio Fix, Live Motion Preview, Kinetic Text,
     useStudioStore.getState().mutateDoc('load', 'Load 2-beat doc', () => compiled.doc!);
     expect(proj.id).toBeTruthy();
 
-    // Switch 9:16 -> 16:9
-    useStudioStore.getState().setProjectAspectRatio('16:9');
+    // Creation reflow engine 9:16 -> 16:9 (exercised directly: orientation is
+    // stamped at creation and the editor exposes no switch action).
+    useStudioStore.getState().mutateDoc('test_creation_reflow', 'Creation reflow to 16:9', (d) => transformDocAspectRatio(d, '16:9'));
     const wideDoc = useStudioStore.getState().activeProject!.doc;
 
     // Beat 1 (2 text + 1 widget) -> Left copy column (x=28) + Right widget column (x=74)
@@ -196,8 +198,8 @@ describe('Milestone 5.5 — Reopen Audio Fix, Live Motion Preview, Kinetic Text,
     expect(wideDoc.beats[1].layers[3].x).toBe(73);
     expect(wideDoc.beats[1].layers[2].y).toBe(wideDoc.beats[1].layers[3].y);
 
-    // Switch back 16:9 -> 9:16 -> clean centered vertical stack
-    useStudioStore.getState().setProjectAspectRatio('9:16');
+    // Reflow back 16:9 -> 9:16 -> clean centered vertical stack
+    useStudioStore.getState().mutateDoc('test_creation_reflow', 'Creation reflow to 9:16', (d) => transformDocAspectRatio(d, '9:16'));
     const tallDoc = useStudioStore.getState().activeProject!.doc;
     expect(tallDoc.beats[0].layers[2].x).toBe(50);
     expect(tallDoc.beats[1].layers[2].x).toBe(50);

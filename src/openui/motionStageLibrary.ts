@@ -371,7 +371,7 @@ export const SceneComp = defineComponent({
 export const SafeZoneFitComp = defineComponent({
   name: 'SafeZoneFit',
   description:
-    'First-class Safe-Zone Solver Tool! Automatically fits, de-collides, and proportionally resizes elements so every layer bounding box stays strictly inside the active orientation Safe Zone (9:16 Reels/TikTok: X 7%..93%, Y 11%..82%; 16:9 Widescreen: X 7%..93%, Y 10%..88%; 1:1 Square: X 8%..92%, Y 9%..89%; 4:5 Portrait: X 7%..93%, Y 9%..87%). Emit `sf = SafeZoneFit("all", true)` whenever the user asks to fix safe zones, pull elements inside safe margins, or convert aspect ratios!',
+    'First-class Safe-Zone Solver Tool! Automatically fits, de-collides, and proportionally resizes elements so every layer bounding box stays strictly inside the active orientation Safe Zone (9:16 Reels/TikTok: X 7%..93%, Y 11%..82%; 16:9 Widescreen: X 7%..93%, Y 10%..88%; 1:1 Square: X 8%..92%, Y 9%..89%; 4:5 Portrait: X 7%..93%, Y 9%..87%). Emit `sf = SafeZoneFit("all", true)` whenever the user asks to fix safe zones or pull elements inside safe margins. The project orientation itself is locked at creation and can never be converted.',
   props: z.object({
     scope: z.string().optional(),
     allowResize: z.boolean().optional(),

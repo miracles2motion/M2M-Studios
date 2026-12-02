@@ -38,7 +38,6 @@ import { AgentRailPanel } from '../rail/AgentRailPanel';
 import { StageViewport } from '../stage/StageViewport';
 import { useStudioStore } from '../store/studioStore';
 import { TimelineDock } from '../timeline/TimelineDock';
-import { aspectRatioSchema, type AspectRatio } from '../types/motionDoc';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { SHEET_PEEK_PX, clampSheetHeight, nearestSheetSnap, sheetSnapHeightPx } from './sheetSnap';
 import { triggerCommandPaletteOpen } from './CommandPaletteModal';
@@ -138,7 +137,6 @@ export const StudioEditor: React.FC = () => {
   const byok = useStudioStore((s) => s.byok);
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const setExportModalOpen = useStudioStore((s) => s.setExportModalOpen);
-  const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
 
   const desktopLeftTab = useStudioStore((s) => s.desktopLeftTab);
   const setDesktopLeftTab = useStudioStore((s) => s.setDesktopLeftTab);
@@ -282,20 +280,6 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexShrink: 0 }}>
-            <select
-              aria-label="Top Toolbar Aspect Ratio"
-              className="m2m-select m2m-mono"
-              value={activeProject.doc.format.aspectRatio}
-              onChange={(e) => setProjectAspectRatio(e.target.value as AspectRatio, 'user')}
-              style={{ height: '30px', width: 'auto', minWidth: '84px', fontSize: '11.5px', fontWeight: 700 }}
-              title="Switch Canvas Orientation (9:16, 16:9, 1:1 / 4:4, 4:5, 5:4, 4:3)"
-            >
-              {aspectRatioSchema.options.map((ar) => (
-                <option key={ar} value={ar}>
-                  {ar === '1:1' ? '1:1 (4:4)' : ar}
-                </option>
-              ))}
-            </select>
 
             <button
               type="button"
@@ -542,19 +526,6 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-            <select
-              aria-label="Desktop Portrait Aspect Ratio"
-              className="m2m-select m2m-mono"
-              value={activeProject.doc.format.aspectRatio}
-              onChange={(e) => setProjectAspectRatio(e.target.value as AspectRatio, 'user')}
-              style={{ height: '29px', width: 'auto', minWidth: '78px', fontSize: '11.5px', fontWeight: 700 }}
-            >
-              {aspectRatioSchema.options.map((ar) => (
-                <option key={ar} value={ar}>
-                  {ar}
-                </option>
-              ))}
-            </select>
             <button
               type="button"
               className="m2m-btn"
@@ -743,27 +714,6 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-            <select
-              aria-label="Landscape Aspect Ratio"
-              className="m2m-select m2m-mono"
-              value={activeProject.doc.format.aspectRatio}
-              onChange={(e) => setProjectAspectRatio(e.target.value as AspectRatio, 'user')}
-              style={{
-                height: '26px',
-                width: 'auto',
-                minWidth: '62px',
-                padding: '0 18px 0 6px',
-                fontSize: '10.5px',
-                fontWeight: 700,
-                borderRadius: '999px',
-              }}
-            >
-              {aspectRatioSchema.options.map((ar) => (
-                <option key={ar} value={ar}>
-                  {ar}
-                </option>
-              ))}
-            </select>
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"

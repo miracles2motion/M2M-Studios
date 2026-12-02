@@ -42,9 +42,7 @@ import { VectorGraphic } from '../vector/VectorGraphic';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import { VectorDrawingOverlay, VectorNodeOverlay, VectorToolbar } from '../vector/VectorWorkbench';
 import {
-  aspectRatioSchema,
   resolvePixelDimensions,
-  type AspectRatio,
   type BeatNode,
   type MotionDoc,
   type StageLayer,
@@ -1099,7 +1097,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const vectorTool = useStudioStore((s) => s.vectorTool);
   const vectorContinueLayerId = useStudioStore((s) => s.vectorContinueLayerId);
   const setOrbitMode = useStudioStore((s) => s.setOrbitMode);
-  const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
   const fitSafeZone = useStudioStore((s) => s.fitSafeZone);
 
   const selectLayer = useStudioStore((s) => s.selectLayer);
@@ -1658,31 +1655,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         }}
       >
         <div style={{ display: 'flex', gap: '6px', alignItems: 'center', minWidth: 0 }}>
-          {/* Direct 1-Tap Top Toolbar Aspect Ratio Switcher */}
-          <select
-            aria-label="Switch Canvas Aspect Ratio"
-            className="m2m-select m2m-mono"
-            value={doc.format.aspectRatio}
-            onChange={(e) => setProjectAspectRatio(e.target.value as AspectRatio, 'user')}
-            style={{
-              height: '26px',
-              padding: '0 22px 0 8px',
-              fontSize: compact ? '10.5px' : '11px',
-              fontWeight: 700,
-              width: compact ? '78px' : '82px',
-              minWidth: compact ? '78px' : '82px',
-              flex: compact ? '0 0 78px' : '0 0 82px',
-              textOverflow: 'clip',
-              borderRadius: '999px',
-            }}
-            title="Switch Canvas Aspect Ratio (9:16, 16:9, 1:1, 4:5, 5:4, 4:3)"
-          >
-            {aspectRatioSchema.options.map((ar) => (
-              <option key={ar} value={ar}>
-                {ar === '1:1' ? '1:1 (4:4)' : ar}
-              </option>
-            ))}
-          </select>
           {!compact && <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px' }} aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))}><Layers size={14} /></button>}
 
           {!compact && (
