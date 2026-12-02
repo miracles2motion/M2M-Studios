@@ -21,6 +21,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { auditionLayerSoundCue } from '../audio/liveStudioAudioPlayer';
+import { MotionSystemsSection } from './MotionSystemsSection';
 import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES } from '../fonts/fontRegistry';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import {
@@ -987,6 +988,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     </button>
                   </div>
                 </div>
+
+                {/* Phase 5: explicit motion authoring (keyframes, rigs, path motion, modifiers, morph, constraints) */}
+                <MotionSystemsSection layer={selectedLayer} beat={selectedBeat} />
 
                 {/* A. CONTENT & EDITABLE WIDGET TEXT / DATA */}
                 {selectedLayer.kind === 'text' && (

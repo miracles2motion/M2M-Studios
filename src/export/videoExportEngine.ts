@@ -39,6 +39,7 @@ import {
 } from '../stage/stageContrast';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
+import { evaluateMotionLayer } from '../stage/motionEvaluator';
 import { buildDioramaAssemblyGroup, evaluateDioramaPose, preloadUserGlb, uploadedGlbState } from '../stage/three/dioramaAssemblies';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
@@ -2066,12 +2067,13 @@ export function renderMotionDocSubframeToCtx(params: {
     .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
 
   for (const rawLayer of sortedLayers) {
-    const effectiveLayer: StageLayer =
+    const childExitLayer: StageLayer =
       (!rawLayer.exitAnimation || rawLayer.exitAnimation === 'none') &&
       currentBeat.childExit &&
       currentBeat.childExit !== 'none'
         ? { ...rawLayer, exitAnimation: currentBeat.childExit }
         : rawLayer;
+    const effectiveLayer: StageLayer = evaluateMotionLayer(childExitLayer, localSec, currentBeat.layers);
 
     const ent = computeLayerEntranceTransform(
       effectiveLayer,

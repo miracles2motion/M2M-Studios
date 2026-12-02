@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { beatNodeSchema, beatRoleSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { assertDocumentLocks } from './changeReceipt';
 import { validateNewAuthoring } from '../ops/creationPolicy';
@@ -25,7 +25,7 @@ export function compactProperties(value: unknown, defaults: unknown = {}): any {
 
 const layerPatchSchema = stageLayerSchema.omit({ id: true, kind: true, logoDataUrl: true, glbDataUrl: true });
 const projectPatchSchema = motionDocSchema.omit({ beats: true, locks: true });
-const beatPatchSchema = beatNodeSchema.omit({ id: true, layers: true });
+const beatPatchSchema = beatNodeObjectSchema.omit({ id: true, layers: true });
 
 /** Parse only supplied fields. Zod object defaults must not turn a nested patch into a reset. */
 function parsePatch(schema: z.AnyZodObject, value: unknown): Record<string, unknown> {
@@ -262,6 +262,23 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     } else if (operation === 'reorderBeats') {
       if (targetIds.length !== doc.beats.length || targetIds.some((id) => !doc.beats.some((beat) => beat.id === id))) throw new Error('Reorder must list every beat exactly once.');
       doc.beats = targetIds.map((id) => doc.beats.find((beat) => beat.id === id)!);
+    } else if (operation === 'setMotionKeyframes' || operation === 'setMotionParent' || operation === 'setPathMotion' || operation === 'setMotionModifiers' || operation === 'setPathMorph') {
+      // Phase 5 explicit motion operations: stable layer IDs, validated fields, unrelated properties preserved.
+      for (const id of targetIds) {
+        const { beat, layer } = findLayer(id);
+        let next: Record<string, unknown> = { ...layer };
+        if (operation === 'setMotionKeyframes') {
+          if (!Array.isArray(options.keyframes)) throw new Error('Supply a keyframes array.');
+          next = { ...next, motionKeyframes: options.keyframes };
+        } else if (operation === 'setMotionParent') next = { ...next, parentLayerId: options.parentLayerId ?? undefined, ...(options.parentFollow !== undefined ? { parentFollow: options.parentFollow } : {}) };
+        else if (operation === 'setPathMotion') next = { ...next, pathMotion: options.pathMotion ?? undefined };
+        else if (operation === 'setMotionModifiers') {
+          if (!Array.isArray(options.modifiers)) throw new Error('Supply a modifiers array.');
+          next = { ...next, motionModifiers: options.modifiers };
+        } else next = { ...next, pathMorph: options.pathMorph ?? undefined };
+        const parsed = parseOrDescribe(`Invalid motion edit for layer ${layer.id}`, () => stageLayerSchema.parse(next));
+        beat.layers = beat.layers.map((item) => (item.id === layer.id ? parsed : item));
+      }
     } else if (operation === 'patchLayer') {
       const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(resolvePatchArgument(options)));
       for (const id of targetIds) {

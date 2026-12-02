@@ -57,6 +57,7 @@ import {
   posterizeTime,
   springEval,
 } from './physics';
+import { evaluateMotionLayer } from './motionEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
   resolveAccessibleStagePalette,
@@ -1280,7 +1281,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
           allowBrowserFallback: false,
         });
         const postDoc = useStudioStore.getState().activeProject?.doc;
-        const fitsRequestedTiming = !curDoc.constraints || batch.doc.beats.every((beat) => (beat.voiceoverDurationSec ?? 0) + 0.1 <= beat.durationSec);
+        // Never silently extend or retime beats after the fact — clips apply only when they fit the existing timeline.
+    const fitsRequestedTiming = !curDoc.constraints || batch.doc.beats.every((beat) => (beat.voiceoverDurationSec ?? 0) + 0.1 <= beat.durationSec);
         if (!cancelled && projectId === useStudioStore.getState().activeProject?.id && JSON.stringify(postDoc) === signature && postDoc?.audio.voiceoverEnabled && batch.synthesizedCount > 0 && fitsRequestedTiming) {
           // Playback guard: when the final clips land, restart from the top if playback was
           // already running, so the film is never heard half-silent / half in another voice.
@@ -2162,8 +2164,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   currentBeat.childExit !== 'none'
                     ? { ...layer, exitAnimation: currentBeat.childExit }
                     : layer;
+                const motionLayer = evaluateMotionLayer(effectiveLayer, localSec, currentBeat.layers);
                 const ent = computeLayerEntranceTransform(
-                  effectiveLayer,
+                  motionLayer,
                   localSec,
                   isMotionActive,
                   currentBeat.durationSec
@@ -2191,8 +2194,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 const driftRot =
                   isMotionActive && layer.motionTarget ? layer.motionTarget.dRotDeg * driftCurve : 0;
 
-                const finalScale = isEditing ? 1 : layer.scale * ent.scaleMul * driftScale;
-                const finalRot = isEditing ? 0 : layer.rotationDeg + driftRot + ent.rotAddDeg;
+                const finalScale = isEditing ? 1 : motionLayer.scale * ent.scaleMul * driftScale;
+                const finalRot = isEditing ? 0 : motionLayer.rotationDeg + driftRot + ent.rotAddDeg;
 
                 // Counter-scale handle sizes so handles stay crisp regardless of layer.scale!
                 const invScale = 1 / Math.max(0.45, finalScale);
@@ -2261,9 +2264,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                     }}
                     style={{
                       position: 'absolute',
-                      left: `${layer.x + driftDx}%`,
-                      top: `${layer.y + driftDy}%`,
-                      width: `${isEditing && layer.kind === 'widget' ? Math.max(layer.widthPct, 78) : layer.widthPct}%`,
+                      left: `${motionLayer.x + driftDx}%`,
+                      top: `${motionLayer.y + driftDy}%`,
+                      width: `${isEditing && layer.kind === 'widget' ? Math.max(motionLayer.widthPct, 78) : motionLayer.widthPct}%`,
                       zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 40 : isSelected ? 25 : 10,
                       transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(
                         1
@@ -2282,7 +2285,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                     }}
                   >
                     <StageLayerVisual
-                      layer={effectiveLayer}
+                      layer={motionLayer}
                       doc={effectiveBeatDoc}
                       palette={palette}
                       mu={mu}
