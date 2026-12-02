@@ -22,6 +22,7 @@ export interface MotionFloorResult {
   momentsApplied: string[];
   entrancesVaried: number;
   transitionsVaried: number;
+  cameraMovesDealt: number;
 }
 
 const hasMotion = (layer: StageLayer): boolean =>
@@ -67,7 +68,7 @@ function applyMoment(art: StageLayer, brief: CreativeBrief, role: string, beatIn
 }
 
 export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefined): MotionFloorResult {
-  const result: MotionFloorResult = { doc, momentsApplied: [], entrancesVaried: 0, transitionsVaried: 0 };
+  const result: MotionFloorResult = { doc, momentsApplied: [], entrancesVaried: 0, transitionsVaried: 0, cameraMovesDealt: 0 };
   if (!brief) return result;
   const next = structuredClone(doc);
 
@@ -105,6 +106,23 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
       beat.transitionOut = pick as never;
       previous = pick;
       result.transitionsVaried++;
+    });
+  }
+  // Camera floor: a multi-beat film where every camera is static reads as slides.
+  // Deal one pro move per beat by role (deterministic, disclosed in the receipt).
+  if (next.beats.length > 1 && next.beats.every((beat) => beat.camera.move === 'static')) {
+    const ROLE_MOVES: Record<string, { move: string; amount: number }> = {
+      hook: { move: 'pushIn', amount: 0.55 },
+      premise: { move: 'panRight', amount: 0.5 },
+      mechanism: { move: 'orbitLeft', amount: 0.5 },
+      rule: { move: 'tiltUp', amount: 0.45 },
+      consequence: { move: 'pullOut', amount: 0.5 },
+      cta: { move: 'pushIn', amount: 0.35 },
+    };
+    next.beats.forEach((beat) => {
+      const dealt = ROLE_MOVES[beat.role] ?? { move: 'pushIn', amount: 0.45 };
+      beat.camera = { ...beat.camera, move: dealt.move as never, moveAmount: dealt.amount };
+      result.cameraMovesDealt++;
     });
   }
   return { ...result, doc: next };

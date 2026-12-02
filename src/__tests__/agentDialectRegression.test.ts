@@ -69,10 +69,16 @@ describe('Agent dialect regression (flight-log replay)', () => {
     expect(compiled.doc!.beats[0].layers[0].vectorFill).toMatchObject({ kind: 'solid', color: '#F3EAD9' });
   });
 
-  it('translates camera move/intensity dialect inside beat patches', () => {
+  it('translates camera move/intensity dialect inside beat patches (Camera 2.0: a real move, not a deleted field + invented zoom)', () => {
     const next = applyStudioEdits(base(), [{ operation: 'patchBeat', targetIds: ['beat-1'], options: { camera: { move: 'slowPushIn', intensity: 0.35 } } }]);
     expect(next.beats[0].camera.preset).toBe('gentleDrift');
-    expect(next.beats[0].camera.zoom).toBeCloseTo(1.35);
+    expect(next.beats[0].camera.move).toBe('pushIn');
+    expect(next.beats[0].camera.moveAmount).toBeCloseTo(0.35);
+    expect(next.beats[0].camera.zoom).toBe(1);
+    // Canonical moves pass through untouched.
+    const canonical = applyStudioEdits(base(), [{ operation: 'patchBeat', targetIds: ['beat-1'], options: { camera: { move: 'orbitLeft', moveAmount: 0.7 } } }]);
+    expect(canonical.beats[0].camera.move).toBe('orbitLeft');
+    expect(canonical.beats[0].camera.moveAmount).toBeCloseTo(0.7);
   });
 
   it('keeps the canonical wrapped {"patch": ...} shape working', () => {

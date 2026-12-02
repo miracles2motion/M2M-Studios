@@ -147,22 +147,47 @@ function cameraPresetForMove(move: string): string | undefined {
   return undefined;
 }
 
-/** Translate `camera: {move: "slowPushIn", intensity: 0.35}` style dialect into the canonical preset/zoom rig. */
+const CANONICAL_CAMERA_MOVES: readonly string[] = ['static', 'pushIn', 'pullOut', 'panLeft', 'panRight', 'tiltUp', 'tiltDown', 'orbitLeft', 'orbitRight', 'handheld', 'dollyZoom'];
+
+function canonicalMoveForDialect(move: string): string | undefined {
+  const text = move.toLowerCase();
+  if (/dolly\s?zoom|vertigo/.test(text)) return 'dollyZoom';
+  if (/handheld|shake|hand\s?held/.test(text)) return 'handheld';
+  if (/orbit.*left|counter/.test(text)) return 'orbitLeft';
+  if (/orbit|sweep/.test(text)) return 'orbitRight';
+  if (/pull|zoom\s?out|dolly\s?out/.test(text)) return 'pullOut';
+  if (/push|dolly\s?in|zoom\s?in|track\s?in/.test(text)) return 'pushIn';
+  if (/pan.*left/.test(text)) return 'panLeft';
+  if (/pan|track/.test(text)) return 'panRight';
+  if (/tilt.*down/.test(text)) return 'tiltDown';
+  if (/tilt/.test(text)) return 'tiltUp';
+  if (/static|fixed|lock/.test(text)) return 'static';
+  return undefined;
+}
+
+/** Translate `camera: {move: "slowPushIn", intensity: 0.35}` style dialect into the canonical rig.
+ *  Canonical Camera 2.0 moves pass through untouched (never silently deleted or re-zoomed). */
 function normalizeCameraDialect(value: unknown): unknown {
   if (!isPlainObject(value)) return value;
   const camera: Record<string, any> = { ...value };
   const intensity = typeof camera.intensity === 'number' && Number.isFinite(camera.intensity) ? camera.intensity : undefined;
-  if (camera.preset === undefined && typeof camera.move === 'string') {
-    const preset = cameraPresetForMove(camera.move);
-    if (preset) camera.preset = preset;
-    if (/push|zoom|dolly/i.test(camera.move) && typeof camera.zoom !== 'number') camera.zoom = clampNumber(1 + (intensity ?? 0.3), 0.6, 2.5);
+  if (typeof camera.move === 'string' && CANONICAL_CAMERA_MOVES.includes(camera.move)) {
+    if (typeof camera.moveAmount !== 'number' && intensity !== undefined) camera.moveAmount = clampNumber(intensity, 0, 1);
+    delete camera.intensity;
+  } else if (typeof camera.move === 'string') {
+    const canonical = canonicalMoveForDialect(camera.move);
+    if (camera.preset === undefined) {
+      const preset = cameraPresetForMove(camera.move);
+      if (preset) camera.preset = preset;
+    }
+    if (canonical) camera.move = canonical; else delete camera.move;
+    if (typeof camera.moveAmount !== 'number' && intensity !== undefined) camera.moveAmount = clampNumber(intensity, 0, 1);
+    delete camera.intensity;
   }
   if (typeof camera.preset === 'string' && !CAMERA_PRESETS.includes(camera.preset)) {
     const mapped = cameraPresetForMove(camera.preset);
     if (mapped) camera.preset = mapped; else delete camera.preset;
   }
-  delete camera.move;
-  delete camera.intensity;
   return camera;
 }
 

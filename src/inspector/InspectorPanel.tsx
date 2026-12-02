@@ -38,6 +38,7 @@ import {
   backgroundFamilySchema,
   beatRoleSchema,
   cameraAnglePresetSchema,
+  cameraMoveSchema,
   cardWidgetKindSchema,
   dioramaAssemblySchema,
   layerEasingSchema,
@@ -2536,11 +2537,35 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               </select>
             </div>
 
+            <div>
+              <label className="m2m-label">Camera Move (within the beat)</label>
+              <select
+                className="m2m-select"
+                value={selectedBeat.camera.move}
+                onChange={(e) =>
+                  updateSelectedBeat(`Set camera move ${e.target.value}`, {
+                    camera: { ...selectedBeat.camera, move: e.target.value as typeof selectedBeat.camera.move },
+                  })
+                }
+              >
+                {cameraMoveSchema.options.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {[
               { key: 'pitchX' as const, label: 'Pitch X (Tilt)', min: -80, max: 80, step: 1, unit: '°' },
               { key: 'yawY' as const, label: 'Yaw Y (360° Orbit)', min: -180, max: 180, step: 2, unit: '°' },
               { key: 'rollZ' as const, label: 'Dutch Roll Z', min: -25, max: 25, step: 0.5, unit: '°' },
-              { key: 'zoom' as const, label: 'Focal Zoom', min: 0.7, max: 1.8, step: 0.02, unit: '×' },
+              { key: 'zoom' as const, label: 'Zoom', min: 0.7, max: 1.8, step: 0.02, unit: '×' },
+              { key: 'focalLengthMm' as const, label: 'Focal Length (lens)', min: 16, max: 200, step: 1, unit: 'mm' },
+              { key: 'moveAmount' as const, label: 'Move Amount', min: 0, max: 1, step: 0.05, unit: '' },
+              { key: 'dof' as const, label: 'Depth of Field strength', min: 0, max: 1, step: 0.05, unit: '' },
+              { key: 'focusDistance' as const, label: 'Focus Distance (0 near - 1 far)', min: 0, max: 1, step: 0.05, unit: '' },
+              { key: 'aperture' as const, label: 'Aperture (lower f = blurrier)', min: 1.2, max: 16, step: 0.2, unit: 'f' },
             ].map((ctrl) => (
               <div key={ctrl.key}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>

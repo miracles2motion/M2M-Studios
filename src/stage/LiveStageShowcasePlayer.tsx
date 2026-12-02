@@ -9,6 +9,7 @@ import {
 } from '../types/motionDoc';
 import { posterizeTime } from './physics';
 import { evaluateMotionLayer } from './motionEvaluator';
+import { evaluateCameraMove, focalToPerspectivePx } from './cameraEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from './stageContrast';
 import { computeLayerEntranceTransform, StageLayerVisual } from './StageViewport';
@@ -161,6 +162,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
   const camYaw = currentBeat.camera.yawY + driftProgress * 2.2;
   const camRoll = currentBeat.camera.rollZ;
   const camZoom = currentBeat.camera.zoom + localProgress * 0.018;
+  const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
 
   const jumpToBeat = (idx: number) => {
     const targetStart = beatStarts[idx] ?? 0;
@@ -335,7 +337,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
                   position: 'absolute',
                   inset: 0,
                   transformStyle: 'preserve-3d',
-                  transform: `scale(${camZoom.toFixed(3)}) rotateX(${(camPitch * 0.28).toFixed(2)}deg) rotateY(${(camYaw * 0.28).toFixed(2)}deg) rotateZ(${camRoll.toFixed(2)}deg)`,
+                  transform: `perspective(${focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, 900)}px) translate(${camMoveFrame.txPct.toFixed(2)}%, ${camMoveFrame.tyPct.toFixed(2)}%) scale(${(camZoom * camMoveFrame.scaleMul).toFixed(3)}) rotateX(${(camPitch * 0.28).toFixed(2)}deg) rotateY(${(camYaw * 0.28 + camMoveFrame.rotYAddDeg).toFixed(2)}deg) rotateZ(${camRoll.toFixed(2)}deg)`,
                 }}
               >
                 {currentBeat.layers

@@ -1,0 +1,72 @@
+import type { BeatNode } from '../types/motionDoc';
+import { applyMotionEasing } from './motionEvaluator';
+import { hashSeed } from '../ai/designDealers';
+
+/**
+ * Camera 2.0 evaluator: deterministic within-beat camera moves in the
+ * professional model (focal length -> perspective, aperture/focus -> blur,
+ * eased moves). Pure function of (beat, local time) so Stage, thumbnails,
+ * showcase and export frame renders agree exactly.
+ */
+
+export interface CameraMoveFrame {
+  scaleMul: number;
+  txPct: number;
+  tyPct: number;
+  rotYAddDeg: number;
+  focalMul: number;
+}
+
+/** CSS perspective (px) for a 36mm-full-frame-equivalent focal length. */
+export function focalToPerspectivePx(focalMm: number, stageWidthPx: number): number {
+  const fovRad = 2 * Math.atan(18 / Math.max(16, focalMm));
+  return Math.round((stageWidthPx / 2) / Math.tan(fovRad / 2));
+}
+
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMoveFrame {
+  const camera = beat.camera;
+  const frame: CameraMoveFrame = { scaleMul: 1, txPct: 0, tyPct: 0, rotYAddDeg: 0, focalMul: 1 };
+  if (!camera || camera.move === 'static') return frame;
+  const duration = Math.max(0.1, beat.durationSec);
+  const raw = clamp01(localSec / duration);
+  const easing = camera.moveEasing === 'auto' ? 'easeInOut' : camera.moveEasing;
+  const u = applyMotionEasing(easing as never, raw, duration);
+  const a = camera.moveAmount;
+  switch (camera.move) {
+    case 'pushIn': frame.scaleMul = 1 + 0.28 * a * u; break;
+    case 'pullOut': frame.scaleMul = 1 + 0.28 * a * (1 - u); break;
+    case 'panRight': frame.scaleMul = 1.07; frame.txPct = 2.6 * a * (1 - 2 * u); break;
+    case 'panLeft': frame.scaleMul = 1.07; frame.txPct = -2.6 * a * (1 - 2 * u); break;
+    case 'tiltUp': frame.scaleMul = 1.07; frame.tyPct = 2.2 * a * (1 - 2 * u); break;
+    case 'tiltDown': frame.scaleMul = 1.07; frame.tyPct = -2.2 * a * (1 - 2 * u); break;
+    case 'orbitLeft': frame.rotYAddDeg = -16 * a * (u - 0.5); break;
+    case 'orbitRight': frame.rotYAddDeg = 16 * a * (u - 0.5); break;
+    case 'dollyZoom': frame.scaleMul = 1 + 0.22 * a * u; frame.focalMul = 1 + 0.7 * a * u; break;
+    case 'handheld': {
+      const seed = hashSeed(beat.id) % 628;
+      const t = Math.max(0, localSec);
+      frame.txPct = a * 0.55 * (Math.sin(t * 1.9 + seed) + 0.6 * Math.sin(t * 3.7 + seed * 2));
+      frame.tyPct = a * 0.45 * (Math.cos(t * 1.6 + seed) + 0.6 * Math.sin(t * 2.9 + seed));
+      frame.rotYAddDeg = a * 0.5 * Math.sin(t * 1.3 + seed * 3);
+      break;
+    }
+    default: break;
+  }
+  return frame;
+}
+
+/** Depth-of-field blur (px) for background/foreground planes from aperture + dof. */
+export function cameraFocusBlur(beat: BeatNode): { backgroundBlurPx: number; foregroundBlurPx: number } {
+  const camera = beat.camera;
+  if (!camera) return { backgroundBlurPx: 0, foregroundBlurPx: 0 };
+  const apertureGain = Math.min(2.3, Math.max(0.2, 2.8 / Math.max(1.2, camera.aperture)));
+  const base = camera.dof * 9 * apertureGain;
+  return { backgroundBlurPx: Math.round(base * (1 - camera.focusDistance * 0.5) * 10) / 10, foregroundBlurPx: Math.round(base * camera.focusDistance * 0.6 * 10) / 10 };
+}
+
+/** Vertical field of view (deg) for a 24mm-tall full-frame sensor. */
+export function focalVerticalFovDeg(focalMm: number): number {
+  return (2 * Math.atan(12 / Math.max(16, focalMm)) * 180) / Math.PI;
+}
