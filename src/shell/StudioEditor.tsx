@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -38,6 +38,7 @@ import { useStudioStore } from '../store/studioStore';
 import { TimelineDock } from '../timeline/TimelineDock';
 import { aspectRatioSchema, type AspectRatio } from '../types/motionDoc';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
+import { SHEET_PEEK_PX, clampSheetHeight, nearestSheetSnap, sheetSnapHeightPx } from './sheetSnap';
 import { triggerCommandPaletteOpen } from './CommandPaletteModal';
 import { ExportFlightModal } from './ExportFlightModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
@@ -96,6 +97,12 @@ export const StudioEditor: React.FC = () => {
   const [layersDrawerOpen, setLayersDrawerOpen] = useState(false);
   const [expandedLayerId, setExpandedLayerId] = useState<string | null>(null);
   const [draggedLayerId, setDraggedLayerId] = useState<string | null>(null);
+  // Layout B overlay drawer: live drag height (px) while the owner drags the
+  // handle; null when settled on a snap point. The canvas never resizes.
+  const [sheetDragHeight, setSheetDragHeight] = useState<number | null>(null);
+  const sheetWrapRef = useRef<HTMLDivElement | null>(null);
+  const sheetDragRef = useRef<{ startY: number; startHeight: number; wrapH: number; moved: boolean } | null>(null);
+  const sheetDragMovedRef = useRef(false);
   useEffect(() => { const openLayers = () => setLayersDrawerOpen(true); window.addEventListener('m2m:open-layers', openLayers); return () => window.removeEventListener('m2m:open-layers', openLayers); }, []);
 
   const theme = useStudioStore((s) => s.theme);
@@ -892,12 +899,40 @@ export const StudioEditor: React.FC = () => {
   }
 
   /* ========================================================================
-     LAYOUT B: MOBILE (<900px) — POCKET STUDIO + 5-TAB SNAP BOTTOM SHEET
+     LAYOUT B: MOBILE (<900px) — POCKET STUDIO + OVERLAY DRAWER
+     The canvas frame is STATIC: it is laid out above the minimised tab strip
+     and never resizes. The drawer floats over it (frosted glass while it
+     covers the stage) and snaps minimised / midway / full. Drag the handle,
+     or tap it to cycle.
      ======================================================================== */
-  const sheetHeight = mobileSheetSnap === 'peek' ? '156px' : mobileSheetSnap === 'half' ? '44dvh' : '70dvh';
-
   const cycleSnap = () => {
     setMobileSheetSnap(mobileSheetSnap === 'peek' ? 'half' : mobileSheetSnap === 'half' ? 'full' : 'peek');
+  };
+  const sheetOverCanvas = sheetDragHeight !== null ? sheetDragHeight > SHEET_PEEK_PX + 6 : mobileSheetSnap !== 'peek';
+  const sheetContentVisible = sheetDragHeight !== null ? sheetDragHeight > SHEET_PEEK_PX + 24 : mobileSheetSnap !== 'peek';
+  const sheetHeightStyle = sheetDragHeight !== null ? `${sheetDragHeight}px` : mobileSheetSnap === 'peek' ? `${SHEET_PEEK_PX}px` : mobileSheetSnap === 'half' ? '52%' : '100%';
+
+  const onSheetHandlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const wrapH = sheetWrapRef.current?.getBoundingClientRect().height ?? window.innerHeight;
+    sheetDragRef.current = { startY: e.clientY, startHeight: sheetDragHeight ?? sheetSnapHeightPx(mobileSheetSnap, wrapH), wrapH, moved: false };
+  };
+  const onSheetHandlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = sheetDragRef.current;
+    if (!drag) return;
+    const dy = drag.startY - e.clientY;
+    if (Math.abs(dy) > 5) drag.moved = true;
+    if (drag.moved) setSheetDragHeight(clampSheetHeight(drag.startHeight + dy, drag.wrapH));
+  };
+  const onSheetHandlePointerUp = () => {
+    const drag = sheetDragRef.current;
+    sheetDragRef.current = null;
+    if (!drag) return;
+    sheetDragMovedRef.current = drag.moved;
+    if (drag.moved) {
+      setMobileSheetSnap(nearestSheetSnap(sheetDragHeight ?? drag.startHeight, drag.wrapH));
+      setSheetDragHeight(null);
+    }
   };
 
   return (
@@ -985,17 +1020,28 @@ export const StudioEditor: React.FC = () => {
         </div>
       </header>
 
-      {/* Upper Direct-Manipulation Theater Stage */}
-      <main style={{ flex: 1, minHeight: '190px', position: 'relative' }}>
+      {/* Static stage + floating drawer: the stage frame is laid out once,
+          above the minimised tab strip, and NEVER resizes. The drawer slides
+          over it — frosted while it covers the canvas, so the film stays
+          faintly visible underneath. */}
+      <div ref={sheetWrapRef} style={{ position: 'relative', flex: 1, minHeight: 0 }}>
+      <main style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: SHEET_PEEK_PX }}>
         <StageViewport compact />
       </main>
 
-      {/* Thumb-First Snap Bottom Sheet */}
+      {/* Overlay Snap Drawer (minimised / midway / full) */}
       <section
         style={{
-          height: sheetHeight,
-          transition: 'height 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-          background: 'var(--m2m-bg-surface)',
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 40,
+          height: sheetHeightStyle,
+          transition: sheetDragHeight !== null ? 'none' : 'height 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+          background: sheetOverCanvas ? 'color-mix(in srgb, var(--m2m-bg-surface) 82%, transparent)' : 'var(--m2m-bg-surface)',
+          backdropFilter: sheetOverCanvas ? 'blur(18px) saturate(1.35)' : undefined,
+          WebkitBackdropFilter: sheetOverCanvas ? 'blur(18px) saturate(1.35)' : undefined,
           borderTop: '1px solid var(--m2m-border-strong)',
           borderTopLeftRadius: 'var(--m2m-radius-lg)',
           borderTopRightRadius: 'var(--m2m-radius-lg)',
@@ -1003,7 +1049,6 @@ export const StudioEditor: React.FC = () => {
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          flexShrink: 0,
         }}
       >
         <div
@@ -1013,26 +1058,37 @@ export const StudioEditor: React.FC = () => {
             display: 'flex',
             flexDirection: 'column',
             gap: '5px',
+            flexShrink: 0,
           }}
         >
           <button
             type="button"
-            onClick={cycleSnap}
+            aria-label={`Drawer ${mobileSheetSnap}. Drag to resize, tap to cycle.`}
+            onClick={() => { if (sheetDragMovedRef.current) { sheetDragMovedRef.current = false; return; } cycleSnap(); }}
+            onPointerDown={onSheetHandlePointerDown}
+            onPointerMove={onSheetHandlePointerMove}
+            onPointerUp={onSheetHandlePointerUp}
+            onPointerCancel={() => { sheetDragRef.current = null; setSheetDragHeight(null); }}
             style={{
               alignSelf: 'center',
               display: 'inline-flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              gap: '4px',
+              gap: '3px',
               background: 'transparent',
               border: 'none',
               color: 'var(--m2m-text-muted)',
               fontSize: '10px',
               fontFamily: 'var(--m2m-font-mono)',
-              cursor: 'pointer',
-              padding: '2px 10px',
+              cursor: 'grab',
+              padding: '6px 18px 2px',
+              touchAction: 'none',
             }}
           >
-            <ChevronUp size={12} /> Sheet: {mobileSheetSnap.toUpperCase()}
+            <span aria-hidden style={{ width: '38px', height: '4.5px', borderRadius: '999px', background: 'var(--m2m-border-strong)' }} />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              <ChevronUp size={12} style={{ transform: mobileSheetSnap === 'full' && sheetDragHeight === null ? 'rotate(180deg)' : 'none', transition: 'transform 200ms ease' }} /> Sheet: {mobileSheetSnap.toUpperCase()}
+            </span>
           </button>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '2px' }}>
@@ -1081,7 +1137,7 @@ export const StudioEditor: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: sheetContentVisible ? 'flex' : 'none', flexDirection: 'column' }}>
           {mobileActiveTab === 'add' && <ComponentPalette />}
           {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" />}
           {mobileActiveTab === 'beats' && <TimelineDock compact />}
@@ -1105,6 +1161,7 @@ export const StudioEditor: React.FC = () => {
           {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" />}
         </div>
       </section>
+      </div>
 
       {layersDrawerOpen && (() => {
         const beat = activeProject.doc.beats.find((b) => b.id === selectedBeatId) ?? activeProject.doc.beats[0];
