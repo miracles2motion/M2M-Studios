@@ -25,7 +25,6 @@ import {
 import { normalizeHexInput } from '../shell/HexColorField';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
-  aspectRatioSchema,
   backgroundFamilySchema,
   backgroundPresetSchema,
   beatRoleSchema,
@@ -84,7 +83,7 @@ const noopRenderer = () => null;
 export const StageConfigComp = defineComponent({
   name: 'StageConfig',
   description:
-    'Global film art direction. aspectRatio: "9:16"|"16:9"|"1:1"|"4:5"|"5:4"|"4:3". renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (12 distinct cinema color worlds — NEVER repeat the same mood across unrelated films!): "midnightNavy"|"emeraldNocturne"|"espressoVelvet"|"cyberViolet"|"crimsonNoir"|"studioCyclorama"|"editorialIvory"|"alabasterGrid"|"brandWash"|"mineralSlate"|"obsidianInk"|"warmPaper". bgFamily & bgPreset (33 curated grounds — NEVER default to silkFolds or swissHairlineGrid out of habit!): (1) bgFamily="shader" -> "auroraCurtains"|"waterCaustics"|"volumetricGodRays"|"topographicSeismic"|"flutedGlassRefraction"|"lineEngraving"|"halftoneScreen"|"bayerOrderedDither"|"silkFolds"; (2) bgFamily="grid" -> "gridPulseBeams"|"perspectiveHorizonGrid"|"isometricBlueprint"|"concentricArcs"|"dotMatrixMargin"|"crosshairLedger"|"swissHairlineGrid"; (3) bgFamily="materialStock" -> "cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"corrugatedCardboard"|"wovenBookcloth"|"brushedTitanium"|"warmPaperClassic"|"obsidianAnodized"; (4) bgFamily="threeWorld" (use when NO foreground Model3DLayer) -> "dottedGlobe3D"|"dotTerrainWave"|"orbitalRings3D"|"kineticMonoliths3D"|"painterlyRidgelines"|"architecturalSunlitBlinds"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "geometricModern"|"editorialAuthority"|"swissKinetic"|"precisionGrotesk"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128. Optional Studio Look & Audio controls: lightingRig ("softboxCyclorama"|"macroKeyLight"), counterLightTone ("brand"|"sky"|"sand"|"sage"), floorReflection (true|false), musicBed ("warmPulse"|"pianoChord"|"minimalPluck"|"acousticMarimba"|"editorialDrone"|"electricChill"|"lofiChord"|"analogGroove"|"none"), posterizeFps (0|8|12).',
+    'Global film art direction. aspectRatio: the project orientation, locked at creation — always repeat the current value; it can never be switched mid-project. renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (12 distinct cinema color worlds — NEVER repeat the same mood across unrelated films!): "midnightNavy"|"emeraldNocturne"|"espressoVelvet"|"cyberViolet"|"crimsonNoir"|"studioCyclorama"|"editorialIvory"|"alabasterGrid"|"brandWash"|"mineralSlate"|"obsidianInk"|"warmPaper". bgFamily & bgPreset (33 curated grounds — NEVER default to silkFolds or swissHairlineGrid out of habit!): (1) bgFamily="shader" -> "auroraCurtains"|"waterCaustics"|"volumetricGodRays"|"topographicSeismic"|"flutedGlassRefraction"|"lineEngraving"|"halftoneScreen"|"bayerOrderedDither"|"silkFolds"; (2) bgFamily="grid" -> "gridPulseBeams"|"perspectiveHorizonGrid"|"isometricBlueprint"|"concentricArcs"|"dotMatrixMargin"|"crosshairLedger"|"swissHairlineGrid"; (3) bgFamily="materialStock" -> "cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"corrugatedCardboard"|"wovenBookcloth"|"brushedTitanium"|"warmPaperClassic"|"obsidianAnodized"; (4) bgFamily="threeWorld" (use when NO foreground Model3DLayer) -> "dottedGlobe3D"|"dotTerrainWave"|"orbitalRings3D"|"kineticMonoliths3D"|"painterlyRidgelines"|"architecturalSunlitBlinds"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "geometricModern"|"editorialAuthority"|"swissKinetic"|"precisionGrotesk"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128. Optional Studio Look & Audio controls: lightingRig ("softboxCyclorama"|"macroKeyLight"), counterLightTone ("brand"|"sky"|"sand"|"sage"), floorReflection (true|false), musicBed ("warmPulse"|"pianoChord"|"minimalPluck"|"acousticMarimba"|"editorialDrone"|"electricChill"|"lofiChord"|"analogGroove"|"none"), posterizeFps (0|8|12).',
   props: z.object({
     aspectRatio: z.string(),
     renderMode: z.string(),
@@ -479,7 +478,7 @@ export function buildMotionStageSystemPrompt(opts: {
         'Complete the requested beat count and every referenced object. Application receipts, not model prose or a layout score, determine whether work was applied and fulfilled.',
         opts.lockedSummary.length > 0
           ? `LOCKED PATHS (DO NOT MODIFY): ${opts.lockedSummary.join(', ')}`
-          : 'Respect user aspect ratio unless explicitly asked to switch orientation.',
+          : 'The project orientation (aspectRatio) is locked from creation: always echo the current aspect back unchanged and compose for it. Never switch orientation; a different orientation is a new project.',
       ],
       examples: [],
     },
@@ -572,10 +571,17 @@ export function docToOpenUILang(doc: MotionDoc): string {
     const camId = `c${bNum}`;
     beatRefs.push(`b${bNum}`);
 
+    // Emit the FULL rig (lens, move, amount, focus) after the original six
+    // positional fields: appending trailing positionals keeps every existing
+    // program parseable, and the model can finally SEE the camera moves it
+    // authored — previously they were dropped from the summary, so rebuilds
+    // silently reset every beat's camera to static.
     lines.push(
       `${camId} = CameraShot(${q(beat.camera.preset)}, ${n1(beat.camera.pitchX)}, ${n1(
         beat.camera.yawY
-      )}, ${n1(beat.camera.rollZ)}, ${n1(beat.camera.zoom)}, ${n1(beat.camera.dof)})`
+      )}, ${n1(beat.camera.rollZ)}, ${n1(beat.camera.zoom)}, ${n1(beat.camera.dof)}, ${n1(
+        beat.camera.focalLengthMm
+      )}, ${q(beat.camera.move)}, ${n1(beat.camera.moveAmount)}, ${n1(beat.camera.focusDistance)}, ${n1(beat.camera.aperture)})`
     );
 
     const layerRefs: string[] = [];
@@ -1247,11 +1253,11 @@ function compileOpenUILangToDocUnsafe(opts: {
   const cfgNode = isElementNode(rootProps.config) ? rootProps.config : null;
   const cfgProps = cfgNode?.props ?? {};
 
-  const aspect: AspectRatio = pickEnum(
-    aspectRatioSchema.options,
-    cfgProps.aspectRatio,
-    opts.baseDoc.format.aspectRatio
-  );
+  // Orientation is locked at project creation (owner directive 2026-12-02):
+  // the compiler NEVER honours a StageConfig aspect switch — switching
+  // mid-project scatters the composed layout. The base doc's aspect wins,
+  // always; a different orientation means a new project.
+  const aspect: AspectRatio = opts.baseDoc.format.aspectRatio;
   const renderMode: RenderMode = pickEnum(
     renderModeSchema.options,
     cfgProps.renderMode,

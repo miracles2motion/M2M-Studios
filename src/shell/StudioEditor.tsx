@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Bot,
   Camera,
-  ChevronUp,
   Command,
   Download,
   Film,
@@ -18,16 +17,19 @@ import {
   ChevronDown,
   Link2,
   Unlink2,
+  Minus,
   Moon,
   Palette,
   Plus,
   Redo2,
   ShieldCheck,
   SlidersHorizontal,
+  Square,
   Sun,
   Undo2,
   Volume2,
   Bone,
+  X,
 } from 'lucide-react';
 import { ComponentPalette } from '../inspector/ComponentPalette';
 import { CharactersPanel } from '../inspector/CharactersPanel';
@@ -905,9 +907,8 @@ export const StudioEditor: React.FC = () => {
      covers the stage) and snaps minimised / midway / full. Drag the handle,
      or tap it to cycle.
      ======================================================================== */
-  const cycleSnap = () => {
-    setMobileSheetSnap(mobileSheetSnap === 'peek' ? 'half' : mobileSheetSnap === 'half' ? 'full' : 'peek');
-  };
+  // Drag release only: the snap is chosen by the drag (or the window-control
+  // pill above the sheet) — there is deliberately no tap-to-cycle left.
   const sheetOverCanvas = sheetDragHeight !== null ? sheetDragHeight > SHEET_PEEK_PX + 6 : mobileSheetSnap !== 'peek';
   const sheetContentVisible = sheetDragHeight !== null ? sheetDragHeight > SHEET_PEEK_PX + 24 : mobileSheetSnap !== 'peek';
   const sheetHeightStyle = sheetDragHeight !== null ? `${sheetDragHeight}px` : mobileSheetSnap === 'peek' ? `${SHEET_PEEK_PX}px` : mobileSheetSnap === 'half' ? '52%' : '100%';
@@ -1061,35 +1062,79 @@ export const StudioEditor: React.FC = () => {
             flexShrink: 0,
           }}
         >
-          <button
-            type="button"
-            aria-label={`Drawer ${mobileSheetSnap}. Drag to resize, tap to cycle.`}
-            onClick={() => { if (sheetDragMovedRef.current) { sheetDragMovedRef.current = false; return; } cycleSnap(); }}
-            onPointerDown={onSheetHandlePointerDown}
-            onPointerMove={onSheetHandlePointerMove}
-            onPointerUp={onSheetHandlePointerUp}
-            onPointerCancel={() => { sheetDragRef.current = null; setSheetDragHeight(null); }}
-            style={{
-              alignSelf: 'center',
-              display: 'inline-flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '3px',
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--m2m-text-muted)',
-              fontSize: '10px',
-              fontFamily: 'var(--m2m-font-mono)',
-              cursor: 'grab',
-              padding: '6px 18px 2px',
-              touchAction: 'none',
-            }}
-          >
-            <span aria-hidden style={{ width: '38px', height: '4.5px', borderRadius: '999px', background: 'var(--m2m-border-strong)' }} />
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-              <ChevronUp size={12} style={{ transform: mobileSheetSnap === 'full' && sheetDragHeight === null ? 'rotate(180deg)' : 'none', transition: 'transform 200ms ease' }} /> Sheet: {mobileSheetSnap.toUpperCase()}
-            </span>
-          </button>
+          {/* Drawer chrome (owner directive): drag the pill to resize, or use
+              the window controls at the right — minimise = midway, maximise =
+              full screen, close = drawer shut at the bottom. The old
+              tap-to-cycle handle is gone. */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              aria-label="Drag to resize the drawer"
+              onPointerDown={onSheetHandlePointerDown}
+              onPointerMove={onSheetHandlePointerMove}
+              onPointerUp={onSheetHandlePointerUp}
+              onPointerCancel={() => { sheetDragRef.current = null; setSheetDragHeight(null); }}
+              style={{
+                flex: 1,
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                background: 'transparent',
+                border: 'none',
+                cursor: 'grab',
+                padding: '8px 0 4px',
+                touchAction: 'none',
+              }}
+            >
+              <span aria-hidden style={{ width: '38px', height: '4.5px', borderRadius: '999px', background: 'var(--m2m-border-strong)' }} />
+            </button>
+            <div
+              role="group"
+              aria-label="Drawer size"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '2px',
+                padding: '3px',
+                borderRadius: '999px',
+                background: 'var(--m2m-bg-inset)',
+                border: '1px solid var(--m2m-border-subtle)',
+                flexShrink: 0,
+              }}
+            >
+              {[
+                { snap: 'half' as const, label: 'Minimise — midway', icon: <Minus size={12} /> },
+                { snap: 'full' as const, label: 'Maximise — full screen', icon: <Square size={11} /> },
+                { snap: 'peek' as const, label: 'Close — drawer at the bottom', icon: <X size={12} /> },
+              ].map((item) => {
+                const active = mobileSheetSnap === item.snap && sheetDragHeight === null;
+                return (
+                  <button
+                    key={item.snap}
+                    type="button"
+                    title={item.label}
+                    aria-label={item.label}
+                    aria-pressed={active}
+                    onClick={() => setMobileSheetSnap(item.snap)}
+                    style={{
+                      width: '27px',
+                      height: '21px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: '999px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      background: active ? 'var(--m2m-accent-soft)' : 'transparent',
+                      color: active ? 'var(--m2m-text-primary)' : 'var(--m2m-text-muted)',
+                    }}
+                  >
+                    {item.icon}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '2px' }}>
             {[

@@ -45,6 +45,31 @@ export function assertDocumentLocks(before: MotionDoc, after: MotionDoc): void {
   for (const [key, locked] of Object.entries(before.locks)) if (locked && JSON.stringify(valueAt(before, key)) !== JSON.stringify(valueAt(after, key))) throw new Error(`Document property "${key}" is locked.`);
 }
 
+const FRIENDLY_FIELDS: Record<string, string> = {
+  title: 'the title',
+  audio: 'the sound',
+  background: 'the background',
+  brandKit: 'the brand look',
+  typography: 'the typography',
+  renderMode: 'the render style',
+};
+
+/**
+ * The ONLY commit wording the owner sees in chat (owner directive
+ * 2026-12-02: purge the jargon). Structured receipts, scores and field
+ * names stay in the flight log / diagnostics; chat gets one short,
+ * plain sentence about what changed on their canvas.
+ */
+export function plainCommitMessage(result: AgentChangeReceipt): string {
+  if (result.status === 'no-op') return 'Nothing changed on the canvas.';
+  if (result.status === 'pending-confirmation') return '**Preview ready — not applied yet.** It would rebuild work already on your canvas, so I held it back. Use **Apply Replacement** above only if you want that.';
+  if (result.status === 'rejected') return 'That change could not be applied. Nothing was changed.';
+  if (result.status === 'cancelled') return 'Stopped. Nothing was changed.';
+  const named = [...new Set(result.changedFields.filter((field) => field !== 'beats').map((field) => FRIENDLY_FIELDS[field]).filter(Boolean))];
+  if (named.length) return `**Done** — updated ${named.join(', ')}.`;
+  return result.changedLayerIds.length ? '**Done** — the artwork on the canvas is updated.' : '**Done.**';
+}
+
 export function isPendingEditConfirmation(text: string): boolean {
   return /^(?:yes|yes please|apply|apply it|confirm|approved|do it|go ahead|yes do it|yes apply it)[.!\s]*$/i.test(text.trim());
 }

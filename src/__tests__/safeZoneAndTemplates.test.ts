@@ -115,7 +115,7 @@ describe('Safe Zone Engine, Cross-Orientation Reflow, AI SafeZoneFit Tool & Temp
     }
   });
 
-  it('3. equips AI Co-Director with Safe Zone awareness, OpenUI SafeZoneFit tool, and surgical orientation reflow', async () => {
+  it('3. equips AI Co-Director with Safe Zone awareness, OpenUI SafeZoneFit tool, and a locked project orientation', async () => {
     const store = useStudioStore.getState();
     const proj = await store.createBlankProject({ aspectRatio: '9:16' });
 
@@ -157,7 +157,10 @@ describe('Safe Zone Engine, Cross-Orientation Reflow, AI SafeZoneFit Tool & Temp
     expect(compiledSafeFit.ok).toBe(true);
     expect(auditDocSafeZone(compiledSafeFit.doc!).allSafe).toBe(true);
 
-    // (c) Verify surgical `cfg = StageConfig("16:9", ...)` patch reflows & fits inherited 9:16 beats into 16:9 safe zone
+    // (c) Orientation is locked at creation (owner directive): an agent
+    // StageConfig "switch" no longer reflows anything — the project keeps
+    // its created 9:16 orientation and its safe-zone-clean layout. The
+    // reflow engine itself (used at creation) still works.
     const fitted916 = fitDocToSafeZone(overflowingDoc).doc;
     const compiled169 = compileOpenUILangToDoc({
       rawModelOutput:
@@ -166,10 +169,10 @@ describe('Safe Zone Engine, Cross-Orientation Reflow, AI SafeZoneFit Tool & Temp
       isPatch: true,
     });
     expect(compiled169.ok).toBe(true);
-    expect(compiled169.doc!.format.aspectRatio).toBe('16:9');
+    expect(compiled169.doc!.format.aspectRatio).toBe('9:16');
     expect(auditDocSafeZone(compiled169.doc!).allSafe).toBe(true);
 
-    // Direct transformDocAspectRatio sanity check
+    // Direct transformDocAspectRatio sanity check (creation-time engine)
     expect(auditDocSafeZone(transformDocAspectRatio(fitted916, '16:9')).allSafe).toBe(true);
   });
 

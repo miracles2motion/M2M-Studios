@@ -2227,6 +2227,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     let normalized: MotionDoc;
     try {
       normalized = normalizeMotionDoc(motionDocSchema.parse(finalDoc));
+      // Orientation lock (owner directive 2026-12-02): the aspect ratio is
+      // chosen once at project creation and can never be switched by an
+      // agent commit — mid-project switches scatter the composed layout.
+      if (normalized.format.aspectRatio !== tx.baseDoc.format.aspectRatio) normalized = { ...normalized, format: { ...normalized.format, aspectRatio: tx.baseDoc.format.aspectRatio } };
       if (['accent', 'secondary', 'name'].some((key) => normalized.brandKit[key as keyof typeof normalized.brandKit] !== tx.baseDoc.brandKit[key as keyof typeof tx.baseDoc.brandKit]) && (!normalized.brandKit.origin || normalized.brandKit.origin === 'applicationDefault')) normalized.brandKit.origin = 'agent';
       assertDocumentLocks(tx.baseDoc, normalized);
       validateNewAuthoring(normalized, tx.baseDoc);
@@ -2235,7 +2239,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (receipt.status === 'no-op') { get().cancelAgentStageStream(transactionId); set({ agentLastReceipt: receipt }); return receipt; }
     if ((receipt.status === 'pending-confirmation' || requireConfirmation) && !confirmed) {
       receipt.status = 'pending-confirmation';
-      if (requireConfirmation) receipt.message = 'An alternative/procedural preview is ready. Confirm before applying this substitute.';
+      if (requireConfirmation) receipt.message = 'Preview ready — not applied yet. Confirm before applying it.';
       set({ agentStageTransaction: { ...tx, pending: { action: actionName, summary, doc: normalized } }, agentPreviewDoc: normalized, agentLastReceipt: receipt });
       return receipt;
     }

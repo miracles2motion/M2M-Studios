@@ -1549,6 +1549,8 @@ export const m2mProjectExportSchema = z.object({
   opLog: z.array(opLogEntrySchema).default([]),
   intentLedger: intentLedgerSchema.optional(),
   creativeBrief: creativeBriefSchema.optional(),
+  implementationPlan: implementationPlanSchema.optional(),
+  buildMode: buildModeSchema.optional(),
   createdWith: createdWithSchema.optional(),
   projectCreatedAt: z.string().optional(),
   diagnostics: z

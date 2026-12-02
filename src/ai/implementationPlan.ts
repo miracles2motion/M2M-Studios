@@ -142,6 +142,44 @@ export function tickAwaitingBeat(plan: ImplementationPlan): { plan: Implementati
   return { plan: { ...plan, beats, status: complete ? 'complete' : 'building', updatedAt: Date.now() }, next };
 }
 
+/**
+ * Reconcile the app-held plan with the film actually on the canvas.
+ *
+ * Owner report (v0.08.11 session): beats built outside the plan driver — an
+ * owner-confirmed wholesale apply, an interrupted driver turn — left the
+ * plan showing ▶/○ forever ("the plan never ticked"). The canvas is the
+ * visible truth: a plan beat whose doc beat exists with artwork is built.
+ * A beat wedged at 'building' by an interruption becomes 'awaiting-owner'
+ * in Manual (still needs the owner's yes) or 'done' in Auto; a 'pending'
+ * beat that was built externally is 'done' (the owner confirmed that work).
+ * Awaiting/needs-change beats are the owner's open decisions — untouched.
+ * A 'pending' beat only ticks when `changedLayerIds` proves THIS commit
+ * built into it (a plan drafted over an already-built film must not
+ * auto-tick beats nobody just built).
+ */
+export function reconcilePlanWithDoc(plan: ImplementationPlan, doc: MotionDoc, mode: 'manual' | 'auto', changedLayerIds?: ReadonlySet<string>): { plan: ImplementationPlan; changed: number } {
+  if (plan.status !== 'building' && plan.status !== 'paused') return { plan, changed: 0 };
+  let changed = 0;
+  const beats = plan.beats.map((beat) => {
+    if (beat.status !== 'pending' && beat.status !== 'building') return beat;
+    const docBeat = (beat.beatId ? doc.beats.find((candidate) => candidate.id === beat.beatId) : undefined) ?? doc.beats[beat.n - 1];
+    if (!docBeat || docBeat.layers.length === 0) return beat;
+    if (beat.status === 'pending' && !(changedLayerIds && docBeat.layers.some((layer) => changedLayerIds.has(layer.id)))) return beat;
+    changed += 1;
+    return { ...beat, status: (beat.status === 'building' && mode === 'manual' ? 'awaiting-owner' : 'done') as ImplementationPlanBeat['status'], beatId: docBeat.id };
+  });
+  if (!changed) return { plan, changed: 0 };
+  const complete = beats.every((beat) => beat.status === 'done');
+  return { plan: { ...plan, beats, status: complete ? 'complete' : plan.status, updatedAt: Date.now() }, changed };
+}
+
+/** "Complete all beats", "finish the rest", "build everything" — finish-the-plan intent (distinct from a one-beat continue). */
+export function isCompletePlanRequest(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (!t || t.length > 80) return false;
+  return /\b(complete|finish|build|do)\b[^.!?]*\b(all|everything|the rest|remaining|them all)\b/.test(t) || /^(finish|complete) (it|the film|the plan)[.!]?$/.test(t);
+}
+
 /** Set one beat's status (halt/failure/needs-change bookkeeping). */
 export function withBeatStatus(plan: ImplementationPlan, n: number, status: ImplementationPlanBeat['status']): ImplementationPlan {
   return { ...plan, updatedAt: Date.now(), beats: plan.beats.map((beat) => (beat.n === n ? { ...beat, status } : beat)) };

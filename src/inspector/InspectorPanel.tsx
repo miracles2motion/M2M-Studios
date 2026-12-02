@@ -34,7 +34,6 @@ import { getDefaultWidgetData, WIDGET_FIELD_CONFIG } from '../stage/widgets/Moti
 import { useStudioStore } from '../store/studioStore';
 import { HexColorField } from '../shell/HexColorField';
 import {
-  aspectRatioSchema,
   backgroundFamilySchema,
   beatRoleSchema,
   cameraAnglePresetSchema,
@@ -55,7 +54,6 @@ import {
   stageMoodSchema,
   transitionPresetSchema,
   vectorPrimitiveSchema,
-  type AspectRatio,
   type BackgroundFamily,
   type BackgroundPreset,
   type BeatRole,
@@ -161,7 +159,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
   const reorderSelectedLayer = useStudioStore((s) => s.reorderSelectedLayer);
   const triggerMotionPreview = useStudioStore((s) => s.triggerMotionPreview);
   const applyBeatChoreographyStagger = useStudioStore((s) => s.applyBeatChoreographyStagger);
-  const setProjectAspectRatio = useStudioStore((s) => s.setProjectAspectRatio);
   const fitSafeZone = useStudioStore((s) => s.fitSafeZone);
   const safeZoneOverlay = useStudioStore((s) => s.safeZoneOverlay);
   const setSafeZoneOverlay = useStudioStore((s) => s.setSafeZoneOverlay);
@@ -2667,17 +2664,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
               <div>
                 <label className="m2m-label">Aspect</label>
-                <select
-                  className="m2m-select"
-                  value={doc.format.aspectRatio}
-                  onChange={(e) => setProjectAspectRatio(e.target.value as AspectRatio, 'user')}
+                {/* Orientation is locked at project creation (owner directive):
+                    switching mid-project scatters the composed layout, so the
+                    editor shows it read-only. A new orientation = a new project. */}
+                <div
+                  className="m2m-input"
+                  aria-label={`Aspect ratio ${doc.format.aspectRatio}, locked at project creation`}
+                  style={{ display: 'flex', alignItems: 'center', height: '32px', fontWeight: 600 }}
                 >
-                  {aspectRatioSchema.options.map((ar) => (
-                    <option key={ar} value={ar}>
-                      {ar}
-                    </option>
-                  ))}
-                </select>
+                  {doc.format.aspectRatio} · locked
+                </div>
               </div>
 
               <div>

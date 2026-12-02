@@ -37,12 +37,18 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
   switch (camera.move) {
     case 'pushIn': frame.scaleMul = 1 + 0.28 * a * u; break;
     case 'pullOut': frame.scaleMul = 1 + 0.28 * a * (1 - u); break;
-    case 'panRight': frame.scaleMul = 1.07; frame.txPct = 2.6 * a * (1 - 2 * u); break;
-    case 'panLeft': frame.scaleMul = 1.07; frame.txPct = -2.6 * a * (1 - 2 * u); break;
-    case 'tiltUp': frame.scaleMul = 1.07; frame.tyPct = 2.2 * a * (1 - 2 * u); break;
-    case 'tiltDown': frame.scaleMul = 1.07; frame.tyPct = -2.2 * a * (1 - 2 * u); break;
-    case 'orbitLeft': frame.rotYAddDeg = -16 * a * (u - 0.5); break;
-    case 'orbitRight': frame.rotYAddDeg = 16 * a * (u - 0.5); break;
+    case 'panRight': frame.scaleMul = 1.08; frame.txPct = 4.2 * a * (1 - 2 * u); break;
+    case 'panLeft': frame.scaleMul = 1.08; frame.txPct = -4.2 * a * (1 - 2 * u); break;
+    case 'tiltUp': frame.scaleMul = 1.08; frame.tyPct = 3.6 * a * (1 - 2 * u); break;
+    case 'tiltDown': frame.scaleMul = 1.08; frame.tyPct = -3.6 * a * (1 - 2 * u); break;
+    // Orbit on a flat 2D stage cannot be rotateY alone: at ±8° the frame
+    // changes by under 1%, which reads as "the camera does nothing" (owner
+    // export (13): orbitLeft 0.85 over 25s, invisible). A real arc also
+    // travels sideways and breathes in slightly — the translation is what
+    // the eye reads as the camera moving around the subject, and it is the
+    // part the 2D export canvas (which cannot rotateY) can carry too.
+    case 'orbitLeft': frame.scaleMul = 1.06; frame.rotYAddDeg = -16 * a * (u - 0.5); frame.txPct = 3.6 * a * (1 - 2 * u); break;
+    case 'orbitRight': frame.scaleMul = 1.06; frame.rotYAddDeg = 16 * a * (u - 0.5); frame.txPct = -3.6 * a * (1 - 2 * u); break;
     case 'dollyZoom': frame.scaleMul = 1 + 0.22 * a * u; frame.focalMul = 1 + 0.7 * a * u; break;
     case 'handheld': {
       const seed = hashSeed(beat.id) % 628;
