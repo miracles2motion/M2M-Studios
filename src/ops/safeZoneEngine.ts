@@ -485,38 +485,6 @@ function clampSingleLayerToSafeEnvelope(
   return { layer: next, changed, resized };
 }
 
-function compressLayerVertically(layer: StageLayer, factor: number): StageLayer {
-  const f = Math.max(0.55, Math.min(0.99, factor));
-  if (layer.kind === 'text' || layer.kind === 'metric') {
-    const minMu =
-      layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 2.1 : 2.9;
-    const targetMu = layer.fontSizeMu * f;
-    if (targetMu >= minMu) {
-      return { ...layer, fontSizeMu: Number(targetMu.toFixed(2)) };
-    }
-    const remFactor = targetMu / minMu;
-    return {
-      ...layer,
-      fontSizeMu: minMu,
-      scale: Number(Math.max(0.55, (layer.scale || 1) * remFactor).toFixed(3)),
-    };
-  }
-  if (layer.kind === 'widget') {
-    const targetHs = (layer.heightScale || 1) * Math.sqrt(f);
-    const clampedHs = Math.max(0.7, targetHs);
-    const scaleMul = f / (clampedHs / (layer.heightScale || 1));
-    return {
-      ...layer,
-      heightScale: Number(clampedHs.toFixed(2)),
-      scale: Number(Math.max(0.55, (layer.scale || 1) * scaleMul).toFixed(3)),
-    };
-  }
-  return {
-    ...layer,
-    scale: Number(Math.max(0.45, (layer.scale || 1) * f).toFixed(3)),
-  };
-}
-
 /**
  * Fits all layers of a single beat strictly inside `getSafeZoneEnvelope(aspectRatio)`,
  * resizing oversized or crowded elements when `allowResize !== false` and resolving
@@ -549,106 +517,132 @@ export function fitBeatToSafeZone(
     return res.layer;
   });
 
-  // Pass 2: Vertical lane de-collision & ensemble height compression inside [env.top, env.bottom]
+  // Pass 2: Group-preserving, text-priority de-collision.
+  // The old lane reflow scattered layers across the canvas (artwork landing on text, labels
+  // torn from their shapes). This solver moves whole groups as rigid units, never moves a
+  // text-only unit while artwork can move instead, uses the minimum translation that clears
+  // the pair, and guarantees the result is no worse than the input (otherwise it reverts).
   if (decollide && layers.length >= 2) {
-    const isWide =
-      aspectRatio === '16:9' || aspectRatio === '4:3' || aspectRatio === '5:4';
-
-    // Partition non-decorative layers into horizontal lanes
-    const lanes: number[][] = isWide ? [[], [], []] : [[]];
+    const gap = 1.6;
+    interface Unit { key: string; indices: number[]; hasText: boolean; movable: boolean }
+    const unitMap = new Map<string, Unit>();
     layers.forEach((lyr, idx) => {
-      if (respectLocks && lyr.locked) return;
-      // Decorative full-bleed rounded frames shouldn't push text stacks around
-      if (lyr.kind === 'shape' && lyr.shapeKind === 'frameBox') return;
-      if (!isWide) {
-        lanes[0].push(idx);
-      } else {
-        const laneIdx = lyr.x < 45 ? 0 : lyr.x > 55 ? 2 : 1;
-        lanes[laneIdx].push(idx);
-      }
+      if (lyr.opacity <= 0.005 || lyr.layerRole === 'background' || lyr.kind === 'model3d') return;
+      if (lyr.kind === 'shape' && lyr.shapeKind === 'frameBox') return; // decorative frames never push stacks
+      const key = lyr.groupId || lyr.id;
+      const unit = unitMap.get(key) ?? { key, indices: [], hasText: false, movable: true };
+      unit.indices.push(idx);
+      if (lyr.kind === 'text' || lyr.kind === 'metric') unit.hasText = true;
+      if (respectLocks && lyr.locked) unit.movable = false;
+      unitMap.set(key, unit);
     });
-
-    for (const lane of lanes) {
-      if (lane.length < 2) continue;
-      lane.sort((a, b) => layers[a].y - layers[b].y);
-
-      const minGap = lane.length >= 4 ? 2.0 : 2.6;
-      const availSpan = env.heightPct - 0.8;
-
-      let boxes = lane.map((idx) => measureLayerSafeBox(layers[idx], aspectRatio));
-      let neededSpan =
-        boxes.reduce((sum, b) => sum + b.heightPct, 0) +
-        minGap * (lane.length - 1);
-
-      // Up to 2 proportional ensemble compression iterations so dense stacks genuinely fit inside safe height!
-      if (allowResize && neededSpan > availSpan) {
-        for (let iter = 0; iter < 2 && neededSpan > availSpan; iter++) {
-          const shrink = Math.max(0.58, (availSpan - 0.6) / neededSpan);
-          for (const idx of lane) {
-            layers[idx] = compressLayerVertically(layers[idx], shrink);
+    const units = [...unitMap.values()];
+    const boxOf = (unit: Unit) => {
+      const boxes = unit.indices.map((idx) => measureLayerSafeBox(layers[idx], aspectRatio));
+      const left = Math.min(...boxes.map((b) => b.left)); const right = Math.max(...boxes.map((b) => b.right));
+      const top = Math.min(...boxes.map((b) => b.top)); const bottom = Math.max(...boxes.map((b) => b.bottom));
+      return { left, right, top, bottom, widthPct: right - left, heightPct: bottom - top };
+    };
+    const overlapArea = (readingOnly = false) => {
+      let area = 0;
+      const boxes = units.map(boxOf);
+      for (let i = 0; i < units.length; i++) for (let j = i + 1; j < units.length; j++) {
+        if (readingOnly && !units[i].hasText && !units[j].hasText) continue;
+        if (units[i].key === units[j].key) continue;
+        const ox = Math.min(boxes[i].right, boxes[j].right) - Math.max(boxes[i].left, boxes[j].left);
+        const oy = Math.min(boxes[i].bottom, boxes[j].bottom) - Math.max(boxes[i].top, boxes[j].top);
+        if (ox > 0 && oy > 0) area += ox * oy;
+      }
+      return area;
+    };
+    const beforeArea = overlapArea();
+    const beforeReading = overlapArea(true);
+    if (beforeArea > 0) {
+      const snapshot = layers;
+      layers = layers.map((lyr) => ({ ...lyr }));
+      const translateUnit = (unit: Unit, dx: number, dy: number) => {
+        for (const idx of unit.indices) layers[idx] = { ...layers[idx], x: Number((layers[idx].x + dx).toFixed(2)), y: Number((layers[idx].y + dy).toFixed(2)) };
+      };
+      const clampUnit = (unit: Unit) => {
+        const box = boxOf(unit);
+        let dx = 0; let dy = 0;
+        if (box.left < env.left + 0.3) dx = env.left + 0.3 - box.left; else if (box.right > env.right - 0.3) dx = env.right - 0.3 - box.right;
+        if (box.top < env.top + 0.3) dy = env.top + 0.3 - box.top; else if (box.bottom > env.bottom - 0.3) dy = env.bottom - 0.3 - box.bottom;
+        if (dx || dy) translateUnit(unit, dx, dy);
+      };
+      const resolvePairs = () => {
+      for (let iter = 0; iter < 60; iter++) {
+        const boxes = units.map(boxOf);
+        let pair: [number, number] | null = null;
+        outer: for (let i = 0; i < units.length; i++) for (let j = i + 1; j < units.length; j++) {
+          const ox = Math.min(boxes[i].right, boxes[j].right) - Math.max(boxes[i].left, boxes[j].left);
+          const oy = Math.min(boxes[i].bottom, boxes[j].bottom) - Math.max(boxes[i].top, boxes[j].top);
+          if (ox > 0.75 && oy > 0.75) { pair = [i, j]; break outer; }
+        }
+        if (!pair) break;
+        const [ai, bi] = pair;
+        const A = units[ai]; const B = units[bi];
+        const mover = A.movable && B.movable
+          ? (A.hasText !== B.hasText ? (A.hasText ? B : A) : ((boxes[ai].widthPct * boxes[ai].heightPct) <= (boxes[bi].widthPct * boxes[bi].heightPct) ? A : B))
+          : (A.movable ? A : B.movable ? B : null);
+        if (!mover) break;
+        const moverIdx = units.indexOf(mover);
+        const moverBox = boxes[moverIdx];
+        const otherBox = mover === A ? boxes[bi] : boxes[ai];
+        const shifts: Array<[number, number]> = [
+          [otherBox.right + gap - moverBox.left, 0],
+          [-(moverBox.right + gap - otherBox.left), 0],
+          [0, otherBox.bottom + gap - moverBox.top],
+          [0, -(moverBox.bottom + gap - otherBox.top)],
+        ];
+        // Score every escape direction: never increase reading-area (text) overlap,
+        // then minimise total overlap, then travel distance.
+        let best: { dx: number; dy: number; reading: number; total: number; dist: number } | null = null;
+        const saved = mover.indices.map((idx) => ({ ...layers[idx] }));
+        for (const [dx, dy] of shifts) {
+          translateUnit(mover, dx, dy);
+          clampUnit(mover);
+          const reading = overlapArea(true);
+          const total = overlapArea();
+          const dist = Math.abs(dx) + Math.abs(dy);
+          if (!best || reading < best.reading || (reading === best.reading && (total < best.total || (total === best.total && dist < best.dist)))) best = { dx, dy, reading, total, dist };
+          mover.indices.forEach((idx, k) => { layers[idx] = { ...saved[k] }; });
+        }
+        if (!best || (best.reading >= beforeReading && best.total >= beforeArea && iter > 0)) break;
+        translateUnit(mover, best.dx, best.dy);
+        clampUnit(mover);
+      }
+      };
+      resolvePairs();
+      // Last resort when translation alone cannot fit the envelope: shrink ARTWORK units
+      // (never text size) a little at a time and re-resolve. This replaces the old lane
+      // compression without scattering positions or tearing groups apart.
+      if (allowResize) {
+        for (let round = 0; round < 10 && overlapArea(true) > 0.01; round++) {
+          const artUnits = units.filter((unit) => !unit.hasText && unit.movable);
+          if (!artUnits.length) break;
+          artUnits.sort((a, b) => {
+            const ba = boxOf(b); const bb = boxOf(a);
+            return ba.widthPct * ba.heightPct - bb.widthPct * bb.heightPct;
+          });
+          const target = artUnits[0];
+          for (const idx of target.indices) {
+            const lyr = layers[idx];
+            layers[idx] = {
+              ...lyr,
+              widthPct: Math.max(8, Number((lyr.widthPct * 0.88).toFixed(2))),
+              scale: Number(Math.max(0.3, (lyr.scale || 1) * 0.94).toFixed(3)),
+              heightScale: Number(Math.max(0.3, (lyr.heightScale || 1) * 0.94).toFixed(3)),
+            };
           }
-          resizedLayers += lane.length;
-          boxes = lane.map((idx) => measureLayerSafeBox(layers[idx], aspectRatio));
-          neededSpan =
-            boxes.reduce((sum, b) => sum + b.heightPct, 0) +
-            minGap * (lane.length - 1);
+          resizedLayers += target.indices.length;
+          resolvePairs();
         }
-        notes.push(
-          `Compacted ${lane.length}-layer stack to fit ${aspectRatio} safe height (${env.top}%–${env.bottom}%)`
-        );
+        if (overlapArea(true) < beforeReading) notes.push('Shrank oversized artwork so text stays readable inside the safe zone');
       }
-
-      // Check whether any pair in this lane actually overlaps vertically (or protrudes after Pass 1)
-      let hasVerticalOverlap = false;
-      for (let k = 1; k < lane.length; k++) {
-        // Only treat as colliding if their horizontal ranges actually overlap!
-        const horizOverlap =
-          Math.min(boxes[k - 1].right, boxes[k].right) -
-          Math.max(boxes[k - 1].left, boxes[k].left);
-        if (horizOverlap > 3 && boxes[k].top < boxes[k - 1].bottom + minGap - 0.35) {
-          hasVerticalOverlap = true;
-          break;
-        }
-      }
-
-      if (hasVerticalOverlap) {
-        const effectiveGap =
-          neededSpan <= availSpan
-            ? minGap
-            : Math.max(
-                0.6,
-                (availSpan - boxes.reduce((s, b) => s + b.heightPct, 0)) /
-                  Math.max(1, lane.length - 1)
-              );
-
-        const tops: number[] = [boxes[0].top];
-        for (let k = 1; k < lane.length; k++) {
-          const prevBottom = tops[k - 1] + boxes[k - 1].heightPct;
-          tops.push(Math.max(boxes[k].top, prevBottom + effectiveGap));
-        }
-
-        const rawTop = tops[0];
-        const rawBottom = tops[lane.length - 1] + boxes[lane.length - 1].heightPct;
-        const totalSpan = rawBottom - rawTop;
-
-        let targetTop = rawTop;
-        if (totalSpan >= availSpan) {
-          targetTop = env.top + 0.4;
-        } else if (rawTop < env.top + 0.3) {
-          targetTop = env.top + 0.4;
-        } else if (rawBottom > env.bottom - 0.3) {
-          targetTop = Math.max(env.top + 0.4, env.bottom - 0.4 - totalSpan);
-        }
-
-        const shiftY = targetTop - rawTop;
-        lane.forEach((layerIdx, k) => {
-          const nextCenterY = tops[k] + shiftY + boxes[k].heightPct / 2;
-          layers[layerIdx] = {
-            ...layers[layerIdx],
-            y: Number(nextCenterY.toFixed(2)),
-          };
-        });
-      }
+      // Hard guarantee: fitting must never increase reading-area overlap or total overlap.
+      if (overlapArea(true) > beforeReading || overlapArea() > beforeArea) layers = snapshot;
+      else if (overlapArea() < beforeArea) notes.push('De-collided artwork around text without scattering groups');
     }
   }
 

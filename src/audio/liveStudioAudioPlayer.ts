@@ -1372,8 +1372,15 @@ export function useLiveStudioAudioSync(
         // Honor the same visual settle & breath intake (`leadInSec`) before speaking!
         if (currentTimeSec >= currentBeatStart + cadence.leadInSec * 0.85) {
           lastSpokenBeatIdRef.current = currentBeat.id;
+          // Voice honesty: when the neural engine is selected, a beat whose clip is still
+          // synthesizing must stay silent — never speak with a browser fallback, or one film
+          // plays in two different voices.
           const useLiveWebSpeech =
-            doc.audio.ttsEngine === 'browserSystem' || !currentBeat.voiceoverAudioDataUrl;
+            doc.audio.ttsEngine === 'browserSystem'
+            ? true
+            : !doc.audio.voiceoverEnabled
+              ? !currentBeat.voiceoverAudioDataUrl
+              : false;
           if (useLiveWebSpeech && currentBeat.voiceoverLine?.trim()) {
             speakBrowserSystemUtterance({
               text: currentBeat.voiceoverLine,
