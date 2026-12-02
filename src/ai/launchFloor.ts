@@ -1,27 +1,30 @@
 import type { MotionDoc } from '../types/motionDoc';
 import type { CreativeBrief } from '../types/motionDoc';
 import { estimateWordTimings, splitNarrationWords } from './wordTiming';
-import { hashSeed } from './designDealers';
 
 /**
- * Launch-film floor (Phase 7): deterministic guarantees applied at commit, in the
- * same spirit as the motion/sound floors. (1) Narration-timed type: when a beat's
- * on-screen text carries its narration line, stamp estimated word timings so the
- * reveal sits on the voice (always labeled 'estimated'). (2) Celebration: a CTA
- * beat in a film with no particle burst anywhere gets one dealt confetti burst.
- * Model-authored timings/bursts are never overwritten; everything is disclosed.
+ * Launch-film floor (Phase 7): a deterministic guarantee applied at commit, in
+ * the same spirit as the motion/sound floors. Narration-timed type: when a
+ * beat's on-screen text carries its narration line, stamp estimated word
+ * timings so the reveal sits on the voice (always labeled 'estimated').
+ * Model-authored timings are never overwritten; everything is disclosed.
+ *
+ * Confetti is NOT dealt here (owner directive 2026-12-02): an earlier version
+ * silently stamped a confetti burst onto the CTA beat of every film that had
+ * none, so celebrations appeared at the end of videos nobody asked to
+ * celebrate. Particle bursts exist only when the owner asks for one and the
+ * agent authors it.
  */
 
 export interface LaunchFloorResult {
   doc: MotionDoc;
   wordSyncedBeats: number;
-  particlesDealt: number;
 }
 
 const wordsOf = (text: string) => splitNarrationWords(text).map((word) => word.toLowerCase().replace(/[^a-z0-9]/g, '')).filter(Boolean);
 
 export function applyLaunchFloor(doc: MotionDoc, brief: CreativeBrief | undefined): LaunchFloorResult {
-  const result: LaunchFloorResult = { doc, wordSyncedBeats: 0, particlesDealt: 0 };
+  const result: LaunchFloorResult = { doc, wordSyncedBeats: 0 };
   if (!brief) return result;
   const next = structuredClone(doc);
 
@@ -52,18 +55,5 @@ export function applyLaunchFloor(doc: MotionDoc, brief: CreativeBrief | undefine
     result.wordSyncedBeats++;
   }
 
-  const anyBurst = next.beats.some((beat) => beat.layers.some((layer) => layer.particleBurst));
-  if (!anyBurst) {
-    const cta = [...next.beats].reverse().find((beat) => beat.role === 'cta');
-    if (cta?.layers.length) {
-      const target = [...cta.layers].filter((layer) => layer.kind !== 'text').sort((a, b) => (b.widthPct ?? 0) - (a.widthPct ?? 0))[0] ?? cta.layers[0];
-      target.particleBurst = {
-        kind: 'confetti', count: 72,
-        startSec: Math.round(cta.durationSec * 0.3 * 100) / 100,
-        durationSec: 1.9, spreadPct: 30, seed: hashSeed(cta.id) % 99999,
-      };
-      result.particlesDealt = 1;
-    }
-  }
   return { ...result, doc: next };
 }

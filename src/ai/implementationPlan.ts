@@ -185,8 +185,16 @@ export function reconcilePlanWithDoc(plan: ImplementationPlan, doc: MotionDoc, m
 /** "Complete all beats", "finish the rest", "build everything" — finish-the-plan intent (distinct from a one-beat continue). */
 export function isCompletePlanRequest(text: string): boolean {
   const t = text.trim().toLowerCase();
-  if (!t || t.length > 80) return false;
-  return /\b(complete|finish|build|do)\b[^.!?]*\b(all|everything|the rest|remaining|them all)\b/.test(t) || /^(finish|complete) (it|the film|the plan)[.!]?$/.test(t);
+  if (!t) return false;
+  // Coaching the driver ("complete it one beat at a time", "build beat by
+  // beat") IS a finish request — the driver already builds exactly that way.
+  // Owners say this precisely when a build has stopped, sometimes at length
+  // (Wisp export: "Can you complete the project one beat at a time you are
+  // in auto mode for god's sake"), so it is matched before the length cap.
+  if (/\b(one beat at a time|beat by beat|one at a time)\b/.test(t) && /\b(complete|finish|build|continue)\b/.test(t)) return true;
+  if (t.length > 80) return false;
+  return /\b(complete|finish|build|do)\b[^.!?]*\b(all|everything|the rest|remaining|them all)\b/.test(t)
+    || /^(finish|complete)( (it|the film|the plan|the project|the video))?[.!]?$/.test(t);
 }
 
 /** Set one beat's status (halt/failure/needs-change bookkeeping). */

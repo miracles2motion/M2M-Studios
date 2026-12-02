@@ -767,6 +767,17 @@ export const AgentRailPanel: React.FC = () => {
         pausePlanForBeat(n, 'pending', `Beat ${n} was not committed (${result.status}). Plan paused.`);
         return 'halted';
       }
+      // Re-base the generation onto the canvas just committed: the commit
+      // closed the stream transaction and changed the doc, so every currency
+      // check from here must judge the NEW base — otherwise the driver reads
+      // its own progress as "the project changed" and silently stops after
+      // beat 1 (owner report, Wisp export).
+      const committedProject = state().activeProject;
+      if (committedProject && committedProject.id === g.project.id) {
+        g.project = committedProject;
+        g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
+        g.signature = JSON.stringify(committedProject.doc);
+      }
       const fresh = state().activeProject!;
       const docBeatNow = fresh.doc.beats[n - 1];
       const progressed = Boolean(docBeatNow) && (result.changedLayerIds.length > 0 || (docBeatNow?.layers.length ?? 0) > 0);
@@ -818,7 +829,17 @@ export const AgentRailPanel: React.FC = () => {
         }
         lastBuiltN = n;
         const built = await buildOnePlanBeat(g, n);
-        if (built !== 'committed' || !current(g)) return;
+        if (built !== 'committed') return;
+        // Driver liveness is "not stopped, not superseded, same project" —
+        // never transaction currency: a beat commit closes the transaction
+        // by design, so the old current(g) gate read every successful beat
+        // as a cancellation and Auto halted silently after beat 1 (owner
+        // report, Wisp export). Re-base on the committed canvas and go on.
+        if (!current(g, false)) return;
+        const committedProject = state().activeProject!;
+        g.project = committedProject;
+        g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
+        g.signature = JSON.stringify(committedProject.doc);
         const fresh = state().activeProject!;
         const livePlan = fresh.implementationPlan!;
         const docBeatNow = fresh.doc.beats[n - 1];
