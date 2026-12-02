@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { sanitizeOwnerText } from '../ai/buildSalvage';
 import { conversationOnlyReply, isConversationOnlyPrompt } from '../ai/coDirectorBrain';
 import { activityForStreamText } from '../rail/agentActivity';
-import { buildFirstBeatInstruction, shouldAutoContinueChunks } from '../rail/AgentRailPanel';
+import { buildFirstBeatInstruction, expectedBeatCountForCompile, shouldAutoContinueChunks } from '../rail/AgentRailPanel';
 
 /**
  * Owner-facing rail behaviour (v0.08.02):
@@ -54,6 +54,14 @@ describe('planned chunked builds (v0.08.05) — one beat at a time by default', 
     expect(text).toContain('about 8 beats');
     expect(text).toContain('28 seconds');
     expect(text).toContain('Build the lamp film');
+  });
+
+  it('chunked builds compile without the final beat-count gate (API flights)', () => {
+    // The first chunk is instructed to contain ONE beat; handing the compiler
+    // the final count rejected it ("Expected 6 complete beats; received 1").
+    expect(expectedBeatCountForCompile({ chunked: true, expected: 6 })).toBeUndefined();
+    expect(expectedBeatCountForCompile({ chunked: false, expected: 6 })).toBe(6);
+    expect(expectedBeatCountForCompile({ chunked: false })).toBeUndefined();
   });
 
   it('continuation honors the planned chunk budget, not the legacy cap of 4', () => {

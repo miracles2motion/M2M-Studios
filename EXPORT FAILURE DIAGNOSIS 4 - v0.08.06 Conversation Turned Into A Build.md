@@ -36,3 +36,21 @@ A second defect let provider failure cards reach chat with technical provider de
 ## Regression coverage
 
 `ownerFacingRail.test.ts` now covers the exact export-12 phrases (“Hey”, “I didn't ask for anything I only said hey?”, “So you don't know how to have a conversation?”), confirms real make/change requests are not swallowed by the gate, checks the wiring/safety net, and confirms provider codes/nested error bodies never reach chat.
+
+## Addendum — the follow-up export (v0.08.07): a real build request, rejected twice
+
+The owner then gave a clear build order — “in 6 beats explain what an API is to a complete beginner” — twice. Both attempts died with technical rejections in chat. Replaying all six provider flights locally showed a chain of system defects, not a bad prompt:
+
+1. **The planned beat-by-beat build contradicted itself.** It instructed the model to emit only beat 1, then handed the compiler the final count — so the correct first chunk was rejected: “Expected 6 complete beats; received 1.”
+2. **Correction rounds made it worse.** They demanded the complete corrected film, pushing a weaker model into an all-at-once retry.
+3. **One invented enum value killed whole films.** `vectorPrimitive: "hexagon"` (and subject nouns like `"restaurant"`) rejected six otherwise complete beats.
+4. **Dropped backslashes killed whole films.** Options strings with `\"colorTone":"custom\"` made the parser read extra StudioEdit arguments (“StudioEdit takes 3 arg(s), got 6”).
+
+### Fixes (same release)
+
+- Chunked turns compile **without** the final beat-count gate; the auto-continue loop owns completeness. Correction prompts for chunked builds now ask only for the corrected current beat.
+- Layer dialect healing maps invented primitives to canonical ones (`hexagon` → `polygon`; subject nouns → `roundedRectangle`) and invented `layerRole` values to canonical roles — one near-miss field no longer discards a film.
+- EditBatch string-escape healing: each StudioEdit options payload is located structurally and bare quotes inside it are escaped before parsing.
+- A committed chunk that changes layers counts as progress toward the beat target, so beat-1-in-place chunks still auto-continue.
+
+All six replayed flights from the follow-up export now compile (1-beat first chunks commit and continue; the full 6-beat attempts compile whole). Regression coverage: `agentDialectRegression.test.ts` (primitive/role healing, dropped-backslash compile) and `ownerFacingRail.test.ts` (chunk compile gate).

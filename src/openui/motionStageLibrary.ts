@@ -1052,6 +1052,69 @@ export interface OpenUICompileResult {
 }
 
 /**
+ * Export (1) / API flights: weaker models drop the backslash on individual
+ * quotes inside the JSON options string (`\"colorTone":"custom\"`). The Lang
+ * parser then reads extra StudioEdit arguments and the whole batch dies with
+ * "StudioEdit takes 3 arg(s), got 6". Repair is deterministic and scoped:
+ * each StudioEdit's third argument is located structurally (operation,
+ * targetIds, options), and bare quotes inside that JSON payload are escaped.
+ * Canonical code passes through byte-identical.
+ */
+export function healEditBatchStringEscapes(input: string): string {
+  const starts = [...input.matchAll(/StudioEdit\s*\(/g)].map((match) => match.index ?? 0);
+  if (!starts.length) return input;
+  const escapeBareQuotes = (content: string): string => {
+    let repaired = '';
+    for (let i = 0; i < content.length; i += 1) {
+      const ch = content[i];
+      if (ch === '\\' && i + 1 < content.length) { repaired += ch + content[i + 1]; i += 1; continue; }
+      repaired += ch === '"' ? '\\"' : ch;
+    }
+    return repaired;
+  };
+  let out = input.slice(0, starts[0]);
+  for (let s = 0; s < starts.length; s += 1) {
+    const segment = input.slice(starts[s], s + 1 < starts.length ? starts[s + 1] : input.length);
+    let core = segment;
+    let trailing = '';
+    if (s + 1 < starts.length) {
+      const separator = core.match(/,\s*$/);
+      if (separator) { trailing = separator[0]; core = core.slice(0, -trailing.length); }
+    }
+    const close = core.match(/\s*\)\s*$/);
+    if (!close) { out += segment; continue; }
+    const beforeClose = core.slice(0, core.length - close[0].length);
+    // The options string starts after the second top-level comma
+    // (operation, targetIds, options). The first two arguments are
+    // canonical in practice; only the JSON payload drops backslashes.
+    let optionsStart = -1;
+    {
+      let depth = 0; let inString = false; let escaped = false; let commas = 0;
+      for (let i = core.indexOf('(') + 1; i < core.length; i += 1) {
+        const ch = core[i];
+        if (inString) {
+          if (escaped) escaped = false;
+          else if (ch === '\\') escaped = true;
+          else if (ch === '"') inString = false;
+          continue;
+        }
+        if (ch === '"') inString = true;
+        else if (ch === '[') depth += 1;
+        else if (ch === ']') depth -= 1;
+        else if (ch === ',' && depth === 0) { commas += 1; if (commas === 2) { optionsStart = i + 1; break; } }
+      }
+    }
+    while (optionsStart >= 0 && optionsStart < beforeClose.length && /\s/.test(beforeClose[optionsStart])) optionsStart += 1;
+    if (optionsStart < 0 || beforeClose[optionsStart] !== '"') { out += segment; continue; }
+    const optionsEndQuote = beforeClose.lastIndexOf('"');
+    if (optionsEndQuote <= optionsStart) { out += segment; continue; }
+    const content = beforeClose.slice(optionsStart + 1, optionsEndQuote);
+    out += beforeClose.slice(0, optionsStart + 1) + escapeBareQuotes(content) + beforeClose.slice(optionsEndQuote) + close[0] + trailing;
+  }
+  return out;
+}
+
+/**
  * Compiles full or surgical-patch OpenUI Lang text into a validated, QA-healed `MotionDoc`.
  * Supports progressive streaming (`streaming: true`) as well as final transactional commit!
  */
@@ -1067,11 +1130,16 @@ function compileOpenUILangToDocUnsafe(opts: {
 
   if (/(?:^|\n)\s*root\s*=\s*EditBatch\s*\(/.test(code)) {
     assertReferencesResolved(code);
-    const parsed = createParser(motionStageJsonSchema, 'EditBatch').parse(code);
+    const healedCode = healEditBatchStringEscapes(code);
+    let parsed = createParser(motionStageJsonSchema, 'EditBatch').parse(healedCode);
+    if ((!parsed.root || parsed.root.typeName !== 'EditBatch' || parsed.meta.errors.length) && healedCode !== code) {
+      const original = createParser(motionStageJsonSchema, 'EditBatch').parse(code);
+      if (original.root && original.root.typeName === 'EditBatch' && !original.meta.errors.length) parsed = original;
+    }
     if (!parsed.root || parsed.root.typeName !== 'EditBatch' || parsed.meta.errors.length) throw new Error(parsed.meta.errors.map((error) => error.message).join('; ') || 'Incomplete edit batch.');
     const edits = Array.isArray(parsed.root.props.edits) ? parsed.root.props.edits : [];
     if (edits.some((edit) => !isElementNode(edit))) throw new Error('An edit operation reference is unresolved.');
-    const autoHealed: string[] = [];
+    const autoHealed: string[] = healedCode !== code ? ['EditBatch string escapes'] : [];
     const operations: StudioEditRequest[] = edits.filter(isElementNode).map((edit) => {
       // F4 (export 9, entry 0): heal model JSON syntax slips in options
       // (doubled quotes, trailing commas, truncated tails) instead of

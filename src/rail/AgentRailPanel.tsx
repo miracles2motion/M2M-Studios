@@ -61,6 +61,18 @@ export function shouldAutoContinueChunks(input: { chunked: boolean; committed: b
  * small asks; they were the root fragility on weaker providers (16k-token
  * all-or-nothing responses that truncate and die).
  */
+/**
+ * Export (1) / API flights: a planned beat-by-beat build instructs the model
+ * to emit ONLY the first beat, but the compiler was still handed the final
+ * beat count — so the correct first chunk was rejected with "Expected 6
+ * complete beats; received 1", and the correction round then pushed the
+ * model into a fragile all-at-once retry. Chunked turns compile without the
+ * final-count gate; the auto-continue loop owns completeness.
+ */
+export function expectedBeatCountForCompile(input: { chunked: boolean; expected?: number }): number | undefined {
+  return input.chunked ? undefined : input.expected;
+}
+
 export function buildFirstBeatInstruction(original: string, totalBeats?: number, targetSec?: number): string {
   return `Build this film ONE beat at a time. In THIS response emit only: (1) any patchProject setup (format, background, audio) and (2) the FIRST beat, complete — createBeat with a fresh ID (or patchBeat on beat 1) with its full artwork, rig casting, motion and voiceoverLine. Do NOT emit the remaining beats in this response: the app commits this beat, shows it on the canvas, and then asks you for the next beat automatically until the film is complete (${totalBeats ? `about ${totalBeats} beats` : 'the planned beat count'}${targetSec ? `, about ${targetSec} seconds in total` : ''}). Keep each response small and complete. Original request: ${original}`;
 }
@@ -469,7 +481,7 @@ export const AgentRailPanel: React.FC = () => {
           // Preserve the model's markdown prose for the final card (v0.08.02):
           // the receipt is appended to it, never replaces it.
           if (parsed.replyText.trim()) g.replyText = parsed.replyText;
-          const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: g.project.doc, isPatch: true, expectedBeatCount: expected });
+          const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: g.project.doc, isPatch: true, expectedBeatCount: expectedBeatCountForCompile({ chunked: Boolean(g.chunkedRebuild || plannedChunks), expected }) });
           if (!compiled.ok || !compiled.doc) {
             const reason = compiled.telemetry.rejectedOps.join('; ') || compiled.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
             const message = `Edit rejected: ${humanizeRejection(reason)}`;
@@ -478,7 +490,9 @@ export const AgentRailPanel: React.FC = () => {
               // Self-correction: return the exact validation error to the model and let it re-emit
               // the complete transaction in canonical form instead of dead-ending the turn.
               corrections++;
-              inspection = `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit the COMPLETE corrected EditBatch for the original request. Canonical shapes: patches are {"patch":{...}} (deep partials); paints are objects {"kind":"solid","color":"#RRGGBB"} or {"kind":"none"} (never bare hex strings); text colors use customColor as a plain hex string with colorTone "custom"; widthPct is 8..96 (full-bleed background: x 50, y 50, widthPct 96); beat role is exactly hook|premise|mechanism|rule|consequence|cta; reference only beat/layer IDs that already exist (use createBeat/createLayer for new ones with fresh IDs).`;
+              inspection = (g.chunkedRebuild || plannedChunks)
+                ? `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nThis is a beat-by-beat build: re-emit ONLY the corrected current chunk (the single beat you were just asked for), complete and valid — do NOT emit the whole film in this response; the app commits this beat and then asks for the next one.`
+                : `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit the COMPLETE corrected EditBatch for the original request. Canonical shapes: patches are {"patch":{...}} (deep partials); paints are objects {"kind":"solid","color":"#RRGGBB"} or {"kind":"none"} (never bare hex strings); text colors use customColor as a plain hex string with colorTone "custom"; widthPct is 8..96 (full-bleed background: x 50, y 50, widthPct 96); beat role is exactly hook|premise|mechanism|rule|consequence|cta; reference only beat/layer IDs that already exist (use createBeat/createLayer for new ones with fresh IDs).`;
               if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: 'The first draft had a fixable issue — asking the model to correct it…', openUiCode: '', cardState: 'notes_requested' });
               setStatusLabel('Correcting the draft…');
               continue;
@@ -545,10 +559,13 @@ export const AgentRailPanel: React.FC = () => {
           // against the prompt's target seconds, not just the beat count.
           const freshTotalSec = freshProject ? freshProject.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0) : 0;
           const durationShort = Boolean(targetDuration) && freshTotalSec < targetDuration! * 0.95;
-          // Progress = a new beat, new layers, or more seconds than before.
+          // Progress = a new beat, new layers, more seconds than before — or,
+          // for a planned build still short of its beat target, a committed
+          // chunk that changed layers (e.g. beat 1 rebuilt in place).
           const progressed = Boolean(freshProject) && (freshProject!.doc.beats.length > beatsBefore
             || freshProject!.doc.beats.reduce((sum, beat) => sum + beat.layers.length, 0) > layersBefore
-            || freshTotalSec > totalSecBefore);
+            || freshTotalSec > totalSecBefore
+            || (result.status === 'committed' && result.changedLayerIds.length > 0 && freshProject!.doc.beats.length < targetBeats));
           if (freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: Boolean(g.chunkedRebuild) || chunkCommit, committed: result.status === 'committed', chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: progressed, targetBeats, durationShort, maxChunks: chunkBudget })) {
             chunksUsed++;
             g.project = freshProject;

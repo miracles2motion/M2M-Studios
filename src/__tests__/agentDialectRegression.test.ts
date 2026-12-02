@@ -111,6 +111,27 @@ describe('Agent dialect regression (flight-log replay)', () => {
     expect(next.title).toBe('String patch');
   });
 
+  it('heals invented vector primitives and layer roles instead of discarding the film (API flights)', () => {
+    const next = applyStudioEdits(base(), [
+      { operation: 'createLayer', targetIds: ['beat-1'], options: { layer: { id: 'b3-art', kind: 'vector', x: 50, y: 42, widthPct: 36, vectorPrimitive: 'hexagon', layerRole: 'component', vectorFill: { kind: 'solid', color: '#6A3FD0' } } } },
+      { operation: 'createLayer', targetIds: ['beat-1'], options: { layer: { id: 'b1-art', kind: 'vector', x: 50, y: 42, widthPct: 36, vectorPrimitive: 'restaurant', layerRole: 'readingArea', vectorFill: { kind: 'solid', color: '#2BB8E6' } } } },
+    ]);
+    const layers = next.beats[0].layers;
+    expect(layers.find((l) => l.id === 'b3-art')!.vectorPrimitive).toBe('polygon');
+    expect(layers.find((l) => l.id === 'b1-art')!.vectorPrimitive).toBe('roundedRectangle');
+    expect(layers.find((l) => l.id === 'b1-art')!.layerRole).toBe('content');
+  });
+
+  it('compiles an EditBatch whose options string dropped a backslash before a JSON quote (API flights)', () => {
+    const good = stmt('e1', 'createLayer', ['beat-1'], { layer: { id: 'b4-title', kind: 'text', x: 50, y: 72, widthPct: 80, text: 'HIDDEN COMPLEXITY', colorTone: 'custom', customColor: '#F6F5F0' } });
+    const malformed = good.replace(String.raw`\"colorTone\":\"custom\"`, String.raw`\"colorTone":"custom\"`);
+    expect(malformed).not.toBe(good);
+    const compiled = compileOpenUILangToDoc({ rawModelOutput: [malformed, 'root = EditBatch([e1], 1)'].join('\n'), baseDoc: base(), isPatch: true });
+    expect(compiled.ok, compiled.telemetry.syntaxWarnings.join('; ')).toBe(true);
+    expect(compiled.doc!.beats[0].layers.find((l) => l.id === 'b4-title')!.text).toBe('HIDDEN COMPLEXITY');
+    expect(compiled.telemetry.autoHealed.join(' ')).toMatch(/string escapes/i);
+  });
+
   it('tells the model the exact patch and paint shapes in the system prompt', () => {
     const prompt = buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: '{}', lockedSummary: [] });
     expect(prompt).toContain('"patch"');
