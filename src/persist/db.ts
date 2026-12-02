@@ -2,9 +2,11 @@ import { openDB, type IDBPDatabase } from 'idb';
 import { createStarterProjectRecord } from '../data/starterProjects';
 import {
   PROJECT_TRASH_RETENTION_MS,
+  buildModeSchema,
   createEmptyIntentLedger,
   creativeBriefSchema,
   createdWithSchema,
+  implementationPlanSchema,
   intentLedgerSchema,
   motionDocSchema,
   normalizeMotionDoc,
@@ -81,6 +83,21 @@ export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
       : createEmptyIntentLedger(),
     creativeBrief: creativeBriefSchema.safeParse(candidate.creativeBrief).success ? creativeBriefSchema.parse(candidate.creativeBrief) : undefined,
     createdWith: createdWithSchema.safeParse(candidate.createdWith).success ? createdWithSchema.parse(candidate.createdWith) : undefined,
+    // The build state must survive a reload like everything else (owner
+    // incident: a crashed tab mid-build reloaded to find the plan, the
+    // Manual/Auto mode and the blueprint gone — the film was fine, the
+    // plan panel was empty and nothing could resume).
+    blueprint:
+      candidate.blueprint && typeof candidate.blueprint === 'object' &&
+      typeof (candidate.blueprint as { shotsSummary?: unknown }).shotsSummary === 'string' &&
+      typeof (candidate.blueprint as { approved?: unknown }).approved === 'boolean' &&
+      typeof (candidate.blueprint as { updatedAt?: unknown }).updatedAt === 'number'
+        ? (candidate.blueprint as ProjectRecord['blueprint'])
+        : undefined,
+    implementationPlan: implementationPlanSchema.safeParse(candidate.implementationPlan).success
+      ? implementationPlanSchema.parse(candidate.implementationPlan)
+      : undefined,
+    buildMode: buildModeSchema.safeParse(candidate.buildMode).success ? buildModeSchema.parse(candidate.buildMode) : undefined,
   };
 }
 

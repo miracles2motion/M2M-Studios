@@ -69,8 +69,14 @@ export const ExportFlightModal: React.FC = () => {
     };
   }, [previewObjectUrl]);
 
+  // The pretty-printed project JSON is serialized ONLY when the owner
+  // actually opens the JSON inspector: serializing (and schema-parsing) a
+  // 16-beat project with full flight logs on every modal open hitched — and
+  // on a phone could kill — the tab before the export screen even appeared
+  // (owner report: "clicked export and the app crashed"). Download/Copy
+  // serialize fresh at click time instead.
   const jsonPreview = useMemo(() => {
-    if (!activeProject || !isOpen) return '';
+    if (!activeProject || !isOpen || inspectorView !== 'json') return '';
     return serializeProjectJson({
       project: activeProject,
       includeDiagnostics,
@@ -78,7 +84,12 @@ export const ExportFlightModal: React.FC = () => {
       renderDiagnostics,
       appMilestone: APP_MILESTONE,
     });
-  }, [activeProject, isOpen, includeDiagnostics, uiInteractionLog, renderDiagnostics]);
+  }, [activeProject, isOpen, includeDiagnostics, uiInteractionLog, renderDiagnostics, inspectorView]);
+
+  // Opening Export pauses stage playback: rendering previews/encodes while
+  // the 60fps stage animates underneath doubles the main-thread load.
+  const setPlaying = useStudioStore((s) => s.setPlaying);
+  useEffect(() => { if (isOpen) setPlaying(false); }, [isOpen, setPlaying]);
 
   if (!isOpen || !activeProject) return null;
 
@@ -160,7 +171,13 @@ export const ExportFlightModal: React.FC = () => {
   };
 
   const handleCopyJson = async () => {
-    await navigator.clipboard.writeText(jsonPreview);
+    await navigator.clipboard.writeText(serializeProjectJson({
+      project: activeProject,
+      includeDiagnostics,
+      uiInteractionLog: useStudioStore.getState().uiInteractionLog,
+      renderDiagnostics,
+      appMilestone: APP_MILESTONE,
+    }));
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
@@ -602,7 +619,7 @@ export const ExportFlightModal: React.FC = () => {
                 style={{ height: '26px', padding: '0 10px', fontSize: '11px' }}
                 onClick={() => setInspectorView('json')}
               >
-                <FileCode2 size={12} /> Raw project.json ({Math.round(jsonPreview.length / 1024)} KB)
+                <FileCode2 size={12} /> Raw project.json
               </button>
             </div>
             <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-ok)' }}>

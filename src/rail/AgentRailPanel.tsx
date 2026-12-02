@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, ChevronDown, ChevronRight, Clapperboard, Film, ImagePlus, KeyRound, Send, Sparkles, Square, Wand2 } from 'lucide-react';
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v3';
@@ -15,7 +15,7 @@ import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicL
 import { isVisionCapableModel, markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
-import { AI_PROVIDER_PRESETS, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { AI_PROVIDER_PRESETS, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord, type RailEntry } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, isContinueRequest, buildHandoverPacket } from '../ai/continuity';
 import { advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, buildPlanStructureInstruction, formatPlanChecklist, formatPlanForPrompt, isBuildRequest, isCompletePlanRequest, markBeatBuilding, nextPendingBeat, planFromStoryboardCode, planSummaryText, reconcilePlanWithDoc, summarizePlanDiff, tickAwaitingBeat, withBeatStatus, withPlanStatus } from '../ai/implementationPlan';
 import { draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
@@ -106,6 +106,18 @@ export function buildTruncationRetryPrompt(original: string): string {
 export function enforceVectorSequencePostcondition(candidate: MotionDoc, _base: MotionDoc, _prompt: string): MotionDoc { return candidate; }
 
 interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
+
+type RailCardAction = { type: string; params: Record<string, unknown>; humanFriendlyMessage: string };
+
+/**
+ * One rail entry, memoized on the entry object: store updates replace only
+ * the entry that changed, so a streaming reply never re-renders (or
+ * re-parses the markdown of) the whole history — a real phone freeze on
+ * long builds (owner report).
+ */
+const RailEntryView = React.memo(function RailEntryView({ entry, onAction }: { entry: RailEntry; onAction: (entryId: string, code: string, event: RailCardAction) => void }) {
+  return <article className={`m2m-agent-message ${entry.role === 'user' ? 'm2m-agent-user' : ''}`}>{entry.role !== 'user' && <small><Sparkles size={11} />{entry.role === 'agent' ? 'CO-DIRECTOR' : 'SYSTEM'}</small>}{entry.text && <ChatMarkdown text={entry.text} isUser={entry.role === 'user'} />}{entry.openUiCode && <OpenUIRailCardRenderer openUiCode={entry.openUiCode} isStreaming={false} cardState={entry.cardState} onAction={(event) => onAction(entry.id, entry.openUiCode!, event)} />}</article>;
+});
 const inspectSchema = z.object({ beatId: z.string(), frameProgress: z.number().min(0).max(1).default(0.55) }).strict();
 const digest = (value: string) => { let hash = 2166136261; for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619); return `fnv1a_${(hash >>> 0).toString(16)}`; };
 
@@ -148,10 +160,23 @@ export const AgentRailPanel: React.FC = () => {
     const projectId = activeProject?.id;
     return () => { const g = generationRef.current; if (g && g.project.id === projectId) { generationRef.current = null; g.controller.abort(); state().cancelAgentStageStream(g.transactionId); } };
   }, [activeProject?.id]);
-  useEffect(() => useStudioStore.subscribe((next) => {
-    const g = generationRef.current;
-    if (g && !g.committing && (next.activeProject?.id !== g.project.id || JSON.stringify(next.activeProject.doc) !== g.signature)) stop('The project changed. Generation was cancelled without overwriting your work.');
-  }), []);
+  // Watchdog: cancel the generation if the owner changes the project under
+  // it. The doc signature is recomputed ONLY when the doc object is actually
+  // replaced (a commit or an edit) — never per store event. During a long
+  // stream the store changes on every chunk, and re-serialising a 300-layer
+  // document each time froze phone UIs mid-build (owner report).
+  useEffect(() => {
+    let cachedDoc: unknown = null;
+    let cachedSignature = '';
+    return useStudioStore.subscribe((next) => {
+      const g = generationRef.current;
+      if (!g || g.committing) return;
+      if (next.activeProject?.id !== g.project.id) { stop('The project changed. Generation was cancelled without overwriting your work.'); return; }
+      const doc = next.activeProject?.doc;
+      if (doc !== cachedDoc) { cachedDoc = doc; cachedSignature = doc ? JSON.stringify(doc) : ''; }
+      if (cachedSignature !== g.signature) stop('The project changed. Generation was cancelled without overwriting your work.');
+    });
+  }, []);
   useEffect(() => { const el = feedRef.current; if (el) el.scrollTop = el.scrollHeight; }, [activeProject?.rail.length, isStreaming]);
   useEffect(() => { if (mobileActiveTab !== 'director' && desktopLeftTab !== 'director') setPlanExpanded(false); }, [mobileActiveTab, desktopLeftTab]);
   // Offer/approve choreography (owner directive): when a plan is OFFERED
@@ -167,6 +192,14 @@ export const AgentRailPanel: React.FC = () => {
     const offerKey = `${offeredPlan.id}:${offeredPlan.updatedAt}`;
     if (lastPlanOfferRef.current !== offerKey) { lastPlanOfferRef.current = offerKey; setPlanExpanded(true); }
   }, [offeredPlan]);
+  // During a long build, keep the beat currently being built visible inside
+  // the plan's own scroll box — with 12+ beats it would otherwise tick past
+  // unseen while the owner watches the canvas.
+  const planBeatStatuses = offeredPlan?.beats.map((beat) => beat.status).join(',');
+  useEffect(() => {
+    if (!planExpanded) return;
+    document.querySelector('.m2m-agent-plan-beat.is-building, .m2m-agent-plan-beat.is-awaiting-owner')?.scrollIntoView({ block: 'nearest' });
+  }, [planExpanded, planBeatStatuses]);
   useEffect(() => { const params = new URLSearchParams(window.location.search); if (params.has('prompt')) { params.delete('prompt'); window.history.replaceState({}, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`); } }, []);
 
   if (!activeProject) return null;
@@ -223,10 +256,17 @@ export const AgentRailPanel: React.FC = () => {
     const activeDiscovered = override ? override.discoveredModel : discovered;
     const activeProvider = AI_PROVIDER_PRESETS.find((item) => item.id === activeByok.providerId) ?? provider;
     const available = activeDiscovered?.contextLength && activeDiscovered.contextLength > 0 ? activeDiscovered.contextLength - Math.ceil((system.length + text.length) / 3) - 512 : 24000;
+    // Streamed UI updates are throttled to a calm cadence: unthrottled, every
+    // chunk re-parsed the whole accumulated reply and re-rendered the whole
+    // rail, saturating the main thread on long builds (owner report:
+    // "clicking won't work until I allow it to cool"). 150ms still reads as
+    // live typing; commits/receipts land through apply() as before.
+    let lastUiPushMs = 0;
+    const uiPushDue = () => { const now = Date.now(); if (now - lastUiPushMs < 150) return false; lastUiPushMs = now; return true; };
     const outcome: StreamOpenUIOutcome = available < 512 ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, temperature: creative ? 0.7 : 0.35, maxOutputTokens: Math.max(512, Math.min(activeDiscovered?.maxOutputTokens ?? 16384, 24000, available)), signal: g.controller.signal,
-    onProgress: (_ms) => { if (current(g)) setStatusLabel(`Waiting for ${activeProvider.name}…`); },
-    onReasoning: (_chars) => { if (current(g)) setStatusLabel('Thinking…'); },
-    onText: (text) => { if (!current(g)) return; const parsed = parseCoDirectorStream(text); const activity = activityForStreamText(text); if (activity) setStatusLabel(activity); else if (parsed.actionKind !== 'none') setStatusLabel('Composing…'); // Live activity bar: what the stream is doing right now.
+    onProgress: (_ms) => { if (current(g) && uiPushDue()) setStatusLabel(`Waiting for ${activeProvider.name}…`); },
+    onReasoning: (_chars) => { if (current(g) && uiPushDue()) setStatusLabel('Thinking…'); },
+    onText: (text) => { if (!current(g) || !uiPushDue()) return; const parsed = parseCoDirectorStream(text); const activity = activityForStreamText(text); if (activity) setStatusLabel(activity); else if (parsed.actionKind !== 'none') setStatusLabel('Composing…'); // Live activity bar: what the stream is doing right now.
       // Preserve the model's markdown prose as it writes; only fall back to a
       // neutral line before any prose exists (v0.08.02).
       state().updateRailCard(g.replyId, { text: parsed.replyText?.trim() ? sanitizeOwnerText(parsed.replyText) : 'Preparing a proposal. No changes have been applied yet.' }); },
@@ -1060,6 +1100,12 @@ export const AgentRailPanel: React.FC = () => {
     else if (event.type === 'auto_heal_qa') { const before = JSON.stringify(state().activeProject?.doc); state().autoFixReadTimeFloors(); state().appendRailMessage('agent', before !== JSON.stringify(state().activeProject?.doc) ? 'Updated estimated reading-time floors as explicitly requested. No artistic layout rewrite was performed.' : `No reading-time change was applied. ${state().vectorError || 'The current timing was retained.'}`); }
   };
 
+  // Stable card-action dispatcher so memoized rail entries never re-render
+  // just because this component did (see RailEntryView).
+  const onCardActionRef = useRef(onCardAction);
+  onCardActionRef.current = onCardAction;
+  const stableCardAction = useCallback((entryId: string, code: string, event: RailCardAction) => { onCardActionRef.current(entryId, code, event); }, []);
+
   const referenceUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
     const g = begin(`Analyze reference video: ${file.name}`);
@@ -1139,7 +1185,7 @@ export const AgentRailPanel: React.FC = () => {
     </section>}
     {planInputMode && <div className="m2m-agent-planmode" role="status"><span>{planInputMode === 'paste' ? 'Paste your own plan below and send it — I\'ll structure it and show it back for your approval. Nothing builds yet.' : 'Type your revision notes below and send them — I\'ll update the plan only. Nothing builds until you approve.'}</span><button type="button" className="m2m-btn" onClick={() => setPlanInputMode(null)}>Cancel</button></div>}
     {transaction?.pending && <div className="m2m-agent-confirm" role="status"><strong>Replacement preview, not applied</strong><p>{receipt ? plainCommitMessage(receipt) : 'A preview is waiting for your decision.'}</p><button type="button" className="m2m-btn m2m-btn-primary" onClick={() => { const result = state().confirmAgentStageStream(transaction.id); state().appendRailMessage('agent', result ? plainCommitMessage(result) : 'The proposal expired.'); }}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => { state().cancelAgentStageStream(transaction.id); state().appendRailMessage('agent', 'Proposal discarded. Your original document is unchanged.'); }}>Keep Current</button></div>}
-    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <article className={`m2m-agent-message ${entry.role === 'user' ? 'm2m-agent-user' : ''}`} key={entry.id}>{entry.role !== 'user' && <small><Sparkles size={11} />{entry.role === 'agent' ? 'CO-DIRECTOR' : 'SYSTEM'}</small>}{entry.text && <ChatMarkdown text={entry.text} isUser={entry.role === 'user'} />}{entry.openUiCode && <OpenUIRailCardRenderer openUiCode={entry.openUiCode} isStreaming={false} cardState={entry.cardState} onAction={(event) => onCardAction(entry.id, entry.openUiCode!, event)} />}</article>)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span>{statusLabel || 'Working...'}</div>}{planRetryBeat !== null && !isStreaming && <button type="button" className="m2m-btn" onClick={() => retryPlanBeatNow(planRetryBeat)}>Retry beat {planRetryBeat} (same model)</button>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void run(retryPrompt)}>Retry Provider Request</button>}{planAwaiting && plan?.status === 'building' && !isStreaming && (() => { const upcoming = plan.beats.find((beat) => beat.status === 'pending'); return <div className="m2m-agent-nextcard" role="status"><strong>✓ Beat {planAwaiting.n} of {plan.beats.length} — "{planAwaiting.title}" is on the canvas.</strong><div className="m2m-agent-nextcard-actions"><button type="button" className="m2m-btn m2m-btn-primary" onClick={continuePlan}>{upcoming ? `Next: build beat ${upcoming.n}` : 'Finish the film ✓'}</button><button type="button" className="m2m-btn" onClick={() => setPlanInputMode('revise')}>Revise plan</button></div><small>Happy with this beat? Go next — or type a correction below and we stay on this beat until you're happy with it.</small></div>; })()}</div>
+    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <RailEntryView key={entry.id} entry={entry} onAction={stableCardAction} />)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span>{statusLabel || 'Working...'}</div>}{planRetryBeat !== null && !isStreaming && <button type="button" className="m2m-btn" onClick={() => retryPlanBeatNow(planRetryBeat)}>Retry beat {planRetryBeat} (same model)</button>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void run(retryPrompt)}>Retry Provider Request</button>}{planAwaiting && plan?.status === 'building' && !isStreaming && (() => { const upcoming = plan.beats.find((beat) => beat.status === 'pending'); return <div className="m2m-agent-nextcard" role="status"><strong>✓ Beat {planAwaiting.n} of {plan.beats.length} — "{planAwaiting.title}" is on the canvas.</strong><div className="m2m-agent-nextcard-actions"><button type="button" className="m2m-btn m2m-btn-primary" onClick={continuePlan}>{upcoming ? `Next: build beat ${upcoming.n}` : 'Finish the film ✓'}</button><button type="button" className="m2m-btn" onClick={() => setPlanInputMode('revise')}>Revise plan</button></div><small>Happy with this beat? Go next — or type a correction below and we stay on this beat until you're happy with it.</small></div>; })()}</div>
     <form className="m2m-agent-input" onSubmit={(event) => { event.preventDefault(); const text = prompt.trim(); if (!text || isStreaming) return; setPrompt(''); void runDirectorTurn(text); }}><input className="m2m-input" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={planInputMode === 'paste' ? 'Paste your plan here...' : planInputMode === 'revise' ? 'What should change in the plan?' : plan?.status === 'draft' ? 'Type changes to revise the plan, or approve it above...' : 'Describe an idea, inspect a beat, or request a precise edit...'} /><button type="submit" className="m2m-btn m2m-btn-primary" disabled={isStreaming} aria-label="Send direction"><Send size={14} /></button></form>
   </div>;
 };
