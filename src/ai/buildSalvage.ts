@@ -151,6 +151,31 @@ export function humanizeRejection(reason: string): string {
  * beats (F2): complete `bN = Beat(...)`/`Scene(...)` statements whose
  * parentheses balance.
  */
+/**
+ * Owner-facing chat hygiene (v0.08.02): nothing technical reaches the chat —
+ * no raw JSON, no Zod issue dumps, no stack lines, no code fences full of
+ * payloads. Markdown the model wrote is preserved; only machine payloads are
+ * removed or translated (via humanizeRejection). Full fidelity stays in the
+ * flight log for diagnostics; chat gets plain language only.
+ */
+export function sanitizeOwnerText(text: string): string {
+  let value = String(text ?? '');
+  // A whole-message JSON payload is never chat copy.
+  const trimmed = value.trim();
+  if ((trimmed.startsWith('{') || trimmed.startsWith('[')) && trimmed.length > 2) {
+    try { JSON.parse(trimmed); return 'That draft could not be applied. No changes were made — try again, or ask for a smaller change.'; } catch { /* not pure JSON; continue cleaning */ }
+  }
+  // Drop fenced payload blocks (```json {…} ```) entirely.
+  value = value.replace(/```(?:json|openui[-\w]*)?\s*\n[\s\S]*?```/gi, (block) => (/[{[]/.test(block) ? '' : block));
+  // Schema/Zod dumps become plain language.
+  if (/"issues"|"code"\s*:\s*"|Unrecognized key|invalid_type|Number must be|String must be/i.test(value)) value = humanizeRejection(value);
+  // Stack-trace lines are never chat copy.
+  value = value.split('\n').filter((line) => !/^\s*at\s+[\w$.]+\s*\(/.test(line)).join('\n');
+  // Any remaining inline JSON object spans become words.
+  value = value.replace(/\{[^{}]*"[^{}]*\}/g, 'the details');
+  return value.replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000);
+}
+
 export function countCompleteBeatStatements(code: string): number {
   const starts = [...code.matchAll(/(?:^|\n)\s*[A-Za-z_$][\w$]*\s*=\s*(?:Beat|Scene)\s*\(/g)];
   let complete = 0;
