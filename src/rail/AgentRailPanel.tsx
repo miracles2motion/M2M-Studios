@@ -14,9 +14,10 @@ import { lintMotionDoc } from '../ops/lintMotionDoc';
 import { analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
 import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicLoop } from '../audio/openverseAudioClient';
 import { isVisionCapableModel, markEndpointTextOnly } from '../stage/captureStageSnapshot';
-import { useStudioStore } from '../store/studioStore';
+import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
-import { AI_PROVIDER_PRESETS, aspectRatioSchema, isDarkStageMood, type AIFlightEntry, type AspectRatio, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { AI_PROVIDER_PRESETS, aspectRatioSchema, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { extractOwnerDecision, guardFinishedBeats, isRetryableProviderError, buildHandoverPacket } from '../ai/continuity';
 import { ChatMarkdown } from './ChatMarkdown';
 
 export function enforceNonDestructivePatch(candidate: MotionDoc, base: MotionDoc, _prompt: string, confirmed = false): { doc: MotionDoc; rejected: boolean; reason: string } {
@@ -42,7 +43,7 @@ export function verifyAgentGeometryFulfillment(candidate: MotionDoc, base: Motio
 /** Historical API retained for callers; missing scenes are never fabricated. */
 export function enforceVectorSequencePostcondition(candidate: MotionDoc, _base: MotionDoc, _prompt: string): MotionDoc { return candidate; }
 
-interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
+interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
 const inspectSchema = z.object({ beatId: z.string(), frameProgress: z.number().min(0).max(1).default(0.55) }).strict();
 const digest = (value: string) => { let hash = 2166136261; for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619); return `fnv1a_${(hash >>> 0).toString(16)}`; };
 
@@ -91,8 +92,9 @@ export const AgentRailPanel: React.FC = () => {
     const project = state().activeProject!;
     const transactionId = state().beginAgentStageStream(); if (!transactionId) throw new Error('Open a project first.');
     if (echo) state().appendRailMessage('user', text);
+    const ownerDecision = extractOwnerDecision(text); if (ownerDecision) state().recordIntentDecision(ownerDecision);
     const replyId = state().appendRailCard({ text: '' });
-    const g: Generation = { id: crypto.randomUUID(), project, signature: JSON.stringify(project.doc), controller: new AbortController(), transactionId, replyId, attempt: 0, committing: false, loggedRequests: new Set() };
+    const g: Generation = { id: crypto.randomUUID(), project, signature: JSON.stringify(project.doc), controller: new AbortController(), transactionId, replyId, attempt: 0, committing: false, loggedRequests: new Set(), prompt: text };
     generationRef.current = g; setIsStreaming(true); setRetryPrompt(''); setStatusLabel('Preparing project context...');
     return g;
   };
@@ -113,15 +115,36 @@ export const AgentRailPanel: React.FC = () => {
       openUiParse: { validStatements: compiled?.telemetry.validStatements ?? 0, recoveredStatements: compiled?.telemetry.recoveredStatements ?? 0, syntaxWarnings: compiled?.telemetry.syntaxWarnings ?? [], unknownComponents: compiled?.telemetry.unknownComponents ?? [] },
       linterReactions: { autoHealed: compiled?.telemetry.autoHealed ?? [], rejectedOps: compiled?.telemetry.rejectedOps ?? [], autoRetryTriggered: false }, error: outcome.error, execution }, g.project.id);
   };
-  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false) => {
-    const available = discovered?.contextLength && discovered.contextLength > 0 ? discovered.contextLength - Math.ceil((system.length + text.length) / 3) - 512 : 24000;
-    const outcome: StreamOpenUIOutcome = available < 512 ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok, system, userPrompt: text, imageDataUrl, temperature: creative ? 0.7 : 0.35, maxOutputTokens: Math.max(512, Math.min(discovered?.maxOutputTokens ?? 16384, 24000, available)), signal: g.controller.signal,
-    onProgress: (ms) => { if (current(g)) setStatusLabel(`Waiting for ${provider.name} (${Math.round(ms / 1000)}s). Stop is available; partial work is not saved.`); },
-    onReasoning: (chars) => { if (current(g)) setStatusLabel(`${provider.name} is working (${chars.toLocaleString()} reasoning characters received).`); },
+  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }) => {
+    const activeByok = override?.byok ?? byok;
+    const activeDiscovered = override ? override.discoveredModel : discovered;
+    const activeProvider = AI_PROVIDER_PRESETS.find((item) => item.id === activeByok.providerId) ?? provider;
+    const available = activeDiscovered?.contextLength && activeDiscovered.contextLength > 0 ? activeDiscovered.contextLength - Math.ceil((system.length + text.length) / 3) - 512 : 24000;
+    const outcome: StreamOpenUIOutcome = available < 512 ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, temperature: creative ? 0.7 : 0.35, maxOutputTokens: Math.max(512, Math.min(activeDiscovered?.maxOutputTokens ?? 16384, 24000, available)), signal: g.controller.signal,
+    onProgress: (ms) => { if (current(g)) setStatusLabel(`Waiting for ${activeProvider.name} (${Math.round(ms / 1000)}s). Stop is available; partial work is not saved.`); },
+    onReasoning: (chars) => { if (current(g)) setStatusLabel(`${activeProvider.name} is working (${chars.toLocaleString()} reasoning characters received).`); },
     onText: (text) => { if (!current(g)) return; const parsed = parseCoDirectorStream(text); state().updateRailCard(g.replyId, { text: parsed.actionKind === 'none' ? parsed.replyText : 'Preparing a proposal. No changes have been applied yet.' }); },
     });
     g.lastAttempt = { outcome, system };
     return outcome;
+  };
+
+
+  const requestWithFailover = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false) => {
+    const first = await request(g, system, text, imageDataUrl, creative);
+    if (first.ok || !current(g) || !isRetryableProviderError(first)) return first;
+    const failedId = byok.providerId;
+    const candidate = state().failoverProvider(failedId);
+    if (!candidate) return first;
+    const fresh = state();
+    const profile = fresh.byokProfiles[candidate.providerId];
+    const discoveredModel = profile?.discoveredModels.find((model) => model.id === candidate.model);
+    const failedName = AI_PROVIDER_PRESETS.find((item) => item.id === failedId)?.name ?? failedId;
+    const nextName = AI_PROVIDER_PRESETS.find((item) => item.id === candidate.providerId)?.name ?? candidate.providerId;
+    g.failoverNote = `Provider failover: ${failedName} failed (${first.error?.code ?? `HTTP ${first.httpStatus ?? '?'}`}); this turn continued with ${nextName} (${candidate.model}). Project context is provider-agnostic, so no work was lost.`;
+    if (current(g)) setStatusLabel(`${failedName} unavailable — continuing with ${nextName}...`);
+    const second = await request(g, system, text, imageDataUrl, creative, { byok: fresh.byok, discoveredModel });
+    return second;
   };
 
   const resolveAudio = async (g: Generation, candidate: MotionDoc): Promise<{ doc: MotionDoc; note: string }> => {
@@ -164,9 +187,14 @@ export const AgentRailPanel: React.FC = () => {
       const pendingVoice = doc.beats.filter((beat) => beat.voiceoverLine?.trim() && !beat.voiceoverAudioDataUrl).length;
       if (pendingVoice) note = `${note ? `${note} ` : ''}Voiceover: ${pendingVoice} clip(s) still need synthesis — the final voice is not ready yet. Wait for synthesis to finish before playing or exporting, or the voice will be incomplete.`;
     }
+    if (g.failoverNote) note = note ? `${note} ${g.failoverNote}` : g.failoverNote;
+    const guard = guardFinishedBeats(g.project.doc, doc, ensureIntentLedger(g.project.intentLedger), g.prompt);
     if (!current(g)) throw new Error('The project changed or generation was cancelled. No late changes were applied.');
     g.committing = true;
-    const result = state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
+    const result = guard.blockedBeatIds.length
+      ? state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId, false, true)
+      : state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
+    if (guard.blockedBeatIds.length && result.status === 'pending-confirmation') note = `${note ? `${note} ` : ''}Continuity guard: this would wholesale-rebuild finished beat(s) ${guard.blockedBeatNames.join(', ')}, so it is held as a proposal — confirm only if you want those beats rebuilt.`;
     if (state().activeProject?.id === g.project.id) {
       const qa = lintMotionDoc(doc);
       state().updateRailCard(g.replyId, { text: `${result.message}${note ? `\n${note}` : ''}${result.status === 'committed' ? `\nTechnical advisory: ${qa.score}/100. Visual quality is not certified by this score.` : ''}`, openUiCode: '', cardState: result.status === 'committed' ? 'completed' : 'pending' });
@@ -201,12 +229,12 @@ export const AgentRailPanel: React.FC = () => {
         const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)) })
           : buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
         const instruction = [formatRecentRailHistory(g.project), `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
-        let outcome = await request(g, system, instruction, image, mode !== 'conversation');
+        let outcome = await requestWithFailover(g, system, instruction, image, mode !== 'conversation');
         if (!outcome.ok && image && [400, 415, 422].includes(outcome.httpStatus ?? 0) && current(g)) {
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
           markEndpointTextOnly(byok.providerId, byok.model); image = undefined; snapshot = snapshot ? { ...snapshot, source: 'none', hash: undefined } : undefined;
           const textSystem = buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
-          outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation');
+          outcome = await requestWithFailover(g, textSystem, instruction, undefined, mode !== 'conversation');
         }
         if (!outcome.ok || !current(g)) {
           const message = outcome.aborted || g.controller.signal.aborted ? 'Generation cancelled. No partial changes were applied.' : `Provider response not applied (${outcome.error?.code ?? 'request_failed'}): ${outcome.error?.message ?? 'The request did not complete.'}`;
@@ -346,7 +374,7 @@ export const AgentRailPanel: React.FC = () => {
 
   return <div className="m2m-agent-rail">
     <input ref={videoRef} type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={referenceUpload} />
-    <header className="m2m-agent-header"><span><Bot size={15} /> AI Co-Director <small>OpenUI</small></span><button type="button" className="m2m-btn" onClick={() => state().setProviderModalOpen(true)}><KeyRound size={12} />{canStream ? `${provider.id} - ${byok.model.split('/').pop()}` : 'BYOK Vault'}</button></header>
+    <header className="m2m-agent-header"><span><Bot size={15} /> AI Co-Director <small>OpenUI</small></span><span style={{ display: 'inline-flex', gap: '6px' }}><button type="button" className="m2m-btn" title="Copy a provider-agnostic handover packet (ledger, snapshot, history digest) — paste it into any provider to resume this project" onClick={() => { const project = state().activeProject; if (!project) return; const packet = buildHandoverPacket(project); void navigator.clipboard?.writeText(packet).catch(() => undefined); state().appendRailMessage('agent', `Handover packet copied to clipboard (also shown here). Paste it into any provider session to resume "${project.doc.title}" with full continuity:\n\n${packet}`); }}>Handover</button><button type="button" className="m2m-btn" onClick={() => state().setProviderModalOpen(true)}><KeyRound size={12} />{canStream ? `${provider.id} - ${byok.model.split('/').pop()}` : 'BYOK Vault'}</button></span></header>
     <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run(prompt.trim() || `Propose an original film about ${activeProject.doc.title}`, 'storyboard')}><Clapperboard size={12} />Storyboard Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Directions</button></div>
     {(isStreaming || statusLabel) && <div className="m2m-agent-status" role="status"><span>{statusLabel || 'Working on a proposal. No partial changes are saved.'}</span>{isStreaming && <button className="m2m-btn" type="button" onClick={() => stop()}><Square size={10} />Stop</button>}</div>}
     {transaction?.pending && <div className="m2m-agent-confirm" role="status"><strong>Replacement preview, not applied</strong><p>{receipt?.message}</p><button type="button" className="m2m-btn m2m-btn-primary" onClick={() => { const result = state().confirmAgentStageStream(transaction.id); state().appendRailMessage('agent', result?.message ?? 'The proposal expired.'); }}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => { state().cancelAgentStageStream(transaction.id); state().appendRailMessage('agent', 'Proposal discarded. Your original document is unchanged.'); }}>Keep Current</button></div>}

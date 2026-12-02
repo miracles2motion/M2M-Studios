@@ -31,6 +31,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
   const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const selectBeat = useStudioStore((s) => s.selectBeat);
+  const intentLedger = useStudioStore((s) => s.activeProject?.intentLedger);
+  const setBeatProgress = useStudioStore((s) => s.setBeatProgress);
   const seekTo = useStudioStore((s) => s.seekTo);
   const addBeatAfterSelected = useStudioStore((s) => s.addBeatAfterSelected);
   const duplicateSelectedBeat = useStudioStore((s) => s.duplicateSelectedBeat);
@@ -412,6 +414,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                 >
                   {beat.durationSec.toFixed(1)}s
                 </span>
+                {(() => { const status = intentLedger?.beats.find((entry) => entry.beatId === beat.id)?.status ?? 'planned'; const next = status === 'planned' ? 'in-progress' : status === 'in-progress' ? 'done' : status === 'done' ? 'owner-approved' : 'planned'; const color = status === 'owner-approved' ? 'var(--m2m-accent)' : status === 'done' ? 'var(--m2m-success-text)' : status === 'in-progress' ? 'var(--m2m-warn)' : 'var(--m2m-text-muted)'; return (<span role="button" tabIndex={0} title={`Progress: ${status}. Click to mark ${next}.`} onClick={(event) => { event.stopPropagation(); setBeatProgress(beat.id, next as typeof status); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.stopPropagation(); setBeatProgress(beat.id, next as typeof status); } }} style={{ fontSize: '9px', fontWeight: 700, letterSpacing: '0.04em', color, border: `1px solid ${color}`, borderRadius: '999px', padding: '1px 6px', whiteSpace: 'nowrap', cursor: 'pointer', flexShrink: 0 }}>{status === 'owner-approved' ? '🔒 APPROVED' : status.toUpperCase()}</span>); })()}
               </div>
 
               <div

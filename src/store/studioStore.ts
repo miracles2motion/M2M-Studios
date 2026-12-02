@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
+import { resolveFailoverCandidate } from '../ai/continuity';
 import { isRetiredAsset, validateNewAuthoring } from '../ops/creationPolicy';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { synchronizeVectorSymbols } from '../vector/vectorScene';
@@ -27,6 +28,7 @@ import { redactSecrets } from '../persist/redactSecrets';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
   AI_PROVIDER_PRESETS,
+  ensureIntentLedger,
   motionDocSchema,
   normalizeMotionDoc,
   resolvePixelDimensions,
@@ -37,6 +39,8 @@ import {
   type DiscoveredModel,
   type MotionDoc,
   type ProjectRecord,
+  type IntentLedger,
+  type BeatProgressStatus,
   type RenderDiagnosticEntry,
   type StageLayer,
   type UIInteractionEvent,
@@ -547,6 +551,11 @@ export interface StudioState {
     }>
   ) => void;
   setProjectBlueprint: (blueprint: { shotsSummary: string; approved: boolean }) => void;
+  updateIntentLedger: (patch: Partial<IntentLedger>) => void;
+  setBeatProgress: (beatId: string, status: BeatProgressStatus, note?: string) => void;
+  recordIntentDecision: (summary: string, rejected?: string) => void;
+  syncIntentAfterCommit: (changedBeatIds: string[], note: string) => void;
+  failoverProvider: (failedProviderId: string) => { providerId: string; model: string } | null;
   recordUIEvent: (event: string, detail?: Record<string, unknown>) => void;
   recordAIFlight: (entry: AIFlightEntry, projectId?: string) => void;
   recordRenderDiagnostic: (entry: RenderDiagnosticEntry) => void;
@@ -2242,6 +2251,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       listProjects().then((list) => set({ projects: list }))
     );
     get().recordUIEvent(`doc_${actionName}`, { summary, qaScore: qa.score });
+    // Phase 5.5: committed work advances the ledger (owner-approved beats keep their status).
+    const changedBeatIds = normalized.beats.filter((beat) => JSON.stringify(beat) !== JSON.stringify(tx.baseDoc.beats.find((item) => item.id === beat.id))).map((beat) => beat.id);
+    if (changedBeatIds.length) get().syncIntentAfterCommit(changedBeatIds, summary);
     return get().agentLastReceipt!;
   },
 
@@ -2318,9 +2330,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setProjectBlueprint: (blueprint) => {
     const proj = get().activeProject;
     if (!proj) return;
+    // Phase 5.5: an approved plan becomes durable intent — goal + decision in the ledger.
+    let intentLedger = ensureIntentLedger(proj.intentLedger);
+    if (blueprint.approved) {
+      const summary = redactSecrets(blueprint.shotsSummary);
+      intentLedger = {
+        ...intentLedger,
+        goal: intentLedger.goal || summary.slice(0, 500),
+        decisions: [...intentLedger.decisions, { id: `dec_${Date.now().toString(36)}`, summary: `Plan approved: ${summary.slice(0, 200)}`, at: Date.now() }].slice(-50),
+        updatedAt: Date.now(),
+      };
+    }
     const updated: ProjectRecord = {
       ...proj,
       updatedAt: Date.now(),
+      intentLedger,
       blueprint: {
         shotsSummary: redactSecrets(blueprint.shotsSummary),
         approved: blueprint.approved,
@@ -2329,6 +2353,64 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     };
     set({ activeProject: updated });
     void saveProject(updated);
+  },
+
+  updateIntentLedger: (patch) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const ledger = ensureIntentLedger(proj.intentLedger);
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), intentLedger: { ...ledger, ...patch, updatedAt: Date.now() } };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  setBeatProgress: (beatId, status, note) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const ledger = ensureIntentLedger(proj.intentLedger);
+    const existing = ledger.beats.find((entry) => entry.beatId === beatId);
+    const beats = existing
+      ? ledger.beats.map((entry) => (entry.beatId === beatId ? { ...entry, status, note: note ?? entry.note } : entry))
+      : [...ledger.beats, { beatId, status, note: note ?? '' }];
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), intentLedger: { ...ledger, beats, updatedAt: Date.now() } };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  recordIntentDecision: (summary, rejected) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const ledger = ensureIntentLedger(proj.intentLedger);
+    const decisions = [...ledger.decisions, { id: `dec_${Date.now().toString(36)}`, summary: summary.slice(0, 400), ...(rejected ? { rejected: rejected.slice(0, 400) } : {}), at: Date.now() }].slice(-50);
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), intentLedger: { ...ledger, decisions, updatedAt: Date.now() } };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  syncIntentAfterCommit: (changedBeatIds, note) => {
+    const proj = get().activeProject;
+    if (!proj || !changedBeatIds.length) return;
+    const ledger = ensureIntentLedger(proj.intentLedger);
+    const beats = [...ledger.beats];
+    for (const beatId of changedBeatIds) {
+      const idx = beats.findIndex((entry) => entry.beatId === beatId);
+      if (idx >= 0) {
+        if (beats[idx].status !== 'owner-approved') beats[idx] = { ...beats[idx], status: 'done', note: note.slice(0, 300) };
+      } else beats.push({ beatId, status: 'done', note: note.slice(0, 300) });
+    }
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), intentLedger: { ...ledger, beats, updatedAt: Date.now() } };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  failoverProvider: (failedProviderId) => {
+    const candidate = resolveFailoverCandidate(get().byokProfiles, failedProviderId, AI_PROVIDER_PRESETS.map((preset) => preset.id));
+    if (!candidate) return null;
+    get().selectByokProvider(candidate.providerId);
+    const profile = get().byokProfiles[candidate.providerId];
+    if (profile && profile.model !== candidate.model) get().updateByok({ model: candidate.model });
+    get().recordUIEvent('byok_provider_failover', { from: failedProviderId, to: candidate.providerId, model: candidate.model });
+    return candidate;
   },
 
   recordUIEvent: (event, detail) => {

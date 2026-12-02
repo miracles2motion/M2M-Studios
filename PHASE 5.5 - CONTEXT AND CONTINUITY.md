@@ -26,34 +26,34 @@ features will stand on — nor Phase 10's full autonomy loop.
 
 ## Engineering Checklist
 
-- [ ] **Intent & Progress Ledger** persisted in the project record: goal, beat plan with
+- [x] **Intent & Progress Ledger** — `intentLedgerSchema` on the project record (`src/types/motionDoc.ts`); rendered into every turn by `formatIntentLedger` ahead of rail history; auto-synced after committed turns (`syncIntentAfterCommit`), seeded on plan approval, decisions captured from explicit owner markers. (v0.07.90) persisted in the project record: goal, beat plan with
       per-beat status (planned / in-progress / done / owner-approved), decisions
       (brand, palette, typography, illustration style; rejected alternatives), open
       questions. Updated deterministically after every committed/rejected turn (plus
       agent-declared plan updates validated by the executor); rendered into turn context
       ahead of raw rail history.
-- [ ] **Resume protocol**: at turn start the agent loads ledger → scene snapshot → rail
+- [x] **Resume protocol** — `resumeTarget` + RESUME PROTOCOL prompt block names the resumed beat; `guardFinishedBeats` holds wholesale rebuilds of done/owner-approved beats as confirmable proposals (scoped edits free, override words unblock); beat status is owner-settable via TimelineDock chips. (v0.07.90): at turn start the agent loads ledger → scene snapshot → rail
       digest; "continue" requires it to name the beat it resumes. Executor guard:
       wholesale replacement/rebuild of a `done`/`owner-approved` beat requires owner
       confirmation (same class as destructive-op confirmation); partial scoped edits
       remain free. Beat approval is owner-settable in the UI.
-- [ ] **Failure memory**: agent-readable digest of `aiFlightLog` (recent failures:
+- [x] **Failure memory** — `buildFailureDigest` distills `aiFlightLog` (construction, reason, frequency, recovery) into the prompt with the when-stuck playbook (inspect → digest → smaller scoped edit → ask with options). (v0.07.90): agent-readable digest of `aiFlightLog` (recent failures:
       operation, validation reason, provider/model, preserved state) injected when the
       current request touches the same beat/operation; when-stuck playbook in the agent
       contract (inspect beat → consult failure digest → smaller scoped edit → ask owner
       with concrete options). Never claim a retry happened that didn't.
-- [ ] **Provider handover packet**: single canonical context assembly (ledger + snapshot
+- [x] **Provider handover packet** — `buildHandoverPacket` (ledger + snapshot + history digest + brief), Handover button in the AI rail; `requestWithFailover` retries once on 429/timeout/5xx with the next configured provider and the identical packet; receipts record the switch (`failoverNote`). (v0.07.90): single canonical context assembly (ledger + snapshot
       + history digest + design brief) used for every provider; on `provider_rate_limited`
       / timeout-class failures, offer (or, when the owner has enabled it, perform) failover
       to the next configured provider with the identical packet. Receipts record: provider
       switched, point of failure, what resumed. Atomic transactions guarantee no
       half-applied work crosses providers (existing guarantee, now tested end-to-end).
-- [ ] **Context budgeting & compaction**: rail older than the live window is distilled
+- [x] **Context budgeting & compaction** — `summarizeRailHistory` replaces raw 20-turn/14k truncation: approvals and explicit decisions preserved as digest lines, recent turns verbatim within budget, older turns compacted (count disclosed by construction in the digest header). (v0.07.90): rail older than the live window is distilled
       into ledger decisions (structured note-taking) instead of raw truncation; per-model
       token budgets wired from discovered capability limits; stale tool/inspection results
       cleared before decisions. Compaction preserves decisions and failures verbatim —
       never paraphrases them away (field critique: compaction preserves errors too).
-- [ ] **Cross-session durability**: ledger + failure digest persist in IndexedDB with the
+- [x] **Cross-session durability** — ledger persists in IndexedDB (`db.ts` sanitize with schema validation), travels through export/import (`projectJson.ts`), older records filled read-side via `ensureIntentLedger`. (v0.07.90): ledger + failure digest persist in IndexedDB with the
       project and travel through export/import (project-scoped, redacted as today).
 
 ## Acceptance Criteria
@@ -79,3 +79,7 @@ Fixture: "Continuity Lab" scripted project exercising the six scenarios; determi
 parts (ledger writes, guards, packet assembly) unit-tested; provider parts tested with
 mocked transports incl. a 429 failover chain. Full verification + production build, then
 one acceptance handoff.
+
+## Engineering Completion Record (v0.07.90)
+
+Implemented and verified: `src/ai/continuity.ts` (pure core), store actions, prompt/rail wiring, TimelineDock status chips, Continuity Lab fixture (QA 100/100), `src/__tests__/phase55Continuity.test.ts` (11 tests covering all six acceptance scenarios at the deterministic layer, incl. mocked 429 failover selection). Owner acceptance in-product remains the closing gate per the Phase Gate Rule.

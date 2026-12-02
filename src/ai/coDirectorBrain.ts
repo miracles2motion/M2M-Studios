@@ -1,10 +1,11 @@
+import { buildFailureDigest, formatIntentLedger, isContinueRequest, resumeTarget, summarizeRailHistory } from './continuity';
 import { buildMotionStageSystemPrompt, extractOpenUICodeAndReasoning } from '../openui/motionStageLibrary';
 import { buildStoryboardSystemPrompt } from '../openui/chatRailLibrary';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import { getSafeZoneEnvelope } from '../ops/safeZoneEngine';
 import { compactProperties } from './studioEdits';
 import { recommendStudioVoiceForDoc } from '../audio/voiceCatalog';
-import { stageLayerSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { ensureIntentLedger, stageLayerSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 
 export type CoDirectorActionKind = 'none' | 'stage' | 'storyboard' | 'directions' | 'inspect';
 export interface ParsedCoDirectorTurn { replyText: string; actionKind: CoDirectorActionKind; openUiCode: string; inCodeBlock: boolean; reasoningCharsStripped: number; validationError?: string }
@@ -75,11 +76,12 @@ export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | nul
 }
 
 export function formatRecentRailHistory(project: ProjectRecord, maxTurns = 20): string {
-  const turns = project.rail.filter((entry) => entry.role === 'user' || entry.role === 'agent').slice(-maxTurns);
-  let remaining = 14000;
-  const selected: string[] = [];
-  for (const entry of [...turns].reverse()) { const text = `${entry.role.toUpperCase()}: ${entry.text.slice(0, 3500)}`; if (text.length > remaining) break; selected.unshift(text); remaining -= text.length; }
-  return [project.blueprint?.approved ? `Approved design intent: ${project.blueprint.shotsSummary.slice(0, 5000)}` : '', ...selected].filter(Boolean).join('\n\n') || '(No conversation yet.)';
+  void maxTurns;
+  // Phase 5.5: structured compaction instead of raw truncation. Approvals and
+  // explicit decisions are always preserved as digest lines; recent turns stay
+  // verbatim within budget. Nothing is silently dropped — see summarizeRailHistory.
+  const summary = summarizeRailHistory(project.rail.filter((entry) => entry.role === 'user' || entry.role === 'agent'), 7000);
+  return [project.blueprint?.approved ? `Approved design intent: ${project.blueprint.shotsSummary.slice(0, 3000)}` : '', summary.text].filter(Boolean).join('\n\n') || '(No conversation yet.)';
 }
 
 export function buildCoDirectorSystemPrompt(opts: { project: ProjectRecord; selectedBeatId: string | null; selectedLayerId: string | null; userPrompt?: string; hasVisionImageAttached?: boolean; snapshotDescription?: string }): string {
@@ -99,6 +101,9 @@ export function buildCoDirectorSystemPrompt(opts: { project: ProjectRecord; sele
     'Safety: preserve persistent IDs, unrelated properties, uploaded media, locked content and approved intent. Scoped replacements are supported through explicit operations and owner confirmation, not magic deletion words. Use the exact target IDs. Do not emit arbitrary JavaScript or external resources.',
     buildDurationPacingContract(parseRequestedFilmDurationSec(userPrompt)) ?? '',
     parseRequestedBeatCount(userPrompt, project.doc.beats.length) ? `Expected final beat count: ${parseRequestedBeatCount(userPrompt, project.doc.beats.length)}. Complete every referenced beat; do not report partial content as fulfilled.` : '',
+    formatIntentLedger(ensureIntentLedger(project.intentLedger), project.doc),
+    buildFailureDigest(project.aiFlightLog),
+    isContinueRequest(userPrompt) ? (() => { const target = resumeTarget(ensureIntentLedger(project.intentLedger), project.doc); return target ? `RESUME PROTOCOL: the owner said "continue". Resume beat "${target.beatName}" (${target.beatId}, status ${target.status}) — the first unfinished beat. Do not restart finished beats; if everything is done, say so and ask what to change.` : 'RESUME PROTOCOL: the owner said "continue" but every beat is done or owner-approved. Do not rebuild anything; summarize status and ask what to change.'; })() : '',
     buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: buildSceneAwarenessSnapshot(project.doc, selectedBeatId, selectedLayerId, userPrompt), lockedSummary: [] }),
     /\b(storyboard|plan|blueprint)\b/i.test(userPrompt) ? buildStoryboardSystemPrompt({ aspectRatio: project.doc.format.aspectRatio, renderMode: project.doc.renderMode }) : '',
   ].filter(Boolean).join('\n\n');

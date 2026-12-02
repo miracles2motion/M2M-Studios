@@ -12,13 +12,13 @@ import { measureLayerSafeBox, fitDocToSafeZone, auditDocSafeZone } from '../ops/
 import { appendProjectFlight, getProject, saveProject } from '../persist/db';
 import { useStudioStore } from '../store/studioStore';
 import { isVisionCapableModel } from '../stage/captureStageSnapshot';
-import { motionDocSchema, stageLayerSchema, type AIFlightEntry, type ProjectRecord, type StageLayer } from '../types/motionDoc';
+import { createEmptyIntentLedger, motionDocSchema, stageLayerSchema, type AIFlightEntry, type ProjectRecord, type StageLayer } from '../types/motionDoc';
 import { measureVectorInkBox } from '../vector/vectorBounds';
 
 const layer = (id: string, properties: Partial<StageLayer> = {}) => stageLayerSchema.parse({ id, kind: 'vector', name: id, vectorPrimitive: 'circle', x: 50, y: 50, widthPct: 20, entrance: 'none', ...properties });
 const document = (layers = [layer('art')]) => motionDocSchema.parse({ title: 'Owner project', format: { aspectRatio: '16:9' }, beats: [{ id: 'scene', role: 'mechanism', durationSec: 8, layers }], audio: { soundPack: 'silent', musicBed: 'none', sfxEnabled: false, musicEnabled: false } });
 let sequence = 0;
-const project = (doc = document()): ProjectRecord => ({ id: `creativity-${++sequence}`, createdAt: 1, updatedAt: 1, doc, rail: [], opLog: [], aiFlightLog: [] });
+const project = (doc = document()): ProjectRecord => ({ id: `creativity-${++sequence}`, createdAt: 1, updatedAt: 1, doc, rail: [], opLog: [], aiFlightLog: [], intentLedger: createEmptyIntentLedger() });
 const state = () => useStudioStore.getState();
 function activate(record = project()) {
   useStudioStore.setState({ activeProject: record, selectedBeatId: record.doc.beats[0].id, selectedLayerId: record.doc.beats[0].layers[0]?.id ?? null, selectedLayerIds: record.doc.beats[0].layers.map((item) => item.id), undoStack: [], redoStack: [], agentStageTransaction: null, agentPreviewDoc: null, agentLastReceipt: null, vectorError: '', dragStartDocSnapshot: null, isPlaying: false, uiInteractionLog: [], renderDiagnostics: [] });
