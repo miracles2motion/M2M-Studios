@@ -79,7 +79,7 @@ describe('Word-timed type (Phase 7)', () => {
     expect(timings[timings.length - 1]).toBeLessThan(3.4);
   });
 
-  it('floor stamps estimated sync on narration-carrying text and deals CTA confetti exactly once', () => {
+  it('floor stamps estimated sync on narration-carrying text and deals NO confetti, ever', () => {
     const doc = launchDoc();
     // Phase 8 casting rule: a mascot is dealt only on an explicit character
     // request (an "AI assistant agent" product alone no longer deals one).
@@ -92,10 +92,23 @@ describe('Word-timed type (Phase 7)', () => {
     expect(synced.wordTimingSource).toBe('estimated');
     expect(synced.entrance).toBe('wordStagger');
     expect(synced.wordTimingsSec?.length).toBe(7);
-    expect(floor.particlesDealt).toBe(1);
+    // Owner directive 2026-12-02: confetti appears only when the owner asks
+    // for it. The floor must never deal a burst — not on the CTA, not once.
+    expect(floor.doc.beats.every((beat) => beat.layers.every((layer) => !layer.particleBurst))).toBe(true);
     const again = applyLaunchFloor(floor.doc, brief);
-    expect(again.particlesDealt).toBe(0);
     expect(again.wordSyncedBeats).toBe(0);
+    expect(again.doc.beats.every((beat) => beat.layers.every((layer) => !layer.particleBurst))).toBe(true);
+  });
+
+  it('an owner-asked burst authored on a layer survives the floor untouched', () => {
+    const doc = launchDoc();
+    const ctaText = doc.beats[2].layers.find((layer) => layer.id === 'b3-t')!;
+    ctaText.particleBurst = { kind: 'confetti', count: 40, startSec: 1, durationSec: 1.5, spreadPct: 24, seed: 42 };
+    const brief = draftCreativeBrief(doc, 'launch film for an AI assistant agent');
+    const floor = applyLaunchFloor(doc, brief);
+    const kept = floor.doc.beats[2].layers.find((layer) => layer.id === 'b3-t')!;
+    expect(kept.particleBurst).toEqual({ kind: 'confetti', count: 40, startSec: 1, durationSec: 1.5, spreadPct: 24, seed: 42 });
+    expect(floor.doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.particleBurst).length).toBe(1);
   });
 
   it('briefs without a character story deal no mascot', () => {
@@ -131,6 +144,11 @@ describe('Launch trait benchmark (Phase 7)', () => {
       { operation: 'setDeviceScene', targetIds: ['b2'], options: { device: { scene: 'approval', title: 'Allow Pom to order tulips?', price: '$38.00' } } },
     ]);
     doc = applyLaunchFloor(doc, brief).doc;
+    // The floor deals no confetti (owner directive); a celebration the owner
+    // asked for is authored on the hero layer and still counts as a trait.
+    expect(doc.beats.every((beat) => beat.layers.every((layer) => !layer.particleBurst))).toBe(true);
+    const hero = doc.beats[2].layers.find((layer) => layer.groupId === 'mascot')!;
+    hero.particleBurst = { kind: 'confetti', count: 72, startSec: 1.2, durationSec: 1.9, spreadPct: 30, seed: 7 };
     const traits = scoreLaunchTraits(doc);
     expect(traits.mascotBeats).toBe(3);
     expect(traits.deviceBeats).toBe(1);

@@ -97,8 +97,18 @@ describe('"Complete all beats" is finish-the-plan intent', () => {
   it('matches completion phrasings', () => {
     for (const t of ['Complete all beats', 'complete all beats', 'finish the rest', 'build everything', 'do them all', 'Complete all beats please']) expect(isCompletePlanRequest(t)).toBe(true);
   });
+  it('matches the owner phrasings from the Wisp session that used to fall through to wholesale off-plan builds', () => {
+    for (const t of [
+      'Complete the project',
+      'Complete',
+      'complete the project one beat at a time',
+      "Can you complete the project one beat at a time you are in auto mode for god's sake",
+      'please build it beat by beat',
+      'finish the film',
+    ]) expect(isCompletePlanRequest(t)).toBe(true);
+  });
   it('does not match continue, edits, or plan revision talk', () => {
-    for (const t of ['next', 'continue', 'change beat 2', 'make the title bigger', 'complete the title text', '']) expect(isCompletePlanRequest(t)).toBe(false);
+    for (const t of ['next', 'continue', 'change beat 2', 'make the title bigger', 'complete the title text', '', 'make beat 2 one beat at a time slower']) expect(isCompletePlanRequest(t)).toBe(false);
   });
 });
 
