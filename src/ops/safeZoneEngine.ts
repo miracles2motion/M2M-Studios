@@ -279,6 +279,20 @@ export interface LayerSafeViolation {
   reasons: string[];
 }
 
+/**
+ * Deliberate edge bleed: pure artwork (vector/shape scenery — floors,
+ * columns, halos) whose box crosses the canvas frame edge is a design
+ * choice, not a safe-zone defect. Reading content (text/metric/widget)
+ * is never bleed-exempt: words leaving the frame are a real defect.
+ * (Owner incident, camera-test-reel: a bleeding floor + edge columns lit
+ * the amber "Fit Safe (3)" alarm, and one click scattered the scene.)
+ */
+const BLEED_ARTWORK_KINDS = new Set(['vector', 'shape']);
+export function isDeliberateBleed(layer: StageLayer, box: LayerSafeMeasurement): boolean {
+  if (!BLEED_ARTWORK_KINDS.has(layer.kind)) return false;
+  return box.left < -0.05 || box.right > 100.05 || box.top < -0.05 || box.bottom > 100.05;
+}
+
 export interface SafeZoneAuditResult {
   envelope: SafeZoneEnvelope;
   violations: LayerSafeViolation[];
@@ -297,6 +311,7 @@ export function auditBeatSafeZone(
   for (const layer of beat.layers) {
     const box = measureLayerSafeBox(layer, aspectRatio);
     if (!box.isOutsideSafeZone) continue;
+    if (isDeliberateBleed(layer, box)) continue; // scenery leaving the frame on purpose
 
     const reasons: string[] = [];
     if (box.overflowLeft > 0.45) {
@@ -369,6 +384,12 @@ function clampSingleLayerToSafeEnvelope(
 ): { layer: StageLayer; changed: boolean; resized: boolean } {
   let next: StageLayer = { ...layer };
   let resized = false;
+
+  // Deliberate edge bleed is never "fitted": dragging a floor or column
+  // fully inside the margins destroys the scenery the owner composed.
+  if (isDeliberateBleed(layer, measureLayerSafeBox(layer, env.aspectRatio))) {
+    return { layer, changed: false, resized: false };
+  }
 
   const maxAllowedW = env.widthPct - 0.8;
   const maxAllowedH = env.heightPct - 0.8;
@@ -734,12 +755,27 @@ export function fitDocToSafeZone(
         };
       }) };
     }
-    if (res.changedLayers > 0) {
-      changedBeats++;
-      changedLayers += res.changedLayers;
-      resizedLayers += res.resizedLayers;
-      notes.push(...res.notes.map((n) => `Beat ${idx + 1}: ${n}`));
-    }
+    // Never-worse, never-scatter gate (owner incident, camera-test-reel):
+    // adopt a beat's fit only when violations do not increase AND no
+    // bystander layer (one that was not violating) is dragged more than
+    // 15 points. Violating layers themselves may travel as far as they
+    // must to become readable. The old code applied any change blindly:
+    // one click let the group-sync canonise a bleeding floor's 26.9pt
+    // clamp as a whole-scene translation and left MORE violations (3 -> 5).
+    const beforeAudit = auditBeatSafeZone(beat, doc.format.aspectRatio, idx);
+    const afterViolations = auditBeatSafeZone(fittedBeat, doc.format.aspectRatio, idx).violationCount;
+    const violatorIds = new Set(beforeAudit.violations.map((violation) => violation.layerId));
+    const bystanderShift = fittedBeat.layers.reduce((max, layer, li) => {
+      const orig = beat.layers[li];
+      if (!orig || violatorIds.has(layer.id)) return max;
+      return Math.max(max, Math.abs(layer.x - orig.x), Math.abs(layer.y - orig.y));
+    }, 0);
+    const adopt = res.changedLayers > 0 && afterViolations <= beforeAudit.violationCount && bystanderShift <= 15;
+    if (!adopt) return beat;
+    changedBeats++;
+    changedLayers += res.changedLayers;
+    resizedLayers += res.resizedLayers;
+    notes.push(...res.notes.map((n) => `Beat ${idx + 1}: ${n}`));
     return fittedBeat;
   });
 

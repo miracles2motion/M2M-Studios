@@ -1931,10 +1931,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   ? '1px solid var(--m2m-border-accent)'
                   : undefined,
             }}
-            title={
+              title={
               docSafeAudit.violationCount > 0
-                ? `${docSafeAudit.violationCount} element(s) extend outside ${doc.format.aspectRatio} Safe Zone — Click to auto-fit & resize everything inside Safe Zone!`
-                : `All elements fit inside ${doc.format.aspectRatio} Safe Zone — Click anytime to re-fit & balance`
+                ? `${docSafeAudit.violationCount} element(s) outside the ${doc.format.aspectRatio} safe zone — click to gently nudge them inside. Scenery that bleeds off the frame edges on purpose is left alone.`
+                : `Everything readable sits inside the ${doc.format.aspectRatio} safe zone.`
             }
             onClick={() => {
               fitSafeZone('all', true, 'user');
