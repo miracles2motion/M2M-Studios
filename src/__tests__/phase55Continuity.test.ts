@@ -6,6 +6,8 @@ import {
 } from '../ai/continuity';
 import { buildCoDirectorSystemPrompt, formatRecentRailHistory } from '../ai/coDirectorBrain';
 import { createStarterProjectRecord } from '../data/starterProjects';
+import { saveProject } from '../persist/db';
+import { useStudioStore } from '../store/studioStore';
 import { buildProjectJsonExport, importProjectJson } from '../export/projectJson';
 import { ensureIntentLedger, projectRecordSchema, type AIFlightEntry, type ProjectRecord, type RailEntry } from '../types/motionDoc';
 
@@ -32,6 +34,20 @@ describe('Phase 5.5 — Intent & Progress Ledger', () => {
     const imported = importProjectJson(JSON.stringify(exported));
     expect(imported.intentLedger?.goal).toContain('durable continuity');
     expect(imported.intentLedger?.beats.find((b) => b.beatId === 'c-beat-3')?.status).toBe('in-progress');
+  });
+});
+
+describe('Phase 5.5 — Pre-ledger backfill (owner export diagnosis, v0.07.92)', () => {
+  it('reopening a pre-ledger project reconstructs honest beat progress from the op log', async () => {
+    const record = lab();
+    const legacy: ProjectRecord = { ...record, intentLedger: { goal: '', beats: [], decisions: [], openQuestions: [], updatedAt: 0 }, opLog: [{ id: 'op1', at: 1, source: 'agent', action: 'agent_explicit_edit', summary: 'built', qaScoreAfter: 90 }] };
+    await saveProject(legacy);
+    const ok = await useStudioStore.getState().openProject(legacy.id);
+    expect(ok).toBe(true);
+    const ledger = useStudioStore.getState().activeProject?.intentLedger;
+    expect(ledger?.beats.length).toBe(record.doc.beats.length);
+    expect(ledger?.beats[0].status).toBe('done');
+    expect(ledger?.beats[0].note).toContain('Backfilled on open');
   });
 });
 

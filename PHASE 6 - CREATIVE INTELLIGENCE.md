@@ -94,3 +94,10 @@ weak/cheap. Pass bar, per film:
 ## Engineering Completion Record (v0.07.91)
 
 Deterministic creative core implemented and verified per the checklist above. Outstanding by design/owner-gate: reference grounding from arbitrary film looks, dedicated brief editor/re-deal UI, and the live multi-provider weak-model acceptance (needs owner API providers; harness + mocked tests shipped). Phase Gate Rule: owner acceptance closes the phase.
+
+## Post-Release Fix (v0.07.92) — Owner Export Diagnosis
+
+Owner export `what-s-an-api-a-newbie-s-guide` (built 2026-12-02 on v0.07.91, meta-ai/muse-ember-1.0) proved the brief only engaged on the storyboard path: the free-form build had no brief, no dealers, no Creative QA (Design Verification measured the committed film at 52/100 — zero vector illustration, one repeated shell, no motion), and the owner's delete-and-recreate died on `output_truncated` with no recovery. Fixes shipped in v0.07.92:
+- **Lazy brief**: every agent turn drafts + persists a Creative Brief first when none exists, so prompt/enforcement/Creative QA engage on all paths. Late-drafted briefs derive palette from the existing film (never recolor committed work); tech explainers classify to the new `explainer-diagram` skill pack.
+- **Truncation recovery**: `output_truncated` retries once with a scoped first-part instruction; the receipt marks remaining beats in-progress and tells the owner to say "continue"; a second truncation fails with explicit beat-by-beat guidance. No partial work is ever applied.
+- **Ledger backfill on open** (Phase 5.5): pre-ledger projects reconstruct beat progress from the committed op log on first reopen.

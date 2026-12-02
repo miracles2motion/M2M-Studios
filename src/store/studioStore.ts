@@ -731,7 +731,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     const rawNormalizedDoc = normalizeMotionDoc(proj.doc);
     const normalizedDoc = rawNormalizedDoc;
-    const normalized: ProjectRecord = { ...proj, doc: normalizedDoc };
+    let normalized: ProjectRecord = { ...proj, doc: normalizedDoc };
+    // Phase 5.5 backfill: projects built before the ledger existed open with an empty
+    // ledger; reconstruct honest progress from the committed record (beats exist and
+    // were committed by the agent) so resume/guard work from the first reopen.
+    const ledgerNow = ensureIntentLedger(normalized.intentLedger);
+    if (!ledgerNow.beats.length && normalized.doc.beats.length && normalized.opLog.some((entry) => entry.source === 'agent')) {
+      normalized = { ...normalized, intentLedger: { ...ledgerNow, beats: normalized.doc.beats.map((beat) => ({ beatId: beat.id, status: 'done' as const, note: 'Backfilled on open — built before the intent ledger existed.' })), updatedAt: Date.now() } };
+      void saveProject(normalized);
+    }
     if (normalizedDoc !== rawNormalizedDoc) {
       void saveProject(normalized);
     }
