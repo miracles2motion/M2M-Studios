@@ -198,3 +198,35 @@ truncating provider completing a 12-beat film), full gates, owner acceptance.
 - Phase gates: full automated verification per phase; owner in-product
   acceptance closes each phase. Gamdom remains a benchmark, not a promise of
   photoreal 3D.
+
+---
+
+## Implementation Record — Phases 8–10 Built (v0.08.00)
+
+- **Prerequisite build-salvage (v0.07.98, commit 64b37f7):** F1 duration
+  rescale, F2 truncation salvage into bounded auto-continue, F3 humanized
+  rejections. See `EXPORT FAILURE DIAGNOSIS - v0.07.97 Wisp Build Attempts.md`.
+- **Phase 8 (v0.07.99, commit cfccfa0):** `src/ai/rigLibrary.ts` (9 built-in
+  rigs incl. Phase 9 props), rig schemas + `rig_anchor/rig_joint/rig_part`
+  layer kinds, `src/stage/three/rigStage3d.ts` shared by live Three stage and
+  export rig, Characters & Props tab (desktop + mobile), agent ops
+  `defineRig/setRig/setRigPose`, casting-rule trigger tightening.
+  37 files / 306 tests at the phase gate.
+- **Phase 9 (v0.08.00 train):** prop rigs (gloss-tile/coin/card, phone-hero,
+  jelly-stack) after the initial catalog-assembly approach was reverted to
+  respect the codebase's retired-assemblies authoring policy; motion channels
+  `rot3dX/rot3dY/zDepth` with both Three stages evaluating layer motion;
+  Camera 2.1 rack focus (`focusAnchorA/B`, `evaluateFocusDistance`, consumed
+  by Stage + export DOF); `scorePropCinemaTraits` benchmark. 38 files / 312.
+- **Phase 10 (v0.08.00):** components (`src/ai/components.ts`:
+  define/stamp/replace with live links), media/rig `preflightDoc`, autonomy
+  loop core (`src/ai/autonomyLoop.ts`), agent-contract wiring. 39 files / 317.
+- **Version note:** the patch train hit 100, which the `vX.XX.XX` scheme
+  cannot represent; the arc ships as milestone **v0.08.00**.
+
+Remaining owner-gated items (unchanged): in-product acceptance of Phases
+4–10; Phase 7 closes when the owner re-runs the Wisp replication prompt on
+v0.08.00 (the build path that failed on v0.07.97 is now salvage-backed);
+Phase 11 (Production Platform) per `M2 VECTOR - Vector Intelligence
+Research and Roadmap.md`. Gamdom remains a benchmark with disclosed limits
+(photoreal materials, per-object DOF), not a promise.
