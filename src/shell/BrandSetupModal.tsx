@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Palette, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
-import { STARTER_TEMPLATES } from '../data/starterProjects';
+import { GALLERY_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
 import { DEFAULT_M2_BRAND, useStudioStore } from '../store/studioStore';
 import { aspectRatioSchema, type AspectRatio } from '../types/motionDoc';
 import { HexColorField } from './HexColorField';

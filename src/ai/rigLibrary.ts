@@ -134,7 +134,7 @@ function deskLamp(): RigDefinition {
 
 function robotArm(): RigDefinition {
   return rigDefinitionSchema.parse({
-    id: 'robot-arm', name: 'Robot Arm', kind: 'object',
+    id: 'robot-arm', name: 'Robot Arm', kind: 'object', defaultWidthPct: 34,
     body: '#B9C4D6', belly: '#EDF1F8', accent: '#FF8A5C', ink: '#232833',
     joints: [
       { id: 'root', restX: 0, restY: 0 },
@@ -148,13 +148,14 @@ function robotArm(): RigDefinition {
       { id: 'shadow', jointId: 'root', shape2d: 'ellipse', primitive3d: 'none', colorSlot: 'ink', offsetY: 52, sizePct: 76, heightScale: 0.4 },
       { id: 'basePart', jointId: 'base', shape2d: 'roundedRectangle', primitive3d: 'cylinder', colorSlot: 'body', sizePct: 42, heightScale: 0.55 },
       { id: 'shoulderPart', jointId: 'shoulder', shape2d: 'circle', primitive3d: 'sphere', colorSlot: 'accent', sizePct: 19, heightScale: 1 },
-      { id: 'upperArmPart', jointId: 'shoulder', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: -15, sizePct: 15, heightScale: 2.2 },
+      { id: 'upperArmPart', jointId: 'shoulder', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: -15, sizePct: 15, heightScale: 1.35 },
       { id: 'elbowPart', jointId: 'elbow', shape2d: 'circle', primitive3d: 'sphere', colorSlot: 'accent', sizePct: 16, heightScale: 1 },
-      { id: 'forearmPart', jointId: 'elbow', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: -13, sizePct: 13, heightScale: 2 },
+      { id: 'forearmPart', jointId: 'elbow', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: -13, sizePct: 13, heightScale: 1.2 },
       { id: 'gripperPart', jointId: 'gripper', shape2d: 'path', pathData2d: GRIPPER_PATH, primitive3d: 'box', colorSlot: 'ink', offsetY: -4, sizePct: 24, heightScale: 0.9 },
     ],
     poses: [
-      { id: 'rest', name: 'Rest', jointAngles: { shoulder: -14, elbow: 26, wrist: -14 } },
+      // Opened rest (export 11 audit): the near-straight pole read as a stick.
+      { id: 'rest', name: 'Rest', jointAngles: { shoulder: -34, elbow: 52, wrist: -24 } },
       { id: 'reach', name: 'Reach out', jointAngles: { shoulder: -38, elbow: 42, wrist: -32 } },
       { id: 'pick', name: 'Pick down', jointAngles: { shoulder: -16, elbow: 58, wrist: -52 } },
       { id: 'present', name: 'Present up', jointAngles: { shoulder: -52, elbow: 18, wrist: -10 } },

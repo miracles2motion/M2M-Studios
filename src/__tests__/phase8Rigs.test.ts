@@ -189,4 +189,13 @@ describe('Desk lamp silhouette (export 11: the folded blob)', () => {
     const anchor = layers.find((layer) => layer.kind === 'rig_anchor');
     expect(anchor?.rig?.clipId).toBeUndefined();
   });
+
+  it('robot arm: opened rest pose and stage presence (same export-11 audit)', () => {
+    const arm = BUILTIN_RIGS.find((r) => r.id === 'robot-arm')!;
+    const layers = buildRigLayers('beat-1', arm, { dimension: '2d', poseId: 'rest' });
+    expect(layers.find((layer) => layer.kind === 'rig_anchor')?.widthPct).toBe(34);
+    const fk = rigForwardKinematics(arm, evaluateRigJointAngles(arm, { poseId: 'rest' }, 0));
+    const xs = Object.values(fk).map((node) => node.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(15); // not a straight pole
+  });
 });

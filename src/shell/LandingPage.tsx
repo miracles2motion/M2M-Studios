@@ -16,7 +16,7 @@ import {
   Volume2,
   Wand2,
 } from 'lucide-react';
-import { AUTHORING_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
+import { GALLERY_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 import { getSafeZoneEnvelope } from '../ops/safeZoneEngine';
 import { LiveStageShowcasePlayer } from '../stage/LiveStageShowcasePlayer';

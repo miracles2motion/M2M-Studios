@@ -1,5 +1,6 @@
 import { fitDocToSafeZone } from '../ops/safeZoneEngine';
-import { createEmptyIntentLedger, motionDocSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { BUILTIN_RIGS, buildRigLayers } from '../ai/rigLibrary';
+import { createEmptyIntentLedger, motionDocSchema, stageLayerSchema, type MotionDoc, type ProjectRecord, type StageLayer } from '../types/motionDoc';
 import { M2M_BUILD_ISO, M2M_ENGINE_VERSION, M2M_GIT_SHA } from '../version';
 import { createPhase4WorkbenchFixture } from '../vector/phase4Fixture';
 import { createMotionSystemsLabFixture } from '../stage/motionSystemsFixture';
@@ -2873,10 +2874,95 @@ STARTER_TEMPLATES.push(
 
 
 /**
+ * Rig showcase templates (v0.08.06): the Characters & Props system had no
+ * starter content — owners met the rigs only through the agent. These three
+ * films are built with the same buildRigLayers the canvas uses, so what the
+ * template shows is exactly what stamping produces (2D characters, 2D object
+ * acting, 3D hero props).
+ */
+function rigShowcaseText(id: string, text: string, x: number, y: number, widthPct: number, fontSizeMu = 4.6) {
+  return stageLayerSchema.parse({ id, kind: 'text', name: text.slice(0, 28), text, x, y, widthPct, fontSizeMu, align: 'left' });
+}
+
+function rigShowcaseBall(id: string, x: number, y: number) {
+  return stageLayerSchema.parse({
+    id, kind: 'vector', name: 'Gloss Ball', vectorPrimitive: 'circle', x, y, widthPct: 11,
+    vectorFill: { kind: 'solid', color: '#FFD23F' }, vectorStroke: { kind: 'solid', color: '#E4572E' }, vectorStrokeWidth: 5,
+  });
+}
+
+function rigShowcaseDoc(opts: {
+  id: string; title: string; stageMood: string; preset: string; family: string;
+  beats: Array<{ id: string; role: 'hook' | 'premise' | 'mechanism' | 'consequence' | 'cta'; displayName: string; voiceoverLine?: string; layers: StageLayer[] }>;
+}) {
+  return motionDocSchema.parse({
+    title: opts.title, templateId: opts.id, renderMode: 'hybridCinema',
+    format: { aspectRatio: '16:9', resolutionTier: '1080p', fps: 30, posterizeFps: 0, seamlessLoop: false },
+    audio: { soundPack: 'cleanGlass', sfxEnabled: true, musicBed: 'analogGroove', musicEnabled: true, musicVolume: 0.3, bpm: 120, voiceoverEnabled: false },
+    brandKit: { name: opts.title, accent: '#7C5CFF', secondary: '#FF9E5E' },
+    background: { family: opts.family, preset: opts.preset, stageMood: opts.stageMood, lightingRig: 'softboxCyclorama', floorReflection: false, textZoneClearMask: true, counterLightTone: 'brand' },
+    typography: { archetype: 'geometricModern', entranceMode: 'wordBlurRise', enableText3DHero: false },
+    beats: opts.beats.map((beat) => ({ ...beat, durationSec: 3, layers: beat.layers })),
+  });
+}
+
+const rigDef = (id: string) => BUILTIN_RIGS.find((rig) => rig.id === id)!;
+
+export const RIG_SHOWCASE_TEMPLATES: StarterTemplate[] = [
+  {
+    id: 'rig-mascot-welcome-2d', label: 'Mascot Welcome — 2D Character Rig', tagline: '16:9 · 4 Beats · Soft Character rig: poses, clips & recoloring',
+    doc: rigShowcaseDoc({
+      id: 'rig-mascot-welcome-2d', title: 'Mascot Welcome', stageMood: 'warmPaper', preset: 'swissHairlineGrid', family: 'grid',
+      beats: [
+        { id: 'mw-1', role: 'hook', displayName: 'Meet', voiceoverLine: 'Meet Pip, your pocket pal.', layers: [...buildRigLayers('mw-1', rigDef('soft-character'), { dimension: '2d', poseId: 'idle', clipId: 'sway', x: 28, y: 58, widthPct: 30 }), rigShowcaseText('mw-1-t', 'Meet Pip, your pocket pal.', 66, 34, 46, 5.2)] },
+        { id: 'mw-2', role: 'premise', displayName: 'Hello', voiceoverLine: 'A wave for every hello, every time.', layers: [...buildRigLayers('mw-2', rigDef('soft-character'), { dimension: '2d', poseId: 'wave', clipId: 'wave-loop', x: 28, y: 58, widthPct: 30 }), rigShowcaseText('mw-2-t', 'A wave for every hello.', 66, 34, 46, 5.2)] },
+        { id: 'mw-3', role: 'mechanism', displayName: 'Celebrate', voiceoverLine: 'Here for the big moments with you.', layers: [...buildRigLayers('mw-3', rigDef('soft-character'), { dimension: '2d', poseId: 'celebrate', x: 28, y: 58, widthPct: 30 }), rigShowcaseText('mw-3-t', 'Here for the big moments.', 66, 34, 46, 5.2)] },
+        { id: 'mw-4', role: 'cta', displayName: 'Yours', voiceoverLine: 'Make it unmistakably, entirely yours.', layers: [...buildRigLayers('mw-4', rigDef('soft-character'), { dimension: '2d', poseId: 'point', x: 28, y: 58, widthPct: 30 }), rigShowcaseText('mw-4-t', 'Make it unmistakably yours.', 66, 30, 46, 5.2), rigShowcaseText('mw-4-s', 'Recolor, repose and re-cast it in the Chars tab.', 66, 46, 46, 3.4)] },
+      ],
+    }),
+  },
+  {
+    id: 'rig-lamp-story-2d', label: 'Desk Lamp Story — 2D Object Rig', tagline: '16:9 · 5 Beats · A lamp meets a ball: looking, tilting, watching',
+    doc: rigShowcaseDoc({
+      id: 'rig-lamp-story-2d', title: 'Desk Lamp Story', stageMood: 'obsidianInk', preset: 'swissHairlineGrid', family: 'grid',
+      beats: [
+        { id: 'ls-1', role: 'hook', displayName: 'Quiet stage', voiceoverLine: 'A lamp, alone on a quiet stage.', layers: [...buildRigLayers('ls-1', rigDef('desk-lamp'), { dimension: '2d', poseId: 'rest', x: 34, y: 62, widthPct: 38 }), rigShowcaseText('ls-1-t', 'A lamp, a quiet stage.', 70, 26, 40, 3.6)] },
+        { id: 'ls-2', role: 'premise', displayName: 'A ball arrives', voiceoverLine: 'Then, something small rolls in.', layers: [...buildRigLayers('ls-2', rigDef('desk-lamp'), { dimension: '2d', poseId: 'lookDown', x: 34, y: 62, widthPct: 38 }), rigShowcaseBall('ls-2-ball', 66, 76), rigShowcaseText('ls-2-t', 'Something rolls in.', 70, 26, 40, 3.6)] },
+        { id: 'ls-3', role: 'mechanism', displayName: 'Curiosity', voiceoverLine: 'Curiosity has a tilt all its own.', layers: [...buildRigLayers('ls-3', rigDef('desk-lamp'), { dimension: '2d', poseId: 'lookDown', clipId: 'curious-tilt', x: 34, y: 62, widthPct: 38 }), rigShowcaseBall('ls-3-ball', 60, 76), rigShowcaseText('ls-3-t', 'Curiosity, tilted.', 70, 26, 40, 3.6)] },
+        { id: 'ls-4', role: 'consequence', displayName: 'It rolls away', voiceoverLine: 'And just like that, it rolls away.', layers: [...buildRigLayers('ls-4', rigDef('desk-lamp'), { dimension: '2d', poseId: 'lookUp', x: 34, y: 62, widthPct: 38 }), rigShowcaseBall('ls-4-ball', 82, 76), rigShowcaseText('ls-4-t', 'And rolls away.', 70, 26, 40, 3.6)] },
+        { id: 'ls-5', role: 'cta', displayName: 'The look', voiceoverLine: 'Then the lamp gives you the look.', layers: [...buildRigLayers('ls-5', rigDef('desk-lamp'), { dimension: '2d', poseId: 'lookAt', x: 34, y: 62, widthPct: 38 }), rigShowcaseBall('ls-5-ball', 82, 76), rigShowcaseText('ls-5-t', 'Then — the look.', 70, 26, 40, 3.6)] },
+      ],
+    }),
+  },
+  {
+    id: 'rig-product-hero-3d', label: 'Product Hero — 3D Prop Rigs', tagline: '16:9 · 4 Beats · Phone, coin, card & jelly props as 3D rigs',
+    doc: rigShowcaseDoc({
+      id: 'rig-product-hero-3d', title: 'Product Hero', stageMood: 'obsidianInk', preset: 'perspectiveHorizonGrid', family: 'grid',
+      beats: [
+        { id: 'ph-1', role: 'hook', displayName: 'Phone hero', voiceoverLine: 'Every product deserves a hero shot.', layers: [...buildRigLayers('ph-1', rigDef('phone-hero'), { dimension: '3d', poseId: 'showcase', x: 50, y: 58, widthPct: 30 }), rigShowcaseText('ph-1-t', 'The hero shot.', 50, 18, 60, 5)] },
+        { id: 'ph-2', role: 'mechanism', displayName: 'Coin spin', voiceoverLine: 'Spin it until it catches the light.', layers: [...buildRigLayers('ph-2', rigDef('gloss-coin'), { dimension: '3d', poseId: 'tilt', clipId: 'spin', x: 50, y: 58, widthPct: 30 }), rigShowcaseText('ph-2-t', 'Spin it.', 50, 18, 60, 5)] },
+        { id: 'ph-3', role: 'mechanism', displayName: 'Card flip', voiceoverLine: 'Flip it and watch the gloss travel.', layers: [...buildRigLayers('ph-3', rigDef('gloss-card'), { dimension: '3d', poseId: 'hero', clipId: 'flip', x: 50, y: 58, widthPct: 30 }), rigShowcaseText('ph-3-t', 'Flip it.', 50, 18, 60, 5)] },
+        { id: 'ph-4', role: 'cta', displayName: 'Jelly stack', voiceoverLine: 'Stack it, wobble it, ship it.', layers: [...buildRigLayers('ph-4', rigDef('jelly-stack'), { dimension: '3d', poseId: 'lean', clipId: 'wobble', x: 50, y: 58, widthPct: 30 }), rigShowcaseText('ph-4-t', 'Stack it.', 50, 18, 60, 5)] },
+      ],
+    }),
+  },
+];
+
+/**
  * Creates a genuinely BLANK 1-beat empty canvas project for "+ New Motion Film"
  * (zero preset text, zero slop pills — ready for direct component adding, typing, or AI direction).
  */
 export const AUTHORING_TEMPLATES = STARTER_TEMPLATES.filter((template) => !template.doc.beats.some((beat) => beat.layers.some(isRetiredAsset)));
+
+/**
+ * The owner-facing template gallery (v0.08.06): real films and rig showcases
+ * only. Internal phase-lab fixtures stay in the registry — tests and motion
+ * QA build from them — but they are feature test-beds, not templates, and no
+ * longer face owners. Pruned on owner review: the four phase labs and the
+ * 18-Second editorial essay.
+ */
+const PRUNED_GALLERY_TEMPLATE_IDS = new Set(['phase4-workbench-lab', 'phase5-motion-systems-lab', 'phase55-continuity-lab', 'phase6-creative-lab', 'editorial-pacing-9x16']);
+export const GALLERY_TEMPLATES = [...AUTHORING_TEMPLATES.filter((template) => !PRUNED_GALLERY_TEMPLATE_IDS.has(template.id)), ...RIG_SHOWCASE_TEMPLATES];
 
 export function createBlankProjectRecord(): ProjectRecord {
   const now = Date.now();
@@ -2938,7 +3024,7 @@ export function createBlankProjectRecord(): ProjectRecord {
 }
 
 export function createStarterProjectRecord(templateId?: string): ProjectRecord {
-  const chosen = STARTER_TEMPLATES.find((t) => t.id === templateId) ?? STARTER_TEMPLATES[0];
+  const chosen = STARTER_TEMPLATES.find((t) => t.id === templateId) ?? RIG_SHOWCASE_TEMPLATES.find((t) => t.id === templateId) ?? STARTER_TEMPLATES[0];
   const now = Date.now();
   const id = `proj_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const clonedDoc = motionDocSchema.parse(JSON.parse(JSON.stringify(chosen.doc)));
