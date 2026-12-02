@@ -23,6 +23,35 @@ export interface DurationRescaleResult {
 const BEAT_MIN = 1;
 const BEAT_MAX = 30;
 
+/**
+ * F8 (export 9, entry 4): what to do when a compiled batch misses the prompt's
+ * target duration. A PARTIAL chunk of an in-progress build must never be
+ * treated as a failed complete film — commit it and continue. Only a
+ * complete-looking film may be rescaled in place; a complete film that also
+ * cannot be rescaled (e.g. a single beat asked to become 32s) is the only
+ * rejected case.
+ */
+export type DurationDecision =
+  | { action: 'met' }
+  | { action: 'rescale' }
+  | { action: 'commit-and-continue'; reason: string }
+  | { action: 'reject'; reason: string };
+
+export function decideDurationAction(input: { totalSec: number; targetSec: number; beats: number; chunked: boolean; canRescale: boolean }): DurationDecision {
+  const { totalSec, targetSec, beats, chunked, canRescale } = input;
+  if (totalSec === targetSec) return { action: 'met' };
+  const partial = chunked || totalSec < targetSec * 0.75;
+  if (partial) {
+    // A partial build can always grow: continue rather than reject, even when
+    // the first chunk alone could never stretch to the target (canRescale is
+    // false there by construction — that is precisely export 9, entry 4).
+    void canRescale;
+    return { action: 'commit-and-continue', reason: `${totalSec.toFixed(1)}s of ${targetSec}s across ${beats} beat${beats === 1 ? '' : 's'} so far` };
+  }
+  if (canRescale) return { action: 'rescale' };
+  return { action: 'reject', reason: `the film is ${totalSec.toFixed(1)}s but the prompt asked for ${targetSec}s, and the beat durations could not be rescaled to fit` };
+}
+
 export function rescaleDocToDuration(doc: MotionDoc, targetSec: number): DurationRescaleResult {
   const fromSec = doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0);
   const result: DurationRescaleResult = { doc, fromSec, toSec: targetSec, rescaled: false };

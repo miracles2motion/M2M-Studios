@@ -22,7 +22,7 @@ import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/c
 import { dealMusicBed, describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
-import { countCompleteBeatStatements, humanizeRejection, rescaleDocToDuration } from '../ai/buildSalvage';
+import { countCompleteBeatStatements, decideDurationAction, humanizeRejection, rescaleDocToDuration } from '../ai/buildSalvage';
 import { applyBackgroundFloor, scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
@@ -46,12 +46,15 @@ export function verifyAgentGeometryFulfillment(candidate: MotionDoc, base: Motio
   return { doc: candidate, rejected: false, reason: '' };
 }
 
-export function shouldAutoContinueChunks(input: { chunked: boolean; committed: boolean; chunksUsed: number; beatsNow: number; beatsGrew: boolean; targetBeats: number }): boolean {
-  return input.chunked && input.committed && input.beatsGrew && input.chunksUsed < 4 && input.beatsNow < input.targetBeats;
+export function shouldAutoContinueChunks(input: { chunked: boolean; committed: boolean; chunksUsed: number; beatsNow: number; beatsGrew: boolean; targetBeats: number; durationShort?: boolean }): boolean {
+  // F8 (export 9, entry 4): a chunk that patched an existing beat without
+  // adding a new one still needs continuation while the film is short of
+  // the requested duration — beat growth alone must not gate the loop.
+  return input.chunked && input.committed && (input.beatsGrew || input.durationShort === true) && input.chunksUsed < 4 && (input.beatsNow < input.targetBeats || input.durationShort === true);
 }
 
 export function buildTruncationRetryPrompt(original: string): string {
-  return `Your previous response was cut off by the provider output limit and nothing was applied. Rebuild in small parts: emit ONLY the first beat (or the first scoped change) for this request now — complete and valid. Do not emit the remaining beats in this response; the owner will say "continue" for each next part. Original request: ${original}`;
+  return `Your previous response was cut off by the provider output limit and nothing was applied. Rebuild in small parts: emit ONLY the first beat (or the first scoped change) for this request now — complete and valid. Do not emit the remaining beats in this response; the build continues automatically from what commits, and the owner can also say "continue". If a later message reports a validation error, fix exactly that field and re-emit the COMPLETE corrected batch for the original request — never shrink the build into a one-beat patch. Original request: ${original}`;
 }
 
 /** Historical API retained for callers; missing scenes are never fabricated. */
@@ -270,6 +273,11 @@ export const AgentRailPanel: React.FC = () => {
     if (projectNow && !projectNow.creativeBrief) { try { state().setCreativeBrief(draftCreativeBrief(projectNow.doc, text)); } catch { /* brief is advisory; never block a turn */ } }
     const g = begin(text); let image: string | undefined = referenceImage; let snapshot: AIFlightEntry['snapshot'];
     let truncationRetried = false; let chunksUsed = 0;
+    // F8: the scoped first-part instruction applies to exactly ONE round.
+    // Correction rounds must re-emit the complete corrected batch (export 9,
+    // entry 4 died because the correction inherited the scoped instruction
+    // and shrank a 12-beat build into a one-beat patch).
+    let scopedRound = -1; let invisibleBurnRetried = false;
     try {
       const beatMatch = text.match(/\bbeat\s*(\d+)\b/i);
       const requestedBeat = beatMatch ? g.project.doc.beats[Number(beatMatch[1]) - 1]?.id : selectedBeatId ?? g.project.doc.beats[0].id;
@@ -285,7 +293,7 @@ export const AgentRailPanel: React.FC = () => {
         const expected = blueprint?.count ?? parseRequestedBeatCount(text, mode === 'build' ? undefined : g.project.doc.beats.length);
         const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)) })
           : buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
-        const instruction = [formatRecentRailHistory(g.project), truncationRetried ? buildTruncationRetryPrompt(text) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && !truncationRetried ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
+        const instruction = [formatRecentRailHistory(g.project), round === scopedRound ? buildTruncationRetryPrompt(text) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
         let outcome = await requestWithFailover(g, system, instruction, image, mode !== 'conversation');
         if (!outcome.ok && image && [400, 415, 422].includes(outcome.httpStatus ?? 0) && current(g)) {
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
@@ -324,8 +332,27 @@ export const AgentRailPanel: React.FC = () => {
           }
         }
         if (salvaged) continue;
+        // F6 (export 9, entry 2): a truncation with NO visible text at the
+        // token cap (streamChunks 0, completionTokens 16384) means the
+        // provider burned the budget before any film text arrived — there
+        // is nothing to salvage or scope. Fail over once, then fall through
+        // to the scoped retry if the second provider also truncates.
+        if (!outcome.ok && outcome.error?.code === 'output_truncated' && !invisibleBurnRetried && current(g) && !(outcome.rawText ?? '').trim() && (outcome.completionTokens ?? 0) >= 8000) {
+          invisibleBurnRetried = true;
+          const candidate = state().failoverProvider(byok.providerId);
+          if (candidate) {
+            const freshState = state();
+            const profile = freshState.byokProfiles[candidate.providerId];
+            const discoveredModel = profile?.discoveredModels.find((model) => model.id === candidate.model);
+            const nextName = AI_PROVIDER_PRESETS.find((item) => item.id === candidate.providerId)?.name ?? candidate.providerId;
+            g.failoverNote = `Provider failover: the first provider hit its output limit without delivering visible content (the budget was burned before any film text arrived); this turn continued with ${nextName} (${candidate.model}). No work was lost.`;
+            log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider output hit its limit with no visible content (the budget was burned before any film text arrived). Failing over to the next configured provider.' }, undefined, snapshot);
+            if (current(g)) setStatusLabel(`That provider burned its budget invisibly — continuing with ${nextName}...`);
+            outcome = await request(g, system, instruction, image, mode !== 'conversation', { byok: freshState.byok, discoveredModel });
+          }
+        }
         if (!outcome.ok && outcome.error?.code === 'output_truncated' && !truncationRetried && current(g)) {
-          truncationRetried = true; g.chunkedRebuild = true;
+          truncationRetried = true; scopedRound = round; g.chunkedRebuild = true;
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider output hit its limit; retrying once with a scoped first-part instruction. Nothing was applied from the truncated response.' }, undefined, snapshot);
           if (current(g)) setStatusLabel('That response hit the output limit. Retrying with a smaller first part...');
           continue;
@@ -374,16 +401,28 @@ export const AgentRailPanel: React.FC = () => {
             fail(g, message, text); return;
           }
           const targetDuration = parseRequestedFilmDurationSec(text);
-          // F1 (export-failure fixes): a complete film that misses the requested
-          // total is RESCALED deterministically and committed with disclosure —
-          // never rejected wholesale (v0.07.97 Wisp attempt 1 died exactly here).
+          // F1+F8 (export-failure fixes): a complete film that misses the
+          // requested total is RESCALED deterministically (F1); a PARTIAL
+          // chunk of an in-progress build is committed and the bounded
+          // auto-continue below finishes the film (F8 — export 9, entry 4:
+          // a correction round shrank the build to one beat and the old gate
+          // rejected the whole turn because 3s cannot stretch to 32s). Only
+          // a complete, unrescalable film is rejected.
           let durationNote = '';
-          if (targetDuration && Math.abs(compiled.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0) - targetDuration) > 0.5) {
-            const rescaled = rescaleDocToDuration(compiled.doc, targetDuration);
-            if (rescaled.rescaled) {
-              compiled.doc = rescaled.doc;
-              durationNote = `Duration normalized: the draft totalled ${rescaled.fromSec.toFixed(1)}s; beat durations were rescaled proportionally to the requested ${targetDuration}s (pacing proportions preserved).`;
-            } else { const message = `Duration requirement was not met (${targetDuration}s) and the draft could not be rescaled within beat limits. No incomplete film was applied.`; log(g, outcome, system, 'build', { status: 'rejected', message }, compiled); fail(g, message, text); return; }
+          let chunkCommit = false;
+          if (targetDuration) {
+            const totalSec = compiled.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0);
+            if (Math.abs(totalSec - targetDuration) > 0.5) {
+              const rescaled = rescaleDocToDuration(compiled.doc, targetDuration);
+              const decision = decideDurationAction({ totalSec, targetSec: targetDuration, beats: compiled.doc.beats.length, chunked: Boolean(g.chunkedRebuild) || chunksUsed > 0 || mode === 'build', canRescale: rescaled.rescaled });
+              if (decision.action === 'rescale') {
+                compiled.doc = rescaled.doc;
+                durationNote = `Duration normalized: the draft totalled ${rescaled.fromSec.toFixed(1)}s; beat durations were rescaled proportionally to the requested ${targetDuration}s (pacing proportions preserved).`;
+              } else if (decision.action === 'commit-and-continue') {
+                g.chunkedRebuild = true; chunkCommit = true;
+                durationNote = `Building toward ${targetDuration}s in parts: ${decision.reason}; the build continues automatically.`;
+              } else { const reason = decision.action === 'reject' ? decision.reason : 'the draft total did not match the requested duration'; const message = `Duration requirement was not met (${targetDuration}s): ${reason}. No incomplete film was applied.`; log(g, outcome, system, 'build', { status: 'rejected', message }, compiled); fail(g, message, text); return; }
+            }
           }
           if (targetDuration) { compiled.doc.constraints = { durationSec: targetDuration, toleranceSec: 0.5 }; compiled.doc.audio.voiceAutoSyncEnabled = false; }
           // Layout + richness feedback loop: measured facts, not taste. The model gets up to two
@@ -414,13 +453,21 @@ export const AgentRailPanel: React.FC = () => {
           const freshProject = state().activeProject;
           const targetBeats = Math.max(expected ?? 0, 5);
           if (result.status === 'committed' && g.chunkedRebuild) committedChunks++;
-          if (freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: Boolean(g.chunkedRebuild), committed: result.status === 'committed', chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: freshProject.doc.beats.length > beatsBefore, targetBeats })) {
+          // F8: continuation also fires when only DURATION is short (a chunk
+          // that patched an existing beat added no new beat) — measured
+          // against the prompt's target seconds, not just the beat count.
+          const freshTotalSec = freshProject ? freshProject.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0) : 0;
+          const durationShort = Boolean(targetDuration) && freshTotalSec < targetDuration! * 0.95;
+          if (freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: Boolean(g.chunkedRebuild) || chunkCommit, committed: result.status === 'committed', chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: freshProject.doc.beats.length > beatsBefore, targetBeats, durationShort })) {
             chunksUsed++;
             g.project = freshProject;
             g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
             g.signature = JSON.stringify(freshProject.doc);
             image = undefined;
-            inspection = `Chunk committed (${freshProject.doc.beats.length} beat(s) so far of about ${targetBeats}). Emit ONLY the next beat now (beat ${freshProject.doc.beats.length + 1}) via createBeat with a fresh ID, continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and voiceoverLine. Do not repeat or rebuild earlier beats.`;
+            const remainingSec = targetDuration ? Math.max(1, Math.round(targetDuration - freshTotalSec)) : 0;
+            inspection = chunkCommit && targetDuration
+              ? `Chunk committed: the film is ${freshTotalSec.toFixed(1)}s of the requested ${targetDuration}s across ${freshProject.doc.beats.length} beat(s), with about ${remainingSec}s still to build. Emit ONLY the next beat now via createBeat with a fresh ID (2–30s, sized from the remaining ${remainingSec}s), continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and voiceoverLine. Do not repeat or rebuild earlier beats.`
+              : `Chunk committed (${freshProject.doc.beats.length} beat(s) so far of about ${targetBeats}). Emit ONLY the next beat now (beat ${freshProject.doc.beats.length + 1}) via createBeat with a fresh ID, continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and voiceoverLine. Do not repeat or rebuild earlier beats.`;
             if (current(g)) setStatusLabel(`Building beat ${freshProject.doc.beats.length + 1} of the film…`);
             continue;
           }
