@@ -49,6 +49,58 @@ export function isClearScreenCommand(prompt: string): boolean {
   return /^(?:clear|wipe|reset|empty)\s+(?:the\s+)?(?:screen|stage|canvas|all beats)[.!\s]*$/i.test(prompt.trim());
 }
 
+/**
+ * Conversation gate (export 12): the owner said "Hey" and the system treated
+ * it as a build order — provider attempts burned, a film was committed, and
+ * follow-up chat was written into the film's narration. Greetings, small
+ * talk, thanks, and meta-conversation about the assistant itself are
+ * reply-only: no provider turn, no canvas change, no voice synthesis.
+ * Anything carrying a real make/change/inspect request is NOT conversation.
+ */
+export function isConversationOnlyPrompt(prompt: string): boolean {
+  const normalized = prompt.trim().toLowerCase().replace(/[’]/g, "'").replace(/\s+/g, ' ');
+  if (!normalized) return true;
+  const bare = normalized.replace(/[!?.,\s]+$/, '');
+  const pure = new Set([
+    'hey', 'hey there', 'hi', 'hi there', 'hello', 'hello there', 'he', 'yo', 'hiya', 'howdy', 'sup', "what's up",
+    'good morning', 'good afternoon', 'good evening',
+    'ok', 'okay', 'thanks', 'thank you', 'thanks a lot', 'cool', 'great', 'nice', 'got it', 'alright', 'perfect',
+    'who are you', 'what are you', 'what can you do', 'how can you help', 'help',
+  ]);
+  if (pure.has(bare)) return true;
+  // "Don't build / just talk" is an explicit stop order, even though it names building.
+  if (/\b(?:don'?t|do not|never)\s+(?:build|make|change|edit)\b/.test(normalized) || /\bstop building\b/.test(normalized)) return true;
+  const metaConversation =
+    /\bi (?:only|just) said\b/.test(normalized) ||
+    /\bi didn'?t ask\b/.test(normalized) ||
+    /\bi did not ask\b/.test(normalized) ||
+    /\bjust (?:wanted|want) to talk\b/.test(normalized) ||
+    /\bhave a conversation\b/.test(normalized) ||
+    /\bcan (?:we|you) (?:just )?(?:talk|chat)\b/.test(normalized) ||
+    /\byou (?:don'?t|do not) know how to\b/.test(normalized) ||
+    /\bnot asking (?:you )?to build\b/.test(normalized);
+  if (!metaConversation) return false;
+  // A meta complaint that also gives a concrete edit ("…delete beat 2") is an edit.
+  const concreteEdit = /\b(?:undo|redo|delete|remove|change|edit|fix|add|move|resize|replace|rebuild)\b[^.?!]*\b(?:beat|layer|film|canvas|title|music|voice|text|it|this|that)\b/.test(normalized);
+  return !concreteEdit;
+}
+
+export function conversationOnlyReply(prompt: string): string {
+  const normalized = prompt.trim().toLowerCase().replace(/[’]/g, "'");
+  if (/\bi (?:only|just) said\b/.test(normalized) || /\bi didn'?t ask\b/.test(normalized) || /\bi did not ask\b/.test(normalized) || /\bjust (?:wanted|want) to talk\b/.test(normalized)) {
+    return "You're right — you only said hey, and I shouldn't have built anything. I'm sorry. This reply doesn't change your film; we can just talk.";
+  }
+  if (/\byou (?:don'?t|do not) know how to\b/.test(normalized) || /\bhave a conversation\b/.test(normalized) || /\bcan (?:we|you) (?:just )?(?:talk|chat)\b/.test(normalized)) {
+    return "Fair point — I handled that badly. Yes, we can have a conversation. I won't touch the canvas unless you clearly ask me to make or change something.";
+  }
+  if (/^(?:who are you|what are you|what can you do|how can you help|help)\b/.test(normalized)) {
+    return "I'm your co-director inside M2M. We can talk through an idea first — and only when you ask, I can build or edit the film on the canvas.";
+  }
+  if (/^(?:thanks|thank you)\b/.test(normalized)) return "You're welcome.";
+  if (/^(?:ok|okay|cool|great|nice|got it|alright|perfect)\b/.test(normalized)) return 'Okay.';
+  return "Hey — I'm here. We can just talk, or tell me what you'd like to make or change when you're ready. A greeting won't start a build.";
+}
+
 export function applyClearScreenReset(doc: MotionDoc): MotionDoc {
   return { ...doc, beats: [{ ...doc.beats[0], id: doc.beats[0].id, role: 'hook', durationSec: 3, layers: [], headline: '', voiceoverLine: '', voiceoverAudioDataUrl: undefined, voiceoverDurationSec: undefined }] };
 }
@@ -97,6 +149,7 @@ export function buildCoDirectorSystemPrompt(opts: { project: ProjectRecord; sele
     'For an existing non-audio edit, preserve sound settings and intentional silence. For a new film, make an intentional subject-appropriate sound plan or choose silence. Never claim music generation, track search or synthesis occurred unless the application reports it.',
     opts.hasVisionImageAttached ? `A canonical rendered image is attached. ${opts.snapshotDescription ?? 'It depicts the specified beat/frame, not every beat in the film.'} Judge that image and the structured facts, and distinguish observation from inference.` : 'NO VISUAL IMAGE IS ATTACHED. You have structured scene data only. Do not say you saw, checked or took a screenshot. If visual inspection is necessary, request it explicitly; a diagram or bounds estimate is not visual proof.',
     'Reply naturally to questions without changing the document. For an edit, emit one openui-stage fence containing root = EditBatch(...). For a new complete film, MotionVideo with canonical Scene and Layer components is also accepted. Do not claim an edit was applied or verified in your prose: the application supplies its execution receipt.',
+    'CONVERSATION BOUNDARY: greetings, thanks, small talk, questions, and complaints about your own behavior are reply-only. Never emit EditBatch/MotionVideo for them, and never copy your chat reply, apology or meta-conversation into a project title, layer text or voiceoverLine. Only create film content when the owner clearly asks to make, change, inspect or plan something.',
     'For a storyboard request, use one openui-storyboard fence. Return a complete, subject-specific construction/choreography plan; do not reduce it to unrelated nouns. Storyboards are proposals until approved. For aesthetic exploration, discuss original alternatives or return an openui-directions card; do not alter the stage before selection.',
     'To inspect a particular beat/frame, emit one openui-inspect fence containing JSON {"beatId":"persistent-id","frameProgress":0.55}. This is a read-only request. Do not claim inspection before receiving the result. An inspection may return structured facts without an image when vision is unavailable.',
     'Composition rules (the application measures boxes and will feed collisions back, then auto-repair by moving your artwork): NEVER let artwork, lines or text cover or cross a text reading area; plan on a grid (title band, artwork field, supporting text) inside x 8-92; a label belongs INSIDE and ABOVE the shape it names, sharing its groupId; build compound grouped illustrations (2-4 layers: semantic path icon + geometric primitives + connectors that stop before text) instead of loose primitive piles; vary geometry per beat (path, arc, star, wave, ring); avoid heavy near-black outlines — prefer soft fills, tints and shadows; use at least two text sizes per beat and vary title structure across beats. Voice honesty: script lines are not a finished voiceover until the application has synthesized clips; never claim the voice is complete, and design playback/export copy around that.',

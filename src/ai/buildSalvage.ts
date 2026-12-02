@@ -160,6 +160,14 @@ export function humanizeRejection(reason: string): string {
  */
 export function sanitizeOwnerText(text: string): string {
   let value = String(text ?? '');
+  // Provider failures are never chat copy — not the code, not the JSON body.
+  // The full detail belongs in the flight log; chat gets plain language.
+  if (/\bprovider_(?:rate_limited|upstream_5xx|request_failed|response_not_applied)\b/i.test(value) || /Provider response not applied/i.test(value) || (/\"error\"\s*:/.test(value) && /\b(?:429|503)\b/.test(value))) {
+    if (/rate_limited|\b429\b|quota/i.test(value)) return 'The provider is rate-limited right now. No changes were applied — give it a moment, or switch provider or model and try again.';
+    if (/upstream_5xx|\b503\b|unavailable|high demand/i.test(value)) return 'The provider is temporarily unavailable. No changes were applied — try again in a moment, or switch provider or model.';
+    if (/output_truncated|output limit/i.test(value)) return 'The provider hit its output limit. No changes were applied — try a smaller, beat-by-beat request.';
+    return 'The provider request did not complete. No changes were applied — try again, or switch provider or model.';
+  }
   // A whole-message JSON payload is never chat copy.
   const trimmed = value.trim();
   if ((trimmed.startsWith('{') || trimmed.startsWith('[')) && trimmed.length > 2) {

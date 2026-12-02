@@ -3,7 +3,7 @@ import { Bot, Clapperboard, Film, ImagePlus, KeyRound, Send, Sparkles, Square, W
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
-import { applyClearScreenReset, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, formatRecentRailHistory, isClearScreenCommand, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
+import { applyClearScreenReset, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
 import { describeDocChange, isPendingEditConfirmation, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
@@ -329,8 +329,12 @@ export const AgentRailPanel: React.FC = () => {
     // beat at a time from the first response — commit, show on canvas, then
     // continue — instead of one all-or-nothing batch that truncates and dies.
     const targetDurationSec = parseRequestedFilmDurationSec(text);
+    // Export 12 safety net: even if a conversation-only prompt reaches the
+    // provider path, a stage/storyboard/directions action from it is never
+    // applied — chat must not become film content.
+    const conversationOnly = mode === 'conversation' && !blueprint && isConversationOnlyPrompt(text);
     const statedBeats = blueprint?.count ?? parseRequestedBeatCount(text);
-    const plannedChunks = mode !== 'storyboard' && ((statedBeats ?? 0) >= 3 || (targetDurationSec ?? 0) >= 12);
+    const plannedChunks = !conversationOnly && mode !== 'storyboard' && ((statedBeats ?? 0) >= 3 || (targetDurationSec ?? 0) >= 12);
     const plannedBeatTotal = statedBeats ?? (targetDurationSec ? Math.max(3, Math.round(targetDurationSec / 3.5)) : undefined);
     if (plannedChunks) { g.chunkedRebuild = true; scopedRound = 0; }
     const roundBudget = plannedChunks ? Math.min(22, (plannedBeatTotal ?? 8) + 8) : 9;
@@ -430,11 +434,17 @@ export const AgentRailPanel: React.FC = () => {
           continue;
         }
         if (!outcome.ok || !current(g)) {
-          const message = outcome.aborted || g.controller.signal.aborted ? 'Generation cancelled. No partial changes were applied.' : outcome.error?.code === 'output_truncated' ? 'Provider response not applied (output_truncated): the model hit its output limit twice, so no partial work was applied. Ask for a beat-by-beat rebuild (e.g. "rebuild beat 1"), then say "continue" for each next beat.' : `Provider response not applied (${outcome.error?.code ?? 'request_failed'}): ${outcome.error?.message ?? 'The request did not complete.'}`;
+          const message = outcome.aborted || g.controller.signal.aborted ? 'Generation cancelled. No partial changes were applied.' : outcome.error?.code === 'output_truncated' ? 'The provider hit its output limit twice, so no partial work was applied. Ask for a beat-by-beat rebuild (e.g. "rebuild beat 1"), then say "continue" for each next beat.' : outcome.error?.code === 'provider_rate_limited' ? 'The provider is rate-limited right now. No changes were applied — give it a moment, or switch provider or model and try again.' : outcome.error?.code === 'provider_upstream_5xx' ? 'The provider is temporarily unavailable. No changes were applied — try again in a moment, or switch provider or model.' : 'The provider request did not complete. No changes were applied — try again, or switch provider or model.';
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: outcome.aborted ? 'cancelled' : 'failed', message }, undefined, snapshot); fail(g, message, text); return;
         }
         const parsed = parseCoDirectorStream(outcome.rawText);
         if (parsed.validationError || parsed.inCodeBlock) { const message = parsed.validationError ?? 'The action block was not complete. No partial changes were applied.'; log(g, outcome, system, 'patch', { status: 'rejected', message }); fail(g, message, text); return; }
+        if (conversationOnly && parsed.actionKind !== 'none') {
+          state().cancelAgentStageStream(g.transactionId);
+          state().updateRailCard(g.replyId, { text: `${sanitizeOwnerText(parsed.replyText.trim() || conversationOnlyReply(text))}\n\nNo document changes were applied.`, openUiCode: '' });
+          log(g, outcome, system, 'patch', { status: 'reply', message: 'Conversation-only prompt; provider action suppressed; document unchanged.' }, undefined, snapshot);
+          return;
+        }
         if (parsed.actionKind === 'inspect') {
           const target = inspectSchema.parse(JSON.parse(parsed.openUiCode));
           if (!g.project.doc.beats.some((beat) => beat.id === target.beatId)) throw new Error('Inspection targeted an unknown beat ID.');
@@ -582,6 +592,14 @@ export const AgentRailPanel: React.FC = () => {
         const doc = { ...g.project.doc, beats: g.project.doc.beats.map((beat) => ({ ...beat, layers: [...beat.layers, ...(beat.layers.some((layer) => layer.id === selected.id) ? traced.paths.map((item) => ({ ...selected, id: crypto.randomUUID(), kind: 'vector' as const, name: item.semanticName, groupId, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: item.pathData, vectorViewBox: `0 0 ${traced.width} ${traced.height}`, vectorFill: { ...selected.vectorFill, kind: 'solid' as const, color: item.color }, vectorStroke: { ...selected.vectorStroke, kind: 'none' as const }, vectorSemanticParts: [item.semanticName] })) : [])] })) };
         await apply(g, doc, 'Traced uploaded logo into editable paths; original asset retained.');
       } catch (error) { fail(g, error instanceof Error ? error.message : 'Trace failed safely.'); } finally { finish(g); } return;
+    }
+    // Conversation gate (export 12): greetings, small talk and meta-chat are
+    // answered locally. No provider call, no Creative Brief, no canvas change,
+    // no voice synthesis — "Hey" must never become a film again.
+    if (isConversationOnlyPrompt(text)) {
+      state().appendRailMessage('user', text);
+      state().appendRailMessage('agent', conversationOnlyReply(text));
+      return;
     }
     await run(text);
   };
