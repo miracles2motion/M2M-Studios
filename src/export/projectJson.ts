@@ -67,6 +67,8 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
     opLog: opts.project.opLog,
     intentLedger: opts.project.intentLedger,
     creativeBrief: opts.project.creativeBrief,
+    createdWith: opts.project.createdWith,
+    projectCreatedAt: new Date(opts.project.createdAt).toISOString(),
     diagnostics: opts.includeDiagnostics
       ? {
           environment: detectEnvironment(),
@@ -124,6 +126,7 @@ export function importProjectJson(jsonText: string): ProjectRecord {
       aiFlightLog: data.diagnostics?.aiFlightLog ?? [],
       intentLedger: data.intentLedger ?? createEmptyIntentLedger(),
       creativeBrief: data.creativeBrief,
+      createdWith: data.createdWith ?? { appVersion: 'unknown (source export predates creation versioning)' },
     });
   }
 

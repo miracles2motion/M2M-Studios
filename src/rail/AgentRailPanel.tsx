@@ -19,6 +19,7 @@ import { traceLogoDataUrl } from '../vector/logoDnaEngine';
 import { AI_PROVIDER_PRESETS, aspectRatioSchema, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, isRetryableProviderError, buildHandoverPacket } from '../ai/continuity';
 import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
+import { describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
 import { scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
@@ -186,14 +187,17 @@ export const AgentRailPanel: React.FC = () => {
 
   const apply = async (g: Generation, candidate: MotionDoc, summary: string, audio = false, extraNote = ''): Promise<AgentChangeReceipt> => {
     let note = ''; let doc = candidate;
+    if (audio) try { const resolved = await resolveAudio(g, candidate); doc = resolved.doc; note = resolved.note; } catch (error) { if (!current(g)) throw error; doc = { ...candidate, audio: g.project.doc.audio }; note = 'Audio lookup failed; existing audio was preserved.'; }
+    if (extraNote) note = note ? `${note} ${extraNote}` : extraNote;
     // Phase 6 executor boundary: spend Creative Brief tokens; off-brief paints map to the nearest token, disclosed.
     const brief = g.project.creativeBrief;
     if (brief) {
       const enforced = enforceBriefTokens(doc, brief);
-      if (enforced.mappings.length) { doc = enforced.doc; note = `Creative Brief token mapping (${enforced.mappings.length}): ${enforced.mappings.slice(0, 4).join('; ')}${enforced.mappings.length > 4 ? '…' : ''}.`; }
+      if (enforced.mappings.length) { doc = enforced.doc; note = `${note ? `${note} ` : ''}Creative Brief token mapping (${enforced.mappings.length}): ${enforced.mappings.slice(0, 4).join('; ')}${enforced.mappings.length > 4 ? '…' : ''}.`; }
     }
-    if (audio) try { const resolved = await resolveAudio(g, candidate); doc = resolved.doc; note = resolved.note; } catch (error) { if (!current(g)) throw error; doc = { ...candidate, audio: g.project.doc.audio }; note = 'Audio lookup failed; existing audio was preserved.'; }
-    if (extraNote) note = note ? `${note} ${extraNote}` : extraNote;
+    // Sound-plan guarantee: never commit narration-lines-with-voice-off (a silent film) undisclosed.
+    const sound = ensureSoundPlan(doc, g.project.doc);
+    if (sound.notes.length) { doc = sound.doc; note = `${note ? `${note} ` : ''}${sound.notes.join(' ')}`; }
     // Honest voice readiness: committed script lines without synthesized clips are NOT a finished voiceover.
     if (doc.audio.voiceoverEnabled) {
       const pendingVoice = doc.beats.filter((beat) => beat.voiceoverLine?.trim() && !beat.voiceoverAudioDataUrl).length;
@@ -208,6 +212,7 @@ export const AgentRailPanel: React.FC = () => {
       : state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
     if (guard.blockedBeatIds.length && result.status === 'pending-confirmation') note = `${note ? `${note} ` : ''}Continuity guard: this would wholesale-rebuild finished beat(s) ${guard.blockedBeatNames.join(', ')}, so it is held as a proposal — confirm only if you want those beats rebuilt.`;
     if (g.chunkedRebuild && result.status === 'committed') { for (const beat of doc.beats) if (beat.id !== doc.beats[0]?.id) state().setBeatProgress(beat.id, 'in-progress', 'Chunked rebuild pending — say "continue".'); note = `${note ? `${note} ` : ''}This was part 1 of a chunked rebuild (the full response hit the provider output limit). Say "continue" to rebuild the next beat.`; }
+    if (result.status === 'committed') note = `${note ? `${note} ` : ''}Sound: ${describeSoundPlan(doc)}.`;
     if (brief && result.status === 'committed') { const design = scoreDesign(doc, brief); const copy = briefCopyIssues(doc); note = `${note ? `${note} ` : ''}Creative QA: ${design.score}/100 (${Object.entries(design.breakdown).map(([k, v]) => `${k} ${v}`).join(', ')}).${design.notes.length ? ` ${design.notes.join(' ')}` : ''}${copy.length ? ` Copy-lint: ${copy.slice(0, 3).join('; ')}.` : ''}`; }
     if (state().activeProject?.id === g.project.id) {
       const qa = lintMotionDoc(doc);

@@ -5,7 +5,11 @@ import { buildBlindJudgeRequest, judgeFixPolicy, parseJudgeVerdict, runBlindJudg
 import { lintCopy } from '../ai/copyLint';
 import { createCreativeLabFixture } from '../stage/creativeLabFixture';
 import { buildTruncationRetryPrompt } from '../rail/AgentRailPanel';
+import { describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
+import { buildCoDirectorSystemPrompt } from '../ai/coDirectorBrain';
+import { M2M_ENGINE_VERSION } from '../version';
 import { createStarterProjectRecord } from '../data/starterProjects';
+import { buildProjectJsonExport, importProjectJson } from '../export/projectJson';
 import { motionDocSchema } from '../types/motionDoc';
 
 const docFor = (title: string) => motionDocSchema.parse({
@@ -120,6 +124,56 @@ describe('Phase 6 — Engagement fixes (owner export diagnosis, v0.07.92)', () =
     expect(prompt).toContain('ONLY the first beat');
     expect(prompt).toContain('"continue"');
     expect(prompt).toContain('nothing was applied');
+  });
+});
+
+describe('Phase 6 — Full system by default (owner export fixes, v0.07.93)', () => {
+  const film = (voiceoverEnabled: boolean, withLines = true) => motionDocSchema.parse({
+    title: 'API film', format: { aspectRatio: '16:9' },
+    beats: [{ id: 'b1', role: 'hook', durationSec: 6, voiceoverLine: withLines ? 'What is an API? Think of a friendly waiter.' : '', layers: [] }],
+    audio: { soundPack: 'silent', musicBed: 'none', sfxEnabled: false, musicEnabled: false, voiceoverEnabled },
+  });
+
+  it('sound guarantee: narration lines with voice off get voice enabled and disclosed', () => {
+    const { doc, notes } = ensureSoundPlan(film(false), film(false));
+    expect(doc.audio.voiceoverEnabled).toBe(true);
+    expect(notes.join(' ')).toContain('voiceover was off');
+    expect(describeSoundPlan(doc)).toContain('voice pending');
+  });
+
+  it('sound guarantee: deliberate voice-off is respected; truless silent films are disclosed', () => {
+    const respected = ensureSoundPlan(film(false), film(true));
+    expect(respected.doc.audio.voiceoverEnabled).toBe(false);
+    expect(respected.notes.join(' ')).toContain('will not be spoken');
+    const silent = ensureSoundPlan(film(false, false), film(false, false));
+    expect(silent.notes.join(' ')).toContain('currently silent');
+    const fine = ensureSoundPlan(film(true), film(true));
+    expect(fine.notes).toEqual([]);
+  });
+
+  it('dealt guidance is in the build prompt: shells, moments, sound plan', () => {
+    const record = createStarterProjectRecord('phase6-creative-lab');
+    const prompt = buildCoDirectorSystemPrompt({ project: record, selectedBeatId: null, selectedLayerId: null, userPrompt: 'build it' });
+    expect(prompt).toContain('DEALT DESIGN');
+    expect(prompt).toContain('by default, not only when asked');
+    expect(prompt).toContain('setMotionKeyframes');
+    expect(prompt).toContain('intentional sound plan');
+  });
+
+  it('design score now measures motion (the silent export had none)', () => {
+    const { doc, brief } = createCreativeLabFixture();
+    expect(scoreDesign(doc, brief).breakdown.motion).toBeGreaterThan(0);
+    expect(scoreDesign(film(true), brief).breakdown.motion).toBe(0);
+  });
+
+  it('exports carry the creating build version and creation time', () => {
+    const record = createStarterProjectRecord('phase6-creative-lab');
+    expect(record.createdWith?.appVersion).toBe(M2M_ENGINE_VERSION);
+    const exported = buildProjectJsonExport({ project: record, includeDiagnostics: false, uiInteractionLog: [], renderDiagnostics: [] });
+    expect(exported.createdWith?.appVersion).toBe(M2M_ENGINE_VERSION);
+    expect(exported.projectCreatedAt).toBeTruthy();
+    const imported = importProjectJson(JSON.stringify(exported));
+    expect(imported.createdWith?.appVersion).toBe(M2M_ENGINE_VERSION);
   });
 });
 

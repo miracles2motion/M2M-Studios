@@ -101,3 +101,10 @@ Owner export `what-s-an-api-a-newbie-s-guide` (built 2026-12-02 on v0.07.91, met
 - **Lazy brief**: every agent turn drafts + persists a Creative Brief first when none exists, so prompt/enforcement/Creative QA engage on all paths. Late-drafted briefs derive palette from the existing film (never recolor committed work); tech explainers classify to the new `explainer-diagram` skill pack.
 - **Truncation recovery**: `output_truncated` retries once with a scoped first-part instruction; the receipt marks remaining beats in-progress and tells the owner to say "continue"; a second truncation fails with explicit beat-by-beat guidance. No partial work is ever applied.
 - **Ledger backfill on open** (Phase 5.5): pre-ledger projects reconstruct beat progress from the committed op log on first reopen.
+
+## Post-Release Fix (v0.07.93) — Silent Film, Creation Versioning, Full System By Default
+
+Owner export `untitled-motion-film (5)` (still on v0.07.91 per its own header) had good narration lines and vector art but **no sound at all**: `voiceoverEnabled` stayed at the blank-canvas default, so auto-synthesis never fired, and the receipt never disclosed the silence. Fixes:
+- **Sound-plan guarantee** (`src/ai/soundPlan.ts`): narration lines + voice off (not deliberately turned off this turn) → voice enabled at commit with disclosure; deliberate off respected; truly silent films disclosed in every committed receipt (`Sound: …` line).
+- **Creation versioning**: project records carry `createdWith {appVersion, gitSha, buildIso}` stamped at creation; exports include it plus `projectCreatedAt`; imports preserve the original creator build (or record it as unknown for pre-versioning exports).
+- **Full system by default**: dealt per-beat guidance (shell, illustration recipe, Phase-5 moment, sound plan) is injected into every build prompt when a brief exists; Design Verification 2.0 now also scores **motion** per beat.

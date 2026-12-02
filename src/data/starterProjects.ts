@@ -1,5 +1,6 @@
 import { fitDocToSafeZone } from '../ops/safeZoneEngine';
 import { createEmptyIntentLedger, motionDocSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { M2M_BUILD_ISO, M2M_ENGINE_VERSION, M2M_GIT_SHA } from '../version';
 import { createPhase4WorkbenchFixture } from '../vector/phase4Fixture';
 import { createMotionSystemsLabFixture } from '../stage/motionSystemsFixture';
 import { CONTINUITY_LAB_DOC, CONTINUITY_LAB_LEDGER } from '../stage/continuityLabFixture';
@@ -2932,6 +2933,7 @@ export function createBlankProjectRecord(): ProjectRecord {
     ],
     aiFlightLog: [],
     intentLedger: createEmptyIntentLedger(),
+    createdWith: { appVersion: M2M_ENGINE_VERSION, gitSha: M2M_GIT_SHA, buildIso: M2M_BUILD_ISO },
   };
 }
 
@@ -2972,6 +2974,7 @@ export function createStarterProjectRecord(templateId?: string): ProjectRecord {
     ],
     aiFlightLog: [],
     intentLedger: chosen.id === 'phase55-continuity-lab' ? { ...CONTINUITY_LAB_LEDGER } : createEmptyIntentLedger(),
+    createdWith: { appVersion: M2M_ENGINE_VERSION, gitSha: M2M_GIT_SHA, buildIso: M2M_BUILD_ISO },
     creativeBrief: chosen.id === 'phase6-creative-lab' ? createCreativeLabFixture().brief : undefined,
   };
 }
