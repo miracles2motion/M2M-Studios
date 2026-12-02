@@ -24,3 +24,7 @@ No checklist item is complete until implemented and verified. Raw lamp conversat
 ## Engineering Completion Record (v0.07.89)
 
 Implemented and verified per the checklist above. Owner acceptance (trying the Motion Systems Lab + lamp scenarios in the product) remains the closing gate per the Phase Gate Rule; Phase 5.5 proceeds as the owner directed, in parallel with that acceptance.
+
+## Post-Release Fix (v0.07.94) — The Agent Was Not Using Motion
+
+Owner export audit: the agent's contract did contain the five motion ops, but a one-shot build left every layer on schema defaults (uniform `wordBlurRise`, `blurCrossfade`, zero keyframes) — motion was structurally out-of-band for single-response builds, defaults masqueraded as choices, and nothing applied a floor. Fix: `src/ai/motionFloor.ts` deals AND applies the brief's moment (keyframes/modifiers via the Phase 5 evaluator vocabulary), entrance variety with `delaySec` stagger, and transition variety at commit time whenever the model left a beat motionless — model-authored motion is never overwritten and every application is disclosed in the receipt. The prompt contract also gained a worked motion example. Verified through `evaluateMotionLayer` (dealt art actually moves) in `phase5MotionFloor.test.ts`.
