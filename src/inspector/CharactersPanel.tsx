@@ -97,7 +97,7 @@ export const CharactersPanel: React.FC = () => {
   const poseTarget: RigDefinition | undefined = liveDef ?? family;
 
   return (
-    <div style={{ padding: '12px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '12px' }}>
+    <div style={{ padding: '12px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '12px', flex: '1 1 auto', minHeight: 0 }}>
       <div>
         <strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Bone size={14} /> Characters &amp; Props</strong>
         <p style={{ color: 'var(--m2m-text-secondary)', margin: '6px 0 0', lineHeight: 1.45 }}>
