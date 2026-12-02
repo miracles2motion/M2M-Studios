@@ -4,6 +4,8 @@ import type { BeatNode, MotionDoc } from '../../types/motionDoc';
 import { clamp, evaluateLayerEasingCurve, springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
 import { buildDioramaAssemblyGroup, evaluateDioramaPose, uploadedGlbState } from './dioramaAssemblies';
+import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
+import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from './materials3d';
 
@@ -242,7 +244,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const frustumHalfW = frustumHalfH * aspect;
 
     const active3DLayers = beat.layers.filter((l) => l.kind === 'model3d');
-    const activeIds = new Set(active3DLayers.map((l) => l.id));
+    // Phase 8: procedural rig instances share this stage (same evaluator as export).
+    const rigLayers = beat.layers.filter(isRig3dLayer);
+    const activeIds = new Set([...active3DLayers.map((l) => l.id), ...rigLayers.map((l) => l.id)]);
 
     for (const [id, entry] of layerCache.entries()) {
       if (!activeIds.has(id)) {
@@ -251,7 +255,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       }
     }
 
-    shadowFloor.visible = active3DLayers.some((l) => l.castShadow3d) && silState === 'normal';
+    shadowFloor.visible = [...active3DLayers, ...rigLayers].some((l) => l.castShadow3d) && silState === 'normal';
     (shadowFloor.material as THREE.ShadowMaterial).opacity = palette.isDarkStage ? 0.16 : 0.13;
     let minShadowBaseY = Infinity;
     let sumShadowX = 0;
@@ -406,6 +410,33 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         layer.spinSpeed,
         isPlaying
       );
+    }
+
+    for (const layer of rigLayers) {
+      const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
+      if (!def) continue;
+      const colored = withRigColors(def, { body: layer.customColor && layer.colorTone === 'custom' ? layer.customColor : undefined });
+      const sig = rigLayerSignature(colored, layer);
+      let entry = layerCache.get(layer.id);
+      if (!entry || entry.sig !== sig) {
+        if (entry) layersGroup.remove(entry.group);
+        const built = buildRigGroup3d(colored, layer.material3d);
+        layersGroup.add(built);
+        entry = { sig, group: built };
+        layerCache.set(layer.id, entry);
+      }
+      const worldX = ((layer.x - 50) / 50) * frustumHalfW;
+      const worldY = ((50 - layer.y) / 50) * frustumHalfH;
+      entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
+      const baseScale = Math.min(1.38, (layer.widthPct / 62) * Math.min(1.65, Math.max(0.35, layer.scale)) * 0.86);
+      entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
+      poseRigGroup3d(entry.group, colored, layer, isPlaying ? localSec : Math.max(0, localSec));
+      if (layer.castShadow3d) {
+        minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
+        sumShadowX += worldX;
+        shadowCount += 1;
+      }
     }
 
     if (shadowCount > 0 && Number.isFinite(minShadowBaseY)) {

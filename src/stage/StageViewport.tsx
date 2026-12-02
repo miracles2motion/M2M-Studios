@@ -881,7 +881,9 @@ export function StageLayerVisual({
     );
   }
 
-  if (layer.kind === 'vector') return <VectorGraphic layer={resolveVectorSymbol(doc, layer)} progress={localProgress} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
+  if (layer.kind === 'vector' || layer.kind === 'rig_part') return <VectorGraphic layer={resolveVectorSymbol(doc, layer)} progress={localProgress} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
+  // Rig anchors/joints are skeleton scaffolding: never painted (posed via children).
+  if (layer.kind === 'rig_anchor' || layer.kind === 'rig_joint') return null;
 
   if (layer.kind === 'shape') {
     const sk = layer.shapeKind ?? 'pillLine';
@@ -1399,7 +1401,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     doc.background.family === 'threeWorld' ||
     doc.background.flatSilhouetteMode ||
     (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
-    currentBeat.layers.some((l) => l.kind === 'model3d');
+    currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
   const cameraPlaneActive = isMotionActive && !hasVolumetric3D && cameraWantsPlane;
 

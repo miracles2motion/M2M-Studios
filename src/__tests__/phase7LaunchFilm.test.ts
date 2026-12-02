@@ -81,8 +81,11 @@ describe('Word-timed type (Phase 7)', () => {
 
   it('floor stamps estimated sync on narration-carrying text and deals CTA confetti exactly once', () => {
     const doc = launchDoc();
-    const brief = draftCreativeBrief(doc, 'launch film for an AI assistant agent');
+    // Phase 8 casting rule: a mascot is dealt only on an explicit character
+    // request (an "AI assistant agent" product alone no longer deals one).
+    const brief = draftCreativeBrief(doc, 'launch film with a mascot character for an AI assistant');
     expect(brief.mascot?.name).toBeTruthy();
+    expect(draftCreativeBrief(doc, 'launch film for an AI assistant agent').mascot).toBeUndefined();
     const floor = applyLaunchFloor(doc, brief);
     expect(floor.wordSyncedBeats).toBe(3);
     const synced = floor.doc.beats[1].layers.find((layer) => layer.id === 'b2-t')!;

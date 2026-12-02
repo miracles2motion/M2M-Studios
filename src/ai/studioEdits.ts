@@ -3,6 +3,7 @@ import { beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, layerEntranceSche
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { assertDocumentLocks } from './changeReceipt';
 import { buildDeviceSceneLayers, buildMascotLayers } from './compounds';
+import { buildRigLayers, resolveRigDefinition, validateRigDefinition } from './rigLibrary';
 import { validateNewAuthoring } from '../ops/creationPolicy';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
@@ -331,6 +332,42 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     } else if (operation === 'deleteLayer') {
       for (const id of targetIds) findLayer(id);
       doc.beats.forEach((beat) => { beat.layers = beat.layers.filter((layer) => !targetIds.includes(layer.id)); });
+    } else if (operation === 'defineRig') {
+      // Phase 8: author a new skeleton (validated: cross-refs + acyclic hierarchy).
+      const def = validateRigDefinition(isPlainObject(options.rig) ? options.rig : options);
+      if (resolveRigDefinition(base, def.id) && !base.rigDefinitions?.some((rig) => rig.id === def.id)) throw new Error(`Rig id ${def.id} is built in; choose a new id for a custom rig.`);
+      doc.rigDefinitions = [...(doc.rigDefinitions ?? []).filter((rig) => rig.id !== def.id), def];
+    } else if (operation === 'setRig') {
+      // Phase 8: stamp (or re-stamp) a rig instance on a beat. Re-stamping the
+      // same rig replaces its group — never duplicates. Characters AND objects.
+      const beat = doc.beats.find((item) => item.id === targetIds[0]);
+      if (!beat) throw new Error('Select an existing destination beat.');
+      const rigOpts = isPlainObject(options.rig) ? options.rig : options;
+      const def = resolveRigDefinition(doc, String(rigOpts.rigId ?? ''));
+      if (!def) throw new Error(`Unknown rig "${String(rigOpts.rigId ?? '')}". Use a built-in family (soft-character, desk-lamp, robot-arm, quadruped) or defineRig first.`);
+      const generated = buildRigLayers(beat.id, def, rigOpts);
+      const groupId = `rig:${def.id}`;
+      beat.layers = [...beat.layers.filter((layer) => layer.groupId !== groupId), ...generated];
+    } else if (operation === 'setRigPose') {
+      // Phase 8: re-pose an existing rig instance in place (anchor carries the
+      // instance; 2D groups are rebuilt from the definition so joint keyframes
+      // and FK stay consistent).
+      const anchorLayer = doc.beats.flatMap((beat) => beat.layers.map((layer) => ({ beat, layer }))).find(({ layer }) => layer.id === targetIds[0] && layer.kind === 'rig_anchor');
+      if (!anchorLayer) throw new Error('Target a rig anchor layer (kind rig_anchor) to re-pose it.');
+      const { beat, layer: anchor } = anchorLayer;
+      const def = resolveRigDefinition(doc, anchor.rig?.rigId ?? '');
+      if (!def) throw new Error('The rig definition for this instance no longer exists.');
+      const poseOpts = isPlainObject(options.rig) ? options.rig : options;
+      const generated = buildRigLayers(beat.id, def, {
+        name: anchor.name, x: anchor.x, y: anchor.y, widthPct: anchor.widthPct, z: anchor.z,
+        dimension: anchor.rig?.dimension ?? '2d',
+        poseId: poseOpts.poseId ?? anchor.rig?.poseId,
+        clipId: poseOpts.clipId !== undefined ? poseOpts.clipId : anchor.rig?.clipId,
+        jointAngles: { ...(anchor.rig?.jointAngles ?? {}), ...(isPlainObject(poseOpts.jointAngles) ? poseOpts.jointAngles : {}) },
+        delaySec: anchor.delaySec,
+      });
+      const groupId = `rig:${def.id}`;
+      beat.layers = [...beat.layers.filter((item) => item.groupId !== groupId), ...generated];
     } else if (operation === 'setMascot' || operation === 'setDeviceScene') {
       const beat = doc.beats.find((item) => item.id === targetIds[0]);
       if (!beat) throw new Error('Select an existing destination beat.');

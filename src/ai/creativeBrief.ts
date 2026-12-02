@@ -75,9 +75,16 @@ export function draftCreativeBrief(doc: MotionDoc, ownerText = ''): CreativeBrie
   });
 }
 
-/** Deal a mascot identity only when the film is character-led (assistant/agent/companion stories). */
+/**
+ * Deal a mascot identity ONLY when the owner explicitly asks for a mascot /
+ * named character, or the subject is unmistakably character-led (Phase 8 owner
+ * rule: mascots are cast deliberately, never dealt as garnish). A product
+ * being an "AI assistant/agent" is NOT by itself a character request.
+ */
 export function dealBriefMascot(subjectText: string, palette: CreativeBrief['palette'], docTitle = ''): CreativeBrief['mascot'] {
-  if (!/mascot|character|companion|assistant|agent|buddy|sidekick|pocket pal/i.test(subjectText)) return undefined;
+  const explicit = /\bmascot\b|\bcharacter\b|\bnamed character\b|\bmeet\s+[A-Z][a-z]+\b|\bour (?:hero|guide|host)\s+(?:is|called)\b/i.test(subjectText);
+  const characterLed = /\b(?:companion|sidekick|buddy|pocket pal|mascot-led|character-led|starring|protagonist)\b/i.test(subjectText);
+  if (!explicit && !characterLed) return undefined;
   const nameMatch = docTitle.match(/[A-Z][a-zA-Z]{2,}/);
   return { name: nameMatch?.[0] ?? 'Buddy', body: palette.accent, belly: palette.paper, accent: palette.secondary, style: 'soft-blob' };
 }
@@ -89,7 +96,7 @@ export function formatCreativeBrief(brief: CreativeBrief): string {
     `Visual thesis: ${brief.visualThesis}`,
     `Positive rules: ${brief.positiveRules.join(' ')}`,
     `Copy ban list (never use): ${brief.banList.join('; ')}. One concrete idea per beat; name real actions, objects and numbers.`,
-    ...(brief.mascot ? [`Mascot (dealt): ${brief.mascot.name}, a soft-blob character (body ${brief.mascot.body}, belly ${brief.mascot.belly}, accent ${brief.mascot.accent}). Stamp it with StudioEdit setMascot in most beats and VARY pose (idle|wave|celebrate|hold|point), expression (happy|wow|calm) and prop (none|sailorHat|chefHat|bouquet|giftBox) per beat — a launch film lives on its character.`] : []),
+    ...(brief.mascot ? [`Mascot (cast by owner request): ${brief.mascot.name} (body ${brief.mascot.body}, belly ${brief.mascot.belly}, accent ${brief.mascot.accent}). Prefer a rig: StudioEdit setRig with rigId soft-character (dimension 2d or 3d) and VARY pose/clip per beat (poses idle|wave|celebrate|point|hold|lookUp; clips sway|wave-loop|nod); setRigPose re-poses in place. Legacy setMascot (2D blob compound) remains available. Never introduce a mascot the owner did not ask for.`] : []),
   ].join('\n');
 }
 
