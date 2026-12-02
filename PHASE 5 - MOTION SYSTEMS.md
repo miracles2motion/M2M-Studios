@@ -4,7 +4,7 @@
 
 Owner authorized the lamp-project audit and full Phase 5 implementation in the same engineering pass. Preserve the supplied final lamp artwork and raw private export. Record actionable findings separately, push that review checkpoint, then implement and verify the complete motion scope before one final acceptance handoff.
 
-The Phase 5 scope is a property-keyframe timeline, editable easing/graph controls, path-following motion, parent/child rigs, constraints, compatible path-morph correspondence, animated repeaters/trim/effects, deterministic procedural modifiers, and agent/user editing parity. It does not include Phase 6 nested composition/cloud asset systems or arbitrary 3D mesh generation.
+The Phase 5 scope is a property-keyframe timeline, editable easing/graph controls, path-following motion, parent/child rigs, constraints, compatible path-morph correspondence, animated repeaters/trim/effects, deterministic procedural modifiers, and agent/user editing parity. It does not include Phase 7 nested composition/cloud asset systems or arbitrary 3D mesh generation.
 
 ## Engineering Checklist
 
