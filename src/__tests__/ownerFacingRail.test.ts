@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { sanitizeOwnerText } from '../ai/buildSalvage';
+import { activityForStreamText } from '../rail/agentActivity';
+
+/**
+ * Owner-facing rail behaviour (v0.08.02):
+ *  1. The purple status bar reports the agent's live activity in short
+ *     phrases derived from the real stream (never a static sentence).
+ *  2. Chat never shows raw errors or JSON; plain language only. Markdown
+ *     the model wrote is preserved.
+ */
+
+describe('live activity labels (purple status bar)', () => {
+  it('reads the current activity off the stream', () => {
+    expect(activityForStreamText('root = MotionVideo(')).toBe('Building the film…');
+    expect(activityForStreamText('here you go ```openui-inspect\n{"beatId":"b2"}')).toBe('Looking at the scene…');
+    expect(activityForStreamText('```openui-storyboard\nStoryboardBlueprint(')).toBe('Sketching the plan…');
+  });
+
+  it('tracks the most recent operation as the stream grows', () => {
+    const stream = [
+      'edit = StudioEdit("createFilm", [], "{\\"beats\\":[]}")',
+      'edit2 = StudioEdit("patchBeat", ["b1"], "{\\"camera\\":{\\"preset\\":\\"frontClean\\"}}")',
+    ].join('\n');
+    // The second op carries a nested camera object — the camera label wins.
+    expect(activityForStreamText(stream)).toBe('Framing the camera…');
+    const later = `${stream}\nedit3 = StudioEdit("setMotionKeyframes", ["art"], "{\\"keyframes\\":[]}")`;
+    expect(activityForStreamText(later)).toBe('Directing the motion…');
+    const cameraLater = `${later}\nedit4 = StudioEdit("patchBeat", ["b1"], "{\\"patch\\":{\\"camera\\":{\\"move\\":\\"pushIn\\"}}")`;
+    expect(activityForStreamText(cameraLater)).toBe('Framing the camera…');
+  });
+
+  it('names characters, text, narration and components specifically', () => {
+    expect(activityForStreamText('StudioEdit("setMascot", ["b1"], "{}")')).toBe('Casting the character…');
+    expect(activityForStreamText('StudioEdit("setRigPose", ["rig"], "{}")')).toBe('Posing the character…');
+    expect(activityForStreamText('layer = TextLayer("Hello")')).toBe('Writing text…');
+    expect(activityForStreamText('StudioEdit("patchBeat", ["b1"], "{\\"voiceoverLine\\":\\"Meet Wisp.\\"}")')).toBe('Writing the narration…');
+    expect(activityForStreamText('StudioEdit("stampComponent", ["b2"], "{}")')).toBe('Working with components…');
+  });
+
+  it('returns null for plain prose (nothing to report yet)', () => {
+    expect(activityForStreamText('I will build a launch film for Wisp with twelve beats.')).toBeNull();
+  });
+});
+
+describe('chat hygiene — no errors or JSON in chat', () => {
+  it('replaces a whole-message JSON payload with plain language', () => {
+    const out = sanitizeOwnerText('{"error":{"code":"503","message":"high demand"}}');
+    expect(out).not.toContain('{');
+    expect(out.length).toBeGreaterThan(10);
+  });
+
+  it('translates Zod dumps without leaking braces or codes', () => {
+    const zod = '[{"code":"too_small","minimum":8,"type":"number","path":["layers",0,"widthPct"],"message":"Number must be greater than or equal to 8"}]';
+    const out = sanitizeOwnerText(`Edit rejected: ${zod}`);
+    expect(out).not.toContain('"code"');
+    expect(out).not.toContain('[{');
+    expect(out).toMatch(/out of range|at least/i);
+  });
+
+  it('drops fenced JSON blocks and stack lines', () => {
+    const out = sanitizeOwnerText('Something failed.\n```json\n{"a":1}\n```\n    at compile (src/x.ts:10:5)\nTry again.');
+    expect(out).not.toContain('"a"');
+    expect(out).not.toContain('at compile');
+    expect(out).toContain('Try again.');
+  });
+
+  it('preserves model markdown verbatim', () => {
+    const md = '## Plan\n\n- **Bold** opening hook\n- Soft *lavender* world\n\n| Beat | Seconds |\n| --- | --- |\n| Hook | 3 |';
+    expect(sanitizeOwnerText(md)).toBe(md);
+  });
+});
