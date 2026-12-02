@@ -604,7 +604,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   desktopLeftTab: 'add',
   inspectorTab: 'properties',
   mobileActiveTab: 'beats',
-  mobileSheetSnap: 'half',
+  // Overlay-drawer first impression is the FILM (owner rule: the canvas never
+  // shrinks and starts uncovered). Tabs glide the drawer to midway on tap, so
+  // starting minimised costs one tap and keeps the stage fully interactive.
+  mobileSheetSnap: 'peek',
 
   isProviderModalOpen: false,
   isExportModalOpen: false,
