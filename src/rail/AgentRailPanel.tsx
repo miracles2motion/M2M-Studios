@@ -11,6 +11,7 @@ import { chatRailLibrary, buildStoryboardSystemPrompt, OpenUIRailCardRenderer } 
 import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/motionStageLibrary';
 import { applyStudioEdits } from '../ai/studioEdits';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
+import { analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
 import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicLoop } from '../audio/openverseAudioClient';
 import { isVisionCapableModel, markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore } from '../store/studioStore';
@@ -154,9 +155,15 @@ export const AgentRailPanel: React.FC = () => {
     return { doc, note };
   };
 
-  const apply = async (g: Generation, candidate: MotionDoc, summary: string, audio = false): Promise<AgentChangeReceipt> => {
+  const apply = async (g: Generation, candidate: MotionDoc, summary: string, audio = false, extraNote = ''): Promise<AgentChangeReceipt> => {
     let note = ''; let doc = candidate;
     if (audio) try { const resolved = await resolveAudio(g, candidate); doc = resolved.doc; note = resolved.note; } catch (error) { if (!current(g)) throw error; doc = { ...candidate, audio: g.project.doc.audio }; note = 'Audio lookup failed; existing audio was preserved.'; }
+    if (extraNote) note = note ? `${note} ${extraNote}` : extraNote;
+    // Honest voice readiness: committed script lines without synthesized clips are NOT a finished voiceover.
+    if (doc.audio.voiceoverEnabled) {
+      const pendingVoice = doc.beats.filter((beat) => beat.voiceoverLine?.trim() && !beat.voiceoverAudioDataUrl).length;
+      if (pendingVoice) note = `${note ? `${note} ` : ''}Voiceover: ${pendingVoice} clip(s) still need synthesis — the final voice is not ready yet. Wait for synthesis to finish before playing or exporting, or the voice will be incomplete.`;
+    }
     if (!current(g)) throw new Error('The project changed or generation was cancelled. No late changes were applied.');
     g.committing = true;
     const result = state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
@@ -247,7 +254,28 @@ export const AgentRailPanel: React.FC = () => {
           const targetDuration = parseRequestedFilmDurationSec(text);
           if (targetDuration && Math.abs(compiled.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0) - targetDuration) > 0.5) { const message = `Duration requirement was not met (${targetDuration}s). No incomplete film was applied.`; log(g, outcome, system, 'build', { status: 'rejected', message }, compiled); fail(g, message, text); return; }
           if (targetDuration) { compiled.doc.constraints = { durationSec: targetDuration, toleranceSec: 0.5 }; compiled.doc.audio.voiceAutoSyncEnabled = false; }
-          const result = await apply(g, compiled.doc, text, true);
+          // Layout + richness feedback loop: measured facts, not taste. The model gets up to two
+          // chances to fix its own composition; the deterministic guard repairs what remains.
+          let finalDoc = compiled.doc;
+          let designNote = '';
+          let overlaps = analyzeLayoutOverlaps(finalDoc);
+          let richness = analyzeDesignRichness(finalDoc);
+          if ((overlaps.length || richness.issues.length) && corrections < 2 && current(g)) {
+            corrections++;
+            const facts = [...overlaps.slice(0, 6).map((o) => `- ${o.message}`), ...richness.issues.slice(0, 3).map((issue) => `- ${issue}`)].join('\n');
+            inspection = `Your previous EditBatch was applied, but a measured layout audit found reading-area collisions and design poverty:\n${facts}\nRe-emit the COMPLETE corrected EditBatch: move artwork or labels so nothing covers or crosses text (labels ON their own card are fine), keep groups grouped, vary shape vocabulary, use soft fills instead of heavy dark outlines, and keep every text clear.`;
+            if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: 'Composition check found overlaps or flat design. Asking the model to refine…', openUiCode: '', cardState: 'notes_requested' });
+            setStatusLabel('Refining the composition…');
+            continue;
+          }
+          const repaired = repairLayoutOverlaps(finalDoc);
+          if (repaired.movedLayerIds.length) designNote = `Layout guard moved ${repaired.movedLayerIds.length} artwork layer(s) clear of text.`;
+          finalDoc = repaired.doc;
+          overlaps = analyzeLayoutOverlaps(finalDoc);
+          richness = analyzeDesignRichness(finalDoc);
+          if (overlaps.length) designNote = `${designNote ? `${designNote} ` : ''}${overlaps.length} overlap(s) could not be auto-repaired — adjust those layers manually.`;
+          if (richness.issues.length) designNote = `${designNote ? `${designNote} ` : ''}Design notes: ${richness.issues.slice(0, 2).join(' ')}`;
+          const result = await apply(g, finalDoc, text, true, designNote);
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled, snapshot); return;
         }
         if (mode === 'build') { const message = 'The provider did not return a complete build action. The approved storyboard and document were preserved.'; log(g, outcome, system, 'build', { status: 'rejected', message }); fail(g, message, text); return; }

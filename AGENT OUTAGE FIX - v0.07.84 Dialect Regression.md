@@ -49,3 +49,30 @@ Fixes:
 - Patch/options arguments tolerate JSON-string encodings at every entry point.
 - **Self-correction loop** (`AgentRailPanel`): a rejected EditBatch is returned to the model with the exact validation reason and canonical shapes (max 2 corrections), logged honestly per attempt. Nothing is applied until a draft validates.
 - Verbatim replay: all 9 rejected EditBatch transactions across all five owner exports now apply in their correct base context.
+
+## v0.07.86 follow-up — layout intelligence, Safe Zone honesty, single-voice playback
+
+Owner field test of v0.07.85 (two "what is an API" films) showed transactions applying but quality failing:
+artwork/labels colliding with text (including a dark connector line through request text), Safe Zone fit
+scattering layers onto other text, flat primitive-soup illustration with heavy near-black outlines and
+stamped-identical titles, and playback starting in a browser voice then switching to the neural voice
+while the agent claimed completion before synthesis finished.
+
+Fixes (deterministic guards + model feedback, no hardcoded content):
+- **Layout Guard** (`src/ops/layoutGuard.ts`): measured-box analysis flags artwork covering/crossing text,
+  text-on-text collisions and lines through words; label-on-card and same-group composition are exempt.
+  Repair moves only artwork (never text/backgrounds/locked), minimally, or shrinks it once.
+- **Agent loop**: after each applied edit, measured overlap + design-richness facts are fed back to the
+  model for up to two self-refinements; the deterministic guard then repairs what remains and the receipt
+  says so. Receipts now also state when voiceover clips still need synthesis instead of implying done.
+- **Composition intelligence** in the Co-Director/StudioEdit contract: grid planning, labels inside and
+  above their artwork with shared groupId, compound grouped illustrations (2–4 layers), stroke discipline
+  (no heavy near-black outlines), ≥2 text sizes per beat, varied title structure.
+- **Safe Zone fit rewritten**: groups move as rigid units, text-priority minimal translations scored so
+  reading-area overlap can never increase, art-only shrink as last resort, and a hard no-worse guarantee
+  (reverts if collisions would grow). The shipped "Written Alive" template depends on the fitter at
+  import; the motion-QA gate still passes 100/100.
+- **Voice honesty**: with the neural engine selected, unsynthesized beats stay silent during playback
+  (no browser-voice fallback); when the final clips land during playback, playback restarts from the top
+  so a film is only ever heard in one voice.
+- Regression suite `src/__tests__/layoutGuard.test.ts` (5 tests). Full suite: 28 files / 221 tests green.

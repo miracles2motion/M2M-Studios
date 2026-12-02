@@ -1282,6 +1282,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         const postDoc = useStudioStore.getState().activeProject?.doc;
         const fitsRequestedTiming = !curDoc.constraints || batch.doc.beats.every((beat) => (beat.voiceoverDurationSec ?? 0) + 0.1 <= beat.durationSec);
         if (!cancelled && projectId === useStudioStore.getState().activeProject?.id && JSON.stringify(postDoc) === signature && postDoc?.audio.voiceoverEnabled && batch.synthesizedCount > 0 && fitsRequestedTiming) {
+          // Playback guard: when the final clips land, restart from the top if playback was
+          // already running, so the film is never heard half-silent / half in another voice.
+          const allClipsReady = batch.doc.beats.every((beat) => !beat.voiceoverLine?.trim() || beat.voiceoverAudioDataUrl);
+          if (allClipsReady && useStudioStore.getState().isPlaying) {
+            useStudioStore.getState().setPlaying(false);
+            useStudioStore.getState().seekTo(0);
+          }
           useStudioStore
             .getState()
             .mutateDoc(
