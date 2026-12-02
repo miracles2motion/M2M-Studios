@@ -277,3 +277,38 @@ export function tokenConformance(doc: MotionDoc, brief: CreativeBrief): number {
   }
   return total ? onToken / total : 1;
 }
+
+const MOOD_GROUNDS: Record<string, [string, string]> = {
+  warmPaper: ['materialStock', 'warmPaperClassic'],
+  alabasterGrid: ['grid', 'swissHairlineGrid'],
+  editorialIvory: ['grid', 'dotMatrixMargin'],
+  mineralSlate: ['grid', 'crosshairLedger'],
+  midnightNavy: ['shader', 'volumetricGodRays'],
+  obsidianInk: ['shader', 'lineEngraving'],
+  emeraldNocturne: ['shader', 'auroraCurtains'],
+  espressoVelvet: ['materialStock', 'wovenBookcloth'],
+  studioCyclorama: ['grid', 'concentricArcs'],
+  brandWash: ['shader', 'silkFolds'],
+  cyberViolet: ['shader', 'auroraCurtains'],
+  crimsonNoir: ['shader', 'halftoneScreen'],
+};
+
+export interface BackgroundFloorResult { doc: MotionDoc; dealt: string | null }
+
+/**
+ * Background floor for fresh builds: if the draft kept the blank-canvas
+ * background, deal the brief's world (mood + curated ground) instead.
+ * Existing films and deliberate choices are never overridden.
+ */
+export function applyBackgroundFloor(candidate: MotionDoc, base: MotionDoc, brief: CreativeBrief | undefined): BackgroundFloorResult {
+  if (!brief) return { doc: candidate, dealt: null };
+  if (!base.beats.every((beat) => !beat.layers.length)) return { doc: candidate, dealt: null };
+  if (candidate.background.stageMood !== base.background.stageMood || candidate.background.preset !== base.background.preset) return { doc: candidate, dealt: null };
+  const pack = skillForKind(brief.subjectKind);
+  const families = pack.backgroundFamilies.length ? pack.backgroundFamilies : [brief.backgroundFamily];
+  let mood = dealBackground(brief, 0);
+  if (mood === candidate.background.stageMood && families.length > 1) mood = families.find((family) => family !== mood) ?? mood;
+  const [family, preset] = MOOD_GROUNDS[mood] ?? ['grid', 'dotMatrixMargin'];
+  const doc = { ...candidate, background: { ...candidate.background, stageMood: mood as MotionDoc['background']['stageMood'], family: family as MotionDoc['background']['family'], preset: preset as MotionDoc['background']['preset'] } };
+  return { doc, dealt: `${mood}/${preset}` };
+}
