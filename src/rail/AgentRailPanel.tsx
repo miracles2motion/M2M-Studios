@@ -19,9 +19,9 @@ import { traceLogoDataUrl } from '../vector/logoDnaEngine';
 import { AI_PROVIDER_PRESETS, aspectRatioSchema, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, isRetryableProviderError, buildHandoverPacket } from '../ai/continuity';
 import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
-import { describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
+import { dealMusicBed, describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
-import { scoreDesign } from '../ai/designDealers';
+import { applyBackgroundFloor, scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
 export function enforceNonDestructivePatch(candidate: MotionDoc, base: MotionDoc, _prompt: string, confirmed = false): { doc: MotionDoc; rejected: boolean; reason: string } {
@@ -42,6 +42,10 @@ export function verifyAgentGeometryFulfillment(candidate: MotionDoc, base: Motio
     if (!before || !after || (smaller ? after.widthPct * after.scale >= before.widthPct * before.scale : after.widthPct * after.scale <= before.widthPct * before.scale)) return { doc: base, rejected: true, reason: `The requested resize of ${id} was not fulfilled. No change was applied.` };
   }
   return { doc: candidate, rejected: false, reason: '' };
+}
+
+export function shouldAutoContinueChunks(input: { chunked: boolean; committed: boolean; chunksUsed: number; beatsNow: number; beatsGrew: boolean; targetBeats: number }): boolean {
+  return input.chunked && input.committed && input.beatsGrew && input.chunksUsed < 4 && input.beatsNow < input.targetBeats;
 }
 
 export function buildTruncationRetryPrompt(original: string): string {
@@ -205,6 +209,13 @@ export const AgentRailPanel: React.FC = () => {
         note = `${note ? `${note} ` : ''}Motion floor (dealt, since the draft had none): moments on ${floor.momentsApplied.length} beat(s)${floor.momentsApplied.length ? ` (${floor.momentsApplied.slice(0, 3).join('; ')}${floor.momentsApplied.length > 3 ? '…' : ''})` : ''}${floor.entrancesVaried ? `, entrance variety on ${floor.entrancesVaried} beat(s)` : ''}${floor.transitionsVaried ? `, varied transitions` : ''}.`;
       }
     }
+    // Music dealer + background floor for fresh builds (catalogs exist; habit is not a choice).
+    if (brief) {
+      const bgFloor = applyBackgroundFloor(doc, g.project.doc, brief);
+      if (bgFloor.dealt) { doc = bgFloor.doc; note = `${note ? `${note} ` : ''}Background: dealt ${bgFloor.dealt} from the brief (the draft kept the blank-canvas background).`; }
+      const music = dealMusicBed(doc, g.project.doc, brief);
+      if (music.notes.length) { doc = music.doc; note = `${note ? `${note} ` : ''}${music.notes.join(' ')}`; }
+    }
     // Sound-plan guarantee: never commit narration-lines-with-voice-off (a silent film) undisclosed.
     const sound = ensureSoundPlan(doc, g.project.doc);
     if (sound.notes.length) { doc = sound.doc; note = `${note ? `${note} ` : ''}${sound.notes.join(' ')}`; }
@@ -221,9 +232,9 @@ export const AgentRailPanel: React.FC = () => {
       ? state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId, false, true)
       : state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
     if (guard.blockedBeatIds.length && result.status === 'pending-confirmation') note = `${note ? `${note} ` : ''}Continuity guard: this would wholesale-rebuild finished beat(s) ${guard.blockedBeatNames.join(', ')}, so it is held as a proposal — confirm only if you want those beats rebuilt.`;
-    if (g.chunkedRebuild && result.status === 'committed') { for (const beat of doc.beats) if (beat.id !== doc.beats[0]?.id) state().setBeatProgress(beat.id, 'in-progress', 'Chunked rebuild pending — say "continue".'); note = `${note ? `${note} ` : ''}This was part 1 of a chunked rebuild (the full response hit the provider output limit). Say "continue" to rebuild the next beat.`; }
+    if (g.chunkedRebuild && result.status === 'committed') { for (const beat of doc.beats) if (beat.id !== doc.beats[0]?.id) state().setBeatProgress(beat.id, 'in-progress', 'Chunked build in progress.'); note = `${note ? `${note} ` : ''}Chunked build (the full response hit the provider output limit): ${doc.beats.length} beat(s) committed so far; the build continues automatically, or say "continue" if any beats are still missing.`; }
     if (result.status === 'committed') note = `${note ? `${note} ` : ''}Sound: ${describeSoundPlan(doc)}.`;
-    if (brief && result.status === 'committed') { const design = scoreDesign(doc, brief); const copy = briefCopyIssues(doc); note = `${note ? `${note} ` : ''}Creative QA: ${design.score}/100 (${Object.entries(design.breakdown).map(([k, v]) => `${k} ${v}`).join(', ')}).${design.notes.length ? ` ${design.notes.join(' ')}` : ''}${copy.length ? ` Copy-lint: ${copy.slice(0, 3).join('; ')}.` : ''}`; }
+    if (brief && result.status === 'committed') { const design = scoreDesign(doc, brief); const copy = briefCopyIssues(doc); note = `${note ? `${note} ` : ''}Creative QA${g.chunkedRebuild ? ' (committed beats only — film still building)' : ''}: ${design.score}/100 (${Object.entries(design.breakdown).map(([k, v]) => `${k} ${v}`).join(', ')}).${design.notes.length ? ` ${design.notes.join(' ')}` : ''}${copy.length ? ` Copy-lint: ${copy.slice(0, 3).join('; ')}.` : ''}`; }
     if (state().activeProject?.id === g.project.id) {
       const qa = lintMotionDoc(doc);
       state().updateRailCard(g.replyId, { text: `${result.message}${note ? `\n${note}` : ''}${result.status === 'committed' ? `\nTechnical advisory: ${qa.score}/100. Visual quality is not certified by this score.` : ''}`, openUiCode: '', cardState: result.status === 'committed' ? 'completed' : 'pending' });
@@ -248,7 +259,7 @@ export const AgentRailPanel: React.FC = () => {
     const projectNow = state().activeProject;
     if (projectNow && !projectNow.creativeBrief) { try { state().setCreativeBrief(draftCreativeBrief(projectNow.doc, text)); } catch { /* brief is advisory; never block a turn */ } }
     const g = begin(text); let image: string | undefined = referenceImage; let snapshot: AIFlightEntry['snapshot'];
-    let truncationRetried = false;
+    let truncationRetried = false; let chunksUsed = 0;
     try {
       const beatMatch = text.match(/\bbeat\s*(\d+)\b/i);
       const requestedBeat = beatMatch ? g.project.doc.beats[Number(beatMatch[1]) - 1]?.id : selectedBeatId ?? g.project.doc.beats[0].id;
@@ -258,7 +269,8 @@ export const AgentRailPanel: React.FC = () => {
       if (!vision()) image = undefined;
       let inspection = '';
       let corrections = 0;
-      for (let round = 0; round < 3; round++) {
+      let committedChunks = 0;
+      for (let round = 0; round < 9; round++) {
         if (!current(g)) throw new Error('Generation was cancelled.');
         const expected = blueprint?.count ?? parseRequestedBeatCount(text, mode === 'build' ? undefined : g.project.doc.beats.length);
         const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)) })
@@ -344,13 +356,30 @@ export const AgentRailPanel: React.FC = () => {
           richness = analyzeDesignRichness(finalDoc);
           if (overlaps.length) designNote = `${designNote ? `${designNote} ` : ''}${overlaps.length} overlap(s) could not be auto-repaired — adjust those layers manually.`;
           if (richness.issues.length) designNote = `${designNote ? `${designNote} ` : ''}Design notes: ${richness.issues.slice(0, 2).join(' ')}`;
+          const beatsBefore = g.project.doc.beats.length;
           const result = await apply(g, finalDoc, text, true, designNote);
-          log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled, snapshot); return;
+          log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled, snapshot);
+          // Chunked builds continue themselves: the owner asked for a film, not a first beat.
+          const freshProject = state().activeProject;
+          const targetBeats = Math.max(expected ?? 0, 5);
+          if (result.status === 'committed' && g.chunkedRebuild) committedChunks++;
+          if (freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: Boolean(g.chunkedRebuild), committed: result.status === 'committed', chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: freshProject.doc.beats.length > beatsBefore, targetBeats })) {
+            chunksUsed++;
+            g.project = freshProject;
+            g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
+            g.signature = JSON.stringify(freshProject.doc);
+            image = undefined;
+            inspection = `Chunk committed (${freshProject.doc.beats.length} beat(s) so far of about ${targetBeats}). Emit ONLY the next beat now (beat ${freshProject.doc.beats.length + 1}) via createBeat with a fresh ID, continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and voiceoverLine. Do not repeat or rebuild earlier beats.`;
+            if (current(g)) setStatusLabel(`Building beat ${freshProject.doc.beats.length + 1} of the film…`);
+            continue;
+          }
+          return;
         }
         if (mode === 'build') { const message = 'The provider did not return a complete build action. The approved storyboard and document were preserved.'; log(g, outcome, system, 'build', { status: 'rejected', message }); fail(g, message, text); return; }
         state().cancelAgentStageStream(g.transactionId); state().updateRailCard(g.replyId, { text: `${parsed.replyText || 'The provider returned no actionable reply.'}\n\nNo document changes were applied.`, openUiCode: '' }); log(g, outcome, system, 'patch', { status: 'reply', message: 'Conversation only; document unchanged.' }, undefined, snapshot); return;
       }
-      fail(g, 'The bounded inspection sequence ended without a complete action. No changes were applied.', text);
+      if (committedChunks) { state().updateRailCard(g.replyId, { text: `Build paused after ${state().activeProject?.doc.beats.length ?? 0} beat(s) (request budget reached). Say "continue" to keep building — nothing is lost.`, openUiCode: '', cardState: 'pending' }); }
+      else fail(g, 'The bounded inspection sequence ended without a complete action. No changes were applied.', text);
     } catch (error) { const message = error instanceof Error ? error.message : 'Generation failed safely.'; if (g.lastAttempt) log(g, g.lastAttempt.outcome, g.lastAttempt.system, mode === 'build' ? 'build' : 'patch', { status: g.controller.signal.aborted ? 'cancelled' : 'rejected', message }, undefined, snapshot); fail(g, message, text); }
     finally { finish(g); }
   };

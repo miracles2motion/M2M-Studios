@@ -108,3 +108,11 @@ Owner export `untitled-motion-film (5)` (still on v0.07.91 per its own header) h
 - **Sound-plan guarantee** (`src/ai/soundPlan.ts`): narration lines + voice off (not deliberately turned off this turn) → voice enabled at commit with disclosure; deliberate off respected; truly silent films disclosed in every committed receipt (`Sound: …` line).
 - **Creation versioning**: project records carry `createdWith {appVersion, gitSha, buildIso}` stamped at creation; exports include it plus `projectCreatedAt`; imports preserve the original creator build (or record it as unknown for pre-versioning exports).
 - **Full system by default**: dealt per-beat guidance (shell, illustration recipe, Phase-5 moment, sound plan) is injected into every build prompt when a brief exists; Design Verification 2.0 now also scores **motion** per beat.
+
+## Post-Release Fix (v0.07.95) — Access Audit, Completeness, Sound Rotation
+
+Owner audit questions verified against export `untitled-motion-film (6)` (v0.07.94): beat-level Props (transition/camera/stagger/backgroundOverride/hero/metric/beatVoice) are fully agent-writable via `patchBeat` (executor-proven by test) and background/style catalogs (12 moods × 33 presets × 6 type archetypes, custom gradient grounds, per-beat overrides) via `patchProject`/`patchBeat` — but the model could not SEE beat props in its snapshot and weak models chose habitual defaults (`swissHairlineGrid`, `minimalPluck`). The chunked-rebuild safety also stopped at 1 beat and waited for the owner. Fixes:
+- **Chunked builds auto-continue** (bounded: ≤4 extra chunks, growth-gated, ~5-beat target, owner-stoppable); receipts annotate Creative QA as partial while building.
+- **Snapshot shows beat props** (transitionOut, camera, stagger, bg override, layout, voiceover) for detailed beats; prompt contract lists beat props + custom-background recipe.
+- **Music dealer**: newly-set preset beds are dealt from the subject-kind rotation (usage-history aware); owner picks and searched CC0 tracks are never overridden.
+- **Background floor**: fresh builds left on the blank-canvas background get the brief's dealt world (mood + curated ground), disclosed.

@@ -35,3 +35,41 @@ export function describeSoundPlan(doc: MotionDoc): string {
   const music = doc.audio.musicEnabled || doc.audio.openverseMusicUrl || doc.audio.customMusicDataUrl ? 'music on' : 'no music';
   return `${voice}; ${music}`;
 }
+
+const KIND_BEDS: Record<string, string[]> = {
+  explainer: ['acousticMarimba', 'minimalPluck', 'pianoChord', 'warmPulse'],
+  healthcare: ['pianoChord', 'warmPulse', 'acousticMarimba', 'lofiChord'],
+  craft: ['acousticMarimba', 'lofiChord', 'pianoChord', 'warmPulse'],
+  agriculture: ['acousticMarimba', 'warmPulse', 'lofiChord', 'pianoChord'],
+  memorial: ['pianoChord', 'editorialDrone', 'warmPulse'],
+  finance: ['electricChill', 'minimalPluck', 'analogGroove', 'warmPulse'],
+  music: ['analogGroove', 'electricChill', 'warmPulse', 'lofiChord'],
+  general: ['warmPulse', 'pianoChord', 'acousticMarimba', 'lofiChord'],
+};
+
+/**
+ * Music dealer: the catalog has 8 beds + live CC0 search, yet weak models
+ * anchor on the first name they remember (minimalPluck, every time). For a
+ * newly-set preset bed, deal from the subject-kind rotation (seeded,
+ * excluding this project's usage history) and disclose. Owner choices,
+ * searched tracks and deliberate silence are never overridden.
+ */
+export function dealMusicBed(candidate: MotionDoc, base: MotionDoc, brief: { subjectKind: string; seed: number } | undefined): SoundPlanResult {
+  const audio = candidate.audio;
+  if (!brief || !audio.musicEnabled || !audio.musicBed || audio.musicBed === 'none') return { doc: candidate, notes: [] };
+  if (audio.selectionSource === 'user' || audio.musicSearchQuery?.trim() || audio.openverseMusicUrl || audio.customMusicDataUrl) return { doc: candidate, notes: [] };
+  const freshBuild = base.beats.every((beat) => !beat.layers.length);
+  if (!freshBuild && audio.musicBed === base.audio.musicBed) return { doc: candidate, notes: [] };
+  const rotation = KIND_BEDS[brief.subjectKind] ?? KIND_BEDS.general;
+  const used = new Set((candidate.audio.usageHistory ?? []).filter((item) => !item.rejected).map((item) => item.preset).filter(Boolean));
+  const start = Math.abs(brief.seed) % rotation.length;
+  for (let step = 0; step < rotation.length; step++) {
+    const pick = rotation[(start + step) % rotation.length];
+    if (pick === audio.musicBed) return { doc: candidate, notes: [] }; // model happened to pick the dealt bed
+    if (!used.has(pick)) {
+      const doc = { ...candidate, audio: { ...audio, musicBed: pick as MotionDoc['audio']['musicBed'], selectionSource: 'agent' as const, usageHistory: [...(audio.usageHistory ?? []), { preset: pick as never, rejected: false }].slice(-80) } };
+      return { doc, notes: [`Music: dealt "${pick}" from the ${brief.subjectKind} rotation (8 preset beds + live CC0 search exist — the dealt rotation keeps films from all sounding alike). Say "different music", name a style, or ask for a searched track to override.`] };
+    }
+  }
+  return { doc: candidate, notes: [] };
+}
