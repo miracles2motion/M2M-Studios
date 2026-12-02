@@ -31,11 +31,20 @@ export function isBuildRequest(text: string, doc: MotionDoc): boolean {
   const blank = doc.beats.every((beat) => !beat.layers.length);
   const rebuild = /\b(rebuild|redo|re-do|start over|from scratch|remake|replace the (film|video|whole|entire))\b/i.test(lower);
   if (rebuild && (FILM_NOUNS.test(lower) || blank || parseRequestedBeatCount(t) !== undefined)) return true;
+  const statedBeats = parseRequestedBeatCount(t);
+  // A beat-by-beat SPEC for a new film ("Build me a 7-beat film… Beat 1: …
+  // Beat 2: …") enumerates beats that do not exist yet. It is a build, not
+  // a scoped edit — however many edit-flavoured words ("move", "set") the
+  // spec contains. (Owner export (14): the camera-showcase prompt was
+  // misrouted to the edit path by the guard below and rejected as a bad
+  // edit; no plan was ever drafted.)
+  const enumeratedBeats = (lower.match(/\bbeat\s*\d+\b/g) ?? []).length;
+  const createsFilm = CREATION_VERBS.test(lower) && FILM_NOUNS.test(lower);
+  if (createsFilm && ((statedBeats !== undefined && statedBeats >= 2) || enumeratedBeats >= 3)) return true;
   // A scoped edit naming an existing beat/layer is never a new build.
   const targetsExisting = /\bbeat\s*\d+\b/i.test(lower) || /\b(this|that|the selected|selected) (beat|layer|title|text|music|voice)\b/i.test(lower);
   if (targetsExisting && EDIT_VERBS.test(lower) && !rebuild) return false;
   if (/\b(turn (on|off)|mute|unmute|set .{0,24} volume|switch (the )?(canvas|aspect)|fit safe zone)\b/i.test(lower)) return false;
-  const statedBeats = parseRequestedBeatCount(t);
   if (statedBeats !== undefined && statedBeats >= 2) return true;
   if (parseRequestedFilmDurationSec(t)) return true;
   if (CREATION_VERBS.test(lower) && FILM_NOUNS.test(lower)) return true;
