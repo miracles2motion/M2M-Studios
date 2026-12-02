@@ -65,6 +65,7 @@ import {
   ensureMinContrast,
   resolveAccessibleStagePalette,
   resolveBeatEffectiveDoc,
+  resolveHighlightMarker,
   type AccessibleStagePalette,
 } from './stageContrast';
 import { ThreeVolumetricStage } from './three/ThreeVolumetricStage';
@@ -638,13 +639,17 @@ export function StageLayerVisual({
     }
 
     // 5. Brand-Accent Highlighter Marker Sweep (`highlightSweep`)
+    // The band behind the glyphs is a translucent accent TINT (shared rule in
+    // stageContrast.resolveHighlightMarker) — never an ink blend, which read
+    // as a dark shadow smear under dark text on light stages.
     if (layer.entrance === 'highlightSweep') {
       const sweepPct = isPlaying ? Math.round(easeOutQuint(clamp(tRelText / inDurText, 0, 1)) * 100) : 100;
+      const markerFill = resolveHighlightMarker(palette).cssColor;
       return (
         <div style={baseTextStyle}>
           <span
             style={{
-              backgroundImage: `linear-gradient(105deg, transparent 0%, color-mix(in srgb, ${palette.fgAccent} 52%, ${palette.fgPrimary}) 6%, color-mix(in srgb, ${palette.fgAccent} 52%, ${palette.fgPrimary}) 94%, transparent 100%)`,
+              backgroundImage: `linear-gradient(105deg, transparent 0%, ${markerFill} 6%, ${markerFill} 94%, transparent 100%)`,
               backgroundRepeat: 'no-repeat',
               backgroundSize: `${sweepPct}% 36%`,
               backgroundPosition: '0 88%',

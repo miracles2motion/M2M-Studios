@@ -35,26 +35,13 @@ import {
 import {
   resolveAccessibleStagePalette,
   resolveBeatEffectiveDoc,
+  resolveHighlightMarker,
   type AccessibleStagePalette,
 } from '../stage/stageContrast';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg } from '../stage/cameraEvaluator';
 import { evaluateParticles } from '../stage/particleEvaluator';
 import { ensureMinContrast } from '../stage/stageContrast';
-
-/** Blend two #rgb/#rrggbb colors (t = weight of b). */
-function mixHexColors(a: string, b: string, t: number): string {
-  const parse = (hex: string): [number, number, number] => {
-    const c = hex.replace('#', '');
-    const full = c.length === 3 ? c.split('').map((ch) => ch + ch).join('') : c;
-    return [parseInt(full.slice(0, 2), 16) || 0, parseInt(full.slice(2, 4), 16) || 0, parseInt(full.slice(4, 6), 16) || 0];
-  };
-  try {
-    const ca = parse(a); const cb = parse(b);
-    const ch = ca.map((v, i) => Math.round(v + (cb[i] - v) * t));
-    return '#' + ch.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
-  } catch { return a; }
-}
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
 import { evaluateMotionLayer } from '../stage/motionEvaluator';
 import { buildDioramaAssemblyGroup, evaluateDioramaPose, preloadUserGlb, uploadedGlbState } from '../stage/three/dioramaAssemblies';
@@ -2252,10 +2239,12 @@ export function renderMotionDocSubframeToCtx(params: {
       const totalTextH = lines.length * lineH;
       let startY = -totalTextH * 0.5 + lineH * 0.5;
 
-      // Highlight sweep marker backdrop (deep ink blend - matches Stage; keeps near-white text legible)
+      // Highlight sweep marker backdrop (matches Stage): a translucent accent
+      // TINT via the shared resolveHighlightMarker rule — never a near-opaque
+      // ink bar, which read as a dark shadow under text in exported frames.
       if (effectiveLayer.entrance === 'highlightSweep') {
         const sweep = easeOutQuint(clamp(tRelText / inDurText, 0, 1));
-        ctx.fillStyle = mixHexColors(palette.fgAccent, palette.fgPrimary, 0.48) + 'D9';
+        ctx.fillStyle = resolveHighlightMarker(palette).canvasFill;
         ctx.fillRect(-bw * 0.48, totalTextH * 0.06, bw * 0.96 * sweep, totalTextH * 0.4);
       }
 

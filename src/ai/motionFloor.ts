@@ -14,7 +14,11 @@ import { dealMoment, hashSeed, seededRng } from './designDealers';
 
 const TITLE_ENTRANCES = ['wordBlurRise', 'editorialMaskSlide', 'scaleSnapLock'];
 const ART_ENTRANCES = ['popSpring', 'elasticPop', 'dropBounce', 'slideUp'];
-const TEXT_ENTRANCES = ['wordStagger', 'highlightSweep', 'focusPull', 'slideUp'];
+// Deliberately NO 'highlightSweep' in the dealt pool: its marker band behind
+// text is a strong stylistic choice that stays model/owner-selected. Dealing
+// it to ~1 in 4 text layers put bands behind text nobody asked for, and its
+// old ink-blend rendering read as a dark shadow smear on light stages.
+const TEXT_ENTRANCES = ['wordStagger', 'focusPull', 'slideUp', 'editorialMaskSlide'];
 const TRANSITION_ROTATION = ['blurCrossfade', 'softScaleThrough', 'verticalEditorialPush', 'focusRackDissolve', 'baselineMaskWipe'];
 
 export interface MotionFloorResult {
