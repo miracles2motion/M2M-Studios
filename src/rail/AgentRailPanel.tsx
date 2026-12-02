@@ -20,6 +20,7 @@ import { AI_PROVIDER_PRESETS, aspectRatioSchema, ensureIntentLedger, isDarkStage
 import { extractOwnerDecision, guardFinishedBeats, isRetryableProviderError, buildHandoverPacket } from '../ai/continuity';
 import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
 import { describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
+import { applyMotionFloor } from '../ai/motionFloor';
 import { scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
@@ -194,6 +195,15 @@ export const AgentRailPanel: React.FC = () => {
     if (brief) {
       const enforced = enforceBriefTokens(doc, brief);
       if (enforced.mappings.length) { doc = enforced.doc; note = `${note ? `${note} ` : ''}Creative Brief token mapping (${enforced.mappings.length}): ${enforced.mappings.slice(0, 4).join('; ')}${enforced.mappings.length > 4 ? '…' : ''}.`; }
+    }
+    // Motion floor: deal the brief's moment + entrance/transition variety into beats the
+    // model left on defaults. Model-authored motion is never overwritten; all disclosed.
+    if (brief) {
+      const floor = applyMotionFloor(doc, brief);
+      if (floor.momentsApplied.length || floor.entrancesVaried || floor.transitionsVaried) {
+        doc = floor.doc;
+        note = `${note ? `${note} ` : ''}Motion floor (dealt, since the draft had none): moments on ${floor.momentsApplied.length} beat(s)${floor.momentsApplied.length ? ` (${floor.momentsApplied.slice(0, 3).join('; ')}${floor.momentsApplied.length > 3 ? '…' : ''})` : ''}${floor.entrancesVaried ? `, entrance variety on ${floor.entrancesVaried} beat(s)` : ''}${floor.transitionsVaried ? `, varied transitions` : ''}.`;
+      }
     }
     // Sound-plan guarantee: never commit narration-lines-with-voice-off (a silent film) undisclosed.
     const sound = ensureSoundPlan(doc, g.project.doc);
