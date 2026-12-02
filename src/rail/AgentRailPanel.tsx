@@ -22,7 +22,7 @@ import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/c
 import { dealMusicBed, describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
-import { countCompleteBeatStatements, decideDurationAction, humanizeRejection, rescaleDocToDuration, sanitizeOwnerText } from '../ai/buildSalvage';
+import { buildSalvageBatchCode, countCompleteBeatStatements, decideDurationAction, extractCompleteEditStatements, humanizeRejection, rescaleDocToDuration, sanitizeOwnerText } from '../ai/buildSalvage';
 import { activityForStreamText } from './agentActivity';
 import { applyBackgroundFloor, scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -130,7 +130,10 @@ export const AgentRailPanel: React.FC = () => {
     g.loggedRequests.add(outcome.requestId);
     if (g.lastAttempt?.outcome.requestId === outcome.requestId) system = g.lastAttempt.system;
     const index = g.attempt++;
-    state().recordAIFlight({ turnId: `${g.id}-${index}`, generationId: g.id, requestId: outcome.requestId, attemptIndex: index, at: Date.now(), phase, provider: byok.providerId, model: byok.model, httpStatus: outcome.httpStatus, finishReason: outcome.finishReason, inputChars: system.length, snapshot,
+    // Record the provider ACTUALLY used: after a failover the store's byok has
+    // switched, while this turn's closures still hold the original (F12).
+    const liveByok = state().byok;
+    state().recordAIFlight({ turnId: `${g.id}-${index}`, generationId: g.id, requestId: outcome.requestId, attemptIndex: index, at: Date.now(), phase, provider: liveByok.providerId, model: liveByok.model, httpStatus: outcome.httpStatus, finishReason: outcome.finishReason, inputChars: system.length, snapshot,
       timing: { ttftMs: outcome.ttftMs, totalMs: outcome.totalMs, streamChunks: outcome.streamChunks, aborted: outcome.aborted }, usage: { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, reasoningCharsStripped: outcome.reasoningCharsStripped },
       promptDigest: { systemPromptHash: digest(system), aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, beatCount: g.project.doc.beats.length, lockedPaths: Object.keys(g.project.doc.locks).filter((key) => g.project.doc.locks[key]) }, rawModelOutput: outcome.rawText,
       openUiParse: { validStatements: compiled?.telemetry.validStatements ?? 0, recoveredStatements: compiled?.telemetry.recoveredStatements ?? 0, syntaxWarnings: compiled?.telemetry.syntaxWarnings ?? [], unknownComponents: compiled?.telemetry.unknownComponents ?? [] },
@@ -324,10 +327,25 @@ export const AgentRailPanel: React.FC = () => {
         let salvaged = false;
         if (!outcome.ok && outcome.error?.code === 'output_truncated' && current(g) && outcome.rawText) {
           const partial = parseCoDirectorStream(outcome.rawText);
+          // F10 (export 10): try the MotionVideo salvager first, then the
+          // EditBatch salvager — complete StudioEdit statements extracted from
+          // the truncated stream, rebuilt into a clean batch. Smaller models
+          // speak EditBatch; both dialects now yield committed chunks.
+          let recovered: ReturnType<typeof compileOpenUILangToDoc> | undefined;
           if (partial.actionKind === 'stage' && partial.openUiCode && countCompleteBeatStatements(partial.openUiCode) > 0) {
+            try { recovered = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: g.project.doc, isPatch: true }); } catch { recovered = undefined; }
+          }
+          if ((!recovered?.ok || !recovered.doc) && partial.openUiCode) {
+            const statements = extractCompleteEditStatements(partial.openUiCode);
+            if (statements.length) {
+              try { recovered = compileOpenUILangToDoc({ rawModelOutput: buildSalvageBatchCode(statements), baseDoc: g.project.doc, isPatch: true }); } catch { recovered = undefined; }
+            }
+          }
+          if (recovered?.ok && recovered.doc) {
+            const grew = recovered.doc.beats.length > g.project.doc.beats.length
+              || recovered.doc.beats.reduce((sum, beat) => sum + beat.layers.length, 0) > g.project.doc.beats.reduce((sum, beat) => sum + beat.layers.length, 0);
+            if (grew) {
             try {
-              const recovered = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: g.project.doc, isPatch: true });
-              if (recovered.ok && recovered.doc && recovered.doc.beats.length > g.project.doc.beats.length) {
                 g.chunkedRebuild = true;
                 log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: `Provider output hit its limit; salvaged ${recovered.doc.beats.length - g.project.doc.beats.length} complete beat(s) from the partial response and continuing in chunks.` }, recovered, snapshot);
                 const beatsBeforeSalvage = g.project.doc.beats.length;
@@ -344,8 +362,8 @@ export const AgentRailPanel: React.FC = () => {
                   if (current(g)) setStatusLabel(`Building beat ${freshProject.doc.beats.length + 1}…`);
                   salvaged = true;
                 } else if (result.status === 'committed') { return; }
-              }
             } catch { /* salvage is best-effort; fall through to the scoped retry */ }
+            }
           }
         }
         if (salvaged) continue;
