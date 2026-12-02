@@ -3,7 +3,7 @@ import { Bot, Clapperboard, Film, ImagePlus, KeyRound, Send, Sparkles, Square, W
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
-import { applyClearScreenReset, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, formatRecentRailHistory, isClearScreenCommand, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
+import { applyClearScreenReset, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
 import { describeDocChange, isPendingEditConfirmation, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
@@ -61,6 +61,18 @@ export function shouldAutoContinueChunks(input: { chunked: boolean; committed: b
  * small asks; they were the root fragility on weaker providers (16k-token
  * all-or-nothing responses that truncate and die).
  */
+/**
+ * Export (1) / API flights: a planned beat-by-beat build instructs the model
+ * to emit ONLY the first beat, but the compiler was still handed the final
+ * beat count — so the correct first chunk was rejected with "Expected 6
+ * complete beats; received 1", and the correction round then pushed the
+ * model into a fragile all-at-once retry. Chunked turns compile without the
+ * final-count gate; the auto-continue loop owns completeness.
+ */
+export function expectedBeatCountForCompile(input: { chunked: boolean; expected?: number }): number | undefined {
+  return input.chunked ? undefined : input.expected;
+}
+
 export function buildFirstBeatInstruction(original: string, totalBeats?: number, targetSec?: number): string {
   return `Build this film ONE beat at a time. In THIS response emit only: (1) any patchProject setup (format, background, audio) and (2) the FIRST beat, complete — createBeat with a fresh ID (or patchBeat on beat 1) with its full artwork, rig casting, motion and voiceoverLine. Do NOT emit the remaining beats in this response: the app commits this beat, shows it on the canvas, and then asks you for the next beat automatically until the film is complete (${totalBeats ? `about ${totalBeats} beats` : 'the planned beat count'}${targetSec ? `, about ${targetSec} seconds in total` : ''}). Keep each response small and complete. Original request: ${original}`;
 }
@@ -329,8 +341,12 @@ export const AgentRailPanel: React.FC = () => {
     // beat at a time from the first response — commit, show on canvas, then
     // continue — instead of one all-or-nothing batch that truncates and dies.
     const targetDurationSec = parseRequestedFilmDurationSec(text);
+    // Export 12 safety net: even if a conversation-only prompt reaches the
+    // provider path, a stage/storyboard/directions action from it is never
+    // applied — chat must not become film content.
+    const conversationOnly = mode === 'conversation' && !blueprint && isConversationOnlyPrompt(text);
     const statedBeats = blueprint?.count ?? parseRequestedBeatCount(text);
-    const plannedChunks = mode !== 'storyboard' && ((statedBeats ?? 0) >= 3 || (targetDurationSec ?? 0) >= 12);
+    const plannedChunks = !conversationOnly && mode !== 'storyboard' && ((statedBeats ?? 0) >= 3 || (targetDurationSec ?? 0) >= 12);
     const plannedBeatTotal = statedBeats ?? (targetDurationSec ? Math.max(3, Math.round(targetDurationSec / 3.5)) : undefined);
     if (plannedChunks) { g.chunkedRebuild = true; scopedRound = 0; }
     const roundBudget = plannedChunks ? Math.min(22, (plannedBeatTotal ?? 8) + 8) : 9;
@@ -430,11 +446,17 @@ export const AgentRailPanel: React.FC = () => {
           continue;
         }
         if (!outcome.ok || !current(g)) {
-          const message = outcome.aborted || g.controller.signal.aborted ? 'Generation cancelled. No partial changes were applied.' : outcome.error?.code === 'output_truncated' ? 'Provider response not applied (output_truncated): the model hit its output limit twice, so no partial work was applied. Ask for a beat-by-beat rebuild (e.g. "rebuild beat 1"), then say "continue" for each next beat.' : `Provider response not applied (${outcome.error?.code ?? 'request_failed'}): ${outcome.error?.message ?? 'The request did not complete.'}`;
+          const message = outcome.aborted || g.controller.signal.aborted ? 'Generation cancelled. No partial changes were applied.' : outcome.error?.code === 'output_truncated' ? 'The provider hit its output limit twice, so no partial work was applied. Ask for a beat-by-beat rebuild (e.g. "rebuild beat 1"), then say "continue" for each next beat.' : outcome.error?.code === 'provider_rate_limited' ? 'The provider is rate-limited right now. No changes were applied — give it a moment, or switch provider or model and try again.' : outcome.error?.code === 'provider_upstream_5xx' ? 'The provider is temporarily unavailable. No changes were applied — try again in a moment, or switch provider or model.' : 'The provider request did not complete. No changes were applied — try again, or switch provider or model.';
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: outcome.aborted ? 'cancelled' : 'failed', message }, undefined, snapshot); fail(g, message, text); return;
         }
         const parsed = parseCoDirectorStream(outcome.rawText);
         if (parsed.validationError || parsed.inCodeBlock) { const message = parsed.validationError ?? 'The action block was not complete. No partial changes were applied.'; log(g, outcome, system, 'patch', { status: 'rejected', message }); fail(g, message, text); return; }
+        if (conversationOnly && parsed.actionKind !== 'none') {
+          state().cancelAgentStageStream(g.transactionId);
+          state().updateRailCard(g.replyId, { text: `${sanitizeOwnerText(parsed.replyText.trim() || conversationOnlyReply(text))}\n\nNo document changes were applied.`, openUiCode: '' });
+          log(g, outcome, system, 'patch', { status: 'reply', message: 'Conversation-only prompt; provider action suppressed; document unchanged.' }, undefined, snapshot);
+          return;
+        }
         if (parsed.actionKind === 'inspect') {
           const target = inspectSchema.parse(JSON.parse(parsed.openUiCode));
           if (!g.project.doc.beats.some((beat) => beat.id === target.beatId)) throw new Error('Inspection targeted an unknown beat ID.');
@@ -459,7 +481,7 @@ export const AgentRailPanel: React.FC = () => {
           // Preserve the model's markdown prose for the final card (v0.08.02):
           // the receipt is appended to it, never replaces it.
           if (parsed.replyText.trim()) g.replyText = parsed.replyText;
-          const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: g.project.doc, isPatch: true, expectedBeatCount: expected });
+          const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: g.project.doc, isPatch: true, expectedBeatCount: expectedBeatCountForCompile({ chunked: Boolean(g.chunkedRebuild || plannedChunks), expected }) });
           if (!compiled.ok || !compiled.doc) {
             const reason = compiled.telemetry.rejectedOps.join('; ') || compiled.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
             const message = `Edit rejected: ${humanizeRejection(reason)}`;
@@ -468,7 +490,9 @@ export const AgentRailPanel: React.FC = () => {
               // Self-correction: return the exact validation error to the model and let it re-emit
               // the complete transaction in canonical form instead of dead-ending the turn.
               corrections++;
-              inspection = `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit the COMPLETE corrected EditBatch for the original request. Canonical shapes: patches are {"patch":{...}} (deep partials); paints are objects {"kind":"solid","color":"#RRGGBB"} or {"kind":"none"} (never bare hex strings); text colors use customColor as a plain hex string with colorTone "custom"; widthPct is 8..96 (full-bleed background: x 50, y 50, widthPct 96); beat role is exactly hook|premise|mechanism|rule|consequence|cta; reference only beat/layer IDs that already exist (use createBeat/createLayer for new ones with fresh IDs).`;
+              inspection = (g.chunkedRebuild || plannedChunks)
+                ? `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nThis is a beat-by-beat build: re-emit ONLY the corrected current chunk (the single beat you were just asked for), complete and valid — do NOT emit the whole film in this response; the app commits this beat and then asks for the next one.`
+                : `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit the COMPLETE corrected EditBatch for the original request. Canonical shapes: patches are {"patch":{...}} (deep partials); paints are objects {"kind":"solid","color":"#RRGGBB"} or {"kind":"none"} (never bare hex strings); text colors use customColor as a plain hex string with colorTone "custom"; widthPct is 8..96 (full-bleed background: x 50, y 50, widthPct 96); beat role is exactly hook|premise|mechanism|rule|consequence|cta; reference only beat/layer IDs that already exist (use createBeat/createLayer for new ones with fresh IDs).`;
               if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: 'The first draft had a fixable issue — asking the model to correct it…', openUiCode: '', cardState: 'notes_requested' });
               setStatusLabel('Correcting the draft…');
               continue;
@@ -535,10 +559,13 @@ export const AgentRailPanel: React.FC = () => {
           // against the prompt's target seconds, not just the beat count.
           const freshTotalSec = freshProject ? freshProject.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0) : 0;
           const durationShort = Boolean(targetDuration) && freshTotalSec < targetDuration! * 0.95;
-          // Progress = a new beat, new layers, or more seconds than before.
+          // Progress = a new beat, new layers, more seconds than before — or,
+          // for a planned build still short of its beat target, a committed
+          // chunk that changed layers (e.g. beat 1 rebuilt in place).
           const progressed = Boolean(freshProject) && (freshProject!.doc.beats.length > beatsBefore
             || freshProject!.doc.beats.reduce((sum, beat) => sum + beat.layers.length, 0) > layersBefore
-            || freshTotalSec > totalSecBefore);
+            || freshTotalSec > totalSecBefore
+            || (result.status === 'committed' && result.changedLayerIds.length > 0 && freshProject!.doc.beats.length < targetBeats));
           if (freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: Boolean(g.chunkedRebuild) || chunkCommit, committed: result.status === 'committed', chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: progressed, targetBeats, durationShort, maxChunks: chunkBudget })) {
             chunksUsed++;
             g.project = freshProject;
@@ -582,6 +609,14 @@ export const AgentRailPanel: React.FC = () => {
         const doc = { ...g.project.doc, beats: g.project.doc.beats.map((beat) => ({ ...beat, layers: [...beat.layers, ...(beat.layers.some((layer) => layer.id === selected.id) ? traced.paths.map((item) => ({ ...selected, id: crypto.randomUUID(), kind: 'vector' as const, name: item.semanticName, groupId, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: item.pathData, vectorViewBox: `0 0 ${traced.width} ${traced.height}`, vectorFill: { ...selected.vectorFill, kind: 'solid' as const, color: item.color }, vectorStroke: { ...selected.vectorStroke, kind: 'none' as const }, vectorSemanticParts: [item.semanticName] })) : [])] })) };
         await apply(g, doc, 'Traced uploaded logo into editable paths; original asset retained.');
       } catch (error) { fail(g, error instanceof Error ? error.message : 'Trace failed safely.'); } finally { finish(g); } return;
+    }
+    // Conversation gate (export 12): greetings, small talk and meta-chat are
+    // answered locally. No provider call, no Creative Brief, no canvas change,
+    // no voice synthesis — "Hey" must never become a film again.
+    if (isConversationOnlyPrompt(text)) {
+      state().appendRailMessage('user', text);
+      state().appendRailMessage('agent', conversationOnlyReply(text));
+      return;
     }
     await run(text);
   };

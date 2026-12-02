@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, vectorPrimitiveSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { assertDocumentLocks } from './changeReceipt';
 import { buildDeviceSceneLayers, buildMascotLayers } from './compounds';
@@ -119,6 +119,26 @@ export function normalizeLayerDialect(value: unknown): unknown {
   if (typeof layer.entrance === 'string' && !(layerEntranceSchema.options as readonly string[]).includes(layer.entrance)) {
     if (/spring/i.test(layer.entrance)) layer.entrance = 'popSpring';
     else delete layer.entrance;
+  }
+  // Export (1) / API flights: weaker models invent shape names ("hexagon") or
+  // use the subject noun as the primitive ("restaurant", "smartphone"). One
+  // invented enum value must not discard a whole film — map it to the nearest
+  // canonical primitive and let the bound label carry the meaning.
+  if (typeof layer.vectorPrimitive === 'string' && !(vectorPrimitiveSchema.options as readonly string[]).includes(layer.vectorPrimitive)) {
+    const primitive = layer.vectorPrimitive.trim().toLowerCase();
+    if (primitive === 'hexagon' || primitive === 'pentagon' || primitive === 'octagon') layer.vectorPrimitive = 'polygon';
+    else if (primitive === 'square') layer.vectorPrimitive = 'rectangle';
+    else if (primitive === 'roundedrectangle' || primitive === 'roundrect') layer.vectorPrimitive = 'roundedRectangle';
+    else if (primitive === 'oval') layer.vectorPrimitive = 'ellipse';
+    else layer.vectorPrimitive = 'roundedRectangle';
+  }
+  // Same story for layerRole: "readingArea" and friends are intents, not enums.
+  if (typeof layer.layerRole === 'string' && !['content', 'background', 'decoration', 'component'].includes(layer.layerRole)) {
+    const role = layer.layerRole.trim().toLowerCase();
+    if (/back|plate|wallpaper/.test(role)) layer.layerRole = 'background';
+    else if (/decor|accent|ornament/.test(role)) layer.layerRole = 'decoration';
+    else if (/read|text|title|body|content|caption/.test(role)) layer.layerRole = 'content';
+    else layer.layerRole = layer.kind === 'text' || layer.kind === 'metric' ? 'content' : 'component';
   }
   // Full-bleed background plates are authored top-left (0,0) by models; canonical coordinates are centre-based.
   if (layer.layerRole === 'background' && typeof layer.widthPct === 'number' && layer.widthPct >= 90) {

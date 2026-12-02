@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { sanitizeOwnerText } from '../ai/buildSalvage';
+import { conversationOnlyReply, isConversationOnlyPrompt } from '../ai/coDirectorBrain';
 import { activityForStreamText } from '../rail/agentActivity';
-import { buildFirstBeatInstruction, shouldAutoContinueChunks } from '../rail/AgentRailPanel';
+import { buildFirstBeatInstruction, expectedBeatCountForCompile, shouldAutoContinueChunks } from '../rail/AgentRailPanel';
 
 /**
  * Owner-facing rail behaviour (v0.08.02):
@@ -55,12 +56,58 @@ describe('planned chunked builds (v0.08.05) — one beat at a time by default', 
     expect(text).toContain('Build the lamp film');
   });
 
+  it('chunked builds compile without the final beat-count gate (API flights)', () => {
+    // The first chunk is instructed to contain ONE beat; handing the compiler
+    // the final count rejected it ("Expected 6 complete beats; received 1").
+    expect(expectedBeatCountForCompile({ chunked: true, expected: 6 })).toBeUndefined();
+    expect(expectedBeatCountForCompile({ chunked: false, expected: 6 })).toBe(6);
+    expect(expectedBeatCountForCompile({ chunked: false })).toBeUndefined();
+  });
+
   it('continuation honors the planned chunk budget, not the legacy cap of 4', () => {
     const base = { chunked: true, committed: true, beatsNow: 5, beatsGrew: true, targetBeats: 8 };
     expect(shouldAutoContinueChunks({ ...base, chunksUsed: 5 })).toBe(false); // legacy default cap
     expect(shouldAutoContinueChunks({ ...base, chunksUsed: 5, maxChunks: 10 })).toBe(true);
     expect(shouldAutoContinueChunks({ ...base, chunksUsed: 10, maxChunks: 10 })).toBe(false);
     expect(shouldAutoContinueChunks({ ...base, chunksUsed: 0, maxChunks: 10, beatsNow: 8 })).toBe(false); // done
+  });
+});
+
+describe('conversation gate (export 12) — “Hey” must never become a film', () => {
+  it('treats greetings, small talk and meta-conversation as reply-only', () => {
+    for (const text of [
+      'Hey',
+      'Hello',
+      'He',
+      'Thanks',
+      "I didn't ask for anything I only said hey?",
+      "So you don't know how to have a conversation?",
+      'Can we just talk?',
+      "Don't build anything",
+    ]) expect(isConversationOnlyPrompt(text), text).toBe(true);
+  });
+
+  it('does not swallow real make/change requests', () => {
+    for (const text of [
+      'Hey, make a 30-second film about a desk lamp',
+      'Change beat 2 to blue',
+      "I didn't ask for this — delete beat 2",
+      'Build the approved storyboard',
+      'Turn off the music',
+    ]) expect(isConversationOnlyPrompt(text), text).toBe(false);
+  });
+
+  it('answers the export-12 complaints like a conversation, not a build', () => {
+    expect(conversationOnlyReply('Hey')).toMatch(/won't start a build/i);
+    expect(conversationOnlyReply("I didn't ask for anything I only said hey?")).toMatch(/shouldn't have built anything/i);
+    expect(conversationOnlyReply("So you don't know how to have a conversation?")).toMatch(/can have a conversation/i);
+  });
+
+  it('is wired before provider turns and suppresses provider actions as a safety net', () => {
+    const source = readFileSync('src/rail/AgentRailPanel.tsx', 'utf-8');
+    expect(source).toContain('if (isConversationOnlyPrompt(text))');
+    expect(source).toContain('provider action suppressed; document unchanged');
+    expect(source).toContain('conversationOnly && parsed.actionKind');
   });
 });
 
@@ -108,6 +155,16 @@ describe('chat hygiene — no errors or JSON in chat', () => {
     const out = sanitizeOwnerText('{"error":{"code":"503","message":"high demand"}}');
     expect(out).not.toContain('{');
     expect(out.length).toBeGreaterThan(10);
+  });
+
+  it('never leaks provider codes or nested JSON bodies into chat', () => {
+    const raw = 'Provider response not applied (provider_rate_limited): {\n  "error": {\n    "code": 429,\n    "message": "You exceeded your current quota"\n  }\n}';
+    const out = sanitizeOwnerText(raw);
+    expect(out).not.toContain('{');
+    expect(out).not.toContain('"error"');
+    expect(out).not.toContain('429');
+    expect(out).not.toContain('provider_rate_limited');
+    expect(out).toMatch(/rate-limited/i);
   });
 
   it('translates Zod dumps without leaking braces or codes', () => {
