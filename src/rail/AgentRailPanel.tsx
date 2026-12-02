@@ -16,8 +16,9 @@ import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicL
 import { isVisionCapableModel, markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
-import { AI_PROVIDER_PRESETS, aspectRatioSchema, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
-import { extractOwnerDecision, guardFinishedBeats, isRetryableProviderError, buildHandoverPacket } from '../ai/continuity';
+import { AI_PROVIDER_PRESETS, aspectRatioSchema, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { extractOwnerDecision, guardFinishedBeats, isContinueRequest, buildHandoverPacket } from '../ai/continuity';
+import { advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, buildPlanStructureInstruction, formatPlanChecklist, formatPlanForPrompt, isBuildRequest, markBeatBuilding, nextPendingBeat, planFromStoryboardCode, planSummaryText, summarizePlanDiff, tickAwaitingBeat, withBeatStatus, withPlanStatus } from '../ai/implementationPlan';
 import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
 import { dealMusicBed, describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
@@ -84,6 +85,16 @@ export function shouldRefineLayout(input: { overlapCount: number; alreadyRefined
   return input.overlapCount > 0 && !input.alreadyRefined;
 }
 
+/**
+ * Structural conversation gate (plan §8): evaluated at the entry of the
+ * provider-turn runner itself, not only in the composer submit path — a
+ * greeting must be answered locally no matter which UI surface sent it
+ * (export (11) showed a provider flight answering "Hey").
+ */
+export function conversationGateApplies(input: { text: string; mode: 'conversation' | 'storyboard' | 'build'; hasBlueprint: boolean }): boolean {
+  return input.mode === 'conversation' && !input.hasBlueprint && isConversationOnlyPrompt(input.text);
+}
+
 export function buildFirstBeatInstruction(original: string, totalBeats?: number, targetSec?: number): string {
   return `Build this film ONE beat at a time. In THIS response emit only: (1) any patchProject setup (format, background, audio) and (2) the FIRST beat, complete — createBeat with a fresh ID (or patchBeat on beat 1) with its full artwork, rig casting, motion and voiceoverLine. Do NOT emit the remaining beats in this response: the app commits this beat, shows it on the canvas, and then asks you for the next beat automatically until the film is complete (${totalBeats ? `about ${totalBeats} beats` : 'the planned beat count'}${targetSec ? `, about ${targetSec} seconds in total` : ''}). Keep each response small and complete. Original request: ${original}`;
 }
@@ -104,6 +115,10 @@ export const AgentRailPanel: React.FC = () => {
   const [isStreaming, setIsStreaming] = useState(false);
   const [statusLabel, setStatusLabel] = useState('');
   const [retryPrompt, setRetryPrompt] = useState('');
+  // Implementation Plan composer modes: 'paste' = next message is the owner's
+  // own plan text; 'revise' = next message is revision notes for the plan.
+  const [planInputMode, setPlanInputMode] = useState<'paste' | 'revise' | null>(null);
+  const [planRetryBeat, setPlanRetryBeat] = useState<number | null>(null);
   const generationRef = useRef<Generation | null>(null);
   const videoRef = useRef<HTMLInputElement>(null); const feedRef = useRef<HTMLDivElement>(null);
   const activeProject = useStudioStore((state) => state.activeProject);
@@ -147,7 +162,7 @@ export const AgentRailPanel: React.FC = () => {
     const ownerDecision = extractOwnerDecision(text); if (ownerDecision) state().recordIntentDecision(ownerDecision);
     const replyId = state().appendRailCard({ text: '' });
     const g: Generation = { id: crypto.randomUUID(), project, signature: JSON.stringify(project.doc), controller: new AbortController(), transactionId, replyId, attempt: 0, committing: false, loggedRequests: new Set(), prompt: text };
-    generationRef.current = g; setIsStreaming(true); setRetryPrompt(''); setStatusLabel('Looking at your project…');
+    generationRef.current = g; setIsStreaming(true); setRetryPrompt(''); setPlanRetryBeat(null); setStatusLabel('Looking at your project…');
     return g;
   };
   const finish = (g: Generation) => {
@@ -197,22 +212,11 @@ export const AgentRailPanel: React.FC = () => {
   };
 
 
-  const requestWithFailover = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false) => {
-    const first = await request(g, system, text, imageDataUrl, creative);
-    if (first.ok || !current(g) || !isRetryableProviderError(first)) return first;
-    const failedId = byok.providerId;
-    const candidate = state().failoverProvider(failedId);
-    if (!candidate) return first;
-    const fresh = state();
-    const profile = fresh.byokProfiles[candidate.providerId];
-    const discoveredModel = profile?.discoveredModels.find((model) => model.id === candidate.model);
-    const failedName = AI_PROVIDER_PRESETS.find((item) => item.id === failedId)?.name ?? failedId;
-    const nextName = AI_PROVIDER_PRESETS.find((item) => item.id === candidate.providerId)?.name ?? candidate.providerId;
-    g.failoverNote = `Provider failover: ${failedName} failed (${first.error?.code ?? `HTTP ${first.httpStatus ?? '?'}`}); this turn continued with ${nextName} (${candidate.model}). Project context is provider-agnostic, so no work was lost.`;
-    if (current(g)) setStatusLabel(`Switching to ${nextName}…`);
-    const second = await request(g, system, text, imageDataUrl, creative, { byok: fresh.byok, discoveredModel });
-    return second;
-  };
+  // No-switch law (owner directive 2026-12-02): the app NEVER changes the
+  // owner's provider or model on its own — no automatic failover, no silent
+  // persistence of a switched provider. A failed turn stops, says so in plain
+  // language, and the owner chooses: Retry (same model), open provider
+  // settings, or cancel. `request` is therefore the only provider entry point.
 
   const resolveAudio = async (g: Generation, candidate: MotionDoc): Promise<{ doc: MotionDoc; note: string }> => {
     let doc = candidate; let note = '';
@@ -335,6 +339,13 @@ export const AgentRailPanel: React.FC = () => {
   };
 
   const run = async (text: string, mode: 'conversation' | 'storyboard' | 'build' = 'conversation', blueprint?: { code: string; count: number }, referenceImage?: string) => {
+    // Structural conversation gate (plan §8): enforced here, at the runner's
+    // entry, so no UI surface can route a greeting into a provider turn.
+    if (conversationGateApplies({ text, mode, hasBlueprint: Boolean(blueprint) })) {
+      state().appendRailMessage('user', text);
+      state().appendRailMessage('agent', conversationOnlyReply(text));
+      return;
+    }
     if (!canStream) { state().appendRailMessage('user', text); state().appendRailMessage('agent', 'Configure a provider and model for original creative direction. No canned film or built-in 3D asset was substituted. Manual vector tools and user GLB uploads remain available.'); return; }
     // Phase 6 engagement fix: a Creative Brief must exist for EVERY build path, not only
     // storyboard-approved ones. Draft it deterministically before the turn starts so the
@@ -382,12 +393,12 @@ export const AgentRailPanel: React.FC = () => {
         // the compact committed-beats summary, not the full rail history.
         const history = g.chunkedRebuild && round > 0 ? formatCommittedBeatsSummary(g.project.doc) : formatRecentRailHistory(g.project);
         const instruction = [history, round === scopedRound ? (truncationRetried ? buildTruncationRetryPrompt(text) : buildFirstBeatInstruction(text, plannedBeatTotal, targetDurationSec ?? undefined)) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
-        let outcome = await requestWithFailover(g, system, instruction, image, mode !== 'conversation');
+        let outcome = await request(g, system, instruction, image, mode !== 'conversation');
         if (!outcome.ok && image && [400, 415, 422].includes(outcome.httpStatus ?? 0) && current(g)) {
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
           markEndpointTextOnly(byok.providerId, byok.model); image = undefined; snapshot = snapshot ? { ...snapshot, source: 'none', hash: undefined } : undefined;
           const textSystem = buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
-          outcome = await requestWithFailover(g, textSystem, instruction, undefined, mode !== 'conversation');
+          outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation');
         }
         // F2 (export-failure fixes): a truncated stream is SALVAGED, not discarded.
         // Complete beats already emitted are compiled and committed, the build is
@@ -438,21 +449,13 @@ export const AgentRailPanel: React.FC = () => {
         // F6 (export 9, entry 2): a truncation with NO visible text at the
         // token cap (streamChunks 0, completionTokens 16384) means the
         // provider burned the budget before any film text arrived — there
-        // is nothing to salvage or scope. Fail over once, then fall through
-        // to the scoped retry if the second provider also truncates.
+        // is nothing to salvage or scope. It falls through to the scoped
+        // retry below ON THE SAME MODEL (no-switch law: providers are never
+        // changed without the owner's instruction).
         if (!outcome.ok && outcome.error?.code === 'output_truncated' && !invisibleBurnRetried && current(g) && !(outcome.rawText ?? '').trim() && (outcome.completionTokens ?? 0) >= 8000) {
           invisibleBurnRetried = true;
-          const candidate = state().failoverProvider(byok.providerId);
-          if (candidate) {
-            const freshState = state();
-            const profile = freshState.byokProfiles[candidate.providerId];
-            const discoveredModel = profile?.discoveredModels.find((model) => model.id === candidate.model);
-            const nextName = AI_PROVIDER_PRESETS.find((item) => item.id === candidate.providerId)?.name ?? candidate.providerId;
-            g.failoverNote = `Provider failover: the first provider hit its output limit without delivering visible content (the budget was burned before any film text arrived); this turn continued with ${nextName} (${candidate.model}). No work was lost.`;
-            log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider output hit its limit with no visible content (the budget was burned before any film text arrived). Failing over to the next configured provider.' }, undefined, snapshot);
-            if (current(g)) setStatusLabel(`Switching to ${nextName}…`);
-            outcome = await request(g, system, instruction, image, mode !== 'conversation', { byok: freshState.byok, discoveredModel });
-          }
+          log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider output hit its limit with no visible content (the budget was burned before any film text arrived). Retrying once with a scoped first-part instruction on the same model.' }, undefined, snapshot);
+          if (current(g)) setStatusLabel('Retrying in smaller parts…');
         }
         if (!outcome.ok && outcome.error?.code === 'output_truncated' && !truncationRetried && current(g)) {
           truncationRetried = true; scopedRound = round; g.chunkedRebuild = true;
@@ -608,6 +611,273 @@ export const AgentRailPanel: React.FC = () => {
     finally { finish(g); }
   };
 
+  // ── Implementation Plan (plan-first building) ─────────────────────────────
+  // Law: builds start as a plan the owner approves; the agent then builds
+  // exactly one plan beat per provider turn, enforced by the app (beat-scope
+  // compile), halting after each beat in Manual mode (the default) and only
+  // for plan-change decisions in Auto mode. The app holds the plan.
+
+  const draftPlan = async (text: string, opts?: { image?: string; revisionNotes?: string; ownerPlanText?: string; basePlan?: ImplementationPlan; displayPrompt?: string }) => {
+    if (!canStream) { state().appendRailMessage('user', text); state().appendRailMessage('agent', 'Configure a provider and model so I can draft the plan. Nothing was built.'); return; }
+    const projectNow = state().activeProject;
+    if (projectNow && !projectNow.creativeBrief) { try { state().setCreativeBrief(draftCreativeBrief(projectNow.doc, text, projectNow.id)); } catch { /* brief is advisory; never block a turn */ } }
+    const g = begin(opts?.displayPrompt ?? text);
+    try {
+      const system = buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)), previousSummary: opts?.basePlan ? formatPlanForPrompt(opts.basePlan, 0) : undefined });
+      const instruction = opts?.ownerPlanText
+        ? buildPlanStructureInstruction(opts.ownerPlanText)
+        : opts?.revisionNotes
+          ? `Revise the current Implementation Plan using the owner's notes. Return the COMPLETE revised StoryboardBlueprint. Change only what the notes ask for; preserve the intent of beats already built. Do not build anything — this turn only revises the plan.\n\nCURRENT PLAN:\n${formatPlanForPrompt(opts.basePlan!, 0)}\n\nOWNER NOTES: ${opts.revisionNotes}`
+          : `Draft the Implementation Plan for this request: a StoryboardBlueprint whose beats each carry a headline, a narration line, and specific what-moves-and-camera direction (artwork construction, composition, choreography). Include the film's one-sentence promise and its sound plan. Do NOT build anything — this turn only plans.\n\nOwner request: ${text}`;
+      setStatusLabel(opts?.basePlan ? 'Revising the plan…' : 'Drafting the plan…');
+      const outcome = await request(g, system, instruction, opts?.image, true);
+      if (!outcome.ok || !current(g)) {
+        log(g, outcome, system, 'storyboard', { status: outcome.aborted ? 'cancelled' : 'failed', message: 'Plan drafting turn failed at the provider.' });
+        fail(g, outcome.aborted || g.controller.signal.aborted ? 'Stopped while drafting the plan. Nothing was built.' : 'The provider did not return a plan. Nothing was built, and your provider/model was not changed. Press Retry to try again with the same model.', text);
+        return;
+      }
+      const parsed = parseCoDirectorStream(outcome.rawText);
+      let plan: ImplementationPlan;
+      try {
+        plan = planFromStoryboardCode(parsed.openUiCode || outcome.rawText, { sourcePrompt: opts?.ownerPlanText ? 'Owner-pasted plan' : text, source: opts?.ownerPlanText ? 'owner-paste' : 'agent' });
+      } catch (error) {
+        log(g, outcome, system, 'storyboard', { status: 'rejected', message: error instanceof Error ? error.message : 'Invalid plan draft.' });
+        fail(g, 'The plan draft did not come back complete, so nothing was saved and nothing was built. Try again.', text);
+        return;
+      }
+      let diffLines: string[] = [];
+      if (opts?.basePlan) { const merged = applyRevisionPreservingProgress(opts.basePlan, plan); diffLines = summarizePlanDiff(opts.basePlan, merged); plan = merged; }
+      state().setImplementationPlan(plan, { summary: opts?.basePlan ? `Implementation plan revised: ${plan.title} (${plan.beats.length} beats).` : `Implementation plan drafted: ${plan.title} (${plan.beats.length} beats).`, source: opts?.ownerPlanText ? 'user' : 'agent' });
+      if (opts?.basePlan) state().setProjectBlueprint({ approved: false, shotsSummary: planSummaryText(plan) });
+      log(g, outcome, system, 'storyboard', { status: 'proposal', message: 'Implementation plan drafted; awaiting owner approval. Nothing built.' });
+      state().cancelAgentStageStream(g.transactionId);
+      const intro = opts?.basePlan
+        ? `Here's the revised plan${diffLines.length ? ` — ${diffLines.join(' ')}` : ''} Nothing new builds until you approve it.`
+        : `Here's the plan for "${plan.title}" — ${plan.beats.length} beat(s), about ${Math.round(plan.totalSeconds)} seconds. Nothing is built yet.`;
+      state().updateRailCard(g.replyId, { text: sanitizeOwnerText(`${parsed.replyText?.trim() ? `${parsed.replyText.trim()}\n\n` : ''}${intro} Review it in the plan panel: Approve to start building beat by beat, Reject it, type changes to revise it, or paste your own plan instead.`), openUiCode: '' });
+    } catch (error) { fail(g, error instanceof Error ? error.message : 'Plan drafting failed safely. Nothing was built.', text); }
+    finally { finish(g); }
+  };
+
+  const pausePlanForBeat = (n: number, beatStatus: 'pending' | 'needs-change', summary: string) => {
+    const plan = state().activeProject?.implementationPlan;
+    if (!plan) return;
+    state().setImplementationPlan(withPlanStatus(withBeatStatus(plan, n, beatStatus), 'paused'), { summary });
+  };
+
+  /** Build exactly one plan beat (with same-beat corrections). Assumes the caller owns the Generation lifecycle message-wise. */
+  const buildOnePlanBeat = async (g: Generation, n: number): Promise<'committed' | 'halted'> => {
+    const planAtStart = state().activeProject!.implementationPlan!;
+    const beat = planAtStart.beats.find((item) => item.n === n)!;
+    state().setImplementationPlan(markBeatBuilding(planAtStart, n), { summary: `Building beat ${n} of ${planAtStart.beats.length}: ${beat.title}.` });
+    const docBeatId = beat.beatId ?? state().activeProject!.doc.beats[n - 1]?.id;
+    if (docBeatId) state().selectBeat(docBeatId);
+    setStatusLabel(`Building beat ${n} of ${planAtStart.beats.length}…`);
+    let inspection = '';
+    for (let round = 0; round < 3; round++) {
+      if (!current(g)) throw new Error('Generation was cancelled.');
+      const freshProject = state().activeProject!;
+      const livePlan = freshProject.implementationPlan ?? planAtStart;
+      const system = buildCoDirectorSystemPrompt({ project: freshProject, selectedBeatId: docBeatId ?? freshProject.doc.beats[0]?.id ?? null, selectedLayerId: null, userPrompt: livePlan.sourcePrompt, hasVisionImageAttached: false });
+      const instruction = [
+        formatPlanForPrompt(livePlan, n),
+        n > 1 ? formatCommittedBeatsSummary(freshProject.doc) : '',
+        `Build ONLY beat ${n} ("${beat.title}") now${docBeatId ? ` — it is doc beat "${docBeatId}"; target patchBeat/createLayer/setRig/setMascot/setDeviceScene/motion ops at that beat and its layers` : ' — via createBeat with a fresh ID'}. patchProject setup (title, background, audio) is allowed. Do NOT create, delete or edit any other beat: the application applies only beat ${n} and sets ahead-work aside. Emit one EditBatch. If this beat cannot be built as planned, reply with prose only (no EditBatch) and explain what must change in the plan.`,
+        inspection,
+      ].filter(Boolean).join('\n\n');
+      const outcome = await request(g, system, instruction, undefined, true);
+      let compiled: ReturnType<typeof compileOpenUILangToDoc> | undefined;
+      let salvagedNote = '';
+      if (outcome.ok && current(g)) {
+        const parsed = parseCoDirectorStream(outcome.rawText);
+        if (parsed.replyText.trim()) g.replyText = parsed.replyText;
+        if (!parsed.validationError && !parsed.inCodeBlock && (parsed.actionKind !== 'stage' || !parsed.openUiCode)) {
+          // Plan-change protocol: the model says this beat cannot be built as
+          // planned. Halt in BOTH modes; only the owner can change the plan.
+          log(g, outcome, system, 'build', { status: 'reply', message: `Beat ${n}: model reported the plan needs a change; halted for the owner.` });
+          pausePlanForBeat(n, 'needs-change', `Beat ${n} needs a plan decision: ${beat.title}.`);
+          state().cancelAgentStageStream(g.transactionId);
+          state().updateRailCard(g.replyId, { text: sanitizeOwnerText(`${parsed.replyText?.trim() || `Beat ${n} can't be built exactly as planned.`}\n\nBuilding has halted — this happens in Auto mode too, because only you can change the plan. Review the plan panel: revise the plan, or keep the plan and retry this beat. Nothing else will build until you decide.`), openUiCode: '', cardState: 'notes_requested' });
+          return 'halted';
+        }
+        if (!parsed.validationError && !parsed.inCodeBlock && parsed.openUiCode) {
+          compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: freshProject.doc, isPatch: true, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } });
+        } else if (round < 2) {
+          log(g, outcome, system, 'build', { status: 'rejected', message: `Beat ${n}: incomplete action block.` });
+          inspection = `Your previous response for beat ${n} was incomplete. Emit ONE complete EditBatch for beat ${n} only.`;
+          setStatusLabel('Correcting the draft…');
+          continue;
+        }
+      } else if (!outcome.ok && outcome.error?.code === 'output_truncated' && outcome.rawText && current(g)) {
+        // Truncated mid-beat: salvage whatever complete scoped work exists.
+        const partial = parseCoDirectorStream(outcome.rawText);
+        if (partial.openUiCode) {
+          try { compiled = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: freshProject.doc, isPatch: true, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } }); } catch { compiled = undefined; }
+          if (compiled?.ok) salvagedNote = 'Recovered the complete part of a truncated response for this beat.';
+        }
+      }
+      if (!outcome.ok && !compiled?.ok) {
+        log(g, outcome, system, 'build', { status: outcome.aborted ? 'cancelled' : 'failed', message: `Plan beat ${n} failed at the provider.` });
+        pausePlanForBeat(n, 'pending', `Beat ${n} build stopped (provider). Plan paused.`);
+        setPlanRetryBeat(n);
+        fail(g, outcome.aborted || g.controller.signal.aborted ? `Stopped during beat ${n}. The plan is paused — Retry resumes this beat with the same model.` : `The provider did not complete beat ${n}. Nothing was applied, and your provider/model was not changed. Retry uses the same model; switch providers only in provider settings if you want to.`);
+        return 'halted';
+      }
+      if (!compiled?.ok || !compiled.doc) {
+        const reason = compiled?.telemetry.rejectedOps.join('; ') || compiled?.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
+        log(g, outcome, system, 'build', { status: 'rejected', message: `Plan beat ${n} rejected: ${reason}` }, compiled);
+        if (round < 2 && current(g)) {
+          inspection = `Your previous EditBatch for beat ${n} was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit ONLY beat ${n}, complete and valid: paints are objects {"kind":"solid","color":"#RRGGBB"}; widthPct 8..96; beat role hook|premise|mechanism|rule|consequence|cta; target only beat ${n}${docBeatId ? ` ("${docBeatId}")` : ' via createBeat with a fresh ID'}.`;
+          setStatusLabel('Correcting the draft…');
+          continue;
+        }
+        pausePlanForBeat(n, 'pending', `Beat ${n} could not be built after corrections. Plan paused.`);
+        setPlanRetryBeat(n);
+        fail(g, `Beat ${n} could not be built after corrections, so the plan is paused with nothing half-applied. Retry this beat, or revise the plan.`);
+        return 'halted';
+      }
+      const filtered = compiled.telemetry.filteredAheadOps ?? [];
+      const filteredNote = filtered.length ? `The model tried to build ahead of the plan; only beat ${n} was applied.` : '';
+      const repaired = repairLayoutOverlaps(compiled.doc);
+      const result = await apply(g, repaired.doc, `Plan beat ${n}: ${beat.title}`, true, [salvagedNote, filteredNote].filter(Boolean).join(' '));
+      log(g, outcome, system, 'build', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled);
+      if (result.status !== 'committed') {
+        pausePlanForBeat(n, 'pending', `Beat ${n} was not committed (${result.status}). Plan paused.`);
+        return 'halted';
+      }
+      const fresh = state().activeProject!;
+      const docBeatNow = fresh.doc.beats[n - 1];
+      const progressed = Boolean(docBeatNow) && (result.changedLayerIds.length > 0 || (docBeatNow?.layers.length ?? 0) > 0);
+      if (!progressed && round < 2 && current(g)) {
+        inspection = `Your edits produced no visible change on beat ${n} (everything landed outside this beat's scope or was empty). Emit operations that build beat ${n} itself: artwork layers, text and motion on ${docBeatId ? `beat "${docBeatId}"` : 'a fresh createBeat'}.`;
+        setStatusLabel('Correcting the draft…');
+        continue;
+      }
+      if (!progressed) {
+        pausePlanForBeat(n, 'pending', `Beat ${n} produced no change. Plan paused.`);
+        setPlanRetryBeat(n);
+        fail(g, `Beat ${n} came back empty, so the plan is paused rather than ticking off work that isn't there. Retry this beat, or revise the plan.`);
+        return 'halted';
+      }
+      return 'committed';
+    }
+    pausePlanForBeat(n, 'pending', `Beat ${n} exceeded its correction budget. Plan paused.`);
+    setPlanRetryBeat(n);
+    fail(g, `Beat ${n} could not be completed, so the plan is paused. Retry this beat, or revise the plan.`);
+    return 'halted';
+  };
+
+  /** Drive the plan from beat `fromN`: one beat (Manual) or sequentially to the end (Auto) — never more than one beat per turn. */
+  const runPlanDriver = async (fromN: number) => {
+    const startProject = state().activeProject;
+    if (!startProject?.implementationPlan || generationRef.current) return;
+    const g = begin(`Build the approved plan: ${startProject.implementationPlan.title}`, false);
+    let lastBuiltN = fromN;
+    try {
+      let n: number | undefined = fromN;
+      while (n !== undefined) {
+        lastBuiltN = n;
+        const built = await buildOnePlanBeat(g, n);
+        if (built !== 'committed' || !current(g)) return;
+        const fresh = state().activeProject!;
+        const livePlan = fresh.implementationPlan!;
+        const docBeatNow = fresh.doc.beats[n - 1];
+        const modeNow = fresh.buildMode ?? 'manual';
+        const advanced = advancePlanAfterCommit(livePlan, n, modeNow, docBeatNow?.id);
+        state().setImplementationPlan(advanced.plan, { summary: `Beat ${n} of ${livePlan.beats.length} committed: ${livePlan.beats.find((beat) => beat.n === n)?.title ?? ''}.` });
+        if (advanced.outcome === 'complete') {
+          state().appendRailMessage('agent', `✓ The film is built — all ${advanced.plan.beats.length} beats, one at a time.\n\n${formatPlanChecklist(advanced.plan)}\n\nPlay it from the top, export it, or ask me for edits beat by beat.`);
+          return;
+        }
+        if (advanced.outcome === 'awaiting-owner') {
+          const beatTitle = advanced.plan.beats.find((beat) => beat.n === n)?.title ?? '';
+          state().appendRailMessage('agent', `Beat ${n} of ${advanced.plan.beats.length} is on the canvas: "${beatTitle}". Satisfied? Say "continue" for beat ${n + 1}, or tell me what to change on this beat — we stay on this beat until you're happy with it.`);
+          return;
+        }
+        const next = nextPendingBeat(advanced.plan);
+        if (!next) return;
+        n = next.n;
+        g.project = state().activeProject!;
+        g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
+        g.signature = JSON.stringify(g.project.doc);
+      }
+    } catch (error) {
+      const plan = state().activeProject?.implementationPlan;
+      if (plan && plan.status === 'building') pausePlanForBeat(lastBuiltN, 'pending', 'Plan paused after an interruption.');
+      if (current(g, false)) fail(g, error instanceof Error ? error.message : 'The plan build stopped safely. The plan is paused; nothing half-built was applied.');
+    } finally {
+      finish(g);
+      // Keep the canvas on the beat just built (finish() returns to beat 1
+      // after commits; in Manual the owner is reviewing THIS beat).
+      const project = state().activeProject;
+      const plan = project?.implementationPlan;
+      const awaiting = plan ? awaitingBeat(plan) : undefined;
+      const target = awaiting?.beatId ?? project?.doc.beats[lastBuiltN - 1]?.id;
+      if (project && target) state().selectBeat(target);
+    }
+  };
+
+  const approvePlan = () => {
+    const project = state().activeProject;
+    const plan = project?.implementationPlan;
+    if (!plan || plan.status !== 'draft' || isStreaming) return;
+    state().setProjectBlueprint({ approved: true, shotsSummary: planSummaryText(plan) });
+    const building = withPlanStatus(plan, 'building');
+    state().setImplementationPlan(building, { summary: `Implementation plan approved: ${plan.title} (${plan.beats.length} beats). Building one beat at a time.`, source: 'user' });
+    const awaiting = awaitingBeat(building);
+    if (awaiting) { state().appendRailMessage('agent', `Plan approved. Beat ${awaiting.n} is still waiting for your review — say "continue" when you're satisfied, or tell me what to change.`); return; }
+    const next = nextPendingBeat(building);
+    if (next) void runPlanDriver(next.n);
+    else state().appendRailMessage('agent', 'Plan approved — every beat is already built.');
+  };
+
+  const rejectPlan = () => {
+    const plan = state().activeProject?.implementationPlan;
+    if (!plan || isStreaming) return;
+    state().setImplementationPlan(withPlanStatus(plan, 'rejected'), { summary: `Implementation plan rejected by owner: ${plan.title}.`, source: 'user' });
+    state().appendRailMessage('agent', 'Plan rejected — nothing was built from it. Tell me a different direction and I\'ll draft a new plan.');
+  };
+
+  const continuePlan = () => {
+    const project = state().activeProject;
+    const plan = project?.implementationPlan;
+    if (!plan || isStreaming) return;
+    const awaiting = awaitingBeat(plan);
+    if (awaiting) {
+      const ticked = tickAwaitingBeat(plan);
+      state().setImplementationPlan(ticked.plan, { summary: `Beat ${awaiting.n} approved by owner ✓ (${awaiting.title}).`, source: 'user' });
+      if (ticked.next) void runPlanDriver(ticked.next.n);
+      else state().appendRailMessage('agent', '✓ That was the final beat — the film is complete. Play it from the top or ask me for edits.');
+      return;
+    }
+    if (plan.status === 'paused') { resumePlan(); return; }
+    if (plan.status === 'building') { const next = nextPendingBeat(plan); if (next) void runPlanDriver(next.n); }
+  };
+
+  const resumePlan = () => {
+    const plan = state().activeProject?.implementationPlan;
+    if (!plan || isStreaming) return;
+    const stuck = plan.beats.find((beat) => beat.status === 'needs-change');
+    if (stuck) { state().appendRailMessage('agent', `Beat ${stuck.n} is waiting on a plan decision. Revise the plan, or choose "Keep plan & retry beat ${stuck.n}" in the plan panel.`); return; }
+    const next = nextPendingBeat(plan) ?? plan.beats.find((beat) => beat.status === 'building');
+    if (next) { state().setImplementationPlan(withPlanStatus(plan, 'building'), { summary: 'Plan resumed by owner.', source: 'user' }); void runPlanDriver(next.n); }
+  };
+
+  const retryPlanBeatNow = (n: number) => {
+    const plan = state().activeProject?.implementationPlan;
+    if (!plan || isStreaming) return;
+    setPlanRetryBeat(null);
+    const cleared = withPlanStatus(withBeatStatus(plan, n, 'pending'), 'building');
+    state().setImplementationPlan(cleared, { summary: `Retrying beat ${n} with the same model.`, source: 'user' });
+    void runPlanDriver(n);
+  };
+
+  const reviseCurrentPlan = async (notes: string, echo: boolean) => {
+    const plan = state().activeProject?.implementationPlan;
+    if (!plan) return;
+    await draftPlan(echo ? notes : `Revise plan: ${notes}`, { revisionNotes: notes, basePlan: plan, displayPrompt: echo ? notes : `Revise plan: ${notes}` });
+  };
+
   const runDirectorTurn = async (text: string) => {
     const pending = state().agentStageTransaction;
     if (pending?.pending && isPendingEditConfirmation(text)) { state().appendRailMessage('user', text); const result = state().confirmAgentStageStream(pending.id); state().appendRailMessage('agent', result?.message ?? 'The proposal expired; please request it again.'); return; }
@@ -636,14 +906,48 @@ export const AgentRailPanel: React.FC = () => {
       state().appendRailMessage('agent', conversationOnlyReply(text));
       return;
     }
+    // Implementation Plan composer modes (set from the plan panel): the next
+    // message is the owner's own plan text, or revision notes — never a build.
+    if (planInputMode === 'paste') { setPlanInputMode(null); await draftPlan(text, { ownerPlanText: text, displayPrompt: 'Here is my own plan — structure it, don\'t build yet.' }); return; }
+    if (planInputMode === 'revise') { setPlanInputMode(null); await reviseCurrentPlan(text, true); return; }
+    const projectNow = state().activeProject!;
+    const plan = projectNow.implementationPlan;
+    const isQuestion = /\?\s*$/.test(text.trim()) || /^(why|what|how|when|who|can you|could you|should|is it|do you)\b/i.test(text.trim());
+    // A draft plan is waiting for a decision: plain composer text revises it
+    // (the panel says so); questions about it stay conversation.
+    if (plan?.status === 'draft' && !isQuestion) { await reviseCurrentPlan(text, true); return; }
+    // Building: "continue" ticks the awaiting beat (Manual) or resumes a
+    // paused plan; anything else is chat or a scoped edit on the current beat.
+    if (plan && (plan.status === 'building' || plan.status === 'paused') && isContinueRequest(text)) { state().appendRailMessage('user', text); continuePlan(); return; }
+    // Plan-first law: build requests draft a plan. Small edits to an existing
+    // film go straight to the edit path (owner decision, 2026-12-02).
+    if (canStream && isBuildRequest(text, projectNow.doc)) { await draftPlan(text); return; }
     await run(text);
   };
 
   const onCardAction = (entryId: string, code: string, event: { type: string; params: Record<string, unknown>; humanFriendlyMessage: string }) => {
     if (isStreaming) return;
     if (event.type === 'approve_storyboard') {
-      try { const count = validateStoryboard(code); state().updateRailCard(entryId, { cardState: 'approved' }); state().setProjectBlueprint({ approved: true, shotsSummary: String(event.params.shotsSummary ?? event.params.title ?? 'Owner-approved storyboard') }); void run(`Build the approved ${count}-beat storyboard${typeof event.params.totalSeconds === 'number' ? ` with total duration ${event.params.totalSeconds} seconds` : ''}: ${String(event.params.title ?? '')}`, 'build', { code, count }); } catch (error) { state().appendRailMessage('agent', error instanceof Error ? error.message : 'Invalid storyboard.'); }
-    } else if (event.type === 'revise_storyboard') { state().updateRailCard(entryId, { cardState: 'notes_requested' }); void run(`Revise this storyboard: ${code}\nOwner notes: ${String(event.params.note ?? '')}`, 'storyboard'); }
+      // Legacy storyboard cards become Implementation Plans: approval starts
+      // the plan driver (one beat per turn), never a whole-film build.
+      try {
+        const plan = planFromStoryboardCode(code, { sourcePrompt: 'Approved storyboard card', source: 'agent' });
+        state().updateRailCard(entryId, { cardState: 'approved' });
+        state().setProjectBlueprint({ approved: true, shotsSummary: String(event.params.shotsSummary ?? event.params.title ?? planSummaryText(plan)) });
+        state().setImplementationPlan(withPlanStatus(plan, 'building'), { summary: `Implementation plan approved from storyboard card: ${plan.title} (${plan.beats.length} beats).`, source: 'user' });
+        const next = nextPendingBeat(plan);
+        if (next) void runPlanDriver(next.n);
+      } catch (error) { state().appendRailMessage('agent', error instanceof Error ? error.message : 'Invalid storyboard.'); }
+    } else if (event.type === 'revise_storyboard') {
+      state().updateRailCard(entryId, { cardState: 'notes_requested' });
+      const note = String(event.params.note ?? '');
+      const existing = state().activeProject?.implementationPlan;
+      if (existing) void draftPlan(note, { revisionNotes: note, basePlan: existing, displayPrompt: `Revise plan: ${note}` });
+      else {
+        try { const plan = planFromStoryboardCode(code, { sourcePrompt: 'Storyboard card', source: 'agent' }); state().setImplementationPlan(plan, { summary: `Implementation plan drafted from storyboard card: ${plan.title}.` }); void draftPlan(note, { revisionNotes: note, basePlan: plan, displayPrompt: `Revise plan: ${note}` }); }
+        catch (error) { state().appendRailMessage('agent', error instanceof Error ? error.message : 'Invalid storyboard.'); }
+      }
+    }
     else if (event.type === 'pick_direction') {
       const g = begin(`Apply selected direction: ${String(event.params.label ?? '')}`);
       try { const patch = event.params.settings ? JSON.parse(String(event.params.settings)) : { renderMode: event.params.renderMode, background: { stageMood: event.params.stageMood }, typography: { archetype: event.params.typeArchetype } }; const doc = applyStudioEdits(g.project.doc, [{ operation: 'patchProject', targetIds: [], options: { patch } }]); void apply(g, doc, 'Applied owner-selected design direction').finally(() => finish(g)); } catch (error) { fail(g, error instanceof Error ? error.message : 'Invalid direction.'); finish(g); }
@@ -657,7 +961,7 @@ export const AgentRailPanel: React.FC = () => {
     try {
       const analysis = await analyzeReferenceVideoFile(file); if (!current(g)) return;
       state().cancelAgentStageStream(g.transactionId);
-      if (canStream) { finish(g); await run(`Propose an original storyboard informed by these measured reference cuts: ${analysis.detectedShots.map((shot) => shot.durationSec).join(', ')} seconds. Aspect ${analysis.inferredAspect}, total ${analysis.durationSec}s. Do not claim visual observation if no image was attached.`, 'storyboard', undefined, vision() ? analysis.contactSheetDataUrl : undefined); }
+      if (canStream) { finish(g); await draftPlan(`Propose an original film plan informed by these measured reference cuts: ${analysis.detectedShots.map((shot) => shot.durationSec).join(', ')} seconds. Aspect ${analysis.inferredAspect}, total ${analysis.durationSec}s. Do not claim visual observation if no image was attached.`, { image: vision() ? analysis.contactSheetDataUrl : undefined, displayPrompt: `Analyze reference video: ${file.name}` }); }
       else state().updateRailCard(g.replyId, { text: 'Measured reference cut plan (not AI-authored creative content). Connect a provider before building original artwork.', openUiCode: buildStoryboardFromReferenceAnalysis(analysis), cardKind: 'storyboard', cardState: 'pending' });
     } catch (error) { fail(g, error instanceof Error ? error.message : 'Reference analysis failed.'); } finally { finish(g); }
   };
@@ -674,13 +978,58 @@ export const AgentRailPanel: React.FC = () => {
     } catch (error) { fail(g, error instanceof Error ? error.message : 'Backdrop generation failed.'); } finally { finish(g); }
   };
 
+  const plan = activeProject.implementationPlan;
+  const buildMode = activeProject.buildMode ?? 'manual';
+  const planAwaiting = plan ? awaitingBeat(plan) : undefined;
+  const planStuck = plan?.beats.find((beat) => beat.status === 'needs-change');
+  const showPlanPanel = Boolean(plan && plan.status !== 'rejected' && plan.status !== 'superseded');
+
   return <div className="m2m-agent-rail">
     <input ref={videoRef} type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={referenceUpload} />
     <header className="m2m-agent-header"><span><Bot size={15} /> AI Co-Director <small>OpenUI</small></span><span style={{ display: 'inline-flex', gap: '6px' }}><button type="button" className="m2m-btn" title="Copy a provider-agnostic handover packet (ledger, snapshot, history digest) — paste it into any provider to resume this project" onClick={() => { const project = state().activeProject; if (!project) return; const packet = buildHandoverPacket(project); void navigator.clipboard?.writeText(packet).catch(() => undefined); state().appendRailMessage('agent', `Handover packet copied to clipboard (also shown here). Paste it into any provider session to resume "${project.doc.title}" with full continuity:\n\n${packet}`); }}>Handover</button><button type="button" className="m2m-btn" onClick={() => state().setProviderModalOpen(true)}><KeyRound size={12} />{canStream ? `${provider.id} - ${byok.model.split('/').pop()}` : 'BYOK Vault'}</button></span></header>
-    <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run(prompt.trim() || `Propose an original film about ${activeProject.doc.title}`, 'storyboard')}><Clapperboard size={12} />Storyboard Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Directions</button></div>
+    <div className="m2m-agent-modebar" role="group" aria-label="Build mode">
+      <span>Build mode</span>
+      <button type="button" className={buildMode === 'manual' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'manual'} onClick={() => state().setBuildMode('manual')}>Manual</button>
+      <button type="button" className={buildMode === 'auto' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'auto'} onClick={() => state().setBuildMode('auto')}>Auto</button>
+      <small>{buildMode === 'manual' ? 'Plan first — I stop after each beat for your approval.' : 'Plan first — then I build every beat back-to-back, one at a time.'}</small>
+    </div>
+    <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void draftPlan(prompt.trim() || `Draft a film plan about ${activeProject.doc.title}`)}><Clapperboard size={12} />Plan Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Directions</button></div>
     {(isStreaming || statusLabel) && <div className="m2m-agent-status" role="status"><span>{statusLabel || 'Working…'}</span>{isStreaming && <button className="m2m-btn" type="button" onClick={() => stop()}><Square size={10} />Stop</button>}</div>}
+    {showPlanPanel && plan && <section className="m2m-agent-plan" aria-label="Implementation plan">
+      <div className="m2m-agent-plan-head"><strong>Implementation plan</strong><span>{plan.title}</span><small>{plan.status === 'draft' ? 'Waiting for your decision — nothing is built yet.' : plan.status === 'complete' ? 'Complete ✓' : plan.status === 'paused' ? 'Paused' : `${plan.beats.filter((beat) => beat.status === 'done').length}/${plan.beats.length} beats done`}</small></div>
+      {plan.promise && <p className="m2m-agent-plan-promise">{plan.promise}</p>}
+      <div className="m2m-agent-plan-beats">{plan.beats.map((beat) => <button type="button" key={beat.n} className={`m2m-agent-plan-beat is-${beat.status}`} disabled={!beat.beatId} onClick={() => beat.beatId && state().selectBeat(beat.beatId)} title={beat.idea || beat.title}><span>{beat.status === 'done' ? '✓' : beat.status === 'building' ? '▶' : beat.status === 'awaiting-owner' ? '⏸' : beat.status === 'needs-change' ? '⚠' : '○'}</span> Beat {beat.n} — {beat.title}</button>)}</div>
+      {plan.status === 'draft' && <div className="m2m-agent-plan-actions">
+        <button type="button" className="m2m-btn m2m-btn-primary" disabled={isStreaming} onClick={approvePlan}>Approve &amp; build</button>
+        <button type="button" className="m2m-btn" disabled={isStreaming} onClick={() => setPlanInputMode('revise')}>Revise</button>
+        <button type="button" className="m2m-btn" disabled={isStreaming} onClick={() => setPlanInputMode('paste')}>Paste my own plan</button>
+        <button type="button" className="m2m-btn" disabled={isStreaming} onClick={rejectPlan}>Reject</button>
+        <small>Approving builds beat 1 only{buildMode === 'manual' ? ', then stops for your review' : ', then continues beat by beat'}. Or just type changes below to revise the plan.</small>
+      </div>}
+      {plan.status === 'building' && planAwaiting && <div className="m2m-agent-plan-actions">
+        <button type="button" className="m2m-btn m2m-btn-primary" disabled={isStreaming} onClick={continuePlan}>Continue to beat {planAwaiting.n + 1 <= plan.beats.length ? planAwaiting.n + 1 : planAwaiting.n}</button>
+        <button type="button" className="m2m-btn" disabled={isStreaming} onClick={() => setPlanInputMode('revise')}>Revise plan</button>
+        <small>Beat {planAwaiting.n} is waiting for you. Edit it in chat or on the canvas — building stays here until you continue.</small>
+      </div>}
+      {plan.status === 'paused' && <div className="m2m-agent-plan-actions">
+        {planStuck ? <>
+          <button type="button" className="m2m-btn m2m-btn-primary" disabled={isStreaming} onClick={() => setPlanInputMode('revise')}>Revise plan</button>
+          <button type="button" className="m2m-btn" disabled={isStreaming} onClick={() => retryPlanBeatNow(planStuck.n)}>Keep plan &amp; retry beat {planStuck.n}</button>
+          <small>Beat {planStuck.n} needs a plan decision. Only you can change the plan.</small>
+        </> : <>
+          <button type="button" className="m2m-btn m2m-btn-primary" disabled={isStreaming} onClick={continuePlan}>Resume building</button>
+          <button type="button" className="m2m-btn" disabled={isStreaming} onClick={() => setPlanInputMode('revise')}>Revise plan</button>
+          <small>The plan is paused. Nothing builds until you say so.</small>
+        </>}
+      </div>}
+      {plan.status === 'complete' && <div className="m2m-agent-plan-actions">
+        <button type="button" className="m2m-btn" disabled={isStreaming} onClick={() => state().setImplementationPlan(undefined)}>Start a new plan</button>
+        <small>Every beat was built one at a time from this plan.</small>
+      </div>}
+    </section>}
+    {planInputMode && <div className="m2m-agent-planmode" role="status"><span>{planInputMode === 'paste' ? 'Paste your own plan below and send it — I\'ll structure it and show it back for your approval. Nothing builds yet.' : 'Type your revision notes below and send them — I\'ll update the plan only. Nothing builds until you approve.'}</span><button type="button" className="m2m-btn" onClick={() => setPlanInputMode(null)}>Cancel</button></div>}
     {transaction?.pending && <div className="m2m-agent-confirm" role="status"><strong>Replacement preview, not applied</strong><p>{receipt?.message}</p><button type="button" className="m2m-btn m2m-btn-primary" onClick={() => { const result = state().confirmAgentStageStream(transaction.id); state().appendRailMessage('agent', result?.message ?? 'The proposal expired.'); }}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => { state().cancelAgentStageStream(transaction.id); state().appendRailMessage('agent', 'Proposal discarded. Your original document is unchanged.'); }}>Keep Current</button></div>}
-    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <article className={`m2m-agent-message ${entry.role === 'user' ? 'm2m-agent-user' : ''}`} key={entry.id}>{entry.role !== 'user' && <small><Sparkles size={11} />{entry.role === 'agent' ? 'CO-DIRECTOR' : 'SYSTEM'}</small>}{entry.text && <ChatMarkdown text={entry.text} isUser={entry.role === 'user'} />}{entry.openUiCode && <OpenUIRailCardRenderer openUiCode={entry.openUiCode} isStreaming={false} cardState={entry.cardState} onAction={(event) => onCardAction(entry.id, entry.openUiCode!, event)} />}</article>)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span>{statusLabel || 'Working...'}</div>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void run(retryPrompt)}>Retry Provider Request</button>}</div>
-    <form className="m2m-agent-input" onSubmit={(event) => { event.preventDefault(); const text = prompt.trim(); if (!text || isStreaming) return; setPrompt(''); void runDirectorTurn(text); }}><input className="m2m-input" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe an idea, inspect a beat, or request a precise edit..." /><button type="submit" className="m2m-btn m2m-btn-primary" disabled={isStreaming} aria-label="Send direction"><Send size={14} /></button></form>
+    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <article className={`m2m-agent-message ${entry.role === 'user' ? 'm2m-agent-user' : ''}`} key={entry.id}>{entry.role !== 'user' && <small><Sparkles size={11} />{entry.role === 'agent' ? 'CO-DIRECTOR' : 'SYSTEM'}</small>}{entry.text && <ChatMarkdown text={entry.text} isUser={entry.role === 'user'} />}{entry.openUiCode && <OpenUIRailCardRenderer openUiCode={entry.openUiCode} isStreaming={false} cardState={entry.cardState} onAction={(event) => onCardAction(entry.id, entry.openUiCode!, event)} />}</article>)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span>{statusLabel || 'Working...'}</div>}{planRetryBeat !== null && !isStreaming && <button type="button" className="m2m-btn" onClick={() => retryPlanBeatNow(planRetryBeat)}>Retry beat {planRetryBeat} (same model)</button>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void run(retryPrompt)}>Retry Provider Request</button>}</div>
+    <form className="m2m-agent-input" onSubmit={(event) => { event.preventDefault(); const text = prompt.trim(); if (!text || isStreaming) return; setPrompt(''); void runDirectorTurn(text); }}><input className="m2m-input" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={planInputMode === 'paste' ? 'Paste your plan here...' : planInputMode === 'revise' ? 'What should change in the plan?' : plan?.status === 'draft' ? 'Type changes to revise the plan, or approve it above...' : 'Describe an idea, inspect a beat, or request a precise edit...'} /><button type="submit" className="m2m-btn m2m-btn-primary" disabled={isStreaming} aria-label="Send direction"><Send size={14} /></button></form>
   </div>;
 };

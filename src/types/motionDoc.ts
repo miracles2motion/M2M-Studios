@@ -1453,6 +1453,53 @@ export const createdWithSchema = z.object({
 });
 export type CreatedWith = z.infer<typeof createdWithSchema>;
 
+/**
+ * Implementation Plan (plan-first building, owner directive 2026-12-02): the
+ * app — not the agent — holds the build plan. The agent drafts it, the owner
+ * approves / rejects / revises / overwrites it, and only then does the agent
+ * build, strictly one beat per provider turn. Statuses are app-owned; the
+ * agent can never advance or rewrite the plan on its own authority.
+ */
+export const planBeatStatusSchema = z.enum(['pending', 'building', 'awaiting-owner', 'done', 'needs-change']);
+export type PlanBeatStatus = z.infer<typeof planBeatStatusSchema>;
+
+export const implementationPlanBeatSchema = z.object({
+  n: z.number().int().min(1).max(128),
+  role: beatRoleSchema.default('premise'),
+  title: z.string().max(160).default(''),
+  idea: z.string().max(600).default(''),
+  headline: z.string().max(200).default(''),
+  voiceoverLine: z.string().max(500).default(''),
+  visualDirection: z.string().max(800).default(''),
+  motionNotes: z.string().max(500).default(''),
+  durationSec: z.number().min(1).max(30).default(4),
+  status: planBeatStatusSchema.default('pending'),
+  beatId: z.string().max(120).optional(),
+});
+export type ImplementationPlanBeat = z.infer<typeof implementationPlanBeatSchema>;
+
+export const implementationPlanStatusSchema = z.enum(['draft', 'building', 'paused', 'complete', 'rejected', 'superseded']);
+export type ImplementationPlanStatus = z.infer<typeof implementationPlanStatusSchema>;
+
+export const implementationPlanSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().max(200).default(''),
+  promise: z.string().max(400).default(''),
+  audience: z.string().max(200).default(''),
+  soundPlan: z.string().max(400).default(''),
+  totalSeconds: z.number().min(0).max(3600).default(0),
+  sourcePrompt: z.string().max(2000).default(''),
+  source: z.enum(['agent', 'owner-paste']).default('agent'),
+  status: implementationPlanStatusSchema.default('draft'),
+  beats: z.array(implementationPlanBeatSchema).max(128).default([]),
+  createdAt: z.number().default(0),
+  updatedAt: z.number().default(0),
+});
+export type ImplementationPlan = z.infer<typeof implementationPlanSchema>;
+
+export const buildModeSchema = z.enum(['manual', 'auto']);
+export type BuildMode = z.infer<typeof buildModeSchema>;
+
 export const projectRecordSchema = z.object({
   id: z.string().min(1),
   sourceTemplateId: z.string().optional(),
@@ -1473,6 +1520,9 @@ export const projectRecordSchema = z.object({
   intentLedger: intentLedgerSchema.default({ goal: '', beats: [], decisions: [], openQuestions: [], updatedAt: 0 }),
   creativeBrief: creativeBriefSchema.optional(),
   createdWith: createdWithSchema.optional(),
+  implementationPlan: implementationPlanSchema.optional(),
+  /** Director build mode; undefined means Manual (the default). Optional so pre-plan records and literals stay valid. */
+  buildMode: buildModeSchema.optional(),
 });
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
