@@ -76,6 +76,32 @@ describe('mobile shell — every tab renders content in both phone layouts', () 
   });
 });
 
+describe('template gallery (v0.08.06) — owners see films, not lab fixtures', () => {
+  it('prunes the phase labs and the 18-second essay; keeps rig showcases', async () => {
+    const { GALLERY_TEMPLATES, STARTER_TEMPLATES } = await import('../data/starterProjects');
+    const galleryIds = GALLERY_TEMPLATES.map((t) => t.id);
+    for (const pruned of ['phase4-workbench-lab', 'phase5-motion-systems-lab', 'phase55-continuity-lab', 'phase6-creative-lab', 'editorial-pacing-9x16']) {
+      expect(galleryIds).not.toContain(pruned);
+      // …but the registry still carries the labs for tests and motion QA.
+      expect(STARTER_TEMPLATES.map((t) => t.id)).toContain(pruned);
+    }
+    expect(galleryIds).toEqual(expect.arrayContaining(['rig-mascot-welcome-2d', 'rig-lamp-story-2d', 'rig-product-hero-3d']));
+  });
+
+  it('rig showcase templates contain real rig anchors and parse clean', async () => {
+    const { GALLERY_TEMPLATES } = await import('../data/starterProjects');
+    const { motionDocSchema } = await import('../types/motionDoc');
+    for (const id of ['rig-mascot-welcome-2d', 'rig-lamp-story-2d', 'rig-product-hero-3d']) {
+      const template = GALLERY_TEMPLATES.find((t) => t.id === id)!;
+      expect(motionDocSchema.parse(template.doc)).toBeTruthy();
+      const anchors = template.doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.kind === 'rig_anchor');
+      expect(anchors.length).toBeGreaterThanOrEqual(4);
+    }
+    const hero = GALLERY_TEMPLATES.find((t) => t.id === 'rig-product-hero-3d')!;
+    expect(hero.doc.beats[0].layers.some((layer) => layer.rig?.dimension === '3d')).toBe(true);
+  });
+});
+
 describe('chat hygiene — no errors or JSON in chat', () => {
   it('replaces a whole-message JSON payload with plain language', () => {
     const out = sanitizeOwnerText('{"error":{"code":"503","message":"high demand"}}');

@@ -16,7 +16,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { AUTHORING_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
+import { GALLERY_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
 import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { useStudioStore } from '../store/studioStore';
