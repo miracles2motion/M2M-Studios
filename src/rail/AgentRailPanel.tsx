@@ -47,11 +47,22 @@ export function verifyAgentGeometryFulfillment(candidate: MotionDoc, base: Motio
   return { doc: candidate, rejected: false, reason: '' };
 }
 
-export function shouldAutoContinueChunks(input: { chunked: boolean; committed: boolean; chunksUsed: number; beatsNow: number; beatsGrew: boolean; targetBeats: number; durationShort?: boolean }): boolean {
+export function shouldAutoContinueChunks(input: { chunked: boolean; committed: boolean; chunksUsed: number; beatsNow: number; beatsGrew: boolean; targetBeats: number; durationShort?: boolean; maxChunks?: number }): boolean {
   // F8 (export 9, entry 4): a chunk that patched an existing beat without
   // adding a new one still needs continuation while the film is short of
   // the requested duration — beat growth alone must not gate the loop.
-  return input.chunked && input.committed && (input.beatsGrew || input.durationShort === true) && input.chunksUsed < 4 && (input.beatsNow < input.targetBeats || input.durationShort === true);
+  return input.chunked && input.committed && (input.beatsGrew || input.durationShort === true) && input.chunksUsed < (input.maxChunks ?? 4) && (input.beatsNow < input.targetBeats || input.durationShort === true);
+}
+
+/**
+ * Planned chunked builds (v0.08.05, owner request): multi-beat films are
+ * built ONE beat at a time by default — each beat commits and appears on the
+ * canvas before the next is designed. Single-shot batches remain only for
+ * small asks; they were the root fragility on weaker providers (16k-token
+ * all-or-nothing responses that truncate and die).
+ */
+export function buildFirstBeatInstruction(original: string, totalBeats?: number, targetSec?: number): string {
+  return `Build this film ONE beat at a time. In THIS response emit only: (1) any patchProject setup (format, background, audio) and (2) the FIRST beat, complete — createBeat with a fresh ID (or patchBeat on beat 1) with its full artwork, rig casting, motion and voiceoverLine. Do NOT emit the remaining beats in this response: the app commits this beat, shows it on the canvas, and then asks you for the next beat automatically until the film is complete (${totalBeats ? `about ${totalBeats} beats` : 'the planned beat count'}${targetSec ? `, about ${targetSec} seconds in total` : ''}). Keep each response small and complete. Original request: ${original}`;
 }
 
 export function buildTruncationRetryPrompt(original: string): string {
@@ -61,7 +72,7 @@ export function buildTruncationRetryPrompt(original: string): string {
 /** Historical API retained for callers; missing scenes are never fabricated. */
 export function enforceVectorSequencePostcondition(candidate: MotionDoc, _base: MotionDoc, _prompt: string): MotionDoc { return candidate; }
 
-interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
+interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
 const inspectSchema = z.object({ beatId: z.string(), frameProgress: z.number().min(0).max(1).default(0.55) }).strict();
 const digest = (value: string) => { let hash = 2166136261; for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619); return `fnv1a_${(hash >>> 0).toString(16)}`; };
 
@@ -116,7 +127,13 @@ export const AgentRailPanel: React.FC = () => {
     generationRef.current = g; setIsStreaming(true); setRetryPrompt(''); setStatusLabel('Looking at your project…');
     return g;
   };
-  const finish = (g: Generation) => { if (generationRef.current?.id === g.id) { generationRef.current = null; setIsStreaming(false); setStatusLabel(''); } };
+  const finish = (g: Generation) => {
+    if (generationRef.current?.id !== g.id) return;
+    generationRef.current = null; setIsStreaming(false); setStatusLabel('');
+    // Live-follow wrap-up (v0.08.05): after a working turn, return the canvas
+    // to the first beat so the owner watches the film from the top.
+    if (g.committedAny) { const project = state().activeProject; if (project?.id === g.project.id && project.doc.beats[0]) state().selectBeat(project.doc.beats[0].id); }
+  };
   const fail = (g: Generation, message: string, originalPrompt = '') => {
     state().cancelAgentStageStream(g.transactionId);
     // Chat hygiene (v0.08.02): the owner never sees raw errors or JSON — the
@@ -259,6 +276,16 @@ export const AgentRailPanel: React.FC = () => {
     const result = guard.blockedBeatIds.length
       ? state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId, false, true)
       : state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
+    if (result.status === 'committed') {
+      g.committedAny = true;
+      // Live canvas follow (v0.08.05): while the agent works, the stage
+      // navigates to the beat just built or changed — the owner watches the
+      // film assemble beat by beat. Only the canvas moves; the owner's sheet
+      // tab and scroll position are never touched.
+      const changedBeat = result.changedLayerIds.length ? doc.beats.find((beat) => beat.layers.some((layer) => result.changedLayerIds.includes(layer.id))) : undefined;
+      const navBeat = changedBeat ?? [...doc.beats].reverse().find((beat) => beat.layers.length);
+      if (navBeat && state().activeProject?.id === g.project.id) state().selectBeat(navBeat.id);
+    }
     if (guard.blockedBeatIds.length && result.status === 'pending-confirmation') note = `${note ? `${note} ` : ''}Continuity guard: this would wholesale-rebuild finished beat(s) ${guard.blockedBeatNames.join(', ')}, so it is held as a proposal — confirm only if you want those beats rebuilt.`;
     if (g.chunkedRebuild && result.status === 'committed') { for (const beat of doc.beats) if (beat.id !== doc.beats[0]?.id) state().setBeatProgress(beat.id, 'in-progress', 'Chunked build in progress.'); note = `${note ? `${note} ` : ''}Chunked build (the full response hit the provider output limit): ${doc.beats.length} beat(s) committed so far; the build continues automatically, or say "continue" if any beats are still missing.`; }
     if (result.status === 'committed') note = `${note ? `${note} ` : ''}Sound: ${describeSoundPlan(doc)}.`;
@@ -298,6 +325,16 @@ export const AgentRailPanel: React.FC = () => {
     // entry 4 died because the correction inherited the scoped instruction
     // and shrank a 12-beat build into a one-beat patch).
     let scopedRound = -1; let invisibleBurnRetried = false;
+    // Planned chunked builds (v0.08.05): multi-beat films are designed one
+    // beat at a time from the first response — commit, show on canvas, then
+    // continue — instead of one all-or-nothing batch that truncates and dies.
+    const targetDurationSec = parseRequestedFilmDurationSec(text);
+    const statedBeats = blueprint?.count ?? parseRequestedBeatCount(text);
+    const plannedChunks = mode !== 'storyboard' && ((statedBeats ?? 0) >= 3 || (targetDurationSec ?? 0) >= 12);
+    const plannedBeatTotal = statedBeats ?? (targetDurationSec ? Math.max(3, Math.round(targetDurationSec / 3.5)) : undefined);
+    if (plannedChunks) { g.chunkedRebuild = true; scopedRound = 0; }
+    const roundBudget = plannedChunks ? Math.min(22, (plannedBeatTotal ?? 8) + 8) : 9;
+    const chunkBudget = plannedChunks ? Math.min(14, (plannedBeatTotal ?? 8) + 2) : 4;
     try {
       const beatMatch = text.match(/\bbeat\s*(\d+)\b/i);
       const requestedBeat = beatMatch ? g.project.doc.beats[Number(beatMatch[1]) - 1]?.id : selectedBeatId ?? g.project.doc.beats[0].id;
@@ -308,12 +345,12 @@ export const AgentRailPanel: React.FC = () => {
       let inspection = '';
       let corrections = 0;
       let committedChunks = 0;
-      for (let round = 0; round < 9; round++) {
+      for (let round = 0; round < roundBudget; round++) {
         if (!current(g)) throw new Error('Generation was cancelled.');
         const expected = blueprint?.count ?? parseRequestedBeatCount(text, mode === 'build' ? undefined : g.project.doc.beats.length);
         const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)) })
           : buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
-        const instruction = [formatRecentRailHistory(g.project), round === scopedRound ? buildTruncationRetryPrompt(text) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
+        const instruction = [formatRecentRailHistory(g.project), round === scopedRound ? (truncationRetried ? buildTruncationRetryPrompt(text) : buildFirstBeatInstruction(text, plannedBeatTotal, targetDurationSec ?? undefined)) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
         let outcome = await requestWithFailover(g, system, instruction, image, mode !== 'conversation');
         if (!outcome.ok && image && [400, 415, 422].includes(outcome.httpStatus ?? 0) && current(g)) {
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
@@ -352,7 +389,7 @@ export const AgentRailPanel: React.FC = () => {
                 const result = await apply(g, recovered.doc, text, true, 'Recovered complete beats from a truncated provider response; the build continues automatically.');
                 log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, recovered, snapshot);
                 const freshProject = state().activeProject;
-                if (result.status === 'committed' && freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: true, committed: true, chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: freshProject.doc.beats.length > beatsBeforeSalvage, targetBeats: Math.max(expected ?? 0, 5) })) {
+                if (result.status === 'committed' && freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: true, committed: true, chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: freshProject.doc.beats.length > beatsBeforeSalvage, targetBeats: Math.max(expected ?? 0, statedBeats ?? 0, plannedBeatTotal ?? 0, 5), maxChunks: chunkBudget })) {
                   chunksUsed++; committedChunks++;
                   g.project = freshProject;
                   g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
@@ -485,18 +522,24 @@ export const AgentRailPanel: React.FC = () => {
           if (overlaps.length) designNote = `${designNote ? `${designNote} ` : ''}${overlaps.length} overlap(s) could not be auto-repaired — adjust those layers manually.`;
           if (richness.issues.length) designNote = `${designNote ? `${designNote} ` : ''}Design notes: ${richness.issues.slice(0, 2).join(' ')}`;
           const beatsBefore = g.project.doc.beats.length;
+          const layersBefore = g.project.doc.beats.reduce((sum, beat) => sum + beat.layers.length, 0);
+          const totalSecBefore = g.project.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0);
           const result = await apply(g, finalDoc, text, true, designNote);
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled, snapshot);
           // Chunked builds continue themselves: the owner asked for a film, not a first beat.
           const freshProject = state().activeProject;
-          const targetBeats = Math.max(expected ?? 0, 5);
+          const targetBeats = Math.max(expected ?? 0, statedBeats ?? 0, plannedBeatTotal ?? 0, 5);
           if (result.status === 'committed' && g.chunkedRebuild) committedChunks++;
           // F8: continuation also fires when only DURATION is short (a chunk
           // that patched an existing beat added no new beat) — measured
           // against the prompt's target seconds, not just the beat count.
           const freshTotalSec = freshProject ? freshProject.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0) : 0;
           const durationShort = Boolean(targetDuration) && freshTotalSec < targetDuration! * 0.95;
-          if (freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: Boolean(g.chunkedRebuild) || chunkCommit, committed: result.status === 'committed', chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: freshProject.doc.beats.length > beatsBefore, targetBeats, durationShort })) {
+          // Progress = a new beat, new layers, or more seconds than before.
+          const progressed = Boolean(freshProject) && (freshProject!.doc.beats.length > beatsBefore
+            || freshProject!.doc.beats.reduce((sum, beat) => sum + beat.layers.length, 0) > layersBefore
+            || freshTotalSec > totalSecBefore);
+          if (freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: Boolean(g.chunkedRebuild) || chunkCommit, committed: result.status === 'committed', chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: progressed, targetBeats, durationShort, maxChunks: chunkBudget })) {
             chunksUsed++;
             g.project = freshProject;
             g.transactionId = state().beginAgentStageStream() ?? g.transactionId;

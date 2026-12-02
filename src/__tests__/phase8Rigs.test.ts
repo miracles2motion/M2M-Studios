@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_RIGS, evaluateRigJointAngles, rigForwardKinematics, sampleClipDeg, validateRigDefinition } from '../ai/rigLibrary';
+import { BUILTIN_RIGS, buildRigLayers, evaluateRigJointAngles, rigForwardKinematics, sampleClipDeg, validateRigDefinition } from '../ai/rigLibrary';
 import { applyStudioEdits } from '../ai/studioEdits';
 import { dealBriefMascot, draftCreativeBrief } from '../ai/creativeBrief';
 import { scoreLaunchTraits } from '../ai/launchTraits';
@@ -47,7 +47,7 @@ describe('Phase 8 pose & clip evaluation', () => {
     const b = evaluateRigJointAngles(lamp, { poseId: 'lookDown', jointAngles: { head: 999 } }, 0);
     expect(a).toEqual(b);
     expect(a.head).toBeLessThanOrEqual(120); // head joint maxDeg
-    expect(a.armLower).toBe(-28); // pose value passes through
+    expect(a.armLower).toBe(-40); // pose value passes through
   });
 
   it('samples looping clips deterministically (wrap = same angle)', () => {
@@ -162,5 +162,31 @@ describe('Phase 8 casting rule (owner: no default mascots)', () => {
     const traits = scoreLaunchTraits(doc);
     expect(traits.mascotBeats).toBeGreaterThanOrEqual(1);
     expect(draftCreativeBrief).toBeTypeOf('function');
+  });
+});
+
+describe('Desk lamp silhouette (export 11: the folded blob)', () => {
+  const lamp = BUILTIN_RIGS.find((r) => r.id === 'desk-lamp')!;
+
+  it('stamps with stage presence by default, not a 26% thumbnail', () => {
+    const layers = buildRigLayers('beat-1', lamp, { dimension: '2d', poseId: 'rest' });
+    const anchor = layers.find((layer) => layer.kind === 'rig_anchor');
+    expect(anchor?.widthPct).toBe(38);
+    const shade = layers.find((layer) => layer.id.endsWith('-p-shadePart'));
+    expect(shade?.widthPct).toBeGreaterThanOrEqual(14);
+  });
+
+  it('rest pose opens the lazy-Z: the head travels away from the base axis', () => {
+    const angles = evaluateRigJointAngles(lamp, { poseId: 'rest' }, 0);
+    const fk = rigForwardKinematics(lamp, angles);
+    // Base sits at x=0 in rig space; a folded lamp keeps the head near x=0.
+    expect(Math.abs(fk.head.x)).toBeGreaterThan(6);
+    expect(fk.head.y).toBeLessThan(fk.base.y - 40); // and well above the base
+  });
+
+  it('drops cross-family clip references instead of stamping dead clips', () => {
+    const layers = buildRigLayers('beat-1', lamp, { dimension: '2d', clipId: 'sway' }); // 'sway' belongs to soft-character
+    const anchor = layers.find((layer) => layer.kind === 'rig_anchor');
+    expect(anchor?.rig?.clipId).toBeUndefined();
   });
 });

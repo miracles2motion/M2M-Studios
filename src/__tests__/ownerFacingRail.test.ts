@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { sanitizeOwnerText } from '../ai/buildSalvage';
 import { activityForStreamText } from '../rail/agentActivity';
+import { buildFirstBeatInstruction, shouldAutoContinueChunks } from '../rail/AgentRailPanel';
 
 /**
  * Owner-facing rail behaviour (v0.08.02):
@@ -41,6 +42,25 @@ describe('live activity labels (purple status bar)', () => {
 
   it('returns null for plain prose (nothing to report yet)', () => {
     expect(activityForStreamText('I will build a launch film for Wisp with twelve beats.')).toBeNull();
+  });
+});
+
+describe('planned chunked builds (v0.08.05) — one beat at a time by default', () => {
+  it('first-beat instruction scopes the response and promises continuation', () => {
+    const text = buildFirstBeatInstruction('Build the lamp film', 8, 28);
+    expect(text).toContain('ONE beat at a time');
+    expect(text).toContain('FIRST beat');
+    expect(text).toContain('about 8 beats');
+    expect(text).toContain('28 seconds');
+    expect(text).toContain('Build the lamp film');
+  });
+
+  it('continuation honors the planned chunk budget, not the legacy cap of 4', () => {
+    const base = { chunked: true, committed: true, beatsNow: 5, beatsGrew: true, targetBeats: 8 };
+    expect(shouldAutoContinueChunks({ ...base, chunksUsed: 5 })).toBe(false); // legacy default cap
+    expect(shouldAutoContinueChunks({ ...base, chunksUsed: 5, maxChunks: 10 })).toBe(true);
+    expect(shouldAutoContinueChunks({ ...base, chunksUsed: 10, maxChunks: 10 })).toBe(false);
+    expect(shouldAutoContinueChunks({ ...base, chunksUsed: 0, maxChunks: 10, beatsNow: 8 })).toBe(false); // done
   });
 });
 
