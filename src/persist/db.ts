@@ -2,6 +2,8 @@ import { openDB, type IDBPDatabase } from 'idb';
 import { createStarterProjectRecord } from '../data/starterProjects';
 import {
   PROJECT_TRASH_RETENTION_MS,
+  createEmptyIntentLedger,
+  intentLedgerSchema,
   motionDocSchema,
   normalizeMotionDoc,
   projectRecordSchema,
@@ -72,6 +74,9 @@ export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
     rail: Array.isArray(candidate.rail) ? (candidate.rail as ProjectRecord['rail']) : [],
     opLog: Array.isArray(candidate.opLog) ? (candidate.opLog as ProjectRecord['opLog']) : [],
     aiFlightLog: Array.isArray(candidate.aiFlightLog) ? (candidate.aiFlightLog as ProjectRecord['aiFlightLog']) : [],
+    intentLedger: intentLedgerSchema.safeParse(candidate.intentLedger).success
+      ? intentLedgerSchema.parse(candidate.intentLedger)
+      : createEmptyIntentLedger(),
   };
 }
 

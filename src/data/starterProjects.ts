@@ -1,7 +1,8 @@
 import { fitDocToSafeZone } from '../ops/safeZoneEngine';
-import { motionDocSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { createEmptyIntentLedger, motionDocSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 import { createPhase4WorkbenchFixture } from '../vector/phase4Fixture';
 import { createMotionSystemsLabFixture } from '../stage/motionSystemsFixture';
+import { CONTINUITY_LAB_DOC, CONTINUITY_LAB_LEDGER } from '../stage/continuityLabFixture';
 import { isRetiredAsset } from '../ops/creationPolicy';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
@@ -2846,6 +2847,7 @@ function makeVectorShowcaseTemplate(opts: {
 STARTER_TEMPLATES.push(
   { id: 'phase4-workbench-lab', label: 'Vector Workbench Lab', tagline: 'Phase 4 - Curves, Boolean Geometry, Compound Paths, Masks, Gradients and Linked Symbols', doc: createPhase4WorkbenchFixture() },
   { id: 'phase5-motion-systems-lab', label: 'Motion Systems Lab', tagline: 'Phase 5 - Keyframes, Easing, Path Motion, Parent Rigs, Morphs & Seeded Modifiers', doc: createMotionSystemsLabFixture() },
+  { id: 'phase55-continuity-lab', label: 'Continuity Lab', tagline: 'Phase 5.5 - Intent Ledger, Resume Protocol, Finished-Beat Guard & Provider Handover', doc: CONTINUITY_LAB_DOC },
   makeVectorShowcaseTemplate({
     id: 'm2-vector-signal-story-16x9', label: 'Signal Becomes Story',
     tagline: '16:9 · 14 Beats · Vector Construction, Boolean Forms, Modifiers & Identity', aspectRatio: '16:9',
@@ -2927,6 +2929,7 @@ export function createBlankProjectRecord(): ProjectRecord {
       },
     ],
     aiFlightLog: [],
+    intentLedger: createEmptyIntentLedger(),
   };
 }
 
@@ -2966,5 +2969,6 @@ export function createStarterProjectRecord(templateId?: string): ProjectRecord {
       },
     ],
     aiFlightLog: [],
+    intentLedger: chosen.id === 'phase55-continuity-lab' ? { ...CONTINUITY_LAB_LEDGER } : createEmptyIntentLedger(),
   };
 }

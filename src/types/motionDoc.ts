@@ -1244,6 +1244,30 @@ export type RenderDiagnosticEntry = z.infer<typeof renderDiagnosticEntrySchema>;
 export const PROJECT_TRASH_RETENTION_DAYS = 3;
 export const PROJECT_TRASH_RETENTION_MS = PROJECT_TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
+export const beatProgressStatusSchema = z.enum(['planned', 'in-progress', 'done', 'owner-approved']);
+export type BeatProgressStatus = z.infer<typeof beatProgressStatusSchema>;
+
+/** Phase 5.5 Intent & Progress Ledger: durable, structured agent memory (note-taking, not chat). */
+export const intentLedgerSchema = z.object({
+  goal: z.string().max(2000).default(''),
+  beats: z
+    .array(z.object({ beatId: z.string().min(1).max(120), status: beatProgressStatusSchema, note: z.string().max(300).default('') }))
+    .max(64)
+    .default([]),
+  decisions: z
+    .array(z.object({ id: z.string().min(1).max(80), summary: z.string().max(400), rejected: z.string().max(400).optional(), at: z.number().default(0) }))
+    .max(50)
+    .default([]),
+  openQuestions: z.array(z.string().max(300)).max(12).default([]),
+  updatedAt: z.number().default(0),
+});
+export type IntentLedger = z.infer<typeof intentLedgerSchema>;
+
+export const createEmptyIntentLedger = (): IntentLedger => ({ goal: '', beats: [], decisions: [], openQuestions: [], updatedAt: 0 });
+
+/** Read-side guarantee: older persisted records predate the ledger; fill rather than migrate. */
+export const ensureIntentLedger = (ledger: IntentLedger | null | undefined): IntentLedger => ledger ?? createEmptyIntentLedger();
+
 export const projectRecordSchema = z.object({
   id: z.string().min(1),
   sourceTemplateId: z.string().optional(),
@@ -1261,6 +1285,7 @@ export const projectRecordSchema = z.object({
   rail: z.array(railEntrySchema).default([]),
   opLog: z.array(opLogEntrySchema).default([]),
   aiFlightLog: z.array(aiFlightEntrySchema).default([]),
+  intentLedger: intentLedgerSchema.default({ goal: '', beats: [], decisions: [], openQuestions: [], updatedAt: 0 }),
 });
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
@@ -1285,6 +1310,7 @@ export const m2mProjectExportSchema = z.object({
     .optional(),
   rail: z.array(railEntrySchema).default([]),
   opLog: z.array(opLogEntrySchema).default([]),
+  intentLedger: intentLedgerSchema.optional(),
   diagnostics: z
     .object({
       environment: z.object({
