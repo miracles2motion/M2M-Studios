@@ -3,6 +3,7 @@ import { normalizeMotionDoc, resolvePixelDimensions, type MotionDoc } from '../t
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from './stageContrast';
 import { StageLayerVisual } from './StageViewport';
+import { evaluateMotionLayer } from './motionEvaluator';
 
 interface MiniStageThumbnailProps {
   doc: MotionDoc;
@@ -173,20 +174,22 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
               BLANK CANVAS
             </div>
           ) : (
-            activeBeat.layers.map((layer) => (
+            activeBeat.layers.map((layer) => {
+              const motionLayer = evaluateMotionLayer(layer, localSec, activeBeat.layers);
+              return (
               <div
                 key={layer.id}
                 style={{
                   position: 'absolute',
-                  left: `${layer.x}%`,
-                  top: `${layer.y}%`,
-                  width: `${layer.widthPct}%`,
-                  transform: `translate(-50%, -50%) scale(${layer.scale}) rotate(${layer.rotationDeg}deg)`,
-                  opacity: layer.opacity,
+                  left: `${motionLayer.x}%`,
+                  top: `${motionLayer.y}%`,
+                  width: `${motionLayer.widthPct}%`,
+                  transform: `translate(-50%, -50%) scale(${motionLayer.scale}) rotate(${motionLayer.rotationDeg}deg)`,
+                  opacity: motionLayer.opacity,
                 }}
               >
                 <StageLayerVisual
-                  layer={layer}
+                  layer={motionLayer}
                   doc={doc}
                   palette={palette}
                   mu={mu}
@@ -196,7 +199,8 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
                   isEditing={false}
                 />
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

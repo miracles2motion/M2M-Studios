@@ -1,0 +1,269 @@
+import svgpath from 'svgpath';
+import type { MotionChannel, MotionEasing, StageLayer } from '../types/motionDoc';
+import { clamp, evaluateLayerEasingCurve, lerp } from './physics';
+
+/**
+ * Phase 5 deterministic motion evaluator.
+ *
+ * Pure function of (layer, beat-local time, sibling layers): seeking, pausing, thumbnails,
+ * snapshots and export frames all evaluate the exact same pose with no frame accumulation.
+ * Legacy entrance presets and `motionTarget` drift remain owned by the render surfaces;
+ * this evaluator resolves only explicit Phase 5 channels: property keyframes, seeded
+ * procedural modifiers, path-following motion, parent/child rigs, constraints and path morphs.
+ */
+
+export function applyMotionEasing(easing: MotionEasing, u: number, segmentSec = 1): number {
+  const t = clamp(u, 0, 1);
+  if (easing === 'hold') return t >= 1 ? 1 : 0;
+  if (easing === 'linear') return t;
+  return evaluateLayerEasingCurve(easing, t * Math.max(0.1, segmentSec), Math.max(0.1, segmentSec), false);
+}
+
+/** Sample one keyframed channel at a beat-local time. Keys are absolute values; ends hold. */
+export function sampleMotionChannel(layer: StageLayer, channel: MotionChannel, timeSec: number): number | undefined {
+  const keys = (layer.motionKeyframes ?? []).filter((key) => key.channel === channel).sort((a, b) => a.timeSec - b.timeSec || a.id.localeCompare(b.id));
+  if (!keys.length) return undefined;
+  if (timeSec <= keys[0].timeSec) return keys[0].value;
+  const last = keys[keys.length - 1];
+  if (timeSec >= last.timeSec) return last.value;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i];
+    const b = keys[i + 1];
+    if (timeSec >= a.timeSec && timeSec <= b.timeSec) {
+      const span = Math.max(1e-6, b.timeSec - a.timeSec);
+      const eased = applyMotionEasing(a.easing, (timeSec - a.timeSec) / span, span);
+      return lerp(a.value, b.value, eased);
+    }
+  }
+  return last.value;
+}
+
+type Pt = { x: number; y: number };
+
+/** Flatten SVG path data (M/L/H/V/C/S/Q/T/Z; arcs approximated by their endpoint) to polyline points. */
+export function flattenPathPoints(data: string, curveSteps = 20): Pt[] {
+  let segments: unknown[][];
+  try {
+    segments = (svgpath(data).abs() as unknown as { segments: unknown[][] }).segments;
+  } catch {
+    return [];
+  }
+  const points: Pt[] = [];
+  let current: Pt = { x: 0, y: 0 };
+  let start: Pt = { x: 0, y: 0 };
+  let prevCubicControl: Pt | null = null;
+  let prevQuadControl: Pt | null = null;
+  const push = (p: Pt) => { if (!points.length || Math.abs(points[points.length - 1].x - p.x) > 1e-9 || Math.abs(points[points.length - 1].y - p.y) > 1e-9) points.push(p); };
+  const cubic = (p0: Pt, p1: Pt, p2: Pt, p3: Pt) => {
+    for (let i = 1; i <= curveSteps; i++) {
+      const t = i / curveSteps;
+      const mt = 1 - t;
+      push({
+        x: mt ** 3 * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t ** 3 * p3.x,
+        y: mt ** 3 * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t ** 3 * p3.y,
+      });
+    }
+    current = { ...p3 };
+  };
+  const quad = (p0: Pt, p1: Pt, p2: Pt) => {
+    for (let i = 1; i <= curveSteps; i++) {
+      const t = i / curveSteps;
+      const mt = 1 - t;
+      push({ x: mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x, y: mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y });
+    }
+    current = { ...p2 };
+  };
+  for (const segment of segments) {
+    const cmd = String(segment[0]);
+    const n = (i: number) => Number(segment[i] ?? 0);
+    switch (cmd) {
+      case 'M': current = { x: n(1), y: n(2) }; start = { ...current }; push(current); prevCubicControl = prevQuadControl = null; break;
+      case 'L': case 'T': current = { x: n(1), y: n(2) }; push(current); if (cmd === 'L') prevCubicControl = prevQuadControl = null; break;
+      case 'H': current = { x: n(1), y: current.y }; push(current); break;
+      case 'V': current = { x: current.x, y: n(1) }; push(current); break;
+      case 'C': { const c1 = { x: n(1), y: n(2) }; const c2 = { x: n(3), y: n(4) }; cubic(current, c1, c2, { x: n(5), y: n(6) }); prevCubicControl = c2; prevQuadControl = null; break; }
+      case 'S': { const c1 = prevCubicControl ? { x: 2 * current.x - prevCubicControl.x, y: 2 * current.y - prevCubicControl.y } : { ...current }; const c2 = { x: n(1), y: n(2) }; cubic(current, c1, c2, { x: n(3), y: n(4) }); prevCubicControl = c2; prevQuadControl = null; break; }
+      case 'Q': { const c = { x: n(1), y: n(2) }; quad(current, c, { x: n(3), y: n(4) }); prevQuadControl = c; prevCubicControl = null; break; }
+      case 'A': current = { x: n(6), y: n(7) }; push(current); prevCubicControl = prevQuadControl = null; break;
+      case 'Z': push({ ...start }); current = { ...start }; prevCubicControl = prevQuadControl = null; break;
+      default: break;
+    }
+    if (cmd === 'T') {
+      const c: Pt = prevQuadControl ? { x: 2 * current.x - prevQuadControl.x, y: 2 * current.y - prevQuadControl.y } : { ...current };
+      // T endpoint was already pushed above; refine by treating as quad from previous point is skipped for determinism.
+      prevQuadControl = c; prevCubicControl = null;
+    }
+  }
+  return points;
+}
+
+function cumulativeLengths(points: Pt[]): number[] {
+  const lengths = [0];
+  for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  return lengths;
+}
+
+/** Sample a path at a 0..1 progress by arc length. Returns point + tangent angle (degrees), or null. */
+export function samplePathAtProgress(data: string, progress: number): { x: number; y: number; angleDeg: number } | null {
+  const points = flattenPathPoints(data);
+  if (!points.length) return null;
+  if (points.length === 1) return { ...points[0], angleDeg: 0 };
+  const lengths = cumulativeLengths(points);
+  const total = lengths[lengths.length - 1];
+  if (total <= 0) return { ...points[0], angleDeg: 0 };
+  const target = clamp(progress, 0, 1) * total;
+  let i = 1;
+  while (i < lengths.length - 1 && lengths[i] < target) i++;
+  const span = Math.max(1e-9, lengths[i] - lengths[i - 1]);
+  const u = clamp((target - lengths[i - 1]) / span, 0, 1);
+  const a = points[i - 1];
+  const b = points[i];
+  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), angleDeg: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI };
+}
+
+/** Resample a path to exactly `count` arc-length-even points (topology normalization for morphs). */
+export function resamplePathPoints(data: string, count: number): Pt[] {
+  const points = flattenPathPoints(data);
+  if (!points.length) return [];
+  const lengths = cumulativeLengths(points);
+  const total = lengths[lengths.length - 1];
+  const out: Pt[] = [];
+  for (let k = 0; k < count; k++) {
+    if (total <= 0) { out.push({ ...points[0] }); continue; }
+    const target = (k / Math.max(1, count - 1)) * total;
+    let i = 1;
+    while (i < lengths.length - 1 && lengths[i] < target) i++;
+    const span = Math.max(1e-9, lengths[i] - lengths[i - 1]);
+    const u = clamp((target - lengths[i - 1]) / span, 0, 1);
+    out.push({ x: lerp(points[i - 1].x, points[i].x, u), y: lerp(points[i - 1].y, points[i].y, u) });
+  }
+  return out;
+}
+
+/** Interpolate two paths by resampled point correspondence. 0 = source geometry, 1 = target geometry. */
+export function morphPathData(sourceData: string, targetData: string, progress: number, samplePoints = 48): string {
+  const a = resamplePathPoints(sourceData, samplePoints);
+  const b = resamplePathPoints(targetData, samplePoints);
+  if (!a.length || !b.length || a.length !== b.length) return progress >= 0.5 ? targetData : sourceData;
+  const t = clamp(progress, 0, 1);
+  const pts = a.map((p, i) => `${i === 0 ? 'M' : 'L'} ${lerp(p.x, b[i].x, t).toFixed(2)} ${lerp(p.y, b[i].y, t).toFixed(2)}`);
+  return `${pts.join(' ')} Z`;
+}
+
+function parseViewBox(value: string | undefined): { minX: number; minY: number; w: number; h: number } {
+  const n = String(value ?? '0 0 100 100').trim().split(/[\s,]+/).map(Number);
+  return { minX: n[0] || 0, minY: n[1] || 0, w: n[2] > 0 ? n[2] : 100, h: n[3] > 0 ? n[3] : 100 };
+}
+
+function applyChannel(layer: StageLayer, channel: MotionChannel, value: number): void {
+  switch (channel) {
+    case 'x': layer.x = clamp(value, -30, 130); break;
+    case 'y': layer.y = clamp(value, -30, 130); break;
+    case 'scale': layer.scale = clamp(value, 0.25, 3.5); break;
+    case 'rotationDeg': layer.rotationDeg = clamp(value, -180, 180); break;
+    case 'opacity': layer.opacity = clamp(value, 0, 1); break;
+    case 'widthPct': layer.widthPct = clamp(value, 8, 96); break;
+    case 'vectorTrimStart': layer.vectorTrimStart = clamp(value, 0, 1); break;
+    case 'vectorTrimEnd': layer.vectorTrimEnd = clamp(value, 0, 1); break;
+    case 'vectorRepeaterCopies': layer.vectorRepeaterCopies = clamp(Math.round(value), 1, 128); break;
+    case 'vectorStrokeWidth': layer.vectorStrokeWidth = clamp(value, 0, 24); break;
+    case 'morphProgress': break; // consumed by path morph below
+  }
+}
+
+const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth'];
+
+/**
+ * Resolve a layer's explicit Phase 5 pose at a beat-local time.
+ * Channel precedence: base properties -> keyframes -> seeded modifiers -> path motion ->
+ * parent rig transform -> constraints. Morph is resolved last from morphProgress.
+ */
+export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings: StageLayer[] = [], seen: ReadonlySet<string> = new Set()): StageLayer {
+  if (seen.has(layer.id)) return { ...layer };
+  const nextSeen = new Set(seen).add(layer.id);
+  const out: StageLayer = { ...layer };
+  const time = Math.max(0, timeSec);
+
+  for (const channel of KEYFRAME_CHANNELS) {
+    const value = sampleMotionChannel(layer, channel, time);
+    if (value !== undefined) applyChannel(out, channel, value);
+  }
+
+  for (const modifier of layer.motionModifiers ?? []) {
+    const phase = ((modifier.phaseDeg + modifier.seed * 137.508) * Math.PI) / 180;
+    const angle = 2 * Math.PI * modifier.frequencyHz * time + phase;
+    let delta = 0;
+    switch (modifier.kind) {
+      case 'oscillate': delta = Math.sin(angle) * modifier.amplitude; break;
+      case 'pulse': delta = (0.5 - 0.5 * Math.cos(angle)) * modifier.amplitude; break;
+      case 'bounce': delta = Math.abs(Math.sin(angle)) * modifier.amplitude; break;
+      case 'spin': delta = ((time * modifier.frequencyHz * 360 + (phase * 180) / Math.PI) % 360) * (modifier.amplitude >= 0 ? 1 : -1); break;
+      case 'drift': delta = modifier.amplitude * Math.min(1, time * modifier.frequencyHz); break;
+    }
+    if (modifier.channel === 'x') out.x += delta;
+    else if (modifier.channel === 'y') out.y += delta;
+    else if (modifier.channel === 'scale') out.scale = clamp(out.scale + delta, 0.25, 3.5);
+    else if (modifier.channel === 'rotationDeg') out.rotationDeg = clamp(out.rotationDeg + delta, -180, 180);
+    else if (modifier.channel === 'opacity') out.opacity = clamp(out.opacity + delta, 0, 1);
+  }
+
+  if (layer.pathMotion) {
+    const spec = layer.pathMotion;
+    const pathLayer = siblings.find((candidate) => candidate.id === spec.pathLayerId);
+    if (pathLayer?.vectorPathData) {
+      const rawProgress = clamp((time - spec.startSec) / spec.durationSec, 0, 1);
+      const eased = applyMotionEasing(spec.easing, rawProgress, spec.durationSec);
+      const progress = lerp(spec.startProgress, spec.endProgress, eased);
+      const sampled = samplePathAtProgress(pathLayer.vectorPathData, progress);
+      if (sampled) {
+        const vb = parseViewBox(pathLayer.vectorViewBox);
+        out.x = pathLayer.x + ((sampled.x - vb.minX) / vb.w - 0.5) * pathLayer.widthPct;
+        out.y = pathLayer.y + ((sampled.y - vb.minY) / vb.h - 0.5) * pathLayer.widthPct * (vb.h / vb.w);
+        if (spec.orientToPath) out.rotationDeg = clamp(sampled.angleDeg, -180, 180);
+      }
+    }
+  }
+
+  if (layer.parentLayerId && !seen.has(layer.parentLayerId)) {
+    const parentBase = siblings.find((candidate) => candidate.id === layer.parentLayerId);
+    if (parentBase) {
+      const parent = evaluateMotionLayer(parentBase, time, siblings, nextSeen);
+      const offsetX = layer.x - parentBase.x;
+      const offsetY = layer.y - parentBase.y;
+      const scaleRatio = layer.parentFollow?.scale === false ? 1 : parent.scale / Math.max(0.0001, parentBase.scale);
+      const rotationDelta = layer.parentFollow?.rotation === false ? 0 : parent.rotationDeg - parentBase.rotationDeg;
+      const radians = (rotationDelta * Math.PI) / 180;
+      const rotatedX = offsetX * Math.cos(radians) - offsetY * Math.sin(radians);
+      const rotatedY = offsetX * Math.sin(radians) + offsetY * Math.cos(radians);
+      out.x = parent.x + rotatedX * scaleRatio + (out.x - layer.x);
+      out.y = parent.y + rotatedY * scaleRatio + (out.y - layer.y);
+      if (layer.parentFollow?.scale !== false) out.scale = clamp(out.scale * scaleRatio, 0.25, 3.5);
+      if (layer.parentFollow?.rotation !== false) out.rotationDeg = clamp(out.rotationDeg + rotationDelta, -180, 180);
+    }
+  }
+
+  const constraints = layer.motionConstraints;
+  if (constraints) {
+    if (constraints.minX !== undefined) out.x = Math.max(constraints.minX, out.x);
+    if (constraints.maxX !== undefined) out.x = Math.min(constraints.maxX, out.x);
+    if (constraints.minY !== undefined) out.y = Math.max(constraints.minY, out.y);
+    if (constraints.maxY !== undefined) out.y = Math.min(constraints.maxY, out.y);
+    if (constraints.minScale !== undefined) out.scale = Math.max(constraints.minScale, out.scale);
+    if (constraints.maxScale !== undefined) out.scale = Math.min(constraints.maxScale, out.scale);
+  }
+  out.x = clamp(out.x, -30, 130);
+  out.y = clamp(out.y, -30, 130);
+
+  if (layer.pathMorph && layer.vectorPathData) {
+    const keyed = sampleMotionChannel(layer, 'morphProgress', time);
+    const progress = keyed !== undefined ? keyed : layer.pathMorph.progress;
+    out.vectorPathData = morphPathData(layer.vectorPathData, layer.pathMorph.targetPathData, progress, layer.pathMorph.samplePoints);
+    out.vectorPrimitive = 'path';
+  }
+  return out;
+}
+
+/** Evaluate every layer of a beat at one beat-local time (shared by preview, thumbnails and export). */
+export function evaluateBeatMotion(layers: StageLayer[], timeSec: number): StageLayer[] {
+  return layers.map((layer) => evaluateMotionLayer(layer, timeSec, layers));
+}

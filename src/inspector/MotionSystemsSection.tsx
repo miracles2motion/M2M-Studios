@@ -1,0 +1,254 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { useStudioStore } from '../store/studioStore';
+import { applyMotionEasing, evaluateMotionLayer, sampleMotionChannel } from '../stage/motionEvaluator';
+import {
+  motionChannelSchema,
+  motionEasingSchema,
+  type BeatNode,
+  type MotionChannel,
+  type MotionEasing,
+  type MotionKeyframe,
+  type StageLayer,
+} from '../types/motionDoc';
+
+/**
+ * Phase 5 Motion Systems inspector: explicit keyframe lanes with drag-retiming and
+ * frame snap, per-key easing with a live curve graph, parent rigs, path motion,
+ * seeded modifiers, path morph and constraints. Every edit goes through
+ * `updateSelectedLayer` (undoable) and evaluates through the one deterministic
+ * evaluator shared with Stage, thumbnails, snapshots and export.
+ */
+
+const CHANNELS = motionChannelSchema.options;
+const EASINGS = motionEasingSchema.options;
+const MODIFIER_KINDS = ['oscillate', 'pulse', 'spin', 'drift', 'bounce'] as const;
+const MODIFIER_CHANNELS = ['x', 'y', 'scale', 'rotationDeg', 'opacity'] as const;
+
+function baseValue(layer: StageLayer, channel: MotionChannel): number {
+  switch (channel) {
+    case 'x': return layer.x;
+    case 'y': return layer.y;
+    case 'scale': return layer.scale;
+    case 'rotationDeg': return layer.rotationDeg;
+    case 'opacity': return layer.opacity;
+    case 'widthPct': return layer.widthPct;
+    case 'vectorTrimStart': return layer.vectorTrimStart ?? 0;
+    case 'vectorTrimEnd': return layer.vectorTrimEnd ?? 1;
+    case 'vectorRepeaterCopies': return layer.vectorRepeaterCopies ?? 1;
+    case 'vectorStrokeWidth': return layer.vectorStrokeWidth ?? 2;
+    case 'morphProgress': return layer.pathMorph?.progress ?? 0;
+  }
+}
+
+const num = (v: string, fallback: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode }> = ({ layer, beat }) => {
+  const doc = useStudioStore((s) => s.activeProject?.doc);
+  const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
+  const seekTo = useStudioStore((s) => s.seekTo);
+  const updateSelectedLayer = useStudioStore((s) => s.updateSelectedLayer);
+  const [channel, setChannel] = useState<MotionChannel>('x');
+  const [selectedKeyId, setSelectedKeyId] = useState<string | null>(null);
+  const laneRef = useRef<HTMLDivElement | null>(null);
+
+  const beatStart = useMemo(() => {
+    if (!doc) return 0;
+    let acc = 0;
+    for (const b of doc.beats) { if (b.id === beat.id) break; acc += b.durationSec; }
+    return acc;
+  }, [doc, beat.id]);
+  const localT = Math.min(beat.durationSec, Math.max(0, currentTimeSec - beatStart));
+  const fps = doc?.format.fps ?? 30;
+  const snap = (t: number) => Math.round(t * fps) / fps;
+
+  const keys = layer.motionKeyframes ?? [];
+  const keysFor = (ch: MotionChannel) => keys.filter((k) => k.channel === ch).slice().sort((a, b) => a.timeSec - b.timeSec);
+  const selectedKey = keys.find((k) => k.id === selectedKeyId) ?? null;
+  const animatedChannels = CHANNELS.filter((ch) => keys.some((k) => k.channel === ch));
+
+  const writeKeys = (summary: string, next: MotionKeyframe[]) =>
+    updateSelectedLayer(summary, { motionKeyframes: next.slice().sort((a, b) => a.timeSec - b.timeSec || a.channel.localeCompare(b.channel)) });
+
+  const addKeyAtPlayhead = () => {
+    const evaluated = evaluateMotionLayer(layer, localT, beat.layers);
+    const value = sampleMotionChannel(layer, channel, localT) ?? (() => {
+      const probe: StageLayer = { ...layer, motionKeyframes: [] };
+      void probe;
+      return baseValue(evaluated, channel);
+    })();
+    const id = `kf-${channel}-${Math.round(localT * 1000)}-${keys.length}`;
+    const existing = keys.find((k) => k.channel === channel && Math.abs(k.timeSec - snap(localT)) < 1e-6);
+    if (existing) { setSelectedKeyId(existing.id); return; }
+    writeKeys(`Added ${channel} keyframe`, [...keys, { id, timeSec: Number(snap(localT).toFixed(3)), channel, value: Number(value.toFixed(3)), easing: 'easeInOut' as MotionEasing }]);
+    setSelectedKeyId(id);
+  };
+
+  const patchKey = (id: string, patch: Partial<MotionKeyframe>) =>
+    writeKeys('Edited keyframe', keys.map((k) => (k.id === id ? { ...k, ...patch } : k)));
+
+  const onLanePointerDown = (event: React.PointerEvent, key: MotionKeyframe) => {
+    event.preventDefault();
+    setSelectedKeyId(key.id);
+    const lane = laneRef.current;
+    if (!lane) return;
+    const rect = lane.getBoundingClientRect();
+    const move = (ev: PointerEvent) => {
+      const ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+      patchKey(key.id, { timeSec: Number(snap(ratio * beat.durationSec).toFixed(3)) });
+    };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  const seekFromLane = (event: React.MouseEvent) => {
+    const lane = laneRef.current;
+    if (!lane) return;
+    const rect = lane.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / Math.max(1, rect.width)));
+    seekTo(beatStart + ratio * beat.durationSec);
+  };
+
+  const siblings = beat.layers.filter((l) => l.id !== layer.id);
+  const pathCandidates = siblings.filter((l) => l.vectorPathData);
+  const curvePoints = useMemo(() => {
+    if (!selectedKey) return '';
+    return Array.from({ length: 25 }, (_, i) => {
+      const u = i / 24;
+      return `${(u * 100).toFixed(1)},${(34 - applyMotionEasing(selectedKey.easing, u, 1) * 30).toFixed(1)}`;
+    }).join(' ');
+  }, [selectedKey]);
+
+  const sectionStyle: React.CSSProperties = { border: '1px solid var(--m2m-border-subtle)', borderRadius: 'var(--m2m-radius-md)', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' };
+  const titleStyle: React.CSSProperties = { fontSize: '11px', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--m2m-text-secondary)' };
+
+  return (
+    <div style={sectionStyle} data-motion-systems>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={titleStyle}>Motion Systems</span>
+        <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-secondary)' }}>t {localT.toFixed(2)}s / {beat.durationSec.toFixed(1)}s</span>
+      </div>
+
+      {/* Keyframe lanes */}
+      <div>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+          <select className="m2m-select" value={channel} onChange={(e) => setChannel(e.target.value as MotionChannel)} style={{ flex: 1 }}>
+            {CHANNELS.map((ch) => <option key={ch} value={ch}>{ch}</option>)}
+          </select>
+          <button type="button" className="m2m-btn" onClick={addKeyAtPlayhead}>+ Key at playhead</button>
+        </div>
+        <div ref={laneRef} onClick={seekFromLane} style={{ position: 'relative', marginTop: '8px', background: 'var(--m2m-bg-panel)', borderRadius: '6px', padding: '6px 4px', cursor: 'crosshair' }}>
+          <div style={{ position: 'absolute', top: 0, bottom: 0, left: `calc(${(localT / Math.max(0.01, beat.durationSec)) * 100}% )`, width: '1px', background: 'var(--m2m-accent)' }} />
+          {(animatedChannels.length ? animatedChannels : [channel]).map((ch) => (
+            <div key={ch} style={{ position: 'relative', height: '18px', borderBottom: '1px dashed var(--m2m-border-subtle)' }}>
+              <span style={{ position: 'absolute', left: 0, top: 2, fontSize: '9px', color: 'var(--m2m-text-secondary)' }}>{ch}</span>
+              {keysFor(ch).map((key) => (
+                <button
+                  key={key.id}
+                  type="button"
+                  title={`${ch} @ ${key.timeSec.toFixed(2)}s = ${key.value}`}
+                  onClick={(e) => { e.stopPropagation(); setSelectedKeyId(key.id); }}
+                  onPointerDown={(e) => onLanePointerDown(e, key)}
+                  style={{ position: 'absolute', top: 3, left: `calc(${(key.timeSec / Math.max(0.01, beat.durationSec)) * 100}% - 5px)`, width: '10px', height: '10px', transform: 'rotate(45deg)', border: selectedKeyId === key.id ? '2px solid var(--m2m-accent)' : '1px solid var(--m2m-text-secondary)', background: 'var(--m2m-bg-surface)', cursor: 'ew-resize', padding: 0 }}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+        <div style={{ fontSize: '10px', color: 'var(--m2m-text-secondary)' }}>Drag diamonds to retime (frame-snapped). Click lane to seek.</div>
+      </div>
+
+      {/* Selected key editor + easing graph */}
+      {selectedKey && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 108px', gap: '8px', alignItems: 'start' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+            <label className="m2m-label">Time (s)
+              <input className="m2m-input" type="number" step="0.05" min={0} max={beat.durationSec} value={selectedKey.timeSec} onChange={(e) => patchKey(selectedKey.id, { timeSec: num(e.target.value, selectedKey.timeSec) })} />
+            </label>
+            <label className="m2m-label">Value
+              <input className="m2m-input" type="number" step="0.1" value={selectedKey.value} onChange={(e) => patchKey(selectedKey.id, { value: num(e.target.value, selectedKey.value) })} />
+            </label>
+            <label className="m2m-label" style={{ gridColumn: '1 / -1' }}>Easing (to next key)
+              <select className="m2m-select" value={selectedKey.easing} onChange={(e) => patchKey(selectedKey.id, { easing: e.target.value as MotionEasing })}>
+                {EASINGS.map((ez) => <option key={ez} value={ez}>{ez}</option>)}
+              </select>
+            </label>
+            <button type="button" className="m2m-btn" style={{ gridColumn: '1 / -1' }} onClick={() => { writeKeys('Deleted keyframe', keys.filter((k) => k.id !== selectedKey.id)); setSelectedKeyId(null); }}>Delete key</button>
+          </div>
+          <svg width="100" height="38" style={{ background: 'var(--m2m-bg-panel)', borderRadius: '6px' }} aria-label="Easing curve">
+            <polyline points={curvePoints} fill="none" stroke="var(--m2m-accent)" strokeWidth="1.6" />
+          </svg>
+        </div>
+      )}
+
+      {/* Parent rig */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+        <label className="m2m-label" style={{ gridColumn: '1 / -1' }}>Parent layer
+          <select className="m2m-select" value={layer.parentLayerId ?? ''} onChange={(e) => updateSelectedLayer('Set motion parent', { parentLayerId: e.target.value || undefined })}>
+            <option value="">(none)</option>
+            {siblings.map((l) => <option key={l.id} value={l.id}>{l.name} · {l.kind}</option>)}
+          </select>
+        </label>
+        <label className="m2m-check"><input type="checkbox" checked={layer.parentFollow?.rotation !== false} onChange={(e) => updateSelectedLayer('Toggled parent rotation follow', { parentFollow: { rotation: e.target.checked, scale: layer.parentFollow?.scale !== false } })} /> Follow rotation</label>
+        <label className="m2m-check"><input type="checkbox" checked={layer.parentFollow?.scale !== false} onChange={(e) => updateSelectedLayer('Toggled parent scale follow', { parentFollow: { rotation: layer.parentFollow?.rotation !== false, scale: e.target.checked } })} /> Follow scale</label>
+      </div>
+
+      {/* Path motion */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+        <label className="m2m-label" style={{ gridColumn: '1 / -1' }}>Follow path layer
+          <select className="m2m-select" value={layer.pathMotion?.pathLayerId ?? ''} onChange={(e) => updateSelectedLayer('Set path motion', { pathMotion: e.target.value ? { pathLayerId: e.target.value, startSec: 0, durationSec: Math.min(beat.durationSec, 2), startProgress: 0, endProgress: 1, orientToPath: false, easing: 'linear' } : undefined })}>
+            <option value="">(none)</option>
+            {pathCandidates.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </label>
+        {layer.pathMotion && (<>
+          <label className="m2m-label">Start (s)<input className="m2m-input" type="number" step="0.1" min={0} value={layer.pathMotion.startSec} onChange={(e) => updateSelectedLayer('Edited path motion', { pathMotion: { ...layer.pathMotion!, startSec: num(e.target.value, 0) } })} /></label>
+          <label className="m2m-label">Duration (s)<input className="m2m-input" type="number" step="0.1" min={0.1} value={layer.pathMotion.durationSec} onChange={(e) => updateSelectedLayer('Edited path motion', { pathMotion: { ...layer.pathMotion!, durationSec: Math.max(0.1, num(e.target.value, 1)) } })} /></label>
+          <label className="m2m-label">From<input className="m2m-input" type="number" step="0.05" min={0} max={1} value={layer.pathMotion.startProgress} onChange={(e) => updateSelectedLayer('Edited path motion', { pathMotion: { ...layer.pathMotion!, startProgress: num(e.target.value, 0) } })} /></label>
+          <label className="m2m-label">To<input className="m2m-input" type="number" step="0.05" min={0} max={1} value={layer.pathMotion.endProgress} onChange={(e) => updateSelectedLayer('Edited path motion', { pathMotion: { ...layer.pathMotion!, endProgress: num(e.target.value, 1) } })} /></label>
+          <label className="m2m-check"><input type="checkbox" checked={layer.pathMotion.orientToPath} onChange={(e) => updateSelectedLayer('Toggled path orientation', { pathMotion: { ...layer.pathMotion!, orientToPath: e.target.checked } })} /> Orient to path</label>
+        </>)}
+      </div>
+
+      {/* Modifiers */}
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={titleStyle}>Seeded modifiers</span>
+          <button type="button" className="m2m-btn" onClick={() => updateSelectedLayer('Added motion modifier', { motionModifiers: [...(layer.motionModifiers ?? []), { id: `mod-${(layer.motionModifiers ?? []).length + 1}-${layer.id.slice(0, 6)}`, kind: 'oscillate' as const, channel: 'y' as const, amplitude: 3, frequencyHz: 0.5, phaseDeg: 0, seed: 7 }] })}>+ Modifier</button>
+        </div>
+        {(layer.motionModifiers ?? []).map((mod) => (
+          <div key={mod.id} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: '5px', marginTop: '6px' }}>
+            <select className="m2m-select" value={mod.kind} onChange={(e) => updateSelectedLayer('Edited modifier', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, kind: e.target.value as typeof mod.kind } : m) })}>{MODIFIER_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</select>
+            <select className="m2m-select" value={mod.channel} onChange={(e) => updateSelectedLayer('Edited modifier', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, channel: e.target.value as typeof mod.channel } : m) })}>{MODIFIER_CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            <input className="m2m-input" type="number" step="0.5" value={mod.amplitude} title="Amplitude" onChange={(e) => updateSelectedLayer('Edited modifier', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, amplitude: num(e.target.value, m.amplitude) } : m) })} />
+            <button type="button" className="m2m-icon-btn" onClick={() => updateSelectedLayer('Removed modifier', { motionModifiers: (layer.motionModifiers ?? []).filter((m) => m.id !== mod.id) })}>×</button>
+          </div>
+        ))}
+      </div>
+
+      {/* Morph + constraints */}
+      {layer.kind === 'vector' && layer.vectorPathData && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+          <span style={{ ...titleStyle, gridColumn: '1 / -1' }}>Path morph</span>
+          <button type="button" className="m2m-btn" onClick={() => updateSelectedLayer('Set morph target to current path', { pathMorph: { targetPathData: layer.vectorPathData!, progress: layer.pathMorph?.progress ?? 0, samplePoints: layer.pathMorph?.samplePoints ?? 48 } })}>Capture path as target</button>
+          <button type="button" className="m2m-btn" onClick={() => updateSelectedLayer('Cleared path morph', { pathMorph: undefined })}>Clear morph</button>
+          {layer.pathMorph && (<>
+            <label className="m2m-label">Progress<input className="m2m-input" type="range" min={0} max={1} step={0.02} value={layer.pathMorph.progress} onChange={(e) => updateSelectedLayer('Edited morph progress', { pathMorph: { ...layer.pathMorph!, progress: num(e.target.value, 0) } })} /></label>
+            <label className="m2m-label">Samples<input className="m2m-input" type="number" min={4} max={256} step={4} value={layer.pathMorph.samplePoints} onChange={(e) => updateSelectedLayer('Edited morph samples', { pathMorph: { ...layer.pathMorph!, samplePoints: Math.round(num(e.target.value, 48)) } })} /></label>
+          </>)}
+        </div>
+      )}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+        <span style={{ ...titleStyle, gridColumn: '1 / -1' }}>Constraints</span>
+        {(['minX', 'maxX', 'minY', 'maxY', 'minScale', 'maxScale'] as const).map((field) => (
+          <label key={field} className="m2m-label">{field}
+            <input className="m2m-input" type="number" step="1" value={layer.motionConstraints?.[field] ?? ''} placeholder="—" onChange={(e) => updateSelectedLayer('Edited motion constraints', { motionConstraints: { ...(layer.motionConstraints ?? {}), [field]: e.target.value === '' ? undefined : num(e.target.value, 0) } })} />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+};

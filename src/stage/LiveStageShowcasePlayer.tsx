@@ -8,6 +8,7 @@ import {
   type MotionDoc,
 } from '../types/motionDoc';
 import { posterizeTime } from './physics';
+import { evaluateMotionLayer } from './motionEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from './stageContrast';
 import { computeLayerEntranceTransform, StageLayerVisual } from './StageViewport';
@@ -340,8 +341,9 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
                 {currentBeat.layers
                   .filter((l) => l.kind !== 'model3d' || !hasVolumetric3D)
                   .map((layer) => {
+                    const motionLayer = evaluateMotionLayer(layer, localSec, currentBeat.layers);
                     const ent = computeLayerEntranceTransform(
-                      layer,
+                      motionLayer,
                       localSec,
                       isPlaying,
                       currentBeat.durationSec
@@ -357,21 +359,21 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
                         key={layer.id}
                         style={{
                           position: 'absolute',
-                          left: `${layer.x + driftX}%`,
-                          top: `${layer.y + driftY}%`,
-                          width: `${layer.widthPct}%`,
+                          left: `${motionLayer.x + driftX}%`,
+                          top: `${motionLayer.y + driftY}%`,
+                          width: `${motionLayer.widthPct}%`,
                           opacity: ent.opacity,
                           filter: ent.blurPx > 0.15 ? `blur(${ent.blurPx.toFixed(1)}px)` : undefined,
                           clipPath:
                             ent.clipInsetPct > 0.2
                               ? `inset(0 0 ${ent.clipInsetPct.toFixed(1)}% 0)`
                               : undefined,
-                          transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${layer.z}px) scale(${(layer.scale * ent.scaleMul * driftScale).toFixed(3)}) rotate(${(layer.rotationDeg + ent.rotAddDeg + driftRot).toFixed(2)}deg)`,
+                          transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${layer.z}px) scale(${(motionLayer.scale * ent.scaleMul * driftScale).toFixed(3)}) rotate(${(motionLayer.rotationDeg + ent.rotAddDeg + driftRot).toFixed(2)}deg)`,
                           pointerEvents: 'none',
                         }}
                       >
                         <StageLayerVisual
-                          layer={layer}
+                          layer={motionLayer}
                           doc={effectiveBeatDoc}
                           palette={palette}
                           mu={mu}

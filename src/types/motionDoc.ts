@@ -400,6 +400,33 @@ export const layerSoundCueSchema = z.enum([
 ]);
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
+/* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress']);
+export type MotionChannel = z.infer<typeof motionChannelSchema>;
+
+export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold']);
+export type MotionEasing = z.infer<typeof motionEasingSchema>;
+
+export const motionKeyframeSchema = z.object({
+  id: z.string().min(1).max(120),
+  timeSec: z.number().min(0).max(30),
+  channel: motionChannelSchema,
+  value: z.number().min(-10000).max(10000),
+  easing: motionEasingSchema.default('easeInOut'),
+});
+export type MotionKeyframe = z.infer<typeof motionKeyframeSchema>;
+
+export const motionModifierSchema = z.object({
+  id: z.string().min(1).max(120),
+  kind: z.enum(['oscillate', 'pulse', 'spin', 'drift', 'bounce']),
+  channel: z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity']),
+  amplitude: z.number().min(-1000).max(1000).default(0),
+  frequencyHz: z.number().min(0.01).max(8).default(0.5),
+  phaseDeg: z.number().min(-360).max(360).default(0),
+  seed: z.number().int().min(0).max(999999).default(1),
+});
+export type MotionModifier = z.infer<typeof motionModifierSchema>;
+
 export const stageLayerSchema = z.object({
   layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
   id: z.string().min(1),
@@ -437,6 +464,49 @@ export const stageLayerSchema = z.object({
       dyPct: z.number().default(0),
       dScale: z.number().default(0),
       dRotDeg: z.number().default(0),
+    })
+    .optional(),
+  // Phase 5 explicit motion authoring: persisted, validated, seek-deterministic.
+  motionKeyframes: z
+    .array(motionKeyframeSchema)
+    .max(256)
+    .refine((keys) => new Set(keys.map((key) => key.id)).size === keys.length, 'Keyframe IDs must be unique per layer.')
+    .default([]),
+  parentLayerId: z.string().min(1).max(120).optional(),
+  parentFollow: z
+    .object({ rotation: z.boolean().default(true), scale: z.boolean().default(true) })
+    .optional(),
+  motionConstraints: z
+    .object({
+      minX: z.number().min(-30).max(130).optional(),
+      maxX: z.number().min(-30).max(130).optional(),
+      minY: z.number().min(-30).max(130).optional(),
+      maxY: z.number().min(-30).max(130).optional(),
+      minScale: z.number().min(0.05).max(3.5).optional(),
+      maxScale: z.number().min(0.05).max(3.5).optional(),
+    })
+    .optional(),
+  pathMotion: z
+    .object({
+      pathLayerId: z.string().min(1).max(120),
+      startSec: z.number().min(0).max(30).default(0),
+      durationSec: z.number().min(0.1).max(30).default(1),
+      startProgress: z.number().min(0).max(1).default(0),
+      endProgress: z.number().min(0).max(1).default(1),
+      orientToPath: z.boolean().default(false),
+      easing: motionEasingSchema.default('linear'),
+    })
+    .optional(),
+  motionModifiers: z
+    .array(motionModifierSchema)
+    .max(16)
+    .refine((items) => new Set(items.map((item) => item.id)).size === items.length, 'Modifier IDs must be unique per layer.')
+    .default([]),
+  pathMorph: z
+    .object({
+      targetPathData: vectorPathDataSchema,
+      progress: z.number().min(0).max(1).default(0),
+      samplePoints: z.number().int().min(4).max(256).default(48),
     })
     .optional(),
 
@@ -578,7 +648,7 @@ export const voiceStyleSchema = z.enum([
 ]);
 export type VoiceStyle = z.infer<typeof voiceStyleSchema>;
 
-export const beatNodeSchema = z.object({
+export const beatNodeObjectSchema = z.object({
   id: z.string().min(1),
   role: beatRoleSchema.default('premise'),
   durationSec: z.number().min(1.0).max(30.0).default(3.2),
@@ -610,6 +680,28 @@ export const beatNodeSchema = z.object({
   backgroundOverride: beatBackgroundOverrideSchema.optional(),
   camera: cameraRigSchema.default({}),
   locked: z.boolean().default(false),
+});
+
+export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
+  // Phase 5 rig/path references must resolve inside the same beat and parent chains must be acyclic.
+  const ids = new Set(beat.layers.map((layer) => layer.id));
+  for (const layer of beat.layers) {
+    if (layer.parentLayerId !== undefined) {
+      if (layer.parentLayerId === layer.id) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'parentLayerId'], message: 'A layer cannot be its own parent.' });
+      else if (!ids.has(layer.parentLayerId)) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'parentLayerId'], message: `Parent layer ${layer.parentLayerId} does not exist in this beat.` });
+    }
+    if (layer.pathMotion && !ids.has(layer.pathMotion.pathLayerId)) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'pathMotion'], message: `Path-motion layer ${layer.pathMotion.pathLayerId} does not exist in this beat.` });
+    if (layer.pathMorph && !layer.pathMorph.targetPathData.trim()) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'pathMorph'], message: 'Path morph needs a non-empty target path.' });
+  }
+  for (const layer of beat.layers) {
+    const seen = new Set<string>([layer.id]);
+    let cursor = layer.parentLayerId;
+    while (cursor) {
+      if (seen.has(cursor)) { ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'parentLayerId'], message: 'Parent rig contains a cycle.' }); break; }
+      seen.add(cursor);
+      cursor = beat.layers.find((candidate) => candidate.id === cursor)?.parentLayerId;
+    }
+  }
 });
 export type BeatNode = z.infer<typeof beatNodeSchema>;
 
