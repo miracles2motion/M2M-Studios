@@ -91,7 +91,7 @@ function softCharacter(): RigDefinition {
 
 function deskLamp(): RigDefinition {
   return rigDefinitionSchema.parse({
-    id: 'desk-lamp', name: 'Desk Lamp', kind: 'object',
+    id: 'desk-lamp', name: 'Desk Lamp', kind: 'object', defaultWidthPct: 38,
     body: '#D8DCE4', belly: '#F4F6FA', accent: '#F5C86B', ink: '#2A2E37',
     joints: [
       { id: 'root', restX: 0, restY: 0 },
@@ -105,18 +105,21 @@ function deskLamp(): RigDefinition {
     parts: [
       { id: 'shadow', jointId: 'root', shape2d: 'ellipse', primitive3d: 'none', colorSlot: 'ink', offsetY: 52, sizePct: 80, heightScale: 0.4 },
       { id: 'basePart', jointId: 'base', shape2d: 'roundedRectangle', primitive3d: 'cylinder', colorSlot: 'body', sizePct: 46, heightScale: 0.5 },
-      { id: 'lowerArmPart', jointId: 'armLower', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: -17, sizePct: 13, heightScale: 2.6 },
+      { id: 'lowerArmPart', jointId: 'armLower', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: -17, sizePct: 13, heightScale: 1.7 },
       { id: 'elbowPart', jointId: 'elbow', shape2d: 'circle', primitive3d: 'sphere', colorSlot: 'accent', sizePct: 16, heightScale: 1 },
-      { id: 'upperArmPart', jointId: 'armUpper', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: -16, sizePct: 12, heightScale: 2.4 },
+      { id: 'upperArmPart', jointId: 'armUpper', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: -16, sizePct: 12, heightScale: 1.6 },
       { id: 'shadePart', jointId: 'shade', shape2d: 'triangle', primitive3d: 'cone', colorSlot: 'accent', offsetY: 6, sizePct: 44, heightScale: 0.95 },
       { id: 'bulbPart', jointId: 'shade', shape2d: 'ellipse', primitive3d: 'sphere', colorSlot: 'paper', offsetY: 15, sizePct: 30, heightScale: 0.6 },
     ],
     poses: [
-      { id: 'rest', name: 'Rest', jointAngles: { armLower: -12, armUpper: 24, head: -18 } },
-      { id: 'lookDown', name: 'Look down', jointAngles: { armLower: -28, armUpper: 52, head: -38 } },
-      { id: 'lookAt', name: 'Look at viewer', jointAngles: { armLower: -18, armUpper: 34, head: -52 } },
-      { id: 'lookUp', name: 'Look up', jointAngles: { armLower: 8, armUpper: 8, head: 16 } },
-      { id: 'stretch', name: 'Stretch tall', jointAngles: { armLower: -3, armUpper: 5, head: -4 } },
+      // Silhouette first (export 11): the folded near-vertical rest pose read
+      // as an abstract blob. Rest is now the classic lazy-Z: lower arm leans,
+      // upper arm folds back, shade tips down-forward — unmistakably a lamp.
+      { id: 'rest', name: 'Rest', jointAngles: { armLower: -30, armUpper: 46, head: -36 } },
+      { id: 'lookDown', name: 'Look down', jointAngles: { armLower: -40, armUpper: 64, head: -48 } },
+      { id: 'lookAt', name: 'Look at viewer', jointAngles: { armLower: -24, armUpper: 38, head: -58 } },
+      { id: 'lookUp', name: 'Look up', jointAngles: { armLower: 10, armUpper: 10, head: 18 } },
+      { id: 'stretch', name: 'Stretch tall', jointAngles: { armLower: -6, armUpper: 8, head: -6 } },
     ],
     clips: [
       { id: 'scan', name: 'Scanning look', durationSec: 3.6, loop: true, tracks: [
@@ -430,9 +433,13 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
   const def = withRigColors(defRaw, raw);
   const o = {
     name: raw.name?.trim() || def.name,
-    x: raw.x ?? 62, y: raw.y ?? 58, widthPct: raw.widthPct ?? 26,
+    x: raw.x ?? 62, y: raw.y ?? 58, widthPct: raw.widthPct ?? def.defaultWidthPct ?? 26,
     dimension: raw.dimension ?? '2d' as const,
-    poseId: raw.poseId, clipId: raw.clipId, jointAngles: raw.jointAngles ?? {},
+    // Unknown pose/clip ids (models cross-wire clip names between families)
+    // fall back to rest instead of stamping a dead reference.
+    poseId: raw.poseId && def.poses.some((pose) => pose.id === raw.poseId) ? raw.poseId : undefined,
+    clipId: raw.clipId && def.clips.some((clip) => clip.id === raw.clipId) ? raw.clipId : undefined,
+    jointAngles: raw.jointAngles ?? {},
     delaySec: raw.delaySec ?? 0, z: raw.z ?? 6,
   };
   const groupId = `rig:${def.id}`;

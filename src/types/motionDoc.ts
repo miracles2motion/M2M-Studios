@@ -322,6 +322,10 @@ export const rigDefinitionSchema = z.object({
   belly: z.string().max(16).default('#EFE9FF'),
   accent: z.string().max(16).default('#FF9FB2'),
   ink: z.string().max(16).default('#262040'),
+  /** Stamp size (stage width %) when the author does not specify one. Tall
+   * articulated rigs (desk lamp) need presence or every part clamps to the
+   * 8% layer floor and reads as a blob (export 11). */
+  defaultWidthPct: z.number().min(8).max(96).optional(),
 });
 export type RigDefinition = z.infer<typeof rigDefinitionSchema>;
 
