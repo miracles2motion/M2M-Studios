@@ -196,6 +196,21 @@ export function dealIllustration(brief: CreativeBrief, beatId: string, label: st
   ];
 }
 
+/** Dealt per-beat design guidance injected into every build turn (full system by default). */
+export function formatDealtGuidance(brief: CreativeBrief, doc: MotionDoc): string {
+  const lines = doc.beats.map((beat, index) => {
+    const shell = dealCompositionShell(brief, beat.role, index);
+    const moment = dealMoment(brief, beat.role, index);
+    const momentText = moment.modifier ? `${moment.kind} (modifier ${moment.modifier} on ${moment.channel})` : moment.kind === 'morph' ? 'path morph (morphProgress keys)' : `${moment.kind} (${moment.channel} keys, ${moment.easing})`;
+    return `- Beat ${index + 1} (${beat.role}): shell "${shell}"; illustration: grouped ${brief.illustrationStyle} compound (main motif + accent + bound label, one groupId); moment: ${momentText} via setMotionKeyframes/setMotionModifiers on the main art layer.`;
+  });
+  return [
+    'DEALT DESIGN (engine-dealt from the Creative Brief — use this system by default, not only when asked):',
+    ...lines,
+    'Build artwork as kind=vector compound illustration with bound labels; bare shape primitives alone read as clip-art. Write one concrete voiceoverLine per beat and make an intentional sound plan (voiceover and/or music) — never leave a narrated film silent by accident.',
+  ].join('\n');
+}
+
 export interface DesignScore {
   score: number;
   breakdown: Record<string, number>;
@@ -208,7 +223,7 @@ export function scoreDesign(doc: MotionDoc, brief?: CreativeBrief): DesignScore 
   const beats = doc.beats;
   if (!beats.length) return { score: 0, breakdown: {}, notes: ['No beats to score.'] };
 
-  const shells = new Set<string>(); let illustrated = 0; let grouped = 0; let typeOk = 0;
+  const shells = new Set<string>(); let illustrated = 0; let grouped = 0; let typeOk = 0; let motionBeats = 0;
   const moods = new Set<string>(); let copyIssues = 0;
   for (const [index, beat] of beats.entries()) {
     const vectors = beat.layers.filter((layer) => layer.kind === 'vector');
@@ -219,6 +234,7 @@ export function scoreDesign(doc: MotionDoc, brief?: CreativeBrief): DesignScore 
     if (sizes.size >= 2) typeOk++;
     if (brief) shells.add(dealCompositionShell(brief, beat.role, index));
     moods.add(doc.background.stageMood);
+    if (beat.layers.some((layer) => layer.motionKeyframes?.length || layer.motionModifiers?.length || layer.pathMotion || layer.pathMorph)) motionBeats++;
     copyIssues += lintCopy([beat.headline ?? '', ...(beat.layers.filter((l) => l.kind === 'text').map((l) => l.text ?? ''))]).length;
   }
   const compositionVariety = beats.length > 1 ? Math.min(1, shells.size / Math.min(3, beats.length)) : 1;
@@ -228,6 +244,7 @@ export function scoreDesign(doc: MotionDoc, brief?: CreativeBrief): DesignScore 
   const palette = brief ? tokenConformance(doc, brief) : 1;
   const copy = Math.max(0, 1 - copyIssues / (beats.length * 2));
   const backgroundRichness = beats.length > 2 ? Math.min(1, 0.55 + moods.size * 0.15) : 0.8;
+  const motion = motionBeats / beats.length;
   const breakdown = {
     compositionVariety: Math.round(compositionVariety * 100),
     tokenConformance: Math.round(palette * 100),
@@ -236,8 +253,10 @@ export function scoreDesign(doc: MotionDoc, brief?: CreativeBrief): DesignScore 
     typeHierarchy: Math.round(typeHierarchy * 100),
     backgroundRichness: Math.round(backgroundRichness * 100),
     copy: Math.round(copy * 100),
+    motion: Math.round(motion * 100),
   };
-  const score = Math.round((compositionVariety * 0.15 + palette * 0.2 + illustration * 0.2 + grouping * 0.1 + typeHierarchy * 0.1 + backgroundRichness * 0.1 + copy * 0.15) * 100);
+  const score = Math.round((compositionVariety * 0.13 + palette * 0.17 + illustration * 0.18 + grouping * 0.08 + typeHierarchy * 0.08 + backgroundRichness * 0.08 + copy * 0.13 + motion * 0.15) * 100);
+  if (motion < 1) notes.push(`${beats.length - motionBeats} beat(s) have no motion moment (keyframes/modifiers/path).`);
   if (illustration < 1) notes.push(`${beats.length - illustrated} beat(s) lack compound illustration.`);
   if (palette < 0.85) notes.push('Palette drifts from the Creative Brief tokens.');
   if (copyIssues) notes.push(`${copyIssues} copy-lint issue(s).`);

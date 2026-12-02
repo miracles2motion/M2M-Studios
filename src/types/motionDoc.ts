@@ -1291,6 +1291,14 @@ export const creativeBriefSchema = z.object({
 });
 export type CreativeBrief = z.infer<typeof creativeBriefSchema>;
 
+/** Creation provenance: the exact build that created a project (exports carry it). */
+export const createdWithSchema = z.object({
+  appVersion: z.string().min(1).max(40),
+  gitSha: z.string().max(64).optional(),
+  buildIso: z.string().max(48).optional(),
+});
+export type CreatedWith = z.infer<typeof createdWithSchema>;
+
 export const projectRecordSchema = z.object({
   id: z.string().min(1),
   sourceTemplateId: z.string().optional(),
@@ -1310,6 +1318,7 @@ export const projectRecordSchema = z.object({
   aiFlightLog: z.array(aiFlightEntrySchema).default([]),
   intentLedger: intentLedgerSchema.default({ goal: '', beats: [], decisions: [], openQuestions: [], updatedAt: 0 }),
   creativeBrief: creativeBriefSchema.optional(),
+  createdWith: createdWithSchema.optional(),
 });
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
@@ -1336,6 +1345,8 @@ export const m2mProjectExportSchema = z.object({
   opLog: z.array(opLogEntrySchema).default([]),
   intentLedger: intentLedgerSchema.optional(),
   creativeBrief: creativeBriefSchema.optional(),
+  createdWith: createdWithSchema.optional(),
+  projectCreatedAt: z.string().optional(),
   diagnostics: z
     .object({
       environment: z.object({
