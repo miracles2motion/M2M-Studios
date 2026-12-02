@@ -387,7 +387,20 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       // Phase 8: re-pose an existing rig instance in place (anchor carries the
       // instance; 2D groups are rebuilt from the definition so joint keyframes
       // and FK stay consistent).
-      const anchorLayer = doc.beats.flatMap((beat) => beat.layers.map((layer) => ({ beat, layer }))).find(({ layer }) => layer.id === targetIds[0] && layer.kind === 'rig_anchor');
+      const allLayers = doc.beats.flatMap((beat) => beat.layers.map((layer) => ({ beat, layer })));
+      let anchorLayer = allLayers.find(({ layer }) => layer.id === targetIds[0] && layer.kind === 'rig_anchor');
+      if (!anchorLayer) {
+        // F9 (export 10, entry 0): models guess anchor ids ("beat-1-rig-anchor")
+        // instead of the generated "<beat>-rig-<rigId>-root". A complete 8-beat
+        // build died on that guess. Resolve deterministically: the anchor on
+        // the beat the target names, else the anchor on the beat owning the
+        // named layer, else the document's only anchor.
+        const anchors = allLayers.filter(({ layer }) => layer.kind === 'rig_anchor');
+        const namedBeat = doc.beats.find((beat) => targetIds[0] === beat.id || String(targetIds[0]).startsWith(`${beat.id}-`));
+        const owningBeat = allLayers.find(({ layer }) => layer.id === targetIds[0])?.beat;
+        const beatAnchors = anchors.filter(({ beat }) => beat.id === (namedBeat?.id ?? owningBeat?.id));
+        anchorLayer = beatAnchors.length === 1 ? beatAnchors[0] : anchors.length === 1 ? anchors[0] : undefined;
+      }
       if (!anchorLayer) throw new Error('Target a rig anchor layer (kind rig_anchor) to re-pose it.');
       const { beat, layer: anchor } = anchorLayer;
       const def = resolveRigDefinition(doc, anchor.rig?.rigId ?? '');
@@ -485,6 +498,18 @@ export function healOptionsJsonText(text: string): string {
   return out;
 }
 
+/** First balanced {...} span of a text (string-aware), or null. */
+export function jsonBalancedPrefix(text: string): string | null {
+  let depth = 0; let inString = false; let escaped = false; let started = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') inString = false; continue; }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{' || ch === '[') { depth += 1; started = true; } else if (ch === '}' || ch === ']') { depth -= 1; if (started && depth === 0) return text.slice(0, i + 1); }
+  }
+  return null;
+}
+
 export function parseStudioEditOptions(raw: string): { options: Record<string, any>; healed: boolean } {
   const text = String(raw ?? '').trim();
   if (!text) return { options: {}, healed: false };
@@ -496,6 +521,18 @@ export function parseStudioEditOptions(raw: string): { options: Record<string, a
   try {
     const parsed = JSON.parse(healedText);
     if (isPlainObject(parsed)) return { options: parsed as Record<string, any>, healed: true };
-  } catch { /* genuinely unparseable */ }
+  } catch { /* fall through to prefix salvage */ }
+  // Export (10), entry 3: the model stapled ',"expectedBeatCount":9' AFTER the
+  // options object's closing brace ("Extra data"). The first balanced object
+  // is the real payload — take it and drop the stapled tail.
+  for (const candidate of [text, healedText]) {
+    const prefix = jsonBalancedPrefix(candidate);
+    if (prefix && prefix.length < candidate.length) {
+      try {
+        const parsed = JSON.parse(prefix);
+        if (isPlainObject(parsed)) return { options: parsed as Record<string, any>, healed: true };
+      } catch { /* genuinely unparseable */ }
+    }
+  }
   throw new Error('The film batch contained malformed JSON that could not be repaired automatically.');
 }

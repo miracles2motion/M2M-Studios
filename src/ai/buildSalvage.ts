@@ -176,6 +176,36 @@ export function sanitizeOwnerText(text: string): string {
   return value.replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000);
 }
 
+/**
+ * F10 (export 10, entries 1+4): truncation salvage for EditBatch responses.
+ * The F2 salvager only understood MotionVideo programs; a truncated EditBatch
+ * (the dialect smaller models actually speak) yielded nothing even when
+ * several complete StudioEdit statements had already arrived. Extract every
+ * statement whose parentheses balance (string-aware, so parens inside JSON
+ * text don't count) and rebuild a clean batch from just those.
+ */
+export function extractCompleteEditStatements(code: string): string[] {
+  const statements: string[] = [];
+  const re = /(?:StudioEdit|VectorEdit)\s*\(/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(code)) !== null) {
+    let depth = 0; let inString = false; let escaped = false; let closed = false;
+    for (let i = match.index; i < code.length; i += 1) {
+      const ch = code[i];
+      if (inString) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') inString = false; continue; }
+      if (ch === '"') inString = true;
+      else if (ch === '(') depth += 1;
+      else if (ch === ')') { depth -= 1; if (depth === 0) { statements.push(code.slice(match.index, i + 1)); re.lastIndex = i + 1; closed = true; break; } }
+    }
+    if (!closed) break; // truncated mid-statement: nothing complete can follow
+  }
+  return statements;
+}
+
+export function buildSalvageBatchCode(statements: string[]): string {
+  return `root = EditBatch([${statements.join(',\n')}])`;
+}
+
 export function countCompleteBeatStatements(code: string): number {
   const starts = [...code.matchAll(/(?:^|\n)\s*[A-Za-z_$][\w$]*\s*=\s*(?:Beat|Scene)\s*\(/g)];
   let complete = 0;
