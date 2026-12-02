@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { isCompletePlanRequest, planFromStoryboardCode, reconcilePlanWithDoc } from '../ai/implementationPlan';
 import { plainCommitMessage } from '../ai/changeReceipt';
 import { buildProjectJsonExport, serializeProjectJson, importProjectJson } from '../export/projectJson';
@@ -132,6 +134,22 @@ describe('plan + build mode survive export/import', () => {
     expect(restored.implementationPlan?.beats[0].status).toBe('done');
     expect(restored.buildMode).toBe('auto');
     expect(payload.buildMode).toBe('auto');
+  });
+});
+
+describe('orientation leaves the editor entirely (owner screenshot, v0.08.13 gap)', () => {
+  it('no editor surface renders an orientation switcher and the store has no switch action', () => {
+    const root = join(__dirname, '..');
+    for (const rel of ['shell/StudioEditor.tsx', 'stage/StageViewport.tsx', 'inspector/InspectorPanel.tsx', 'shell/CommandPaletteModal.tsx']) {
+      const src = readFileSync(join(root, rel), 'utf8');
+      expect(src, rel).not.toContain('setProjectAspectRatio');
+      expect(src, rel).not.toMatch(/aria-label="[^"]*Aspect Ratio/);
+    }
+    const storeSrc = readFileSync(join(root, 'store/studioStore.ts'), 'utf8');
+    // The transform engine may only be invoked at creation (claim path).
+    const engineCalls = storeSrc.split('\n').filter((line) => line.includes('transformDocAspectRatio(') && !line.includes('NOTE') && !line.trim().startsWith('//'));
+    expect(engineCalls).toHaveLength(1);
+    expect(engineCalls[0]).toContain('transformDocAspectRatio(baseDocWithBrand, targetAspect)');
   });
 });
 
