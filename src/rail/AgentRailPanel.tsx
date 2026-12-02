@@ -204,9 +204,9 @@ export const AgentRailPanel: React.FC = () => {
     // model left on defaults. Model-authored motion is never overwritten; all disclosed.
     if (brief) {
       const floor = applyMotionFloor(doc, brief);
-      if (floor.momentsApplied.length || floor.entrancesVaried || floor.transitionsVaried) {
+      if (floor.momentsApplied.length || floor.entrancesVaried || floor.transitionsVaried || floor.cameraMovesDealt) {
         doc = floor.doc;
-        note = `${note ? `${note} ` : ''}Motion floor (dealt, since the draft had none): moments on ${floor.momentsApplied.length} beat(s)${floor.momentsApplied.length ? ` (${floor.momentsApplied.slice(0, 3).join('; ')}${floor.momentsApplied.length > 3 ? '…' : ''})` : ''}${floor.entrancesVaried ? `, entrance variety on ${floor.entrancesVaried} beat(s)` : ''}${floor.transitionsVaried ? `, varied transitions` : ''}.`;
+        note = `${note ? `${note} ` : ''}Motion floor (dealt, since the draft had none): moments on ${floor.momentsApplied.length} beat(s)${floor.momentsApplied.length ? ` (${floor.momentsApplied.slice(0, 3).join('; ')}${floor.momentsApplied.length > 3 ? '…' : ''})` : ''}${floor.entrancesVaried ? `, entrance variety on ${floor.entrancesVaried} beat(s)` : ''}${floor.transitionsVaried ? `, varied transitions` : ''}${floor.cameraMovesDealt ? `, camera moves on ${floor.cameraMovesDealt} beat(s)` : ''}.`;
       }
     }
     // Music dealer + background floor for fresh builds (catalogs exist; habit is not a choice).

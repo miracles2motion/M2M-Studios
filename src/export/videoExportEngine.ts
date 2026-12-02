@@ -38,6 +38,22 @@ import {
   type AccessibleStagePalette,
 } from '../stage/stageContrast';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
+import { cameraFocusBlur, evaluateCameraMove, focalVerticalFovDeg } from '../stage/cameraEvaluator';
+import { ensureMinContrast } from '../stage/stageContrast';
+
+/** Blend two #rgb/#rrggbb colors (t = weight of b). */
+function mixHexColors(a: string, b: string, t: number): string {
+  const parse = (hex: string): [number, number, number] => {
+    const c = hex.replace('#', '');
+    const full = c.length === 3 ? c.split('').map((ch) => ch + ch).join('') : c;
+    return [parseInt(full.slice(0, 2), 16) || 0, parseInt(full.slice(2, 4), 16) || 0, parseInt(full.slice(4, 6), 16) || 0];
+  };
+  try {
+    const ca = parse(a); const cb = parse(b);
+    const ch = ca.map((v, i) => Math.round(v + (cb[i] - v) * t));
+    return '#' + ch.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
+  } catch { return a; }
+}
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
 import { evaluateMotionLayer } from '../stage/motionEvaluator';
 import { buildDioramaAssemblyGroup, evaluateDioramaPose, preloadUserGlb, uploadedGlbState } from '../stage/three/dioramaAssemblies';
@@ -1983,8 +1999,17 @@ export function renderMotionDocSubframeToCtx(params: {
   const camYaw = monotoneSpline(beatMidTimes, yaws, evalTimeSec);
   const camRoll = monotoneSpline(beatMidTimes, rolls, evalTimeSec);
   const camZoom = monotoneSpline(beatMidTimes, zooms, evalTimeSec);
+  const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
+  const camFocus = cameraFocusBlur(currentBeat);
 
   // 1. Background Pass (1:1 WYSIWYG shared with StageBackgroundRenderer)
+  ctx.save();
+  if (camFocus.backgroundBlurPx > 0.4) {
+    try { ctx.filter = `blur(${camFocus.backgroundBlurPx}px)`; } catch { /* filter unsupported */ }
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(1.03, 1.03);
+    ctx.translate(-width / 2, -height / 2);
+  }
   paintFullStageBackgroundToCanvas(
     ctx,
     effectiveBeatDoc,
@@ -1995,6 +2020,7 @@ export function renderMotionDocSubframeToCtx(params: {
     height,
     loadedImages
   );
+  ctx.restore();
 
   // 2. Volumetric Three.js 3D Pass
   const hasVolumetric3D =
@@ -2014,7 +2040,7 @@ export function renderMotionDocSubframeToCtx(params: {
       camPitchDeg: camPitch,
       camYawDeg: camYaw,
       camRollDeg: camRoll,
-      camZoom,
+      camZoom: camZoom * (38 / focalVerticalFovDeg(currentBeat.camera.focalLengthMm)) * camMoveFrame.scaleMul,
     });
     if (threeCanvas) {
       ctx.drawImage(threeCanvas, 0, 0, width, height);
@@ -2032,9 +2058,9 @@ export function renderMotionDocSubframeToCtx(params: {
     ? clamp((localSec - (currentBeat.durationSec - win)) / Math.max(0.08, win), 0, 1)
     : 0;
 
-  let beatTxPct = 0;
-  let beatTyPct = 0;
-  let beatScale = !hasVolumetric3D && doc.renderMode === '2.5dSpatial' ? camZoom : 1;
+  let beatTxPct = camMoveFrame.txPct;
+  let beatTyPct = camMoveFrame.tyPct;
+  let beatScale = (!hasVolumetric3D && doc.renderMode === '2.5dSpatial' ? camZoom : 1) * camMoveFrame.scaleMul;
   let beatAlpha = 1;
   let floodProgress = 0;
 
@@ -2135,7 +2161,7 @@ export function renderMotionDocSubframeToCtx(params: {
         : effectiveLayer.colorTone === 'secondary'
         ? palette.fgSecondary
         : effectiveLayer.colorTone === 'custom' && effectiveLayer.customColor
-        ? effectiveLayer.customColor
+        ? ensureMinContrast(effectiveLayer.customColor, palette.bgBaseHex, 3.1)
         : palette.fgPrimary;
 
     if (effectiveLayer.kind === 'text') {
@@ -2188,11 +2214,11 @@ export function renderMotionDocSubframeToCtx(params: {
       const totalTextH = lines.length * lineH;
       let startY = -totalTextH * 0.5 + lineH * 0.5;
 
-      // Highlight sweep marker backdrop
+      // Highlight sweep marker backdrop (deep ink blend - matches Stage; keeps near-white text legible)
       if (effectiveLayer.entrance === 'highlightSweep') {
         const sweep = easeOutQuint(clamp(tRelText / inDurText, 0, 1));
-        ctx.fillStyle = `${palette.fgAccent}38`;
-        ctx.fillRect(-bw * 0.48, -totalTextH * 0.45, bw * 0.96 * sweep, totalTextH * 0.92);
+        ctx.fillStyle = mixHexColors(palette.fgAccent, palette.fgPrimary, 0.48) + 'D9';
+        ctx.fillRect(-bw * 0.48, totalTextH * 0.06, bw * 0.96 * sweep, totalTextH * 0.4);
       }
 
       const allWordsCount = Math.max(1, lines.reduce((acc, ln) => acc + ln.length, 0));

@@ -598,6 +598,10 @@ export const stageLayerSchema = z.object({
 });
 export type StageLayer = z.infer<typeof stageLayerSchema>;
 
+/** Camera 2.0: within-beat moves in the pro model (push/pull/pan/tilt/orbit/handheld/dolly-zoom). */
+export const cameraMoveSchema = z.enum(['static', 'pushIn', 'pullOut', 'panLeft', 'panRight', 'tiltUp', 'tiltDown', 'orbitLeft', 'orbitRight', 'handheld', 'dollyZoom']);
+export type CameraMove = z.infer<typeof cameraMoveSchema>;
+
 export const cameraRigSchema = z.object({
   preset: cameraAnglePresetSchema.default('gentleDrift'),
   pitchX: z.number().min(-85).max(85).default(0),
@@ -607,6 +611,13 @@ export const cameraRigSchema = z.object({
   dof: z.number().min(0).max(1).default(0.2),
   shutterBlur: z.boolean().default(true),
   locked: z.boolean().default(false),
+  // Camera 2.0 (pro model): lens, move, focus. Defaults keep legacy docs identical.
+  focalLengthMm: z.number().min(16).max(200).default(35),
+  move: cameraMoveSchema.default('static'),
+  moveAmount: z.number().min(0).max(1).default(0.5),
+  moveEasing: layerEasingSchema.default('easeInOut'),
+  focusDistance: z.number().min(0).max(1).default(0.5),
+  aperture: z.number().min(1.2).max(16).default(8),
 });
 export type CameraRig = z.infer<typeof cameraRigSchema>;
 

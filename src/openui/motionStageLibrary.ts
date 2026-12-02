@@ -31,6 +31,7 @@ import {
   beatRoleSchema,
   beatStaggerModeSchema,
   cameraAnglePresetSchema,
+  cameraMoveSchema,
   cardWidgetKindSchema,
   dioramaAssemblySchema,
   layerEasingSchema,
@@ -160,7 +161,7 @@ export const VoiceConfigComp = defineComponent({
 export const CameraShotComp = defineComponent({
   name: 'CameraShot',
   description:
-    'Virtual 6-DoF camera rig for a beat. Exact presets (9): "frontClean", "gentleDrift", "isometricLeft", "isometricRight", "heroTiltReveal", "dutchEditorial", "macroCursorZoom", "topDownTabletop", "orbitSweep". Vary camera direction across consecutive beats (e.g. isometricLeft -> gentleDrift -> isometricRight -> frontClean). Keep |pitchX|<=24, |yawY|<=24; lock final CTA beat to CameraShot("frontClean", 0, 0, 0, 1.0, 0).',
+    'Virtual camera rig for a beat (pro model). Presets (9): \"frontClean\", \"gentleDrift\", \"isometricLeft\", \"isometricRight\", \"heroTiltReveal\", \"dutchEditorial\", \"macroCursorZoom\", \"topDownTabletop\", \"orbitSweep\". move is the within-beat camera move: \"static\"|\"pushIn\"|\"pullOut\"|\"panLeft\"|\"panRight\"|\"tiltUp\"|\"tiltDown\"|\"orbitLeft\"|\"orbitRight\"|\"handheld\"|\"dollyZoom\" with moveAmount 0..1. focalLengthMm 16..200 sets the lens (24 wide drama, 35 natural, 85 portrait compression). focusDistance 0..1 + aperture 1.2..16 + dof 0..1 render real depth of field. Vary direction and moves across beats; a film where every beat is static reads as slides. Keep |pitchX|<=24, |yawY|<=24 on 2D beats; final CTA usually frontClean with a gentle pushIn.',
   props: z.object({
     preset: z.string(),
     pitchX: z.number().optional(),
@@ -168,6 +169,11 @@ export const CameraShotComp = defineComponent({
     rollZ: z.number().optional(),
     zoom: z.number().optional(),
     dof: z.number().optional(),
+    focalLengthMm: z.number().optional(),
+    move: z.string().optional(),
+    moveAmount: z.number().optional(),
+    focusDistance: z.number().optional(),
+    aperture: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -1567,6 +1573,12 @@ function compileOpenUILangToDocUnsafe(opts: {
         dof: typeof cp.dof === 'number' ? cp.dof : 0.16,
         shutterBlur: true,
         locked: priorBeat?.camera.locked ?? false,
+        focalLengthMm: typeof cp.focalLengthMm === 'number' ? cp.focalLengthMm : priorBeat?.camera.focalLengthMm ?? 35,
+        move: pickEnum(cameraMoveSchema.options, cp.move, priorBeat?.camera.move ?? 'static'),
+        moveAmount: typeof cp.moveAmount === 'number' ? cp.moveAmount : priorBeat?.camera.moveAmount ?? 0.5,
+        moveEasing: priorBeat?.camera.moveEasing ?? 'easeInOut',
+        focusDistance: typeof cp.focusDistance === 'number' ? cp.focusDistance : priorBeat?.camera.focusDistance ?? 0.5,
+        aperture: typeof cp.aperture === 'number' ? cp.aperture : priorBeat?.camera.aperture ?? 8,
       },
       locked: priorBeat?.locked ?? false,
     };

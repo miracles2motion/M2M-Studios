@@ -1675,6 +1675,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         dof: 0.14,
         shutterBlur: true,
         locked: false,
+        focalLengthMm: 35,
+        move: 'static',
+        moveAmount: 0.5,
+        moveEasing: 'easeInOut',
+        focusDistance: 0.5,
+        aperture: 8,
       },
       locked: false,
     };

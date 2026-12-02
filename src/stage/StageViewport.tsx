@@ -58,8 +58,10 @@ import {
   springEval,
 } from './physics';
 import { evaluateMotionLayer } from './motionEvaluator';
+import { cameraFocusBlur, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg } from './cameraEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
+  ensureMinContrast,
   resolveAccessibleStagePalette,
   resolveBeatEffectiveDoc,
   type AccessibleStagePalette,
@@ -323,7 +325,7 @@ export function StageLayerVisual({
       : layer.colorTone === 'secondary'
       ? palette.fgSecondary
       : layer.colorTone === 'custom' && layer.customColor
-      ? layer.customColor
+      ? ensureMinContrast(layer.customColor, palette.bgBaseHex, 3.1)
       : palette.fgPrimary;
 
   const inlinePanelStyle: React.CSSProperties = {
@@ -640,10 +642,10 @@ export function StageLayerVisual({
         <div style={baseTextStyle}>
           <span
             style={{
-              backgroundImage: `linear-gradient(120deg, ${palette.fgAccent}36 0%, ${palette.fgAccent}36 100%)`,
+              backgroundImage: `linear-gradient(105deg, transparent 0%, color-mix(in srgb, ${palette.fgAccent} 52%, ${palette.fgPrimary}) 6%, color-mix(in srgb, ${palette.fgAccent} 52%, ${palette.fgPrimary}) 94%, transparent 100%)`,
               backgroundRepeat: 'no-repeat',
-              backgroundSize: `${sweepPct}% 42%`,
-              backgroundPosition: '0 86%',
+              backgroundSize: `${sweepPct}% 36%`,
+              backgroundPosition: '0 88%',
               padding: '0 0.08em',
               borderRadius: '4px',
             }}
@@ -1367,6 +1369,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const camYaw = isMotionActive ? monotoneSpline(beatMidTimes, yaws, evalTimeSec) : currentBeat.camera.yawY;
   const camRoll = isMotionActive ? monotoneSpline(beatMidTimes, rolls, evalTimeSec) : currentBeat.camera.rollZ;
   const camZoom = isMotionActive ? monotoneSpline(beatMidTimes, zooms, evalTimeSec) : currentBeat.camera.zoom;
+  // Camera 2.0: within-beat move + lens + focus, evaluated deterministically.
+  const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
+  const camFocus = cameraFocusBlur(currentBeat);
+  const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, Math.max(320, stageSize.w));
+  const cameraWantsPlane = doc.renderMode === '2.5dSpatial' || currentBeat.camera.move !== 'static' || Math.abs(currentBeat.camera.focalLengthMm - 35) > 0.5 || Math.abs(camPitch) > 0.5 || Math.abs(camYaw) > 0.5 || Math.abs(camZoom - 1) > 0.005;
 
   const prevBeat = beatIndex > 0 ? doc.beats[beatIndex - 1] : null;
   const isLastBeat = beatIndex === doc.beats.length - 1;
@@ -1391,6 +1398,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     doc.background.flatSilhouetteMode ||
     (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
     currentBeat.layers.some((l) => l.kind === 'model3d');
+
+  const cameraPlaneActive = isMotionActive && !hasVolumetric3D && cameraWantsPlane;
 
   const beginHandleResize = (
     e: React.PointerEvent,
@@ -2024,14 +2033,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             cursor: isOrbitMode ? 'move' : undefined,
           }}
         >
-          <StageBackgroundRenderer
-            doc={effectiveBeatDoc}
-            palette={palette}
-            timeSec={evalTimeSec}
-            beatIndex={beatIndex}
-            width={stageSize.w}
-            height={stageSize.h}
-          />
+          <div style={{ position: 'absolute', inset: 0, filter: isMotionActive && camFocus.backgroundBlurPx > 0.4 ? `blur(${camFocus.backgroundBlurPx}px)` : undefined }}>
+            <StageBackgroundRenderer
+              doc={effectiveBeatDoc}
+              palette={palette}
+              timeSec={evalTimeSec}
+              beatIndex={beatIndex}
+              width={stageSize.w}
+              height={stageSize.h}
+            />
+          </div>
 
           {vectorMode && !isPlaying && (vectorTool === 'pen' || vectorTool === 'pencil') && <VectorDrawingOverlay key={`${currentBeat.id}-${vectorTool}-${vectorContinueLayerId}`} doc={doc} beatId={currentBeat.id} />}
 
@@ -2048,7 +2059,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               camPitchDeg={camPitch}
               camYawDeg={camYaw}
               camRollDeg={camRoll}
-              camZoom={camZoom}
+              camZoom={camZoom * (38 / focalVerticalFovDeg(currentBeat.camera.focalLengthMm)) * camMoveFrame.scaleMul}
               width={stageSize.w}
               height={stageSize.h}
               onFrameSample={(frameTimeMs, drawCalls, triangles) => {
@@ -2135,12 +2146,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               position: 'absolute',
               inset: 0,
               transformStyle: 'preserve-3d',
-              transform:
-                !hasVolumetric3D && isPlaying && doc.renderMode === '2.5dSpatial'
-                  ? `scale(${camZoom.toFixed(3)}) rotateX(${clamp(camPitch * 0.25, -8, 8).toFixed(
-                      2
-                    )}deg) rotateY(${clamp(camYaw * 0.25, -8, 8).toFixed(2)}deg)`
-                  : undefined,
+              transform: cameraPlaneActive
+                ? `perspective(${camFocalPx}px) translate(${camMoveFrame.txPct.toFixed(2)}%, ${camMoveFrame.tyPct.toFixed(2)}%) scale(${(camZoom * camMoveFrame.scaleMul).toFixed(3)}) rotateX(${clamp(camPitch * (doc.renderMode === '2.5dSpatial' ? 0.6 : 0.3), -20, 20).toFixed(2)}deg) rotateY(${clamp(camYaw * 0.6 + camMoveFrame.rotYAddDeg, -26, 26).toFixed(2)}deg) rotateZ(${clamp(camRoll * 0.5, -14, 14).toFixed(2)}deg)`
+                : undefined,
               pointerEvents: 'none',
             }}
           >
