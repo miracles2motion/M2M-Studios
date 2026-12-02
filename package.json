@@ -1,8 +1,8 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.7.100",
-  "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
+  "version": "0.8.0",
+  "description": "M2M Studio \u2014 Cinema-grade code & AI motion graphics studio",
   "type": "module",
   "engines": {
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0"

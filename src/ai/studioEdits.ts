@@ -4,6 +4,7 @@ import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands
 import { assertDocumentLocks } from './changeReceipt';
 import { buildDeviceSceneLayers, buildMascotLayers } from './compounds';
 import { buildRigLayers, resolveRigDefinition, validateRigDefinition } from './rigLibrary';
+import { defineComponentFromGroup, replaceComponentEverywhere, stampComponent } from './components';
 import { validateNewAuthoring } from '../ops/creationPolicy';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
@@ -332,6 +333,25 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     } else if (operation === 'deleteLayer') {
       for (const id of targetIds) findLayer(id);
       doc.beats.forEach((beat) => { beat.layers = beat.layers.filter((layer) => !targetIds.includes(layer.id)); });
+    } else if (operation === 'defineComponent') {
+      // Phase 10: save a beat's layer group as a reusable component definition.
+      const compOpts = isPlainObject(options.component) ? options.component : options;
+      const def = defineComponentFromGroup(doc, targetIds[0], String(compOpts.groupId ?? ''), String(compOpts.id ?? ''), String(compOpts.name ?? compOpts.groupId ?? 'Component'));
+      doc.componentDefinitions = [...(doc.componentDefinitions ?? []).filter((c) => c.id !== def.id), def];
+    } else if (operation === 'stampComponent') {
+      // Phase 10: instance a component on a beat (stable ids, live link kept).
+      const beat = doc.beats.find((item) => item.id === targetIds[0]);
+      if (!beat) throw new Error('Select an existing destination beat.');
+      const compOpts = isPlainObject(options.component) ? options.component : options;
+      const def = (doc.componentDefinitions ?? []).find((c) => c.id === String(compOpts.id ?? ''));
+      if (!def) throw new Error(`Unknown component "${String(compOpts.id ?? '')}". Define it with defineComponent first.`);
+      const stamped = stampComponent(beat.id, def, { x: compOpts.x, y: compOpts.y, scale: compOpts.scale });
+      beat.layers = [...beat.layers.filter((layer) => layer.groupId !== `cmp:${def.id}`), ...stamped];
+    } else if (operation === 'replaceComponent') {
+      // Phase 10: non-destructive replacement — new artwork propagates to all instances.
+      const compOpts = isPlainObject(options.component) ? options.component : options;
+      const def = defineComponentFromGroup(doc, targetIds[0], String(compOpts.groupId ?? ''), String(compOpts.id ?? ''), String(compOpts.name ?? compOpts.id ?? 'Component'));
+      doc = replaceComponentEverywhere(doc, def);
     } else if (operation === 'defineRig') {
       // Phase 8: author a new skeleton (validated: cross-refs + acyclic hierarchy).
       const def = validateRigDefinition(isPlainObject(options.rig) ? options.rig : options);

@@ -614,6 +614,9 @@ export const stageLayerSchema = z.object({
   rigJointId: z.string().max(60).optional(),
   rigPartId: z.string().max(60).optional(),
   rigClipTimeSec: z.number().min(0).max(30).optional(),
+  // Phase 10: component instance membership (definition id + source layer id).
+  componentId: z.string().max(60).optional(),
+  componentSourceId: z.string().max(120).optional(),
 
   // Kind === 'text'
   text: z.string().max(360).optional(),
@@ -873,6 +876,18 @@ export const motionDocSchema = z.object({
   // Phase 8: project-authored rig definitions (built-ins live in code; custom
   // rigs authored by owner/agent via defineRig persist here).
   rigDefinitions: z.array(rigDefinitionSchema).max(32).default([]),
+  // Phase 10: reusable composition components (saved layer groups instanced
+  // across beats with per-instance overrides; instances keep a live link so
+  // non-destructive replacement propagates — see src/ai/components.ts).
+  componentDefinitions: z
+    .array(z.object({
+      id: z.string().min(1).max(60),
+      name: z.string().min(1).max(80),
+      layers: z.array(stageLayerSchema).max(64),
+      updatedAt: z.number().default(0),
+    }))
+    .max(32)
+    .default([]),
   renderMode: renderModeSchema.default('2.5dSpatial'),
   format: z
     .object({
