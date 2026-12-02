@@ -22,6 +22,7 @@ import { briefCopyIssues, draftCreativeBrief, enforceBriefTokens } from '../ai/c
 import { dealMusicBed, describeSoundPlan, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
+import { countCompleteBeatStatements, humanizeRejection, rescaleDocToDuration } from '../ai/buildSalvage';
 import { applyBackgroundFloor, scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
@@ -292,6 +293,37 @@ export const AgentRailPanel: React.FC = () => {
           const textSystem = buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
           outcome = await requestWithFailover(g, textSystem, instruction, undefined, mode !== 'conversation');
         }
+        // F2 (export-failure fixes): a truncated stream is SALVAGED, not discarded.
+        // Complete beats already emitted are compiled and committed, the build is
+        // marked chunked, and the bounded auto-continue below finishes the film.
+        let salvaged = false;
+        if (!outcome.ok && outcome.error?.code === 'output_truncated' && current(g) && outcome.rawText) {
+          const partial = parseCoDirectorStream(outcome.rawText);
+          if (partial.actionKind === 'stage' && partial.openUiCode && countCompleteBeatStatements(partial.openUiCode) > 0) {
+            try {
+              const recovered = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: g.project.doc, isPatch: true });
+              if (recovered.ok && recovered.doc && recovered.doc.beats.length > g.project.doc.beats.length) {
+                g.chunkedRebuild = true;
+                log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: `Provider output hit its limit; salvaged ${recovered.doc.beats.length - g.project.doc.beats.length} complete beat(s) from the partial response and continuing in chunks.` }, recovered, snapshot);
+                const beatsBeforeSalvage = g.project.doc.beats.length;
+                const result = await apply(g, recovered.doc, text, true, 'Recovered complete beats from a truncated provider response; the build continues automatically.');
+                log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, recovered, snapshot);
+                const freshProject = state().activeProject;
+                if (result.status === 'committed' && freshProject && freshProject.id === g.project.id && shouldAutoContinueChunks({ chunked: true, committed: true, chunksUsed, beatsNow: freshProject.doc.beats.length, beatsGrew: freshProject.doc.beats.length > beatsBeforeSalvage, targetBeats: Math.max(expected ?? 0, 5) })) {
+                  chunksUsed++; committedChunks++;
+                  g.project = freshProject;
+                  g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
+                  g.signature = JSON.stringify(freshProject.doc);
+                  image = undefined;
+                  inspection = `Chunk committed (${freshProject.doc.beats.length} beat(s) so far of about ${Math.max(expected ?? 0, 5)}). Emit ONLY the next beat now (beat ${freshProject.doc.beats.length + 1}) via createBeat with a fresh ID, continuing the same film: same palette, background world and illustration style, its own grouped illustration, dealt motion and voiceoverLine. Do not repeat or rebuild earlier beats.`;
+                  if (current(g)) setStatusLabel(`Recovered beats from the cut-off response. Building beat ${freshProject.doc.beats.length + 1}…`);
+                  salvaged = true;
+                } else if (result.status === 'committed') { return; }
+              }
+            } catch { /* salvage is best-effort; fall through to the scoped retry */ }
+          }
+        }
+        if (salvaged) continue;
         if (!outcome.ok && outcome.error?.code === 'output_truncated' && !truncationRetried && current(g)) {
           truncationRetried = true; g.chunkedRebuild = true;
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider output hit its limit; retrying once with a scoped first-part instruction. Nothing was applied from the truncated response.' }, undefined, snapshot);
@@ -328,7 +360,7 @@ export const AgentRailPanel: React.FC = () => {
           const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: g.project.doc, isPatch: true, expectedBeatCount: expected });
           if (!compiled.ok || !compiled.doc) {
             const reason = compiled.telemetry.rejectedOps.join('; ') || compiled.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
-            const message = `Edit rejected: ${reason}`;
+            const message = `Edit rejected: ${humanizeRejection(reason)}`;
             log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'rejected', message }, compiled, snapshot);
             if (corrections < 2 && current(g)) {
               // Self-correction: return the exact validation error to the model and let it re-emit
@@ -342,12 +374,22 @@ export const AgentRailPanel: React.FC = () => {
             fail(g, message, text); return;
           }
           const targetDuration = parseRequestedFilmDurationSec(text);
-          if (targetDuration && Math.abs(compiled.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0) - targetDuration) > 0.5) { const message = `Duration requirement was not met (${targetDuration}s). No incomplete film was applied.`; log(g, outcome, system, 'build', { status: 'rejected', message }, compiled); fail(g, message, text); return; }
+          // F1 (export-failure fixes): a complete film that misses the requested
+          // total is RESCALED deterministically and committed with disclosure —
+          // never rejected wholesale (v0.07.97 Wisp attempt 1 died exactly here).
+          let durationNote = '';
+          if (targetDuration && Math.abs(compiled.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0) - targetDuration) > 0.5) {
+            const rescaled = rescaleDocToDuration(compiled.doc, targetDuration);
+            if (rescaled.rescaled) {
+              compiled.doc = rescaled.doc;
+              durationNote = `Duration normalized: the draft totalled ${rescaled.fromSec.toFixed(1)}s; beat durations were rescaled proportionally to the requested ${targetDuration}s (pacing proportions preserved).`;
+            } else { const message = `Duration requirement was not met (${targetDuration}s) and the draft could not be rescaled within beat limits. No incomplete film was applied.`; log(g, outcome, system, 'build', { status: 'rejected', message }, compiled); fail(g, message, text); return; }
+          }
           if (targetDuration) { compiled.doc.constraints = { durationSec: targetDuration, toleranceSec: 0.5 }; compiled.doc.audio.voiceAutoSyncEnabled = false; }
           // Layout + richness feedback loop: measured facts, not taste. The model gets up to two
           // chances to fix its own composition; the deterministic guard repairs what remains.
           let finalDoc = compiled.doc;
-          let designNote = '';
+          let designNote = durationNote;
           let overlaps = analyzeLayoutOverlaps(finalDoc);
           let richness = analyzeDesignRichness(finalDoc);
           if ((overlaps.length || richness.issues.length) && corrections < 2 && current(g)) {

@@ -1,0 +1,147 @@
+import type { MotionDoc } from '../types/motionDoc';
+
+/**
+ * Build-salvage utilities (export-failure fixes F1/F3, see
+ * "EXPORT FAILURE DIAGNOSIS - v0.07.97 Wisp Build Attempts.md").
+ *
+ * F1: a complete film that misses the requested total duration is rescaled
+ * deterministically instead of being rejected wholesale. Beat durations are
+ * scaled proportionally, clamped to the schema bounds (1..30s), and rounded by
+ * largest remainder so the total hits the target exactly (0.1s grid).
+ *
+ * F3: provider/Zod rejection text is translated to plain language before it can
+ * reach the owner. No raw JSON issue dumps in the rail.
+ */
+
+export interface DurationRescaleResult {
+  doc: MotionDoc;
+  fromSec: number;
+  toSec: number;
+  rescaled: boolean;
+}
+
+const BEAT_MIN = 1;
+const BEAT_MAX = 30;
+
+export function rescaleDocToDuration(doc: MotionDoc, targetSec: number): DurationRescaleResult {
+  const fromSec = doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0);
+  const result: DurationRescaleResult = { doc, fromSec, toSec: targetSec, rescaled: false };
+  if (!doc.beats.length || !(targetSec > 0)) return result;
+  if (Math.abs(fromSec - targetSec) <= 0.5) return result;
+  // Feasibility: every beat must stay within 1..30s.
+  if (targetSec < doc.beats.length * BEAT_MIN || targetSec > doc.beats.length * BEAT_MAX) return result;
+
+  const next = structuredClone(doc);
+  const weights = next.beats.map((beat) => Math.max(0.05, beat.durationSec / Math.max(0.05, fromSec)));
+  let durations = weights.map((w) => Math.min(BEAT_MAX, Math.max(BEAT_MIN, w * targetSec)));
+
+  // Iteratively redistribute clamping error so the total stays exact.
+  for (let pass = 0; pass < 8; pass++) {
+    const total = durations.reduce((a, b) => a + b, 0);
+    const error = targetSec - total;
+    if (Math.abs(error) < 0.051) break;
+    const adjustable = durations
+      .map((d, i) => ({ i, room: error > 0 ? BEAT_MAX - d : d - BEAT_MIN }))
+      .filter((entry) => entry.room > 0.001);
+    if (!adjustable.length) break;
+    const roomTotal = adjustable.reduce((a, e) => a + e.room, 0);
+    for (const entry of adjustable) {
+      durations[entry.i] += error * (entry.room / roomTotal);
+      durations[entry.i] = Math.min(BEAT_MAX, Math.max(BEAT_MIN, durations[entry.i]));
+    }
+  }
+
+  // Largest-remainder rounding to the 0.1s grid, preserving the exact total.
+  const targetTenths = Math.round(targetSec * 10);
+  const tenths = durations.map((d) => Math.floor(d * 10));
+  let remainder = targetTenths - tenths.reduce((a, b) => a + b, 0);
+  const fractions = durations.map((d, i) => ({ i, frac: d * 10 - Math.floor(d * 10) })).sort((a, b) => b.frac - a.frac);
+  let cursor = 0;
+  while (remainder > 0 && fractions.length) {
+    const { i } = fractions[cursor % fractions.length];
+    if (tenths[i] < BEAT_MAX * 10) { tenths[i] += 1; remainder -= 1; }
+    cursor += 1;
+    if (cursor > fractions.length * 4) break;
+  }
+  while (remainder < 0 && fractions.length) {
+    const { i } = fractions[(fractions.length - 1 - (cursor % fractions.length) + fractions.length) % fractions.length];
+    if (tenths[i] > BEAT_MIN * 10) { tenths[i] -= 1; remainder += 1; }
+    cursor += 1;
+    if (cursor > fractions.length * 4) break;
+  }
+  const finalTotal = tenths.reduce((a, b) => a + b, 0) / 10;
+  if (Math.abs(finalTotal - targetSec) > 0.11) return result; // cannot honour bounds; caller rejects honestly
+  next.beats.forEach((beat, i) => { beat.durationSec = tenths[i] / 10; });
+  return { doc: next, fromSec, toSec: targetSec, rescaled: true };
+}
+
+/** Translate Zod-style issue dumps and schema jargon into owner-readable text. */
+export function humanizeRejection(reason: string): string {
+  let text = reason.trim();
+  // Unwrap a stringified Zod issues array: [{code, minimum, path, message}, ...]
+  const jsonStart = text.indexOf('[');
+  const jsonEnd = text.lastIndexOf(']');
+  if (jsonStart >= 0 && jsonEnd > jsonStart) {
+    try {
+      const parsed = JSON.parse(text.slice(jsonStart, jsonEnd + 1)) as Array<{ path?: unknown[]; message?: string; minimum?: number; maximum?: number }>;
+      if (Array.isArray(parsed) && parsed.length) {
+        const parts = parsed.slice(0, 4).map((issue) => {
+          const path = Array.isArray(issue.path) ? issue.path.filter((p) => typeof p === 'string').join(' ') : '';
+          const field = path || 'a value';
+          if (issue.minimum !== undefined) return `${field} must be at least ${issue.minimum}`;
+          if (issue.maximum !== undefined) return `${field} must be at most ${issue.maximum}`;
+          return `${field}: ${issue.message ?? 'invalid value'}`;
+        });
+        return `The draft had ${parts.length === 1 ? 'a value' : 'values'} out of range — ${parts.join('; ')}. Nothing was applied; ask the agent to correct and retry.`;
+      }
+    } catch { /* fall through to textual cleanup */ }
+  }
+  text = text
+    .replace(/"code":\s*"[a-z_]+",?/gi, '')
+    .replace(/"type":\s*"[a-z]+",?/gi, '')
+    .replace(/"inclusive":\s*(true|false),?/gi, '')
+    .replace(/"exact":\s*(true|false),?/gi, '')
+    .replace(/"minimum":\s*([\d.]+),?/gi, 'minimum $1 ')
+    .replace(/"maximum":\s*([\d.]+),?/gi, 'maximum $1 ')
+    .replace(/"message":\s*"/gi, '')
+    .replace(/"path":\s*\[[^\]]*\]/gi, '')
+    .replace(/[{}[\]"]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*,\s*/g, ', ')
+    .trim()
+    .replace(/^[,;:\s]+/, '');
+  if (/^(Number must be|String must be|Array must)/i.test(text) || text.length < 8) {
+    return `The draft had a value out of range (${text || 'unspecified'}). Nothing was applied; ask the agent to correct and retry.`;
+  }
+  return text.length > 420 ? `${text.slice(0, 417)}…` : text;
+}
+
+/**
+ * Count beats in an OpenUI program fragment without executing it. Used to
+ * decide whether a truncated provider stream carried recoverable complete
+ * beats (F2): complete `bN = Beat(...)`/`Scene(...)` statements whose
+ * parentheses balance.
+ */
+export function countCompleteBeatStatements(code: string): number {
+  const starts = [...code.matchAll(/(?:^|\n)\s*[A-Za-z_$][\w$]*\s*=\s*(?:Beat|Scene)\s*\(/g)];
+  let complete = 0;
+  for (const match of starts) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    const from = (match.index ?? 0) + match[0].length - 1;
+    for (let i = from; i < code.length; i++) {
+      const ch = code[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') { inString = true; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')') { depth--; if (depth === 0) { complete++; break; } }
+    }
+  }
+  return complete;
+}
