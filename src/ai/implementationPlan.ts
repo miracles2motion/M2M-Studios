@@ -76,19 +76,25 @@ export function planFromStoryboardCode(code: string, meta: { sourcePrompt: strin
   const props = parsed.root.props as Record<string, unknown>;
   const shots = Array.isArray(props.shots) ? props.shots : [];
   if (!shots.length || shots.some((shot) => !isElementNode(shot))) throw new Error('The plan draft had no complete beats. No plan was saved and nothing was built.');
+  // Truncate every field to the persisted plan schema's limits AT DRAFT
+  // TIME. Model prose routinely exceeds them (a 600-char promise), and an
+  // over-limit field makes the whole project record fail its strict parse
+  // on the next reload — which used to strip the plan, mode and blueprint
+  // (owner incident: crashed tab mid-build, plan gone after reload).
+  const clip = (value: string, max: number) => (value.length > max ? value.slice(0, max) : value);
   const beats: ImplementationPlanBeat[] = shots.map((shot, index) => {
     const p = (shot as { props: StoryboardShotProps }).props;
     const headline = String(p.headline ?? '').trim();
     const moves = String(p.whatMovesAndCamera ?? '').trim();
     return {
-      n: typeof p.shotNumber === 'number' ? p.shotNumber : index + 1,
+      n: typeof p.shotNumber === 'number' ? Math.min(128, Math.max(1, Math.round(p.shotNumber))) : index + 1,
       role: p.role ?? 'premise',
-      title: headline || `Beat ${index + 1}`,
-      idea: moves || headline,
-      headline,
-      voiceoverLine: String(p.voiceoverLine ?? '').trim(),
-      visualDirection: moves,
-      motionNotes: String(p.morphToNext ?? '').trim(),
+      title: clip(headline, 160) || `Beat ${index + 1}`,
+      idea: clip(moves || headline, 600),
+      headline: clip(headline, 200),
+      voiceoverLine: clip(String(p.voiceoverLine ?? '').trim(), 500),
+      visualDirection: clip(moves, 800),
+      motionNotes: clip(String(p.morphToNext ?? '').trim(), 500),
       durationSec: typeof p.durationSec === 'number' ? Math.min(30, Math.max(1, p.durationSec)) : 4,
       status: 'pending' as const,
     };
@@ -97,10 +103,10 @@ export function planFromStoryboardCode(code: string, meta: { sourcePrompt: strin
   const now = Date.now();
   return {
     id: `plan_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-    title: String(props.title ?? 'Untitled film').trim() || 'Untitled film',
-    promise: String((props as { promise?: unknown }).promise ?? '').trim(),
+    title: clip(String(props.title ?? 'Untitled film').trim(), 200) || 'Untitled film',
+    promise: clip(String((props as { promise?: unknown }).promise ?? '').trim(), 400),
     audience: '',
-    soundPlan: String((props as { soundPlan?: unknown }).soundPlan ?? '').trim(),
+    soundPlan: clip(String((props as { soundPlan?: unknown }).soundPlan ?? '').trim(), 400),
     totalSeconds,
     sourcePrompt: meta.sourcePrompt.slice(0, 2000),
     source: meta.source,
