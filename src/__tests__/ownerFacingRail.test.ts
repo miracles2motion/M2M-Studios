@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { sanitizeOwnerText } from '../ai/buildSalvage';
 import { activityForStreamText } from '../rail/agentActivity';
@@ -40,6 +41,18 @@ describe('live activity labels (purple status bar)', () => {
 
   it('returns null for plain prose (nothing to report yet)', () => {
     expect(activityForStreamText('I will build a launch film for Wisp with twelve beats.')).toBeNull();
+  });
+});
+
+describe('mobile shell — every tab renders content in both phone layouts', () => {
+  it('has a content branch per tab id (the Chars tab was silently empty on phones)', () => {
+    const source = readFileSync('src/shell/StudioEditor.tsx', 'utf-8');
+    for (const tab of ['add', 'properties', 'beats', 'director', 'characters', 'look', 'camera', 'format']) {
+      const branches = source.split(`mobileActiveTab === '${tab}'`).length - 1;
+      // One content branch per phone layout (Layout B + Layout C); the Chars
+      // tab shipped with only one and rendered an empty sheet on phones.
+      expect(branches, `tab '${tab}' needs a content branch in each phone layout`).toBeGreaterThanOrEqual(2);
+    }
   });
 });
 

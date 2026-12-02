@@ -1095,6 +1095,11 @@ export const StudioEditor: React.FC = () => {
           >
             <AgentRailPanel />
           </div>
+          {mobileActiveTab === 'characters' && (
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+              <CharactersPanel />
+            </div>
+          )}
           {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" />}
           {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" />}
           {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" />}
