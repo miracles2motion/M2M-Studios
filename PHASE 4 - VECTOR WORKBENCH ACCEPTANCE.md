@@ -50,7 +50,7 @@ After that run, inspect the actual document, undo/redo the transaction, export a
 ## Verification Record
 
 - Historical Phase 4 gate: type checking, token checks, template QA, 153 tests across 22 files, and production build passed at that phase's implementation checkpoint.
-- Current v0.08.34 release gate: 58 Vitest files / 486 tests, typecheck, token checks, motion QA and production build passed; this does not replace manual owner acceptance.
+- v0.08.34 release gate (historical; superseded by v0.08.35): 58 Vitest files / 486 tests, typecheck, token checks, motion QA and production build passed; this does not replace manual owner acceptance.
 - `npm run test:browser`: 10 desktop/mobile Chromium interaction, SVG round-trip and pixel-parity tests pass.
 - `npm audit --audit-level=high`: zero reported dependency vulnerabilities after upgrading the test runner.
 - Active/external SVG content, malformed geometry, excessive input, invalid node references, duplicate IDs, locks and rejected operations are checked by validation and regression tests.

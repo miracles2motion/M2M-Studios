@@ -1,6 +1,6 @@
 # Unified Roadmap — Remaining Work by Phase
 
-> **Current baseline:** app `0.8.35`, guide pack `v0.08.35` (Blueprint increment, PR #49 merged to main; release tag pending, see the Blueprint section); bounded 3D/timing implementation shipped in v0.08.33 (PR #47), roadmap cleanup in PR #48. This documentation-only roadmap update assigns the remaining proposal inventory to phases R0–R7; it does not bump the product or guide-pack version.
+> **Current baseline:** app `0.8.36`, guide pack `v0.08.36` (Blueprint increment shipped in v0.08.35, PR #49; release tags pending, see the Blueprint section); bounded 3D/timing implementation shipped in v0.08.33 (PR #47), roadmap cleanup in PR #48. This documentation-only roadmap update assigns the remaining proposal inventory to phases R0–R7; it does not bump the product or guide-pack version.
 >
 > **Owner direction:** every proposal that remains open, conditional, or deferred is assigned to R1–R7. Work already delivered is marked as shipped and removed from future implementation scope; historical phase labels are not new active phases. Phase assignments record ownership and priority only—not implementation approval or an instruction to ship everything in one release.
 
@@ -39,7 +39,7 @@ Not started in this increment, and still to be planned against R-phases: auto-la
 - Shared layer `inSec` / `outSec` timing, compatibility, healing, evaluation and preview/export/audio gates.
 - Fine geometry (`widthPct` 0.5–96; `heightScale` 0.1–3), aspect-aware rig sizing, literal authored text colors, voice/audio timing safeguards, and 240p/480p export tiers.
 - Bounded `Primitive3D`, validated six-face decals, deterministic instanced `VoxelSwarm3D`, and schema/import/UI/stage/export integration.
-- Public guides, TXT/HTML mirrors, LLM guide pack and manifest synchronized through v0.08.35.
+- Public guides, TXT/HTML mirrors, LLM guide pack and manifest synchronized through v0.08.36.
 - Release gate: 58 Vitest files / 486 tests, typecheck, token checks, motion QA and production build passed. PR #48 checks passed. Production-site smoke verification is still in Phase R0.
 
 ### Historical implementation phases — delivered baseline, not future phases
@@ -235,7 +235,7 @@ Other items from the roadmap are bounded by policy: World Labs or other paid mod
 | Fix 4 — `voiceAutoSyncEnabled: false` must clamp to authored beat time | **Already fixed.** Playback and mix are clipped to authored time; export duration uses the nominal sum. | Existing test `voiceoverCadenceAudioControlAndExport.test.tsx` |
 | Authoring 1–5 (`/` in a URL, space-padding columns, `heightScale` guesses, hardcoded accessory positions, late `particleBurst`) | Documented as authoring guidance in the spec and design rules (see the spec §5b notes). | `m2m-project-json-spec.md`, `m2m-design-rules.md` |
 
-The post-mortem was written against v0.08.30; the current code (v0.08.34) already behaves as its recommended fixes describe. Visual confirmation on a fresh render is still needed, and is an owner-side check.
+The post-mortem was written against v0.08.30; the code shipped in v0.08.35 already behaves as its recommended fixes describe. Visual confirmation on a fresh render is still needed, and is an owner-side check.
 
 **Sources:** `NEXT-GEN UPGRADE IMPLEMENTATION PLAN.md` §§1.4 and deferred notes; `CREATIVITY AUDIT - Findings and Upgrade Proposal.md` §Recommendation on 3D; `CREATIVITY RESEARCH - Model-Independent Design Intelligence.md` B4/TRELLIS; `PHASE 6 - CREATIVE INTELLIGENCE.md` 3D boundary; `PHASE 7 PROPOSAL - LAUNCH FILM (Reference Gap Analysis).md` Gamdom stretch; `PHASE 8, 9, 10 PROPOSAL - RIGGED CHARACTERS, PROP CINEMA, RELIABLE BUILDS.md` §§1–2; `M2 VECTOR - Vector Intelligence Research and Roadmap.md` §§14(G), 15 Phase 6, expanded research §§6, 14; archived A–Z proposal §§4–10, 14 and milestone 8.
 
@@ -268,7 +268,7 @@ The post-mortem was written against v0.08.30; the current code (v0.08.34) alread
   - **Bloom export:** never skipped. Without canvas `filter` (Safari before 18), export uses a downscale-and-upscale blur. This closes the Stage/export drift that the earlier skip created.
   - **Asset library and the secret redactor:** the library (`ProjectRecord.assetLibrary`) is saved outside `redactSecrets`, because the redactor can rewrite substrings of base64 binary. The rest of the record is still redacted.
   - **Version:** bumped to **0.8.35** (the repo bumps the patch for each release, and the spec header already said v0.08.35). `check-version --base` against current `main` (0.8.34) passes.
-- **Release tag gap (open, owner step):** `Verify Delivery` on push to `main` runs `check-version --require-tag`, so the merge commit needs a `vX.YY.ZZ` tag. Tags exist through `v0.08.31` only. `v0.08.32` to `v0.08.34` were merged without tags, and `main` verify has been red since PR #47. Creating and pushing `v0.08.35` on the release commit clears the check, then re-run the failed job. This needs a tag push, which is outside the branch-only push rule for this session.
+- **Release tag gap (open, owner step):** `Verify Delivery` on push to `main` runs `check-version --require-tag`, so the merge commit needs a `vX.YY.ZZ` tag. Tags exist through `v0.08.31` only. `v0.08.32` to `v0.08.36` were merged without tags, and `main` verify has been red since PR #47. Creating and pushing `v0.08.35` on the release commit clears the check, then re-run the failed job. This needs a tag push, which is outside the branch-only push rule for this session.
 - **Decision (bloom ordering, settled):** foreground 3D with SSAO, then bloom, then vignette and grain, in both Stage and export. Bloom sits under the vignette and grain so the frame edge and film grain stay on top. Export skips bloom when its 2D context has no `filter` support; Stage always applies it. That one difference is documented in the spec (§5d). Visual confirmation of glow strength is still open.
 - Audio opacity: not wired. The approved scope was audio-reactive scale only (`1 + amount × loudness`). Opacity is not reactive, and the spec says so. Adding it would be a new feature, not a finish.
 - Blueprint R1 auto-layout shrink warning: `autoLayoutShrinkReport` and lint `auto-layout-shrink` are tested on the authored document. **Open gap:** the Studio store lints the normalised document after each edit, and normalisation clears the shrink flag, so the warning does not reliably reach the editor. Fixing it needs the store to carry the authored shrink state through its edit path. Not done in this increment.
