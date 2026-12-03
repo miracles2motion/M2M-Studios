@@ -151,8 +151,8 @@ describe('Phase B: forest.dawn', () => {
   });
 
   it('an unknown scene name gives a did-you-mean warning, not an exception', () => {
-    const built = buildScene({ scene: 'desert.noon' });
-    expect(built.lints.some((l) => /Did you mean forest\.dawn/.test(l.msg))).toBe(true);
+    const built = buildScene({ scene: 'volcano.erupt' });
+    expect(built.lints.some((l) => /Did you mean .*forest\.dawn/.test(l.msg))).toBe(true);
   });
 
   it('fuzz: 100 random scene params never throw and stay within the high budget', () => {

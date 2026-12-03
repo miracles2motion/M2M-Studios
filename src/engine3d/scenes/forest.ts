@@ -47,7 +47,7 @@ function buildBushGeometry(): THREE.BufferGeometry {
 }
 
 /** Biome colour per vertex from height and slope (Nature spec section 4). No textures. */
-function biomeColour(h: number, slope: number): THREE.Color {
+export function biomeColour(h: number, slope: number): THREE.Color {
   if (slope > 0.55) return new THREE.Color('#7B7B7B');
   if (h > 0.9) return new THREE.Color('#F1F5F9');
   if (h < -0.25) return new THREE.Color('#C2B280');
@@ -55,8 +55,8 @@ function biomeColour(h: number, slope: number): THREE.Color {
   return new THREE.Color('#2F6B2F');
 }
 
-function buildTerrain(res: number, shape: TerrainShape): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(AREA, AREA, res, res);
+export function buildTerrain(res: number, shape: TerrainShape, colourFor: (h: number, slope: number) => THREE.Color = biomeColour, area = AREA): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(area, area, res, res);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colours = new Float32Array(pos.count * 3);
@@ -71,7 +71,7 @@ function buildTerrain(res: number, shape: TerrainShape): THREE.Mesh {
     const dx = terrainHeight(x + 0.02, z, shape) - terrainHeight(x - 0.02, z, shape);
     const dz = terrainHeight(x, z + 0.02, shape) - terrainHeight(x, z - 0.02, shape);
     const slope = Math.min(1, Math.hypot(dx, dz) / 0.04 * 0.5);
-    const c = biomeColour(heights[i], slope);
+    const c = colourFor(heights[i], slope);
     colours.set([c.r, c.g, c.b], i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
@@ -81,16 +81,24 @@ function buildTerrain(res: number, shape: TerrainShape): THREE.Mesh {
   return new THREE.Mesh(geo, mat);
 }
 
-function buildSky(): THREE.Mesh {
+/**
+ * Gradient sky dome. Horizon and zenith must share one hue family: a warm horizon mixed straight into a teal zenith
+ * passes through grey (measured: mid-sky saturation 0.11 to 0.16 with the old peach/teal pair). Presets pass their own.
+ */
+export interface SkyStyle { horizon: string; zenith: string; sunDir?: [number, number, number]; sunColour?: string }
+export const FOREST_SKY: SkyStyle = { horizon: '#CFF1EA', zenith: '#2A9DB0', sunColour: '#FFE2B8' };
+
+export function buildSky(style: SkyStyle = FOREST_SKY): THREE.Mesh {
   const geo = new THREE.SphereGeometry(SKY_RADIUS, SKY_SEGMENTS.w, SKY_SEGMENTS.h);
+  const sun = style.sunDir ?? [0.6, 0.25, -0.75];
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      uHorizon: { value: new THREE.Color('#F6C7A1') },
-      uZenith: { value: new THREE.Color('#3FA9A0') },
-      uSunDir: { value: new THREE.Vector3(0.6, 0.25, -0.75).normalize() },
-      uSunColor: { value: new THREE.Color('#FFE2B8') },
+      uHorizon: { value: new THREE.Color(style.horizon) },
+      uZenith: { value: new THREE.Color(style.zenith) },
+      uSunDir: { value: new THREE.Vector3(sun[0], sun[1], sun[2]).normalize() },
+      uSunColor: { value: new THREE.Color(style.sunColour ?? '#FFE2B8') },
     },
     vertexShader: `varying vec3 vWorld; void main(){ vWorld = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
