@@ -1,5 +1,5 @@
-M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.34
-Guide version: v0.08.34 · /version.json is optional hash verification, not an AI source · State this version first.
+M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.35
+Guide version: v0.08.35 · /version.json is optional hash verification, not an AI source · State this version first.
 ========================================================================
 M2M Studio (https://m2m-studios.vercel.app) is a browser motion-graphics
 studio. A film is ONE JSON object (a MotionDoc): beats (scenes) containing
@@ -137,4 +137,4 @@ SELF-CHECK BEFORE RETURNING
     3D text/widget lookalikes, arbitrary mesh bytes or generic duplicators.
 Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
 Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
-END OF CORE GUIDE · Guide version: v0.08.34 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.08.35 · Missing this line = stale copy, re-fetch.
