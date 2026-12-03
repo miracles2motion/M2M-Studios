@@ -1,3 +1,5 @@
+> **Historical audit snapshot:** the “proposed implementation is NOT started” status below is from the v0.07.80 audit period and is superseded by later owner-approved work recorded in `CREATIVITY FIXES - Implementation and Verification.md` and Phase 6. Use [`REMAINING-WORK.md`](REMAINING-WORK.md) for the current backlog; findings below remain evidence/history, not an active TODO list.
+
 # Creativity Audit - Findings and Upgrade Proposal
 
 ## Approval Boundary

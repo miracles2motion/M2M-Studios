@@ -1,5 +1,7 @@
 # Phases 8–10 Proposal — Rigged Characters & Objects, Prop Cinema, Reliable Builds
 
+> **Status:** Implementation records through v0.08.00 are historical; in-product owner acceptance of the rig, prop-cinema and autonomy scenarios remains open. See [`REMAINING-WORK.md`](REMAINING-WORK.md) for the current gate and scope boundaries.
+
 Owner direction (2026-12-02, after v0.07.97 shipped): mascots must not be one
 hardcoded character. M2M needs a **dedicated mascot experience** — a tab with
 its own stage-like screen — and a **skeleton system** that can be fitted to any

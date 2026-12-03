@@ -1,3 +1,7 @@
+> **RESEARCH PROPOSAL — NOT THE CURRENT PRODUCT SPEC OR AN APPROVED BACKLOG.** This document preserves a broad Vector/Logo-DNA vision. Many of its capabilities are unimplemented, conditional, or outside the approved scope. Use [`REMAINING-WORK.md`](REMAINING-WORK.md) for the current, owner-approved backlog and phase gates. In particular, generic vector extrusion/3D authoring is not approved by the bounded `Primitive3D`/`VoxelSwarm3D` decision.
+>
+> Current phase status and completed work are summarized in the “Current delivery status” section at the end of this document.
+
 # Deep research conclusion: M2M needs a **Vector Intelligence Engine**, not just more shapes
 
 You are correct. M2M Studio currently has a sophisticated motion, audio, voice, 3D, template, and export system—but its 2D graphics vocabulary is still too limited.
@@ -2114,39 +2118,24 @@ The showcase should automatically verify:
 
 This template should ship with the feature and appear prominently on the landing page as an interactive proof that M2M is no longer only arranging motion—it is creating visual language from first principles.
 
-## Remaining Delivery Phases (updated after v0.07.66)
+## Current Delivery Status (v0.08.34)
 
-1. **Phase 3 — Scene Intelligence & Agent Tool Contract (accepted):** exact canvas/layer/group bounds, intrinsic asset dimensions, safe-zone limits, collision facts, deterministic measurements supplied to Co-Director. Further autonomy-loop work remains assigned to Phase 10.
-2. **Phase 4 — Vector Authoring Workbench (implementation verified; final user acceptance pending):** node/Bezier editing, boolean operations, compound paths, masks, clipping, gradient handles, pen/pencil workflows, reusable symbols, and complete primitive controls for both human and Co-Director. See `PHASE 4 - VECTOR WORKBENCH ACCEPTANCE.md` for the single final acceptance handoff.
-3. **Phase 5 — Motion Systems:** keyframe timeline, graph editor, path motion, parent/child rigs, constraints, morph correspondence, repeaters, trim/effects, procedural modifiers, and agent-operable animation tools.
-4. **Phase 5.5 — Context, Continuity & Provider Handover (owner-raised and owner-approved 2026-12-02; inserted between Phase 5 and Phase 6):** durable agent context — Intent & Progress Ledger (per-beat status, decision record), resume protocol with approved-beat rebuild guard, agent-readable failure memory from the flight log, canonical provider-agnostic handover packet with rate-limit failover, structured context budgeting/compaction, and cross-session durability. See `CONTEXT RESEARCH - Agent Continuity and Provider Handover.md` and `PHASE 5.5 - CONTEXT AND CONTINUITY.md`.
-5. **Phase 6 — Creative Intelligence & Design Quality (owner-agreed 2026-12-02; inserted, shifting former Phases 6–10 up by one):** model-independent creative quality — per-project Creative Brief (subject-kind classification, visual thesis, locked token system, ban list + positive rules), deterministic seeded design dealers (composition shells, palettes, backgrounds, per-beat moments), illustration construction kits on the Phase 4 vector engine, background/typography richness systems, copy intelligence with copy-lint, scored creative QA plus blind-judge verification on rendered frames, and reference grounding. See `CREATIVITY RESEARCH - Model-Independent Design Intelligence.md` and `PHASE 6 - CREATIVE INTELLIGENCE.md`.
-6. **Phase 7 — Composition & Asset Intelligence (formerly Phase 6):** nested comps, reusable components, group bounding boxes, responsive constraints, asset library/versioning, image/vector replacement, font/media preflight, and non-destructive revisions.
-7. **Phase 8 — Audio/Voice Intelligence (formerly Phase 7):** finish every Audio-tab control, waveform editing, beat/transient analysis, ducking, per-layer cues, multilingual casting, pronunciation, timing repair, and deterministic final mix.
-8. **Phase 9 — Rendering & Export Parity (formerly Phase 8):** exhaustive Stage/Canvas/WebCodecs parity, masks/blends/effects, color management, transparent export, SVG/Lottie/image-sequence deliverables, performance and memory hardening.
-9. **Phase 10 — Co-Director Autonomy & Verification (formerly Phase 9):** real tool-calling loop, plan/execute/observe/revise, transactional rollback, fulfillment tests, truthful reports, multi-beat reliability, and user/agent capability parity.
-10. **Phase 11 — Production Platform (formerly Phase 10):** collaboration, comments, history/branching, cloud assets, templates/marketplace, accessibility, onboarding, telemetry/privacy, offline/PWA, and release QA across mobile/desktop/browser/device matrices.
+> This status supersedes the older “Remaining Delivery Phases (updated after v0.07.66)” and the earlier Phase 4-only handoff at the end of this research paper. The canonical open-work inventory is [`REMAINING-WORK.md`](REMAINING-WORK.md); this long paper remains research, not a commitment to build every proposal.
 
-## Non-Negotiable Phase Gate Rule
+| Workstream | Engineering status | Still open |
+|---|---|---|
+| Phase 3 — Scene Intelligence | Accepted, per the previous delivery record. | No item is listed here; later autonomy work is tracked separately. |
+| Phase 4 — Vector Workbench | Implementation and automated verification complete. | Final owner acceptance using `PHASE 4 - VECTOR WORKBENCH ACCEPTANCE.md`. |
+| Phase 5 — Motion Systems | Implementation and automated verification complete. | Owner acceptance using the Motion Systems Lab and lamp scenarios. |
+| Phase 5.5 — Context and Continuity | Implementation and deterministic tests complete. | Owner acceptance of the six continuity scenarios. Provider changes must be owner-directed; automatic failover is superseded by the no-silent-switch law. |
+| Phase 6 — Creative Intelligence | Deterministic core implemented. | Reference grounding, dedicated brief/re-deal UI, live multi-provider weak-model evaluation and owner acceptance remain open; see `PHASE 6 - CREATIVE INTELLIGENCE.md`. |
+| Launch Film / Wisp (older Phase 7 label) | Implementation and regression fixture recorded in `PHASE 7 PROPOSAL - LAUNCH FILM (Reference Gap Analysis).md`. | Owner must run the Wisp replication acceptance prompt in-product. |
+| Rig / Prop Cinema / Autonomy (older Phases 8–10 labels) | Implementation record exists in `PHASE 8, 9, 10 PROPOSAL - RIGGED CHARACTERS, PROP CINEMA, RELIABLE BUILDS.md`. | Owner acceptance of the rig/prop/autonomy scenarios remains open. |
+| Phase 11 — Production Platform | Proposal only. | Not scheduled or approved as a release commitment; see `REMAINING-WORK.md`. |
+| Next-Gen foundations | Bounded 3D/timing/export slice shipped in v0.08.33; PR #47 merged. | Remaining approved engineering work is listed in `NEXT-GEN UPGRADE IMPLEMENTATION PLAN.md` and `REMAINING-WORK.md`. |
 
-This rule governs every remaining phase and must not be bypassed:
+## Phase Gate Rule
 
-1. Complete the full agreed implementation scope for the current phase.
-2. Add internal automated tests, parity checks, and a dedicated showcase/test fixture.
-3. Run the complete repository verification suite and production build.
-4. Only then provide the user one final copy-box acceptance prompt (or a purpose-built template) for testing.
-5. Fix every acceptance issue before declaring the phase closed.
-6. Move to the next phase only after acceptance. Never ask the user to test an unfinished phase or an incremental foundation release.
+For any future phase that is approved: complete its full scope, tests/parity checks and fixture; run the repository verification suite and production build; then provide one final owner acceptance handoff. Fix acceptance issues before closing the phase. Engineering implementation, automated tests and a merged PR do not by themselves equal owner acceptance. Do not start or claim an unapproved phase.
 
-Intermediate commits may be shipped for engineering safety, but they are not user acceptance candidates and must not be presented as such.
-
-### Phase 4 Delivery Rule Revision — 2026-11-29
-The user explicitly revised the delivery workflow: Phase 4 must now be completed as one continuous engineering pass rather than surfaced as a sequence of incremental internal releases. Do not send incremental completion updates or acceptance prompts. Finish the entire Phase 4 scope, fixtures, parity checks, full regression suite, production build, and security verification first; then provide the single final Co-Director acceptance prompt.
-
-### Phase 4 Engineering Handoff - 2026-12-01
-
-The working implementation now connects the visual drawing/node/gradient tools, inspector operations and Co-Director to shared validated vector commands. Bezier-aware geometry replaces anchor-only Boolean approximations. Agent serialization preserves full vector properties and persistent identity; incidental agent edits no longer reflow authored vectors. Masks, linked symbols, expanded primitive controls, editable SVG round trips and undo/cancellation are integrated rather than schema-only placeholders.
-
-The dedicated six-beat `phase4-workbench-lab` template exercises construction, nodes, compounds, masks, gradients and symbols. Verification includes the complete regression/build gate, desktop/mobile Chromium pointer and SVG/Canvas pixel checks, and a clean dependency audit. Input budgets and SVG active-content rejection are documented in README.
-
-This is the final implementation handoff, not user acceptance. Phase 4 remains open until `PHASE 4 - VECTOR WORKBENCH ACCEPTANCE.md` passes. No later phase is implicitly completed or started.
+The 2026-11-29 Phase 4 delivery-rule revision remains historical guidance for that phase. Phase 4's implementation handoff is complete, but final acceptance is still open. See [`PHASE 4 - VECTOR WORKBENCH ACCEPTANCE.md`](PHASE%204%20-%20VECTOR%20WORKBENCH%20ACCEPTANCE.md).

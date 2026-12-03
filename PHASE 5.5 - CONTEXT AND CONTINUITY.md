@@ -42,12 +42,7 @@ features will stand on — nor Phase 10's full autonomy loop.
       current request touches the same beat/operation; when-stuck playbook in the agent
       contract (inspect beat → consult failure digest → smaller scoped edit → ask owner
       with concrete options). Never claim a retry happened that didn't.
-- [x] **Provider handover packet** — `buildHandoverPacket` (ledger + snapshot + history digest + brief), Handover button in the AI rail; `requestWithFailover` retries once on 429/timeout/5xx with the next configured provider and the identical packet; receipts record the switch (`failoverNote`). (v0.07.90): single canonical context assembly (ledger + snapshot
-      + history digest + design brief) used for every provider; on `provider_rate_limited`
-      / timeout-class failures, offer (or, when the owner has enabled it, perform) failover
-      to the next configured provider with the identical packet. Receipts record: provider
-      switched, point of failure, what resumed. Atomic transactions guarantee no
-      half-applied work crosses providers (existing guarantee, now tested end-to-end).
+- [x] **Provider handover packet** — `buildHandoverPacket` (ledger + snapshot + history digest + brief) and the AI-rail Handover button provide a canonical packet the owner can copy into a provider session they choose. The v0.07.90 automatic cross-provider failover behavior is superseded: after a provider failure, the turn stops; retrying uses the same model, and changing providers requires an explicit owner action in settings. No receipt claims a switch unless the owner made one. Atomic transactions prevent half-applied work from crossing sessions. This matches the no-silent-provider-switch rule in `IMPLEMENTATION PLAN - Plan-First Beat-by-Beat Building.md` §7.
 - [x] **Context budgeting & compaction** — `summarizeRailHistory` replaces raw 20-turn/14k truncation: approvals and explicit decisions preserved as digest lines, recent turns verbatim within budget, older turns compacted (count disclosed by construction in the digest header). (v0.07.90): rail older than the live window is distilled
       into ledger decisions (structured note-taking) instead of raw truncation; per-model
       token budgets wired from discovered capability limits; stale tool/inspection results
@@ -64,9 +59,10 @@ features will stand on — nor Phase 10's full autonomy loop.
 2. **Interrupted build**: provider response dies mid-transaction → document unchanged
    (atomicity), ledger still marks the beat in-progress, next turn resumes that beat
    without owner re-explaining.
-3. **Provider handover**: rate-limit provider A mid-project → handover to provider B;
-   B's first action continues the pending beat from the packet; receipt records the
-   switch, the failure class, and the resume point.
+3. **Owner-directed provider handover**: rate-limit provider A mid-project; the turn
+   stops without changing the active provider. The owner explicitly chooses provider B
+   and supplies the copied handover packet; B's first action continues the pending beat,
+   and the receipt records only the actual owner-directed change, failure class and resume point.
 4. **Failure memory**: force a rejected edit; next turn (or after provider switch) the
    agent references the recorded reason unprompted and does not repeat the same invalid
    construction.
@@ -76,10 +72,10 @@ features will stand on — nor Phase 10's full autonomy loop.
    not show; approved beats are never rebuilt without recorded owner confirmation.
 
 Fixture: "Continuity Lab" scripted project exercising the six scenarios; deterministic
-parts (ledger writes, guards, packet assembly) unit-tested; provider parts tested with
-mocked transports incl. a 429 failover chain. Full verification + production build, then
-one acceptance handoff.
+parts (ledger writes, guards, packet assembly) are unit-tested. Automatic cross-provider
+failover is not current policy; the manual owner-directed handover and remaining
+continuity scenarios are part of the final acceptance handoff.
 
 ## Engineering Completion Record (v0.07.90)
 
-Implemented and verified: `src/ai/continuity.ts` (pure core), store actions, prompt/rail wiring, TimelineDock status chips, Continuity Lab fixture (QA 100/100), `src/__tests__/phase55Continuity.test.ts` (11 tests covering all six acceptance scenarios at the deterministic layer, incl. mocked 429 failover selection). Owner acceptance in-product remains the closing gate per the Phase Gate Rule.
+Implemented and verified: `src/ai/continuity.ts` (pure core), store actions, prompt/rail wiring, TimelineDock status chips, Continuity Lab fixture (QA 100/100), and `src/__tests__/phase55Continuity.test.ts` (11 deterministic-layer tests). The earlier v0.07.90 notes about automatic 429 failover are superseded by the no-silent-switch policy; owner acceptance of all six scenarios in-product remains open.

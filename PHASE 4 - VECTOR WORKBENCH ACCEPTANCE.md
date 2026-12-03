@@ -1,6 +1,6 @@
 # Phase 4 - Vector Workbench Acceptance
 
-Status: implementation and automated verification are complete; final user acceptance is pending. Do not start Phase 5 or declare Phase 4 accepted until this handoff passes.
+Status: implementation and automated verification are complete; final user acceptance is pending. The implementation shipped in v0.08.33 (PR #47 merged); this file is the remaining owner-acceptance handoff. Do not declare Phase 4 accepted until it passes.
 
 The governing scope is **Remaining Delivery Phases: Phase 4 - Vector Authoring Workbench** in the M2 VECTOR roadmap. The earlier Typography Laboratory phase list is historical, not the active Phase 4 scope.
 
@@ -49,10 +49,11 @@ After that run, inspect the actual document, undo/redo the transaction, export a
 
 ## Verification Record
 
-- `npm run check:all`: type checking, token checks, template QA, 153 tests across 22 files, and production build pass.
+- Historical Phase 4 gate: type checking, token checks, template QA, 153 tests across 22 files, and production build passed at that phase's implementation checkpoint.
+- Current v0.08.34 release gate: 58 Vitest files / 486 tests, typecheck, token checks, motion QA and production build passed; this does not replace manual owner acceptance.
 - `npm run test:browser`: 10 desktop/mobile Chromium interaction, SVG round-trip and pixel-parity tests pass.
 - `npm audit --audit-level=high`: zero reported dependency vulnerabilities after upgrading the test runner.
 - Active/external SVG content, malformed geometry, excessive input, invalid node references, duplicate IDs, locks and rejected operations are checked by validation and regression tests.
 - Live paid-provider behavior and final human visual acceptance are not substituted by compiler tests. Cross-browser release certification is not claimed.
 
-Existing non-blocking warnings include large production bundles, dependency annotation notices during bundling, and React act warnings in the pre-existing ProjectsHub test. No commit, push, deployment or public release is implied by this handoff.
+Existing non-blocking warnings include large production bundles, dependency annotation notices during bundling, and React act warnings in the pre-existing ProjectsHub test. PR #47's merge is not a substitute for this manual acceptance, and production deployment has not been verified by this handoff.

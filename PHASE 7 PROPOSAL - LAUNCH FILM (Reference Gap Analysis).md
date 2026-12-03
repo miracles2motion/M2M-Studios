@@ -1,5 +1,7 @@
 # Phase 7 Proposal — LAUNCH FILM (Reference Gap Analysis)
 
+> **Status:** The implementation was recorded in v0.07.97 and regression-tested; owner acceptance by running the Wisp replication prompt remains open. The import fixture is not a substitute for the end-to-end product acceptance. Track this gate in [`REMAINING-WORK.md`](REMAINING-WORK.md).
+
 Owner direction (2026-12-02): two reference films uploaded. The **working target**
 is the second — the "Wisp" product-launch film. The Gamdom "35 Days" promo is
 retained as a stretch benchmark (Phase 8 sketch at the end). This document records
