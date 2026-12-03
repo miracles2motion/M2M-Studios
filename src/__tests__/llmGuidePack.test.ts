@@ -49,6 +49,31 @@ describe('LLM knowledge pack (public/)', () => {
     expect(read('llms.txt')).toContain('m2m-core-guide.txt');
   });
 
+  it('stamps a Guide version everywhere and publishes a verifiable manifest', async () => {
+    const { createHash } = await import('node:crypto');
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8')) as { version: string };
+    const [maj, min, pat] = pkg.version.split('.').map(Number);
+    const tag = `v${maj}.${String(min).padStart(2, '0')}.${String(pat).padStart(2, '0')}`;
+    const manifest = JSON.parse(read('version.json')) as {
+      guideVersion: string;
+      appVersion: string;
+      files: Array<{ path: string; bytes: number; sha256: string }>;
+    };
+    expect(manifest.guideVersion).toBe(tag);
+    expect(manifest.appVersion).toBe(pkg.version);
+    expect(manifest.files.length).toBeGreaterThanOrEqual(20);
+    for (const entry of manifest.files) {
+      const buf = fs.readFileSync(path.join(PUBLIC, entry.path));
+      expect(buf.length, entry.path).toBe(entry.bytes);
+      expect(createHash('sha256').update(buf).digest('hex').slice(0, 16), entry.path).toBe(entry.sha256);
+    }
+    // Every AI-facing entry point carries the stamp an AI can quote back.
+    expect(read('llms.txt')).toContain(`Guide version: ${tag}`);
+    expect(read('docs/m2m-core-guide.txt')).toContain(`Guide version: ${tag}`);
+    expect(read('docs/m2m-project-json-spec.md')).toContain(tag);
+    expect(read('llms-full.txt')).toContain(tag);
+  });
+
   it('llms-full.txt contains the spec, the design rules and the sample verbatim', () => {
     const full = read('llms-full.txt');
     expect(full).toContain('Project JSON Specification');
