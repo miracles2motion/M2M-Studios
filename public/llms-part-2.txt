@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.08.30 (state this version when you begin; latest check: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.08.31 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,14 +9,14 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
 them automatically (layout repair, motion floors, narration sanitising), but
 a film authored to these rules arrives already good.
 
-Spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md ·
+Spec (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt ·
 Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 
 ---
@@ -171,7 +171,7 @@ PART 4 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -239,7 +239,7 @@ PART 5 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -705,7 +705,7 @@ PART 7 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -715,7 +715,7 @@ and marks each capability:
   Your job: author everything around it and leave a clearly named slot.
 - **N/A** — not film content (navigation, marketing, workspace housekeeping).
 
-Spec for all JSON fields: m2m-project-json-spec.md · Core guide:
+Spec for all JSON fields: m2m-project-json-spec.txt · Core guide:
 m2m-core-guide.txt · Sample: m2m-sample-project.txt
 
 ---
@@ -784,7 +784,7 @@ Stage mood & procedural ground, ground family/presets (**JSON**
 counter-light, floor reflection (**JSON** background extras, spec §1.2) ·
 typography families + text-3D hero toggle (**JSON** `typography`) · brand
 palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
-app-side report; obey the contrast rules in m2m-design-rules.md.
+app-side report; obey the contrast rules in m2m-design-rules.txt.
 
 ### Cam (Inspector — camera)
 Preset, move, lens (focal length, aperture, depth of field, focus +
@@ -826,5 +826,5 @@ Trash (HUMAN).
 4. **Live catalogues**: Openverse results, template claiming, rig stamping
    UI. You get the documented equivalents above (anchor → stamped at
    import; component definitions; search *queries* as intent).
-5. **Anything not in the spec**: if a field is not in m2m-project-json-spec
-   .md, it does not exist. Inventing fields fails validation.
+5. **Anything not in the spec**: if a field is not in the MotionDoc JSON
+   specification (`m2m-project-json-spec.txt`), it does not exist. Inventing fields fails validation.

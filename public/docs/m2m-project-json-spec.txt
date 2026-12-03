@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -8,7 +8,7 @@ complete authoring contract. Do not invent fields or enum values: anything
 not listed here will fail validation or be ignored.
 
 Companion files:
-- Design rules (quality gates): https://m2m-studios.vercel.app/docs/m2m-design-rules.md
+- Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
 - Sample project (imitate its shape): https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 
 ---
@@ -236,7 +236,7 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   its background, label `z` higher) → hero text/metric (high `z`).
 - One idea per beat. 4–8 layers per beat is rich; 15+ needs care.
 - Stagger `delaySec` in reading order (0, 0.15, 0.35, 0.6…).
-- Full rules: m2m-design-rules.md.
+- Full rules: m2m-design-rules.txt.
 
 ## 5. Advanced motion (optional)
 

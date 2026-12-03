@@ -1,13 +1,13 @@
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
 them automatically (layout repair, motion floors, narration sanitising), but
 a film authored to these rules arrives already good.
 
-Spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md ·
+Spec (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt ·
 Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 
 ---

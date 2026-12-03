@@ -36,22 +36,22 @@
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://m2m-studios.vercel.app/docs/m2m-capability-map.md</loc>
+    <loc>https://m2m-studios.vercel.app/docs/m2m-capability-map.txt</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://m2m-studios.vercel.app/docs/m2m-overview.md</loc>
+    <loc>https://m2m-studios.vercel.app/docs/m2m-overview.txt</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md</loc>
+    <loc>https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://m2m-studios.vercel.app/docs/m2m-design-rules.md</loc>
+    <loc>https://m2m-studios.vercel.app/docs/m2m-design-rules.txt</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
@@ -61,12 +61,12 @@
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.md</loc>
+    <loc>https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://m2m-studios.vercel.app/docs/m2m-import-guide.md</loc>
+    <loc>https://m2m-studios.vercel.app/docs/m2m-import-guide.txt</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>

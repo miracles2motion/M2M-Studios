@@ -1,6 +1,6 @@
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -10,11 +10,11 @@
 Canonical site: https://m2m-studios.vercel.app
 Machine-readable index: https://m2m-studios.vercel.app/llms.txt
 Full guide (single file): https://m2m-studios.vercel.app/llms-full.txt
-JSON specification: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md
-Design rules: https://m2m-studios.vercel.app/docs/m2m-design-rules.md
+JSON specification (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
+Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
 Sample project (imitate this): https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
-Prompt recipes: https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.md
-Import guide (for the human): https://m2m-studios.vercel.app/docs/m2m-import-guide.md
+Prompt recipes (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt
+Import guide (for the human, plain text): https://m2m-studios.vercel.app/docs/m2m-import-guide.txt
 
 ---
 
@@ -77,7 +77,7 @@ whatever you were given; never guess field names you have not seen.
 
 1. They save your output as `my-film.json` (or copy it).
 2. They open https://m2m-studios.vercel.app → Projects → **Import JSON**
-   (Settings also accepts an import). Full steps: m2m-import-guide.md.
+   (Settings also accepts an import). Full steps: m2m-import-guide.txt.
 3. The film opens in the studio: playable, editable, exportable to MP4.
 
 ## 5. What M2M is not

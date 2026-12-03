@@ -21,6 +21,14 @@ describe('Teach-any-AI popup', () => {
     const pack = screen.getByRole('link', { name: /Download complete knowledge pack/i });
     expect(pack.getAttribute('href')).toBe('/llms-full.txt');
     expect(pack.getAttribute('download')).toBe('llms-full.txt');
+
+    // AI-facing links prefer plain text for Notebook/fetch tools; .md remains an online mirror.
+    const hrefs = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
+    for (const base of ['m2m-capability-map', 'm2m-project-json-spec', 'm2m-design-rules', 'm2m-sample-project', 'm2m-prompt-recipes', 'm2m-overview', 'm2m-import-guide']) {
+      expect(hrefs).toContain(`/docs/${base}.txt`);
+      expect(hrefs).not.toContain(`/docs/${base}.md`);
+    }
+    expect(screen.getByText(/not an AI source/i)).toBeTruthy();
   });
 
   it('the brand logo opens the guide on click and on Enter', () => {

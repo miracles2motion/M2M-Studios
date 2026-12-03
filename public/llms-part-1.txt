@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.08.30 (state this version when you begin; latest check: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.08.31 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -19,11 +19,11 @@ PART 1 — OVERVIEW
 Canonical site: https://m2m-studios.vercel.app
 Machine-readable index: https://m2m-studios.vercel.app/llms.txt
 Full guide (single file): https://m2m-studios.vercel.app/llms-full.txt
-JSON specification: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md
-Design rules: https://m2m-studios.vercel.app/docs/m2m-design-rules.md
+JSON specification (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
+Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
 Sample project (imitate this): https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
-Prompt recipes: https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.md
-Import guide (for the human): https://m2m-studios.vercel.app/docs/m2m-import-guide.md
+Prompt recipes (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt
+Import guide (for the human, plain text): https://m2m-studios.vercel.app/docs/m2m-import-guide.txt
 
 ---
 
@@ -86,7 +86,7 @@ whatever you were given; never guess field names you have not seen.
 
 1. They save your output as `my-film.json` (or copy it).
 2. They open https://m2m-studios.vercel.app → Projects → **Import JSON**
-   (Settings also accepts an import). Full steps: m2m-import-guide.md.
+   (Settings also accepts an import). Full steps: m2m-import-guide.txt.
 3. The film opens in the studio: playable, editable, exportable to MP4.
 
 ## 5. What M2M is not
@@ -107,7 +107,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -115,7 +115,7 @@ complete authoring contract. Do not invent fields or enum values: anything
 not listed here will fail validation or be ignored.
 
 Companion files:
-- Design rules (quality gates): https://m2m-studios.vercel.app/docs/m2m-design-rules.md
+- Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
 - Sample project (imitate its shape): https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 
 ---
@@ -343,7 +343,7 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   its background, label `z` higher) → hero text/metric (high `z`).
 - One idea per beat. 4–8 layers per beat is rich; 15+ needs care.
 - Stagger `delaySec` in reading order (0, 0.15, 0.35, 0.6…).
-- Full rules: m2m-design-rules.md.
+- Full rules: m2m-design-rules.txt.
 
 ## 5. Advanced motion (optional)
 
