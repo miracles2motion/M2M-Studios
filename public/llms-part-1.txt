@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.08.28 (state this version when you begin; latest check: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.08.29 (state this version when you begin; latest check: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.08.28** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.29** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -107,7 +107,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.08.28** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.29** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the

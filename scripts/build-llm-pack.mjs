@@ -174,7 +174,7 @@ const manifest = {
   appVersion: pkg.version,
   guideVersion: GUIDE_TAG,
   howToCheck: 'Fetch /llms.txt or any guide file: its Guide-version line is the version an AI is working from. Compare with guideVersion here; if they differ, re-fetch the pack.',
-  aiInstruction: 'AI assistants: state your Guide version when you begin (e.g. "Using M2M AI Guide v0.08.27"), and warn the human if your copy is older than this manifest.',
+  aiInstruction: 'AI assistants: state your Guide version when you begin (e.g. "Using M2M AI Guide ' + GUIDE_TAG + '"), and warn the human if your copy is older than this manifest.',
   files,
 };
 fs.writeFileSync(path.join(PUB, 'version.json'), JSON.stringify(manifest, null, 2) + '\n');
