@@ -15,6 +15,12 @@ describe('Teach-any-AI popup', () => {
     const downloads = screen.getAllByRole('link', { name: /Download/i });
     expect(downloads.length).toBeGreaterThanOrEqual(7);
     expect(downloads.some((a) => a.getAttribute('href') === '/llms-full.txt')).toBe(true);
+    // One-click complete pack: the whole knowledge pack is a single download,
+    // not nine individual file downloads.
+    expect(screen.getByText(/ONE CLICK · ONE FILE/i)).toBeTruthy();
+    const pack = screen.getByRole('link', { name: /Download complete knowledge pack/i });
+    expect(pack.getAttribute('href')).toBe('/llms-full.txt');
+    expect(pack.getAttribute('download')).toBe('llms-full.txt');
   });
 
   it('the brand logo opens the guide on click and on Enter', () => {
