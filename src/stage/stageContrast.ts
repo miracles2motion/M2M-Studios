@@ -1,4 +1,4 @@
-import { isDarkStageMood, type BeatNode, type MotionDoc } from '../types/motionDoc';
+import { isDarkStageMood, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 
 export interface AccessibleStagePalette {
   isDarkStage: boolean;
@@ -55,6 +55,18 @@ export function contrastRatio(hexA: string, hexB: string): number {
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** Resolve authored layer paint literally. Palette contrast correction applies only to theme tokens;
+ * explicit custom hex stays exact, and local-surface contrast remains an authoring choice. */
+export function resolveTextLayerColor(
+  layer: Pick<StageLayer, 'colorTone' | 'customColor'>,
+  palette: Pick<AccessibleStagePalette, 'fgPrimary' | 'fgSecondary' | 'fgAccent'>
+): string {
+  if (layer.colorTone === 'accent') return palette.fgAccent;
+  if (layer.colorTone === 'secondary') return palette.fgSecondary;
+  if (layer.colorTone === 'custom' && layer.customColor) return layer.customColor;
+  return palette.fgPrimary;
 }
 
 /**

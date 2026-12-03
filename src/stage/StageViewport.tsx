@@ -43,6 +43,7 @@ import { VectorGraphic } from '../vector/VectorGraphic';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import { VectorDrawingOverlay, VectorNodeOverlay, VectorToolbar } from '../vector/VectorWorkbench';
 import {
+  aspectRatioValue,
   resolvePixelDimensions,
   type BeatNode,
   type MotionDoc,
@@ -57,13 +58,14 @@ import {
   springEval,
 } from './physics';
 import { evaluateMotionLayer } from './motionEvaluator';
+import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
 import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg } from './cameraEvaluator';
 import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
-  ensureMinContrast,
   resolveAccessibleStagePalette,
+  resolveTextLayerColor,
   resolveBeatEffectiveDoc,
   resolveHighlightMarker,
   type AccessibleStagePalette,
@@ -134,6 +136,11 @@ export function computeLayerEntranceTransform(
   blurPx: number;
   clipInsetPct: number;
 } {
+  const timeWindow = resolveLayerTimeWindow(layer, beatDurationSec);
+  const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+  if (hasExplicitLifetime && !isLayerActiveAt(layer, localTimeSec, beatDurationSec)) {
+    return { opacity: 0, dxPx: 0, dyPx: 0, scaleMul: 1, rotAddDeg: 0, blurPx: 0, clipInsetPct: 0 };
+  }
   if (!isPlaying) {
     return {
       opacity: layer.opacity,
@@ -145,7 +152,7 @@ export function computeLayerEntranceTransform(
       clipInsetPct: 0,
     };
   }
-  const tRel = localTimeSec - layer.delaySec;
+  const tRel = localTimeSec - layerStartSec(layer);
   if (tRel <= 0) {
     return layer.entrance === 'none' || layer.entrance === 'marqueeScroll'
       ? {
@@ -265,9 +272,12 @@ export function computeLayerEntranceTransform(
 
   // Per-Element Exit Animation in the final `exitDurationSec` of the beat
   const exitKind = layer.exitAnimation ?? 'none';
-  const exitDur = Math.min(beatDurationSec * 0.48, Math.max(0.12, layer.exitDurationSec ?? 0.42));
-  if (exitKind !== 'none' && beatDurationSec > exitDur + 0.15) {
-    const exitStart = beatDurationSec - exitDur;
+  const exitEndSec = layer.outSec ?? beatDurationSec;
+  const exitDur = hasExplicitLifetime
+    ? timeWindow.exitDurationSec
+    : Math.min(beatDurationSec * 0.48, Math.max(0.12, layer.exitDurationSec ?? 0.42));
+  if (exitKind !== 'none' && exitEndSec > exitDur + 0.15) {
+    const exitStart = exitEndSec - exitDur;
     if (localTimeSec > exitStart) {
       const eu = clamp((localTimeSec - exitStart) / exitDur, 0, 1);
       const eCurve = eu * eu * (3 - 2 * eu);
@@ -321,14 +331,7 @@ export function StageLayerVisual({
   onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
 }) {
-  const toneColor =
-    layer.colorTone === 'accent'
-      ? palette.fgAccent
-      : layer.colorTone === 'secondary'
-      ? palette.fgSecondary
-      : layer.colorTone === 'custom' && layer.customColor
-      ? ensureMinContrast(layer.customColor, palette.bgBaseHex, 3.1)
-      : palette.fgPrimary;
+  const toneColor = resolveTextLayerColor(layer, palette);
 
   const inlinePanelStyle: React.CSSProperties = {
     width: '100%',
@@ -475,7 +478,7 @@ export function StageLayerVisual({
       WebkitFontSmoothing: 'antialiased',
     };
 
-    const tRelText = Math.max(0, localTimeSec - (layer.delaySec ?? 0));
+    const tRelText = Math.max(0, localTimeSec - layerStartSec(layer));
     const inDurText = Math.max(0.2, layer.entranceDurationSec ?? 0.65);
 
     // 1. Typewriter Kinetic Reveal (character-by-character typing + blinking accent cursor)
@@ -872,7 +875,6 @@ export function StageLayerVisual({
         localTimeSec={localTimeSec}
         palette={palette}
         mu={mu}
-        puppetWarp={layer.puppetWarp}
         aspectRatio={doc.format.aspectRatio}
         widthPct={layer.widthPct}
       />
@@ -885,7 +887,7 @@ export function StageLayerVisual({
 
   if (layer.kind === 'shape') {
     const sk = layer.shapeKind ?? 'pillLine';
-    const hMul = clamp(layer.heightScale ?? 1, 0.4, 2.8);
+    const hMul = clamp(layer.heightScale ?? 1, 0.1, 2.8);
     if (sk === 'pillLine') {
       return (
         <div
@@ -965,7 +967,7 @@ export function StageLayerVisual({
 
   if (layer.kind === 'logo') {
     const src = layer.logoDataUrl || doc.brandKit.customLogoDataUrl;
-    const hMul = clamp(layer.heightScale ?? 1, 0.4, 2.8);
+    const hMul = clamp(layer.heightScale ?? 1, 0.1, 2.8);
     return (
       <div style={{ display: 'flex', width: '100%', flexDirection: 'column', alignItems: 'center', gap: layer.logoCaption ? '6px' : 0 }}>
         {src ? (
@@ -999,74 +1001,29 @@ export function StageLayerVisual({
   }
 
   if (layer.kind === 'model3d') {
-    const assembly = layer.assembly3d ?? 'FocusCoreDome';
-    const hMul = clamp(layer.heightScale ?? 1, 0.45, 2.8);
-
-    // When live ThreeVolumetricStage WebGL2 is mounted, render a clean transparent hit-frame
-    // (ZERO inline keyboard popups on 3D objects!)
+    const hMul = clamp(layer.heightScale ?? 1, 0.1, 2.8);
     if (webGlActive) {
-      return (
-        <div
-          style={{
-            width: '100%',
-            height: `${mu * 22 * hMul}px`,
-            borderRadius: '12px',
-          }}
-        />
-      );
+      return <div style={{ width: '100%', height: `${mu * 22 * hMul}px`, borderRadius: '12px' }} />;
     }
 
-    // Crisp zero-WebGL vector preview illustration for /projects MiniStageThumbnail cards
+    // Thumbnails use a truthful upload placeholder rather than drawing a substitute model.
     return (
       <div
+        aria-label={layer.glbDataUrl ? 'Human-uploaded 3D model' : 'No 3D model uploaded'}
         style={{
           width: '100%',
           height: `${mu * 20 * hMul}px`,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
+          border: `1px dashed ${palette.cardBorder}`,
+          borderRadius: `${mu * 1.2}px`,
+          color: palette.fgSecondary,
+          fontSize: `${mu * 2.2}px`,
+          letterSpacing: '0.08em',
         }}
       >
-        {assembly === 'ExtrudedText3D' ? (
-          <div
-            style={{
-              fontSize: `${mu * 7.2}px`,
-              fontWeight: 900,
-              letterSpacing: '-0.03em',
-              color: palette.fgAccent,
-              textShadow: `0 ${mu * 0.6}px 0 ${palette.fgAccent2}`,
-            }}
-          >
-            {layer.text3dContent || 'STUDIO'}
-          </div>
-        ) : assembly === 'ClayDominoChain' ? (
-          <div style={{ display: 'flex', gap: `${mu * 1.4}px`, alignItems: 'flex-end' }}>
-            {[-28, -20, -12, -4, 0].map((deg, idx) => (
-              <div
-                key={idx}
-                style={{
-                  width: `${mu * 2.4}px`,
-                  height: `${mu * 12}px`,
-                  borderRadius: `${mu * 0.7}px`,
-                  background: idx % 2 === 0 ? palette.fgAccent : palette.fgAccent2,
-                  transformOrigin: 'bottom right',
-                  transform: `rotate(${deg}deg)`,
-                  boxShadow: `0 ${mu}px ${mu * 2}px rgba(0,0,0,0.22)`,
-                }}
-              />
-            ))}
-          </div>
-        ) : (
-          <div
-            style={{
-              width: `${mu * 16}px`,
-              height: `${mu * 16}px`,
-              borderRadius: assembly === 'SdfHardwarePod' || assembly === 'SdfMonolithDevice' ? `${mu * 4}px` : '50%',
-              background: `radial-gradient(circle at 32% 28%, #FFFFFFAA 0%, ${palette.fgAccent} 54%, ${palette.fgAccent2} 100%)`,
-              boxShadow: `0 ${mu * 2.4}px ${mu * 5}px rgba(0,0,0,0.34)`,
-            }}
-          />
-        )}
+        {layer.glbDataUrl ? 'UPLOADED 3D MODEL' : 'UPLOAD A GLB MODEL'}
       </div>
     );
   }
@@ -1535,10 +1492,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     // East / West Edge Handles -> Horizontal Width Reflow!
     if (drag.mode === 'e' || drag.mode === 'w') {
       const sign = drag.mode === 'e' ? 1 : -1;
-      const nextWidth = clamp(drag.startWidthPct + sign * dxPct * 1.8, 12, 95);
+      const nextWidth = clamp(drag.startWidthPct + sign * dxPct * 1.8, 0.5, 96);
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const ratio = nextWidth / Math.max(1, drag.startWidthPct); const patches: Record<string, Partial<StageLayer>> = {};
-        for (const member of drag.groupMembers) patches[member.id] = { x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 4, 95).toFixed(1)) };
+        for (const member of drag.groupMembers) patches[member.id] = { x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 0.5, 96).toFixed(1)) };
         updateLayersLive(drag.beatId, patches);
       } else updateLayerLive(drag.beatId, drag.layerId, { widthPct: Number(nextWidth.toFixed(1)) });
       return;
@@ -1547,10 +1504,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     // North / South Edge Handles -> Vertical Height Stretch!
     if (drag.mode === 'n' || drag.mode === 's') {
       const sign = drag.mode === 's' ? 1 : -1;
-      const nextHeightScale = clamp(drag.startHeightScale + (sign * dyPct) / 28, 0.45, 2.8);
+      const nextHeightScale = clamp(drag.startHeightScale + (sign * dyPct) / 28, 0.1, 2.8);
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const ratio = nextHeightScale / Math.max(0.01, drag.startHeightScale); const patches: Record<string, Partial<StageLayer>> = {};
-        for (const member of drag.groupMembers) patches[member.id] = { y: Number(((drag.groupCenterY ?? drag.startY) + (member.startY - (drag.groupCenterY ?? drag.startY)) * ratio).toFixed(1)), heightScale: Number(clamp(member.startHeightScale * ratio, 0.45, 2.8).toFixed(2)) };
+        for (const member of drag.groupMembers) patches[member.id] = { y: Number(((drag.groupCenterY ?? drag.startY) + (member.startY - (drag.groupCenterY ?? drag.startY)) * ratio).toFixed(1)), heightScale: Number(clamp(member.startHeightScale * ratio, 0.1, 2.8).toFixed(2)) };
         updateLayersLive(drag.beatId, patches);
       } else updateLayerLive(drag.beatId, drag.layerId, { heightScale: Number(nextHeightScale.toFixed(2)) });
     }
@@ -2022,7 +1979,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
 
           {vectorMode && !isPlaying && (vectorTool === 'pen' || vectorTool === 'pencil') && <VectorDrawingOverlay key={`${currentBeat.id}-${vectorTool}-${vectorContinueLayerId}`} doc={doc} beatId={currentBeat.id} />}
 
-          {/* Volumetric 3D Pixar-Clay, SDF Hardware, Beveled Text3D & Instanced Worlds Pass */}
+          {/* Uploaded GLB models, procedural 3D rigs & instanced background worlds */}
           {hasVolumetric3D && (
             <ThreeVolumetricStage
               doc={effectiveBeatDoc}
@@ -2148,7 +2105,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   currentBeat.childExit !== 'none'
                     ? { ...layer, exitAnimation: currentBeat.childExit }
                     : layer;
-                const motionLayer = evaluateMotionLayer(effectiveLayer, localSec, currentBeat.layers);
+                const motionLayer = evaluateMotionLayer(effectiveLayer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
                 const ent = computeLayerEntranceTransform(
                   motionLayer,
                   localSec,
@@ -2424,7 +2381,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               {isMotionActive &&
                 currentBeat.layers.map((layer) => {
                   if (!layer.particleBurst) return null;
-                  const motionLayer = evaluateMotionLayer(layer, localSec, currentBeat.layers);
+                  const motionLayer = evaluateMotionLayer(layer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
                   const parts = evaluateParticles(motionLayer, localSec, [palette.fgAccent, palette.fgAccent2, '#FFFFFF']);
                   if (!parts.length) return null;
                   return (

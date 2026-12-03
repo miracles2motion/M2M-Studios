@@ -162,7 +162,7 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
     case 'scale': layer.scale = clamp(value, 0.25, 3.5); break;
     case 'rotationDeg': layer.rotationDeg = clamp(value, -180, 180); break;
     case 'opacity': layer.opacity = clamp(value, 0, 1); break;
-    case 'widthPct': layer.widthPct = clamp(value, 8, 96); break;
+    case 'widthPct': layer.widthPct = clamp(value, 0.5, 96); break;
     case 'vectorTrimStart': layer.vectorTrimStart = clamp(value, 0, 1); break;
     case 'vectorTrimEnd': layer.vectorTrimEnd = clamp(value, 0, 1); break;
     case 'vectorRepeaterCopies': layer.vectorRepeaterCopies = clamp(Math.round(value), 1, 128); break;
@@ -172,17 +172,18 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
     case 'rot3dX': layer.rot3dX = clamp(value, -180, 180); break;
     case 'rot3dY': layer.rot3dY = clamp(value, -180, 180); break;
     case 'zDepth': layer.z = clamp(value, -240, 240); break;
+    case 'formationProgress': layer.formationProgress = clamp(value, 0, 1); break;
   }
 }
 
-const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'zDepth'];
+const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress'];
 
 /**
  * Resolve a layer's explicit Phase 5 pose at a beat-local time.
  * Channel precedence: base properties -> keyframes -> seeded modifiers -> path motion ->
  * parent rig transform -> constraints. Morph is resolved last from morphProgress.
  */
-export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings: StageLayer[] = [], seen: ReadonlySet<string> = new Set()): StageLayer {
+export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings: StageLayer[] = [], seen: ReadonlySet<string> = new Set(), stageAspectRatio = 1): StageLayer {
   if (seen.has(layer.id)) return { ...layer };
   const nextSeen = new Set(seen).add(layer.id);
   const out: StageLayer = { ...layer };
@@ -222,7 +223,7 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
       if (sampled) {
         const vb = parseViewBox(pathLayer.vectorViewBox);
         out.x = pathLayer.x + ((sampled.x - vb.minX) / vb.w - 0.5) * pathLayer.widthPct;
-        out.y = pathLayer.y + ((sampled.y - vb.minY) / vb.h - 0.5) * pathLayer.widthPct * (vb.h / vb.w);
+        out.y = pathLayer.y + ((sampled.y - vb.minY) / vb.h - 0.5) * pathLayer.widthPct * (vb.h / vb.w) * stageAspectRatio;
         if (spec.orientToPath) out.rotationDeg = clamp(sampled.angleDeg, -180, 180);
       }
     }
@@ -231,14 +232,17 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
   if (layer.parentLayerId && !seen.has(layer.parentLayerId)) {
     const parentBase = siblings.find((candidate) => candidate.id === layer.parentLayerId);
     if (parentBase) {
-      const parent = evaluateMotionLayer(parentBase, time, siblings, nextSeen);
+      const parent = evaluateMotionLayer(parentBase, time, siblings, nextSeen, stageAspectRatio);
       const offsetX = layer.x - parentBase.x;
       const offsetY = layer.y - parentBase.y;
       const scaleRatio = layer.parentFollow?.scale === false ? 1 : parent.scale / Math.max(0.0001, parentBase.scale);
       const rotationDelta = layer.parentFollow?.rotation === false ? 0 : parent.rotationDeg - parentBase.rotationDeg;
       const radians = (rotationDelta * Math.PI) / 180;
-      const rotatedX = offsetX * Math.cos(radians) - offsetY * Math.sin(radians);
-      const rotatedY = offsetX * Math.sin(radians) + offsetY * Math.cos(radians);
+      // x/y are normalized to different stage axes. Convert through pixel
+      // space before rotating so grouped art keeps its proportions on every ratio.
+      const ratio = Math.max(0.2, Math.min(5, stageAspectRatio));
+      const rotatedX = offsetX * Math.cos(radians) - (offsetY / ratio) * Math.sin(radians);
+      const rotatedY = offsetX * ratio * Math.sin(radians) + offsetY * Math.cos(radians);
       out.x = parent.x + rotatedX * scaleRatio + (out.x - layer.x);
       out.y = parent.y + rotatedY * scaleRatio + (out.y - layer.y);
       if (layer.parentFollow?.scale !== false) out.scale = clamp(out.scale * scaleRatio, 0.25, 3.5);
@@ -268,6 +272,6 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
 }
 
 /** Evaluate every layer of a beat at one beat-local time (shared by preview, thumbnails and export). */
-export function evaluateBeatMotion(layers: StageLayer[], timeSec: number): StageLayer[] {
-  return layers.map((layer) => evaluateMotionLayer(layer, timeSec, layers));
+export function evaluateBeatMotion(layers: StageLayer[], timeSec: number, stageAspectRatio = 1): StageLayer[] {
+  return layers.map((layer) => evaluateMotionLayer(layer, timeSec, layers, new Set(), stageAspectRatio));
 }

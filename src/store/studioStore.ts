@@ -26,6 +26,7 @@ import {
   saveProject,
 } from '../persist/db';
 import { redactSecrets } from '../persist/redactSecrets';
+import { layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
   AI_PROVIDER_PRESETS,
@@ -329,7 +330,7 @@ export function estimateLayerVisualHeightPct(layer: StageLayer, aspectRatio: Asp
   const minDim = Math.min(dims.width, dims.height);
   // 1 mu = min(w, h) / 100 px -> as % of stage height = (min(w, h) / height)%
   const muPctOfHeight = minDim / dims.height;
-  const hScale = Math.max(0.45, Math.min(2.8, layer.heightScale ?? 1));
+  const hScale = Math.max(0.1, Math.min(2.8, layer.heightScale ?? 1));
   const scale = Math.max(0.3, Math.min(3.2, layer.scale ?? 1));
 
   let heightMu = 12;
@@ -1356,7 +1357,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   addLayerToSelectedBeat: (layerInit) => {
     const proj = get().activeProject;
     if (!proj) return null;
-    if (isRetiredAsset(layerInit)) { set({ vectorError: 'Built-in 3D objects are retired. Upload your own GLB or draw original vector artwork.' }); return null; }
+    if (isRetiredAsset(layerInit)) { set({ vectorError: 'Unsupported 3D assembly. Add a procedural primitive, voxel swarm, supported rig, or upload your own GLB.' }); return null; }
     const beatId = get().selectedBeatId ?? proj.doc.beats[0]?.id;
     const beat = proj.doc.beats.find((b) => b.id === beatId);
     if (!beat) return null;
@@ -1417,7 +1418,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const layerId = get().selectedLayerId;
     if (!proj || !beatId || !layerId) return;
     const original = proj.doc.beats.find((beat) => beat.id === beatId)?.layers.find((layer) => layer.id === layerId);
-    if (original && isRetiredAsset({ ...original, ...patch }) && (patch.assembly3d !== undefined && patch.assembly3d !== original.assembly3d || patch.widgetKind !== undefined && patch.widgetKind !== original.widgetKind)) { set({ vectorError: 'Retired catalog assets cannot be selected for new artwork. Upload your own model.' }); return; }
+    if (original && isRetiredAsset({ ...original, ...patch }) && (patch.assembly3d !== undefined && patch.assembly3d !== original.assembly3d || patch.widgetKind !== undefined && patch.widgetKind !== original.widgetKind)) { set({ vectorError: 'Unsupported 3D assemblies cannot be selected for new artwork. Use a procedural primitive/swarm or an uploaded model.' }); return; }
 
     const multiIds = get().selectedLayerIds;
     const applyToMulti =
@@ -1445,13 +1446,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     // Real-time live motion audition whenever the user edits entrance, easing, loop, or exit props!
     if (
       patch.exitAnimation !== undefined ||
-      patch.exitDurationSec !== undefined
+      patch.exitDurationSec !== undefined ||
+      'outSec' in patch
     ) {
       get().triggerMotionPreview('layerExit', layerId);
     } else if (
       patch.entrance !== undefined ||
       patch.easing !== undefined ||
       patch.entranceDurationSec !== undefined ||
+      patch.inSec !== undefined ||
       patch.delaySec !== undefined ||
       patch.loopMotion !== undefined ||
       patch.loopSpeed !== undefined
@@ -1852,26 +1855,32 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const beatEnd = beatStart + beat.durationSec;
     const layerId = targetLayerId ?? get().selectedLayerId;
     const layer = layerId ? beat.layers.find((l) => l.id === layerId) : null;
+    const hasExplicitLayerLifetime = Boolean(layer && (layer.inSec !== undefined || layer.outSec !== undefined));
 
     let startSec = beatStart;
     let endSec = Math.min(beatEnd, beatStart + Math.min(beat.durationSec, 1.4));
     let returnSec = Math.min(beatEnd - 0.05, beatStart + Math.min(beat.durationSec * 0.55, 1.25));
 
     if (mode === 'layerEntrance') {
-      const delay = Math.max(0, layer?.delaySec ?? 0);
+      const delay = Math.max(0, layer ? layerStartSec(layer) : 0);
       const inDur = Math.max(0.25, layer?.entranceDurationSec ?? 0.55);
       const isLoopPreview = layer?.loopMotion && layer.loopMotion !== 'none';
       startSec = Math.max(beatStart, beatStart + Math.max(0, delay - 0.06));
       endSec = Math.min(beatEnd, beatStart + delay + inDur + (isLoopPreview ? 1.15 : 0.35));
       returnSec = Math.min(beatEnd - 0.06, beatStart + delay + inDur + 0.15);
     } else if (mode === 'layerExit') {
-      const outDur = Math.max(0.25, layer?.exitDurationSec ?? 0.42);
-      startSec = Math.max(beatStart, beatEnd - outDur - 0.28);
-      endSec = beatEnd;
-      // Settle back mid-beat after auditioning exit so the element stays clearly visible on canvas!
-      returnSec = Math.max(beatStart, beatEnd - outDur - 0.25);
+      const timeWindow = layer ? resolveLayerTimeWindow(layer, beat.durationSec) : null;
+      const outDur = hasExplicitLayerLifetime
+        ? Math.max(0.05, timeWindow?.exitDurationSec ?? 0.05)
+        : Math.max(0.25, layer?.exitDurationSec ?? 0.42);
+      const exitEndSec = beatStart + (layer?.outSec ?? beat.durationSec);
+      const layerStartSecAbs = hasExplicitLayerLifetime && layer ? beatStart + timeWindow!.startSec : beatStart;
+      startSec = Math.max(layerStartSecAbs, exitEndSec - outDur - 0.28);
+      endSec = Math.min(beatEnd, exitEndSec);
+      // Settle just before the chosen end so the layer remains visible after audition.
+      returnSec = Math.max(layerStartSecAbs, exitEndSec - outDur - 0.25);
     } else if (mode === 'beatEntrance') {
-      const maxDelay = beat.layers.reduce((m, l) => Math.max(m, l.delaySec ?? 0), 0);
+      const maxDelay = beat.layers.reduce((m, l) => Math.max(m, layerStartSec(l)), 0);
       const maxIn = beat.layers.reduce((m, l) => Math.max(m, l.entranceDurationSec ?? 0.55), 0.55);
       startSec = beatStart;
       endSec = Math.min(beatEnd, beatStart + maxDelay + maxIn + 0.35);
@@ -1884,7 +1893,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
 
     if (endSec <= startSec + 0.05) {
-      endSec = Math.min(totalDocSec, startSec + 0.8);
+      const previewEndLimit = mode === 'layerExit' && hasExplicitLayerLifetime && layer
+        ? Math.min(totalDocSec, beatStart + (layer.outSec ?? beat.durationSec))
+        : totalDocSec;
+      endSec = Math.min(previewEndLimit, startSec + 0.8);
     }
 
     set({
@@ -1956,7 +1968,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             if (d === undefined) return l;
             return {
               ...l,
-              delaySec: d,
+              ...(l.inSec !== undefined ? { inSec: d } : { delaySec: d }),
               // Ensure staggered layers have a visible entrance if previously set to 'none'
               entrance:
                 mode !== 'simultaneous' && l.entrance === 'none'
@@ -1968,7 +1980,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           });
 
           const maxFinish = updatedLayers.reduce(
-            (mx, l) => Math.max(mx, (l.delaySec ?? 0) + (l.entranceDurationSec ?? 0.55)),
+            (mx, l) => Math.max(mx, layerStartSec(l) + (l.entranceDurationSec ?? 0.55)),
             0.6
           );
           const safeDuration = Math.min(

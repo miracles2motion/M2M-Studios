@@ -4,7 +4,7 @@ import { applyStudioEdits } from '../ai/studioEdits';
 import { dealBriefMascot, draftCreativeBrief } from '../ai/creativeBrief';
 import { scoreLaunchTraits } from '../ai/launchTraits';
 import { evaluateBeatMotion } from '../stage/motionEvaluator';
-import { motionDocSchema, type MotionDoc } from '../types/motionDoc';
+import { aspectRatioValue, motionDocSchema, type MotionDoc } from '../types/motionDoc';
 
 const baseDoc = (): MotionDoc => motionDocSchema.parse({
   title: 'Rig Test',
@@ -110,15 +110,19 @@ describe('Phase 8 stamping & agent ops', () => {
   });
 
   it('3D instances stamp as a single anchor; setRigPose re-poses in place', () => {
-    let doc = applyStudioEdits(baseDoc(), [{ operation: 'setRig', targetIds: ['b2'], options: { rig: { rigId: 'desk-lamp', dimension: '3d', poseId: 'rest' } } }]);
+    let doc = applyStudioEdits(baseDoc(), [{ operation: 'setRig', targetIds: ['b2'], options: { rig: { rigId: 'desk-lamp', dimension: '3d', poseId: 'rest', inSec: 0.8, outSec: 2.4 } } }]);
     const anchors = doc.beats[1].layers.filter((l) => l.kind === 'rig_anchor');
     expect(anchors).toHaveLength(1);
     expect(anchors[0].rig?.dimension).toBe('3d');
+    expect(anchors[0].inSec).toBe(0.8);
+    expect(anchors[0].outSec).toBe(2.4);
     doc = applyStudioEdits(doc, [{ operation: 'setRigPose', targetIds: [anchors[0].id], options: { rig: { poseId: 'lookAt', clipId: 'scan' } } }]);
     const after = doc.beats[1].layers.filter((l) => l.kind === 'rig_anchor');
     expect(after).toHaveLength(1);
     expect(after[0].rig?.poseId).toBe('lookAt');
     expect(after[0].rig?.clipId).toBe('scan');
+    expect(after[0].inSec).toBe(0.8);
+    expect(after[0].outSec).toBe(2.4);
   });
 
   it('defineRig registers a custom skeleton that setRig can then stamp', () => {
@@ -182,6 +186,21 @@ describe('Desk lamp silhouette (export 11: the folded blob)', () => {
     // Base sits at x=0 in rig space; a folded lamp keeps the head near x=0.
     expect(Math.abs(fk.head.x)).toBeGreaterThan(6);
     expect(fk.head.y).toBeLessThan(fk.base.y - 40); // and well above the base
+  });
+
+  it('stamps 2D rig offsets in square-pixel units across portrait, square and landscape', () => {
+    const character = BUILTIN_RIGS.find((r) => r.id === 'soft-character')!;
+    const ratios = ['9:16', '1:1', '16:9'] as const;
+    const positions = ratios.map((aspectRatio) => {
+      const layers = buildRigLayers('beat-1', character, { dimension: '2d', widthPct: 40, x: 50, y: 50, aspectRatio });
+      const root = layers.find((layer) => layer.id.endsWith('-root'))!;
+      const eye = layers.find((layer) => layer.id.endsWith('-p-eyesPart'))!;
+      return { root, eye, ratio: aspectRatioValue(aspectRatio) };
+    });
+    for (const { root, eye, ratio } of positions) {
+      expect((eye.y - root.y) / ratio).toBeCloseTo((positions[1].eye.y - positions[1].root.y) / positions[1].ratio, 4);
+      expect(eye.x - root.x).toBeCloseTo(positions[1].eye.x - positions[1].root.x, 4);
+    }
   });
 
   it('drops cross-family clip references instead of stamping dead clips', () => {

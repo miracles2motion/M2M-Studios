@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.08.31 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.08.33 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.33** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -32,9 +32,11 @@ Import guide (for the human, plain text): https://m2m-studios.vercel.app/docs/m2
 M2M Studio is a browser-based, cinema-grade **motion graphics and explainer
 film studio**. A film is not rendered video frames — it is a structured
 document (a "MotionDoc") made of **beats** (scenes), and each beat is made of
-**layers** (text, metrics, widgets, shapes, vectors, logos, 3D models, rigged
-characters) placed on a normalized stage, animated with entrances, cameras,
-keyframes and sound, then played back or exported to real MP4 in the browser.
+**layers** (text, metrics, widgets, shapes, vectors, logos, procedural 3D,
+and rig anchors; a human-supplied GLB can also be used) placed on a normalized
+stage, animated
+with entrances, cameras, keyframes and sound, then played back or exported to
+real MP4 in the browser.
 
 Because a film is pure JSON data, **you can author a complete film without
 ever opening the app**. The human pastes/imports your JSON, presses play, and
@@ -44,7 +46,7 @@ can keep editing everything visually afterwards.
 
 - Launch films, product explainers, hackathon/pitch films, social ads,
   kinetic-typography pieces, data stories, countdown/announcement films.
-- Formats: `9:16`, `4:5`, `1:1`, `5:4`, `4:3`, `16:9` at 720p–2160p, 24/30/60 fps.
+- Formats: `9:16`, `4:5`, `1:1`, `5:4`, `4:3`, `16:9` at 240p–2160p (short-axis tiers), 24/30/60 fps.
 - Huge display typography with word/letter entrances, typewriter, scramble
   decode, highlight sweeps, marker highlights behind headlines.
 - Animated numbers that actually count: formatted money (`$100,000+`),
@@ -56,8 +58,11 @@ can keep editing everything visually afterwards.
   animation — grouped into cards, pills, badges and UI components.
 - Cameras that move: push-in, pull-out, pans, tilts, orbits, handheld,
   dolly-zoom — varied across beats like a real edit.
-- 3D tactile dioramas (clay orbs, domino chains, vaults, coin stacks, rockets,
-  extruded 3D text) and rigged 2D/3D characters with poses and animation clips.
+- Camera depth, 3D background worlds, and rigged 2D/3D characters are available
+  where appropriate. Foreground 3D supports bounded procedural primitives,
+  validated face decals and deterministic voxel swarms, plus real GLBs supplied
+  by the human. Legacy catalog presets, 3D-text/widget lookalikes and arbitrary
+  mesh payloads remain unsupported.
 - Sound design: music beds, per-layer sound cues (taps, whooshes, chimes),
   and AI voiceover narration per beat with selectable voices and styles.
 - Brand kits: custom accent colours, ink/paper colours, uploaded logos.
@@ -92,7 +97,9 @@ whatever you were given; never guess field names you have not seen.
 ## 5. What M2M is not
 
 - Not a video editor for footage: no video-file layers. Film = designed layers,
-  text, vectors, widgets, 3D dioramas, rigs, narration and music.
+  text, vectors, widgets, rigs, narration, music and bounded procedural 3D.
+  Legacy foreground catalog presets are retired; arbitrary mesh bytes are not
+  accepted, and `CustomGlb` requires a real human-uploaded model.
 - Not a place to embed external URLs as artwork: vector colours must be CSS
   colours; path data must be real SVG path data within budget.
 - Narration is spoken words only — never put stage directions ("Music only,
@@ -107,12 +114,17 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.33** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
 complete authoring contract. Do not invent fields or enum values: anything
-not listed here will fail validation or be ignored.
+not listed here will fail validation or be ignored. Legacy foreground catalog
+assemblies, 3D-widget lookalikes, and `typography.enableText3DHero: true` are
+rejected. The approved bounded foreground scope includes typed `Primitive3D`
+shapes, validated six-face decals, and deterministic `VoxelSwarm3D`; see §3.2.
+`CustomGlb` still requires a human-uploaded model. Arbitrary AI-authored mesh
+payloads and generic 3D duplicators are not supported.
 
 Companion files:
 - Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
@@ -133,12 +145,12 @@ Companion files:
 5. `z` is stage depth/order: higher = closer to camera / in front. Background
    pieces get low `z`, labels above their backgrounds get higher `z`.
 6. Enums are exact and case-sensitive. Copy them verbatim from this spec.
-7. Numeric ranges in this spec are **hard** (e.g. `widthPct` 8–96, beat
-   `durationSec` 1–30, `x/y` −30…130). Small dots/nodes sit at the 8 floor;
-   full-bleed art is 96 wide and offset via `x/y`. The importer mercifully
-   clamps near-miss widths/durations/timings into range instead of
-   rejecting the film — but enums, structure and unknown fields are never
-   healed, so stay inside every documented range.
+7. Numeric ranges in this spec are **hard** (e.g. `widthPct` 0.5–96, beat
+   `durationSec` 1–30, `x/y` −30…130). Small dots/nodes and generated 2D
+   `rig_part` details may use the 0.5% width floor; full-bleed art is 96 wide
+   and offset via `x/y`. The importer clamps supported near-miss widths,
+   durations and timings into range, but enums, structure and unknown fields
+   are not healed. Stay inside every documented range.
 
 ---
 
@@ -162,7 +174,7 @@ Companion files:
 
 ### 1.1 `format`
 `aspectRatio`: `9:16` · `4:5` · `1:1` · `5:4` · `4:3` · `16:9` ·
-`resolutionTier`: `720p` · `1080p` · `1440p` · `2160p` ·
+`resolutionTier`: `240p` · `480p` · `720p` · `1080p` · `1440p` · `2160p` (short-axis; long axis rounded to even pixels) ·
 `fps`: `24` · `30` · `60` · `posterizeFps`: `0` · `8` · `12` · `seamlessLoop`: boolean
 
 ### 1.2 `background`
@@ -180,7 +192,9 @@ Companion files:
 ### 1.3 `typography`
 - `archetype`: `precisionGrotesk` (sharp grotesque, default for tech) · `geometricModern` · `editorialAuthority` · `swissKinetic` · `humanistCreator` · `systemsMono`
 - `entranceMode`: `wordBlurRise` · `editorialMaskSlide` · `scaleSnapLock` · `focusPull`
-- `enableText3DHero` bool — render hero headlines as beveled 3D text.
+
+The legacy beveled 3D text hero toggle is retired; imports containing it set to
+`true` are rejected.
 
 ### 1.4 `audio`
 - `sfxEnabled` bool, `soundPack`: `warmTactile` · `cleanGlass` · `editorialAnalog` · `silent`
@@ -189,12 +203,13 @@ Companion files:
 - `ttsVoice`: `onyx` `nova` `alloy` `sage` `echo` `coral` `ash` `fable` `shimmer` `aria` `brian` `emma` `ryan` `sonia` `william` `ezinne`
 - `ttsEngine`: `auto` · `studioNeural` · `browserSystem` · `byokCloud`
 - `voiceStyle`: `natural` · `cinematic` · `energetic` · `calm` · `documentary`
-- `voiceRate` 0.65–1.45, `voicePitch` −6…6, `voiceBreathPause` 0.4–1.8 (pause between narrated beats), `voiceAutoSyncEnabled` bool (stretch beat timing to narration)
+- `voiceRate` 0.65–1.45, `voicePitch` −6…6, `voiceBreathPause` 0.4–1.8 (pause between narrated beats), `voiceAutoSyncEnabled` bool (when true, beat timing may be adjusted to fit narration; false preserves the authored beat durations as hard playback/export caps).
+- With auto-sync off, decoded voice clips are clipped at their beat boundary and browser speech is stopped at the boundary; an overlong line may be cut short. Fit each line to its authored beat or enable auto-sync when a complete line matters more than exact runtime.
 - Music direction: `musicVolume` 0–1, `musicFadeInSec`/`musicFadeOutSec` 0–8, `musicFadeCurve`: `sCurve` `linear` `cinematicSwell`, `beatTransitionStyle`: `none` `subtleDip` `riserSwell`, `transitionSfxEnabled`/`autoLayerSfxEnabled`/`elementSfxEnabled` bools, `sfxVolume` 0–1, `metronomeEnabled` bool.
 - Intent & human-finished fields: `musicSearchQuery` / `sfxSearchQuery` (≤120 chars — describe the track you want; the human picks it in Audio Studio), `openverseMusicUrl` + `openverseMusicTitle` (**only** when the human hands you the exact CC0 URL — never invent one), `customTransitionSfxUrl`/`customTransitionSfxTitle` (same rule). `customMusicDataUrl` is upload-only — never emit it.
 
 ### 1.5 `brandKit`
-`{ id: "custom", name, accent, secondary, inkDark, inkLight, paperWarm, stageDark, warningAmber }` — all colours are CSS hex like `#84CC16`. Text `colorTone` resolves against these: `primary`→ink on the current ground, `accent`→`accent`, `secondary`→muted ink, `custom`→the layer's `customColor`.
+`{ id: "custom", name, accent, secondary, inkDark, inkLight, paperWarm, stageDark, warningAmber }` — all colours are CSS hex like `#84CC16`. Text `colorTone` selects `primary` (theme ink), `accent`, `secondary` (muted ink), or `custom` (the layer's `customColor`). Explicit `colorTone: "custom"` preserves its authored `customColor` literally in live stage and Canvas export; the engine does not sample the local card/phone surface. Choose a custom hex with sufficient contrast against the actual local surface.
 
 ---
 
@@ -216,7 +231,7 @@ Companion files:
 | `beatVoice` | ttsVoice enum | Optional per-beat voice override. |
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
 | `camera` | object | See §2.2 |
-| `staggerMode` | enum | `manual` (honour `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
+| `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
 | `staggerStepSec` | number | Step for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
@@ -250,12 +265,15 @@ Common fields (defaults in brackets):
 | `layerRole` | enum | `content` (reads) · `background` · `decoration` · `component` (part of a grouped card/pill) |
 | `x`, `y` | −30…130 [50] | Centre position, stage %. |
 | `z` | −240…240 [0] | Depth/front order. Labels > their backgrounds. |
-| `widthPct` | 8–96 [82] | Width, % of stage width. |
-| `heightScale` | 0.4–3 [1] | Height multiplier. |
+| `widthPct` | 0.5–96 [82] | Width, % of stage width. Small details and generated `rig_part` layers may reach 0.5. |
+| `heightScale` | 0.1–3 [1] | Multiplies the layer kind's native height/geometry; not a universal `heightPx = widthPx × heightScale` formula. See §3.2. |
 | `scale` | 0.25–3.5 [1], `rotationDeg` −180…180, `opacity` 0–1 | |
 | `entrance` | enum §3.1 [wordBlurRise] | How it arrives. |
 | `easing` | enum | `auto` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` |
-| `entranceDurationSec` | 0.1–3.5 [0.55], `delaySec` 0–8 [0] | Stagger with `delaySec`. |
+| `entranceDurationSec` | 0.1–3.5 [0.55] | Entrance duration. |
+| `inSec` | 0–30 [0] | Optional beat-local start time; `inSec` wins over the legacy `delaySec` alias. |
+| `outSec` | 0–30, exclusive | Optional beat-local end time; must be later than the start and no later than `durationSec`. Exit animation runs immediately before it. |
+| `delaySec` | 0–8 [0], legacy | Backwards-compatible start-time alias for `inSec`; keep for older documents. |
 | `exitAnimation` | enum | `none` `fadeOut` `slideUpOut` `slideDownOut` `scaleShrinkOut` `blurDissolveOut` `zoomPopOut` |
 | `loopMotion` | enum | `none` `floatIdle` `pulseBreath` `pendulumSway` `marqueeLeft` `marqueeRight`; `loopSpeed` 0.1–4 |
 | `groupId` | string ≤64 | Groups layers into one component (card, pill). See design rules. |
@@ -280,6 +298,9 @@ Common fields (defaults in brackets):
 `align`: `left` `center` `right`; `fontSizeMu` 1.4–18 (hero ≈ 7–9, title ≈ 5.5–7,
 subtitle ≈ 3–3.8, caption ≈ 2.6–3.2, monoLabel ≈ 2–2.8); `fontWeight` 300–900;
 `colorTone`: `primary` `secondary` `accent` `custom` (+ `customColor` hex).
+For explicit `custom` text, the authored hex is preserved literally. The
+engine does not sample the local card/phone fill, so the author is responsible
+for choosing a color that contrasts with the actual surface.
 **Inline markup inside `text`** (rendered, use it for emphasis): wrap a word or
 phrase in `*asterisks*` for the brand-accent treatment, `~tildes~` for
 underline, and use `/` as an explicit line break, e.g.
@@ -297,7 +318,7 @@ Kinds: `TimelineKeyframes` `DualRailEasing` `StaggerBars` `JitterGrid`
 `ChatSequence` (`items` = messages) `FocusSpotlight` `ToggleChoice`
 `BarGrowth` (`items` labels + `values` 0–100) `SparklineTrend` (`values`)
 `CodeDiffWindow` `BentoRevealGrid` `LayeredStackFan` `DeviceFrameCard`
-`ClayDominoChain` `ExpressiveClayOrb` `Text3DMonument` `none`.
+`none`. Legacy 3D widget presets are retired and rejected by import; do not author them.
 Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 
 **`shape`** — `shapeKind`: `pillLine` `circleOrb` `frameBox` `arrowRight`
@@ -309,8 +330,13 @@ Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 `pie` `capsule` `diamond` `trapezoid` `parallelogram` `chevron` `cross`
 `cloud` `superellipse` `arrow`.
 Paint: `vectorFill` / `vectorStroke` = `{ kind: "none"|"solid"|"linearGradient"|"radialGradient", color, secondaryColor, angleDeg, opacity, stops: [{offset, color, opacity}] }` — colours are CSS colours (hex), never URLs.
-Geometry: `vectorViewBox` `"0 0 100 100"`, `vectorPathData` (for `path`, valid SVG path ≤24000 chars), `vectorCornerRadius`, `vectorPoints` (star/polygon), `vectorInnerRadius`, `vectorArcStart/End`, `vectorTurns`, `vectorWaves`, `vectorAmplitude`, `vectorStrokeWidth`, `vectorDashArray`, `vectorTrimStart/End` + `vectorTrimAnimated` (draw-on), `vectorRepeaterCopies` (+ rotation/scale/opacity-end), `vectorRoughness`, `vectorSeed`.
-Pills/badges: `roundedRectangle` with `vectorCornerRadius: 50` + a centred text layer, same `groupId`.
+Geometry: `vectorViewBox` `"0 0 100 100"`, `vectorPathData` (for `path`, valid SVG path ≤24000 chars), `vectorCornerRadius` (schema accepts 0–50; rounded-rectangle path uses viewBox units and caps at 35, while `capsule` uses its fixed 35-unit radius), `vectorPoints` (star/polygon), `vectorInnerRadius`, `vectorArcStart/End`, `vectorTurns`, `vectorWaves`, `vectorAmplitude`, `vectorStrokeWidth`, `vectorDashArray`, `vectorTrimStart/End` + `vectorTrimAnimated` (draw-on), `vectorRepeaterCopies` (+ rotation/scale/opacity-end), `vectorRoughness`, `vectorSeed`.
+
+Vector sizing and corner radius:
+- For Canvas export, the vector's untransformed width comes from `widthPct` of stage width. Its height is approximately `widthPx × (viewBoxHeight / viewBoxWidth) × heightScale`, before layer scale/rotation. Other layer kinds use their own sizing rules; `heightScale` is not a universal width-to-height formula. Keep it within the schema range 0.1–3 and check the actual aspect ratio and export.
+- `vectorCornerRadius` is geometry/viewBox space, **not** a percentage of the rendered pixel box or its shorter side. A non-1 `heightScale` can stretch rounded corners vertically. Use a modest value for device frames; values near 30–35 make a strongly rounded rectangle, and values above 35 do not enlarge the rounded-rectangle path. For pills, use `capsule` or a rounded rectangle at its effective maximum, then preview it with the final `heightScale`.
+
+Pills/badges: use `roundedRectangle` or `capsule` + a centred text layer, same `groupId`; do not treat `vectorCornerRadius: 50` as a radius equal to 50% of the rendered box.
 Advanced vector fields: `vectorFillRule`: `evenodd` `nonzero` (holes in paths);
 `vectorViewBox` `"minX minY w h"` — `vectorPathData` coordinates live in this
 space; `vectorNodeTypes`: `{ "0": "corner"|"smooth"|"symmetric" }` per path
@@ -329,10 +355,51 @@ slot, e.g. name `"LOGO SLOT — replace me"`, `logoCaption: "Drop logo in + Add"
 and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 `logoCaption` (≤80).
 
-**`model3d`** — `assembly3d`: `FocusCoreDome` `ClayDominoChain` `ExpressiveClayOrb` `SdfHardwarePod` `SdfMetaballSculpture` `SdfMonolithDevice` `Tower3DBars` `BouncingMarblesScatter` `Vault3DSafe` `BalanceScale3D` `MagnetAttract3D` `RocketStage3D` `ClockworkGears3D` `CoinStack3D` `FunnelDrop3D` `ToggleSwitch3D` `FloatingIslandPedestal` `ExtrudedText3D` `CustomGlb`;
-`material3d`: `pixarSoftClay` `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft`;
-`text3dContent` (for ExtrudedText3D/Text3DMonument), `extrudeDepth` 0.1–2.5, `bevelSize` 0–0.4, `roughness3d`/`metalness3d` 0–1, `rot3dX`/`rot3dY` −180…180 (rest pose), `spinSpeed` −3…3 (continuous turntable), `squashIntensity` 0–1 (jelly squash), `rimTint` (CSS colour rim light), `castShadow3d` bool.
-`CustomGlb` needs `glbDataUrl` from a human upload — never invent it; use a procedural assembly instead.
+**`model3d`** supports three bounded assembly modes:
+
+- `assembly3d: "Primitive3D"`: `primitiveShape` = `roundedCube` `sphere`
+  `cylinder` `coin` `torus` `capsule` `plane` `phone`; `primitiveColor` and
+  `emissiveColor` are `#RRGGBB`; `material3d` = `pixarSoftClay`
+  `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft`;
+  `bevelRadius` 0–0.6, `emissiveIntensity` 0–2, `transmission` 0–1.
+- `faceDecals` is an object with at most six keys from `front` `back` `left`
+  `right` `top` `bottom`. Each decal has `kind`: `text` `icon` or `path`;
+  text is non-empty and ≤40 characters, icon slugs are limited to
+  `lucide:send` `lucide:check` `lucide:trending-up` `lucide:sparkles`
+  `lucide:arrow-right` `brand:solana` `brand:ethereum` `brand:usdc`, and path
+  data must be a valid SVG path ≤24,000 characters. `color` and optional
+  `backgroundColor` use six-digit hex; `scale` is 0.1–0.9.
+- `assembly3d: "VoxelSwarm3D"`: `particleCount` 1–300,
+  `particleShape3d`: `cube` `sphere` `coin`, `particlePalette`: 1–8 hex colors,
+  `swarmFormation`: `wave` `vortex` `grid` `sphere` `explode`
+  `coalesceToTarget`, `swarmTargetShape` uses the `primitiveShape` enum, and
+  `formationProgress` is 0–1. `formationProgress` may be keyframed.
+- `assembly3d: "CustomGlb"` requires a real self-contained model uploaded by
+  the human. Never invent GLB data. The editor can position, orient and animate
+  an uploaded model with normal layer transforms, `rot3dX`/`rot3dY`, `spinSpeed`
+  and `castShadow3d`. Arbitrary AI-authored mesh payloads and generic 3D
+  duplicators are not supported. The `threeWorld` background family and rig
+  anchors are separate supported 3D systems.
+
+Example primitive with a registered text decal:
+```json
+{ "id": "b1-coin", "kind": "model3d", "assembly3d": "Primitive3D",
+  "primitiveShape": "coin", "primitiveColor": "#6C4CF1",
+  "material3d": "brushedMetal",
+  "faceDecals": { "front": { "kind": "text", "text": "M2M",
+    "color": "#FFFFFF", "scale": 0.55 } } }
+```
+Example coalescing swarm (animate the same channel with `motionKeyframes`):
+```json
+{ "id": "b1-swarm", "kind": "model3d", "assembly3d": "VoxelSwarm3D",
+  "particleCount": 120, "particleShape3d": "cube",
+  "swarmFormation": "coalesceToTarget", "swarmTargetShape": "coin",
+  "formationProgress": 0,
+  "motionKeyframes": [
+    { "id": "form-start", "timeSec": 0, "channel": "formationProgress", "value": 0, "easing": "linear" },
+    { "id": "form-end", "timeSec": 2, "channel": "formationProgress", "value": 1, "easing": "easeInOut" }
+  ] }
+```
 
 ---
 
@@ -342,7 +409,7 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   pills: background part then label part, same `groupId`, label centred on
   its background, label `z` higher) → hero text/metric (high `z`).
 - One idea per beat. 4–8 layers per beat is rich; 15+ needs care.
-- Stagger `delaySec` in reading order (0, 0.15, 0.35, 0.6…).
+- Stagger `inSec` in reading order (0, 0.15, 0.35, 0.6…); `delaySec` is the legacy alias.
 - Full rules: m2m-design-rules.txt.
 
 ## 5. Advanced motion (optional)
@@ -350,13 +417,12 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 - `motionKeyframes`: `[{ id, timeSec (0–30, within beat), channel, value, easing }]`,
   channels: `x` `y` `scale` `rotationDeg` `opacity` `widthPct` `vectorTrimStart`
   `vectorTrimEnd` `vectorRepeaterCopies` `vectorStrokeWidth` `morphProgress`
-  `rot3dX` `rot3dY` `zDepth`. Ids unique per layer.
+  `rot3dX` `rot3dY` `zDepth` `formationProgress`. Ids unique per layer.
 - `motionModifiers`: `[{ id, kind: "oscillate"|"pulse"|"spin"|"drift"|"bounce", channel: "x"|"y"|"scale"|"rotationDeg"|"opacity", amplitude, frequencyHz, phaseDeg, seed }]`.
 - `pathMotion`: `{ pathLayerId (same beat), startSec, durationSec, startProgress, endProgress, orientToPath, easing }`.
 - Parenting: `parentLayerId` (another layer in the same beat) + `parentFollow: { rotation, scale }` — the child rides the parent's transform (rig parts use this; also handy for a label glued to a moving card). No cycles; a layer cannot parent itself.
 - `pathMorph`: `{ targetPathData, progress 0–1, samplePoints }` on a `path` vector — morphs the path toward the target; animate `morphProgress` with keyframes.
 - `motionTarget`: `{ dxPct, dyPct, dScale, dRotDeg }` — simple whole-beat drift; prefer explicit keyframes when timing matters.
-- `puppetWarp` −1…1 on widgets — a playful skew/warp amount for card widgets.
 - Word timing: `wordTimingsSec` (seconds from entrance start) +
   `wordTimingSource: "estimated"|"provider"` on text layers — only when you
   truly have timings; never fabricate "provider" timings.
@@ -378,6 +444,16 @@ Anchor shape (position/size on the anchor become the character's):
            "poseId": "wave", "clipId": "sway", "jointAngles": {} } }
 ```
 `dimension: "3d"` renders the same family as a procedural 3D hierarchy.
+Optional `inSec`/`outSec` on the anchor time the whole rig; generated 2D
+parts inherit the same lifetime.
+
+**2D rig sizing/aspect:** generated `rig_part` width has a 0.5% floor, so
+very tiny details can still clamp at that minimum. Rig offsets are mapped in
+square-pixel units using the selected format ratio so intended dimensions
+remain consistent across `1:1`, `9:16`, and `16:9`. Preview the result at the
+target ratio as with any composition; the old 8% floor and equal-stage-percent
+offset limitation are fixed.
+
 Unknown pose/clip ids fall back to rest — still copy ids exactly:
 
 | Rig id | Kind | Poses | Clips |

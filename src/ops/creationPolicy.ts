@@ -3,12 +3,13 @@ import type { MotionDoc, StageLayer } from '../types/motionDoc';
 export const RETIRED_WIDGETS = new Set(['ClayDominoChain', 'ExpressiveClayOrb', 'Text3DMonument']);
 
 export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'>): boolean {
-  return layer.kind === 'model3d' ? layer.assembly3d !== 'CustomGlb' : layer.kind === 'widget' && RETIRED_WIDGETS.has(layer.widgetKind ?? '');
+  return layer.kind === 'model3d'
+    ? !['CustomGlb', 'Primitive3D', 'VoxelSwarm3D'].includes(layer.assembly3d ?? '')
+    : layer.kind === 'widget' && RETIRED_WIDGETS.has(layer.widgetKind ?? '');
 }
 
 export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUserUploads = false): void {
   if (next.beats.length > Math.max(128, base.beats.length)) throw new Error('Create at most 128 beats in a new film.');
-  const old = new Map(base.beats.flatMap((beat) => beat.layers).map((layer) => [layer.id, layer]));
   const uploads = new Set(base.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl));
   const ids = new Set<string>(); const beats = new Set<string>();
   for (const beat of next.beats) {
@@ -17,9 +18,9 @@ export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUser
     for (const layer of beat.layers) {
       if (ids.has(layer.id)) throw new Error(`Duplicate layer ID: ${layer.id}`);
       ids.add(layer.id);
-      const prior = old.get(layer.id);
-      if (isRetiredAsset(layer) && (!prior || layer.kind !== prior.kind || layer.assembly3d !== prior.assembly3d || layer.widgetKind !== prior.widgetKind)) throw new Error('Built-in 3D objects are retired from new authoring. Draw original vector artwork or reuse a user-uploaded GLB asset. Existing saved objects remain playable.');
-      if (layer.kind === 'model3d' && layer.assembly3d === 'CustomGlb' && (!layer.glbDataUrl || !uploads.has(layer.glbDataUrl) && !(allowUserUploads && layer.glbDataUrl.startsWith('data:')))) throw new Error('A 3D layer must reference a GLB already uploaded by the user. Upload a model in Add before asking the agent to use it.');
+      if (isRetiredAsset(layer)) throw new Error('Unsupported foreground 3D assembly. Use an approved procedural primitive or voxel swarm, an existing rig, or a human-uploaded GLB.');
+      if (layer.kind === 'model3d' && layer.assembly3d === 'CustomGlb' && (!layer.glbDataUrl || !uploads.has(layer.glbDataUrl) && !(allowUserUploads && layer.glbDataUrl.startsWith('data:')))) throw new Error('A CustomGlb layer must reference a GLB already uploaded by the user. Upload a model in Add before asking the agent to use it.');
+      if (layer.kind === 'model3d' && layer.assembly3d !== 'CustomGlb' && layer.glbDataUrl) throw new Error('Only a user-uploaded CustomGlb layer may contain GLB bytes. Procedural primitives and swarms do not accept external assets.');
     }
   }
 }

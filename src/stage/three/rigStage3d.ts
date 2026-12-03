@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import type { RigDefinition, StageLayer } from '../../types/motionDoc';
 import { evaluateRigJointAngles } from '../../ai/rigLibrary';
 import { createStudio3DMaterial } from './materials3d';
+import { layerStartSec } from '../layerTiming';
 
 /**
  * Phase 8 — procedural Three.js incarnation of a RigDefinition. Shared by the
  * live ThreeVolumetricStage and the export engine's Three rig so a posed rig
  * renders identical frames in preview and export. Native 3D here is
- * procedural (code-authored joints/parts the agent can pose); GLB stays
- * import-only via the existing diorama path.
+ * procedural (code-authored joints/parts the agent can pose); uploaded GLB
+ * models use the separate uploadedGlb helper and are not procedural assets.
  */
 
 const slotColor = (def: RigDefinition, slot: string): string => slot === 'belly' ? def.belly : slot === 'accent' ? def.accent : slot === 'ink' ? def.ink : slot === 'paper' ? '#FFFFFF' : def.body;
@@ -57,7 +58,7 @@ export function buildRigGroup3d(def: RigDefinition, materialPreset: StageLayer['
     mesh.name = `part:${part.id}`;
     mesh.position.set(part.offsetX / 28, -part.offsetY / 28, (part.offsetZ ?? 0) / 28);
     mesh.rotation.z = THREE.MathUtils.degToRad(-(part.restRotDeg ?? 0));
-    if (part.shape2d === 'blob' || part.primitive3d === 'sphere') mesh.scale.y = Math.max(0.3, part.heightScale);
+    if (part.shape2d === 'blob' || part.primitive3d === 'sphere') mesh.scale.y = Math.max(0.1, part.heightScale);
     mesh.castShadow = true;
     parent.add(mesh);
   }
@@ -66,7 +67,7 @@ export function buildRigGroup3d(def: RigDefinition, materialPreset: StageLayer['
 
 /** Pose the hierarchy at a beat-local time (pose → clip → overrides, limits clamped). */
 export function poseRigGroup3d(group: THREE.Group, def: RigDefinition, layer: StageLayer, timeSec: number): void {
-  const angles = evaluateRigJointAngles(def, { poseId: layer.rig?.poseId, clipId: layer.rig?.clipId, jointAngles: layer.rig?.jointAngles ?? {} }, Math.max(0, timeSec - (layer.delaySec ?? 0)));
+  const angles = evaluateRigJointAngles(def, { poseId: layer.rig?.poseId, clipId: layer.rig?.clipId, jointAngles: layer.rig?.jointAngles ?? {} }, Math.max(0, timeSec - layerStartSec(layer)));
   for (const joint of def.joints) {
     const object = group.getObjectByName(`joint:${joint.id}`);
     if (object) object.rotation.z = THREE.MathUtils.degToRad(-((joint.restRotDeg ?? 0) + (angles[joint.id] ?? 0)));

@@ -1,6 +1,6 @@
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.33** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -23,9 +23,11 @@ Import guide (for the human, plain text): https://m2m-studios.vercel.app/docs/m2
 M2M Studio is a browser-based, cinema-grade **motion graphics and explainer
 film studio**. A film is not rendered video frames — it is a structured
 document (a "MotionDoc") made of **beats** (scenes), and each beat is made of
-**layers** (text, metrics, widgets, shapes, vectors, logos, 3D models, rigged
-characters) placed on a normalized stage, animated with entrances, cameras,
-keyframes and sound, then played back or exported to real MP4 in the browser.
+**layers** (text, metrics, widgets, shapes, vectors, logos, procedural 3D,
+and rig anchors; a human-supplied GLB can also be used) placed on a normalized
+stage, animated
+with entrances, cameras, keyframes and sound, then played back or exported to
+real MP4 in the browser.
 
 Because a film is pure JSON data, **you can author a complete film without
 ever opening the app**. The human pastes/imports your JSON, presses play, and
@@ -35,7 +37,7 @@ can keep editing everything visually afterwards.
 
 - Launch films, product explainers, hackathon/pitch films, social ads,
   kinetic-typography pieces, data stories, countdown/announcement films.
-- Formats: `9:16`, `4:5`, `1:1`, `5:4`, `4:3`, `16:9` at 720p–2160p, 24/30/60 fps.
+- Formats: `9:16`, `4:5`, `1:1`, `5:4`, `4:3`, `16:9` at 240p–2160p (short-axis tiers), 24/30/60 fps.
 - Huge display typography with word/letter entrances, typewriter, scramble
   decode, highlight sweeps, marker highlights behind headlines.
 - Animated numbers that actually count: formatted money (`$100,000+`),
@@ -47,8 +49,11 @@ can keep editing everything visually afterwards.
   animation — grouped into cards, pills, badges and UI components.
 - Cameras that move: push-in, pull-out, pans, tilts, orbits, handheld,
   dolly-zoom — varied across beats like a real edit.
-- 3D tactile dioramas (clay orbs, domino chains, vaults, coin stacks, rockets,
-  extruded 3D text) and rigged 2D/3D characters with poses and animation clips.
+- Camera depth, 3D background worlds, and rigged 2D/3D characters are available
+  where appropriate. Foreground 3D supports bounded procedural primitives,
+  validated face decals and deterministic voxel swarms, plus real GLBs supplied
+  by the human. Legacy catalog presets, 3D-text/widget lookalikes and arbitrary
+  mesh payloads remain unsupported.
 - Sound design: music beds, per-layer sound cues (taps, whooshes, chimes),
   and AI voiceover narration per beat with selectable voices and styles.
 - Brand kits: custom accent colours, ink/paper colours, uploaded logos.
@@ -83,7 +88,9 @@ whatever you were given; never guess field names you have not seen.
 ## 5. What M2M is not
 
 - Not a video editor for footage: no video-file layers. Film = designed layers,
-  text, vectors, widgets, 3D dioramas, rigs, narration and music.
+  text, vectors, widgets, rigs, narration, music and bounded procedural 3D.
+  Legacy foreground catalog presets are retired; arbitrary mesh bytes are not
+  accepted, and `CustomGlb` requires a real human-uploaded model.
 - Not a place to embed external URLs as artwork: vector colours must be CSS
   colours; path data must be real SVG path data within budget.
 - Narration is spoken words only — never put stage directions ("Music only,

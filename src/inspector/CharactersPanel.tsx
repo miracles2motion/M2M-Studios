@@ -66,7 +66,7 @@ export const CharactersPanel: React.FC = () => {
     commit(`Stamped ${family.name} (${dimension.toUpperCase()}) on ${beat.displayName || beat.id}`, (current) => {
       const next = structuredClone(current);
       const target = next.beats.find((b) => b.id === beat.id)!;
-      const generated = buildRigLayers(beat.id, def, { dimension, poseId: poseId || undefined, clipId: clipId || undefined, jointAngles });
+      const generated = buildRigLayers(beat.id, def, { dimension, poseId: poseId || undefined, clipId: clipId || undefined, jointAngles, aspectRatio: activeProject.doc.format.aspectRatio });
       target.layers = [...target.layers.filter((l) => l.groupId !== `rig:${family.id}`), ...generated];
       return next;
     }, `${beat.id}-rig-${family.id}-root`);

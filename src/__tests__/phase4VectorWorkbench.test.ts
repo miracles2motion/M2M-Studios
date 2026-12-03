@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addLineNodeAfter, closeVectorPath, compoundVectorPaths, convertVectorNodeType, countVectorAnchors, deleteVectorNode, flipVectorPath, joinVectorPaths, listVectorNodes, moveVectorHandle, moveVectorNode, normalizeVectorPath, openVectorPath, pencilPointsToPath, reverseVectorPath, setSymmetricVectorHandle, simplifyVectorPath, splitVectorPathAtNode, parseVectorViewBox, rotateVectorPath, vectorPrimitiveToPath } from '../vector/pathEditing';
+import { stageLayerSchema } from '../types/motionDoc';
 
 describe('Phase 4 — Vector Path Workbench foundation', () => {
   const square = 'M 10 20 L 30 20 L 30 40 L 10 40 Z';
@@ -25,6 +26,19 @@ describe('Phase 4 — Vector Path Workbench foundation', () => {
     expect(countVectorAnchors(vectorPrimitiveToPath('star', 5, 0.48))).toBeGreaterThanOrEqual(10);
     expect(vectorPrimitiveToPath('roundedRectangle')).toContain('Q');
     expect(vectorPrimitiveToPath('spiral')).toContain(' L ');
+  });
+
+  it('defines vector corner radius in viewBox units and permits sleek 0.1 height stretches', () => {
+    const radius8 = vectorPrimitiveToPath('roundedRectangle', 5, 0.48, 8);
+    const radius22 = vectorPrimitiveToPath('roundedRectangle', 5, 0.48, 22);
+    const capped = vectorPrimitiveToPath('roundedRectangle', 5, 0.48, 50);
+    expect(radius8).toContain('M 18 15 H 82 Q 90 15 90 23');
+    expect(radius22).toContain('M 32 15 H 68 Q 90 15 90 37');
+    expect(capped).toContain('M 45 15 H 55 Q 90 15 90 50');
+    expect(stageLayerSchema.parse({ id: 'sleek-pill', kind: 'vector', widthPct: 0.5, heightScale: 0.1 }).heightScale).toBe(0.1);
+    expect(stageLayerSchema.parse({ id: 'max-bounds', kind: 'vector', widthPct: 96, heightScale: 3 })).toMatchObject({ widthPct: 96, heightScale: 3 });
+    expect(() => stageLayerSchema.parse({ id: 'too-short', kind: 'vector', heightScale: 0.09 })).toThrow();
+    expect(() => stageLayerSchema.parse({ id: 'too-tall', kind: 'vector', heightScale: 3.01 })).toThrow();
   });
 
   it('edits anchors, Bezier handles, closure, and node deletion without rasterizing', () => {

@@ -251,10 +251,10 @@
           "layerRole": "component",
           "groupId": "g-pill-code",
           "vectorPrimitive": "roundedRectangle",
-          "vectorCornerRadius": 50,
+          "vectorCornerRadius": 35,
           "vectorFill": {
             "kind": "solid",
-            "color": "#111208"
+            "color": "#FACC15"
           },
           "x": 36,
           "y": 62,
@@ -280,7 +280,7 @@
           "fontSizeMu": 2.6,
           "fontWeight": 700,
           "colorTone": "custom",
-          "customColor": "#FAFAF5",
+          "customColor": "#111208",
           "entrance": "dropBounce",
           "delaySec": 0.5
         },
@@ -291,7 +291,7 @@
           "layerRole": "component",
           "groupId": "g-pill-design",
           "vectorPrimitive": "roundedRectangle",
-          "vectorCornerRadius": 50,
+          "vectorCornerRadius": 35,
           "vectorFill": {
             "kind": "solid",
             "color": "#84CC16"

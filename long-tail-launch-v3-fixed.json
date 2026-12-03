@@ -1,0 +1,2281 @@
+{
+  "title": "Long Tail \u2014 Solana Hackathon Launch v3",
+  "templateId": "blank",
+  "renderMode": "hybridCinema",
+  "format": {
+    "aspectRatio": "1:1",
+    "resolutionTier": "1080p",
+    "fps": 30,
+    "seamlessLoop": true
+  },
+  "background": {
+    "family": "grid",
+    "preset": "swissHairlineGrid",
+    "stageMood": "warmPaper"
+  },
+  "typography": {
+    "archetype": "precisionGrotesk",
+    "entranceMode": "wordBlurRise"
+  },
+  "audio": {
+    "sfxEnabled": true,
+    "soundPack": "cleanGlass",
+    "musicEnabled": true,
+    "musicBed": "analogGroove",
+    "musicVolume": 0.35,
+    "bpm": 120,
+    "voiceoverEnabled": false,
+    "ttsVoice": "nova",
+    "voiceStyle": "energetic"
+  },
+  "brandKit": {
+    "id": "custom",
+    "name": "Long Tail",
+    "accent": "#84CC16",
+    "secondary": "#FACC15",
+    "inkDark": "#111208",
+    "inkLight": "#FAFAF5",
+    "paperWarm": "#F6F4EC",
+    "stageDark": "#0C0E08",
+    "warningAmber": "#D97706"
+  },
+  "constraints": {
+    "durationSec": 60,
+    "toleranceSec": 1
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "displayName": "Hook \u2014 reward the curve",
+      "durationSec": 4.0,
+      "layout": "solo",
+      "transitionOut": "whipPanDirectional",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "frontClean",
+        "move": "pushIn",
+        "moveAmount": 0.45
+      },
+      "layers": [
+        {
+          "id": "b1-curve",
+          "kind": "vector",
+          "name": "Long tail curve",
+          "layerRole": "background",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 2.0 6.0 L 3.39 27.27 L 4.78 40.42 L 6.17 49.37 L 7.57 55.87 L 8.96 60.81 L 10.35 64.68 L 11.74 67.81 L 13.13 70.4 L 14.52 72.56 L 15.91 74.4 L 17.3 75.99 L 18.7 77.38 L 20.09 78.59 L 21.48 79.67 L 22.87 80.63 L 24.26 81.49 L 25.65 82.27 L 27.04 82.98 L 28.43 83.63 L 29.83 84.22 L 31.22 84.76 L 32.61 85.26 L 34.0 85.73 L 35.39 86.16 L 36.78 86.56 L 38.17 86.93 L 39.57 87.28 L 40.96 87.61 L 42.35 87.91 L 43.74 88.2 L 45.13 88.48 L 46.52 88.73 L 47.91 88.98 L 49.3 89.21 L 50.7 89.43 L 52.09 89.64 L 53.48 89.83 L 54.87 90.02 L 56.26 90.2 L 57.65 90.37 L 59.04 90.54 L 60.43 90.7 L 61.83 90.85 L 63.22 90.99 L 64.61 91.13 L 66.0 91.26 L 67.39 91.39 L 68.78 91.51 L 70.17 91.63 L 71.57 91.74 L 72.96 91.85 L 74.35 91.96 L 75.74 92.06 L 77.13 92.16 L 78.52 92.26 L 79.91 92.35 L 81.3 92.44 L 82.7 92.52 L 84.09 92.61 L 85.48 92.69 L 86.87 92.77 L 88.26 92.84 L 89.65 92.92 L 91.04 92.99 L 92.43 93.06 L 93.83 93.13 L 95.22 93.19 L 96.61 93.26 L 98.0 93.32",
+          "vectorFill": {
+            "kind": "none"
+          },
+          "vectorStroke": {
+            "kind": "linearGradient",
+            "angleDeg": 0,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#84CC16",
+                "opacity": 1
+              },
+              {
+                "offset": 1,
+                "color": "#FACC15",
+                "opacity": 1
+              }
+            ]
+          },
+          "vectorStrokeWidth": 1.1,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 50,
+          "y": 74,
+          "z": 2,
+          "widthPct": 96,
+          "heightScale": 0.46,
+          "entrance": "none",
+          "delaySec": 0.3,
+          "entranceDurationSec": 1.8
+        },
+        {
+          "id": "b1-kicker",
+          "kind": "text",
+          "name": "Kicker",
+          "layerRole": "content",
+          "text": "LONG TAIL \u00d7 SOLANA",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 12,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "scrambleDecode",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b1-hero",
+          "kind": "text",
+          "name": "Hero headline",
+          "layerRole": "content",
+          "text": "Reward the whole curve.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 32,
+          "z": 12,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 8.4,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "wordStagger",
+          "delaySec": 0.25,
+          "soundCue": "softWhoosh",
+          "motionTarget": {
+            "dxPct": 0,
+            "dyPct": -1.2,
+            "dScale": 0.035,
+            "dRotDeg": 0
+          }
+        },
+        {
+          "id": "b1-sub",
+          "kind": "text",
+          "name": "Subtitle",
+          "layerRole": "content",
+          "text": "A Solana hackathon.",
+          "textRole": "subtitle",
+          "x": 50,
+          "y": 52,
+          "z": 10,
+          "widthPct": 66,
+          "align": "center",
+          "fontSizeMu": 3.4,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "delaySec": 1.3
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "shader",
+        "preset": "topographicSeismic",
+        "stageMood": "obsidianInk"
+      },
+      "isHero": true
+    },
+    {
+      "id": "beat-2",
+      "role": "premise",
+      "displayName": "Premise \u2014 the name",
+      "durationSec": 3.6,
+      "layout": "solo",
+      "transitionOut": "blurCrossfade",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "isometricLeft",
+        "move": "orbitRight",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b2-kicker",
+          "kind": "text",
+          "name": "Kicker",
+          "layerRole": "content",
+          "text": "SOLANA HACKATHON",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 12,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "scrambleDecode",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b2-logo3d",
+          "kind": "model3d",
+          "name": "Long Tail 3D wordmark",
+          "layerRole": "content",
+          "assembly3d": "ExtrudedText3D",
+          "text3dContent": "LONG TAIL",
+          "material3d": "brushedMetal",
+          "spinSpeed": 0.2,
+          "x": 50,
+          "y": 46,
+          "z": 10,
+          "widthPct": 86,
+          "entrance": "focusPull",
+          "delaySec": 0.2
+        },
+        {
+          "id": "b2-caption",
+          "kind": "text",
+          "name": "Caption",
+          "layerRole": "content",
+          "text": "Built for everyone on the curve.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 82,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 3,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 1.0
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "shader",
+        "preset": "volumetricGodRays",
+        "stageMood": "obsidianInk"
+      }
+    },
+    {
+      "id": "beat-3",
+      "role": "premise",
+      "displayName": "Premise \u2014 most crown one",
+      "durationSec": 3.0,
+      "layout": "solo",
+      "transitionOut": "splitColumnShutter",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "frontClean",
+        "move": "static",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b3-star",
+          "kind": "vector",
+          "name": "Single winner star",
+          "layerRole": "content",
+          "vectorPrimitive": "star",
+          "x": 50,
+          "y": 36,
+          "z": 6,
+          "widthPct": 20,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.1,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b3-hero",
+          "kind": "text",
+          "name": "Headline",
+          "layerRole": "content",
+          "text": "Most hackathons crown one.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 66,
+          "z": 12,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 8.2,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.5
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "dotMatrixMargin",
+        "stageMood": "warmPaper"
+      }
+    },
+    {
+      "id": "beat-4",
+      "role": "premise",
+      "displayName": "Premise \u2014 we crown the tail",
+      "durationSec": 3.4,
+      "layout": "solo",
+      "transitionOut": "focusRackDissolve",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "pullOut",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b4-bars",
+          "kind": "vector",
+          "name": "Long tail histogram",
+          "layerRole": "decoration",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 2.0 98 V 6.0 H 4.35 V 98 Z M 4.85 98 V 48.7 H 7.2 V 98 Z M 7.7 98 V 63.77 H 10.05 V 98 Z M 10.55 98 V 71.58 H 12.9 V 98 Z M 13.4 98 V 76.39 H 15.75 V 98 Z M 16.25 98 V 79.66 H 18.6 V 98 Z M 19.1 98 V 82.03 H 21.45 V 98 Z M 21.95 98 V 83.84 H 24.3 V 98 Z M 24.8 98 V 85.27 H 27.15 V 98 Z M 27.65 98 V 86.42 H 30.0 V 98 Z M 30.5 98 V 87.37 H 32.85 V 98 Z M 33.35 98 V 88.17 H 35.7 V 98 Z M 36.2 98 V 88.85 H 38.55 V 98 Z M 39.05 98 V 89.44 H 41.4 V 98 Z M 41.9 98 V 89.96 H 44.25 V 98 Z M 44.75 98 V 90.41 H 47.1 V 98 Z M 47.6 98 V 90.82 H 49.95 V 98 Z M 50.45 98 V 91.18 H 52.8 V 98 Z M 53.3 98 V 91.5 H 55.65 V 98 Z M 56.15 98 V 91.79 H 58.5 V 98 Z M 59.0 98 V 92.06 H 61.35 V 98 Z M 61.85 98 V 92.3 H 64.2 V 98 Z M 64.7 98 V 92.53 H 67.05 V 98 Z M 67.55 98 V 92.73 H 69.9 V 98 Z M 70.4 98 V 92.92 H 72.75 V 98 Z M 73.25 98 V 93.1 H 75.6 V 98 Z M 76.1 98 V 93.26 H 78.45 V 98 Z M 78.95 98 V 93.41 H 81.3 V 98 Z M 81.8 98 V 93.56 H 84.15 V 98 Z M 84.65 98 V 93.69 H 87.0 V 98 Z M 87.5 98 V 93.82 H 89.85 V 98 Z M 90.35 98 V 93.93 H 92.7 V 98 Z M 93.2 98 V 94.05 H 95.55 V 98 Z M 96.05 98 V 94.15 H 98.4 V 98 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "rgba(132,204,22,0.35)"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "vectorStrokeWidth": 0.35,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 50,
+          "y": 76,
+          "z": 1,
+          "widthPct": 92,
+          "heightScale": 0.5,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.1,
+          "entranceDurationSec": 1.2
+        },
+        {
+          "id": "b4-highlight",
+          "kind": "shape",
+          "name": "Yellow highlight bar",
+          "layerRole": "component",
+          "groupId": "g-b4hero",
+          "shapeKind": "highlightBlock",
+          "fillMode": "solid",
+          "x": 50,
+          "y": 30,
+          "z": 4,
+          "widthPct": 70,
+          "heightScale": 0.8,
+          "entrance": "highlightSweep",
+          "delaySec": 0.3,
+          "entranceDurationSec": 0.7
+        },
+        {
+          "id": "b4-hero",
+          "kind": "text",
+          "name": "Headline",
+          "layerRole": "component",
+          "groupId": "g-b4hero",
+          "text": "We crown the tail.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 30,
+          "z": 12,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 8.6,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "wordStagger",
+          "delaySec": 0.4
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "concentricArcs",
+        "stageMood": "brandWash"
+      }
+    },
+    {
+      "id": "beat-5",
+      "role": "mechanism",
+      "displayName": "Mechanism \u2014 everyone has a shot",
+      "durationSec": 4.5,
+      "layout": "stack",
+      "transitionOut": "verticalEditorialPush",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "panRight",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b5-kicker",
+          "kind": "text",
+          "name": "Kicker",
+          "layerRole": "content",
+          "text": "EVERY BUILDER",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 11,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b5-hero",
+          "kind": "text",
+          "name": "Headline",
+          "layerRole": "content",
+          "text": "Everyone has a shot.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 24,
+          "z": 12,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 8,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.2
+        },
+        {
+          "id": "b5-bars",
+          "kind": "vector",
+          "name": "Long tail histogram",
+          "layerRole": "decoration",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 2.0 98 V 6.0 H 4.35 V 98 Z M 4.85 98 V 48.7 H 7.2 V 98 Z M 7.7 98 V 63.77 H 10.05 V 98 Z M 10.55 98 V 71.58 H 12.9 V 98 Z M 13.4 98 V 76.39 H 15.75 V 98 Z M 16.25 98 V 79.66 H 18.6 V 98 Z M 19.1 98 V 82.03 H 21.45 V 98 Z M 21.95 98 V 83.84 H 24.3 V 98 Z M 24.8 98 V 85.27 H 27.15 V 98 Z M 27.65 98 V 86.42 H 30.0 V 98 Z M 30.5 98 V 87.37 H 32.85 V 98 Z M 33.35 98 V 88.17 H 35.7 V 98 Z M 36.2 98 V 88.85 H 38.55 V 98 Z M 39.05 98 V 89.44 H 41.4 V 98 Z M 41.9 98 V 89.96 H 44.25 V 98 Z M 44.75 98 V 90.41 H 47.1 V 98 Z M 47.6 98 V 90.82 H 49.95 V 98 Z M 50.45 98 V 91.18 H 52.8 V 98 Z M 53.3 98 V 91.5 H 55.65 V 98 Z M 56.15 98 V 91.79 H 58.5 V 98 Z M 59.0 98 V 92.06 H 61.35 V 98 Z M 61.85 98 V 92.3 H 64.2 V 98 Z M 64.7 98 V 92.53 H 67.05 V 98 Z M 67.55 98 V 92.73 H 69.9 V 98 Z M 70.4 98 V 92.92 H 72.75 V 98 Z M 73.25 98 V 93.1 H 75.6 V 98 Z M 76.1 98 V 93.26 H 78.45 V 98 Z M 78.95 98 V 93.41 H 81.3 V 98 Z M 81.8 98 V 93.56 H 84.15 V 98 Z M 84.65 98 V 93.69 H 87.0 V 98 Z M 87.5 98 V 93.82 H 89.85 V 98 Z M 90.35 98 V 93.93 H 92.7 V 98 Z M 93.2 98 V 94.05 H 95.55 V 98 Z M 96.05 98 V 94.15 H 98.4 V 98 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "rgba(132,204,22,0.18)"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "vectorStrokeWidth": 0.3,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 50,
+          "y": 70,
+          "z": 1,
+          "widthPct": 92,
+          "heightScale": 0.55,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.4,
+          "entranceDurationSec": 1.2
+        },
+        {
+          "id": "b5-curve",
+          "kind": "vector",
+          "name": "Long tail curve",
+          "layerRole": "decoration",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 2.0 6.0 L 3.39 27.27 L 4.78 40.42 L 6.17 49.37 L 7.57 55.87 L 8.96 60.81 L 10.35 64.68 L 11.74 67.81 L 13.13 70.4 L 14.52 72.56 L 15.91 74.4 L 17.3 75.99 L 18.7 77.38 L 20.09 78.59 L 21.48 79.67 L 22.87 80.63 L 24.26 81.49 L 25.65 82.27 L 27.04 82.98 L 28.43 83.63 L 29.83 84.22 L 31.22 84.76 L 32.61 85.26 L 34.0 85.73 L 35.39 86.16 L 36.78 86.56 L 38.17 86.93 L 39.57 87.28 L 40.96 87.61 L 42.35 87.91 L 43.74 88.2 L 45.13 88.48 L 46.52 88.73 L 47.91 88.98 L 49.3 89.21 L 50.7 89.43 L 52.09 89.64 L 53.48 89.83 L 54.87 90.02 L 56.26 90.2 L 57.65 90.37 L 59.04 90.54 L 60.43 90.7 L 61.83 90.85 L 63.22 90.99 L 64.61 91.13 L 66.0 91.26 L 67.39 91.39 L 68.78 91.51 L 70.17 91.63 L 71.57 91.74 L 72.96 91.85 L 74.35 91.96 L 75.74 92.06 L 77.13 92.16 L 78.52 92.26 L 79.91 92.35 L 81.3 92.44 L 82.7 92.52 L 84.09 92.61 L 85.48 92.69 L 86.87 92.77 L 88.26 92.84 L 89.65 92.92 L 91.04 92.99 L 92.43 93.06 L 93.83 93.13 L 95.22 93.19 L 96.61 93.26 L 98.0 93.32",
+          "vectorFill": {
+            "kind": "none"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "vectorStrokeWidth": 0.9,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 50,
+          "y": 70,
+          "z": 2,
+          "widthPct": 92,
+          "heightScale": 0.55,
+          "entrance": "none",
+          "delaySec": 0.9,
+          "entranceDurationSec": 1.6
+        },
+        {
+          "id": "b5-dot",
+          "kind": "vector",
+          "name": "Rider dot",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "vectorStrokeWidth": 1,
+          "x": 10,
+          "y": 50,
+          "z": 9,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.9,
+          "pathMotion": {
+            "pathLayerId": "b5-curve",
+            "startSec": 1.0,
+            "durationSec": 3.0,
+            "startProgress": 0,
+            "endProgress": 1,
+            "orientToPath": false,
+            "easing": "easeInOut"
+          },
+          "soundCue": "riserUp"
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "isometricBlueprint",
+        "stageMood": "alabasterGrid"
+      }
+    },
+    {
+      "id": "beat-6",
+      "role": "mechanism",
+      "displayName": "Mechanism \u2014 $100,000+",
+      "durationSec": 4.2,
+      "layout": "solo",
+      "transitionOut": "hingedDepthSwing",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "heroTiltReveal",
+        "move": "tiltUp",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b6-ring-a",
+          "kind": "vector",
+          "name": "Prize ring outer",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "x": 50,
+          "y": 48,
+          "z": 1,
+          "widthPct": 56,
+          "heightScale": 1,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.1,
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#FACC15"
+          },
+          "vectorStrokeWidth": 0.5,
+          "loopMotion": "pulseBreath"
+        },
+        {
+          "id": "b6-ring-b",
+          "kind": "vector",
+          "name": "Prize ring mid",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "x": 50,
+          "y": 48,
+          "z": 1,
+          "widthPct": 46,
+          "heightScale": 1,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.2,
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#84CC16"
+          },
+          "vectorStrokeWidth": 0.5
+        },
+        {
+          "id": "b6-glow",
+          "kind": "vector",
+          "name": "Prize glow disc",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "x": 50,
+          "y": 48,
+          "z": 1,
+          "widthPct": 36,
+          "heightScale": 1,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.05,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "rgba(132,204,22,0.2)"
+          }
+        },
+        {
+          "id": "b6-kicker",
+          "kind": "text",
+          "name": "Kicker",
+          "layerRole": "content",
+          "text": "TOTAL PRIZE POOL",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 11,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "scrambleDecode",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b6-metric",
+          "kind": "metric",
+          "name": "Prize metric",
+          "layerRole": "content",
+          "metricValue": "$100,000+",
+          "metricLabel": "IN PRIZES",
+          "countUp": true,
+          "x": 50,
+          "y": 48,
+          "z": 14,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 10,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "popSpring",
+          "delaySec": 0.4,
+          "soundCue": "counterTicks",
+          "particleBurst": {
+            "kind": "confetti",
+            "count": 80,
+            "startSec": 1.7,
+            "durationSec": 1.8,
+            "spreadPct": 65,
+            "seed": 7
+          }
+        },
+        {
+          "id": "b6-caption",
+          "kind": "text",
+          "name": "Caption",
+          "layerRole": "content",
+          "text": "Across every track.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 85,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 3,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 1.6
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "threeWorld",
+        "preset": "orbitalRings3D",
+        "stageMood": "midnightNavy"
+      }
+    },
+    {
+      "id": "beat-7",
+      "role": "mechanism",
+      "displayName": "Mechanism \u2014 four tracks",
+      "durationSec": 3.0,
+      "layout": "stack",
+      "transitionOut": "whipPanDirectional",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "dutchEditorial",
+        "move": "panLeft",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b7-hero",
+          "kind": "text",
+          "name": "Headline",
+          "layerRole": "content",
+          "text": "Four tracks.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 16,
+          "z": 12,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 9,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "slideUp",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b7-line1",
+          "kind": "vector",
+          "name": "Track 1 line",
+          "layerRole": "decoration",
+          "vectorPrimitive": "line",
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "vectorStrokeWidth": 1.4,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 46,
+          "y": 36,
+          "z": 3,
+          "widthPct": 68,
+          "heightScale": 0.4,
+          "entrance": "none",
+          "delaySec": 0.3,
+          "entranceDurationSec": 0.6
+        },
+        {
+          "id": "b7-end1",
+          "kind": "vector",
+          "name": "Track 1 end node",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "x": 84,
+          "y": 36,
+          "z": 5,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.8,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          }
+        },
+        {
+          "id": "b7-line2",
+          "kind": "vector",
+          "name": "Track 2 line",
+          "layerRole": "decoration",
+          "vectorPrimitive": "line",
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#84CC16"
+          },
+          "vectorStrokeWidth": 1.4,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 46,
+          "y": 48,
+          "z": 3,
+          "widthPct": 68,
+          "heightScale": 0.4,
+          "entrance": "none",
+          "delaySec": 0.55,
+          "entranceDurationSec": 0.6
+        },
+        {
+          "id": "b7-end2",
+          "kind": "vector",
+          "name": "Track 2 end node",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "x": 84,
+          "y": 48,
+          "z": 5,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.05,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          }
+        },
+        {
+          "id": "b7-line3",
+          "kind": "vector",
+          "name": "Track 3 line",
+          "layerRole": "decoration",
+          "vectorPrimitive": "line",
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "vectorStrokeWidth": 1.4,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 46,
+          "y": 60,
+          "z": 3,
+          "widthPct": 68,
+          "heightScale": 0.4,
+          "entrance": "none",
+          "delaySec": 0.8,
+          "entranceDurationSec": 0.6
+        },
+        {
+          "id": "b7-end3",
+          "kind": "vector",
+          "name": "Track 3 end node",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "x": 84,
+          "y": 60,
+          "z": 5,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.3,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          }
+        },
+        {
+          "id": "b7-line4",
+          "kind": "vector",
+          "name": "Track 4 line",
+          "layerRole": "decoration",
+          "vectorPrimitive": "line",
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#84CC16"
+          },
+          "vectorStrokeWidth": 1.4,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 46,
+          "y": 72,
+          "z": 3,
+          "widthPct": 68,
+          "heightScale": 0.4,
+          "entrance": "none",
+          "delaySec": 1.05,
+          "entranceDurationSec": 0.6
+        },
+        {
+          "id": "b7-end4",
+          "kind": "vector",
+          "name": "Track 4 end node",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "x": 84,
+          "y": 72,
+          "z": 5,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.55,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          }
+        },
+        {
+          "id": "b7-caption",
+          "kind": "text",
+          "name": "Caption",
+          "layerRole": "content",
+          "text": "Pick your lane.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 87,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 3,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 1.5
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "crosshairLedger",
+        "stageMood": "warmPaper"
+      }
+    },
+    {
+      "id": "beat-8",
+      "role": "rule",
+      "displayName": "Rule \u2014 20 winners",
+      "durationSec": 4.5,
+      "layout": "stack",
+      "transitionOut": "magicMoveMorph",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "topDownTabletop",
+        "move": "pushIn",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b8-title",
+          "kind": "text",
+          "name": "Beat title",
+          "layerRole": "content",
+          "text": "More winners.",
+          "textRole": "title",
+          "x": 50,
+          "y": 11,
+          "z": 10,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b8-d11",
+          "kind": "vector",
+          "name": "Winner dot track 1 no 1",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 22,
+          "y": 27,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.3,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-d12",
+          "kind": "vector",
+          "name": "Winner dot track 1 no 2",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 36,
+          "y": 27,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.36,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-d13",
+          "kind": "vector",
+          "name": "Winner dot track 1 no 3",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 50,
+          "y": 27,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.42,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-d14",
+          "kind": "vector",
+          "name": "Winner dot track 1 no 4",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 64,
+          "y": 27,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.48,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-d15",
+          "kind": "vector",
+          "name": "Winner dot track 1 no 5",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 78,
+          "y": 27,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.54,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-d21",
+          "kind": "vector",
+          "name": "Winner dot track 2 no 1",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 22,
+          "y": 37,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.6,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          }
+        },
+        {
+          "id": "b8-d22",
+          "kind": "vector",
+          "name": "Winner dot track 2 no 2",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 36,
+          "y": 37,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.66,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          }
+        },
+        {
+          "id": "b8-d23",
+          "kind": "vector",
+          "name": "Winner dot track 2 no 3",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 50,
+          "y": 37,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.72,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          }
+        },
+        {
+          "id": "b8-d24",
+          "kind": "vector",
+          "name": "Winner dot track 2 no 4",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 64,
+          "y": 37,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.78,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          }
+        },
+        {
+          "id": "b8-d25",
+          "kind": "vector",
+          "name": "Winner dot track 2 no 5",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 78,
+          "y": 37,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.84,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          }
+        },
+        {
+          "id": "b8-d31",
+          "kind": "vector",
+          "name": "Winner dot track 3 no 1",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 22,
+          "y": 47,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.9,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111208"
+          }
+        },
+        {
+          "id": "b8-d32",
+          "kind": "vector",
+          "name": "Winner dot track 3 no 2",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 36,
+          "y": 47,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 0.96,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111208"
+          }
+        },
+        {
+          "id": "b8-d33",
+          "kind": "vector",
+          "name": "Winner dot track 3 no 3",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 50,
+          "y": 47,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.02,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111208"
+          }
+        },
+        {
+          "id": "b8-d34",
+          "kind": "vector",
+          "name": "Winner dot track 3 no 4",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 64,
+          "y": 47,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.08,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111208"
+          }
+        },
+        {
+          "id": "b8-d35",
+          "kind": "vector",
+          "name": "Winner dot track 3 no 5",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 78,
+          "y": 47,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.14,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111208"
+          }
+        },
+        {
+          "id": "b8-d41",
+          "kind": "vector",
+          "name": "Winner dot track 4 no 1",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 22,
+          "y": 57,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.2,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-d42",
+          "kind": "vector",
+          "name": "Winner dot track 4 no 2",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 36,
+          "y": 57,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.26,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-d43",
+          "kind": "vector",
+          "name": "Winner dot track 4 no 3",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 50,
+          "y": 57,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.32,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-d44",
+          "kind": "vector",
+          "name": "Winner dot track 4 no 4",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 64,
+          "y": 57,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.38,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-d45",
+          "kind": "vector",
+          "name": "Winner dot track 4 no 5",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "x": 78,
+          "y": 57,
+          "z": 6,
+          "widthPct": 8,
+          "heightScale": 1,
+          "entrance": "popSpring",
+          "delaySec": 1.44,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          }
+        },
+        {
+          "id": "b8-pill-winners-bg",
+          "kind": "vector",
+          "name": "Pill Winners background",
+          "layerRole": "component",
+          "groupId": "g-b8-pill-winners",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          },
+          "x": 30,
+          "y": 76,
+          "z": 8,
+          "widthPct": 40,
+          "heightScale": 0.62,
+          "entrance": "elasticPop",
+          "delaySec": 1.9,
+          "particleBurst": {
+            "kind": "confetti",
+            "count": 60,
+            "startSec": 2.2,
+            "durationSec": 1.6,
+            "spreadPct": 55,
+            "seed": 11
+          },
+          "soundCue": "successChime"
+        },
+        {
+          "id": "b8-pill-winners-txt",
+          "kind": "text",
+          "name": "Pill Winners label",
+          "layerRole": "component",
+          "groupId": "g-b8-pill-winners",
+          "text": "20 winners",
+          "textRole": "monoLabel",
+          "x": 30,
+          "y": 76,
+          "z": 12,
+          "widthPct": 36,
+          "align": "center",
+          "fontSizeMu": 4.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#111208",
+          "entrance": "elasticPop",
+          "delaySec": 1.95,
+          "particleBurst": {
+            "kind": "confetti",
+            "count": 60,
+            "startSec": 2.2,
+            "durationSec": 1.6,
+            "spreadPct": 55,
+            "seed": 11
+          }
+        },
+        {
+          "id": "b8-pill-track-bg",
+          "kind": "vector",
+          "name": "Pill Per track background",
+          "layerRole": "component",
+          "groupId": "g-b8-pill-track",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          },
+          "x": 70,
+          "y": 76,
+          "z": 8,
+          "widthPct": 40,
+          "heightScale": 0.62,
+          "entrance": "dropBounce",
+          "delaySec": 2.4
+        },
+        {
+          "id": "b8-pill-track-txt",
+          "kind": "text",
+          "name": "Pill Per track label",
+          "layerRole": "component",
+          "groupId": "g-b8-pill-track",
+          "text": "5 per track",
+          "textRole": "monoLabel",
+          "x": 70,
+          "y": 76,
+          "z": 12,
+          "widthPct": 36,
+          "align": "center",
+          "fontSizeMu": 4.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#111208",
+          "entrance": "dropBounce",
+          "delaySec": 2.45
+        }
+      ]
+    },
+    {
+      "id": "beat-9",
+      "role": "rule",
+      "displayName": "Rule \u2014 coverage categories",
+      "durationSec": 4.5,
+      "layout": "stack",
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "frontClean",
+        "move": "tiltDown",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b9-title",
+          "kind": "text",
+          "name": "Beat title",
+          "layerRole": "content",
+          "text": "Wider coverage.",
+          "textRole": "title",
+          "x": 50,
+          "y": 13,
+          "z": 10,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b9-kicker",
+          "kind": "text",
+          "name": "Kicker",
+          "layerRole": "content",
+          "text": "CATEGORIES",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 25,
+          "z": 10,
+          "widthPct": 60,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "scrambleDecode",
+          "delaySec": 0.3
+        },
+        {
+          "id": "b9-spiral-l",
+          "kind": "vector",
+          "name": "Corner spiral left",
+          "layerRole": "decoration",
+          "vectorPrimitive": "spiral",
+          "x": 2,
+          "y": 102,
+          "z": 1,
+          "widthPct": 44,
+          "heightScale": 1,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.1,
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "vectorStrokeWidth": 0.5
+        },
+        {
+          "id": "b9-spiral-r",
+          "kind": "vector",
+          "name": "Corner spiral right",
+          "layerRole": "decoration",
+          "vectorPrimitive": "spiral",
+          "x": 98,
+          "y": 102,
+          "z": 1,
+          "widthPct": 44,
+          "heightScale": 1,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.2,
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "vectorStrokeWidth": 0.5
+        },
+        {
+          "id": "b9-pill1-bg",
+          "kind": "vector",
+          "name": "Pill DeFi background",
+          "layerRole": "component",
+          "groupId": "g-b9-pill1",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          },
+          "x": 50,
+          "y": 48,
+          "z": 8,
+          "widthPct": 58,
+          "heightScale": 0.62,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.3,
+          "exitAnimation": "fadeOut",
+          "soundCue": "tactileTap"
+        },
+        {
+          "id": "b9-pill1-txt",
+          "kind": "text",
+          "name": "Pill DeFi label",
+          "layerRole": "component",
+          "groupId": "g-b9-pill1",
+          "text": "DEFI",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 48,
+          "z": 12,
+          "widthPct": 54,
+          "align": "center",
+          "fontSizeMu": 5.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#111208",
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.35,
+          "exitAnimation": "fadeOut"
+        },
+        {
+          "id": "b9-pill2-bg",
+          "kind": "vector",
+          "name": "Pill Payments background",
+          "layerRole": "component",
+          "groupId": "g-b9-pill2",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          },
+          "x": 50,
+          "y": 48,
+          "z": 8,
+          "widthPct": 58,
+          "heightScale": 0.62,
+          "entrance": "elasticPop",
+          "delaySec": 1.3,
+          "exitAnimation": "fadeOut",
+          "soundCue": "tactileTap"
+        },
+        {
+          "id": "b9-pill2-txt",
+          "kind": "text",
+          "name": "Pill Payments label",
+          "layerRole": "component",
+          "groupId": "g-b9-pill2",
+          "text": "PAYMENTS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 48,
+          "z": 12,
+          "widthPct": 54,
+          "align": "center",
+          "fontSizeMu": 5.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#111208",
+          "entrance": "elasticPop",
+          "delaySec": 1.35,
+          "exitAnimation": "fadeOut"
+        },
+        {
+          "id": "b9-pill3-bg",
+          "kind": "vector",
+          "name": "Pill Gaming background",
+          "layerRole": "component",
+          "groupId": "g-b9-pill3",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "x": 50,
+          "y": 48,
+          "z": 8,
+          "widthPct": 58,
+          "heightScale": 0.62,
+          "entrance": "scaleSnapLock",
+          "delaySec": 2.3,
+          "exitAnimation": "fadeOut",
+          "soundCue": "tactileTap"
+        },
+        {
+          "id": "b9-pill3-txt",
+          "kind": "text",
+          "name": "Pill Gaming label",
+          "layerRole": "component",
+          "groupId": "g-b9-pill3",
+          "text": "GAMING",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 48,
+          "z": 12,
+          "widthPct": 54,
+          "align": "center",
+          "fontSizeMu": 5.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FAFAF5",
+          "entrance": "scaleSnapLock",
+          "delaySec": 2.35,
+          "exitAnimation": "fadeOut"
+        },
+        {
+          "id": "b9-pill4-bg",
+          "kind": "vector",
+          "name": "Pill AI Agents background",
+          "layerRole": "component",
+          "groupId": "g-b9-pill4",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          },
+          "x": 50,
+          "y": 48,
+          "z": 8,
+          "widthPct": 58,
+          "heightScale": 0.62,
+          "entrance": "elasticPop",
+          "delaySec": 3.3,
+          "soundCue": "tactileTap"
+        },
+        {
+          "id": "b9-pill4-txt",
+          "kind": "text",
+          "name": "Pill AI Agents label",
+          "layerRole": "component",
+          "groupId": "g-b9-pill4",
+          "text": "AI AGENTS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 48,
+          "z": 12,
+          "widthPct": 54,
+          "align": "center",
+          "fontSizeMu": 5.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#111208",
+          "entrance": "elasticPop",
+          "delaySec": 3.35
+        },
+        {
+          "id": "b9-caption",
+          "kind": "text",
+          "name": "Caption",
+          "layerRole": "content",
+          "text": "More categories. More ways to win.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 68,
+          "z": 10,
+          "widthPct": 72,
+          "align": "center",
+          "fontSizeMu": 3,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 1.0
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "materialStock",
+        "preset": "risographPrint",
+        "stageMood": "editorialIvory"
+      }
+    },
+    {
+      "id": "beat-10",
+      "role": "consequence",
+      "displayName": "Punch \u2014 rewards",
+      "durationSec": 2.8,
+      "layout": "solo",
+      "transitionOut": "magicMoveMorph",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "frontClean",
+        "move": "static",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b10-ring",
+          "kind": "vector",
+          "name": "Token ring (morph start)",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "x": 50,
+          "y": 48,
+          "z": 1,
+          "widthPct": 30,
+          "heightScale": 1,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.05,
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#FACC15"
+          },
+          "vectorStrokeWidth": 7,
+          "morphId": "ring-token"
+        },
+        {
+          "id": "b10-hero",
+          "kind": "text",
+          "name": "Punch headline",
+          "layerRole": "content",
+          "text": "Huge rewards.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 48,
+          "z": 12,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 9.2,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "elasticPop",
+          "delaySec": 0.05
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "shader",
+        "preset": "auroraCurtains",
+        "stageMood": "emeraldNocturne"
+      }
+    },
+    {
+      "id": "beat-11",
+      "role": "consequence",
+      "displayName": "Consequence \u2014 51M+ tokens",
+      "durationSec": 4.2,
+      "layout": "solo",
+      "transitionOut": "baselineMaskWipe",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "isometricRight",
+        "move": "orbitLeft",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b11-ring",
+          "kind": "vector",
+          "name": "Token ring (morph end)",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "x": 50,
+          "y": 40,
+          "z": 1,
+          "widthPct": 46,
+          "heightScale": 1,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.05,
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#FACC15"
+          },
+          "vectorStrokeWidth": 0.8,
+          "morphId": "ring-token",
+          "loopMotion": "pulseBreath"
+        },
+        {
+          "id": "b11-kicker",
+          "kind": "text",
+          "name": "Kicker",
+          "layerRole": "content",
+          "text": "TOKEN REWARDS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 9,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "scrambleDecode",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b11-metric",
+          "kind": "metric",
+          "name": "Tokens metric",
+          "layerRole": "content",
+          "metricValue": "51M+",
+          "metricLabel": "TOKENS UP FOR GRABS",
+          "countUp": true,
+          "x": 50,
+          "y": 40,
+          "z": 14,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 10,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "popSpring",
+          "delaySec": 0.4,
+          "soundCue": "counterTicks",
+          "particleBurst": {
+            "kind": "sparkle",
+            "count": 50,
+            "startSec": 1.5,
+            "durationSec": 1.6,
+            "spreadPct": 55,
+            "seed": 23
+          }
+        },
+        {
+          "id": "b11-coins",
+          "kind": "model3d",
+          "name": "Token coin stack",
+          "layerRole": "content",
+          "assembly3d": "CoinStack3D",
+          "material3d": "brushedMetal",
+          "spinSpeed": 0.5,
+          "x": 50,
+          "y": 77,
+          "z": 10,
+          "widthPct": 26,
+          "entrance": "popSpring",
+          "delaySec": 1.0
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "shader",
+        "preset": "auroraCurtains",
+        "stageMood": "emeraldNocturne"
+      }
+    },
+    {
+      "id": "beat-12",
+      "role": "consequence",
+      "displayName": "Consequence \u2014 three steps",
+      "durationSec": 4.0,
+      "layout": "stack",
+      "transitionOut": "zPortalFlyThrough",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "panRight",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b12-title",
+          "kind": "text",
+          "name": "Beat title",
+          "layerRole": "content",
+          "text": "Three steps.",
+          "textRole": "title",
+          "x": 50,
+          "y": 15,
+          "z": 10,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b12-flow",
+          "kind": "widget",
+          "name": "Build submit win flow",
+          "layerRole": "content",
+          "widgetKind": "ProcessFlow",
+          "widgetTitle": "HOW TO WIN",
+          "widgetData": {
+            "items": [
+              "Build",
+              "Submit",
+              "Win"
+            ]
+          },
+          "x": 50,
+          "y": 52,
+          "z": 14,
+          "widthPct": 82,
+          "cardChrome": "glass",
+          "entrance": "focusPull",
+          "delaySec": 0.4
+        },
+        {
+          "id": "b12-caption",
+          "kind": "text",
+          "name": "Caption",
+          "layerRole": "content",
+          "text": "Build wide. Win big.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 84,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 3,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 1.4
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "isometricBlueprint",
+        "stageMood": "warmPaper"
+      }
+    },
+    {
+      "id": "beat-13",
+      "role": "consequence",
+      "displayName": "Punch \u2014 the clock",
+      "durationSec": 2.8,
+      "layout": "warning",
+      "transitionOut": "edgeOnOrbitSwap",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "dutchEditorial",
+        "move": "handheld",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b13-hero",
+          "kind": "text",
+          "name": "Punch headline",
+          "layerRole": "content",
+          "text": "The clock is running.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 48,
+          "z": 12,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 8.8,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "letterWave",
+          "delaySec": 0.05,
+          "soundCue": "riserUp",
+          "motionModifiers": [
+            {
+              "id": "b13-shake",
+              "kind": "oscillate",
+              "channel": "rotationDeg",
+              "amplitude": 1.2,
+              "frequencyHz": 2.5,
+              "phaseDeg": 0,
+              "seed": 3
+            }
+          ]
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "gridPulseBeams",
+        "stageMood": "crimsonNoir"
+      }
+    },
+    {
+      "id": "beat-14",
+      "role": "consequence",
+      "displayName": "Deadline \u2014 countdown",
+      "durationSec": 4.5,
+      "layout": "warning",
+      "transitionOut": "verticalEditorialPush",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "macroCursorZoom",
+        "move": "dollyZoom",
+        "moveAmount": 0.35
+      },
+      "layers": [
+        {
+          "id": "b14-title",
+          "kind": "text",
+          "name": "Beat title",
+          "layerRole": "content",
+          "text": "Don't miss it.",
+          "textRole": "title",
+          "x": 50,
+          "y": 17,
+          "z": 10,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b14-countdown",
+          "kind": "widget",
+          "name": "Submission countdown",
+          "layerRole": "content",
+          "widgetKind": "CountdownTimer",
+          "widgetTitle": "SUBMISSIONS CLOSE IN",
+          "widgetData": {
+            "values": [
+              2,
+              4,
+              30,
+              0
+            ]
+          },
+          "x": 50,
+          "y": 52,
+          "z": 14,
+          "widthPct": 76,
+          "cardChrome": "solid",
+          "entrance": "focusPull",
+          "delaySec": 0.4,
+          "soundCue": "warningPulse"
+        },
+        {
+          "id": "b14-caption",
+          "kind": "text",
+          "name": "Caption",
+          "layerRole": "content",
+          "text": "Days. Hours. Minutes. Go.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 85,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 3,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 1.3
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "gridPulseBeams",
+        "stageMood": "crimsonNoir"
+      }
+    },
+    {
+      "id": "beat-15",
+      "role": "cta",
+      "displayName": "CTA \u2014 submit",
+      "durationSec": 3.6,
+      "layout": "cta",
+      "transitionOut": "blurCrossfade",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "heroTiltReveal",
+        "move": "pushIn",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b15-hero",
+          "kind": "text",
+          "name": "Closing headline",
+          "layerRole": "content",
+          "text": "Submit your project.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 32,
+          "z": 12,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 8.6,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.05,
+          "soundCue": "successChime",
+          "particleBurst": {
+            "kind": "confetti",
+            "count": 90,
+            "startSec": 0.4,
+            "durationSec": 2.0,
+            "spreadPct": 75,
+            "seed": 31
+          }
+        },
+        {
+          "id": "b15-sub",
+          "kind": "text",
+          "name": "Subtitle",
+          "layerRole": "content",
+          "text": "Build wide. Win big. Long Tail on Solana.",
+          "textRole": "subtitle",
+          "x": 50,
+          "y": 52,
+          "z": 10,
+          "widthPct": 68,
+          "align": "center",
+          "fontSizeMu": 3.4,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.5
+        },
+        {
+          "id": "b15-pill-cta-bg",
+          "kind": "vector",
+          "name": "Pill CTA background",
+          "layerRole": "component",
+          "groupId": "g-b15-pill-cta",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "x": 50,
+          "y": 74,
+          "z": 8,
+          "widthPct": 48,
+          "heightScale": 0.62,
+          "entrance": "popSpring",
+          "delaySec": 1.0,
+          "loopMotion": "pulseBreath",
+          "particleBurst": {
+            "kind": "sparkle",
+            "count": 40,
+            "startSec": 1.4,
+            "durationSec": 1.4,
+            "spreadPct": 40,
+            "seed": 41
+          }
+        },
+        {
+          "id": "b15-pill-cta-txt",
+          "kind": "text",
+          "name": "Pill CTA label",
+          "layerRole": "component",
+          "groupId": "g-b15-pill-cta",
+          "text": "SUBMIT NOW",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 74,
+          "z": 12,
+          "widthPct": 44,
+          "align": "center",
+          "fontSizeMu": 5,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FAFAF5",
+          "entrance": "popSpring",
+          "delaySec": 1.05,
+          "loopMotion": "pulseBreath",
+          "particleBurst": {
+            "kind": "sparkle",
+            "count": 40,
+            "startSec": 1.4,
+            "durationSec": 1.4,
+            "spreadPct": 40,
+            "seed": 41
+          }
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "shader",
+        "preset": "silkFolds",
+        "stageMood": "brandWash"
+      },
+      "isHero": true
+    },
+    {
+      "id": "beat-16",
+      "role": "cta",
+      "displayName": "End card \u2014 long tail",
+      "durationSec": 3.4,
+      "layout": "cta",
+      "transitionOut": "blurCrossfade",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "orbitSweep",
+        "move": "pullOut",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b16-curve",
+          "kind": "vector",
+          "name": "Long tail curve",
+          "layerRole": "background",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 2.0 6.0 L 3.39 27.27 L 4.78 40.42 L 6.17 49.37 L 7.57 55.87 L 8.96 60.81 L 10.35 64.68 L 11.74 67.81 L 13.13 70.4 L 14.52 72.56 L 15.91 74.4 L 17.3 75.99 L 18.7 77.38 L 20.09 78.59 L 21.48 79.67 L 22.87 80.63 L 24.26 81.49 L 25.65 82.27 L 27.04 82.98 L 28.43 83.63 L 29.83 84.22 L 31.22 84.76 L 32.61 85.26 L 34.0 85.73 L 35.39 86.16 L 36.78 86.56 L 38.17 86.93 L 39.57 87.28 L 40.96 87.61 L 42.35 87.91 L 43.74 88.2 L 45.13 88.48 L 46.52 88.73 L 47.91 88.98 L 49.3 89.21 L 50.7 89.43 L 52.09 89.64 L 53.48 89.83 L 54.87 90.02 L 56.26 90.2 L 57.65 90.37 L 59.04 90.54 L 60.43 90.7 L 61.83 90.85 L 63.22 90.99 L 64.61 91.13 L 66.0 91.26 L 67.39 91.39 L 68.78 91.51 L 70.17 91.63 L 71.57 91.74 L 72.96 91.85 L 74.35 91.96 L 75.74 92.06 L 77.13 92.16 L 78.52 92.26 L 79.91 92.35 L 81.3 92.44 L 82.7 92.52 L 84.09 92.61 L 85.48 92.69 L 86.87 92.77 L 88.26 92.84 L 89.65 92.92 L 91.04 92.99 L 92.43 93.06 L 93.83 93.13 L 95.22 93.19 L 96.61 93.26 L 98.0 93.32",
+          "vectorFill": {
+            "kind": "none"
+          },
+          "vectorStroke": {
+            "kind": "linearGradient",
+            "angleDeg": 0,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#84CC16",
+                "opacity": 1
+              },
+              {
+                "offset": 1,
+                "color": "#FACC15",
+                "opacity": 1
+              }
+            ]
+          },
+          "vectorStrokeWidth": 1.1,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 50,
+          "y": 74,
+          "z": 2,
+          "widthPct": 96,
+          "heightScale": 0.46,
+          "entrance": "none",
+          "delaySec": 0.2,
+          "entranceDurationSec": 1.6
+        },
+        {
+          "id": "b16-hero",
+          "kind": "text",
+          "name": "Wordmark",
+          "layerRole": "content",
+          "text": "Long Tail",
+          "textRole": "hero",
+          "x": 50,
+          "y": 30,
+          "z": 12,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 9.4,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.1
+        },
+        {
+          "id": "b16-sub",
+          "kind": "text",
+          "name": "Subtitle",
+          "layerRole": "content",
+          "text": "A Solana hackathon.",
+          "textRole": "subtitle",
+          "x": 50,
+          "y": 46,
+          "z": 10,
+          "widthPct": 66,
+          "align": "center",
+          "fontSizeMu": 3.4,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "delaySec": 0.7
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "concentricArcs",
+        "stageMood": "obsidianInk"
+      }
+    }
+  ]
+}

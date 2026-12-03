@@ -154,8 +154,8 @@ export function measureLayerSafeBox(
       ? 1 + layer.motionTarget.dScale
       : 1;
   const effScale = baseScale * peakDriftScale;
-  const hScale = Math.max(0.4, Math.min(3.0, layer.heightScale || 1));
-  const rawWidthPct = Math.max(8, Math.min(96, layer.widthPct || 40));
+  const hScale = Math.max(0.1, Math.min(3.0, layer.heightScale || 1));
+  const rawWidthPct = Math.max(0.5, Math.min(96, layer.widthPct || 40));
 
   let unscaledWidthPx = (rawWidthPct / 100) * W;
   let unscaledHeightPx = 14 * mu;
@@ -435,7 +435,7 @@ function clampSingleLayerToSafeEnvelope(
           resized = true;
           box = measureLayerSafeBox(next, env.aspectRatio);
         } else if (next.kind === 'widget') {
-          const nextHs = Math.max(0.68, (next.heightScale || 1) * Math.max(0.68, ratio));
+          const nextHs = Math.max(0.1, (next.heightScale || 1) * Math.max(0.1, ratio));
           next = { ...next, heightScale: Number(nextHs.toFixed(2)) };
           resized = true;
           box = measureLayerSafeBox(next, env.aspectRatio);
@@ -651,9 +651,9 @@ export function fitBeatToSafeZone(
             const lyr = layers[idx];
             layers[idx] = {
               ...lyr,
-              widthPct: Math.max(8, Number((lyr.widthPct * 0.88).toFixed(2))),
+              widthPct: Math.max(0.5, Number((lyr.widthPct * 0.88).toFixed(2))),
               scale: Number(Math.max(0.3, (lyr.scale || 1) * 0.94).toFixed(3)),
-              heightScale: Number(Math.max(0.3, (lyr.heightScale || 1) * 0.94).toFixed(3)),
+              heightScale: Number(Math.max(0.1, (lyr.heightScale || 1) * 0.94).toFixed(3)),
             };
           }
           resizedLayers += target.indices.length;

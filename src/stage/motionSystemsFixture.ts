@@ -123,7 +123,7 @@ export function createMotionSystemsLabFixture(): MotionDoc {
     audio: { soundPack: 'cleanGlass', sfxEnabled: true, musicBed: 'analogGroove', musicEnabled: true, musicVolume: 0.3, bpm: 120, voiceoverEnabled: false },
     brandKit: { name: 'Motion Systems Lab', accent: '#FFB454', secondary: '#23B5D3' },
     background: { family: 'grid', preset: 'perspectiveHorizonGrid', stageMood: 'obsidianInk', lightingRig: 'softboxCyclorama', floorReflection: false, textZoneClearMask: true, counterLightTone: 'brand' },
-    typography: { archetype: 'geometricModern', entranceMode: 'wordBlurRise', enableText3DHero: false },
+    typography: { archetype: 'geometricModern', entranceMode: 'wordBlurRise' },
     beats,
   });
 }

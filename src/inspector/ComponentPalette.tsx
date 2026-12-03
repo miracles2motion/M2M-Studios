@@ -11,18 +11,25 @@ import {
   Image as ImageIcon,
   Layers,
   Shapes,
+  Sparkles,
   Trash2,
   Type,
   Upload,
 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
-import { readUserGlb, RETIRED_WIDGETS } from '../ops/creationPolicy';
-import { preloadUserGlb } from '../stage/three/dioramaAssemblies';
+import { readUserGlb } from '../ops/creationPolicy';
+import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
   cardWidgetKindSchema,
+  DEFAULT_PRIMITIVE_3D_COLOR,
+  DEFAULT_VOXEL_PARTICLE_PALETTE,
+  primitive3dShapeSchema,
+  type Primitive3DShape,
   type CardWidgetKind,
   type ShapeKind,
 } from '../types/motionDoc';
+
+const resolveHex = (value: string, fallback: string): string => /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 
 export const ComponentPalette: React.FC = () => {
   const logoInputRef = useRef<HTMLInputElement | null>(null);
@@ -99,12 +106,53 @@ export const ComponentPalette: React.FC = () => {
         glbDataUrl: dataUrl,
         widthPct: 58,
         spinSpeed: 0,
-        squashIntensity: 0,
         entrance: 'none',
       });
       setInspectorTab('properties');
       setUploadStatus('Your uploaded model is ready.');
     } catch (error) { setUploadStatus(error instanceof Error ? error.message : 'The model could not be uploaded.'); }
+  };
+
+  const handleAddPrimitive3d = (primitiveShape: Primitive3DShape) => {
+    const label = primitiveShape === 'roundedCube' ? 'Rounded Cube' : primitiveShape[0].toUpperCase() + primitiveShape.slice(1);
+    addLayerToSelectedBeat({
+      kind: 'model3d',
+      name: label,
+      assembly3d: 'Primitive3D',
+      primitiveShape,
+      primitiveColor: resolveHex(activeProject.doc.brandKit.accent, DEFAULT_PRIMITIVE_3D_COLOR),
+      material3d: 'glossyVinylToy',
+      widthPct: primitiveShape === 'phone' ? 34 : 30,
+      heightScale: 1,
+      rot3dX: 8,
+      rot3dY: -14,
+      spinSpeed: 0,
+      faceDecals: {},
+      entrance: 'popSpring',
+    });
+    setInspectorTab('properties');
+  };
+
+  const handleAddVoxelSwarm = () => {
+    addLayerToSelectedBeat({
+      kind: 'model3d',
+      name: 'Voxel Swarm',
+      assembly3d: 'VoxelSwarm3D',
+      swarmFormation: 'vortex',
+      particleCount: 120,
+      particleShape3d: 'cube',
+      particlePalette: [
+        resolveHex(activeProject.doc.brandKit.accent, DEFAULT_VOXEL_PARTICLE_PALETTE[0]),
+        resolveHex(activeProject.doc.brandKit.secondary, DEFAULT_VOXEL_PARTICLE_PALETTE[1]),
+      ],
+      swarmTargetShape: 'roundedCube',
+      formationProgress: 0,
+      widthPct: 48,
+      heightScale: 1,
+      spinSpeed: 0.12,
+      entrance: 'none',
+    });
+    setInspectorTab('properties');
   };
 
   const handleAddWidget = (widgetKind: CardWidgetKind) => {
@@ -163,7 +211,7 @@ export const ComponentPalette: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const widgetOptions = cardWidgetKindSchema.options.filter((w) => w !== 'none' && !RETIRED_WIDGETS.has(w));
+  const widgetOptions = cardWidgetKindSchema.options.filter((w) => w !== 'none');
 
   return (
     <div
@@ -219,14 +267,23 @@ export const ComponentPalette: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Custom .glb */}
+      {/* 2. Human-uploaded GLB models */}
       <div>
         <span className="m2m-label">
-          <Cuboid size={11} style={{ verticalAlign: 'middle' }} /> YOUR 3D MODELS
+          <Cuboid size={11} style={{ verticalAlign: 'middle' }} /> 3D OBJECTS & MODELS
         </span>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '6px' }}>
-
+        <div style={{ marginTop: '8px' }} className="m2m-label">PROCEDURAL PRIMITIVES</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginTop: '6px' }}>
+          {primitive3dShapeSchema.options.map((shape) => (
+            <button key={shape} type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: '11px' }} onClick={() => handleAddPrimitive3d(shape)}>
+              <Cuboid size={12} /> {shape === 'roundedCube' ? 'Rounded Cube' : shape[0].toUpperCase() + shape.slice(1)}
+            </button>
+          ))}
+          <button type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: '11px' }} onClick={handleAddVoxelSwarm}>
+            <Sparkles size={12} /> Voxel Swarm
+          </button>
         </div>
+        <p className="m2m-vector-hint">Editable deterministic geometry and voxel swarms render in the live stage and export. Human-uploaded GLB models remain supported below.</p>
 
         <input
           ref={glbInputRef}
@@ -243,7 +300,7 @@ export const ComponentPalette: React.FC = () => {
         >
           <Upload size={13} /> Upload Your .glb / .gltf 3D Model
         </button>
-        <p className="m2m-vector-hint">Built-in foreground objects are retired. Your own models and existing saved projects remain supported.</p>
+        <p className="m2m-vector-hint">Upload a self-contained GLB you own. Procedural geometry is available above; no model bytes are synthesized.</p>
         {uploadStatus && <p role="status" className="m2m-vector-hint">{uploadStatus}</p>}
       </div>
 

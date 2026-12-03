@@ -4,14 +4,13 @@ import { scorePropCinemaTraits } from '../ai/propTraits';
 import { BUILTIN_RIGS, PROP_RIG_IDS } from '../ai/rigLibrary';
 import { evaluateFocusDistance } from '../stage/cameraEvaluator';
 import { evaluateMotionLayer } from '../stage/motionEvaluator';
-import { motionDocSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 
 /**
  * Phase 9 — Prop Cinema. Note the architecture the codebase enforces:
- * built-in 3D catalog assemblies are retired from new authoring
- * (creationPolicy), so hero props are Phase 8-style object RIGS (one root
- * skeleton + bound parts), rendered procedurally in 3D and as flat vectors
- * in 2D. Transform-3D keyframes + rack focus supply the choreography.
+ * schema-bounded Primitive3D/VoxelSwarm3D assemblies coexist with Phase 8-style
+ * articulated object RIGS (one skeleton + bound parts), rendered procedurally
+ * in 3D and as flat vectors in 2D. Transform-3D keyframes + rack focus supply choreography.
  */
 
 const baseDoc = (): MotionDoc => motionDocSchema.parse({
@@ -49,10 +48,11 @@ describe('Phase 9 hero props are rigs', () => {
     expect(anchor.material3d).toBe('glossyVinylToy');
   });
 
-  it('the new-authoring policy still retires catalog assemblies (props come via rigs)', () => {
-    expect(() => applyStudioEdits(baseDoc(), [
-      { operation: 'createLayer', targetIds: ['b1'], options: { layer: { id: 'legacy-1', kind: 'model3d', assembly3d: 'CoinStack3D', x: 50, y: 50, widthPct: 40 } as Partial<StageLayer> } },
-    ])).toThrow(/retired/);
+  it('accepts the bounded primitive and swarm markers but rejects legacy preset names', () => {
+    expect(() => stageLayerSchema.parse({ id: 'legacy-1', kind: 'model3d', assembly3d: 'CoinStack3D', x: 50, y: 50, widthPct: 40 })).toThrow();
+    expect(stageLayerSchema.parse({ id: 'owner-glb', kind: 'model3d', assembly3d: 'CustomGlb' }).assembly3d).toBe('CustomGlb');
+    expect(stageLayerSchema.parse({ id: 'cube', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'coin' }).primitiveShape).toBe('coin');
+    expect(stageLayerSchema.parse({ id: 'swarm', kind: 'model3d', assembly3d: 'VoxelSwarm3D', particleCount: 300 }).particleCount).toBe(300);
   });
 
   it('a prop film scores on prop/rig/settle traits; a plain film scores zero', () => {

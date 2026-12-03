@@ -12,7 +12,7 @@ import { measureLayerSafeBox, fitDocToSafeZone, auditDocSafeZone } from '../ops/
 import { appendProjectFlight, getProject, saveProject } from '../persist/db';
 import { useStudioStore } from '../store/studioStore';
 import { isVisionCapableModel } from '../stage/captureStageSnapshot';
-import { createEmptyIntentLedger, motionDocSchema, stageLayerSchema, type AIFlightEntry, type ProjectRecord, type StageLayer } from '../types/motionDoc';
+import { cardWidgetKindSchema, createEmptyIntentLedger, motionDocSchema, stageLayerSchema, type AIFlightEntry, type MotionDoc, type ProjectRecord, type StageLayer } from '../types/motionDoc';
 import { measureVectorInkBox } from '../vector/vectorBounds';
 
 const layer = (id: string, properties: Partial<StageLayer> = {}) => stageLayerSchema.parse({ id, kind: 'vector', name: id, vectorPrimitive: 'circle', x: 50, y: 50, widthPct: 20, entrance: 'none', ...properties });
@@ -100,12 +100,11 @@ describe('Lossless canonical state and scoped property edits', () => {
     const doc = document([
       layer('owner-text', { kind: 'text', text: 'Owner copy', soundCue: 'successChime', soundVolume: 0.25, soundPitch: 1.3, heightScale: 1.4, exitDurationSec: 1.7, groupId: 'illustration', locked: true }),
       layer('metric', { kind: 'metric', metricValue: '23', metricLabel: 'items', customColor: '#123456', fontSizeMu: 7.14159 }),
-      layer('widget', { kind: 'widget', widgetKind: 'ProcessFlow', puppetWarp: 0.3, widgetData: { items: ['One', 'Two'], primaryText: 'Owner value' } }),
+      layer('widget', { kind: 'widget', widgetKind: 'ProcessFlow', widgetData: { items: ['One', 'Two'], primaryText: 'Owner value' } }),
       layer('shape', { kind: 'shape', shapeKind: 'circleOrb', colorTone: 'secondary', rotationDeg: 16.123456 }),
       layer('gradient', { vectorPrimitive: 'path', vectorPathData: 'M 5 5 Q 90 5 90 90 Z', vectorFill: { kind: 'linearGradient', color: '#123456', opacity: 0.38, startX: 0.12, startY: 0.22, endX: 0.91, endY: 0.83, stops: [{ offset: 0, color: '#123456', opacity: 0.2 }, { offset: 1, color: '#654321', opacity: 0.9 }] } as StageLayer['vectorFill'], logoDataUrl: '' }),
       layer('logo', { kind: 'logo', logoDataUrl: 'data:image/png;base64,AAAA', logoAspectRatio: 1.23456 }),
-      layer('upload', { kind: 'model3d', assembly3d: 'CustomGlb', glbDataUrl: 'data:model/gltf-binary;base64,AAAA', roughness3d: 0.12, metalness3d: 0.81 }),
-      layer('legacy', { kind: 'model3d', assembly3d: 'ClockworkGears3D', spinSpeed: 0.731, extrudeDepth: 0.9 }),
+      layer('upload', { kind: 'model3d', assembly3d: 'CustomGlb', glbDataUrl: 'data:model/gltf-binary;base64,AAAA', spinSpeed: 0.731 }),
     ]);
     const code = docToOpenUILang(doc);
     expect(code).toContain('Scene('); expect(code).toContain('Layer('); expect(code).not.toContain('data:image'); expect(code).not.toContain('data:model');
@@ -160,19 +159,42 @@ describe('Lossless canonical state and scoped property edits', () => {
 });
 
 describe('Creation-first policy and truthful scene facts', () => {
-  it('retires foreground catalog assets and hidden substitutes without changing saved documents', () => {
-    const legacy = document([layer('stock', { kind: 'model3d', assembly3d: 'ExpressiveClayOrb' }), layer('old-widget', { kind: 'widget', widgetKind: 'Text3DMonument' })]);
-    expect(() => validateNewAuthoring(structuredClone(legacy), legacy)).not.toThrow();
-    expect(() => validateNewAuthoring({ ...legacy, beats: [{ ...legacy.beats[0], layers: [...legacy.beats[0].layers, layer('new-stock', { kind: 'model3d', assembly3d: 'Vault3DSafe' })] }] }, legacy)).toThrow(/retired/);
-    const record = project(legacy); const exported = buildProjectJsonExport({ project: record, includeDiagnostics: false, uiInteractionLog: [], renderDiagnostics: [] });
-    expect(importProjectJson(JSON.stringify(exported)).doc.beats[0].layers).toEqual(legacy.beats[0].layers);
-    expect(AUTHORING_TEMPLATES.length).toBeGreaterThan(0); expect(AUTHORING_TEMPLATES.every((template) => template.doc.beats.every((beat) => beat.layers.every((item) => !isRetiredAsset(item))))).toBe(true);
+  it('rejects legacy foreground catalog assets while allowing the bounded procedural scope', () => {
+    const base = document();
+    const legacy = JSON.parse(JSON.stringify(base)) as MotionDoc;
+    legacy.beats[0].layers.push(
+      { id: 'stock', kind: 'model3d', assembly3d: 'ExpressiveClayOrb' } as unknown as StageLayer,
+      { id: 'old-widget', kind: 'widget', widgetKind: 'Text3DMonument' } as unknown as StageLayer,
+    );
+    expect(() => validateNewAuthoring(legacy, base)).toThrow(/Unsupported foreground 3D assembly/);
+    expect(() => importProjectJson(JSON.stringify(legacy))).toThrow(/unsupported retired presets/);
+    expect(() => stageLayerSchema.parse({ id: 'stock', kind: 'model3d', assembly3d: 'Vault3DSafe' })).toThrow();
+    expect(cardWidgetKindSchema.safeParse('Text3DMonument').success).toBe(false);
+    expect(AUTHORING_TEMPLATES.length).toBeGreaterThan(0);
+    expect(AUTHORING_TEMPLATES.every((template) => template.doc.beats.every((beat) => beat.layers.every((item) => !isRetiredAsset(item))))).toBe(true);
+
+    const hero = JSON.stringify({ title: 'Legacy 3D hero', typography: { enableText3DHero: true }, beats: [{ id: 'b1', role: 'hook', durationSec: 4, layers: [] }] });
+    expect(() => importProjectJson(hero)).toThrow(/typography.enableText3DHero/);
   });
   it('blocks retired creation in the store as well as the agent grammar', () => {
-    expect(state().addLayerToSelectedBeat({ kind: 'model3d', assembly3d: 'SdfHardwarePod' })).toBeNull();
-    expect(state().addLayerToSelectedBeat({ kind: 'widget', widgetKind: 'ClayDominoChain' })).toBeNull();
-    expect(() => state().mutateDoc('bypass', 'Do not bypass policy', (doc) => ({ ...doc, beats: [{ ...doc.beats[0], layers: [...doc.beats[0].layers, layer('stock', { kind: 'model3d', assembly3d: 'ClockworkGears3D' })] }] }))).toThrow(/retired/);
+    expect(state().addLayerToSelectedBeat({ kind: 'model3d', assembly3d: 'SdfHardwarePod' } as never)).toBeNull();
+    expect(state().addLayerToSelectedBeat({ kind: 'widget', widgetKind: 'ClayDominoChain' } as never)).toBeNull();
+    expect(() => state().mutateDoc('bypass', 'Do not bypass policy', (doc) => ({ ...doc, beats: [{ ...doc.beats[0], layers: [...doc.beats[0].layers, layer('stock', { kind: 'model3d', assembly3d: 'ClockworkGears3D' } as never)] }] }))).toThrow();
     expect(compileOpenUILangToDoc({ rawModelOutput: batch('createLayer', ['scene'], { layer: { id: 'bad', kind: 'model3d', assembly3d: 'ExpressiveClayOrb' } }), baseDoc: state().activeProject!.doc }).ok).toBe(false);
+  });
+  it('allows bounded foreground primitives and swarms through the store, edit grammar and import policy', () => {
+    const base = activate().doc;
+    const primitive = state().addLayerToSelectedBeat({ kind: 'model3d', assembly3d: 'Primitive3D', name: 'Logo cube', primitiveShape: 'roundedCube', faceDecals: { front: { kind: 'icon', iconSlug: 'brand:solana', color: '#FFFFFF', scale: 0.65 } } });
+    const swarm = state().addLayerToSelectedBeat({ kind: 'model3d', assembly3d: 'VoxelSwarm3D', name: 'Voxels', particleCount: 120, swarmFormation: 'vortex' });
+    expect(primitive?.assembly3d).toBe('Primitive3D');
+    expect(swarm?.assembly3d).toBe('VoxelSwarm3D');
+    const current = state().activeProject!.doc;
+    expect(() => validateNewAuthoring(current, base)).not.toThrow();
+    const edited = applyStudioEdits(base, [{ operation: 'createLayer', targetIds: ['scene'], options: { layer: { id: 'authored-primitive', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'phone' } } }]);
+    expect(edited.beats[0].layers.at(-1)?.assembly3d).toBe('Primitive3D');
+    const parsed = compileOpenUILangToDoc({ rawModelOutput: batch('createLayer', ['scene'], { layer: { id: 'streamed-swarm', kind: 'model3d', assembly3d: 'VoxelSwarm3D', particleCount: 80 } }), baseDoc: base });
+    expect(parsed.ok).toBe(true);
+    expect(parsed.doc?.beats[0].layers.at(-1)?.assembly3d).toBe('VoxelSwarm3D');
   });
   it('keeps user GLB uploads and uploaded-asset instancing enabled', () => {
     const uploaded = state().addLayerToSelectedBeat({ kind: 'model3d', assembly3d: 'CustomGlb', name: 'Owner model', glbDataUrl: 'data:model/gltf-binary;base64,AAAA' });
@@ -256,9 +278,11 @@ describe('Contracts, provider visibility and private diagnostics', () => {
     await appendProjectFlight(record.id, entry); const saved = (await getProject(record.id))!;
     expect(saved.doc.title).toBe('Newer saved document'); expect(saved.aiFlightLog.at(-1)?.turnId).toBe('attempt');
   });
-  it('loads the archived 3D fixture without deleting or migrating its objects', () => {
-    const legacy = createStarterProjectRecord('tactile-clay-1x1'); const before = structuredClone(legacy.doc);
-    expect(before.beats.some((beat) => beat.layers.some((item) => item.kind === 'model3d'))).toBe(true);
-    expect(healAndLintAIDoc(before, before).doc).toEqual(before);
+  it('does not preserve retired props for backward compatibility', () => {
+    const current = createStarterProjectRecord('tactile-clay-1x1').doc;
+    expect(current.beats.every((beat) => beat.layers.every((item) => item.kind !== 'model3d'))).toBe(true);
+    const legacy = JSON.parse(JSON.stringify(current));
+    legacy.beats[0].layers.push({ id: 'legacy-orb', kind: 'model3d', assembly3d: 'ExpressiveClayOrb' });
+    expect(() => importProjectJson(JSON.stringify(legacy))).toThrow(/unsupported retired presets/);
   });
 });

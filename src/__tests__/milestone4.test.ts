@@ -25,12 +25,12 @@ describe('OpenUI compiler, explicit editing, advisory QA and reference analysis'
     expect(storyboard).toContain('StoryboardBlueprint'); expect(storyboard).toContain('BeatRow'); expect(storyboard).not.toContain('FocusCoreDome levitates');
   });
 
-  it('losslessly round-trips saved legacy documents without offering their objects for new authoring', () => {
+  it('losslessly round-trips supported starter documents without reintroducing retired props', () => {
     const record = createStarterProjectRecord('tactile-clay-1x1');
     const code = docToOpenUILang(record.doc); expect(code).toContain('root = MotionVideo('); expect(code).toContain('Layer('); expect(code).toContain('Scene(');
     const result = compileOpenUILangToDoc({ rawModelOutput: code, baseDoc: record.doc });
     expect(result.ok, JSON.stringify(result.telemetry)).toBe(true); expect(result.doc!.beats).toEqual(record.doc.beats);
-    expect(result.doc!.beats.some((beat) => beat.layers.some((layer) => layer.kind === 'model3d'))).toBe(true);
+    expect(result.doc!.beats.every((beat) => beat.layers.every((layer) => layer.kind !== 'model3d'))).toBe(true);
     expect(result.qa?.checks.filter((check) => check.severity === 'error')).toHaveLength(0);
   });
 

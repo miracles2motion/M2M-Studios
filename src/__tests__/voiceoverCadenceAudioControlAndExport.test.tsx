@@ -84,8 +84,8 @@ describe('Voiceover Cutoff Prevention, Human Breathing Cadence, Hidden Template 
       });
     }
 
-    // Even if Auto-Match Video Timing is unchecked (`voiceAutoSyncEnabled: false`) and the last beat is 2.0s
-    // while a 5.4s voiceover clip plays, effective playback + master mix buffer NEVER chop off the voice!
+    // Auto-Match OFF is a strict authored-time mode: neither playback nor the mix may extend a beat.
+    // Any overlong decoded line is clipped at that beat's end instead of adding frozen tail time.
     const manualShortDoc = createStarterProjectRecord('saas-launch-16x9').doc;
     const lastIdx = manualShortDoc.beats.length - 1;
     const shortEndDoc = {
@@ -104,7 +104,14 @@ describe('Voiceover Cutoff Prevention, Human Breathing Cadence, Hidden Template 
 
     const visualBeatSum = shortEndDoc.beats.reduce((acc, b) => acc + b.durationSec, 0);
     const effectiveEndSec = computeEffectivePlaybackDurationSec(shortEndDoc);
-    expect(effectiveEndSec).toBeGreaterThan(visualBeatSum + 4.0);
+    expect(effectiveEndSec).toBeCloseTo(visualBeatSum, 3);
+    const longFinalClip = new Float32Array(Math.round(5.4 * 48000)).fill(0.45);
+    const cappedMix = renderMasterMixBuffer(
+      { ...shortEndDoc, audio: { ...shortEndDoc.audio, musicEnabled: false, sfxEnabled: false, soundPack: 'silent' } },
+      { sampleRate: 48000, includeMetronome: false, decodedVoiceovers: { [shortEndDoc.beats[lastIdx].id]: longFinalClip } }
+    );
+    expect(cappedMix.left.length / 48000).toBeCloseTo(visualBeatSum, 3);
+    expect(cappedMix.left[Math.round(visualBeatSum * 48000) - 1920]).toBeGreaterThan(0.1);
   });
 
   it('2. shapes intra-sentence breathing prosody without invalid <break> SSML tags and places inter-beat breathing lead-in/out in 48kHz PCM', () => {

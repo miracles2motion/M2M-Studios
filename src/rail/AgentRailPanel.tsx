@@ -572,7 +572,7 @@ export const AgentRailPanel: React.FC = () => {
               corrections++;
               inspection = (g.chunkedRebuild || plannedChunks)
                 ? `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nThis is a beat-by-beat build: re-emit ONLY the corrected current chunk (the single beat you were just asked for), complete and valid — do NOT emit the whole film in this response; the app commits this beat and then asks for the next one.`
-                : `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit the COMPLETE corrected EditBatch for the original request. Canonical shapes: patches are {"patch":{...}} (deep partials); paints are objects {"kind":"solid","color":"#RRGGBB"} or {"kind":"none"} (never bare hex strings); text colors use customColor as a plain hex string with colorTone "custom"; widthPct is 8..96 (full-bleed background: x 50, y 50, widthPct 96); beat role is exactly hook|premise|mechanism|rule|consequence|cta; reference only beat/layer IDs that already exist (use createBeat/createLayer for new ones with fresh IDs).`;
+                : `Your previous EditBatch was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit the COMPLETE corrected EditBatch for the original request. Canonical shapes: patches are {"patch":{...}} (deep partials); paints are objects {"kind":"solid","color":"#RRGGBB"} or {"kind":"none"} (never bare hex strings); text colors use customColor as a plain hex string with colorTone "custom"; widthPct is 0.5..96 (full-bleed background: x 50, y 50, widthPct 96); beat role is exactly hook|premise|mechanism|rule|consequence|cta; reference only beat/layer IDs that already exist (use createBeat/createLayer for new ones with fresh IDs).`;
               if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: 'The first draft had a fixable issue — asking the model to correct it…', openUiCode: '', cardState: 'notes_requested' });
               setStatusLabel('Correcting the draft…');
               continue;
@@ -792,7 +792,7 @@ export const AgentRailPanel: React.FC = () => {
         const reason = compiled?.telemetry.rejectedOps.join('; ') || compiled?.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
         log(g, outcome, system, 'build', { status: 'rejected', message: `Plan beat ${n} rejected: ${reason}` }, compiled);
         if (round < 2 && current(g)) {
-          inspection = `Your previous EditBatch for beat ${n} was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit ONLY beat ${n}, complete and valid: paints are objects {"kind":"solid","color":"#RRGGBB"}; widthPct 8..96; beat role hook|premise|mechanism|rule|consequence|cta; target only beat ${n}${docBeatId ? ` ("${docBeatId}")` : ' via createBeat with a fresh ID'}.`;
+          inspection = `Your previous EditBatch for beat ${n} was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit ONLY beat ${n}, complete and valid: paints are objects {"kind":"solid","color":"#RRGGBB"}; widthPct 0.5..96; beat role hook|premise|mechanism|rule|consequence|cta; target only beat ${n}${docBeatId ? ` ("${docBeatId}")` : ' via createBeat with a fresh ID'}.`;
           setStatusLabel('Correcting the draft…');
           continue;
         }

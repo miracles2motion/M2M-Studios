@@ -64,7 +64,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
         textZoneClearMask: true,
         counterLightTone: 'sand',
       },
-      typography: { archetype: 'editorialAuthority', entranceMode: 'editorialMaskSlide', enableText3DHero: false },
+      typography: { archetype: 'editorialAuthority', entranceMode: 'editorialMaskSlide' },
       beats: [
         {
           id: 'lw-1',
@@ -418,25 +418,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.16,
             },
-            {
-              id: 'lw-6-3d',
-              kind: 'model3d',
-              name: 'Archival Treaty Vault',
-              assembly3d: 'Vault3DSafe',
-              material3d: 'brushedMetal',
-              colorTone: 'accent',
-              soundCue: 'mechanicalClick',
-              x: 74,
-              y: 50,
-              z: 30,
-              widthPct: 38,
-              scale: 1.08,
-              rot3dY: -16,
-              rot3dX: 8,
-              spinSpeed: 0.45,
-              entrance: 'popSpring',
-              delaySec: 0.12,
-            },
+
           ],
         },
         {
@@ -609,24 +591,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.16,
             },
-            {
-              id: 'lw-9-3d',
-              kind: 'model3d',
-              name: 'Diplomatic Balance Scale',
-              assembly3d: 'BalanceScale3D',
-              material3d: 'brushedMetal',
-              colorTone: 'accent',
-              x: 74,
-              y: 50,
-              z: 30,
-              widthPct: 38,
-              scale: 1.08,
-              rot3dY: 14,
-              rot3dX: 7,
-              spinSpeed: 0.4,
-              entrance: 'popSpring',
-              delaySec: 0.12,
-            },
+
           ],
         },
         {
@@ -732,24 +697,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.16,
             },
-            {
-              id: 'lw-11-3d',
-              kind: 'model3d',
-              name: 'Chronometer Escapement',
-              assembly3d: 'ClockworkGears3D',
-              material3d: 'brushedMetal',
-              colorTone: 'accent',
-              x: 74,
-              y: 50,
-              z: 30,
-              widthPct: 38,
-              scale: 1.08,
-              rot3dY: -12,
-              rot3dX: 6,
-              spinSpeed: 0.55,
-              entrance: 'popSpring',
-              delaySec: 0.12,
-            },
+
           ],
         },
         {
@@ -839,7 +787,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
         textZoneClearMask: true,
         counterLightTone: 'brand',
       },
-      typography: { archetype: 'editorialAuthority', entranceMode: 'editorialMaskSlide', enableText3DHero: false },
+      typography: { archetype: 'editorialAuthority', entranceMode: 'editorialMaskSlide' },
       beats: [
         {
           id: 'ep-1',
@@ -1210,7 +1158,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
         counterLightTone: 'sky',
         floorReflection: true,
       },
-      typography: { archetype: 'precisionGrotesk', entranceMode: 'scaleSnapLock', enableText3DHero: false },
+      typography: { archetype: 'precisionGrotesk', entranceMode: 'scaleSnapLock' },
       beats: [
         {
           id: 'sl-1',
@@ -1600,7 +1548,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
   {
     id: 'tactile-clay-1x1',
     label: 'Tiny Habits Compound',
-    tagline: '1:1 · 23s Pixar-Clay Stop-Motion · 12fps Watercolor Rag · 6 Beats',
+    tagline: '1:1 · 23s Tactile Clay-Inspired Story · 12fps Watercolor Rag · 6 Beats',
     doc: parseStarterDoc({
       title: 'Small Habits Compound',
       templateId: 'tactile-clay-1x1',
@@ -1625,7 +1573,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
         textZoneClearMask: true,
         counterLightTone: 'sand',
       },
-      typography: { archetype: 'humanistCreator', entranceMode: 'wordBlurRise', enableText3DHero: true },
+      typography: { archetype: 'humanistCreator', entranceMode: 'wordBlurRise' },
       beats: [
         {
           id: 'tc-1',
@@ -1668,21 +1616,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.14,
             },
-            {
-              id: 'tc-1-w',
-              kind: 'model3d',
-              name: '3D Clay Domino Chain',
-              assembly3d: 'ClayDominoChain',
-              material3d: 'pixarSoftClay',
-              colorTone: 'accent',
-              soundCue: 'tactileTap',
-              x: 50,
-              y: 69,
-              z: 26,
-              widthPct: 58,
-              entrance: 'popSpring',
-              delaySec: 0.16,
-            },
+
           ],
         },
         {
@@ -1726,21 +1660,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.14,
             },
-            {
-              id: 'tc-2-w',
-              kind: 'model3d',
-              name: 'Pixar Clay Mascot',
-              assembly3d: 'ExpressiveClayOrb',
-              material3d: 'pixarSoftClay',
-              colorTone: 'accent',
-              soundCue: 'riserUp',
-              x: 50,
-              y: 68,
-              z: 28,
-              widthPct: 52,
-              entrance: 'popSpring',
-              delaySec: 0.16,
-            },
+
           ],
         },
         {
@@ -1910,21 +1830,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.14,
             },
-            {
-              id: 'tc-5-3d',
-              kind: 'model3d',
-              name: 'Clay Balance Scale',
-              assembly3d: 'BalanceScale3D',
-              material3d: 'pixarSoftClay',
-              colorTone: 'accent',
-              soundCue: 'softWhoosh',
-              x: 50,
-              y: 69,
-              z: 26,
-              widthPct: 54,
-              entrance: 'popSpring',
-              delaySec: 0.16,
-            },
+
           ],
         },
         {
@@ -1936,21 +1842,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
             'Pick one two-minute habit and tip your first domino today.',
           camera: { preset: 'frontClean', pitchX: 6, yawY: 0, rollZ: 0, zoom: 1.0, dof: 0 },
           layers: [
-            {
-              id: 'tc-6-3d',
-              kind: 'model3d',
-              name: '3D Beveled Monument',
-              assembly3d: 'ExtrudedText3D',
-              material3d: 'pixarSoftClay',
-              text3dContent: 'DAY 1',
-              colorTone: 'accent',
-              soundCue: 'successChime',
-              x: 50,
-              y: 36,
-              z: 26,
-              widthPct: 58,
-              entrance: 'popSpring',
-            },
+
             {
               id: 'tc-6-t',
               kind: 'text',
@@ -1992,7 +1884,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
   {
     id: 'sdf-hardware-3d-9x16',
     label: 'Pulse One Acoustic Reveal',
-    tagline: '9:16 · 23s Volumetric 3D Hardware Spec Film · Macro Key Light · 6 Beats',
+    tagline: '9:16 · 23s Cinematic Hardware Spec Story · Macro Key Light · 6 Beats',
     doc: parseStarterDoc({
       title: 'Acoustic Hardware Reveal',
       templateId: 'sdf-hardware-3d-9x16',
@@ -2018,7 +1910,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
         textZoneClearMask: true,
         counterLightTone: 'sky',
       },
-      typography: { archetype: 'precisionGrotesk', entranceMode: 'scaleSnapLock', enableText3DHero: true },
+      typography: { archetype: 'precisionGrotesk', entranceMode: 'scaleSnapLock' },
       beats: [
         {
           id: 'hw-1',
@@ -2061,21 +1953,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.14,
             },
-            {
-              id: 'hw-1-3d',
-              kind: 'model3d',
-              name: 'SDF Hardware Pod',
-              assembly3d: 'SdfHardwarePod',
-              material3d: 'brushedMetal',
-              colorTone: 'accent',
-              soundCue: 'dropDown',
-              x: 50,
-              y: 67,
-              z: 30,
-              widthPct: 56,
-              entrance: 'popSpring',
-              delaySec: 0.16,
-            },
+
           ],
         },
         {
@@ -2119,21 +1997,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.14,
             },
-            {
-              id: 'hw-2-3d',
-              kind: 'model3d',
-              name: 'Refractive Focus Dome',
-              assembly3d: 'FocusCoreDome',
-              material3d: 'glossyVinylToy',
-              colorTone: 'accent',
-              soundCue: 'glassSelect',
-              x: 50,
-              y: 67,
-              z: 30,
-              widthPct: 56,
-              entrance: 'popSpring',
-              delaySec: 0.16,
-            },
+
           ],
         },
         {
@@ -2240,21 +2104,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.14,
             },
-            {
-              id: 'hw-4-3d',
-              kind: 'model3d',
-              name: 'Neodymium Acoustic Sculpture',
-              assembly3d: 'SdfMetaballSculpture',
-              material3d: 'brushedMetal',
-              colorTone: 'accent',
-              soundCue: 'softWhoosh',
-              x: 50,
-              y: 67,
-              z: 28,
-              widthPct: 54,
-              entrance: 'popSpring',
-              delaySec: 0.16,
-            },
+
           ],
         },
         {
@@ -2329,21 +2179,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
             'Pulse One Edition. Audition the silence at pulseacoustic dot audio.',
           camera: { preset: 'frontClean', pitchX: 5, yawY: 0, rollZ: 0, zoom: 1.0, dof: 0 },
           layers: [
-            {
-              id: 'hw-6-txt3d',
-              kind: 'model3d',
-              name: '3D Beveled Hero',
-              assembly3d: 'ExtrudedText3D',
-              material3d: 'brushedMetal',
-              text3dContent: 'PULSE 1',
-              colorTone: 'accent',
-              soundCue: 'successChime',
-              x: 50,
-              y: 36,
-              z: 28,
-              widthPct: 60,
-              entrance: 'popSpring',
-            },
+
             {
               id: 'hw-6-sub',
               kind: 'text',
@@ -2410,7 +2246,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
         textZoneClearMask: true,
         counterLightTone: 'sky',
       },
-      typography: { archetype: 'swissKinetic', entranceMode: 'scaleSnapLock', enableText3DHero: false },
+      typography: { archetype: 'swissKinetic', entranceMode: 'scaleSnapLock' },
       beats: [
         {
           id: 'sm-1',
@@ -2642,21 +2478,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
               entrance: 'wordBlurRise',
               delaySec: 0.14,
             },
-            {
-              id: 'sm-4-3d',
-              kind: 'model3d',
-              name: 'Treasury Vault Safe',
-              assembly3d: 'Vault3DSafe',
-              material3d: 'brushedMetal',
-              colorTone: 'accent',
-              soundCue: 'mechanicalClick',
-              x: 50,
-              y: 68,
-              z: 26,
-              widthPct: 52,
-              entrance: 'popSpring',
-              delaySec: 0.16,
-            },
+
           ],
         },
         {
@@ -2840,7 +2662,7 @@ function makeVectorShowcaseTemplate(opts: {
       audio: { soundPack: 'cleanGlass', sfxEnabled: true, musicBed: opts.family === 'writing' ? 'lofiChord' : opts.family === 'data' ? 'electricChill' : 'analogGroove', musicEnabled: true, musicVolume: 0.3, bpm: 120, voiceoverEnabled: false },
       brandKit: { name: opts.label, accent: opts.accent, secondary: opts.secondary },
       background: { family: opts.family === 'writing' ? 'materialStock' : 'grid', preset: opts.family === 'writing' ? 'cottonRagWatercolor' : opts.family === 'data' ? 'dotMatrixMargin' : 'perspectiveHorizonGrid', stageMood: opts.family === 'writing' ? 'warmPaper' : 'obsidianInk', lightingRig: 'softboxCyclorama', floorReflection: false, textZoneClearMask: true, counterLightTone: 'brand' },
-      typography: { archetype: opts.family === 'writing' ? 'humanistCreator' : opts.family === 'data' ? 'systemsMono' : 'geometricModern', entranceMode: 'wordBlurRise', enableText3DHero: false },
+      typography: { archetype: opts.family === 'writing' ? 'humanistCreator' : opts.family === 'data' ? 'systemsMono' : 'geometricModern', entranceMode: 'wordBlurRise' },
       beats,
     }),
   };
@@ -2906,7 +2728,7 @@ export function createBlankProjectRecord(): ProjectRecord {
       textZoneClearMask: true,
       counterLightTone: 'brand',
     },
-    typography: { archetype: 'geometricModern', entranceMode: 'wordBlurRise', enableText3DHero: false },
+    typography: { archetype: 'geometricModern', entranceMode: 'wordBlurRise' },
     beats: [
       {
         id: 'beat-1',

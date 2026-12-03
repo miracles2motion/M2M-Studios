@@ -94,7 +94,7 @@ export function normalizeLayerDialect(value: unknown): unknown {
   if (!isPlainObject(value)) return value;
   const layer: Record<string, any> = { ...value };
   for (const key of ['vectorFill', 'vectorStroke', 'vectorMaskPaint']) if (key in layer) layer[key] = normalizePaintDialect(layer[key]);
-  if (typeof layer.widthPct === 'number' && Number.isFinite(layer.widthPct)) layer.widthPct = clampNumber(layer.widthPct, 8, 96);
+  if (typeof layer.widthPct === 'number' && Number.isFinite(layer.widthPct)) layer.widthPct = clampNumber(layer.widthPct, 0.5, 96);
   if (typeof layer.x === 'number' && Number.isFinite(layer.x)) layer.x = clampNumber(layer.x, -30, 130);
   if (typeof layer.y === 'number' && Number.isFinite(layer.y)) layer.y = clampNumber(layer.y, -30, 130);
   if (typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)) layer.opacity = clampNumber(layer.opacity, 0, 1);
@@ -400,7 +400,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       const rigOpts = isPlainObject(options.rig) ? options.rig : options;
       const def = resolveRigDefinition(doc, String(rigOpts.rigId ?? ''));
       if (!def) throw new Error(`Unknown rig "${String(rigOpts.rigId ?? '')}". Use a built-in family (soft-character, desk-lamp, robot-arm, quadruped) or defineRig first.`);
-      const generated = buildRigLayers(beat.id, def, rigOpts);
+      const generated = buildRigLayers(beat.id, def, { ...rigOpts, aspectRatio: doc.format.aspectRatio });
       const groupId = `rig:${def.id}`;
       beat.layers = [...beat.layers.filter((layer) => layer.groupId !== groupId), ...generated];
     } else if (operation === 'setRigPose') {
@@ -427,12 +427,14 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       if (!def) throw new Error('The rig definition for this instance no longer exists.');
       const poseOpts = isPlainObject(options.rig) ? options.rig : options;
       const generated = buildRigLayers(beat.id, def, {
-        name: anchor.name, x: anchor.x, y: anchor.y, widthPct: anchor.widthPct, z: anchor.z,
+        name: anchor.name, x: anchor.x, y: anchor.y, widthPct: anchor.widthPct, aspectRatio: doc.format.aspectRatio, z: anchor.z,
         dimension: anchor.rig?.dimension ?? '2d',
         poseId: poseOpts.poseId ?? anchor.rig?.poseId,
         clipId: poseOpts.clipId !== undefined ? poseOpts.clipId : anchor.rig?.clipId,
         jointAngles: { ...(anchor.rig?.jointAngles ?? {}), ...(isPlainObject(poseOpts.jointAngles) ? poseOpts.jointAngles : {}) },
         delaySec: anchor.delaySec,
+        inSec: anchor.inSec,
+        outSec: anchor.outSec,
       });
       const groupId = `rig:${def.id}`;
       beat.layers = [...beat.layers.filter((item) => item.groupId !== groupId), ...generated];

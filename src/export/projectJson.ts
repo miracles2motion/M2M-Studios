@@ -1,4 +1,5 @@
 import { buildRigLayers, resolveRigDefinition } from '../ai/rigLibrary';
+import { isRetiredAsset } from '../ops/creationPolicy';
 import { M2M_UI_TOKENS } from '../design/m2mTokens';
 import { redactSecrets } from '../persist/redactSecrets';
 import { M2M_ENGINE_VERSION, M2M_GIT_SHA, M2M_BUILD_ISO } from '../version';
@@ -118,8 +119,11 @@ export function expandRigAnchors(doc: MotionDoc): MotionDoc {
         x: anchor.x,
         y: anchor.y,
         widthPct: anchor.widthPct,
+        aspectRatio: doc.format.aspectRatio,
         z: anchor.z,
         delaySec: anchor.delaySec,
+        inSec: anchor.inSec,
+        outSec: anchor.outSec,
         dimension: anchor.rig!.dimension ?? '2d',
         poseId: anchor.rig!.poseId,
         clipId: anchor.rig!.clipId,
@@ -138,12 +142,12 @@ export function expandRigAnchors(doc: MotionDoc): MotionDoc {
  * Import healing for hand/AI-authored files: near-miss numbers (a 112%-wide
  * bleed background, a 6% connector dot) used to reject the WHOLE film at
  * schema parse. Clamp the prone numeric fields into their schema ranges
- * instead — geometry intent survives (dot lands at the 8% floor, bleed at
+ * instead — geometry intent survives (dot lands at the 0.5% floor, bleed at
  * the 96% cap). Enums and structure are never healed: those stay hard errors.
  */
 const LAYER_NUMERIC_CLAMPS: ReadonlyArray<readonly [string, number, number]> = [
-  ['widthPct', 8, 96],
-  ['heightScale', 0.4, 3],
+  ['widthPct', 0.5, 96],
+  ['heightScale', 0.1, 3],
   ['scale', 0.25, 3.5],
   ['opacity', 0, 1],
   ['x', -30, 130],
@@ -151,6 +155,8 @@ const LAYER_NUMERIC_CLAMPS: ReadonlyArray<readonly [string, number, number]> = [
   ['z', -240, 240],
   ['rotationDeg', -180, 180],
   ['delaySec', 0, 8],
+  ['inSec', 0, 30],
+  ['outSec', 0, 30],
   ['entranceDurationSec', 0.1, 3.5],
   ['exitDurationSec', 0.1, 2.5],
   ['fontSizeMu', 1.4, 18],
@@ -169,6 +175,7 @@ export function healImportCandidate(candidate: unknown): unknown {
     if (!beat || typeof beat !== 'object') continue;
     const b = beat as Record<string, unknown>;
     b.durationSec = clampFinite(b.durationSec, 1, 30);
+    const beatDurationSec = typeof b.durationSec === 'number' && Number.isFinite(b.durationSec) ? b.durationSec : 3.2;
     const layers = Array.isArray(b.layers) ? b.layers : [];
     for (const layer of layers) {
       if (!layer || typeof layer !== 'object') continue;
@@ -176,6 +183,8 @@ export function healImportCandidate(candidate: unknown): unknown {
       for (const [key, min, max] of LAYER_NUMERIC_CLAMPS) {
         if (key in l) l[key] = clampFinite(l[key], min, max);
       }
+      if (typeof l.inSec === 'number' && Number.isFinite(l.inSec)) l.inSec = Math.min(beatDurationSec, l.inSec);
+      if (typeof l.outSec === 'number' && Number.isFinite(l.outSec)) l.outSec = Math.min(beatDurationSec, l.outSec);
     }
   }
   return candidate;
@@ -186,9 +195,39 @@ function friendlyImportError(error: unknown): Error {
   if (Array.isArray(issues) && issues.length > 0) {
     const lines = issues.slice(0, 6).map((i) => `${(i.path ?? []).join('.') || '(root)'} — ${i.message ?? 'invalid'}`);
     const extra = issues.length > 6 ? `\n…and ${issues.length - 6} more` : '';
-    return new Error(`This file does not match the M2M project format yet:\n${lines.join('\n')}${extra}\nFix those fields (see the JSON spec at /docs/m2m-project-json-spec.md) and import again.`);
+    return new Error(`This file does not match the M2M project format yet:\n${lines.join('\n')}${extra}\nFix those fields (see the JSON spec at /docs/m2m-project-json-spec.txt) and import again.`);
   }
   return error instanceof Error ? error : new Error('Import failed.');
+}
+
+function rejectRetiredBuiltIn3D(candidate: Record<string, unknown>): void {
+  const doc = (candidate.doc && typeof candidate.doc === 'object' ? candidate.doc : candidate) as Record<string, unknown>;
+  const beats = Array.isArray(doc.beats) ? doc.beats : [];
+  const retired: string[] = [];
+  const typography = doc.typography && typeof doc.typography === 'object'
+    ? doc.typography as Record<string, unknown>
+    : null;
+  if (typography?.enableText3DHero === true) retired.push('typography.enableText3DHero');
+
+  for (const beat of beats) {
+    if (!beat || typeof beat !== 'object') continue;
+    const layers = (beat as Record<string, unknown>).layers;
+    if (!Array.isArray(layers)) continue;
+    for (const layer of layers) {
+      if (!layer || typeof layer !== 'object') continue;
+      const value = layer as Record<string, unknown>;
+      if (!isRetiredAsset(value as Parameters<typeof isRetiredAsset>[0])) continue;
+      const id = typeof value.id === 'string' ? value.id : 'unnamed layer';
+      const preset = value.assembly3d ?? value.widgetKind ?? '3D preset';
+      retired.push(`${id} (${String(preset)})`);
+    }
+  }
+
+  if (retired.length > 0) {
+    throw new Error(
+      `This file uses unsupported retired presets: ${retired.join(', ')}. Remove the legacy catalog preset or beveled 3D-text toggle. Supported foreground choices are bounded procedural primitives, voxel swarms, rigs, or a real GLB uploaded by the human; arbitrary generated mesh bytes are not accepted.`
+    );
+  }
 }
 
 export function importProjectJson(jsonText: string): ProjectRecord {
@@ -198,6 +237,7 @@ export function importProjectJson(jsonText: string): ProjectRecord {
   } catch {
     throw new Error('That file is not valid JSON. Make sure it contains only the JSON object (starts with { and ends with }) and import again.');
   }
+  rejectRetiredBuiltIn3D(parsed);
   const strict = m2mProjectExportSchema.safeParse(parsed);
   const now = Date.now();
   const newId = `proj_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;

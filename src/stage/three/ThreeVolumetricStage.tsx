@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import type { BeatNode, MotionDoc } from '../../types/motionDoc';
+import { aspectRatioValue, type BeatNode, type MotionDoc } from '../../types/motionDoc';
 import { clamp, evaluateLayerEasingCurve, springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
-import { buildDioramaAssemblyGroup, evaluateDioramaPose, uploadedGlbState } from './dioramaAssemblies';
+import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, uploadedGlbState } from './uploadedGlb';
 import { evaluateMotionLayer } from '../motionEvaluator';
+import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../layerTiming';
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from './materials3d';
+import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, proceduralForegroundSignature, updateProceduralForegroundGroup } from './proceduralForeground3d';
 
 interface ThreeVolumetricStageProps {
   doc: MotionDoc;
@@ -104,7 +106,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const worldBgGroup = new THREE.Group();
     bgScene.add(worldBgGroup);
 
-    // Pass 2: Foreground Volumetric 3D Dioramas, SDF Hardware & Beveled Text3D
+    // Pass 2: User-uploaded GLB models and procedural 3D rig instances
     const fgScene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
@@ -161,6 +163,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     };
 
     return () => {
+      for (const entry of layerCache.values()) {
+        if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
+      }
+      layerCache.clear();
       renderer.dispose();
       engineRef.current = null;
     };
@@ -244,7 +250,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * orbitRadius;
     const frustumHalfW = frustumHalfH * aspect;
 
-    const active3DLayers = beat.layers.filter((l) => l.kind === 'model3d');
+    const active3DLayers = beat.layers.filter((l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl)));
     // Phase 8: procedural rig instances share this stage (same evaluator as export).
     const rigLayers = beat.layers.filter(isRig3dLayer);
     const activeIds = new Set([...active3DLayers.map((l) => l.id), ...rigLayers.map((l) => l.id)]);
@@ -252,67 +258,43 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     for (const [id, entry] of layerCache.entries()) {
       if (!activeIds.has(id)) {
         layersGroup.remove(entry.group);
+        if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
         layerCache.delete(id);
       }
     }
 
-    shadowFloor.visible = [...active3DLayers, ...rigLayers].some((l) => l.castShadow3d) && silState === 'normal';
+    shadowFloor.visible = [...active3DLayers, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) && silState === 'normal';
     (shadowFloor.material as THREE.ShadowMaterial).opacity = palette.isDarkStage ? 0.16 : 0.13;
     let minShadowBaseY = Infinity;
     let sumShadowX = 0;
     let shadowCount = 0;
 
     for (const rawLayer of active3DLayers) {
-      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
-      const assembly = layer.assembly3d ?? 'FocusCoreDome';
-      const primaryColor =
-        layer.colorTone === 'custom' && layer.customColor
-          ? layer.customColor
-          : layer.colorTone === 'secondary'
-          ? palette.fgSecondary
-          : palette.fgAccent;
-
-      const sig = [
-        assembly,
-        layer.material3d,
-        primaryColor,
-        palette.fgAccent2,
-        layer.rimTint ?? '',
-        layer.roughness3d,
-        layer.metalness3d,
-        layer.extrudeDepth,
-        layer.bevelSize,
-        layer.text3dContent ?? '',
-        layer.glbDataUrl ?? '',
-        uploadedGlbState(layer.glbDataUrl),
-        layer.castShadow3d,
-        layer.opacity.toFixed(2),
-        silState,
-      ].join('|');
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
+      const isProcedural = layer.assembly3d === 'Primitive3D' || layer.assembly3d === 'VoxelSwarm3D';
+      const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState) : '';
+      const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
+      const sig = isProcedural ? silhouetteSignature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d].join('|');
 
       let entry = layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
-        if (entry) layersGroup.remove(entry.group);
-        const built = buildDioramaAssemblyGroup({
-          assembly,
-          materialPreset: layer.material3d,
-          primaryHex: primaryColor,
-          secondaryHex: palette.fgAccent2,
-          rimTintHex: layer.rimTint,
-          roughness: layer.roughness3d,
-          metalness: layer.metalness3d,
-          extrudeDepth: layer.extrudeDepth,
-          bevelSize: layer.bevelSize,
-          text3dContent: layer.text3dContent,
-          glbDataUrl: layer.glbDataUrl,
-          castShadow: layer.castShadow3d,
-          opacity: layer.opacity,
-          silhouetteState: silState,
-        });
+        if (entry) {
+          layersGroup.remove(entry.group);
+          if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
+        }
+        const built = isProcedural
+          ? buildProceduralForegroundGroup(layer, silState)
+          : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
         layersGroup.add(built);
         entry = { sig, group: built };
         layerCache.set(layer.id, entry);
       }
+
+      const timeWindow = resolveLayerTimeWindow(layer, beat.durationSec);
+      const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+      const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
+      entry.group.visible = activeInWindow && (!isProcedural || layer.opacity > 0.001);
+      if (!activeInWindow) continue;
 
       let worldX = ((layer.x - 50) / 50) * frustumHalfW;
       let worldY = ((50 - layer.y) / 50) * frustumHalfH;
@@ -322,7 +304,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       let extraRotZDeg = 0;
       const dur = Math.max(0.12, layer.entranceDurationSec ?? 0.55);
       if (isPlaying && layer.entrance !== 'none' && layer.entrance !== 'marqueeScroll') {
-        const tRel = localSec - (layer.delaySec ?? 0);
+        const tRel = localSec - layerStartSec(layer);
         if (tRel <= 0) {
           entranceScaleMul = 0.001;
         } else {
@@ -369,9 +351,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           layer.exitAnimation && layer.exitAnimation !== 'none'
             ? layer.exitAnimation
             : beat.childExit ?? 'none';
-        const exitDur = Math.min(beat.durationSec * 0.48, Math.max(0.12, layer.exitDurationSec ?? 0.42));
-        if (exitKind !== 'none' && beat.durationSec > exitDur + 0.15 && localSec > beat.durationSec - exitDur) {
-          const eu = clamp((localSec - (beat.durationSec - exitDur)) / exitDur, 0, 1);
+        const exitEndSec = layer.outSec ?? beat.durationSec;
+        const exitDur = hasExplicitLifetime
+          ? timeWindow.exitDurationSec
+          : Math.min(beat.durationSec * 0.48, Math.max(0.12, layer.exitDurationSec ?? 0.42));
+        if (exitKind !== 'none' && exitEndSec > exitDur + 0.15 && localSec > exitEndSec - exitDur) {
+          const eu = clamp((localSec - (exitEndSec - exitDur)) / exitDur, 0, 1);
           const eCurve = eu * eu * (3 - 2 * eu);
           if (exitKind === 'slideUpOut') {
             worldY += eCurve * frustumHalfH * 0.9;
@@ -391,7 +376,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const clampedLayerScale = Math.min(1.65, Math.max(0.35, layer.scale));
       const baseScale = Math.min(1.38, (layer.widthPct / 62) * clampedLayerScale * 0.86) * entranceScaleMul;
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
-      if (layer.castShadow3d) {
+      if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
         sumShadowX += worldX;
         shadowCount += 1;
@@ -403,19 +388,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
-      evaluateDioramaPose(
-        entry.group,
-        assembly,
-        localSec,
-        localProgress,
-        layer.squashIntensity,
-        layer.spinSpeed,
-        isPlaying
-      );
+      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec);
+      else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
 
     for (const rawLayer of rigLayers) {
-      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
       const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
       if (!def) continue;
       const colored = withRigColors(def, { body: layer.customColor && layer.colorTone === 'custom' ? layer.customColor : undefined });
@@ -428,6 +406,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         entry = { sig, group: built };
         layerCache.set(layer.id, entry);
       }
+      const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+      const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
+      entry.group.visible = activeInWindow;
+      if (!activeInWindow) continue;
       const worldX = ((layer.x - 50) / 50) * frustumHalfW;
       const worldY = ((50 - layer.y) / 50) * frustumHalfH;
       entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
@@ -435,7 +417,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
       poseRigGroup3d(entry.group, colored, layer, isPlaying ? localSec : Math.max(0, localSec));
-      if (layer.castShadow3d) {
+      if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
         sumShadowX += worldX;
         shadowCount += 1;
@@ -460,7 +442,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       worldBgGroup.visible = false;
     }
 
-    // Pass 2: Render Foreground Volumetric 3D Dioramas & Hardware
+    // Pass 2: Render uploaded GLB models and procedural 3D rigs
     renderer.render(fgScene, fgCamera);
 
     const frameMs = Number((performance.now() - t0).toFixed(2));
