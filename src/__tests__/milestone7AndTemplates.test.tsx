@@ -3,7 +3,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { App } from '../App';
-import { STARTER_TEMPLATES } from '../data/starterProjects';
+import { CURATED_FILM_TEMPLATES, STARTER_TEMPLATES } from '../data/starterProjects';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 import { auditDocSafeZone } from '../ops/safeZoneEngine';
 import { CommandPaletteModal } from '../shell/CommandPaletteModal';
@@ -19,8 +19,9 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
 
   it('1. upgrades all 6 starter templates to >=6-beat narrative films with 100/100 QA, 100% Safe Zone, bespoke widgets & voiceover lines', () => {
     expect(STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(9);
+    expect(CURATED_FILM_TEMPLATES.length).toBeGreaterThanOrEqual(6);
 
-    for (const tpl of STARTER_TEMPLATES) {
+    for (const tpl of CURATED_FILM_TEMPLATES) {
       expect(tpl.doc.beats.length).toBeGreaterThanOrEqual(6);
 
       const qa = lintMotionDoc(tpl.doc);

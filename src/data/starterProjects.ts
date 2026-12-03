@@ -6,6 +6,8 @@ import { createMotionSystemsLabFixture } from '../stage/motionSystemsFixture';
 import { CONTINUITY_LAB_DOC, CONTINUITY_LAB_LEDGER } from '../stage/continuityLabFixture';
 import { createCreativeLabFixture } from '../stage/creativeLabFixture';
 import { isRetiredAsset } from '../ops/creationPolicy';
+import { ALIEN_3D_TEMPLATES } from './alien3dTemplates';
+import { NEXT_GEN_SHOWCASE_TEMPLATES } from './nextGenShowcaseTemplates';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
   return fitDocToSafeZone(motionDocSchema.parse(raw), {
@@ -28,7 +30,7 @@ export interface StarterTemplate {
  *  - ZERO hardcoded `M2M Studio` self-promo copy
  *  - Varied freeform `StageLayer[]` spatial placements across all 6 Typography Archetypes & 5 Ground Families
  */
-export const STARTER_TEMPLATES: StarterTemplate[] = [
+const CURATED_STARTER_TEMPLATES: StarterTemplate[] = [
   {
     id: 'longest-war-335-years',
     label: 'The Longest War in Human History',
@@ -2595,6 +2597,20 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
   },
 ];
 
+/**
+ * Registry: curated films and labs, then the Alien-3D test fixtures and the next-gen showcase templates.
+ * The gallery (GALLERY_TEMPLATES) filters this list, so every entry here is shown to owners.
+ */
+export const STARTER_TEMPLATES: StarterTemplate[] = [...CURATED_STARTER_TEMPLATES, ...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES];
+
+/**
+ * Test fixtures (Alien-3D and the next-gen showcase): they show capabilities, not finished six-beat films.
+ * Film-quality checks (beat count, reading time, voiceover cadence) run over `CURATED_FILM_TEMPLATES`.
+ */
+const FIXTURE_TEMPLATE_IDS = new Set([...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES].map((t) => t.id));
+export const isFixtureTemplate = (id: string): boolean => FIXTURE_TEMPLATE_IDS.has(id);
+export const CURATED_FILM_TEMPLATES: StarterTemplate[] = STARTER_TEMPLATES.filter((t) => !isFixtureTemplate(t.id));
+
 /* M2 VECTOR preview showcase family — each film has 13+ beats and uses the same editable
    vector primitives exposed to users and the Co-Director. These are intentionally generated
    from declarative beat recipes so the templates themselves exercise deterministic geometry. */
@@ -2692,6 +2708,7 @@ STARTER_TEMPLATES.push(
     titles: ['A Number Is Only the Beginning', 'Values Become Coordinates', 'Coordinates Become a Line', 'The Line Becomes an Area', 'An Area Becomes a Signal', 'One Signal Repeats', 'The Repeater Becomes a Field', 'The Field Avoids the Story', 'Sound Pushes the System', 'Data Changes the Geometry', 'Geometry Becomes a Diagram', 'The Diagram Becomes a Mark', 'The Mark Becomes a World', 'Every Frame Remains Deterministic', 'TURN INFORMATION INTO MOTION'],
   })
 );
+
 
 
 /**

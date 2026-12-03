@@ -3,6 +3,8 @@ import type { AspectRatio, CardWidgetKind, WidgetData } from '../../types/motion
 import { clamp, easeOutQuint, springEval } from '../physics';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../numericMotion';
 import type { AccessibleStagePalette } from '../stageContrast';
+import { ensureMinContrast } from '../stageContrast';
+import { candleRevealProgress, candlestickModel, donutSegments, tabIndicatorState } from './chartModel';
 
 export interface WidgetFieldDescriptor {
   primaryLabel?: string;
@@ -50,6 +52,27 @@ export const WIDGET_FIELD_CONFIG: Record<Exclude<CardWidgetKind, 'none'>, Widget
   },
   ProcessFlow: {
     itemsLabel: 'Flow Steps (one pill per line)',
+  },
+  DonutRingChart: {
+    primaryLabel: 'Centre Value (e.g. 72%)',
+    secondaryLabel: 'Caption under the ring',
+    itemsLabel: 'Segment Labels (one per line, optional)',
+    valuesLabel: 'Segment Values (comma-separated, non-negative)',
+  },
+  CandlestickChart: {
+    primaryLabel: 'Callout Badge (e.g. BUY)',
+    secondaryLabel: 'Caption under the chart',
+    valuesLabel: 'OHLC values: open,high,low,close per candle (comma-separated)',
+  },
+  TabIndicator: {
+    primaryLabel: 'Unused (reserved)',
+    itemsLabel: 'Tab Labels (one per line)',
+    valuesLabel: 'Tab start seconds (one per tab, optional)',
+  },
+  NotificationToast: {
+    primaryLabel: 'Alert Title',
+    secondaryLabel: 'Metric Delta (e.g. +8.2%)',
+    itemsLabel: 'Caption / time (first line)',
   },
   LockSecurity: {
     primaryLabel: 'Verified Headline',
@@ -155,6 +178,24 @@ export function getDefaultWidgetData(kind: CardWidgetKind): Required<WidgetData>
       return { primaryText: 'Active Layer', secondaryText: '', items: [], values: [] };
     case 'DeviceFrameCard':
       return { primaryText: 'Interactive Preview', secondaryText: 'app.yourdomain.com', items: [], values: [] };
+    case 'DonutRingChart':
+      return {
+        primaryText: '72%',
+        secondaryText: 'Allocated',
+        items: ['Core', 'Growth', 'Reserve'],
+        values: [62, 23, 15],
+      };
+    case 'CandlestickChart':
+      return {
+        primaryText: 'BUY',
+        secondaryText: 'Sample series · replace with real data',
+        items: [],
+        values: [100, 108, 98, 106, 106, 112, 104, 110, 110, 118, 107, 116, 116, 121, 112, 119],
+      };
+    case 'TabIndicator':
+      return { primaryText: '', secondaryText: '', items: ['Step 1', 'Step 2', 'Step 3'], values: [] };
+    case 'NotificationToast':
+      return { primaryText: 'Price alert triggered', secondaryText: '+8.2%', items: ['Just now'], values: [] };
     case 'FocusSpotlight':
       return {
         primaryText: 'One Clear Focal Signal',
@@ -1204,6 +1245,157 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         );
       }
 
+      case 'DonutRingChart': {
+        const segments = donutSegments(values, items);
+        const size = mu * 22 * hMul;
+        const stroke = Math.max(4, mu * 2.4);
+        const r = (size - stroke) / 2;
+        const circumference = 2 * Math.PI * r;
+        const colors = [accent, accent2, palette.fgSecondary, palette.fgPrimary];
+        let cumulative = 0;
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: `${mu * 1.1}px` }}>
+            <div style={{ position: 'relative', width: `${size}px`, height: `${size}px` }}>
+              <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" style={{ display: 'block' }}>
+                <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={trackBg} strokeWidth={stroke} />
+                {segments.map((seg, i) => {
+                  const dash = seg.fraction * eased * circumference;
+                  const offset = -cumulative * circumference;
+                  cumulative += seg.fraction;
+                  return (
+                    <circle
+                      key={i}
+                      cx={size / 2}
+                      cy={size / 2}
+                      r={r}
+                      fill="none"
+                      stroke={colors[i % colors.length]}
+                      strokeWidth={stroke}
+                      strokeDasharray={`${dash} ${circumference}`}
+                      strokeDashoffset={offset}
+                      transform={`rotate(-90 ${size / 2} ${size / 2})`}
+                    />
+                  );
+                })}
+              </svg>
+              <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '1.45em', color: palette.fgPrimary }}>
+                {primaryText}
+              </div>
+            </div>
+            {secondaryText && <div style={{ fontSize: '0.8em', color: palette.fgSecondary, textAlign: 'center' }}>{secondaryText}</div>}
+          </div>
+        );
+      }
+      case 'CandlestickChart': {
+        const { candles } = candlestickModel(values);
+        const chartH = mu * 12 * hMul;
+        const hi = candles.length ? Math.max(...candles.map((c) => c.high)) : 1;
+        const lo = candles.length ? Math.min(...candles.map((c) => c.low)) : 0;
+        const range = Math.max(1e-9, hi - lo);
+        const yOf = (v: number) => ((hi - v) / range) * 100;
+        const n = Math.max(1, candles.length);
+        const slot = 100 / n;
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 0.9}px`, minWidth: 0 }}>
+            <div style={{ position: 'relative', height: `${chartH}px`, width: '100%' }}>
+              {candles.map((c, i) => {
+                const p = candleRevealProgress(i, n, localProgress * 1.2);
+                const up = c.close >= c.open;
+                const col = up ? accent : palette.fgSecondary;
+                const left = (i + 0.5) * slot;
+                const bodyTop = yOf(Math.max(c.open, c.close));
+                const bodyBottom = yOf(Math.min(c.open, c.close));
+                return (
+                  <React.Fragment key={i}>
+                    <div style={{ position: 'absolute', left: `${left}%`, top: `${yOf(c.high)}%`, height: `${Math.max(0, yOf(c.low) - yOf(c.high))}%`, width: '1px', background: col, opacity: p, transform: 'translateX(-50%)' }} />
+                    <div style={{ position: 'absolute', left: `${left}%`, top: `${bodyTop}%`, height: `${Math.max(1.5, (bodyBottom - bodyTop) * p)}%`, width: `${slot * 0.56}%`, background: col, borderRadius: '2px', transform: 'translateX(-50%)', opacity: Math.max(0.15, p) }} />
+                  </React.Fragment>
+                );
+              })}
+              {primaryText && candles.length > 0 && (
+                <div style={{ position: 'absolute', right: 0, top: 0, background: accent, color: ensureMinContrast('#111318', accent, 4.5), fontWeight: 800, fontSize: '0.8em', padding: `${mu * 0.3}px ${mu * 0.9}px`, borderRadius: '999px' }}>
+                  {primaryText}
+                </div>
+              )}
+            </div>
+            {secondaryText && <div style={{ fontSize: '0.78em', color: palette.fgSecondary }}>{secondaryText}</div>}
+          </div>
+        );
+      }
+      case 'TabIndicator': {
+        const tabs = items.length > 0 ? items : ['Step 1', 'Step 2', 'Step 3'];
+        const tabState = tabIndicatorState(tabs.length, values, localTimeSec, localProgress);
+        const n = tabs.length;
+        const pad = mu * 0.5;
+        return (
+          <div style={{ position: 'relative', display: 'flex', background: trackBg, borderRadius: `${mu * 2}px`, padding: `${pad}px`, minWidth: 0 }}>
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: `${pad}px`,
+                bottom: `${pad}px`,
+                left: `calc(${pad}px + ${tabState.pillIndex} * (100% - ${pad * 2}px) / ${n})`,
+                width: `calc((100% - ${pad * 2}px) / ${n})`,
+                background: accent,
+                borderRadius: `${mu * 2}px`,
+                boxShadow: '0 4px 14px rgba(0,0,0,0.18)',
+              }}
+            />
+            {tabs.map((label, i) => (
+              <div
+                key={i}
+                style={{
+                  position: 'relative',
+                  flex: 1,
+                  minWidth: 0,
+                  textAlign: 'center',
+                  padding: `${mu * 1.1}px ${mu * 0.6}px`,
+                  fontWeight: 700,
+                  fontSize: '0.82em',
+                  color: i === tabState.activeIndex ? ensureMinContrast('#111318', accent, 4.5) : palette.fgSecondary,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {label}
+              </div>
+            ))}
+          </div>
+        );
+      }
+      case 'NotificationToast': {
+        const enter = easeOutQuint(clamp(localProgress * 2.2, 0, 1));
+        return (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: `${mu * 1.2}px`,
+              opacity: enter,
+              transform: `translateY(${((1 - enter) * mu * 2).toFixed(1)}px)`,
+              background: palette.isDarkStage ? '#151926' : '#FFFFFF',
+              border: `1px solid ${palette.cardBorder}`,
+              borderRadius: `${mu * 2}px`,
+              padding: `${mu * 1.3 * hMul}px ${mu * 1.6}px`,
+              boxShadow: palette.isDarkStage ? '0 18px 42px rgba(0,0,0,0.48)' : '0 12px 30px rgba(12,16,28,0.09)',
+              minWidth: 0,
+            }}
+          >
+            <div aria-hidden="true" style={{ flex: '0 0 auto', width: `${mu * 3.4}px`, height: `${mu * 3.4}px`, borderRadius: '999px', background: accent, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <svg width={mu * 1.9} height={mu * 1.9} viewBox="0 0 24 24" fill="none" stroke={ensureMinContrast('#111318', accent, 4.5)} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{primaryText}</div>
+              {items[0] && <div style={{ fontSize: '0.76em', color: palette.fgSecondary }}>{items[0]}</div>}
+            </div>
+            {secondaryText && <div style={{ fontWeight: 800, color: accent, whiteSpace: 'nowrap' }}>{secondaryText}</div>}
+          </div>
+        );
+      }
       case 'FocusSpotlight': {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px`, minWidth: 0 }}>

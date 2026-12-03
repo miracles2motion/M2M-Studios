@@ -1,6 +1,6 @@
 # M2M Studio
 
-## Phase 4: Vector Authoring Workbench
+## Shipped Vector Authoring Workbench (historical Phase 4)
 
 Open the **Vector Workbench Lab** template in Projects, then enable **Vector Studio** above the Stage. The inspector's Vector Workbench section contains construction, node, primitive, paint, masking and symbol tools. The same validated operations are available to Co-Director through `VectorEdit`.
 
@@ -14,7 +14,7 @@ Implemented workflows:
 - Linked vector/compound-path symbol masters and instances, instance editing, master selection and detachment.
 - Validated editable SVG import/export, persisted undo/redo, transactional agent operations and SVG/Canvas rendering parity checks.
 
-See [the final Phase 4 acceptance handoff](PHASE%204%20-%20VECTOR%20WORKBENCH%20ACCEPTANCE.md). User acceptance is the remaining phase gate; later motion, composition and platform phases are not closed by this change.
+See [the final Phase 4 acceptance handoff](PHASE%204%20-%20VECTOR%20WORKBENCH%20ACCEPTANCE.md). User acceptance is the remaining Phase 4 gate. The current owner-acceptance queue and all future phase assignments are indexed in [`plan.md`](plan.md) and [`REMAINING-WORK.md`](REMAINING-WORK.md); this README does not create a separate backlog.
 
 ## Development
 

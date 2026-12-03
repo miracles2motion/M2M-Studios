@@ -49,13 +49,13 @@ entrance/exit, stagger (**JSON**) · transition + morph link (**JSON**
 `transitionOut`, `morphId`) · per-beat background (**JSON**
 `backgroundOverride`) · narration script + per-beat voice (**JSON**
 `voiceoverLine`, `beatVoice`) · text copy with inline markup (**JSON** —
-`*accent*`, `~underline~`, `/` line break) · size/weight/align, stat
+`*accent*`, `~underline~`, `==highlight pill==`, `/` line break) · size/weight/align, stat
 value/caption (**JSON**) · widget content & data (**JSON**) · shape/vector
 editing incl. gradient stops, dash, trim, node editor (**JSON** vector
 fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &
 position, colour & opacity (**JSON**) · element sound FX (**JSON**
 `soundCue/volume/pitch`) · bounded `Primitive3D`, validated face decals and
-`VoxelSwarm3D` (**JSON + Inspector; live stage + export**) · legacy catalog
+`VoxelSwarm3D` (**JSON + Inspector; live stage + export**) · parametric `Extrude3D` / `Lathe3D` / `Tube3D` (**JSON; live stage + export; bounded**) · `materialGraph` bpm-locked emissive/roughness pulse (**JSON; live stage + export**) · lighting rigs `neonEdge` / `flatCatalog` and `camera.splinePoints` spline camera (**JSON; shared Stage + export code path; not visually verified in CI**) · `CSG3D` boolean (`union` / `subtract` / `intersect` of fixed shapes; **JSON; bounded; empty results rejected**) · `swarmFormation: physicsSettle` Rapier pre-bake (**JSON; bake cached, playback reads only; 300 particle cap**) · auto-layout containers `autoLayout` / `layoutParentId` (**JSON; row, column, stack, grid; nested; fixed-size boxes, hug-content not built**) · `splinePath3dPoints` object spline (**JSON; procedural 3D only; progress from layer time**) · film-wide `camera3dPath` (**JSON; overrides beat splines and orbit**) · `background.postFx` vignette + grain (**JSON; same numbers in Stage and export**) · frame snapshot telemetry for agents (**code API only: geometry, no pixels**) · legacy catalog
 assemblies/3D text/3D-widget presets — **RETIRED** (import rejects them) ·
 `CustomGlb` remains HUMAN-uploaded only · Logo DNA trace (photo→vector) —
 HUMAN (needs an image file);
@@ -78,7 +78,7 @@ The in-app co-director chat, cards, BYOK providers. **N/A for you** — you
 
 ### Style (Inspector — look)
 Stage mood & procedural ground, ground family/presets (**JSON**
-`background`) · lighting rig, silhouette flash, text-zone clear mask,
+`background`) · bloom, SSAO, splat background (**JSON** `background.postFx`, `background.splatBackground`, spec §1.2) · lighting rig, silhouette flash, text-zone clear mask,
 counter-light, floor reflection (**JSON** background extras, spec §1.2) ·
 typography families (**JSON** `typography`; the legacy beveled-3D-text toggle
 is retired and rejected) · brand palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
@@ -101,7 +101,7 @@ rack-focus between two layers), zoom/pitch/yaw/roll — **JSON** `camera`
 
 ## Export (Export Flight Modal)
 MP4 render, PNG-frames ZIP + WAV, resolution override, 180° shutter blur,
-flight-recorder export — HUMAN. Your responsibility ends at a document
+flight-recorder export, per-frame render profile — HUMAN. Stage and export draw the same 3D foreground through one builder (`buildProceduralForegroundGroup`). Your responsibility ends at a document
 that plays correctly; mention export in your summary, never fake a render.
 
 ## Settings

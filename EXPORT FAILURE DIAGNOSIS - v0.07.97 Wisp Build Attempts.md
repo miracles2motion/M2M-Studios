@@ -1,5 +1,7 @@
 # Export Failure Diagnosis — v0.07.97 Wisp Build Attempts (2026-12-02)
 
+> **Historical diagnosis:** the salvage fixes below are recorded in later delivery notes. Wisp owner acceptance is R0.5, the 12-beat truncated-provider autonomy fixture is R0.6, and any verified remaining reliability gap maps to R4 in [`REMAINING-WORK.md`](REMAINING-WORK.md).
+
 Owner report: "Twice your previous push failed in this export." The attached
 export (`untitled-motion-film.project (7).json`, appVersion v0.07.97, gitSha
 a0cb290, exported 2026-12-02T10:24:27Z) was forensically examined. Two prior

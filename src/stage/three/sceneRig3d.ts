@@ -1,0 +1,97 @@
+import * as THREE from 'three';
+import type { LightingRig } from '../../types/motionDoc';
+
+/**
+ * Shared 3D scene rig for Stage and MP4 export (alien-3D roadmap Phases 2 and 5).
+ *
+ * Both renderers call these pure functions, so the lights and camera pose cannot drift apart.
+ * The two original rigs keep their exact previous numbers, so existing projects render unchanged.
+ */
+
+export const ORBIT_RADIUS = 8.5;
+export const SPLINE_POINT_LIMIT = 8;
+
+export interface LightingRigParams {
+  fillIntensity: number;
+  keyIntensity: number;
+  keyPosition: [number, number, number];
+  rimIntensity: number;
+  /** Rim tint: the accent2 palette colour (existing rigs) or the accent colour (neon edge). */
+  rimTint: 'accent2' | 'accent';
+}
+
+export const LIGHTING_RIG_PARAMS: Record<LightingRig, LightingRigParams> = {
+  softboxCyclorama: { fillIntensity: 0.98, keyIntensity: 2.05, keyPosition: [1.8, 6.0, 5.6], rimIntensity: 1.15, rimTint: 'accent2' },
+  macroKeyLight: { fillIntensity: 0.38, keyIntensity: 2.85, keyPosition: [1.6, 6.4, 5.2], rimIntensity: 1.55, rimTint: 'accent2' },
+  // Strong accent edge light for dark stages: a hard rim with a low fill.
+  neonEdge: { fillIntensity: 0.3, keyIntensity: 1.6, keyPosition: [2.4, 5.2, 4.4], rimIntensity: 3.2, rimTint: 'accent' },
+  // Even catalogue look for product shots: high fill, soft key, no rim.
+  flatCatalog: { fillIntensity: 1.35, keyIntensity: 1.2, keyPosition: [0.8, 6.8, 6.2], rimIntensity: 0, rimTint: 'accent2' },
+};
+
+export function resolveLightingRig(rig: LightingRig | undefined): LightingRigParams {
+  return LIGHTING_RIG_PARAMS[rig ?? 'softboxCyclorama'] ?? LIGHTING_RIG_PARAMS.softboxCyclorama;
+}
+
+export interface CameraPoseInput {
+  camPitchDeg: number;
+  camYawDeg: number;
+  camRollDeg: number;
+  /** Optional per-beat spline control points in world units. */
+  splinePoints?: ReadonlyArray<{ x: number; y: number; z: number }>;
+  localProgress: number;
+  /** Optional film-wide spline (continuous camera). Takes priority over the beat spline and orbit. */
+  filmSplinePoints?: ReadonlyArray<{ x: number; y: number; z: number }>;
+  /** Film progress 0..1 on the nominal beat timeline (see `filmProgressAt`). */
+  filmProgress?: number;
+}
+
+export interface CameraPose {
+  position: [number, number, number];
+  up: [number, number, number];
+  backgroundPosition: [number, number, number];
+}
+
+function sampleSpline(points: ReadonlyArray<{ x: number; y: number; z: number }>, progress: number): [number, number, number] {
+  const curve = new THREE.CatmullRomCurve3(
+    points.slice(0, SPLINE_POINT_LIMIT).map((p) => new THREE.Vector3(p.x, p.y, p.z)),
+    false,
+    'centripetal'
+  );
+  const t = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
+  const point = curve.getPoint(t);
+  return [point.x, point.y, point.z];
+}
+
+/** Film progress 0..1 for a time on the nominal beat timeline (sum of beat durations). */
+export function filmProgressAt(beatDurationsSec: readonly number[], timeSec: number): number {
+  const total = beatDurationsSec.reduce((sum, d) => sum + d, 0);
+  if (!(total > 0)) return 0;
+  return Math.min(1, Math.max(0, (Number.isFinite(timeSec) ? timeSec : 0) / total));
+}
+
+/** Orbit pose (unchanged from the previous inline math) or a centripetal spline pose. */
+export function resolveCameraPose(input: CameraPoseInput): CameraPose {
+  const rollRad = THREE.MathUtils.degToRad(input.camRollDeg);
+  const up: [number, number, number] = [Math.sin(rollRad), Math.cos(rollRad), 0];
+
+  let position: [number, number, number];
+  if (input.filmSplinePoints && input.filmSplinePoints.length >= 2) {
+    position = sampleSpline(input.filmSplinePoints, input.filmProgress ?? 0);
+  } else if (input.splinePoints && input.splinePoints.length >= 2) {
+    position = sampleSpline(input.splinePoints, input.localProgress);
+  } else {
+    const pitchRad = THREE.MathUtils.degToRad(Math.max(-80, Math.min(80, input.camPitchDeg)));
+    const yawRad = THREE.MathUtils.degToRad(input.camYawDeg);
+    position = [
+      ORBIT_RADIUS * Math.cos(pitchRad) * Math.sin(yawRad),
+      ORBIT_RADIUS * Math.sin(pitchRad),
+      ORBIT_RADIUS * Math.cos(pitchRad) * Math.cos(yawRad),
+    ];
+  }
+  return {
+    position,
+    up,
+    backgroundPosition: [position[0] * 0.45, position[1] * 0.45, ORBIT_RADIUS],
+  };
+}

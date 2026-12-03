@@ -1,6 +1,8 @@
 # Creativity Fixes - Implementation and Verification
 
-## Approved Scope
+> **Historical implementation record:** the approved F01–F20 remediation slice shipped in v0.07.82. This document is evidence of delivered behavior, not active authorization for additional changes or a separate backlog. Current owner gates and residuals are mapped in [`REMAINING-WORK.md`](REMAINING-WORK.md); code/tests do not replace owner acceptance.
+
+## Approved Scope at the Time
 
 The owner approved implementation of the documented F01-F20 fixes after reviewing the audit. Built-in foreground 3D catalog assets and equivalent preinstalled widget stencils are retired from new authoring. User-provided GLB uploads remain supported. Existing documents retain load, playback and export support; no automatic destructive migration is authorized. Existing rendering/background infrastructure is retained where required.
 
@@ -17,7 +19,7 @@ The owner explicitly rejected silencing models because of a fifteen-second delay
 
 ## Status
 
-Engineering delivery finalized as `v0.07.82`. The audit and its reproduction evidence remain historical baseline records; this document records the implemented changes and actual release checks. Phase 5 is not started by this delivery.
+Engineering delivery finalized as `v0.07.82`. The audit and its reproduction evidence remain historical baseline records; this document records the implemented changes and actual release checks. At that delivery date Phase 5 had not started; it has since shipped, and its owner acceptance remains R0.2 in `REMAINING-WORK.md`.
 
 ## Delivered Changes
 

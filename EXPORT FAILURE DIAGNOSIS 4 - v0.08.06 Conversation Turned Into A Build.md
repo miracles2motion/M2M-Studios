@@ -1,5 +1,7 @@
 # Export failure diagnosis 4 — v0.08.06 “Motion Craft Film”
 
+> **Historical diagnosis:** the conversation-gate and provider-error defects below were fixed in later releases; the plan-first/autonomy acceptance replay is R0.6 and any verified remaining agent-reliability gap maps to R4. This report is evidence, not a separate open backlog.
+
 ## What the owner did
 
 The owner opened a blank 9:16 project and wrote conversational messages only:

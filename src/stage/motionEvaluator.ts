@@ -1,6 +1,8 @@
+import { audioReactiveScale } from '../audio/audioEnvelope';
 import svgpath from 'svgpath';
-import type { MotionChannel, MotionEasing, StageLayer } from '../types/motionDoc';
+import type { LayerState, MotionChannel, MotionEasing, StageLayer } from '../types/motionDoc';
 import { clamp, evaluateLayerEasingCurve, lerp } from './physics';
+import { connectorPoseFor, cursorPoseAt } from './primitives';
 
 /**
  * Phase 5 deterministic motion evaluator.
@@ -163,6 +165,7 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
     case 'rotationDeg': layer.rotationDeg = clamp(value, -180, 180); break;
     case 'opacity': layer.opacity = clamp(value, 0, 1); break;
     case 'widthPct': layer.widthPct = clamp(value, 0.5, 96); break;
+    case 'blurPx': layer.blurPx = clamp(value, 0, 60); break;
     case 'vectorTrimStart': layer.vectorTrimStart = clamp(value, 0, 1); break;
     case 'vectorTrimEnd': layer.vectorTrimEnd = clamp(value, 0, 1); break;
     case 'vectorRepeaterCopies': layer.vectorRepeaterCopies = clamp(Math.round(value), 1, 128); break;
@@ -176,14 +179,14 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
   }
 }
 
-const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress'];
+const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress'];
 
 /**
  * Resolve a layer's explicit Phase 5 pose at a beat-local time.
  * Channel precedence: base properties -> keyframes -> seeded modifiers -> path motion ->
  * parent rig transform -> constraints. Morph is resolved last from morphProgress.
  */
-export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings: StageLayer[] = [], seen: ReadonlySet<string> = new Set(), stageAspectRatio = 1): StageLayer {
+export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings: StageLayer[] = [], seen: ReadonlySet<string> = new Set(), stageAspectRatio = 1, audioLevel = 0): StageLayer {
   if (seen.has(layer.id)) return { ...layer };
   const nextSeen = new Set(seen).add(layer.id);
   const out: StageLayer = { ...layer };
@@ -229,6 +232,40 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
     }
   }
 
+  if (layer.states && layer.states.length > 0) {
+    const sv = evaluateLayerStateValues(
+      { scaleMul: 1, opacity: out.opacity, rotateDeg: 0, customColor: layer.customColor, text: layer.text },
+      layer.states,
+      time
+    );
+    out.scale = clamp(out.scale * sv.scaleMul, 0.25, 3.5);
+    out.opacity = clamp(sv.opacity, 0, 1);
+    out.rotationDeg = clamp(out.rotationDeg + sv.rotateDeg, -180, 180);
+    if (sv.text !== layer.text) out.text = sv.text;
+    if (sv.customColor && sv.customColor !== layer.customColor) {
+      out.customColor = sv.customColor;
+      out.colorTone = 'custom';
+    }
+  }
+
+  // Blueprint Pillar 4: cursor and connector poses are derived from sibling layers (deterministic
+  // in time), then the layer's own keyframes and states have already been applied above.
+  if (layer.kind === 'cursor') {
+    const pose = cursorPoseAt(layer, siblings, time);
+    out.x = pose.x;
+    out.y = pose.y;
+  } else if (layer.kind === 'connector') {
+    const pose = connectorPoseFor(layer, siblings, stageAspectRatio);
+    if (pose) {
+      out.x = pose.x;
+      out.y = pose.y;
+      out.widthPct = pose.widthPct;
+      out.rotationDeg = pose.rotationDeg;
+    } else {
+      out.opacity = 0;
+    }
+  }
+
   if (layer.parentLayerId && !seen.has(layer.parentLayerId)) {
     const parentBase = siblings.find((candidate) => candidate.id === layer.parentLayerId);
     if (parentBase) {
@@ -268,7 +305,77 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
     out.vectorPathData = morphPathData(layer.vectorPathData, layer.pathMorph.targetPathData, progress, layer.pathMorph.samplePoints);
     out.vectorPrimitive = 'path';
   }
+  // Blueprint Pillar 9: audio-reactive scale. Without audioReactive, or at zero loudness, the factor is exactly 1.
+  const reactiveAmount = layer.audioReactive?.amount ?? 0;
+  if (reactiveAmount > 0 && audioLevel > 0) {
+    out.scale = out.scale * audioReactiveScale(audioLevel, reactiveAmount);
+  }
   return out;
+}
+
+/** Resolved sub-beat state values. scaleMul/opacity/rotateDeg are the layer's effective targets. */
+export interface LayerStateValues {
+  scaleMul: number;
+  opacity: number;
+  rotateDeg: number;
+  customColor?: string;
+  text?: string;
+}
+
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+
+function lerpHex(a: string, b: string, u: number): string {
+  const channel = (hex: string, offset: number) => parseInt(hex.slice(offset, offset + 2), 16);
+  const mix = (offset: number) => Math.round(clamp(lerp(channel(a, offset), channel(b, offset), u), 0, 255));
+  return `#${[1, 3, 5].map((offset) => mix(offset).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
+/** Values of one state segment that starts at `state.atSec`, evaluated at beat-local time `t` (t >= atSec). */
+function stateSegmentValues(from: LayerStateValues, state: LayerState, t: number): LayerStateValues {
+  const dur = Math.max(0, state.durationSec ?? 0);
+  const tRel = t - state.atSec;
+  const e = dur <= 0 || tRel >= dur ? 1 : evaluateLayerEasingCurve(state.easing, tRel, dur, false);
+  const to: LayerStateValues = {
+    scaleMul: state.scaleMul ?? from.scaleMul,
+    opacity: state.opacity ?? from.opacity,
+    rotateDeg: state.rotateDeg ?? from.rotateDeg,
+    customColor: state.customColor ?? from.customColor,
+    text: state.text ?? from.text,
+  };
+  const bothHex = from.customColor && to.customColor && HEX6.test(from.customColor) && HEX6.test(to.customColor);
+  return {
+    scaleMul: lerp(from.scaleMul, to.scaleMul, e),
+    opacity: lerp(from.opacity, to.opacity, e),
+    rotateDeg: lerp(from.rotateDeg, to.rotateDeg, e),
+    // Colour interpolates only between two hex values; otherwise it switches when the state starts.
+    customColor: bothHex && from.customColor !== to.customColor ? lerpHex(from.customColor!, to.customColor!, e) : to.customColor,
+    // Text is discrete: it swaps the moment the state starts.
+    text: to.text,
+  };
+}
+
+function stateValuesAtOrdered(base: LayerStateValues, ordered: LayerState[], count: number, t: number): LayerStateValues {
+  let values = base;
+  for (let i = 0; i < count; i++) {
+    const state = ordered[i];
+    if (state.atSec > t) break;
+    const from = i === 0 ? base : stateValuesAtOrdered(base, ordered, i, state.atSec);
+    values = stateSegmentValues(from, state, t);
+  }
+  return values;
+}
+
+/**
+ * Sub-beat state machine: states are applied in `atSec` order (stable for ties), each
+ * morphing from the previous state's value at its start. Pure function of time, so seeking
+ * and export frames are deterministic. Base values come from the layer before states apply.
+ */
+export function evaluateLayerStateValues(base: LayerStateValues, states: readonly LayerState[], timeSec: number): LayerStateValues {
+  const ordered = states
+    .map((state, index) => ({ state, index }))
+    .sort((a, b) => a.state.atSec - b.state.atSec || a.index - b.index)
+    .map((entry) => entry.state);
+  return stateValuesAtOrdered(base, ordered, ordered.length, Math.max(0, timeSec));
 }
 
 /** Evaluate every layer of a beat at one beat-local time (shared by preview, thumbnails and export). */

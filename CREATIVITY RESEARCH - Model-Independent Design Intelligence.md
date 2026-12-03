@@ -1,14 +1,14 @@
-> **Historical research record:** the proposal below was later owner-approved and implemented in part as Phase 6. Its original “not started” and sequencing statements describe the research date, not current status. Use [`PHASE 6 - CREATIVE INTELLIGENCE.md`](PHASE%206%20-%20CREATIVE%20INTELLIGENCE.md) and [`REMAINING-WORK.md`](REMAINING-WORK.md) for current status and open items.
+> **Historical research record:** the proposal below was later owner-approved and implemented in part as Phase 6. Its original “not started” and sequencing statements describe the research date, not current status. Remaining Phase 6 work is assigned to R4; the TRELLIS/generated-3D investigation is assigned to R5. Use [`PHASE 6 - CREATIVE INTELLIGENCE.md`](PHASE%206%20-%20CREATIVE%20INTELLIGENCE.md) and [`REMAINING-WORK.md`](REMAINING-WORK.md) for current status and phase ownership.
 
 # Creativity Research — Model-Independent Design Intelligence
 
 ## Approval Boundary
 
 Owner-requested research, 2026-12-01. This document investigates which phase owns creative
-quality, what the wider field does about "AI slop", and proposes roadmap changes. It is
-research and proposal only — no implementation is authorized by this document. The owner
-will brief the Microsoft TRELLIS idea separately later; TRELLIS is parked below and no
-design work should assume it.
+quality and what the wider field does about "AI slop". It is a research/specification source;
+implementation ownership is now assigned in `REMAINING-WORK.md`. Phase 6 follow-up maps to R4;
+the Microsoft TRELLIS idea maps to R5 for safety/licensing evaluation. Phase assignment does
+not claim either feature is already implemented.
 
 ## The Question
 
@@ -16,9 +16,9 @@ Which phase makes output creative **regardless of the model used** — good desi
 backgrounds, real vectors/illustration instead of loose shapes, good text, brand-faithful
 colour — given that models differ in strength and the engine is supposed to *teach* the model?
 
-## Short Answer
+## Historical Short Answer (at the time of research)
 
-**No current phase owns creative quality end-to-end.** It is fragmented:
+**At that point in the roadmap, no phase owned creative quality end-to-end.** The original assessment was fragmented:
 
 | Roadmap phase | Creative relevance | Gap |
 | --- | --- | --- |
@@ -28,21 +28,25 @@ colour — given that models differ in strength and the engine is supposed to *t
 | Phase 6 — Composition & Asset Intelligence | Components, asset library, preflight | Infrastructure, scheduled late |
 | Phase 10 — Co-Director Autonomy (renumbered) | Plan/execute/observe/revise loop | The loop, but nothing to judge *against* |
 
+**Current unified map:** vector/identity work → R2; 2D graphics/motion → R3; creative quality, agent reliability and reference workflows → R4; 3D/asset evaluation → R5; rendering/export → R6; shared platform operations → R7. Shipped Phase 3–7 implementations and owner gates are tracked in R0. See `REMAINING-WORK.md`; the table above is a historical assessment, not today's backlog.
+
 The v0.07.82 creativity fixes (retired 3D stencils, creation-first contract, brand-origin
 distinction) and v0.07.86 (Layout Guard, richness audit, composition contract) are down
 payments. The repo's own audit already named the core diseases: **F09** prescriptive prompts
 stamping one composition, **F15** unset brand conflated with authored brand, **F20** "existing
 QA certifies mechanics, not creative fulfillment."
 
-**Proposal: insert a dedicated phase immediately after Phase 5 —
-"Creative Intelligence & Design Quality" — and shift current Phases 6–10 down by one.**
-Phase 5 must finish first under the Phase Gate Rule; creativity machinery then builds on
-Phase 5's motion vocabulary instead of inventing a parallel one.
+**Historical proposal (approved and implemented in part):** insert a dedicated phase after
+Phase 5 — "Creative Intelligence & Design Quality" — and renumber the then-current Phases
+6–10 as 7–11. The original sequencing rule required Phase 5 completion/acceptance and an
+explicit owner start signal before Phase 6 implementation.
 
-**Decision (owner, 2026-12-02): AGREED.** This is now Phase 6 — Creative Intelligence &
-Design Quality; former Phases 6–10 are renumbered 7–11 in the roadmap. Implementation
-specification: `PHASE 6 - CREATIVE INTELLIGENCE.md`. Building it still requires Phase 5
-completion + acceptance first, and the owner's explicit start signal for Phase 6.
+**Decision (owner, 2026-12-02): AGREED.** The proposal was implemented in part as historical
+Phase 6; the deterministic core shipped, with owner acceptance R0.4 and remaining reference/
+brief-UI work assigned to R4. Phase 5 owner acceptance remains R0.2. The old phase-numbering
+and sequencing notes are historical, not current authorization; any additional work must be
+started by the owner under the unified R0–R7 roadmap. Specification: `PHASE 6 - CREATIVE
+INTELLIGENCE.md`.
 
 ## What the Field Actually Does (research findings)
 
@@ -118,12 +122,14 @@ artwork field, recipe label), banned-slop copy patterns enforced by `check-motio
 Agent films improvise every layer from coordinates — the exact failure the field predicts.
 The fix is to give the agent the same dealt machinery the templates enjoy.
 
-## Proposed New Phase (insert after Phase 5)
+## Historical Phase Proposal (inserted after Phase 5; current ownership is R4)
 
-### Phase 6 — Creative Intelligence & Design Quality (new)
+### Phase 6 — Creative Intelligence & Design Quality (original label)
 
-(current Phases 6–10 renumber to 7–11; Phase 10's autonomy loop remains the consumer of
-this phase's judges and rules.)
+Original numbering shifted Phases 6–10 to 7–11, with the old Phase 10 autonomy loop as a
+consumer of this phase's judges and rules. Current ownership supersedes those labels:
+remaining Phase 6 work is R4, 3D evaluation is R5, and platform/autonomy operations are R7
+(or R4 for the agent loop); see `REMAINING-WORK.md`.
 
 1. **Creative Brief artifact (per project)** — a DESIGN.md-equivalent the engine drafts
    first: subject kind/audience classification, visual thesis, tokens (palette/type/spacing),
@@ -164,18 +170,18 @@ this phase's judges and rules.)
 - Full Phase Gate Rule applies: tests + fixture (a "Creative Intelligence Lab" template)
   + full verification + one acceptance handoff.
 
-### Deliberate exclusions
+### Phase boundary
 
-No arbitrary 3D mesh generation (owner's TRELLIS brief comes later); no weakening of the
-Layout Guard or safe-zone guarantees; novelty serves meaning — shared brand stays shared
-when the owner authored it.
+Phase 6 does not implement arbitrary 3D mesh generation and does not weaken the Layout Guard
+or safe-zone guarantees. The TRELLIS/generated-asset investigation is assigned to Phase R5;
+novelty still serves meaning, and an owner-authored shared brand remains consistent.
 
-## TRELLIS — Parked
+## TRELLIS — Phase R5 evaluation
 
 microsoft/TRELLIS generates structured 3D latents → meshes/GLB from image or text. The
-plausible future fit is the asset pipeline (image/text → editable GLB entering the existing
-user-GLB path, in the renumbered Composition & Asset phase). Owner will provide their own
-idea later; nothing in the proposed phase depends on it.
+proposal is assigned to Phase R5: evaluate a safe asset-pipeline fit (image/text → validated,
+traceable GLB entering the existing human-uploaded-GLB path), licensing, privacy, validation
+and deterministic rendering. No integration is part of the current Phase 6 runtime.
 
 ## Sources
 
@@ -184,7 +190,7 @@ idea later; nothing in the proposed phase depends on it.
 - github.com/MengTo/Skills (design-first workflow, blind judging, illustration styles,
   motion-scenes library, anti-slop gate skills)
 - github.com/sickn33/agentic-awesome-skills (skill catalog/discovery architecture)
-- github.com/microsoft/TRELLIS (parked, owner to brief)
+- github.com/microsoft/TRELLIS (assigned to Phase R5 for safety/licensing evaluation)
 - agent-design.com anti-slop stack; Remotion template/skill ecosystems (programmatic kits)
 - Repo: CREATIVITY AUDIT (F09/F15/F20), CREATIVITY FIXES v0.07.82, v0.07.86 Layout Guard,
   starter-template QA gate (`scripts/check-motion-qa.mjs`)
@@ -204,7 +210,7 @@ research links to this register, grouped by topic.
 | https://github.com/Leonxlnx/taste-skill | Anti-slop frontend skill system v2.5.1 | House rules, subject-kind classification, palette/moment "dealers", browser finish gate |
 | https://github.com/MengTo/Skills | DesignCode agent skills (217+), incl. film/video/illustration | Design-first workflow, blind judging, illustration style systems, motion-scenes library |
 | https://github.com/sickn33/agentic-awesome-skills | 3,000+ skill catalog, AAS Core discovery | Skill catalog/selection/plan-preview architecture |
-| https://github.com/microsoft/TRELLIS | Structured 3D latents → mesh/GLB/Gaussians | Parked — owner briefs later; see Appendix B |
+| https://github.com/microsoft/TRELLIS | Structured 3D latents → mesh/GLB/Gaussians | Phase R5: evaluate licensing, safety, provenance and deterministic asset intake; no current integration |
 
 Key files read inside those repos:
 - `skills/figma-designer/SKILL.md`, `skills/landing-page-design/SKILL.md` (elayadesign)
@@ -304,22 +310,23 @@ Partially right, with one honest correction:
 - **Games**: complete browser games (logic, AI in workers, rigged characters, published as
   static pages) are shipping today from agent-driven pipelines.
 
-## B4. What this means for M2M (proposal sketch — not authorized)
+## B4. What this means for M2M (historical proposal sketch; assigned to R5 for evaluation)
 
-1. **3D "dealers", mirroring the 2D creativity proposal**: deterministic procedural scene
-   kits (environment, planet/terrain, architecture, prop grammars) parameterized by the
-   agent — the model art-directs, the engine constructs. This is Phase 5's SDF/three
-   foundation + the proposed Creative Intelligence pattern, extended to 3D.
+1. **3D "dealers", mirroring the 2D creativity proposal (R5)**: deterministic procedural
+   scene kits (environment, planet/terrain, architecture, prop grammars) parameterized by
+   the agent — the model art-directs, the engine constructs. R5 evaluates the typed scene
+   model, safety budgets and deterministic builders on top of the current 3D foundation.
 2. **Declarative scene descriptions, never raw JS**: agent emits a validated scene/prop
    description (the Orbis pattern: LLM → structured JSON → Zod → compiler), compiled by
    our three.js builders. Keeps export parity (Stage/snapshot/export share one evaluator)
    and the audit's safety boundary.
-3. **TRELLIS as prop supplier (when the owner briefs it)**: TRELLIS GLB → our GLB intake
-   as hero props; procedural code rebuilds for constructed prop families; Gaussian splat
-   outputs render via Spark if volumetric fidelity is wanted.
-4. Sequencing: this belongs **after** the proposed Creative Intelligence phase (tokens,
-   dealers, judges apply to 3D identically) and inside the renumbered Composition & Asset
-   phase — not as a shortcut around Phase 5.
+3. **TRELLIS/generated assets (R5 evaluation)**: assess whether a validated model-generated
+   GLB can enter the existing human-uploaded GLB path, with licensing, privacy, safety,
+   provenance and deterministic export checks. No current integration is implied; hosted
+   or local model/tool selection is a separate owner-started decision.
+4. Sequencing: R5 depends on the creative-quality principles and evaluation discipline in
+   R4, and on the render/export safety foundations in R6. This is a research-to-product
+   evaluation path, not a shortcut around the current bounded 3D runtime.
 
 
 ## A5. Context / continuity research (2026-12-02, Phase 5.5)

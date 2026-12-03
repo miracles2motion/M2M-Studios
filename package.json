@@ -25,6 +25,7 @@
     "check:all": "npm run check:version && npm run test:release && npm run typecheck && npm run check:tokens && npm run check:motion-qa && npm run test && vite build"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "0.12.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
@@ -38,6 +39,7 @@
     "@fontsource/instrument-serif": "^5.2.5",
     "@openuidev/lang-core": "^1.2.0",
     "@openuidev/react-lang": "^1.2.0",
+    "@sparkjsdev/spark": "2.1.0",
     "idb": "^8.0.2",
     "imagetracerjs": "^1.2.6",
     "jszip": "^3.10.1",
@@ -52,6 +54,8 @@
     "snd-lib": "^1.2.4",
     "svgpath": "^2.6.0",
     "three": "^0.187.0",
+    "three-bvh-csg": "0.0.19",
+    "three-mesh-bvh": "0.9.11",
     "zod": "^4.6.7",
     "zustand": "^5.0.5"
   },

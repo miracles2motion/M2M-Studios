@@ -33,6 +33,7 @@ function baseValue(layer: StageLayer, channel: MotionChannel): number {
     case 'rotationDeg': return layer.rotationDeg;
     case 'opacity': return layer.opacity;
     case 'widthPct': return layer.widthPct;
+    case 'blurPx': return layer.blurPx ?? 0;
     case 'vectorTrimStart': return layer.vectorTrimStart ?? 0;
     case 'vectorTrimEnd': return layer.vectorTrimEnd ?? 1;
     case 'vectorRepeaterCopies': return layer.vectorRepeaterCopies ?? 1;

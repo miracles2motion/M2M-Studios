@@ -1,3 +1,4 @@
+import { ingestDocAssets, parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { openDB, type IDBPDatabase } from 'idb';
 import { createStarterProjectRecord } from '../data/starterProjects';
 import {
@@ -75,6 +76,7 @@ export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
         ? null
         : undefined,
     doc: normalizeMotionDoc(docResult.data),
+    ...(candidate.assetLibrary !== undefined ? { assetLibrary: parseAssetLibrary(candidate.assetLibrary) } : {}),
     rail: Array.isArray(candidate.rail) ? (candidate.rail as ProjectRecord['rail']) : [],
     opLog: Array.isArray(candidate.opLog) ? (candidate.opLog as ProjectRecord['opLog']) : [],
     aiFlightLog: Array.isArray(candidate.aiFlightLog) ? (candidate.aiFlightLog as ProjectRecord['aiFlightLog']) : [],
@@ -210,11 +212,17 @@ export async function getProject(id: string): Promise<ProjectRecord | null> {
 }
 
 export async function saveProject(project: ProjectRecord): Promise<ProjectRecord> {
-  const sanitized = redactSecrets({
-    ...project,
-    doc: normalizeMotionDoc(project.doc),
-    updatedAt: Date.now(),
-  });
+  // The asset library holds base64 binary (GLB, images, fonts). It is kept out of the secret redactor, because
+  // redaction rewrites any substring that looks like a token. Everything else is still redacted as before.
+  const { assetLibrary, ...rest } = project;
+  const normalizedDoc = normalizeMotionDoc(rest.doc);
+  const now = Date.now();
+  // Blueprint R7: record any document asset the library does not know yet, so every existing uploader is covered at save.
+  const library = ingestDocAssets(normalizedDoc, parseAssetLibrary(assetLibrary), new Date(now).toISOString());
+  const sanitized = {
+    ...redactSecrets({ ...rest, doc: normalizedDoc, updatedAt: now }),
+    ...(library.assets.length > 0 || assetLibrary !== undefined ? { assetLibrary: library } : {}),
+  } as ProjectRecord;
   if (typeof indexedDB === 'undefined') {
     return sanitized;
   }

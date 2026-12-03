@@ -1,6 +1,6 @@
-> **RESEARCH PROPOSAL — NOT THE CURRENT PRODUCT SPEC OR AN APPROVED BACKLOG.** This document preserves a broad Vector/Logo-DNA vision. Many of its capabilities are unimplemented, conditional, or outside the approved scope. Use [`REMAINING-WORK.md`](REMAINING-WORK.md) for the current, owner-approved backlog and phase gates. In particular, generic vector extrusion/3D authoring is not approved by the bounded `Primitive3D`/`VoxelSwarm3D` decision.
+> **RESEARCH SOURCE AND TECHNICAL SPEC LIBRARY.** The broad Vector/Logo-DNA concepts in this document are now assigned to unified phases R2–R6 in [`REMAINING-WORK.md`](REMAINING-WORK.md). The detailed proposal remains a research/specification source, not a claim that those features are implemented. In particular, vector extrusion/3D authoring is assigned to R5; the current runtime remains bounded until that phase's safety and parity gates pass.
 >
-> Current phase status and completed work are summarized in the “Current delivery status” section at the end of this document.
+> Current delivery status and the complete source-to-phase mapping are summarized at the end of this document.
 
 # Deep research conclusion: M2M needs a **Vector Intelligence Engine**, not just more shapes
 
@@ -1262,7 +1262,9 @@ This connects the new vector engine to M2M’s existing Three.js system.
 
 ---
 
-# 15. Recommended implementation phases
+# 15. Recommended implementation sequence (historical research taxonomy)
+
+> These Vector-specific Phases 1–6 are a research sequence, not the product's historical Phases 4–10 and not a current build queue. The vector core, initial Logo DNA workflow and several vector-motion capabilities have since shipped. Use the delivery-status table below and [`REMAINING-WORK.md`](REMAINING-WORK.md) for what is actually open; the original lists are preserved as source requirements.
 
 ## Phase 1 — Vector Core
 
@@ -2124,18 +2126,25 @@ This template should ship with the feature and appear prominently on the landing
 
 | Workstream | Engineering status | Still open |
 |---|---|---|
-| Phase 3 — Scene Intelligence | Accepted, per the previous delivery record. | No item is listed here; later autonomy work is tracked separately. |
-| Phase 4 — Vector Workbench | Implementation and automated verification complete. | Final owner acceptance using `PHASE 4 - VECTOR WORKBENCH ACCEPTANCE.md`. |
-| Phase 5 — Motion Systems | Implementation and automated verification complete. | Owner acceptance using the Motion Systems Lab and lamp scenarios. |
-| Phase 5.5 — Context and Continuity | Implementation and deterministic tests complete. | Owner acceptance of the six continuity scenarios. Provider changes must be owner-directed; automatic failover is superseded by the no-silent-switch law. |
-| Phase 6 — Creative Intelligence | Deterministic core implemented. | Reference grounding, dedicated brief/re-deal UI, live multi-provider weak-model evaluation and owner acceptance remain open; see `PHASE 6 - CREATIVE INTELLIGENCE.md`. |
-| Launch Film / Wisp (older Phase 7 label) | Implementation and regression fixture recorded in `PHASE 7 PROPOSAL - LAUNCH FILM (Reference Gap Analysis).md`. | Owner must run the Wisp replication acceptance prompt in-product. |
-| Rig / Prop Cinema / Autonomy (older Phases 8–10 labels) | Implementation record exists in `PHASE 8, 9, 10 PROPOSAL - RIGGED CHARACTERS, PROP CINEMA, RELIABLE BUILDS.md`. | Owner acceptance of the rig/prop/autonomy scenarios remains open. |
-| Phase 11 — Production Platform | Proposal only. | Not scheduled or approved as a release commitment; see `REMAINING-WORK.md`. |
-| Next-Gen foundations | Bounded 3D/timing/export slice shipped in v0.08.33; PR #47 merged. | Remaining approved engineering work is listed in `NEXT-GEN UPGRADE IMPLEMENTATION PLAN.md` and `REMAINING-WORK.md`. |
+| M2 VECTOR research Phase 1 — Vector Core | Implemented in the product's Phase 4 Vector Workbench: paths/primitives, drawing/node tools, booleans, masks, gradients, symbols, SVG import/export and agent operations. | R0.1 manual owner acceptance only; this is not an unbuilt vector-core feature. |
+| M2 VECTOR research Phase 2 — Logo DNA | Browser-side raster trace workflow is implemented: color/monochrome, corner-background isolation, palette, editable color-grouped paths, similarity/complexity, difference heatmap and approve/keep/reject. | Semantic part segmentation, true primitive/typography recognition, dedicated trace-correction UX and a dedicated regression suite are not evidenced; these narrow quality/coverage gaps map to R2. Do not describe the base workflow as unimplemented. |
+| M2 VECTOR research Phase 3 — Vector Motion | Draw-on/trim, path motion/morph, repeater copy-count keyframes and seeded modifiers ship with the product's Phase 5 motion system. | Dash-offset and mask-reveal channels, per-node keyframes, gradient-stop animation and logo recipes remain R3 candidates. |
+| M2 VECTOR research Phase 4 — Typography Laboratory | Rich-text `*accent*` / `~underline~` / `==highlight pill==` marks, blinking typewriter caret, word-stagger and narration-timed reveals are implemented with Stage/export parity. | Text-on-path, glyph outlines, variable-font/kerning controls, dedicated character/word/line authoring and outline morphing remain R2. |
+| M2 VECTOR research Phase 5 — Widgets and Procedural Graphics | The current widget/primitive catalogue, `ProcessFlow` stepper layouts, `BentoRevealGrid`, device compounds and `vectorRepeater` are delivered. | Only the missing dedicated widget families, distribution layouts, linked connectors/cursor actors and advanced editable procedural generators map to R3. |
+| M2 VECTOR research Phase 6 — Vector-to-3D and Brand Systems | Phase 4 linked symbols and current bounded 3D primitives/decals are shipped; no generic vector extrusion or full identity system is present. | Identity systems map to R2; a vector-to-3D bridge remains an R5 evaluation, not current runtime support. |
+| M2 VECTOR showcase | `Signal Becomes Story` is already present as a 13+ beat preview/showcase family with regression coverage. | Keep it as a cumulative regression/acceptance artifact; update it only as separately approved capabilities ship, not as a future template-build task. |
+| Phase 3 — Scene Intelligence | Accepted, per the previous delivery record. | No additional Phase 3 implementation is listed; any autonomy expansion is assigned to R4 (agent loop) and R7 (platform operations). |
+| Phase 4 — Vector Workbench | Implementation and automated verification complete. | R0.1 is manual owner acceptance using `PHASE 4 - VECTOR WORKBENCH ACCEPTANCE.md`. |
+| Phase 5 — Motion Systems | Implementation and automated verification complete. | R0.2 is owner acceptance of the Motion Systems Lab and lamp scenarios. |
+| Phase 5.5 — Context and Continuity | Implementation and deterministic tests complete. | R0.3 is owner acceptance of the six continuity scenarios. Provider changes remain owner-directed; automatic failover is superseded by the no-silent-switch rule. |
+| Phase 6 — Creative Intelligence | Deterministic core implemented. | R0.4 is live weak-model acceptance; remaining reference grounding and dedicated brief/re-deal UI map to R4. See `PHASE 6 - CREATIVE INTELLIGENCE.md`. |
+| Launch Film / Wisp (older Phase 7 label) | Implementation and regression fixture recorded in `PHASE 7 PROPOSAL - LAUNCH FILM (Reference Gap Analysis).md`. | R0.5 is the in-product Wisp replication acceptance prompt. |
+| Rig / Prop Cinema / Autonomy (older Phases 8–10 labels) | Implementation record exists in `PHASE 8, 9, 10 PROPOSAL - RIGGED CHARACTERS, PROP CINEMA, RELIABLE BUILDS.md`. | R0.6 is owner acceptance of the rig/prop/autonomy scenarios. |
+| Phase 11 — Production Platform | Proposal mapped to unified Phase R7. | Collaboration/platform work is phased after the authoring/render core; detailed list is in `REMAINING-WORK.md`. |
+| Next-Gen foundations | Bounded 3D/timing/export slice shipped in v0.08.33; PR #47 merged. | Remaining proposals and owner-gated work are assigned in `NEXT-GEN UPGRADE IMPLEMENTATION PLAN.md` and `REMAINING-WORK.md`; assignment alone is not implementation approval. |
 
 ## Phase Gate Rule
 
-For any future phase that is approved: complete its full scope, tests/parity checks and fixture; run the repository verification suite and production build; then provide one final owner acceptance handoff. Fix acceptance issues before closing the phase. Engineering implementation, automated tests and a merged PR do not by themselves equal owner acceptance. Do not start or claim an unapproved phase.
+For every scheduled phase: begin implementation only when the owner starts/authorizes that phase; complete its scope, tests/parity checks and fixture; run the repository verification suite and production build; then provide one final owner acceptance handoff. Fix acceptance issues before closing the phase. A phase assignment records roadmap ownership and priority only; it is not implementation approval or a claim of implementation. Code, automated tests and a merged PR do not by themselves equal owner acceptance.
 
 The 2026-11-29 Phase 4 delivery-rule revision remains historical guidance for that phase. Phase 4's implementation handoff is complete, but final acceptance is still open. See [`PHASE 4 - VECTOR WORKBENCH ACCEPTANCE.md`](PHASE%204%20-%20VECTOR%20WORKBENCH%20ACCEPTANCE.md).

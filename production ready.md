@@ -1,4 +1,6 @@
-**The product is feature-complete enough for a controlled production launch, but I would not call it fully production-hardened yet.**
+> **Historical production-readiness review:** the claims, test counts and deployment assessment below describe the review date, not the current release state. Still-relevant open checks are assigned to R0.7 (live smoke), R4 (audio/TTS/provider behavior), R6 (export/security parity) and R7 (operations, security, storage and legal readiness) in [`REMAINING-WORK.md`](REMAINING-WORK.md). Assignment is not a current verification or launch approval.
+
+**At the time of this review:** the product was considered feature-complete enough for a controlled production launch, but not fully production-hardened.
 
 ## What is ready
 

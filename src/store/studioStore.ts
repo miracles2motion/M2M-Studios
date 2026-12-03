@@ -1,3 +1,4 @@
+import type { ProjectAssetLibrary } from '../assets/projectAssetLibrary';
 import { create } from 'zustand';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
 
@@ -565,6 +566,8 @@ export interface StudioState {
   setBuildMode: (mode: BuildMode) => void;
   recordUIEvent: (event: string, detail?: Record<string, unknown>) => void;
   recordAIFlight: (entry: AIFlightEntry, projectId?: string) => void;
+  /** Blueprint R7: replace the active project's asset library and persist it. Does not touch the motion doc. */
+  setProjectAssetLibrary: (library: ProjectAssetLibrary) => void;
   recordRenderDiagnostic: (entry: RenderDiagnosticEntry) => void;
 }
 
@@ -2493,6 +2496,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set((state) => ({
       uiInteractionLog: [...state.uiInteractionLog.slice(-199), entry],
     }));
+  },
+
+  setProjectAssetLibrary: (library) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const updated = { ...proj, assetLibrary: library };
+    set({ activeProject: updated });
+    void saveProject(updated).then(() => listProjects().then((list) => set({ projects: list })));
   },
 
   recordAIFlight: (entry, projectId) => {

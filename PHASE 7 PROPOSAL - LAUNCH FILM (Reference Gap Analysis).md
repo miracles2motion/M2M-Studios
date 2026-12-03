@@ -1,6 +1,8 @@
 # Phase 7 Proposal — LAUNCH FILM (Reference Gap Analysis)
 
-> **Status:** The implementation was recorded in v0.07.97 and regression-tested; owner acceptance by running the Wisp replication prompt remains open. The import fixture is not a substitute for the end-to-end product acceptance. Track this gate in [`REMAINING-WORK.md`](REMAINING-WORK.md).
+> **Status:** The Wisp implementation was recorded in v0.07.97 and regression-tested; owner acceptance by running the Wisp replication prompt is R0.5. The import fixture is not a substitute for end-to-end product acceptance. The proposal's core prop rigs, 3D transform channels and Camera 2.1 rack focus were later implemented under Phases 8–9; their owner gate is R0.6. Only separately approved prop/settle extensions map to R5, and only measured render/export gaps map to R6. These assignments do not change current runtime support. See [`REMAINING-WORK.md`](REMAINING-WORK.md).
+>
+> The technique-gap table and imperative build-order sections below preserve the **pre-v0.07.97 proposal snapshot**. They are historical context, not a present-day claim that the listed features are missing or an active Phase 7 task list; the Implementation Record below and the unified roadmap supersede them.
 
 Owner direction (2026-12-02): two reference films uploaded. The **working target**
 is the second — the "Wisp" product-launch film. The Gamdom "35 Days" promo is
@@ -34,7 +36,7 @@ with pose/prop swaps (hats, bouquet) and idle life; flat device mocks carrying
 live UI states; soft shadows under everything; confetti particles; clean
 grotesque type system.
 
-## Technique Inventory vs. M2M Today
+## Technique Inventory at Proposal Snapshot (pre-v0.07.97)
 
 | Reference technique | M2M current state | Verdict |
 |---|---|---|
@@ -51,16 +53,14 @@ grotesque type system.
 
 ## Verdict
 
-**Yes — this class is beatable, and it is the right target.** Unlike the Gamdom
-film, nothing here needs a 3D render farm: it is a 2D/2.5D launch film, M2M's home
-turf. Today, with expert hand-composition, M2M could approximate ~75–85% of it —
-same script, worlds, type, flat phones, end card — but the agent would hand-build
-every beat, the mascot would sit still and change costume by redrawing, the type
-would not sit on the voice, and the celebration would have no confetti. The gaps
-are *systems*, not rendering power: (1) mascot rig, (2) word-timed type,
-(3) device/UI kit, (4) particles. Phase 7 builds exactly those.
+**Yes — this class was a valid target.** At the time of this pre-v0.07.97 proposal,
+M2M could only approximate ~75–85% of it: the agent would hand-build every beat,
+the mascot would sit still and change costume by redrawing, the type would not sit
+on the voice, and the celebration would have no confetti. Phase 7 then implemented
+the proposed mascot, word-timing, device/UI and particle systems, as recorded below;
+this historical verdict is not the current feature inventory.
 
-## Phase 7 — LAUNCH FILM (build order)
+## Original Phase 7 — LAUNCH FILM proposal scope (implementation recorded below)
 
 1. **Mascot rig (character dealer).** Parameterized character compound on the
    existing vector/group machinery: body, face (eye/blink states), arms, feet;
@@ -97,16 +97,19 @@ Risks: word-timing honesty (label estimates); mascot taste — the dealer must
 art-direct one character per film, not stamp a house blob; softness is paint +
 shadow discipline, enforced by the design scorer.
 
-## Stretch Benchmark — Gamdom "35 Days" (Phase 8 sketch: PROP CINEMA)
+## Historical Stretch Benchmark — Gamdom "35 Days" (proposal-era PROP CINEMA scope)
 
 Glossy 3D advent tiles, a spinning photoreal phone, per-object depth of field,
-mega-type occluded by props, jelly-stack physics. Verdict today: **not beatable**
-(decisive gaps: authored 3D props/materials, true 3D choreography, per-object
-DOF). Phase 8 sketch: parametric 3D primitives with a gloss material system
-(prop faces = live layer stacks), transform-3D keyframes, Camera phase-2 rack
-focus, prop dealer, physics-lite stack settles. Reconciles with F01–F20
-(primitives + materials, not stencil assemblies; GLB uploads preserved).
-The Gamdom scene-by-scene breakdown (14 scenes: sky title, phone fly-in, navy tile fan with per-object DOF, jelly stack with stickers, carousel, hero speed-line push, coin end card) was recorded from the first upload; its decisive gaps are the four items above.
+mega-type occluded by props and jelly-stack physics were the original stretch
+target. The Phase 8–9 implementation later delivered five glossy hero-prop rigs,
+3D transform keyframes and Camera 2.1 rack focus. The product still does not
+claim photoreal fidelity, true per-object depth of field or a general physics
+solver; the existing `jelly-stack` has authored settle/wobble clips. Further
+typed props or generated settles are R5 only if separately approved, and any
+measured rendering gap maps to R6. The historical scene-by-scene breakdown
+(14 scenes: sky title, phone fly-in, navy tile fan, jelly stack with stickers,
+carousel, hero speed-line push, coin end card) remains a benchmark, not a shipped
+feature list or current implementation task.
 
 ## Evidence Limits
 
@@ -141,4 +144,4 @@ Shipped against the Wisp benchmark above:
 
 Verification: 35 test files / 286 tests green, motion QA 13/13, production build OK.
 Owner acceptance (replication prompt issued with this release) closes the phase.
-Gamdom/PROP CINEMA remains the Phase 8 stretch.
+Gamdom/PROP CINEMA was the Phase 8 stretch in this historical proposal; its remaining roadmap scope is R5/R6.

@@ -1,5 +1,7 @@
 # Export Failure Diagnosis 2 — v0.08.00 Wisp Attempts (2026-12-02)
 
+> **Historical diagnosis:** the failures and fixes below describe v0.08.00. Wisp end-to-end acceptance is R0.5 and the 12-beat truncation/autonomy fixture is R0.6; remaining provider/turn reliability gaps map to R4. Current provider/model changes are owner-directed only—the older automatic-failover suggestion below is superseded by the no-silent-switch rule.
+
 Owner direction: "go through all this, detail everything and fix everything."
 Subject: `untitled-motion-film.project (9).json` — appVersion **v0.08.00**,
 gitSha 0d82d2e, project `proj_mx60hvdb_u08d`, exported 2026-12-02T10:59:41Z.
@@ -126,10 +128,12 @@ against fixtures mirroring the raw outputs above (doubled quote, flat camera
 keys, customHex, 503 predicate, duration-decision matrix incl. the entry-4
 case, scoped-instruction scoping).
 
-## What remains outside code
+## Residual provider limits at the v0.08.00 snapshot
 
-- Provider-side 503s and reasoning-burn are provider behaviours; v0.08.01
-  makes the product resilient to them (failover, salvage, continuation) but
-  cannot make a provider respond. For 12-beat builds, a stronger model
-  remains the fastest path; smaller models now degrade into chunked progress
-  instead of zero.
+Provider-side 503s and reasoning-burn are provider behaviors; the v0.08.01
+patch train added salvage/continuation but could not guarantee a response. Its
+automatic-failover recommendation is superseded: the current rule stops on
+failure and lets the owner choose a provider/model. Re-test the 12-beat case
+through the current rail path at R0.6; any verified transport/continuation gap
+belongs to R4. A stronger configured model may still be faster for long builds,
+but phase assignment does not recommend or switch models on the owner's behalf.
