@@ -1,6 +1,6 @@
 # Unified Roadmap — Remaining Work by Phase
 
-> **Current baseline:** app `0.8.34`, guide pack `v0.08.34`; bounded 3D/timing implementation shipped in v0.08.33 (PR #47), roadmap cleanup in PR #48. This documentation-only roadmap update assigns the remaining proposal inventory to phases R0–R7; it does not bump the product or guide-pack version.
+> **Current baseline:** app `0.8.35`, guide pack `v0.08.35` (Blueprint increment, PR #49 merged to main; release tag pending, see the Blueprint section); bounded 3D/timing implementation shipped in v0.08.33 (PR #47), roadmap cleanup in PR #48. This documentation-only roadmap update assigns the remaining proposal inventory to phases R0–R7; it does not bump the product or guide-pack version.
 >
 > **Owner direction:** every proposal that remains open, conditional, or deferred is assigned to R1–R7. Work already delivered is marked as shipped and removed from future implementation scope; historical phase labels are not new active phases. Phase assignments record ownership and priority only—not implementation approval or an instruction to ship everything in one release.
 
@@ -39,7 +39,7 @@ Not started in this increment, and still to be planned against R-phases: auto-la
 - Shared layer `inSec` / `outSec` timing, compatibility, healing, evaluation and preview/export/audio gates.
 - Fine geometry (`widthPct` 0.5–96; `heightScale` 0.1–3), aspect-aware rig sizing, literal authored text colors, voice/audio timing safeguards, and 240p/480p export tiers.
 - Bounded `Primitive3D`, validated six-face decals, deterministic instanced `VoxelSwarm3D`, and schema/import/UI/stage/export integration.
-- Public guides, TXT/HTML mirrors, LLM guide pack and manifest synchronized through v0.08.34.
+- Public guides, TXT/HTML mirrors, LLM guide pack and manifest synchronized through v0.08.35.
 - Release gate: 58 Vitest files / 486 tests, typecheck, token checks, motion QA and production build passed. PR #48 checks passed. Production-site smoke verification is still in Phase R0.
 
 ### Historical implementation phases — delivered baseline, not future phases
@@ -263,6 +263,12 @@ The post-mortem was written against v0.08.30; the current code (v0.08.34) alread
 
 > **Shipped release control, not new R7 work:** `check-version.mjs` and CI checks keep `package.json`/`package-lock.json` versions aligned and require a matching release tag; guide-pack generation writes the guide manifest. Preserve these regression gates; R0.7 still performs the live deployment smoke check.
 
+- **Decisions taken (owner: \"do the recommended\"), recorded so they can be reversed:**
+  - **Spark:** `@sparkjsdev/spark` stays at **2.1.0**. The approved 2.0.0 pins `three` `^0.180.0`, which cannot install with `three` 0.187.0 (ERESOLVE). 2.1.0 is the newer release of the same 2.x line and declares `three >=0.180.0`, which 0.187.0 satisfies. `npm ls` shows no invalid or missing dependencies. Downgrading `three` to reach 2.0.0 would change the renderer for every film, so it was not done.
+  - **Bloom export:** never skipped. Without canvas `filter` (Safari before 18), export uses a downscale-and-upscale blur. This closes the Stage/export drift that the earlier skip created.
+  - **Asset library and the secret redactor:** the library (`ProjectRecord.assetLibrary`) is saved outside `redactSecrets`, because the redactor can rewrite substrings of base64 binary. The rest of the record is still redacted.
+  - **Version:** bumped to **0.8.35** (the repo bumps the patch for each release, and the spec header already said v0.08.35). `check-version --base` against current `main` (0.8.34) passes.
+- **Release tag gap (open, owner step):** `Verify Delivery` on push to `main` runs `check-version --require-tag`, so the merge commit needs a `vX.YY.ZZ` tag. Tags exist through `v0.08.31` only. `v0.08.32` to `v0.08.34` were merged without tags, and `main` verify has been red since PR #47. Creating and pushing `v0.08.35` on the release commit clears the check, then re-run the failed job. This needs a tag push, which is outside the branch-only push rule for this session.
 - **Decision (bloom ordering, settled):** foreground 3D with SSAO, then bloom, then vignette and grain, in both Stage and export. Bloom sits under the vignette and grain so the frame edge and film grain stay on top. Export skips bloom when its 2D context has no `filter` support; Stage always applies it. That one difference is documented in the spec (§5d). Visual confirmation of glow strength is still open.
 - Audio opacity: not wired. The approved scope was audio-reactive scale only (`1 + amount × loudness`). Opacity is not reactive, and the spec says so. Adding it would be a new feature, not a finish.
 - Blueprint R1 auto-layout shrink warning: `autoLayoutShrinkReport` and lint `auto-layout-shrink` are tested on the authored document. **Open gap:** the Studio store lints the normalised document after each edit, and normalisation clears the shrink flag, so the warning does not reliably reach the editor. Fixing it needs the store to carry the authored shrink state through its edit path. Not done in this increment.

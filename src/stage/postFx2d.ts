@@ -41,6 +41,15 @@ export function bloomPlan(strength: number): BloomPlan | null {
   return { blurPx: 4 + 28 * s, alpha: 0.15 + 0.55 * s, brightness: 1.1 + 0.6 * s, contrast: 1.1 + 0.4 * s };
 }
 
+/**
+ * Export glow fallback for canvases without `ctx.filter` (Safari before 18). The frame is shrunk by this factor and
+ * drawn back up with smoothing, which blurs it by roughly the same radius as the filter. Always in (0, 1].
+ */
+export function bloomDownscaleFactor(plan: BloomPlan): number {
+  const radiusPx = Math.max(1, plan.blurPx);
+  return Math.min(1, Math.max(1 / 24, 2 / radiusPx));
+}
+
 /** Canvas 2D filter string for the export glow pass. */
 export function bloomCanvasFilter(plan: BloomPlan): string {
   return `brightness(${plan.brightness.toFixed(3)}) contrast(${plan.contrast.toFixed(3)}) blur(${plan.blurPx.toFixed(2)}px)`;

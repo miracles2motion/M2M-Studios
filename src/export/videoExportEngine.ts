@@ -58,7 +58,7 @@ import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
 import { ORBIT_RADIUS, filmProgressAt, resolveCameraPose, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
-import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomPlan, grainAlpha, grainOffsetPx, grainTileRgba, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
+import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, grainAlpha, grainOffsetPx, grainTileRgba, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
@@ -2178,26 +2178,56 @@ function effectiveDocPostFx(doc: MotionDoc): Partial<PostFxSettings> | undefined
   return doc.background.postFx;
 }
 let bloomScratchCanvas: HTMLCanvasElement | null = null;
+let bloomFallbackCanvas: HTMLCanvasElement | null = null;
 
 function applyPostFxToCtx(ctx: CanvasRenderingContext2D, width: number, height: number, timeSec: number, fx: PostFxSettings): void {
   // Glow first, so the vignette and grain sit on top of it. Export reads the same plan as Stage.
+  // Glow is never skipped: with ctx.filter it is a blurred, brightened copy; without it (Safari before 18) the
+  // frame is shrunk and drawn back up, which blurs it by a similar radius. Stage shows the same glow via CSS.
   const bloom = bloomPlan(fx.bloom);
-  if (bloom && 'filter' in ctx) {
-    if (!bloomScratchCanvas || bloomScratchCanvas.width !== width || bloomScratchCanvas.height !== height) {
-      bloomScratchCanvas = document.createElement('canvas');
-      bloomScratchCanvas.width = width;
-      bloomScratchCanvas.height = height;
-    }
-    const sctx = bloomScratchCanvas.getContext('2d');
-    if (sctx) {
-      sctx.clearRect(0, 0, width, height);
-      sctx.drawImage(ctx.canvas, 0, 0, width, height);
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      ctx.globalAlpha = bloom.alpha;
-      ctx.filter = bloomCanvasFilter(bloom);
-      ctx.drawImage(bloomScratchCanvas, 0, 0, width, height);
-      ctx.restore();
+  // Checked on a plain object, so the capability test does not narrow ctx to never in the fallback branch.
+  const supportsCanvasFilter: boolean = 'filter' in (ctx as object);
+  if (bloom) {
+    if (supportsCanvasFilter) {
+      if (!bloomScratchCanvas || bloomScratchCanvas.width !== width || bloomScratchCanvas.height !== height) {
+        bloomScratchCanvas = document.createElement('canvas');
+        bloomScratchCanvas.width = width;
+        bloomScratchCanvas.height = height;
+      }
+      const sctx = bloomScratchCanvas.getContext('2d');
+      if (sctx) {
+        sctx.clearRect(0, 0, width, height);
+        sctx.drawImage(ctx.canvas, 0, 0, width, height);
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = bloom.alpha;
+        ctx.filter = bloomCanvasFilter(bloom);
+        ctx.drawImage(bloomScratchCanvas, 0, 0, width, height);
+        ctx.restore();
+      }
+    } else {
+      const factor = bloomDownscaleFactor(bloom);
+      const smallW = Math.max(1, Math.round(width * factor));
+      const smallH = Math.max(1, Math.round(height * factor));
+      if (!bloomFallbackCanvas || bloomFallbackCanvas.width !== smallW || bloomFallbackCanvas.height !== smallH) {
+        bloomFallbackCanvas = document.createElement('canvas');
+        bloomFallbackCanvas.width = smallW;
+        bloomFallbackCanvas.height = smallH;
+      }
+      const small = bloomFallbackCanvas.getContext('2d');
+      if (small) {
+        small.clearRect(0, 0, smallW, smallH);
+        small.imageSmoothingEnabled = true;
+        small.imageSmoothingQuality = 'high';
+        small.drawImage(ctx.canvas, 0, 0, smallW, smallH);
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = bloom.alpha;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(bloomFallbackCanvas, 0, 0, width, height);
+        ctx.restore();
+      }
     }
   }
   if (fx.vignette > 0) {
