@@ -42,7 +42,7 @@ const flat2d = (id: string, title: string, beats: unknown[], extra: Record<strin
       name: 'Status pill',
       updatedAt: 0,
       layers: [
-        { id: 'pill-bg', kind: 'shape', name: 'Pill', shapeKind: 'pillLine', x: 0, y: 0, widthPct: 30, colorTone: 'accent' },
+        { id: 'pill-bg', kind: 'shape', name: 'Pill', shapeKind: 'highlightBlock', x: 0, y: 0, widthPct: 30, heightScale: 0.5, fillMode: 'solid', colorTone: 'accent' },
         { id: 'pill-text', kind: 'text', name: 'Pill text', text: 'Status', x: 0, y: 0, widthPct: 26, align: 'center', fontSizeMu: 2.2, fontWeight: 700, colorTone: 'primary' },
       ],
       slots: [
@@ -93,7 +93,7 @@ const NEXT_GEN_2D = flat2d(
       camera: { preset: 'gentleDrift', pitchX: 0, yawY: 0, rollZ: 0, zoom: 1, dof: 0.1 },
       layers: [
         title('ng-b3-t', 'Duplicators, cursors, connectors', 22, { widthPct: 84 }),
-        { id: 'ng-b3-dup', kind: 'duplicator', name: 'Sphere duplicator', x: 50, y: 56, z: 8, widthPct: 56, duplicatorDistribution: 'sphere3D', duplicatorRadiusPct: 30, duplicatorOrbitSpeed: 0.4, duplicatorItems: Array.from({ length: 6 }, (_, i) => ({ label: `Item ${i + 1}` })) },
+        { id: 'ng-b3-dup', kind: 'duplicator', name: 'Sphere duplicator', x: 50, y: 56, z: 8, widthPct: 56, duplicatorDistribution: 'sphere3D', duplicatorRadiusPct: 20, duplicatorItemSizePct: 16, duplicatorOrbitSpeed: 0.4, duplicatorItems: ['Plan', 'Build', 'Test', 'Ship', 'Learn', 'Grow'].map((label) => ({ label })) },
         { id: 'ng-b3-box', kind: 'shape', name: 'Target', shapeKind: 'circleOrb', x: 26, y: 70, z: 9, widthPct: 12, colorTone: 'accent' },
         { id: 'ng-b3-end', kind: 'shape', name: 'Destination', shapeKind: 'circleOrb', x: 74, y: 40, z: 9, widthPct: 12, colorTone: 'secondary' },
         { id: 'ng-b3-conn', kind: 'connector', name: 'Connector', x: 50, y: 55, z: 10, widthPct: 40, connectorFromLayerId: 'ng-b3-box', connectorToLayerId: 'ng-b3-end' },

@@ -112,7 +112,11 @@ function expandOne(
       const override = overrides[slot.id];
       if (!override) continue;
       if (slot.field === 'text' && override.text !== undefined) next.text = override.text;
-      if (slot.field === 'customColor' && override.customColor !== undefined) next.customColor = override.customColor;
+      // A custom colour only renders when the layer's tone is 'custom' (the stage reads customColor only then).
+      if (slot.field === 'customColor' && override.customColor !== undefined) {
+        next.customColor = override.customColor;
+        next.colorTone = 'custom';
+      }
     }
     out.push(next);
   }

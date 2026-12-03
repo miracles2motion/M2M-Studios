@@ -1,4 +1,5 @@
 import {
+  normalizeMotionDoc,
   resolvePixelDimensions,
   type AspectRatio,
   type BeatNode,
@@ -656,7 +657,7 @@ export function fitBeatToSafeZone(
 }
 
 export function fitDocToSafeZone(
-  doc: MotionDoc,
+  rawDoc: MotionDoc,
   opts: FitSafeZoneOptions & { onlyBeatId?: string | null } = {}
 ): {
   doc: MotionDoc;
@@ -665,6 +666,9 @@ export function fitDocToSafeZone(
   resizedLayers: number;
   notes: string[];
 } {
+  // Auto-layout children carry derived x/y (their container places them). Fit the resolved layout, not the raw
+  // authored values: an unresolved child at (0, 0) reads as off-stage and makes the fitter scale its container.
+  const doc = normalizeMotionDoc(rawDoc);
   let changedBeats = 0;
   let changedLayers = 0;
   let resizedLayers = 0;
@@ -727,8 +731,9 @@ export function fitDocToSafeZone(
     return fittedBeat;
   });
 
+  // Fitting may move a container, so re-derive its children from the fitted container.
   return {
-    doc: { ...doc, beats: nextBeats },
+    doc: normalizeMotionDoc({ ...doc, beats: nextBeats }),
     changedBeats,
     changedLayers,
     resizedLayers,

@@ -43,6 +43,14 @@ describe('component instances', () => {
     expect(out.layers.find((l) => l.id === 'i1.tag')!.text).toBe('Tag');
   });
 
+  it('a customColor override also sets colorTone to custom, because the stage reads customColor only then', () => {
+    const out = expand([{ id: 'i1', componentId: 'badge', x: 10, y: 10, scale: 1, overrides: { chipColor: { customColor: '#7CFFB2' } } }], [badge]);
+    const chip = out.layers.find((l) => l.id === 'i1.chip')!;
+    expect(chip.customColor).toBe('#7CFFB2');
+    expect(chip.colorTone).toBe('custom');
+    expect(out.layers.find((l) => l.id === 'i1.tag')!.colorTone).not.toBe('custom');
+  });
+
   it('nests components and composes positions and scale through the parents', () => {
     const inner = { id: 'pill', name: 'Pill', layers: [label('dot', 0, 0, 4, 'dot')] };
     const outer = { id: 'card', name: 'Card', layers: [label('bg', 0, 0, 30, 'card')], instances: [{ id: 'p', componentId: 'pill', x: 5, y: 3, scale: 0.5 }], slots: [] };
