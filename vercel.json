@@ -11,6 +11,24 @@
   },
   "headers": [
     {
+      "source": "/(llms.txt|llms-full.txt|llms-part-1.txt|llms-part-2.txt|version.json|guide.html)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, s-maxage=60, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/docs/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, s-maxage=60, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/api/ai/(.*)",
       "headers": [
         {

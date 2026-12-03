@@ -69,7 +69,11 @@ describe('LLM knowledge pack (public/)', () => {
     }
     // Every AI-facing entry point carries the stamp an AI can quote back.
     expect(read('llms.txt')).toContain(`Guide version: ${tag}`);
-    expect(read('docs/m2m-core-guide.txt')).toContain(`Guide version: ${tag}`);
+    const core = read('docs/m2m-core-guide.txt');
+    expect(core).toContain(`Guide version: ${tag}`);
+    // Unmissable even in stale/partial copies: title line + END footer carry it.
+    expect(core.split('\n')[0]).toContain(`Guide ${tag}`);
+    expect(core).toContain('END OF CORE GUIDE');
     expect(read('docs/m2m-project-json-spec.md')).toContain(tag);
     expect(read('llms-full.txt')).toContain(tag);
   });

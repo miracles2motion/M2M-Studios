@@ -1,11 +1,11 @@
-M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first)
-Guide version: v0.08.27 · Latest: /version.json · AI: state this version when you begin.
+M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.28
+Guide version: v0.08.28 · Latest: /version.json · AI: state this version when you begin.
 ========================================================================
 M2M Studio (https://m2m-studios.vercel.app) is a browser motion-graphics
 studio. A film is ONE JSON object (a "MotionDoc"): beats (scenes) containing
 layers (text, numbers, widgets, vector art) on a 100x100 stage.
-YOUR DELIVERABLE: one raw MotionDoc JSON object, nothing else. No markdown
-fences inside the file, no comments, no invented fields or values. The human
+YOUR DELIVERABLE: one raw MotionDoc JSON object only — no fences,
+comments, or invented fields/values. The human
 imports it via Projects -> Import JSON, then plays/edits/exports MP4.
 Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
 Sample:    https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
@@ -14,7 +14,7 @@ COORDINATES
 - x: 0-100 left->right, y: 0-100 top->bottom. (50,50) = centre of a layer.
 - widthPct = width in % of stage width, HARD range 8-96: dots/nodes use 8
   (the floor); full-bleed backgrounds use 96 and shift via x/y, never wider.
-  (Import clamps near-miss widths into range, but author inside bounds.)
+  (Import clamps near-misses; author inside bounds.)
 - Reading content stays inside x/y 8-92. z = front order (labels higher).
 
 DOCUMENT (top level; only "title" and "beats" are truly needed)
@@ -122,11 +122,10 @@ logo:   "logoCaption". NEVER invent data URLs: without a human-supplied logo
         file, name the layer "LOGO SLOT - replace me" and tell the human.
 rig:    kind "rig_anchor" + "rig": {"rigId","dimension":"2d"|"3d","poseId",
         "clipId","jointAngles"} — ONE layer; M2M stamps the full character
-        at import. Built-ins: soft-character (poses idle wave celebrate point
-        hold lookUp; clips sway wave-loop nod), desk-lamp, robot-arm,
+        at import. Built-ins: soft-character, desk-lamp, robot-arm,
         quadruped, gloss-tile, gloss-coin, gloss-card, phone-hero,
-        jelly-stack. One per rig per beat; custom rigs via "rigDefinitions".
-        Only cast a character when the human asks for one.
+        jelly-stack (poses/clips in the spec). One per rig per beat;
+        custom rigs via "rigDefinitions". Cast only on request.
 model3d:"assembly3d" (e.g. ExpressiveClayOrb, CoinStack3D, RocketStage3D,
         Vault3DSafe, ExtrudedText3D + "text3dContent"), "material3d":
         pixarSoftClay|glossyVinylToy|brushedMetal|frostedGlass|mattePaperCraft
@@ -172,9 +171,10 @@ DESIGN RULES (quality gates)
 
 SELF-CHECK BEFORE RETURNING
 [ ] One JSON object only; unique beat ids; unique layer ids per beat; kind set.
-[ ] Every enum value copied verbatim from lists above (case-sensitive).
+[ ] Enum values copied verbatim (case-sensitive).
 [ ] Cameras vary; entrances vary; numbers count; components grouped+centred.
 [ ] Narration speakable only, or empty with voiceover disabled.
 [ ] Durations sum to the requested runtime.
 Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
 Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+END OF CORE GUIDE · Guide version: v0.08.28 · Missing this line = stale copy, re-fetch.

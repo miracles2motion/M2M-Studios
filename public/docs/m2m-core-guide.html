@@ -4,22 +4,22 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Core Guide for AI Assistants — M2M Studio</title>
-<meta name="description" content="M2M Studio — Core Guide for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.08.27). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.08.27" />
+<meta name="description" content="M2M Studio — Core Guide for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.08.28). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.08.28" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-core-guide.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Core Guide for AI Assistants</h1>
-<p><strong>M2M AI Guide v0.08.27</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Latest version: <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-core-guide.txt">/docs/m2m-core-guide.txt</a></p>
-<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first)
-Guide version: v0.08.27 · Latest: /version.json · AI: state this version when you begin.
+<p><strong>M2M AI Guide v0.08.28</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Latest version: <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-core-guide.txt">/docs/m2m-core-guide.txt</a></p>
+<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.28
+Guide version: v0.08.28 · Latest: /version.json · AI: state this version when you begin.
 ========================================================================
 M2M Studio (https://m2m-studios.vercel.app) is a browser motion-graphics
 studio. A film is ONE JSON object (a &quot;MotionDoc&quot;): beats (scenes) containing
 layers (text, numbers, widgets, vector art) on a 100x100 stage.
-YOUR DELIVERABLE: one raw MotionDoc JSON object, nothing else. No markdown
-fences inside the file, no comments, no invented fields or values. The human
+YOUR DELIVERABLE: one raw MotionDoc JSON object only — no fences,
+comments, or invented fields/values. The human
 imports it via Projects -&gt; Import JSON, then plays/edits/exports MP4.
 Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
 Sample:    https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
@@ -28,7 +28,7 @@ COORDINATES
 - x: 0-100 left-&gt;right, y: 0-100 top-&gt;bottom. (50,50) = centre of a layer.
 - widthPct = width in % of stage width, HARD range 8-96: dots/nodes use 8
   (the floor); full-bleed backgrounds use 96 and shift via x/y, never wider.
-  (Import clamps near-miss widths into range, but author inside bounds.)
+  (Import clamps near-misses; author inside bounds.)
 - Reading content stays inside x/y 8-92. z = front order (labels higher).
 
 DOCUMENT (top level; only &quot;title&quot; and &quot;beats&quot; are truly needed)
@@ -136,11 +136,10 @@ logo:   &quot;logoCaption&quot;. NEVER invent data URLs: without a human-supplie
         file, name the layer &quot;LOGO SLOT - replace me&quot; and tell the human.
 rig:    kind &quot;rig_anchor&quot; + &quot;rig&quot;: {&quot;rigId&quot;,&quot;dimension&quot;:&quot;2d&quot;|&quot;3d&quot;,&quot;poseId&quot;,
         &quot;clipId&quot;,&quot;jointAngles&quot;} — ONE layer; M2M stamps the full character
-        at import. Built-ins: soft-character (poses idle wave celebrate point
-        hold lookUp; clips sway wave-loop nod), desk-lamp, robot-arm,
+        at import. Built-ins: soft-character, desk-lamp, robot-arm,
         quadruped, gloss-tile, gloss-coin, gloss-card, phone-hero,
-        jelly-stack. One per rig per beat; custom rigs via &quot;rigDefinitions&quot;.
-        Only cast a character when the human asks for one.
+        jelly-stack (poses/clips in the spec). One per rig per beat;
+        custom rigs via &quot;rigDefinitions&quot;. Cast only on request.
 model3d:&quot;assembly3d&quot; (e.g. ExpressiveClayOrb, CoinStack3D, RocketStage3D,
         Vault3DSafe, ExtrudedText3D + &quot;text3dContent&quot;), &quot;material3d&quot;:
         pixarSoftClay|glossyVinylToy|brushedMetal|frostedGlass|mattePaperCraft
@@ -186,12 +185,13 @@ DESIGN RULES (quality gates)
 
 SELF-CHECK BEFORE RETURNING
 [ ] One JSON object only; unique beat ids; unique layer ids per beat; kind set.
-[ ] Every enum value copied verbatim from lists above (case-sensitive).
+[ ] Enum values copied verbatim (case-sensitive).
 [ ] Cameras vary; entrances vary; numbers count; components grouped+centred.
 [ ] Narration speakable only, or empty with voiceover disabled.
 [ ] Durations sum to the requested runtime.
 Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
 Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+END OF CORE GUIDE · Guide version: v0.08.28 · Missing this line = stale copy, re-fetch.
 </pre>
 </main>
 </body>

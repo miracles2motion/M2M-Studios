@@ -82,8 +82,24 @@ for (const file of MD_FILES) {
   fs.writeFileSync(path.join(DOCS, `${base}.html`), htmlTwin(titleOf(md, base), md, `/docs/${base}.html`));
 }
 
-// Core guide (plain-text source) stamp + HTML twin
-const core = stampVersion(path.join(DOCS, 'm2m-core-guide.txt'), 'txt');
+// Core guide (plain-text source) stamp + HTML twin.
+// Make the version unmissable even for fetchers serving stale/partial copies:
+// stamp it INTO the title line and as an END-OF-FILE footer, refreshed each run.
+function stampCoreGuide(filePath) {
+  let text = stampVersion(filePath, 'txt');
+  const lines = text.split('\n');
+  lines[0] = /· Guide v\d+\.\d+\.\d+/.test(lines[0])
+    ? lines[0].replace(/· Guide v\d+\.\d+\.\d+/, `· Guide ${GUIDE_TAG}`)
+    : `${lines[0]} · Guide ${GUIDE_TAG}`;
+  text = lines.join('\n');
+  const footer = `END OF CORE GUIDE · Guide version: ${GUIDE_TAG} · Missing this line = stale copy, re-fetch.`;
+  text = /END OF CORE GUIDE/.test(text)
+    ? text.replace(/END OF CORE GUIDE.*/, footer)
+    : `${text.trimEnd()}\n${footer}\n`;
+  fs.writeFileSync(filePath, text);
+  return text;
+}
+const core = stampCoreGuide(path.join(DOCS, 'm2m-core-guide.txt'));
 fs.writeFileSync(path.join(DOCS, 'm2m-core-guide.html'), htmlTwin('M2M Studio — Core Guide for AI Assistants', core, '/docs/m2m-core-guide.html'));
 
 // llms.txt stamp (blockquote is the first paragraph block)
