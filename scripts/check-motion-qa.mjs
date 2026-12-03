@@ -28,7 +28,7 @@ async function main() {
   let failed = false;
 
   try {
-    const { STARTER_TEMPLATES } = await vite.ssrLoadModule('/src/data/starterProjects.ts');
+    const { STARTER_TEMPLATES, CURATED_FILM_TEMPLATES } = await vite.ssrLoadModule('/src/data/starterProjects.ts');
     const { lintMotionDoc } = await vite.ssrLoadModule('/src/ops/lintMotionDoc.ts');
     const { auditDocSafeZone } = await vite.ssrLoadModule('/src/ops/safeZoneEngine.ts');
 
@@ -38,7 +38,9 @@ async function main() {
       return;
     }
 
-    for (const tpl of STARTER_TEMPLATES) {
+    // Film bar (6+ beats, narration, safe zone) applies to curated films. Test fixtures (Alien-3D, next-gen showcase)
+    // are checked for lint and safe zone in src/__tests__/nextGenShowcase.test.ts, not against the film bar.
+    for (const tpl of CURATED_FILM_TEMPLATES) {
       const doc = tpl.doc;
       const qa = lintMotionDoc(doc);
       const safe = auditDocSafeZone(doc);

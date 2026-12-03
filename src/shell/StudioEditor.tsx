@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { ComponentPalette } from '../inspector/ComponentPalette';
+import { ProjectAssetsPanel } from '../inspector/ProjectAssetsPanel';
 import { CharactersPanel } from '../inspector/CharactersPanel';
 import { InspectorPanel } from '../inspector/InspectorPanel';
 import { AgentRailPanel } from '../rail/AgentRailPanel';
@@ -421,6 +422,7 @@ export const StudioEditor: React.FC = () => {
 
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
               {desktopLeftTab === 'add' && <ComponentPalette />}
+              {desktopLeftTab === 'add' && <ProjectAssetsPanel />}
               {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
                 style={{
@@ -635,6 +637,7 @@ export const StudioEditor: React.FC = () => {
             </div>
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
               {desktopLeftTab === 'add' && <ComponentPalette />}
+              {desktopLeftTab === 'add' && <ProjectAssetsPanel />}
               <div
                 style={{
                   flex: 1,

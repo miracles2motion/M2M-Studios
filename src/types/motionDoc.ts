@@ -1,5 +1,7 @@
 import { z } from 'zod/v3';
 import { isSafeVectorColor, vectorPathError } from '../vector/pathValidation';
+import { estimateLayoutHeightPct, layoutItemsInBox, type LayoutOptions } from './layoutContainers';
+import { expandComponentInstances } from './componentInstances';
 
 /* ==========================================================================
    1. Aspect Ratios, Resolutions & Frame Rates (Even-Pixel H.264 Matrix)
@@ -225,6 +227,10 @@ export const cardWidgetKindSchema = z.enum([
   'BentoRevealGrid',
   'LayeredStackFan',
   'DeviceFrameCard',
+  'DonutRingChart',
+  'CandlestickChart',
+  'TabIndicator',
+  'NotificationToast',
 ]);
 export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
 
@@ -232,7 +238,7 @@ export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
    3. Freeform 2D / 2.5D Spatial Scene-Graph Layer Schema (StageLayer)
       100% Spatial Autonomy for BOTH Direct User Dragging & AI Co-Director
    ========================================================================== */
-export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part']);
+export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'icon', 'duplicator', 'cursor', 'connector']);
 export type LayerKind = z.infer<typeof layerKindSchema>;
 
 export const material3dPresetSchema = z.enum([
@@ -275,7 +281,7 @@ export const primitive3dFaceDecalSchema = z.object({
 });
 export type Primitive3DFaceDecal = z.infer<typeof primitive3dFaceDecalSchema>;
 
-export const lightingRigSchema = z.enum(['softboxCyclorama', 'macroKeyLight']);
+export const lightingRigSchema = z.enum(['softboxCyclorama', 'macroKeyLight', 'neonEdge', 'flatCatalog']);
 export type LightingRig = z.infer<typeof lightingRigSchema>;
 
 /* Phase 8 — Rigged Characters & Objects: a rig is DATA (skeleton of joints,
@@ -470,6 +476,22 @@ export const vectorPrimitiveSchema = z.enum([
 export type VectorPrimitive = z.infer<typeof vectorPrimitiveSchema>;
 
 const vectorColorSchema = z.string().refine(isSafeVectorColor, 'Use a CSS color, not an external paint URL.');
+/** Alien-3D Phase 1: allow-listed material graph. Only these named nodes exist; any other key is rejected. Pulses lock to the musical grid (audio.bpm). */
+export const materialGraphSchema = z.object({
+  emissive: z.object({
+    color: hexColorSchema,
+    peak: z.number().min(0).max(2),
+    rate: z.enum(['half', 'beat', 'bar']).default('beat'),
+  }).strict().optional(),
+  roughness: z.object({
+    base: z.number().min(0).max(1),
+    depth: z.number().min(0).max(0.5).default(0.2),
+    rate: z.enum(['half', 'beat', 'bar']).default('beat'),
+  }).strict().optional(),
+}).strict();
+export type MaterialGraphSpec = z.infer<typeof materialGraphSchema>;
+export type MaterialGraphRate = 'half' | 'beat' | 'bar';
+
 const vectorPathDataSchema = z.string().max(24000).refine((value) => !vectorPathError(value), 'Invalid or over-budget SVG path.');
 export const vectorGradientStopSchema = z.object({ offset: z.number().min(0).max(1), color: vectorColorSchema, opacity: z.number().min(0).max(1).default(1) });
 
@@ -491,7 +513,7 @@ export const widgetDataSchema = z.object({
   primaryText: z.string().max(180).optional(),
   secondaryText: z.string().max(180).optional(),
   items: z.array(z.string().max(160)).max(12).optional(),
-  values: z.array(z.number()).max(16).optional(),
+  values: z.array(z.number()).max(64).optional(),
 });
 export type WidgetData = z.infer<typeof widgetDataSchema>;
 
@@ -512,7 +534,7 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 /* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
-export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress']);
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
 export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold']);
@@ -537,6 +559,55 @@ export const motionModifierSchema = z.object({
   seed: z.number().int().min(0).max(999999).default(1),
 });
 export type MotionModifier = z.infer<typeof motionModifierSchema>;
+
+/* ==========================================================================
+   Next-gen layer primitives (blueprint Pillars 1, 4, 6, 7, 8, 9):
+   - layer effects (shadow / blur / backdrop blur / blend mode)
+   - sub-beat states (timed fill/text/scale/opacity morphs)
+   - icon, duplicator, cursor and connector kinds (bounded, deterministic)
+   ========================================================================== */
+export const layerBlendModeSchema = z.enum(['normal', 'multiply', 'screen', 'overlay', 'add']);
+export type LayerBlendMode = z.infer<typeof layerBlendModeSchema>;
+
+export const layerShadowPresetSchema = z.enum(['none', 'softCard', 'elevated', 'glowAccent']);
+export const layerShadowSchema = z.union([
+  layerShadowPresetSchema,
+  z.object({
+    x: z.number().min(-60).max(60).default(0),
+    y: z.number().min(-60).max(60).default(8),
+    blur: z.number().min(0).max(120).default(24),
+    color: z.union([hexColorSchema, z.literal('accent')]).default('#000000'),
+    opacity: z.number().min(0).max(1).default(0.25),
+  }),
+]);
+export type LayerShadow = z.infer<typeof layerShadowSchema>;
+
+/**
+ * One sub-beat state. Numeric fields interpolate from the previous state over
+ * `durationSec` with `easing`; `text` and `customColor` swap discretely when the
+ * state starts (colour interpolates only between two six-digit hex values).
+ * `scaleMul` multiplies the evaluated scale; `rotateDeg` adds to rotation;
+ * `opacity` is absolute.
+ */
+export const layerStateSchema = z.object({
+  atSec: z.number().min(0).max(30),
+  durationSec: z.number().min(0).max(4).default(0.4),
+  easing: layerEasingSchema.default('easeOut'),
+  text: z.string().max(360).optional(),
+  customColor: hexColorSchema.optional(),
+  scaleMul: z.number().min(0.25).max(3.5).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  rotateDeg: z.number().min(-180).max(180).optional(),
+});
+export type LayerState = z.infer<typeof layerStateSchema>;
+
+export const duplicatorItemSchema = z.object({
+  label: z.string().max(24).default(''),
+  icon: z.string().max(60).optional(),
+  bg: hexColorSchema.optional(),
+  color: hexColorSchema.optional(),
+});
+export type DuplicatorItem = z.infer<typeof duplicatorItemSchema>;
 
 export const stageLayerSchema = z.object({
   layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
@@ -570,6 +641,22 @@ export const stageLayerSchema = z.object({
   soundPitch: z.number().min(0.65).max(1.45).default(1),
   morphId: z.string().max(40).optional(),
   groupId: z.string().max(64).optional(),
+  // Blueprint Pillar 2 / R1: auto-layout. A container layer carries `autoLayout`; its children name it
+  // in `layoutParentId`. Normalization places the children (see resolveAutoLayoutDoc).
+  autoLayout: z.object({
+    mode: z.enum(['row', 'column', 'stack', 'grid']),
+    gapPct: z.number().min(0).max(20).default(2),
+    paddingPct: z.number().min(0).max(20).default(0),
+    justify: z.enum(['start', 'center', 'end', 'between']).default('start'),
+    align: z.enum(['start', 'center', 'end']).default('center'),
+    columns: z.number().int().min(1).max(6).default(2),
+    fillWidth: z.boolean().default(false),
+  }).optional(),
+  layoutParentId: z.string().min(1).max(120).optional(),
+  /** Derived, not authored: set by normalisation on a container whose children were shrunk to fit. */
+  layoutShrunk: z.boolean().optional(),
+  // Blueprint Pillar 9: audio-reactive scale. The layer scales by 1 + amount × loudness of the generated score.
+  audioReactive: z.object({ amount: z.number().min(0).max(0.5) }).optional(),
   locked: z.boolean().default(false),
   // Optional continuous motion drift / keyframe target across the beat
   motionTarget: z
@@ -720,7 +807,8 @@ export const stageLayerSchema = z.object({
   logoCaption: z.string().max(80).optional(),
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
-  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D']).optional(),
+  // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
+  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D']).optional(),
   material3d: material3dPresetSchema.default('pixarSoftClay'),
   rot3dX: z.number().min(-180).max(180).default(6),
   rot3dY: z.number().min(-180).max(180).default(-14),
@@ -734,12 +822,79 @@ export const stageLayerSchema = z.object({
   emissiveIntensity: z.number().min(0).max(2).default(0),
   transmission: z.number().min(0).max(1).default(0),
   faceDecals: z.record(primitive3dFaceSchema, primitive3dFaceDecalSchema).refine((faces) => Object.keys(faces).length <= 6, 'At most six face decals are supported.').default({}),
-  swarmFormation: z.enum(['wave', 'vortex', 'grid', 'sphere', 'explode', 'coalesceToTarget']).default('wave'),
-  particleCount: z.number().int().min(1).max(300).default(96),
+  swarmFormation: z.enum(['wave', 'vortex', 'grid', 'sphere', 'explode', 'coalesceToTarget', 'physicsSettle', 'spiral', 'lissajous']).default('wave'),
+  particleCount: z.number().int().min(1).max(100000).default(96),
+  // Blueprint R5 / Phase 4: `massive` lifts the swarm cap from 300 to 100,000 instanced particles. It is
+  // CPU instancing, not GPU compute: per-frame cost grows with the count, and it disables shadow casting.
+  // The physics bake stays at 300.
+  particleTier: z.enum(['standard', 'massive']).default('standard'),
   particleShape3d: z.enum(['cube', 'sphere', 'coin']).default('cube'),
   particlePalette: z.array(hexColorSchema).min(1).max(8).default([...DEFAULT_VOXEL_PARTICLE_PALETTE]),
   swarmTargetShape: primitive3dShapeSchema.default('roundedCube'),
   formationProgress: z.number().min(0).max(1).default(0),
+  materialGraph: materialGraphSchema.optional(),
+  // Alien-3D Phase 3 (SplinePath3D): an object rides a centripetal Catmull-Rom curve in its own 3D frame.
+  // Progress is layer-local time over `splinePath3dDurationSec`, so seeks and export are deterministic.
+  splinePath3dPoints: z.array(z.object({
+    x: z.number().min(-3).max(3),
+    y: z.number().min(-3).max(3),
+    z: z.number().min(-3).max(3),
+  })).min(2).max(8).optional(),
+  splinePath3dDurationSec: z.number().min(0.5).max(30).default(4),
+  // Parametric geometry inputs (only the ones matching `assembly3d` are read).
+  geometryPathData: vectorPathDataSchema.optional(),
+  extrudeDepth: z.number().min(0.02).max(1).default(0.25),
+  latheProfile: z.array(z.object({ r: z.number().min(0).max(1), y: z.number().min(-1).max(1) })).min(2).max(64).optional(),
+  tubePoints: z.array(z.object({ x: z.number().min(-1).max(1), y: z.number().min(-1).max(1), z: z.number().min(-1).max(1) })).min(2).max(32).optional(),
+  tubeRadius: z.number().min(0.01).max(0.3).default(0.06),
+  // CSG3D (alien-3D roadmap): boolean of two fixed primitives. Only read when assembly3d is CSG3D.
+  csgOperation: z.enum(['union', 'subtract', 'intersect']).optional(),
+  csgBaseShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).default('box'),
+  csgToolShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).default('sphere'),
+  csgToolOffset: z.tuple([z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6)]).default([0.35, 0.2, 0]),
+  csgToolScale: z.number().min(0.2).max(1.2).default(0.8),
+  geometrySegments: z.number().int().min(8).max(96).default(32),
+
+  // Layer effects (Stage: CSS filter/drop-shadow/backdrop-filter; export: Canvas2D equivalents).
+  shadow: layerShadowSchema.optional(),
+  blurPx: z.number().min(0).max(60).default(0),
+  backdropBlurPx: z.number().min(0).max(40).default(0),
+  blendMode: layerBlendModeSchema.default('normal'),
+  // Optional cubic-bezier easing override [x1, y1, x2, y2] for entrances (CSS-style control points).
+  easingBezier: z.tuple([z.number().min(0).max(1), z.number().min(-2).max(3), z.number().min(0).max(1), z.number().min(-2).max(3)]).optional(),
+  // Sub-beat state machine (see layerStateSchema). Evaluated in the shared motion evaluator.
+  states: z.array(layerStateSchema).max(8).default([]),
+  // Musical timing: beats are converted to seconds from doc.audio.bpm during normalization.
+  // `delayBeats`, when set, is the authoritative start and writes `inSec`.
+  delayBeats: z.number().min(0).max(64).optional(),
+  // Typewriter caret style and colour (defaults keep the legacy bar caret in accent colour).
+  cursorStyle: z.enum(['bar', 'block', 'underscore']).default('bar'),
+  cursorColor: hexColorSchema.optional(),
+  // Metric roll style: `slotBlur` blurs digits while they roll and snaps them sharp at the end.
+  rollStyle: z.enum(['linear', 'slotBlur']).default('linear'),
+
+  // Kind === 'icon' — registry slug, e.g. `lucide:send`, `brand:solana`, `ticker:SOL`.
+  iconSlug: z.string().max(60).optional(),
+
+  // Kind === 'duplicator' — bounded item distribution (grid, radial, or projected 3D sphere/orbit).
+  duplicatorDistribution: z.enum(['grid', 'radial', 'sphere3D']).default('grid'),
+  duplicatorItems: z.array(duplicatorItemSchema).max(60).default([]),
+  duplicatorColumns: z.number().int().min(1).max(12).default(5),
+  duplicatorRadiusPct: z.number().min(2).max(48).default(28),
+  duplicatorItemSizePct: z.number().min(1).max(20).default(7),
+  duplicatorOrbitSpeed: z.number().min(-2).max(2).default(0.3),
+  duplicatorDepthBlur: z.boolean().default(true),
+
+  // Kind === 'cursor' — glides from its own position to a target layer and clicks.
+  cursorTargetLayerId: z.string().min(1).max(120).optional(),
+  cursorArriveSec: z.number().min(0).max(30).default(0.8),
+  cursorClick: z.boolean().default(true),
+
+  // Kind === 'connector' — auto-routed line between two layer centres with optional pulse.
+  connectorFromLayerId: z.string().min(1).max(120).optional(),
+  connectorToLayerId: z.string().min(1).max(120).optional(),
+  connectorPulse: z.boolean().default(true),
+  connectorWidthPx: z.number().min(1).max(12).default(3),
 });
 export type StageLayer = z.infer<typeof stageLayerSchema>;
 
@@ -749,6 +904,13 @@ export type CameraMove = z.infer<typeof cameraMoveSchema>;
 
 export const cameraRigSchema = z.object({
   preset: cameraAnglePresetSchema.default('gentleDrift'),
+  // Alien-3D Phase 5: optional spline camera path (2–8 world-space points). When set, the camera
+  // follows a centripetal spline across the beat instead of the orbit pose.
+  splinePoints: z.array(z.object({
+    x: z.number().min(-12).max(12),
+    y: z.number().min(-12).max(12),
+    z: z.number().min(-12).max(12),
+  })).min(2).max(8).optional(),
   pitchX: z.number().min(-85).max(85).default(0),
   yawY: z.number().min(-360).max(360).default(0),
   rollZ: z.number().min(-45).max(45).default(0),
@@ -810,12 +972,45 @@ export const voiceStyleSchema = z.enum([
 ]);
 export type VoiceStyle = z.infer<typeof voiceStyleSchema>;
 
+// Blueprint Pillar 2 / R3: nested components with override slots (expansion lives in types/componentInstances.ts).
+export const componentSlotSchema = z.object({
+  id: z.string().min(1).max(40),
+  layerId: z.string().min(1).max(120),
+  field: z.enum(['text', 'customColor']),
+});
+export const componentOverrideSchema = z.object({
+  text: z.string().max(360).optional(),
+  customColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+});
+export const componentInstanceSchema = z.object({
+  id: z.string().min(1).max(60),
+  componentId: z.string().min(1).max(60),
+  x: z.number().min(-30).max(130).default(50),
+  y: z.number().min(-30).max(130).default(50),
+  scale: z.number().min(0.2).max(3).default(1),
+  // Keys: a slot id, or "<nestedInstanceId>/<slotId>" for a slot inside a nested instance.
+  overrides: z.record(z.string().min(1).max(120), componentOverrideSchema).optional(),
+});
+// Extends the Phase 10 componentDefinitions record (save/stamp/replace) with optional nested instances and slots.
+export const componentDefinitionSchema = z.object({
+  id: z.string().min(1).max(60),
+  name: z.string().min(1).max(80),
+  layers: z.array(stageLayerSchema).max(64),
+  updatedAt: z.number().default(0),
+  instances: z.array(componentInstanceSchema).max(4).optional(),
+  slots: z.array(componentSlotSchema).max(16).optional(),
+});
+
 export const beatNodeObjectSchema = z.object({
   id: z.string().min(1),
   role: beatRoleSchema.default('premise'),
   durationSec: z.number().min(1.0).max(30.0).default(3.2),
+  // Musical duration: converted to durationSec from doc.audio.bpm during normalization.
+  durationBeats: z.number().min(0.25).max(128).optional(),
   // Freeform spatial layers (primary M2+ representation)
   layers: z.array(stageLayerSchema).default([]),
+  // Blueprint R3: component instances, expanded into layers by normalizeMotionDoc.
+  componentInstances: z.array(componentInstanceSchema).max(8).optional(),
   // Editor-only beat name; never rendered as Stage content.
   displayName: z.string().max(120).default(''),
   // Legacy M1 compatibility fields (auto-migrated if layers is absent)
@@ -849,25 +1044,67 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
   const ids = new Set(beat.layers.map((layer) => layer.id));
   for (const layer of beat.layers) {
     if (layer.parentLayerId !== undefined) {
-      if (layer.parentLayerId === layer.id) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'parentLayerId'], message: 'A layer cannot be its own parent.' });
-      else if (!ids.has(layer.parentLayerId)) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'parentLayerId'], message: `Parent layer ${layer.parentLayerId} does not exist in this beat.` });
+      if (layer.parentLayerId === layer.id) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parentLayerId'], message: 'A layer cannot be its own parent.' });
+      else if (!ids.has(layer.parentLayerId)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parentLayerId'], message: `Parent layer ${layer.parentLayerId} does not exist in this beat.` });
     }
-    if (layer.pathMotion && !ids.has(layer.pathMotion.pathLayerId)) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'pathMotion'], message: `Path-motion layer ${layer.pathMotion.pathLayerId} does not exist in this beat.` });
-    if (layer.pathMorph && !layer.pathMorph.targetPathData.trim()) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'pathMorph'], message: 'Path morph needs a non-empty target path.' });
+    if (layer.pathMotion && !ids.has(layer.pathMotion.pathLayerId)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'pathMotion'], message: `Path-motion layer ${layer.pathMotion.pathLayerId} does not exist in this beat.` });
+    // Alien-3D Phase 3: each parametric geometry mode needs its own input.
+    if (layer.assembly3d === 'Extrude3D' && !layer.geometryPathData) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'geometryPathData'], message: 'Extrude3D needs geometryPathData (a closed SVG path).' });
+    if (layer.splinePath3dPoints && !(layer.kind === 'model3d' && (layer.assembly3d === 'Primitive3D' || layer.assembly3d === 'VoxelSwarm3D' || layer.assembly3d === 'Extrude3D' || layer.assembly3d === 'Lathe3D' || layer.assembly3d === 'Tube3D' || layer.assembly3d === 'CSG3D'))) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'splinePath3dPoints'], message: 'splinePath3dPoints only applies to procedural 3D layers (model3d with Primitive3D, VoxelSwarm3D or a parametric geometry mode).' });
+    if (layer.assembly3d === 'Lathe3D' && !layer.latheProfile) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'latheProfile'], message: 'Lathe3D needs latheProfile points.' });
+    if (layer.assembly3d === 'CSG3D' && !layer.csgOperation) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'csgOperation'], message: 'CSG3D needs csgOperation: union, subtract or intersect.' });
+    if (layer.assembly3d === 'Tube3D') {
+      if (!layer.tubePoints) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'tubePoints'], message: 'Tube3D needs tubePoints control points.' });
+      else layer.tubePoints.forEach((point, i) => {
+        const prev = layer.tubePoints![i - 1];
+        if (prev && Math.hypot(point.x - prev.x, point.y - prev.y, point.z - prev.z) < 1e-3) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'tubePoints', i], message: 'Tube3D control points must be distinct from their neighbours.' });
+      });
+    }
+    // Blueprint Pillar 2 / R1: a layout child must name an existing container in the same beat. Cycles,
+    // self-parenting and non-container parents are rejected, as is an overcrowded container.
+    if (layer.layoutParentId !== undefined) {
+      const parent = beat.layers.find((candidate) => candidate.id === layer.layoutParentId);
+      const path = ['layers', layer.id, 'layoutParentId'];
+      if (layer.layoutParentId === layer.id) ctx.addIssue({ code: z.ZodIssueCode.custom, path, message: 'A layer cannot lay itself out.' });
+      else if (!parent) ctx.addIssue({ code: z.ZodIssueCode.custom, path, message: `Layout container ${layer.layoutParentId} does not exist in the same beat.` });
+      else if (!parent.autoLayout) ctx.addIssue({ code: z.ZodIssueCode.custom, path, message: `Layer ${layer.layoutParentId} has no autoLayout, so it cannot contain children.` });
+      else {
+        // Walk up the chain: returning to this layer means a cycle.
+        let cursor: string | undefined = layer.layoutParentId;
+        const seen = new Set<string>([layer.id]);
+        let steps = 0;
+        while (cursor !== undefined && steps++ < 64) {
+          if (seen.has(cursor)) { ctx.addIssue({ code: z.ZodIssueCode.custom, path, message: 'Auto-layout containers cannot form a cycle.' }); break; }
+          seen.add(cursor);
+          cursor = beat.layers.find((candidate) => candidate.id === cursor)?.layoutParentId;
+        }
+        const children = beat.layers.filter((candidate) => candidate.layoutParentId === parent.id).length;
+        if (children > 24) ctx.addIssue({ code: z.ZodIssueCode.custom, path, message: 'An auto-layout container holds at most 24 children.' });
+      }
+    }
+    if (layer.assembly3d === 'VoxelSwarm3D') {
+      if (layer.particleTier !== 'massive' && layer.particleCount > 300) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'particleCount'], message: 'Standard swarms hold at most 300 particles. Set particleTier to massive for up to 100,000.' });
+      if (layer.particleTier === 'massive' && layer.swarmFormation === 'physicsSettle') ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'swarmFormation'], message: 'physicsSettle is limited to 300 particles and cannot use the massive tier.' });
+    }
+    // Blueprint Pillar 4: cursor targets and connector endpoints must name layers in the same beat.
+    for (const [field, ref] of [['cursorTargetLayerId', layer.cursorTargetLayerId], ['connectorFromLayerId', layer.connectorFromLayerId], ['connectorToLayerId', layer.connectorToLayerId]] as const) {
+      if (ref !== undefined && !ids.has(ref)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, field], message: `${field} ${ref} does not exist in this beat.` });
+    }
+    if (layer.pathMorph && !layer.pathMorph.targetPathData.trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'pathMorph'], message: 'Path morph needs a non-empty target path.' });
     const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
     if (hasExplicitLifetime) {
       const startsAt = layer.inSec ?? layer.delaySec;
       const endsAt = layer.outSec ?? beat.durationSec;
-      if (startsAt >= beat.durationSec) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'inSec'], message: 'A layer must start before the beat ends.' });
-      if (layer.outSec !== undefined && layer.outSec > beat.durationSec) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'outSec'], message: 'A layer must end at or before the beat duration.' });
-      if (endsAt <= startsAt) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'outSec'], message: 'outSec must be later than the layer start time.' });
+      if (startsAt >= beat.durationSec) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'inSec'], message: 'A layer must start before the beat ends.' });
+      if (layer.outSec !== undefined && layer.outSec > beat.durationSec) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'outSec'], message: 'A layer must end at or before the beat duration.' });
+      if (endsAt <= startsAt) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'outSec'], message: 'outSec must be later than the layer start time.' });
     }
   }
   for (const layer of beat.layers) {
     const seen = new Set<string>([layer.id]);
     let cursor = layer.parentLayerId;
     while (cursor) {
-      if (seen.has(cursor)) { ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'parentLayerId'], message: 'Parent rig contains a cycle.' }); break; }
+      if (seen.has(cursor)) { ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parentLayerId'], message: 'Parent rig contains a cycle.' }); break; }
       seen.add(cursor);
       cursor = beat.layers.find((candidate) => candidate.id === cursor)?.parentLayerId;
     }
@@ -918,21 +1155,23 @@ export const motionDocSchema = z.object({
   constraints: z.object({ durationSec: z.number().positive(), toleranceSec: z.number().min(0).max(5).default(0.5) }).optional(),
   title: z.string().min(1).max(90).default('Untitled Motion Film'),
   templateId: z.string().default('blank'),
+  // Alien-3D Phase 5 (continuous camera): one 3D camera path across the whole film, evaluated on film
+  // time. It overrides per-beat camera splines and the orbit pose while it is set.
+  camera3dPath: z.object({
+    points: z.array(z.object({
+      x: z.number().min(-12).max(12),
+      y: z.number().min(-12).max(12),
+      z: z.number().min(-12).max(12),
+    })).min(2).max(8),
+  }).optional(),
   // Phase 8: project-authored rig definitions (built-ins live in code; custom
   // rigs authored by owner/agent via defineRig persist here).
   rigDefinitions: z.array(rigDefinitionSchema).max(32).default([]),
   // Phase 10: reusable composition components (saved layer groups instanced
   // across beats with per-instance overrides; instances keep a live link so
   // non-destructive replacement propagates — see src/ai/components.ts).
-  componentDefinitions: z
-    .array(z.object({
-      id: z.string().min(1).max(60),
-      name: z.string().min(1).max(80),
-      layers: z.array(stageLayerSchema).max(64),
-      updatedAt: z.number().default(0),
-    }))
-    .max(32)
-    .default([]),
+  // Phase 10 saved components, also the definitions that Blueprint R3 component instances reference.
+  componentDefinitions: z.array(componentDefinitionSchema).max(32).default([]),
   renderMode: renderModeSchema.default('2.5dSpatial'),
   format: z
     .object({
@@ -949,6 +1188,15 @@ export const motionDocSchema = z.object({
       preset: backgroundPresetSchema.default('swissHairlineGrid'),
       stageMood: stageMoodSchema.default('warmPaper'),
       lightingRig: lightingRigSchema.default('softboxCyclorama'),
+      // Alien-3D Phase 2 (2D-compatible post): vignette and film grain over the finished frame. Stage and export share the values. Bloom/SSAO are not here (WebGL pass, parity-gated).
+      // Blueprint R7 / Pillar 5: procedural Gaussian splat background (Spark). Seeded, no file load.
+      splatBackground: z.object({
+        count: z.number().int().min(200).max(20000).default(4000),
+        seed: z.number().int().min(0).max(999999).default(7),
+        spread: z.number().min(2).max(12).default(6),
+        opacity: z.number().min(0).max(1).default(0.6),
+      }).optional(),
+      postFx: z.object({ vignette: z.number().min(0).max(1).default(0), grain: z.number().min(0).max(1).default(0), bloom: z.number().min(0).max(1).default(0), ssao: z.number().min(0).max(1).default(0) }).optional(),
       textZoneClearMask: z.boolean().default(true),
       counterLightTone: z.enum(['sand', 'sky', 'sage', 'brand', 'none']).default('brand'),
       floorReflection: z.boolean().default(false),
@@ -1003,10 +1251,23 @@ export const motionDocSchema = z.object({
     .default({}),
   brandKit: brandKitSchema.default({}),
   watermark: watermarkSchema.default({}),
+  // Persistent overlays rendered above/below every beat in `beatRange` (1-based, inclusive).
+  // Text may use {{beat.index}}, {{beat.total}} and {{beat.sectionLabel}} tokens.
+  globalLayers: z
+    .array(
+      stageLayerSchema.extend({
+        beatRange: z.tuple([z.number().int().min(1).max(999), z.number().int().min(1).max(999)]).optional(),
+        placement: z.enum(['belowBeat', 'aboveBeat']).default('aboveBeat'),
+      })
+    )
+    .max(16)
+    .refine((items) => new Set(items.map((item) => item.id)).size === items.length, 'Global layer IDs must be unique.')
+    .default([]),
   beats: z.array(beatNodeSchema).min(1).default([]),
   locks: z.record(z.string(), z.boolean()).default({}),
 });
 export type MotionDoc = z.infer<typeof motionDocSchema>;
+export type SplatBackground = NonNullable<MotionDoc['background']['splatBackground']>;
 
 /**
  * Hard Invariant Guard: Guarantees that NO two BeatNode cards in `doc.beats` can EVER share
@@ -1188,10 +1449,149 @@ export function upgradeLegacyBeatIfNeeded(beat: BeatNode, aspect: AspectRatio): 
 }
 
 export function normalizeMotionDoc(rawDoc: MotionDoc): MotionDoc {
-  return ensureUniqueStageIds({
-    ...rawDoc,
-    beats: rawDoc.beats.map((b) => upgradeLegacyBeatIfNeeded(b, rawDoc.format.aspectRatio)),
+  return resolveAutoLayoutDoc(
+    resolveComponentInstancesDoc(
+      ensureUniqueStageIds(
+        resolveMusicalTiming({
+          ...rawDoc,
+          beats: rawDoc.beats.map((b) => upgradeLegacyBeatIfNeeded(b, rawDoc.format.aspectRatio)),
+        })
+      )
+    )
+  );
+}
+
+/**
+ * Blueprint R3: expand beat component instances into layers. Expanded children are stripped first, so this is
+ * idempotent and an instance removed from a beat leaves no orphans. Bad instances are dropped (see validateComponentInstances).
+ */
+export function resolveComponentInstancesDoc(doc: MotionDoc): MotionDoc {
+  const components = doc.componentDefinitions;
+  const touched = components.length > 0 || doc.beats.some((b) => (b.componentInstances?.length ?? 0) > 0 || b.layers.some((l) => l.layerRole === 'component'));
+  if (!touched) return doc;
+  return {
+    ...doc,
+    beats: doc.beats.map((beat) => {
+      const base = beat.layers.filter((l) => !(l.layerRole === 'component' && l.id.includes('.')));
+      const instances = beat.componentInstances ?? [];
+      if (!instances.length) return base.length === beat.layers.length ? beat : { ...beat, layers: base };
+      const { layers } = expandComponentInstances(instances, components);
+      return { ...beat, layers: [...base, ...layers] };
+    }),
+  };
+}
+
+/** Lint-facing: every reason an instance cannot expand. Empty when the document is valid. */
+export function validateComponentInstances(doc: MotionDoc): string[] {
+  const components = doc.componentDefinitions;
+  const errors: string[] = [];
+  for (const beat of doc.beats) {
+    errors.push(...expandComponentInstances(beat.componentInstances ?? [], components).errors.map((e) => `Beat ${beat.id}: ${e}`));
+  }
+  return errors;
+}
+
+const roundLayout = (value: number) => Math.round(value * 1000) / 1000;
+
+/**
+ * Blueprint Pillar 2 / R1 — places the children of every auto-layout container. Containers run
+ * shallowest first, so a nested container is positioned by its parent before its own children are
+ * placed. Children's `x`/`y` (and `widthPct` after a fill or shrink) are derived values; the container
+ * is the source of truth. Runs after ID healing, so renamed IDs never break a `layoutParentId`.
+ */
+export function resolveAutoLayoutDoc(doc: MotionDoc): MotionDoc {
+  if (!doc.beats.some((beat) => beat.layers.some((layer) => layer.autoLayout || layer.layoutParentId))) return doc;
+  const aspect = resolvePixelDimensions(doc.format.aspectRatio, '1080p');
+  return {
+    ...doc,
+    beats: doc.beats.map((beat) => ({ ...beat, layers: resolveBeatAutoLayout(beat.layers, aspect) })),
+  };
+}
+
+function resolveBeatAutoLayout(
+  layers: StageLayer[],
+  aspect: { width: number; height: number }
+): StageLayer[] {
+  const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  const depthOf = (layer: StageLayer): number => {
+    let depth = 0;
+    let cursor: StageLayer = layer;
+    const seen = new Set<string>([layer.id]);
+    while (cursor.layoutParentId && byId.get(cursor.layoutParentId)?.autoLayout && !seen.has(cursor.layoutParentId) && depth < 64) {
+      seen.add(cursor.layoutParentId);
+      cursor = byId.get(cursor.layoutParentId) as StageLayer;
+      depth++;
+    }
+    return depth;
+  };
+  const out = new Map(layers.map((layer) => [layer.id, layer]));
+  const containers = layers.filter((layer) => layer.autoLayout).sort((a, b) => depthOf(a) - depthOf(b));
+  for (const container of containers) {
+    const current = out.get(container.id) as StageLayer;
+    const children = layers.filter((layer) => layer.layoutParentId === container.id && layer.id !== container.id);
+    if (children.length === 0 || !current.autoLayout) continue;
+    const box = {
+      x: current.x,
+      y: current.y,
+      widthPct: current.widthPct,
+      heightPct: estimateLayoutHeightPct(current, aspect),
+    };
+    const items = children.map((child) => {
+      const live = out.get(child.id) as StageLayer;
+      return { id: child.id, widthPct: live.widthPct, heightPct: estimateLayoutHeightPct(live, aspect) };
+    });
+    const { placements, shrunk } = layoutItemsInBox(box, current.autoLayout as LayoutOptions, items);
+    out.set(container.id, { ...current, layoutShrunk: shrunk });
+    for (const child of children) {
+      const placed = placements[child.id];
+      if (!placed) continue;
+      const live = out.get(child.id) as StageLayer;
+      out.set(child.id, { ...live, x: roundLayout(placed.x), y: roundLayout(placed.y), widthPct: roundLayout(placed.widthPct) });
+    }
+  }
+  return layers.map((layer) => out.get(layer.id) as StageLayer);
+}
+
+/**
+ * Blueprint R1 open item: which auto-layout containers had to shrink children to fit. Pass the AUTHORED document (the
+ * raw input). Normalising a doc that was already fitted clears the flag, because its children then fit. So this runs
+ * one normalisation on the authored input and reads the flag from it. Pure; returns containers in doc order.
+ */
+export function autoLayoutShrinkReport(doc: MotionDoc): { beatId: string; containerId: string; containerName: string }[] {
+  const normalized = normalizeMotionDoc(doc);
+  const out: { beatId: string; containerId: string; containerName: string }[] = [];
+  for (const beat of normalized.beats) {
+    for (const container of beat.layers) {
+      if (container.autoLayout && container.layoutShrunk) out.push({ beatId: beat.id, containerId: container.id, containerName: container.name ?? container.id });
+    }
+  }
+  return out;
+}
+
+const roundSec = (value: number) => Math.round(value * 1000) / 1000;
+
+/**
+ * Blueprint Pillar 10 — musical time units. Seconds stay canonical: `durationBeats` and
+ * `delayBeats` are converted to seconds from `audio.bpm` on every normalization, so a tempo
+ * edit rescales beat-timed content while explicitly second-timed content never moves.
+ * When `delayBeats` is set it is the authoritative start and writes `inSec`.
+ */
+export function resolveMusicalTiming(doc: MotionDoc): MotionDoc {
+  const secPerBeat = 60 / Math.max(1, doc.audio?.bpm ?? 120);
+  const resolveLayer = <T extends StageLayer>(layer: T): T =>
+    layer.delayBeats === undefined ? layer : { ...layer, inSec: roundSec(Math.min(30, layer.delayBeats * secPerBeat)) };
+  const beats = doc.beats.map((beat) => {
+    const hasBeatDuration = beat.durationBeats !== undefined;
+    const hasBeatLayers = beat.layers.some((layer) => layer.delayBeats !== undefined);
+    if (!hasBeatDuration && !hasBeatLayers) return beat;
+    return {
+      ...beat,
+      durationSec: hasBeatDuration ? Math.min(30, Math.max(1, roundSec((beat.durationBeats as number) * secPerBeat))) : beat.durationSec,
+      layers: beat.layers.map(resolveLayer),
+    };
   });
+  const globalLayers = (doc.globalLayers ?? []).map(resolveLayer);
+  return { ...doc, beats, globalLayers };
 }
 
 /* ==========================================================================
@@ -1563,6 +1963,11 @@ export const projectRecordSchema = z.object({
   implementationPlan: implementationPlanSchema.optional(),
   /** Director build mode; undefined means Manual (the default). Optional so pre-plan records and literals stay valid. */
   buildMode: buildModeSchema.optional(),
+  /**
+   * Blueprint R7: project asset library (uploaded GLB, image and font versions). Stored as its own key, not in `doc`,
+   * so the motion schema, export and AI edits are unchanged. Shape is checked by `parseAssetLibrary` in src/assets.
+   */
+  assetLibrary: z.unknown().optional(),
 });
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 

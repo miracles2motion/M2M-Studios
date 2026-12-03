@@ -1,3 +1,4 @@
+import { auditDocAssets, type ProjectAssetLibrary } from '../assets/projectAssetLibrary';
 import { stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 
 /**
@@ -92,7 +93,7 @@ function stampComponentPreserving(beatId: string, def: ComponentDefinition, anch
  */
 export interface PreflightIssue { code: string; message: string; beatId?: string; layerId?: string }
 
-export function preflightDoc(doc: MotionDoc): PreflightIssue[] {
+export function preflightDoc(doc: MotionDoc, assetLibrary?: ProjectAssetLibrary): PreflightIssue[] {
   const issues: PreflightIssue[] = [];
   const rigIds = new Set([...(doc.rigDefinitions ?? []).map((r) => r.id)]);
   // Built-in rig ids are resolved from code at render; only custom rigs must persist.
@@ -115,5 +116,26 @@ export function preflightDoc(doc: MotionDoc): PreflightIssue[] {
     if (beat.camera?.focusAnchorA && !beat.layers.some((l) => l.id === beat.camera.focusAnchorA)) issues.push({ code: 'missing-focus-anchor', message: `Beat "${beat.displayName || beat.id}" rack-focus anchor A no longer exists; focus stays at the beat default.`, beatId: beat.id });
     if (beat.camera?.focusAnchorB && !beat.layers.some((l) => l.id === beat.camera.focusAnchorB)) issues.push({ code: 'missing-focus-anchor', message: `Beat "${beat.displayName || beat.id}" rack-focus anchor B no longer exists; focus stays at the beat default.`, beatId: beat.id });
   }
+  if (assetLibrary) issues.push(...assetPreflightIssues(doc, assetLibrary));
   return issues;
+}
+
+/**
+ * Blueprint R7 preflight. A reference the library does not know needs a repair; a trashed asset still in use is a
+ * warning; an unused active asset is informational only. These are reported, not blocking, like the rest of preflight.
+ */
+export function assetPreflightIssues(doc: MotionDoc, library: ProjectAssetLibrary): PreflightIssue[] {
+  const audit = auditDocAssets(doc, library);
+  const out: PreflightIssue[] = [];
+  for (const ref of audit.unknownReferences) {
+    const where = ref.scope === 'layer' ? `layer \"${ref.layerId}\"` : 'project brand kit';
+    out.push({ code: 'asset-unknown', message: `The ${ref.kind} in ${where} (${ref.field}) is not in the project asset library. Re-upload it so it is recorded and can be restored.`, beatId: ref.beatId, layerId: ref.layerId });
+  }
+  for (const id of audit.trashedReferencedAssetIds) {
+    out.push({ code: 'asset-trashed-in-use', message: `Asset \"${id}\" is in the trash but the film still uses it. Restore it before export.` });
+  }
+  for (const id of audit.unusedAssetIds) {
+    out.push({ code: 'asset-unused', message: `Asset \"${id}\" is active but not used by this film. Archive it or leave it for a later beat.` });
+  }
+  return out;
 }

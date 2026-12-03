@@ -1,31 +1,52 @@
 # M2M Studio — Current Plan
 
-> **Current release:** app `0.8.34`, guide pack `v0.08.34`. The bounded 3D/timing implementation shipped in `v0.08.33` and merged in PR #47. This `v0.08.34` change is a documentation and roadmap cleanup; it adds no runtime feature.
+> **Current release:** app `0.8.34`, guide pack `v0.08.34`. The bounded 3D/timing implementation shipped in v0.08.33 (PR #47); v0.08.34 is the current documentation baseline. This roadmap assignment is documentation-only: it adds no runtime feature and does not bump the product or guide-pack version.
 >
-> **This file is the short entry point, not the full backlog.** The authoritative list of open work and its source documents is [`REMAINING-WORK.md`](REMAINING-WORK.md).
+> **Phase map and complete remaining-work inventory:** [`REMAINING-WORK.md`](REMAINING-WORK.md). It is the source of truth for phase grouping, priority and source-document mapping; all recorded future work is assigned to R0–R7.
 
 ## What is implemented
 
-- Shared layer lifespans (`inSec`/`outSec`), timing/import healing, preview/export/audio gates, and regression coverage.
-- Fine geometry bounds (`widthPct` 0.5–96; `heightScale` 0.1–3), aspect-aware rig sizing, literal authored text colors, and voice/audio timing safeguards.
-- 240p and 480p export tiers across supported aspect ratios.
+- Shared layer `inSec` / `outSec` timing, compatibility, healing, preview/export/audio gates and regression coverage.
+- Fine geometry (`widthPct` 0.5–96; `heightScale` 0.1–3), aspect-aware rig sizing, authored text colors preserved literally, voice/audio timing safeguards and 240p/480p export tiers.
 - Bounded procedural 3D: typed `Primitive3D`, validated six-face decals, deterministic instanced `VoxelSwarm3D`, Inspector authoring, and stage/export rendering.
-- Public guide mirrors and generated LLM guide pack for these supported capabilities.
+- Public guide mirrors and generated LLM guide pack for supported behavior.
 
-## Supported 3D boundary
+## Historical implementation phases — delivered work, pending acceptance
 
-Supported: human-uploaded `CustomGlb`, existing supported rigs, `threeWorld` backgrounds, schema-bounded `Primitive3D` and `VoxelSwarm3D`, and validated decals (registered icon slugs, short text, or validated SVG paths on six cube faces).
+The old feature-phase labels are implementation records, not new active roadmap phases. The current inventory is grouped under R0–R7 in [`REMAINING-WORK.md`](REMAINING-WORK.md):
 
-Not supported by this approved scope: legacy foreground assembly catalogs, 3D-text or 3D-widget lookalikes, arbitrary AI-authored mesh payloads, and generic sphere/orbit duplicators. These are exclusions, not unfinished tasks; changing them requires a separate product decision.
+| Historical label | Implementation status | Remaining gate/scope |
+|---|---|---|
+| Phase 4 — Vector Workbench | Vector editing, drawing, nodes, booleans, masks, gradients, symbols, SVG I/O and agent operations are implemented. The newer Logo DNA trace workflow is also code-present. | Manual Vector Workbench owner acceptance is R0.1. Logo DNA semantic recognition/correction and dedicated test coverage are narrow quality gaps, not an unbuilt trace workflow. |
+| Phase 5 — Motion Systems | Deterministic keyframes, path motion/morph, parent constraints, trim/repeater animation and motion modifiers are implemented. | Motion Systems Lab/lamp owner acceptance is R0.2. |
+| Phase 5.5 — Context and Continuity | Intent/progress ledger, resume protocol, continuity digest, failure memory and owner-directed handover are implemented. | Six-scenario owner acceptance is R0.3. |
+| Phase 6 — Creative Intelligence | Creative Brief, dealers, token enforcement, creative scoring, illustration recipes and the blind-judge harness are implemented. | Live weak-model acceptance is R0.4; visual brief/re-deal UI and reference grounding remain R4. |
+| Phase 7 — Launch Film / Wisp | Word-timing, mascot/device compounds, particle bursts and the Wisp fixture are implemented. | End-to-end owner acceptance is R0.5. |
+| Phases 8–10 — Rigs, Prop Cinema, Reliable Builds | Rigs/props, 3D transform channels, rack focus, reusable component save/stamp/replace, media preflight and the autonomy-loop core are implemented. | In-product rig/prop/autonomy owner acceptance is R0.6; only explicit residuals in R1/R3–R7 remain future scope. |
 
-## Where to find the plan
+These are historical numbering labels. Do not reopen their delivered implementation as future work; code/tests do not, by themselves, close the owner gates. See the roadmap's feature-by-feature baseline and residual-scope notes for exact boundaries.
 
-- [`REMAINING-WORK.md`](REMAINING-WORK.md) — canonical open-work register: engineering backlog, owner acceptance gates, deployment check, future proposals, and links to detailed docs.
-- [`NEXT-GEN UPGRADE IMPLEMENTATION PLAN.md`](NEXT-GEN%20UPGRADE%20IMPLEMENTATION%20PLAN.md) — detailed scope and implementation status for timing, geometry, 3D and export foundations.
-- [`M2 VECTOR - Vector Intelligence Research and Roadmap.md`](M2%20VECTOR%20-%20Vector%20Intelligence%20Research%20and%20Roadmap.md) — research proposal; not every researched feature is approved.
-- [`IMPLEMENTATION PLAN - Plan-First Beat-by-Beat Building.md`](IMPLEMENTATION%20PLAN%20-%20Plan-First%20Beat-by-Beat%20Building.md) — completed implementation record; see the remaining-work register for owner acceptance status.
-- [`docs/archive/master-implementation-plan-legacy.md`](docs/archive/master-implementation-plan-legacy.md) — preserved historical A–Z proposal. It is not a capability specification or active backlog.
+## Current runtime 3D behavior
 
-## Release gates
+Supported now: human-uploaded `CustomGlb`, existing supported rigs, `threeWorld` backgrounds, schema-bounded `Primitive3D` and `VoxelSwarm3D`, and validated decals (registered icon slugs, short text, or validated SVG paths on six cube faces).
 
-The code release gate passed for the implementation: 58 Vitest files / 486 tests, typecheck, token and motion-QA checks, and production build. Remaining manual owner acceptance and live deployment verification are tracked separately in [`REMAINING-WORK.md`](REMAINING-WORK.md); automated checks do not substitute for them.
+Previously excluded expansions—legacy assembly catalog redesign, 3D text/widget workflows, AI-authored geometry, generic sphere/orbit duplication, TRELLIS, and vector-to-3D—are assigned to **Phase R5** for evaluation. Assignment is not implementation approval or a runtime change; any later build must be owner-started and pass R5 safety, schema, parity and performance gates.
+
+## Phase overview
+
+- **R0:** Close owner acceptance and verify deployment for shipped work.
+- **R1:** Timeline, persistent layers and responsive composition foundations.
+- **R2:** Vector Studio, Logo DNA, typography and identity.
+- **R3:** 2D graphics, procedural illustration, widgets and vector motion.
+- **R4:** Agent reliability, audio, creative intelligence, visual QA and reference workflows.
+- **R5:** 3D systems, rigs, assets and safe procedural geometry.
+- **R6:** Rendering, export, interoperability and campaign delivery.
+- **R7:** Production platform, shared assets and creator operations.
+
+See [`REMAINING-WORK.md`](REMAINING-WORK.md) for every phase task, priority, dependency, acceptance gate and source document.
+
+## Documentation index
+
+- [`NEXT-GEN UPGRADE IMPLEMENTATION PLAN.md`](NEXT-GEN%20UPGRADE%20IMPLEMENTATION%20PLAN.md) — timing, geometry, bounded 3D and export foundations.
+- [`M2 VECTOR - Vector Intelligence Research and Roadmap.md`](M2%20VECTOR%20-%20Vector%20Intelligence%20Research%20and%20Roadmap.md) — detailed vector/identity research mapped into R2–R6.
+- [`docs/archive/master-implementation-plan-legacy.md`](docs/archive/master-implementation-plan-legacy.md) — preserved historical A–Z proposal; open concepts are now mapped in the unified roadmap.

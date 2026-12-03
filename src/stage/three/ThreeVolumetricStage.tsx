@@ -9,8 +9,14 @@ import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../layer
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
+import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
+import { GRAIN_TILE_SIZE, bloomBackdropFilter, bloomPlan, grainAlpha, grainOffsetPx, grainTileRgba, resolvePostFx, vignetteGradient } from '../postFx2d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from './materials3d';
-import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, proceduralForegroundSignature, updateProceduralForegroundGroup } from './proceduralForeground3d';
+import { ORBIT_RADIUS, filmProgressAt, resolveCameraPose, resolveLightingRig } from './sceneRig3d';
+import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, updateProceduralForegroundGroup } from './proceduralForeground3d';
+import { resolveAudioLevelAt } from '../../audio/audioReactiveLevels';
+import { attachSparkRenderer, createSplatBackground } from './splatBackground3d';
+import { renderForegroundPass } from './ssao3d';
 
 interface ThreeVolumetricStageProps {
   doc: MotionDoc;
@@ -54,6 +60,17 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [assetRevision, setAssetRevision] = useState(0);
   useEffect(() => { const ready = () => setAssetRevision((value) => value + 1); window.addEventListener('m2m:glb-ready', ready); return () => window.removeEventListener('m2m:glb-ready', ready); }, []);
+  // Warm the Rapier pre-bake for physicsSettle swarms in this beat; a re-render picks up the settled positions.
+  const settleKey = beat.layers.filter(isSettleSwarmLayer).map((l) => `${l.particleCount}:${l.vectorSeed || 1}`).join('|');
+  useEffect(() => {
+    let cancelled = false;
+    const layers = beat.layers.filter(isSettleSwarmLayer);
+    if (layers.length === 0) return;
+    void Promise.all(layers.map((l) => prepareSettleBake(l.particleCount, l.vectorSeed || 1)))
+      .then(() => { if (!cancelled) setAssetRevision((value) => value + 1); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [settleKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const engineRef = useRef<{
     renderer: THREE.WebGLRenderer;
     bgScene: THREE.Scene;
@@ -61,6 +78,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     bgCamera: THREE.PerspectiveCamera;
     fgCamera: THREE.PerspectiveCamera;
     worldBgGroup: THREE.Group;
+    splatBgGroup: THREE.Group;
     layersGroup: THREE.Group;
     shadowFloor: THREE.Mesh;
     keyLight: THREE.DirectionalLight;
@@ -105,6 +123,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     bgScene.add(new THREE.HemisphereLight('#FFFFFF', '#181B2C', 1.1));
     const worldBgGroup = new THREE.Group();
     bgScene.add(worldBgGroup);
+    // Blueprint R7 / Pillar 5: procedural splat background. Its group is filled by the splat effect below.
+    const splatBgGroup = new THREE.Group();
+    bgScene.add(splatBgGroup);
 
     // Pass 2: User-uploaded GLB models and procedural 3D rig instances
     const fgScene = new THREE.Scene();
@@ -154,6 +175,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       bgCamera,
       fgCamera,
       worldBgGroup,
+      splatBgGroup,
       layersGroup,
       shadowFloor,
       keyLight,
@@ -172,6 +194,19 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     };
   }, []);
 
+  // Blueprint R7 / Pillar 5: rebuild the procedural splat background when its config changes (same specs as export).
+  const splatKey = JSON.stringify(doc.background.splatBackground ?? null);
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    for (const child of [...eng.splatBgGroup.children]) eng.splatBgGroup.remove(child);
+    const cfg = doc.background.splatBackground;
+    if (!cfg) return;
+    attachSparkRenderer(eng.renderer, eng.bgScene);
+    eng.splatBgGroup.add(createSplatBackground(cfg));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the serialised config
+  }, [splatKey]);
+
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng || width < 16 || height < 16) return;
@@ -184,6 +219,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       bgCamera,
       fgCamera,
       worldBgGroup,
+      splatBgGroup,
       layersGroup,
       shadowFloor,
       keyLight,
@@ -204,35 +240,25 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     fgCamera.fov = fov;
     fgCamera.updateProjectionMatrix();
 
-    // True Full 360° Spherical Camera Orbit around scene origin (0, 0, 0)
-    const orbitRadius = 8.5;
-    const pitchRad = THREE.MathUtils.degToRad(Math.max(-80, Math.min(80, camPitchDeg)));
-    const yawRad = THREE.MathUtils.degToRad(camYawDeg);
-    const rollRad = THREE.MathUtils.degToRad(camRollDeg);
-
-    const camX = orbitRadius * Math.cos(pitchRad) * Math.sin(yawRad);
-    const camY = orbitRadius * Math.sin(pitchRad);
-    const camZ = orbitRadius * Math.cos(pitchRad) * Math.cos(yawRad);
-
-    fgCamera.position.set(camX, camY, camZ);
-    fgCamera.up.set(Math.sin(rollRad), Math.cos(rollRad), 0);
+    // Shared with MP4 export (sceneRig3d): orbit pose, optional spline path, and lighting rig numbers.
+    const pose = resolveCameraPose({
+      camPitchDeg, camYawDeg, camRollDeg, splinePoints: beat.camera?.splinePoints, localProgress,
+      filmSplinePoints: doc.camera3dPath?.points,
+      filmProgress: filmProgressAt(doc.beats.map((b) => b.durationSec), timeSec),
+    });
+    fgCamera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+    fgCamera.up.set(pose.up[0], pose.up[1], pose.up[2]);
     fgCamera.lookAt(0, 0, 0);
 
-    bgCamera.position.set(camX * 0.45, camY * 0.45, orbitRadius);
+    bgCamera.position.set(pose.backgroundPosition[0], pose.backgroundPosition[1], pose.backgroundPosition[2]);
     bgCamera.lookAt(0, 0, -2.5);
 
-    if (doc.background.lightingRig === 'macroKeyLight') {
-      fillLight.intensity = 0.38;
-      keyLight.intensity = 2.85;
-      keyLight.position.set(1.6, 6.4, 5.2);
-      rimLight.intensity = 1.55;
-    } else {
-      fillLight.intensity = 0.98;
-      keyLight.intensity = 2.05;
-      keyLight.position.set(1.8, 6.0, 5.6);
-      rimLight.intensity = 1.15;
-    }
-    rimLight.color.set(palette.fgAccent2);
+    const lighting = resolveLightingRig(doc.background.lightingRig);
+    fillLight.intensity = lighting.fillIntensity;
+    keyLight.intensity = lighting.keyIntensity;
+    keyLight.position.set(lighting.keyPosition[0], lighting.keyPosition[1], lighting.keyPosition[2]);
+    rimLight.intensity = lighting.rimIntensity;
+    rimLight.color.set(lighting.rimTint === 'accent' ? palette.fgAccent : palette.fgAccent2);
 
     const silState = resolveSilhouetteState(
       doc.background.flatSilhouetteMode,
@@ -247,7 +273,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       renderer.setClearColor('#000000', 0);
     }
 
-    const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * orbitRadius;
+    const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * ORBIT_RADIUS;
     const frustumHalfW = frustumHalfH * aspect;
 
     const active3DLayers = beat.layers.filter((l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl)));
@@ -270,8 +296,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     let shadowCount = 0;
 
     for (const rawLayer of active3DLayers) {
-      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
-      const isProcedural = layer.assembly3d === 'Primitive3D' || layer.assembly3d === 'VoxelSwarm3D';
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelAt(doc)(timeSec));
+      const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
       const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
       const sig = isProcedural ? silhouetteSignature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d].join('|');
@@ -308,9 +334,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         if (tRel <= 0) {
           entranceScaleMul = 0.001;
         } else {
-          const hasCustomEasing = Boolean(layer.easing && layer.easing !== 'auto');
+          const hasCustomEasing = Boolean((layer.easing && layer.easing !== 'auto') || layer.easingBezier);
           const sp = hasCustomEasing
-            ? evaluateLayerEasingCurve(layer.easing, tRel, dur, true)
+            ? evaluateLayerEasingCurve(layer.easing, tRel, dur, true, layer.easingBezier)
             : springEval(tRel * (0.55 / dur), {
                 stiffness: layer.entrance === 'dropBounce' ? 185 : 225,
                 damping: layer.entrance === 'dropBounce' ? 13.2 : 19,
@@ -388,12 +414,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
-      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec);
+      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm });
       else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
 
     for (const rawLayer of rigLayers) {
-      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelAt(doc)(timeSec));
       const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
       if (!def) continue;
       const colored = withRigColors(def, { body: layer.customColor && layer.colorTone === 'custom' ? layer.customColor : undefined });
@@ -433,17 +459,23 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     renderer.clear(true, true, true);
 
     // Pass 1: Render 3D Background World (if active), then clear depth buffer so it NEVER slices foreground 3D!
-    if (doc.background.family === 'threeWorld' && silState === 'normal') {
+    // The background pass runs for a 3D world family or a splat background. Both gate on the normal silhouette state.
+    const worldOn = doc.background.family === 'threeWorld' && silState === 'normal';
+    const splatOn = Boolean(doc.background.splatBackground) && silState === 'normal';
+    splatBgGroup.visible = splatOn;
+    if (worldOn) {
       worldBgGroup.visible = true;
       buildAndUpdateInstancedWorld(worldBgGroup, doc.background.preset, timeSec, palette);
-      renderer.render(bgScene, bgCamera);
-      renderer.clearDepth();
     } else {
       worldBgGroup.visible = false;
     }
+    if (worldOn || splatOn) {
+      renderer.render(bgScene, bgCamera);
+      renderer.clearDepth();
+    }
 
     // Pass 2: Render uploaded GLB models and procedural 3D rigs
-    renderer.render(fgScene, fgCamera);
+    renderForegroundPass(renderer, fgScene, fgCamera, doc.background.postFx?.ssao ?? 0);
 
     const frameMs = Number((performance.now() - t0).toFixed(2));
     sampleCounterRef.current += 1;
@@ -468,16 +500,85 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     onFrameSample,
   ]);
 
+  const postFx = resolvePostFx(doc.background.postFx);
+  const grainUrl = postFx.grain > 0 ? getGrainDataUrl() : null;
+  const bloom = bloomPlan(postFx.bloom);
+  const grainOffset = grainOffsetPx(timeSec);
   return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        position: 'absolute',
-        inset: 0,
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-      }}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'none',
+        }}
+      />
+      {bloom && (
+        <div
+          aria-hidden="true"
+          data-testid="stage-bloom"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            zIndex: 999,
+            backdropFilter: bloomBackdropFilter(bloom),
+            WebkitBackdropFilter: bloomBackdropFilter(bloom),
+            mixBlendMode: 'screen',
+            opacity: bloom.alpha,
+          }}
+        />
+      )}
+      {(postFx.vignette > 0 || grainUrl) && (
+        <div
+          aria-hidden="true"
+          data-testid="stage-post-fx"
+          style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 1000 }}
+        >
+          {postFx.vignette > 0 && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: `radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) ${Math.round(vignetteGradient(postFx.vignette).innerRadiusFactor * 100)}%, rgba(0,0,0,${vignetteGradient(postFx.vignette).edgeAlpha.toFixed(4)}) 100%)`,
+              }}
+            />
+          )}
+          {grainUrl && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                backgroundImage: `url(${grainUrl})`,
+                backgroundRepeat: 'repeat',
+                backgroundSize: `${GRAIN_TILE_SIZE}px ${GRAIN_TILE_SIZE}px`,
+                backgroundPosition: `${grainOffset.x}px ${grainOffset.y}px`,
+                opacity: grainAlpha(postFx.grain),
+              }}
+            />
+          )}
+        </div>
+      )}
+    </>
   );
 };
+
+let grainDataUrlCache: string | null = null;
+/** Same seeded tile as the export pass, encoded once for CSS. */
+function getGrainDataUrl(): string | null {
+  if (grainDataUrlCache) return grainDataUrlCache;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = GRAIN_TILE_SIZE;
+  canvas.height = GRAIN_TILE_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const image = ctx.createImageData(GRAIN_TILE_SIZE, GRAIN_TILE_SIZE);
+  image.data.set(grainTileRgba());
+  ctx.putImageData(image, 0, 0);
+  grainDataUrlCache = canvas.toDataURL('image/png');
+  return grainDataUrlCache;
+}

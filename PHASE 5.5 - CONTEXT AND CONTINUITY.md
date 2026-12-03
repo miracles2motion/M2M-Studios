@@ -1,19 +1,21 @@
 # Phase 5.5 - Context, Continuity & Provider Handover
 
-## Scope and Delivery Rule
+> **Current status:** Phase 5.5 shipped in v0.07.90 with deterministic tests; the six in-product scenarios remain the R0.3 owner-acceptance gate in [`REMAINING-WORK.md`](REMAINING-WORK.md). The no-silent-provider-switch rule is current. This historical phase label does not authorize or imply any future provider switching.
+
+## Original Scope and Delivery Rule (historical numbering)
 
 Owner-raised and owner-approved 2026-12-02 (evidence: `CONTEXT RESEARCH - Agent Continuity
-and Provider Handover.md`). Phase 5.5 sits between Phase 5 and Phase 6 (Creative
-Intelligence) and owns **durable agent context**: the agent must always know what it is
-building, what is finished, what failed before, and must survive owner absence, failure,
-and provider switches without scrapping in-progress work.
+and Provider Handover.md`). Phase 5.5 was placed between Phase 5 and Phase 6 (Creative
+Intelligence) and owned **durable agent context**: the agent must know what it is building,
+what is finished, what failed before, and survive owner absence/failure without scrapping
+in-progress work.
 
-It starts only after Phase 5 is complete, verified and accepted, and only on the owner's
-explicit start signal. The Phase Gate Rule applies in full. It does not include Phase 6
-creative machinery (Brief tokens, dealers, judges) — Phase 5.5 builds the continuity those
-features will stand on — nor Phase 10's full autonomy loop.
+The original sequence required Phase 5 to be complete, verified and accepted, plus the
+owner's explicit start signal. That work later shipped; current owner replay is R0.3. The
+old Phase 6/10 boundaries are superseded by R4 for residual creative/agent-context work
+and R7 for longer-term platform operations. The Phase Gate Rule still applies.
 
-## Problem Statement (proven in repo audit)
+## Problem Statement (historical findings; implementation below is recorded as shipped)
 
 - Agent context is rebuilt per turn from the document (good) but conversation memory is
   raw-truncated at 20 turns / 14k chars; older decisions vanish silently.
@@ -78,4 +80,4 @@ continuity scenarios are part of the final acceptance handoff.
 
 ## Engineering Completion Record (v0.07.90)
 
-Implemented and verified: `src/ai/continuity.ts` (pure core), store actions, prompt/rail wiring, TimelineDock status chips, Continuity Lab fixture (QA 100/100), and `src/__tests__/phase55Continuity.test.ts` (11 deterministic-layer tests). The earlier v0.07.90 notes about automatic 429 failover are superseded by the no-silent-switch policy; owner acceptance of all six scenarios in-product remains open.
+Implemented and verified: `src/ai/continuity.ts` (pure core), store actions, prompt/rail wiring, TimelineDock status chips, Continuity Lab fixture (QA 100/100), and `src/__tests__/phase55Continuity.test.ts` (11 deterministic-layer tests). The earlier v0.07.90 notes about automatic 429 failover are superseded by the no-silent-switch policy. Owner acceptance of all six in-product scenarios is R0.3.

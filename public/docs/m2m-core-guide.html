@@ -104,7 +104,24 @@ BOUNDED FOREGROUND 3D
 - `VoxelSwarm3D`: deterministic, seek-stable swarm of 1-300 cube/sphere/coin
   particles; 1-8 hex colors; wave, vortex, grid, sphere, explode or
   coalesceToTarget formations. `formationProgress` (0-1) is keyframeable.
+- `Extrude3D` (closed SVG path, depth 0.02-1), `Lathe3D` (2-64 profile points),
+  `Tube3D` (2-32 points): parametric geometry within a 60,000-vertex budget.
+- `CSG3D`: one boolean (union, subtract or intersect) of fixed box, sphere,
+  cylinder or torus shapes. An empty result is rejected, not replaced.
+- `swarmFormation: physicsSettle`: a cached, deterministic physics pre-bake
+  (up to 300 particles). A bounded approximation, not a converged simulation.
+- `splinePath3dPoints` (2-8 points, each -3..3): the object rides a smooth curve over
+  `splinePath3dDurationSec` (default 4). Procedural 3D layers only.
+- `materialGraph` (any procedural 3D layer): beat- or bar-locked emissive or
+  roughness pulse. Only the two named nodes are allowed.
 - `CustomGlb`: only a real self-contained GLB uploaded by the human.
+LAYOUT: a container layer with `autoLayout` {mode row|column|stack|grid, gapPct, paddingPct, justify, align, columns, fillWidth} places any child whose `layoutParentId` names it. The container sets the child x/y, so child positions are derived. Fixed-size boxes; children shrink to fit. Component instances: a definition's `slots` take text or colour overrides, and a beat's `componentInstances` places it live (Blueprint R3).
+LIGHTING: `background.lightingRig` is `softboxCyclorama` (default), `macroKeyLight`,
+`neonEdge` (accent rim, dark stage) or `flatCatalog` (even fill, no rim). Stage and
+export share the same values. CAMERA: `camera.splinePoints` (2-8 points per beat)
+or a film-wide `camera3dPath` (2-8 points, overrides beat splines). `background.postFx`
+has vignette, grain, bloom and ssao (screen-space AO, 3D only), 0-1 each. `background.splatBackground` adds a seeded splat cloud behind the foreground (opacity 0.6 or lower). Stage and export draw the same passes in the same order. Authoring mistakes to avoid: `/` in text is a line break; do not pad text with spaces; keep accessories anchored to their parent; start effects on the cued beat; `heightScale` is relative to the kind's native height, not the stage.
+You cannot see 3D output while authoring, so treat 3D as a claim to check in the rendered frame.
 Legacy foreground catalog assemblies, beveled 3D text, and 3D-widget lookalikes
 are retired/rejected. Arbitrary AI-authored mesh payloads and generic
 sphere/orbit duplicators are unsupported. Do not invent binary model bytes.

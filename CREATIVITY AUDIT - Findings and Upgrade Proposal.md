@@ -1,12 +1,12 @@
-> **Historical audit snapshot:** the “proposed implementation is NOT started” status below is from the v0.07.80 audit period and is superseded by later owner-approved work recorded in `CREATIVITY FIXES - Implementation and Verification.md` and Phase 6. Use [`REMAINING-WORK.md`](REMAINING-WORK.md) for the current backlog; findings below remain evidence/history, not an active TODO list.
+> **Historical audit/source record:** The approval boundary and “not started” status below describe the v0.07.80 audit period. Core remediation was subsequently owner-approved and recorded in `CREATIVITY FIXES - Implementation and Verification.md`; the current owner gates and any residual phase work are mapped in [`REMAINING-WORK.md`](REMAINING-WORK.md). This report preserves evidence and acceptance criteria, not a separate parked backlog. Phase assignment does not claim unimplemented work is shipped or alter current runtime behavior.
 
 # Creativity Audit - Findings and Upgrade Proposal
 
-## Approval Boundary
+## Approval Boundary at the Time of the Audit
 
-Owner request received 2026-12-01. This is an investigation and proposal, not permission to implement the proposed creativity changes or remove 3D functionality. Complete the investigation, report findings and tradeoffs, and wait for the owner's explicit go-ahead before building.
+Owner request received 2026-12-01. At that time, this was an investigation and proposal, not permission to implement the proposed creativity changes or remove 3D functionality. The instruction was to complete the investigation, report findings and tradeoffs, then wait for explicit owner approval before building.
 
-Phase 4 release/version bookkeeping and pushing the existing implementation are authorized separately. Phase 4 user acceptance remains a distinct gate.
+Phase 4 release/version bookkeeping and pushing the existing implementation were authorized separately; Phase 4 user acceptance remained a distinct gate. Later scope approval and delivery are recorded in `CREATIVITY FIXES - Implementation and Verification.md`; current phase ownership is controlled by `REMAINING-WORK.md`.
 
 ## Preserved Owner Brief
 
@@ -38,7 +38,7 @@ The app is constraining creativity in several independent ways. This is not simp
 
 Recommendation: retire automatic/new use of the built-in 3D object catalog, replace prescription-heavy creation with validated original 2D/vector construction, and keep legacy decoding/rendering until saved projects can be migrated safely. Fix transaction safety and truthful execution reporting before adding more creative autonomy. Do not remove safeguards indiscriminately: some currently over-block legitimate replacements, but others also fail to protect user data.
 
-Status: audit complete; proposed implementation is NOT started. Phase 4 was pushed first as `c0bafa5`, tag `v0.07.80`. This report's documentation-only delivery increments the version again to `v0.07.81`. Source findings below describe `c0bafa5`; the follow-up version bump does not fix or remove any runtime behavior described here.
+Historical status at the audit snapshot: the proposed fixes had not yet started; Phase 4 was pushed as `c0bafa5`, tag `v0.07.80`, and this report was delivered as `v0.07.81`. The follow-up implementation was later approved and recorded as `v0.07.82` in `CREATIVITY FIXES - Implementation and Verification.md`. Treat the findings below as reproduced evidence and acceptance criteria; use `REMAINING-WORK.md` for current owner gates, residual work and phase assignment.
 
 ## Method and Limits
 
@@ -379,4 +379,4 @@ Use a fixed set of meaningfully different briefs for the creative evaluation, fo
 - Documentation delivery `v0.07.81` contains this report, derived evidence and handoff instructions; its exact commit is identified by the corresponding Git tag. Agent/runtime/3D behavior is unchanged from the Phase 4 push.
 - Not done or approved: deleting 3D features, rewriting prompts/fallbacks, implementing the listed bug fixes, replacing the agent's architecture, or claiming final visual acceptance.
 
-Await the owner's choice of 3D scope and explicit approval of the safety-first build order. Until transaction fixes land, use duplicated/backed-up projects for agent experiments rather than the only copy of important work.
+Historical next action at the audit close was to await the owner's choice of 3D scope and explicit approval of the safety-first build order. The later approved bounded retirement and compatibility policy is recorded in `CREATIVITY FIXES - Implementation and Verification.md`. Any further 3D policy or capability work is assigned to R5 for owner-started evaluation; residual creative/provider acceptance maps to R0/R4. The old caution to use duplicated projects describes the pre-v0.07.82 risk, not a current replacement for the shipped transaction safeguards.

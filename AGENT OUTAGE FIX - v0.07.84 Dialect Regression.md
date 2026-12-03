@@ -1,5 +1,7 @@
 # Agent Outage Fix — v0.07.84
 
+> **Historical fix record:** dialect repairs from this outage are shipped evidence, not an active backlog. Regressions/remaining agent-contract reliability map to R4; end-to-end Wisp and autonomy acceptance gates map to R0.5/R0.6 in [`REMAINING-WORK.md`](REMAINING-WORK.md).
+
 ## Symptom (owner exports, v0.07.83 / f873c2c)
 Every Co-Director transaction from a real provider (meta-ai/muse-ember-1.0) was rejected:
 `Edit rejected: Supply a property patch object.` — and, once past that, raw Zod dumps

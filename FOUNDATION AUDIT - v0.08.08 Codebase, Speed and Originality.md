@@ -1,11 +1,14 @@
 # FOUNDATION AUDIT — v0.08.08 Codebase, Speed and Originality
 
-> Owner directive (2026-12-02): stop rushing to the next headline feature. Step back,
-> audit the whole codebase and every boasted feature, research how serious products
-> handle speed / storyboarding / originality / human control, document, plan, then
-> implement foundation fixes — and document again. This file is that audit.
+> **Historical owner directive (audit completed, 2026-12-02):** the request was to stop rushing to
+> the next headline feature; audit the codebase, research speed/storyboarding/originality/human
+> control, document and plan foundation fixes, then implement and document again. This file is
+> that audit record; implementation status and current acceptance gates are mapped below to the
+> unified roadmap.
 > Status key: ✅ verified working · 🟡 works mechanically, quality unproven ·
 > 🔴 broken or harmful · ❓ claimed, not yet verified at owner level.
+>
+> **Historical backlog note:** §8 B1–B12 records priorities from the v0.08.08 audit snapshot, not a separate current queue. Any still-open owner gate or residual work is mapped to R0/R4/R7 in [`REMAINING-WORK.md`](REMAINING-WORK.md); plan-first building shipped in v0.08.10, and completed items must not be reopened without new evidence.
 
 ---
 
@@ -319,9 +322,7 @@ across projects.
 | B11 | Rig quality proof: one owner-directed rig film, start to finish, as acceptance fixture (replaces removed showcases) | §3.8 proof-poor | Quality |
 | B12 | Tighten wait budgets adaptively (fast providers get short leashes; history-based) | §4.5 | Speed |
 
-Explicitly **not** in the backlog: new rigs, new templates, new effects, new
-providers. The next headline feature waits until B1–B4 land and the owner can
-point at a film made with the studio that they are proud of.
+**Historical scope decision at the v0.08.08 audit:** new rigs, templates, effects and providers were not scheduled in that old backlog, and the next headline feature was to wait for B1–B4. That prioritization is superseded by the current grouped roadmap, not by an unphased exclusion: B1/B11 owner checks map to R0; any still-needed B2–B9/B12 quality, audio, progress, agent-loop or wait-budget work maps to R4; B10 browser/release QA maps to R7. Plan-first flow (B5) shipped in v0.08.10 and its owner replay is R0.6. See `REMAINING-WORK.md`; completed items stay closed, and phase assignment does not authorize implementation.
 
 ---
 
@@ -339,8 +340,4 @@ Implemented exactly the four §7 items, nothing more:
 Gates: version check OK (v0.08.09) · typecheck clean · **43 files / 371 tests**
 (364 + 7 new) · motion QA PASS · token check OK · production build OK.
 
-Honest limits of this sprint: it cuts *avoidable* rounds and *repeated* fare;
-it does not yet add elapsed-time progress (B4), a diversity meter (B2), or
-voiceover-on-readiness (B3), and it does not substitute for the outstanding
-owner acceptance run (B1). The next work session should start at B1/B3/B4 —
-not at a new feature.
+Historical limits recorded at the v0.08.09 sprint: it cut *avoidable* rounds and *repeated* fare; at that point it had not added elapsed-time progress (B4), a diversity meter (B2), or voiceover-on-readiness (B3), and it did not substitute for owner acceptance (B1). Their current status/phase ownership is tracked in `REMAINING-WORK.md`; the old instruction to start at B1/B3/B4 is not a separate active queue.

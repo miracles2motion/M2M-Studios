@@ -172,6 +172,7 @@ Companion files:
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
+| `camera3dPath` | object `{ points }` | Optional film-wide 3D camera path: `points` is 2–8 `{ x, y, z }` each −12…12. Overrides the per-beat `camera.splinePoints` and the orbit. Progress is film time over total beat duration. |
 
 ### 1.1 `format`
 `aspectRatio`: `9:16` · `4:5` · `1:1` · `5:4` · `4:3` · `16:9` ·
@@ -187,8 +188,10 @@ Companion files:
   - threeWorld: `dotTerrainWave` `dottedGlobe3D` `architecturalSunlitBlinds` `painterlyRidgelines` `kineticMonoliths3D` `orbitalRings3D` `voxelSteps`
   - morphIllustration/photo: `morphStoryHorizon` `customPhoto` `aiGeneratedPhoto`
 - `stageMood`: `warmPaper` `alabasterGrid` `obsidianInk` `editorialIvory` `mineralSlate` `brandWash` `studioCyclorama` `midnightNavy` `emeraldNocturne` `espressoVelvet` `cyberViolet` `crimsonNoir`
-- `lightingRig`: `softboxCyclorama` · `macroKeyLight`
+- `lightingRig`: `softboxCyclorama` (default) · `macroKeyLight` · `neonEdge` (strong accent rim on a dark stage, low fill) · `flatCatalog` (even fill, soft key, no rim). Stage and export use the same numbers.
 - Extras: `textZoneClearMask` bool (keep the reading zone clear of ground detail), `counterLightTone`: `sand` `sky` `sage` `brand` `none`, `floorReflection` bool, `flatSilhouetteMode` bool + `silhouetteFlashAtPct` 0–1 (a silhouette flash moment).
+- `postFx` (optional): `{ vignette 0–1, grain 0–1, bloom 0–1, ssao 0–1 }`, all default 0. `vignette` and `grain` are a radial vignette and seeded film grain over the finished frame. `bloom` is a soft glow over the frame (blurred copy, screen-blended, drawn under the vignette and grain). `ssao` is screen-space ambient occlusion on the 3D foreground only; it has no effect on 2D films. Stage and export read the same plan values.
+- `splatBackground` (optional): a procedural Gaussian splat cloud behind the foreground, drawn with Spark. `{ count 200–20000 (default 4000), seed 0–999999 (default 7), spread 2–12 (default 6), opacity 0–1 (default 0.6) }`. The cloud is generated from the seed, with no file or URL load. It draws in any background family, and Stage and export build it from the same specs.
 
 ### 1.3 `typography`
 - `archetype`: `precisionGrotesk` (sharp grotesque, default for tech) · `geometricModern` · `editorialAuthority` · `swissKinetic` · `humanistCreator` · `systemsMono`
@@ -302,11 +305,12 @@ subtitle ≈ 3–3.8, caption ≈ 2.6–3.2, monoLabel ≈ 2–2.8); `fontWeight
 For explicit `custom` text, the authored hex is preserved literally. The
 engine does not sample the local card/phone fill, so the author is responsible
 for choosing a color that contrasts with the actual surface.
-**Inline markup inside `text`** (rendered, use it for emphasis): wrap a word or
-phrase in `*asterisks*` for the brand-accent treatment, `~tildes~` for
-underline, and use `/` as an explicit line break, e.g.
-`"Built for *builders* / shipped in a weekend"`. Markup markers are not
-spoken if the line is ever narrated — prefer separate narration text anyway.
+**Inline markup inside `text`** (rendered, use it for emphasis): wrap a word in
+`*asterisks*` for brand-accent text, `~tildes~` for underline, or `==double equals==`
+for a rounded brand-accent background pill with contrast-safe text. Use `/` as an
+explicit line break, e.g. `"Built for ==builders== / shipped in a weekend"`.
+Markup markers are not spoken if the line is ever narrated — prefer separate
+narration text anyway.
 
 **`metric`** — a number that counts up: `metricValue` (≤32) **as displayed**,
 e.g. `"$100,000+"`, `"51M+"`, `"98%"`, `"3.2×"`; `metricLabel` (≤80);
@@ -319,6 +323,7 @@ Kinds: `TimelineKeyframes` `DualRailEasing` `StaggerBars` `JitterGrid`
 `ChatSequence` (`items` = messages) `FocusSpotlight` `ToggleChoice`
 `BarGrowth` (`items` labels + `values` 0–100) `SparklineTrend` (`values`)
 `CodeDiffWindow` `BentoRevealGrid` `LayeredStackFan` `DeviceFrameCard`
+`DonutRingChart` (`values` = non-negative segment sizes, normalized to shares; `items` = segment labels; `primaryText` = centre value) `CandlestickChart` (`values` = flat OHLC groups `[open,high,low,close,…]`, up to 16 candles; impossible candles are skipped) `TabIndicator` (`items` = tabs; optional `values` = start seconds per tab) `NotificationToast` (`primaryText` title, `secondaryText` delta, `items[0]` caption)
 `none`. Legacy 3D widget presets are retired and rejected by import; do not author them.
 Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 
@@ -373,8 +378,18 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 - `assembly3d: "VoxelSwarm3D"`: `particleCount` 1–300,
   `particleShape3d`: `cube` `sphere` `coin`, `particlePalette`: 1–8 hex colors,
   `swarmFormation`: `wave` `vortex` `grid` `sphere` `explode`
-  `coalesceToTarget`, `swarmTargetShape` uses the `primitiveShape` enum, and
+  `coalesceToTarget` `physicsSettle`, `swarmTargetShape` uses the `primitiveShape` enum, and
   `formationProgress` is 0–1. `formationProgress` may be keyframed.
+- `assembly3d: "Extrude3D"`: `geometryPathData` (required; one closed, filled SVG path ≤24,000 characters, same validator as `vectorPathData`), `extrudeDepth` 0.02–1 (default 0.25), `geometrySegments` 8–96 (default 32). The SVG y-axis is flipped so the artwork reads upright. The result is centred on the origin and its longest side is scaled to the shared fit size of 1.6.
+- `assembly3d: "Lathe3D"`: `latheProfile` (required; 2–64 points `{ r: 0–1, y: -1…1 }`, bottom to top, radius must be non-negative), `geometrySegments` 8–96. Fit size as for Extrude3D.
+- `assembly3d: "Tube3D"`: `tubePoints` (required; 2–32 points `{ x, y, z }` in −1…1). Adjacent points must be distinct. `tubeRadius` 0.01–0.3 (default 0.06), `geometrySegments` 8–96. The tube follows a centripetal spline through the points.
+- `assembly3d: "CSG3D"`: a boolean of two fixed base and tool shapes (`box`, `sphere`, `cylinder`, `torus`). `csgOperation` is `union`, `subtract` or `intersect`. Base and tool shapes are `csgBaseShape` and `csgToolShape`. `csgToolOffset` is three values, each ±0.6, and `csgToolScale` is 0.2–1.2. An empty result is rejected at render time with `userData.geometryError`; it is never replaced by a fallback shape.
+- Parametric geometry is bounded: at most 60,000 vertices, 24 extrude sub-shapes and 384 tube segments. Over-budget or invalid input is rejected when the document is parsed; it is never silently simplified. The surface uses `material3d`, `primitiveColor`, `emissive*`, `transmission` and `castShadow3d`. `bevelRadius` and `faceDecals` apply to `Primitive3D` only.
+- Auto-layout (optional): a container layer carries `autoLayout: { mode: row|column|stack|grid, gapPct 0–20 (default 2), paddingPct 0–20 (default 0), justify start|center|end|between (default start), align start|center|end (default center), columns 1–6 (grid, default 2), fillWidth bool (row, default false) }`. Each child names it with `layoutParentId` in the same beat. Normalization sets the children's `x`, `y` and (after a fill or shrink) `widthPct`; the container is the source of truth, so authored child positions are overwritten on load. Containers are fixed-size boxes. Children that do not fit shrink proportionally and never clip silently. Nesting works: a container can be a child of another. Rejected at parse: unknown or self parents, a parent without `autoLayout`, cycles, and more than 24 children.
+- `splinePath3dPoints` (optional, 2–8 points `{ x, y, z }` each −3…3) with `splinePath3dDurationSec` (0.5–30, default 4): the object rides a centripetal Catmull-Rom curve in its own 3D frame. Progress is layer-local time over the duration, then it holds at the last point. It works on procedural 3D layers only (`Primitive3D`, `VoxelSwarm3D` or a parametric geometry mode); on any other layer it is rejected. It is separate from `camera.splinePoints`, which moves the camera.
+- `materialGraph` (optional, any procedural 3D layer): a strict allow-list with two named nodes only. `emissive` `{ color hex, peak 0–2, rate: half|beat|bar }` pulses from 0 to `peak` on the musical grid (`audio.bpm`; `beat` = one pulse per beat, `half` = every two beats, `bar` = every four beats, peaking on the downbeat). `roughness` `{ base 0–1, depth 0–0.5, rate }` swings around `base`. Any other key is rejected. Presets without `materialGraph` render exactly as before.
+- `swarmFormation: "physicsSettle"`: particles start on a bounded grid and settle under a Rapier rigid-body bake (2–300 particles, 2.4 s, fixed seed). The bake is computed once per particle count and seed, then cached. Playback only samples it and never steps physics, so Stage and export read the same data. A floor guard lifts any particle that reaches the floor surface, so the result is bounded, not a converged simulation. Use `wave` for the simpler, unsimulated formation.
+- Frame snapshot (tool and agent use only, not a file format): `frameSnapshotTelemetry(doc, beatIndex)` returns each layer's estimated box, whether it is off stage, and any safe-zone violations. It uses geometry only and does not capture pixels.
 - `assembly3d: "CustomGlb"` requires a real self-contained model uploaded by
   the human. Never invent GLB data. The editor can position, orient and animate
   an uploaded model with normal layer transforms, `rot3dX`/`rot3dY`, `spinSpeed`
@@ -428,6 +443,43 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
   `wordTimingSource: "estimated"|"provider"` on text layers — only when you
   truly have timings; never fabricate "provider" timings.
 
+## 5b. Next-gen primitives (optional, bounded)
+
+- `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: "aboveBeat"` (default) or `"belowBeat"`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.
+- `states` (per layer, max 8): timed sub-beat changes `{ atSec 0–30, durationSec 0–4, easing, text?, customColor?, scaleMul 0.25–3.5?, opacity 0–1?, rotateDeg -180–180? }`. Numbers ease from the previous state; text and colour swap when the state starts.
+- `shadow`: `"none" | "softCard" | "elevated" | "glowAccent"`, or `{ x, y, blur, color (hex or "accent"), opacity }`. `blurPx` (0–60, animatable channel), `backdropBlurPx` (0–40, frosted glass behind the layer), `blendMode`: `normal | multiply | screen | overlay | add`.
+- `easingBezier`: `[x1, y1, x2, y2]` cubic-bezier for entrance motion (overrides the named `easing` for the entrance). Drift curves still use the named easing.
+- Musical timing: beat `durationBeats` (0.25–128) sets `durationSec` from `audio.bpm`; layer `delayBeats` (0–64) sets `inSec` and is authoritative when present. Seconds remain the stored source of truth.
+- `iconSlug`: `lucide:<name>` (built-in glyphs: arrow, bolt, check, chart, cloud, globe, heart, lock, mail, play, search, send, shield, star, user), `ticker:<SYMBOL>` and `brand:<name>` (text badges; no logo bundle).
+- Duplicator layer: `duplicatorItems` (max 60, `{ label, icon?, bg?, color? }`), `duplicatorDistribution`: `grid` (uses `duplicatorColumns`) · `radial` · `sphere3D` (a bounded projection with depth scale and opacity; `duplicatorOrbitSpeed` turns per second, `duplicatorDepthBlur`). Size with `duplicatorItemSizePct`.
+- Cursor layer: `cursorTargetLayerId` (must be in the same beat), `cursorArriveSec` (0–30), `cursorClick`. It glides from its own `x`/`y` to the target's centre and clicks after arriving.
+- Connector layer: `connectorFromLayerId` and `connectorToLayerId` (same beat), `connectorPulse`, `connectorWidthPx` (1–12). It draws a straight line between the two layer centres and hides itself when an endpoint is missing.
+
+- `camera.splinePoints` (optional, per beat, 2–8 points `{ x, y, z }` each −12…12): the 3D camera follows a centripetal spline across the beat, from the first point at beat start to the last point at beat end. Without it the orbit pose (`pitchX`/`yawY`/`zoom`) applies unchanged. The camera always looks at the stage origin.
+
+### 5c. Authoring notes from the v0.08.30 render post-mortem
+
+- `/` inside text is always a line break. Do not put a URL in a text layer as `site.com/path`. Write `site.com · path` or use a separate layer.
+- Do not pad a string with spaces to make two columns. Use two text layers with `align: left` and `align: right`.
+- Keep an accessory on its parent. A floating badge or icon placed away from the object it belongs to reads as a bug. Anchor it inside the parent's box or group it with the parent.
+- Time a celebration to the moment it is cued. Confetti or a flash that starts after the payoff has already landed misses the beat. Start it on the beat's `inSec` or on the event it marks.
+- `heightScale` multiplies the layer kind's own native height. It is not "relative to stage height". Size a wide button with `widthPct` 16–28 and `heightScale` 0.4, and for a sleek device frame use `vectorCornerRadius` 8–10 (viewBox space, not a percent of the rendered box).
+- Accessories (hats, bouquets, badges) must be aligned to the rendered bounds of the character they sit on. Do not place them at guessed coordinates.
+- A `particleBurst` that starts at 0.35 s with a short duration leaves the stage empty during the hold. Use `startSec: 0.1` with `durationSec: 2.2`, or longer, so the burst is visible.
+- `voiceAutoSyncEnabled: false` keeps authored beat durations exactly: playback and the mix clip overlong narration at each beat's end and add no tail time.
+
+## 5d. Layout, components, audio and effects (v0.08.35)
+
+- **Auto-layout (`autoLayout` on a container layer).** `{ mode: row | column | stack | grid, gapPct 0–20 (default 2), paddingPct 0–20 (default 0), justify: start | center | end | between, align: start | center | end, columns 1–6 (default 2, grid only), fillWidth (row only) }`. Children set `layoutParentId` to the container's `id`. The container is the source of truth: its `x`, `y` and `widthPct` place it, and the children's `x`, `y` and `widthPct` are derived when the doc is normalised. Do not hand-place a child that has `layoutParentId`. Overflow shrinks the children proportionally. Nesting works (containers resolve shallowest first). Rejections: a missing parent, a self-parent, a parent without `autoLayout`, a cycle, and more than 24 children.
+- **Component instances (nested components with override slots).** Save the layers once in `componentDefinitions` (the Phase 10 store) with two optional fields. `slots: [{ id, layerId, field: text | customColor }]` names the child layers that an instance may override. `instances: [{ id, componentId, x, y, scale, overrides }]` nests other definitions (at most 4 per definition). Place a definition on a beat with `componentInstances: [{ id, componentId, x 0–100, y 0–100, scale 0.2–3, overrides: { <slotId>: { text?, customColor? }, "<nestedId>/<slotId>": {…} } }]` (at most 8 per beat). Definition coordinates are local: the origin (0, 0) is the instance point, and the layers are in stage-percent units scaled by the instance `scale`. Expansion runs when the doc is normalised. Expanded children get `layerRole: "component"` and the id `<instanceId>.<childId>`, and they are regenerated on every normalisation. **Edit the definition or an override, not an expanded child.** Limits: nesting depth 3, 96 layers per instance tree, and cycles rejected. A bad instance is dropped and reported (lint shows the reason). An override key that matches no slot is reported too.
+- **Audio-reactive scale (`audioReactive: { amount 0–0.5 }`).** The layer scales by `1 + amount × loudness`, where loudness is a 0–1 envelope of the generated score (the same master mix in Stage and export). Limit: it analyses the generated score only. An uploaded track is not analysed. Opacity is not reactive yet.
+- **Massive swarms (`particleTier: "massive"`).** Lifts the `VoxelSwarm3D` particle cap from 300 to 100,000 (instanced). Standard swarms still stop at 300. Massive swarms skip shadow casting for frame cost. `physicsSettle` is limited to 300 and cannot use the massive tier.
+- **Swarm formations.** `swarmFormation` also accepts `spiral` and `lissajous`. Both are deterministic by particle index and time.
+- **Bloom, SSAO and the splat background** are described under §1.2 (`postFx`, `splatBackground`).
+- **Post-effect order (Stage and export).** Foreground 3D (with SSAO) → bloom → vignette → grain. Export skips bloom when its 2D context has no `filter` support. Stage always applies it, so this one difference is known.
+- **Duplicators.** `duplicatorDistribution: sphere3D` (shipped) places items on a rotating sphere, sorted back to front.
+- **Export frame profile.** The MP4/WebM recording path records per-frame render milliseconds and adds a warning when frames exceed the 1000 ÷ fps budget. Reporting only; the output is unchanged.
+
 ## 6. Rigs — characters & prop actors (one layer from you)
 
 A rig is a skeleton (joints + parts + poses + animation clips) incarnated as
@@ -473,13 +525,11 @@ Unknown pose/clip ids fall back to rest — still copy ids exactly:
 
 ## 7. Reusable components (optional)
 
-Save a layer group once and reuse it: `componentDefinitions`: `[{ id, name, layers: [StageLayer…≤64], updatedAt }]`. Instance it in beats by
-including those layers with two extra fields per layer: `componentId`
-(the definition id) and `componentSourceId` (the source layer id inside the
-definition). Keep each instance's `groupId` consistent so it moves as one
-component, and keep ids unique per beat as always. Most films only need
-per-beat `groupId` groups; reach for definitions when the identical card/
-badge recurs across 3+ beats.
+Save a layer group once in `componentDefinitions` (max 32 definitions): `[{ id, name, layers: [StageLayer…1–64], updatedAt, slots?, instances? }]`. An expanded instance tree is capped at 96 layers, and nesting at depth 3. There are two ways to use a definition:
+- **Stamp** (Phase 10): copy its layers into a beat, adding `componentId` and `componentSourceId` to each copied layer. The copy is independent, and `groupId` keeps it moving as one unit.
+- **Instance** (Blueprint R3, see §5d): place it live with a beat `componentInstances` entry. Its children are generated from the definition, and `slots` take `text` or `customColor` overrides. Use an instance when the same card or badge recurs across beats and must stay in sync with one definition.
+
+Reach for definitions when an identical card or badge recurs across 3+ beats. Most films need only per-beat `groupId` groups.
 
 ---
 
@@ -559,7 +609,7 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   before a reveal is a real choice; all-static is not).
 - Match move to content: `macroCursorZoom`/`pushIn` for detail,
   `orbitLeft/Right` only when a supported 3D background, rig, bounded
-  `Primitive3D`/`VoxelSwarm3D`, or human-uploaded GLB is present; use
+  `Primitive3D`/`VoxelSwarm3D`/`Extrude3D`/`Lathe3D`/`Tube3D`, or human-uploaded GLB is present; use
   `whipPan…` via `transitionOut` for energy. Legacy catalog presets remain
   retired.
 
@@ -569,7 +619,8 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   grammar: headlines `wordStagger`/`wordBlurRise`/`editorialMaskSlide`;
   metrics `popSpring`; cards `scaleSnapLock`/`focusPull`; pills
   `dropBounce` (sparingly — it is loud); type-led beats `typewriter` or
-  `scrambleDecode`; a word to emphasise gets `highlightSweep`.
+  `scrambleDecode`; a word to emphasise gets `highlightSweep` or inline
+  `==highlight==` for a rounded brand-accent pill with contrast-safe text.
 - Stagger with `inSec` in reading order (steps of 0.12–0.25s); `delaySec` is
   the legacy alias. Big builds
   (6+ layers) deserve two entrance families, not one repeated stamp.
@@ -593,6 +644,7 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 Cards, pills, badges, highlights are **components**, built from parts that
 share one `groupId`:
 
+- Reuse is in two forms. A `componentDefinitions` entry can be stamped (a copy per beat, Phase 10) or placed as a live `componentInstances` entry (Blueprint R3). A live instance fills its definition's `slots` with `text` or `customColor` overrides, and it can nest other definitions up to 3 levels. Edit the definition, never an expanded child.
 - Background part: `vector roundedRectangle` (subtle device corners use a
   small geometry-space radius; pills use `capsule` or a strongly rounded
   rectangle) or `shape highlightBlock` for marker bars; `layerRole: "component"`.
@@ -644,6 +696,8 @@ is deliberate.
 ## 7. Layout & safe zones
 
 - Stage is 100×100 (%). Keep all reading content within x 8–92, y 8–92.
+- Prefer `autoLayout` for a card, list or row of text. Put the children in the container with `layoutParentId`, and let the container set `mode` (row, column, stack or grid), `gapPct` and `paddingPct`. Do not hand-place those children, because the container sets their positions and widths. Overflow shrinks the children, so keep the text short enough to fit.
+- Put `==word==` on a single word or short phrase to get an accent pill. Use one or two per beat; the pill colour is chosen for contrast.
   Backgrounds/decoration may bleed (−30…130) — mark them
   `layerRole: "background"|"decoration"`.
 - No unintended overlaps: separate text blocks by at least ~6% vertically
@@ -677,6 +731,31 @@ is deliberate.
   choose a custom hex that has adequate contrast against its actual surface.
 - Gradients: `vectorFill.kind: "linearGradient"` with `stops`; keep them
   inside artwork, not behind paragraphs.
+
+## 8b. 3D scenes, lighting and camera
+
+- Pick one `lightingRig` per film and keep it. `softboxCyclorama` is the default. Use `neonEdge` for a dark stage with an accent rim, and `flatCatalog` for even product lighting with no rim. Stage and export read the same `LIGHTING_RIG_PARAMS` table, so a rig looks the same in both.
+- Use `camera.splinePoints` (2–8 points) to move the camera through one beat, or `camera3dPath` for one continuous move across the whole film. `camera3dPath` overrides the beat splines and the orbit. Keep the camera looking at the stage origin, which is where the scene is built.
+- `background.postFx` adds a vignette, grain and bloom over the finished frame. Keep the vignette and grain low (0.05–0.2) so text stays readable, and keep bloom low (0.1–0.4) so highlights do not wash out text. `postFx.ssao` (screen-space ambient occlusion) darkens creases on the 3D foreground only; keep it at 0.2–0.5. Stage and export draw the same passes in the same order, so one setting looks the same in both. Still verify the rendered frame, because glow and occlusion depend on the device.
+- `background.splatBackground` adds a seeded Gaussian-splat cloud behind the foreground. Use it for atmosphere only: keep `opacity` at 0.6 or below, so it never competes with text.
+- `particleTier: massive` allows up to 100,000 instanced swarm particles. Use it only for backgrounds or hero shots, not for swarms that carry text. Massive swarms skip shadows, and `physicsSettle` cannot use them.
+- `swarmFormation` also accepts `spiral` and `lissajous`. Both are deterministic by time and particle index.
+- `splinePath3dPoints` makes a 3D object travel along a smooth curve. Keep the points inside −3…3 and the path short, so the object stays on stage.
+- `materialGraph` pulses emissive or roughness on the musical grid. Tie it to `rate: beat` or `bar`, and keep `peak` at 1 or below for text-bearing surfaces.
+- Parametric geometry (`Extrude3D`, `Lathe3D`, `Tube3D`) and `CSG3D` are for simple, bounded forms. Do not expect fine detail: the geometry budget is 60,000 vertices. A `CSG3D` whose subtraction removes everything is rejected, not replaced.
+- `swarmFormation: physicsSettle` settles particles under a physics pre-bake. It is deterministic and cached, but it is a bounded approximation, not a converged simulation. Use `wave` when the formation only needs to read as motion.
+- Do not claim a 3D effect is verified from its JSON alone. Check the rendered frame.
+
+### Authoring mistakes from the render post-mortem (do not repeat)
+
+- A `/` in a text layer is always a line break. Write `site.com · path`, not `site.com/path`.
+- Do not pad text with spaces to make columns. Use two text layers, aligned left and right.
+- Keep an accessory on its parent. A floating badge reads as a bug. Anchor it inside the parent's box or group it with the parent.
+- Start a celebration (confetti, flash) on the beat's `inSec` or the event it marks, not after the payoff has landed.
+- `heightScale` multiplies the layer kind's native height; it is not a share of the stage. A wide button: `widthPct` 16–28 with `heightScale` 0.4. A device frame: `vectorCornerRadius` 8–10 (viewBox units, not percent).
+- Place accessories from the character's rendered bounds, not guessed coordinates.
+- A `particleBurst` needs `startSec` near 0.1 and `durationSec` of about 2.2 or more, or it is invisible during the hold.
+- `voiceAutoSyncEnabled: false` keeps authored beat durations exactly. Narration is clipped at each beat's end.
 
 ## 9. Sound
 
@@ -1298,13 +1377,13 @@ entrance/exit, stagger (**JSON**) · transition + morph link (**JSON**
 `transitionOut`, `morphId`) · per-beat background (**JSON**
 `backgroundOverride`) · narration script + per-beat voice (**JSON**
 `voiceoverLine`, `beatVoice`) · text copy with inline markup (**JSON** —
-`*accent*`, `~underline~`, `/` line break) · size/weight/align, stat
+`*accent*`, `~underline~`, `==highlight pill==`, `/` line break) · size/weight/align, stat
 value/caption (**JSON**) · widget content & data (**JSON**) · shape/vector
 editing incl. gradient stops, dash, trim, node editor (**JSON** vector
 fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &
 position, colour & opacity (**JSON**) · element sound FX (**JSON**
 `soundCue/volume/pitch`) · bounded `Primitive3D`, validated face decals and
-`VoxelSwarm3D` (**JSON + Inspector; live stage + export**) · legacy catalog
+`VoxelSwarm3D` (**JSON + Inspector; live stage + export**) · parametric `Extrude3D` / `Lathe3D` / `Tube3D` (**JSON; live stage + export; bounded**) · `materialGraph` bpm-locked emissive/roughness pulse (**JSON; live stage + export**) · lighting rigs `neonEdge` / `flatCatalog` and `camera.splinePoints` spline camera (**JSON; shared Stage + export code path; not visually verified in CI**) · `CSG3D` boolean (`union` / `subtract` / `intersect` of fixed shapes; **JSON; bounded; empty results rejected**) · `swarmFormation: physicsSettle` Rapier pre-bake (**JSON; bake cached, playback reads only; 300 particle cap**) · auto-layout containers `autoLayout` / `layoutParentId` (**JSON; row, column, stack, grid; nested; fixed-size boxes, hug-content not built**) · `splinePath3dPoints` object spline (**JSON; procedural 3D only; progress from layer time**) · film-wide `camera3dPath` (**JSON; overrides beat splines and orbit**) · `background.postFx` vignette + grain (**JSON; same numbers in Stage and export**) · frame snapshot telemetry for agents (**code API only: geometry, no pixels**) · legacy catalog
 assemblies/3D text/3D-widget presets — **RETIRED** (import rejects them) ·
 `CustomGlb` remains HUMAN-uploaded only · Logo DNA trace (photo→vector) —
 HUMAN (needs an image file);
@@ -1327,7 +1406,7 @@ The in-app co-director chat, cards, BYOK providers. **N/A for you** — you
 
 ### Style (Inspector — look)
 Stage mood & procedural ground, ground family/presets (**JSON**
-`background`) · lighting rig, silhouette flash, text-zone clear mask,
+`background`) · bloom, SSAO, splat background (**JSON** `background.postFx`, `background.splatBackground`, spec §1.2) · lighting rig, silhouette flash, text-zone clear mask,
 counter-light, floor reflection (**JSON** background extras, spec §1.2) ·
 typography families (**JSON** `typography`; the legacy beveled-3D-text toggle
 is retired and rejected) · brand palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
@@ -1350,7 +1429,7 @@ rack-focus between two layers), zoom/pitch/yaw/roll — **JSON** `camera`
 
 ## Export (Export Flight Modal)
 MP4 render, PNG-frames ZIP + WAV, resolution override, 180° shutter blur,
-flight-recorder export — HUMAN. Your responsibility ends at a document
+flight-recorder export, per-frame render profile — HUMAN. Stage and export draw the same 3D foreground through one builder (`buildProceduralForegroundGroup`). Your responsibility ends at a document
 that plays correctly; mention export in your summary, never fake a render.
 
 ## Settings

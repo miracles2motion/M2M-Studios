@@ -1,5 +1,7 @@
 # Export Failure Diagnosis 3 — v0.08.03 Lamp Homage Attempts (2026-12-02)
 
+> **Historical diagnosis:** this document records pre-v0.08.04 failures and fixes. Owner acceptance of the lamp/motion scenarios is R0.2; residual provider/truncation recovery gaps map to R4 and the Wisp/12-beat replays to R0.5/R0.6. Any references to failover are historical; the current provider change is always owner-directed.
+
 Subject: `untitled-motion-film.project (10).json` — appVersion **v0.08.03**,
 the Pixar-lamp homage prompt, all five flights on **Meta muse-ember-1.0**.
 Result: **1 beat, 0 layers. Nothing applied.** The owner reports no
@@ -64,6 +66,7 @@ structural risk is the provider itself: muse-ember-1.0 spends ~2/3 of its
 16k output budget invisibly and writes very large batches. With F9–F11 the
 expected behaviour on this exact prompt becomes: entry 0 commits outright;
 had it truncated, its complete beats would have committed and continued.
-Frontier-class models (or beat-by-beat requests) remain the reliable path
-for 8+-beat single-shot builds; the product now degrades into committed
-chunks instead of zero on weaker ones.
+At that snapshot, frontier-class models (or beat-by-beat requests) were the
+reliable path for 8+-beat single-shot builds; subsequent plan-first behavior
+makes the app own one-beat scope. The current acceptance path is R0.2/R0.5/R0.6,
+and any verified provider/turn gap maps to R4. The owner selects the provider/model.

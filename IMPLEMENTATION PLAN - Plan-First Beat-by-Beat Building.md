@@ -11,7 +11,7 @@
 > "just build it"); small edits to an existing film need no plan; when the
 > model builds ahead anyway, the app applies only the current beat and
 > discards the rest ("it should only work on one beat at a time").
-> Implementation record: §13.
+> Implementation record: §13. The plan-first/one-beat behavior is shipped; replay its owner scenarios in R0.6 of [`REMAINING-WORK.md`](REMAINING-WORK.md). This document is a behavior/acceptance specification, not new implementation authorization.
 
 ---
 
@@ -321,8 +321,7 @@ session, a fresh export.
 - No "smarter prompting" as a substitute for enforcement: prompts will ask
   for one beat; the **app guarantees** one beat.
 
-*Drafted 2026-12-02. Awaiting owner confirmation before any infrastructure
-change.*
+*Historical draft note:* originally awaiting owner confirmation before infrastructure changes. The owner later confirmed the scope and it shipped as v0.08.10 (see §13); current owner replay is mapped to R0.6 and any residual autonomy hardening to R4 in `REMAINING-WORK.md`.
 
 ---
 

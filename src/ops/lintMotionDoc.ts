@@ -1,6 +1,6 @@
 import { resolveAccessibleStagePalette } from '../stage/stageContrast';
 import { auditBeatSafeZone, measureLayerSafeBox } from './safeZoneEngine';
-import { normalizeMotionDoc, resolvePixelDimensions, type AspectRatio, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { normalizeMotionDoc, resolvePixelDimensions, validateComponentInstances, autoLayoutShrinkReport, type AspectRatio, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { sanitizeNarrationLine } from './narrationIntegrity';
 import { assertDocumentLocks } from '../ai/changeReceipt';
 
@@ -31,6 +31,10 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
   const dimensions = resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier);
   if (dimensions.width % 2 || dimensions.height % 2) { checks.push({ id: 'even-pixels', severity: 'error', category: 'format', message: 'H.264 export dimensions must be even integers.' }); penalty += 25; }
   else checks.push({ id: 'even-pixels', severity: 'pass', category: 'format', message: `${dimensions.width}x${dimensions.height} (${doc.format.aspectRatio}, ${doc.format.fps}fps) H.264 even-pixel verified.` });
+  // Blueprint R1: a container that had to shrink its children to fit is reported, so the owner sees it.
+  for (const shrink of autoLayoutShrinkReport(raw)) { checks.push({ id: 'auto-layout-shrink', severity: 'warn', category: 'spatial', message: `Auto-layout container \"${shrink.containerName}\" shrank its children to fit. Shorten their text or give the container more width or height.`, beatId: shrink.beatId }); penalty += 5; }
+  // Blueprint R3: a component instance that cannot expand is dropped at normalisation; report why.
+  for (const message of validateComponentInstances(raw)) { checks.push({ id: 'component-instance', severity: 'error', category: 'spatial', message }); penalty += 25; }
   const palette = resolveAccessibleStagePalette(doc);
   if (palette.primaryContrast < 4.5 || palette.accentContrast < 4.5) { checks.push({ id: 'stage-wcag', severity: 'warn', category: 'contrast', message: `Theme WCAG contrast warning (${palette.primaryContrast}:1 primary, ${palette.accentContrast}:1 accent). Inspect actual artwork and custom paints separately.` }); penalty += 10; }
   else checks.push({ id: 'stage-wcag', severity: 'pass', category: 'contrast', message: `Theme WCAG AA contrast (${palette.primaryContrast}:1 primary, ${palette.accentContrast}:1 accent). This is not visual certification of every painted element.` });

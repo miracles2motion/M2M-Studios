@@ -16,7 +16,7 @@ import {
 } from '../audio/liveStudioAudioPlayer';
 import { renderMasterMixBuffer } from '../audio/musicAndMixEngine';
 import { computeBeatVoiceCadence } from '../audio/voiceCatalog';
-import { STARTER_TEMPLATES, createStarterProjectRecord } from '../data/starterProjects';
+import { CURATED_FILM_TEMPLATES, STARTER_TEMPLATES, createStarterProjectRecord } from '../data/starterProjects';
 import {
   exportStudioDeliverable,
   prepareExportMasterAudio,
@@ -40,7 +40,7 @@ describe('Voiceover Cutoff Prevention, Human Breathing Cadence, Hidden Template 
   it('1. prevents beat cutoffs across all 6 starter templates when Voice is ON and restores exact visual timing when Voice is OFF', () => {
     expect(STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(6);
 
-    for (const tpl of STARTER_TEMPLATES) {
+    for (const tpl of CURATED_FILM_TEMPLATES) {
       const record = createStarterProjectRecord(tpl.id);
       const visualDoc = record.doc;
       const originalDurations = visualDoc.beats.map((b) => b.durationSec);

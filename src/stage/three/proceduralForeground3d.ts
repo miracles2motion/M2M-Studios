@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../types/motionDoc';
 import { createStudio3DMaterial } from './materials3d';
+import { buildProceduralGeometry, isProceduralGeometryAssembly } from './proceduralGeometry3d';
+import { applyMaterialGraphToGroup } from './materialGraph3d';
+import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
 
 const ICON_DRAWINGS: Record<string, { paths: string[]; fill?: boolean }> = {
   'lucide:send': { paths: ['M22 2 11 13', 'M22 2 15 22 11 13 2 9 22 2'] },
@@ -223,7 +226,34 @@ function targetPoint(shape: Primitive3DShape, i: number, count: number, seed: nu
   return [(seededUnit(seed, i, 1) - 0.5) * 1.4, (seededUnit(seed, i, 2) - 0.5) * 1.4, 0];
 }
 
+/**
+ * Blueprint R5 / Pillar 3: swarm extensions. Pure and index-seeded: the same index and time always give
+ * the same point, so seeks and export match. Both stay inside the 1.8-unit cube the other formations use.
+ */
+export function spiralPoint(i: number, count: number, timeSec: number): Vec3Tuple {
+  const t = count <= 1 ? 0 : i / (count - 1);
+  const angle = t * Math.PI * 6 + timeSec * 0.9;
+  const radius = 0.15 + 0.7 * t;
+  return [Math.cos(angle) * radius, (t - 0.5) * 1.6, Math.sin(angle) * radius];
+}
+
+export function lissajousPoint(i: number, count: number, timeSec: number): Vec3Tuple {
+  const t = count <= 1 ? 0 : i / (count - 1);
+  const phase = t * Math.PI * 2;
+  return [
+    0.8 * Math.sin(3 * phase + timeSec * 0.7),
+    0.8 * Math.sin(2 * phase + timeSec * 0.5),
+    0.8 * Math.sin(5 * phase + timeSec * 0.3),
+  ];
+}
+
 function sourcePoint(formation: StageLayer['swarmFormation'], i: number, count: number, timeSec: number, progress: number, seed: number): Vec3Tuple {
+  if (formation === 'physicsSettle') {
+    // Read-only lookup of the Rapier pre-bake. Without a bake yet, fall back to the wave formation.
+    const bake = getSettleBake(count, seed);
+    if (bake) return sampleSettlePosition(bake, i, timeSec);
+    return sourcePoint('wave', i, count, timeSec, progress, seed);
+  }
   if (formation === 'grid') {
     const side = Math.ceil(Math.cbrt(count));
     const a = i % side; const b = Math.floor(i / side) % side; const c = Math.floor(i / (side * side));
@@ -231,6 +261,8 @@ function sourcePoint(formation: StageLayer['swarmFormation'], i: number, count: 
     return [a * step - 0.9, b * step - 0.9, c * step - 0.9];
   }
   if (formation === 'sphere') return sphericalPoint(i, count, 0.88);
+  if (formation === 'spiral') return spiralPoint(i, count, timeSec);
+  if (formation === 'lissajous') return lissajousPoint(i, count, timeSec);
   if (formation === 'vortex') {
     const angle = i * 2.399963 + timeSec * 1.4;
     const radius = 0.22 + 0.58 * ((i % 29) / 28);
@@ -263,8 +295,10 @@ function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 
     }
     const mesh = new THREE.InstancedMesh(geometry, material, indices.length);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
-    mesh.receiveShadow = layer.castShadow3d;
+    // Massive swarms skip shadow casting so the frame cost stays predictable.
+    const massive = count > 300;
+    mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001 && !massive;
+    mesh.receiveShadow = layer.castShadow3d && !massive;
     mesh.userData.swarmIndices = indices;
     meshes.push({ mesh, indices });
     pivot.add(mesh);
@@ -306,12 +340,19 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
   }
 }
 
+/** Single source of truth for which assemblies are built procedurally (Stage and export both call this). */
+export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d']): boolean {
+  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || isProceduralGeometryAssembly(assembly);
+}
+
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): string {
   return JSON.stringify([
     layer.assembly3d, layer.primitiveShape, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.faceDecals,
     layer.particleCount, layer.particleShape3d, layer.particlePalette, layer.swarmFormation,
     layer.swarmTargetShape, layer.vectorSeed,
+    layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
+    layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
   ]);
 }
 
@@ -332,6 +373,36 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   } else if (layer.assembly3d === 'VoxelSwarm3D') {
     root.userData.voxelSwarm = makeVoxelSwarm(layer, pivot, silhouetteState);
     root.userData.proceduralKind = 'VoxelSwarm3D';
+  } else if (isProceduralGeometryAssembly(layer.assembly3d)) {
+    // Invalid geometry input must not abort the frame loop (Stage and export share this path).
+    // The schema rejects bad input at parse time; this guard covers direct API callers only.
+    let geometry: THREE.BufferGeometry;
+    try {
+      geometry = buildProceduralGeometry({
+      assembly3d: layer.assembly3d,
+      geometryPathData: layer.geometryPathData,
+      extrudeDepth: layer.extrudeDepth,
+      latheProfile: layer.latheProfile,
+      tubePoints: layer.tubePoints,
+      tubeRadius: layer.tubeRadius,
+      geometrySegments: layer.geometrySegments,
+      csg: layer.csgOperation ? {
+        operation: layer.csgOperation,
+        baseShape: layer.csgBaseShape,
+        toolShape: layer.csgToolShape,
+        toolOffset: layer.csgToolOffset,
+        toolScale: layer.csgToolScale,
+      } : undefined,
+      });
+    } catch (error) {
+      root.userData.geometryError = error instanceof Error ? error.message : String(error);
+      return root;
+    }
+    const mesh = new THREE.Mesh(geometry, createPrimitiveSurfaceMaterial(layer, silhouetteState));
+    mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
+    mesh.receiveShadow = layer.castShadow3d;
+    pivot.add(mesh);
+    root.userData.proceduralKind = layer.assembly3d;
   }
   return root;
 }
@@ -351,10 +422,34 @@ export function disposeProceduralForegroundGroup(group: THREE.Group): void {
   });
 }
 
+/**
+ * Object position on a centripetal Catmull-Rom curve (Alien-3D SplinePath3D). Progress is clamped to
+ * [0, 1] and uses arc length, so equal progress steps cover equal distance. Pure and deterministic.
+ */
+export function sampleSplinePath3d(points: Array<{ x: number; y: number; z: number }>, progress: number): THREE.Vector3 {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p.x, p.y, p.z)), false, 'centripetal');
+  return curve.getPointAt(Math.min(1, Math.max(0, progress)));
+}
+
 /** Deterministic local-time update; safe for random seeks and offscreen export. */
-export function updateProceduralForegroundGroup(group: THREE.Group, layer: StageLayer, localTimeSec: number): void {
+export function updateProceduralForegroundGroup(
+  group: THREE.Group,
+  layer: StageLayer,
+  localTimeSec: number,
+  musical?: { filmTimeSec: number; bpm: number }
+): void {
   const pivot = group.getObjectByName('procedural-foreground-pivot');
   if (!pivot) return;
   pivot.rotation.y = localTimeSec * layer.spinSpeed;
+  // SplinePath3D: the object rides its curve in the group frame. Rotation stays about the pivot's own
+  // origin, so it spins in place while it travels.
+  if (layer.splinePath3dPoints && layer.splinePath3dPoints.length >= 2) {
+    const progress = localTimeSec / Math.max(0.5, layer.splinePath3dDurationSec);
+    pivot.position.copy(sampleSplinePath3d(layer.splinePath3dPoints, progress));
+  } else {
+    pivot.position.set(0, 0, 0);
+  }
   if (layer.assembly3d === 'VoxelSwarm3D') updateVoxelSwarm(group, layer, localTimeSec);
+  // Material graph pulses follow film time on the musical grid, so they stay locked to the score.
+  if (layer.materialGraph && musical) applyMaterialGraphToGroup(group, layer.materialGraph, musical.filmTimeSec, musical.bpm);
 }

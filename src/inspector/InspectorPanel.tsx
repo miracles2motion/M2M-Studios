@@ -1022,7 +1022,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 {selectedLayer.kind === 'text' && (
                   <>
                     <div>
-                      <label className="m2m-label">Text Copy (*accent*, ~underline~, / line break)</label>
+                      <label className="m2m-label">Text Copy (*accent*, ~underline~, ==highlight pill==, / line break)</label>
                       <textarea
                         className="m2m-textarea"
                         rows={3}

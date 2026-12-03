@@ -1,23 +1,22 @@
-> **Research status:** this is a historical design/research note. Current provider behavior follows the no-silent-switch rule in `IMPLEMENTATION PLAN - Plan-First Beat-by-Beat Building.md` §7: a failed turn stops; retry stays on the same model; changing providers is an explicit owner action. The handover packet is copy/paste continuity, not automatic failover.
+> **Research status:** this is a historical design/research note; its repo findings describe the pre-v0.07.90 state. Phase 5.5 shipped in v0.07.90 and its six in-product scenarios are the R0.3 owner gate in [`REMAINING-WORK.md`](REMAINING-WORK.md). Residual agent-context/autonomy improvements map to R4 only if a current-baseline audit finds a gap. Current provider behavior follows the no-silent-switch rule in `IMPLEMENTATION PLAN - Plan-First Beat-by-Beat Building.md` §7: a failed turn stops; retry stays on the same model; changing providers is an explicit owner action. The handover packet is copy/paste continuity, not automatic failover.
 
 # Context Research — Agent Continuity, Failure Recovery and Provider Handover
 
-## Approval Boundary
+## Historical Approval and Scope Record
 
-Owner-requested research, 2026-12-02. The owner identified a gap: what does the agent look
-at when it fails or doesn't know what to do, what stops it scrapping an in-progress beat
-when the owner returns to continue, and how does a second provider continue after a
-rate limit on the first? **Owner decision recorded in this document: add Phase 5.5 —
-Context, Continuity & Provider Handover — between Phase 5 and Phase 6.** Implementation
-still requires Phase 5 completion/acceptance first and the owner's start signal.
-Specification: `PHASE 5.5 - CONTEXT AND CONTINUITY.md`.
+Owner-requested research, 2026-12-02. The owner identified gaps in failure context, in-progress
+beat recovery, and provider handover. The recorded decision was to add Phase 5.5 — Context,
+Continuity & Provider Handover — between Phase 5 and Phase 6. Its original sequence required
+Phase 5 acceptance and an explicit start signal; Phase 5.5 later shipped in v0.07.90.
+Current owner acceptance is R0.3; current phase ownership and any residual work are listed in
+[`REMAINING-WORK.md`](REMAINING-WORK.md). Specification: `PHASE 5.5 - CONTEXT AND CONTINUITY.md`.
 
-## Part 1 — Repo Proof: What the Agent Actually Sees Today
+## Part 1 — Historical Repo Proof: What the Agent Saw at the Time
 
 Every agent turn rebuilds context from the persisted project record. Nothing conversational
 is held server-side; the document is the memory. Verified in source:
 
-| Context piece | Today (proof) | Limit |
+| Context piece | Observed at audit time (repo proof) | Limit then observed |
 | --- | --- | --- |
 | Document state | `buildSceneAwarenessSnapshot` (`src/ai/coDirectorBrain.ts:58`): full structured doc — all beats listed, but detailed layer properties only for the selected/requested beats; other beats are id/kind/name only | Agent must explicitly inspect to see other beats in detail |
 | Conversation | `formatRecentRailHistory` (`coDirectorBrain.ts:77`): last **20 turns**, 14,000-char budget, entries truncated at 3,500 chars | Older decisions silently fall off — no summarization, raw truncation |
@@ -79,10 +78,10 @@ is held server-side; the document is the memory. Verified in source:
   https://www.digitalapplied.com/blog/context-engineering-agent-reliability-playbook-2026
 
 Field verdict: durable **external state + structured notes + checkpointed progress +
-harness-agnostic session** is the solved pattern. Raw chat history as memory is the
-anti-pattern we currently rely on beyond 20 turns.
+harness-agnostic session** is the pattern the research recommended. Raw chat-history-only
+memory was the observed anti-pattern beyond 20 turns before Phase 5.5 shipped.
 
-## Part 3 — What Phase 5.5 Builds (summary; spec in the phase doc)
+## Part 3 — Phase 5.5 Specification (summary; delivery is recorded in the phase doc)
 
 1. **Intent & Progress Ledger** — persisted per project: goal, per-beat status
    (planned/in-progress/done/owner-approved), decisions (brand, palette, style, rejected

@@ -1,19 +1,11 @@
 # Phases 8–10 Proposal — Rigged Characters & Objects, Prop Cinema, Reliable Builds
 
-> **Status:** Implementation records through v0.08.00 are historical; in-product owner acceptance of the rig, prop-cinema and autonomy scenarios remains open. See [`REMAINING-WORK.md`](REMAINING-WORK.md) for the current gate and scope boundaries.
+> **Status:** Phases 8–10 implementation records through v0.08.00 are historical and code-present; in-product owner acceptance of the rig, prop-cinema and autonomy scenarios is R0.6. The sections below preserve their original proposal scope and are not active implementation instructions. Shipped scope includes 2D/3D rigs and mascots, five hero-prop rigs, 3D transform channels, Camera 2.1 rack focus, component save/stamp/replace, media/rig preflight and the autonomy-loop core. Residual nested compositions/override slots map to R1; separately scoped procedural illustration kits beyond current rigs may map to R3; verified autonomy gaps map to R4; future approved 3D extensions map to R5; measured render/export gaps map to R6; project-level asset library/version history maps to R7. Phase assignment is not implementation approval or a new runtime claim. See [`REMAINING-WORK.md`](REMAINING-WORK.md) for current scope.
 
-Owner direction (2026-12-02, after v0.07.97 shipped): mascots must not be one
-hardcoded character. M2M needs a **dedicated mascot experience** — a tab with
-its own stage-like screen — and a **skeleton system** that can be fitted to any
-mascot the AI creates. "Mascot" also means movable objects (a desk lamp, not
-only characters). The codebase, not preference, decides 3D technology. Agents
-must not create mascots unless explicitly asked or the situation clearly calls
-for one. **2D is not scrapped: both 2D and 3D mascot systems are required.**
-
-This document records that plan (it previously existed only in chat), the
-export-failure fixes that gate it, and the phase-after-phase build order the
-owner approved ("Record our previous plan then start building immediately and
-once you are done enter the next phase and the one after that").
+Historical owner direction (2026-12-02, after v0.07.97 shipped) required a
+**dedicated Characters & Props experience**, a data-driven skeleton fitting both
+2D and 3D, movable-object rigs as well as characters, and deliberate mascot
+casting. That scope was implemented and recorded below: both 2D and 3D rigs are supported. The deliberate-casting rule remains active—do not add mascots unless the owner asks or the story is unmistakably character-led. The original instruction to build Phases 8–10 in sequence was fulfilled; it is not current authorization to reopen the phases. Current acceptance and residual scope are R0.6 and R1/R3–R7.
 
 ---
 
@@ -226,9 +218,4 @@ truncating provider completing a 12-beat film), full gates, owner acceptance.
 - **Version note:** the patch train hit 100, which the `vX.XX.XX` scheme
   cannot represent; the arc ships as milestone **v0.08.00**.
 
-Remaining owner-gated items (unchanged): in-product acceptance of Phases
-4–10; Phase 7 closes when the owner re-runs the Wisp replication prompt on
-v0.08.00 (the build path that failed on v0.07.97 is now salvage-backed);
-Phase 11 (Production Platform) per `M2 VECTOR - Vector Intelligence
-Research and Roadmap.md`. Gamdom remains a benchmark with disclosed limits
-(photoreal materials, per-object DOF), not a promise.
+Current owner-gated items: Phase 4–10 acceptance maps to R0.1–R0.6; the Wisp replication prompt is R0.5. Production-platform proposals map to R7, and any remaining Gamdom/PROP CINEMA work maps to R5/R6. The v0.08.00 build path is historical implementation evidence; the current 3D boundary and disclosed limits remain in force. Gamdom is a benchmark, not a photorealism promise.

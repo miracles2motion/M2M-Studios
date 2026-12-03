@@ -1,10 +1,12 @@
 # Phase 5 - Motion Systems
 
-## Scope and Delivery Rule
+> **Current status:** implementation and automated verification are complete, including the recorded post-release motion-floor fixes; the Motion Systems Lab/lamp owner gate is R0.2 in [`REMAINING-WORK.md`](REMAINING-WORK.md). This historical phase label is not a new active implementation phase.
 
-Owner authorized the lamp-project audit and full Phase 5 implementation in the same engineering pass. Preserve the supplied final lamp artwork and raw private export. Record actionable findings separately, push that review checkpoint, then implement and verify the complete motion scope before one final acceptance handoff.
+## Original Scope and Delivery Rule (historical)
 
-The Phase 5 scope is a property-keyframe timeline, editable easing/graph controls, path-following motion, parent/child rigs, constraints, compatible path-morph correspondence, animated repeaters/trim/effects, deterministic procedural modifiers, and agent/user editing parity. It does not include Phase 7 nested composition/cloud asset systems or arbitrary 3D mesh generation.
+The owner authorized the lamp-project audit and full Phase 5 implementation in the same engineering pass. The supplied final lamp artwork and raw private export were preserved; findings were recorded separately, followed by implementation, verification and one acceptance handoff. The implementation shipped, but the R0.2 owner acceptance gate remains open.
+
+The delivered Phase 5 scope includes a property-keyframe timeline, editable easing/graph controls, path-following motion, parent/child rigs, constraints, compatible path-morph correspondence, animated repeaters/trim/effects, deterministic procedural modifiers and agent/user editing parity. Nested compositions/cloud asset systems and arbitrary 3D mesh generation were outside that historical phase; their current assignments are in `REMAINING-WORK.md`.
 
 ## Engineering Checklist
 
@@ -23,7 +25,7 @@ No checklist item is complete until implemented and verified. Raw lamp conversat
 
 ## Engineering Completion Record (v0.07.89)
 
-Implemented and verified per the checklist above. Owner acceptance (trying the Motion Systems Lab + lamp scenarios in the product) remains the closing gate per the Phase Gate Rule; Phase 5.5 proceeds as the owner directed, in parallel with that acceptance.
+Implemented and verified per the checklist above. Owner acceptance through the Motion Systems Lab and lamp scenarios remains the R0.2 gate per the Phase Gate Rule. Phase 5.5 later shipped; its separate in-product owner acceptance is R0.3. Neither gate is closed by the implementation record or automated tests.
 
 ## Post-Release Fix (v0.07.94) — The Agent Was Not Using Motion
 

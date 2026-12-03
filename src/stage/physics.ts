@@ -134,6 +134,33 @@ export function posterizeTime(t: number, posterizeFps: 0 | 8 | 12): number {
  * Evaluates all 9 studio easing / bounce curves deterministically at relative elapsed time `tRel` (seconds)
  * over `durationSec` (seconds). May slightly exceed `1.0` for spring / overshoot / elastic presets.
  */
+/**
+ * CSS-style cubic-bezier easing: solve x(t)=u for the curve parameter, then return y(t).
+ * Pure and deterministic, so Stage, export and thumbnails agree at every frame.
+ */
+export function cubicBezierEase(
+  control: readonly [number, number, number, number],
+  u: number
+): number {
+  const x = clamp(u, 0, 1);
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const [x1, y1, x2, y2] = control;
+  const bx = (t: number) => 3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t;
+  const by = (t: number) => 3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t;
+  let lo = 0;
+  let hi = 1;
+  let t = x;
+  for (let i = 0; i < 40; i++) {
+    const err = bx(t) - x;
+    if (Math.abs(err) < 1e-7) break;
+    if (err > 0) hi = t;
+    else lo = t;
+    t = (lo + hi) / 2;
+  }
+  return by(t);
+}
+
 export function evaluateLayerEasingCurve(
   easing:
     | 'auto'
@@ -148,11 +175,13 @@ export function evaluateLayerEasingCurve(
     | undefined,
   tRel: number,
   durationSec = 0.55,
-  fallbackSpring = false
+  fallbackSpring = false,
+  bezier?: readonly [number, number, number, number]
 ): number {
   if (tRel <= 0) return 0;
   const dur = Math.max(0.1, durationSec);
   const u = clamp(tRel / dur, 0, 1);
+  if (bezier) return cubicBezierEase(bezier, u);
   const scaledT = tRel * (0.55 / dur);
 
   switch (easing) {

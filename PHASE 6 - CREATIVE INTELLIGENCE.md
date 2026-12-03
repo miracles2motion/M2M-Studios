@@ -1,11 +1,11 @@
 # Phase 6 - Creative Intelligence & Design Quality
 
-> **Status:** The deterministic core is implemented. Reference grounding, dedicated brief/re-deal UI and live weak-model acceptance remain open; see the checklist below and [`REMAINING-WORK.md`](REMAINING-WORK.md). Automated/mock tests do not close the owner acceptance gate.
+> **Status:** The deterministic core is implemented. Reference grounding and dedicated brief/re-deal UI are assigned to R4; live weak-model acceptance is R0.4. See [`REMAINING-WORK.md`](REMAINING-WORK.md). Automated/mock tests do not close the owner acceptance gate.
 
-## Scope and Delivery Rule
+## Original Scope Agreement (historical numbering)
 
 Owner-agreed 2026-12-02 (see `CREATIVITY RESEARCH - Model-Independent Design Intelligence.md`):
-Phase 6 is inserted after Phase 5; former Phases 6–10 renumber to 7–11. Phase 6 owns
+Phase 6 was inserted after Phase 5; the then-current Phases 6–10 were renumbered to 7–11. That historical numbering is superseded by unified R0–R7 ownership in `REMAINING-WORK.md`. Phase 6 owns
 **model-independent creative quality**: good design, backgrounds, illustration, typography
 and copy, faithful to brand, regardless of which provider/model the owner configures.
 The engine teaches and constrains; the model art-directs inside a dealt system.
@@ -18,10 +18,11 @@ and the Phase Gate Rule: complete scope, automated tests/parity/fixture, full ve
 suite + production build, then one final acceptance handoff. No incremental "test this
 foundation" releases.
 
-It does not include Phase 7 nested composition/cloud asset systems, Phase 8 audio
-intelligence, Phase 10's full autonomy loop, or arbitrary 3D mesh generation
-(TRELLIS remains parked for the owner's later brief; procedural 3D dealers, if approved,
-belong to the asset phase that follows).
+It does not absorb nested composition/cloud asset systems, audio intelligence, or the full
+autonomy loop; those are assigned to Phases R1/R7, R4 and R4/R7 respectively in the unified
+roadmap. Arbitrary/generated 3D mesh work, including the TRELLIS research, is assigned to
+Phase R5 for safety and product evaluation. Phase 6 does not expand the current bounded 3D
+runtime.
 
 ## What Already Exists (build on, don't rebuild)
 
@@ -35,19 +36,19 @@ belong to the asset phase that follows).
 
 ## Engineering Checklist
 
-- [x] **Creative Brief artifact** — `creativeBriefSchema` persisted per project (`src/types/motionDoc.ts`), drafted deterministically on plan approval (`draftCreativeBrief`), injected into every turn (`formatCreativeBrief`), carried in the handover packet and export/import; owner-editable via store action. Dedicated visual brief editor UI not yet built. (v0.07.91) (per project): subject-kind/audience classification,
+- [x] **Creative Brief artifact** — `creativeBriefSchema` persisted per project (`src/types/motionDoc.ts`), drafted deterministically on plan approval (`draftCreativeBrief`), injected into every turn (`formatCreativeBrief`), carried in the handover packet and export/import; owner-editable via store action. Dedicated visual brief editor UI is assigned to R4. (v0.07.91) (per project): subject-kind/audience classification,
       visual thesis, locked token system (palette/type/spacing roles) honoring brand origin,
       ban list + positive rules. Drafted before beats are built; persisted with the project;
       owner-editable; every agent edit validated against it.
 - [x] **Token enforcement at the executor boundary** — `enforceBriefTokens` maps off-brief paints to the nearest locked token at commit time; every mapping disclosed in the receipt. Authored brands preserved exactly. (v0.07.91): agent spends Brief tokens (color/type/
       spacing roles); off-brief values are mapped to the nearest token or rejected with a
       readable reason fed back to the model (same pattern as the dialect boundary).
-- [x] **Design dealers (deterministic, seeded)** — composition shells, background families with variation rule, and Phase-5-vocabulary moment dealers in `src/ai/designDealers.ts`; same seed + brief = same deal (tested). Re-deal = new seed on the brief (store-level; no dedicated re-deal button yet). (v0.07.91): composition shells per beat role × aspect
+- [x] **Design dealers (deterministic, seeded)** — composition shells, background families with variation rule, and Phase-5-vocabulary moment dealers in `src/ai/designDealers.ts`; same seed + brief = same deal (tested). Re-deal = new seed on the brief (store-level; the dedicated R4 re-deal control remains open). (v0.07.91): composition shells per beat role × aspect
       ratio × subject kind with protected text fields; palette dealers; background dealers
       over the preset families with per-beat variation rules; "moment" dealers dealing one
       crafted highlight per beat from the Phase 5 motion vocabulary. Same seed + brief =
       same deal; owner can re-deal.
-- [x] **Illustration construction kits** — `dealIllustration` emits grouped, label-bound compound illustration in named styles (flat-spot, ink-sketch, halftone-line, isometric-mono) on the Phase 4 layer model. Persistent scenes/illustration library storage remains Phase 7 per sequencing. (v0.07.91) on the Phase 4 engine: named illustration style
+- [x] **Illustration construction kits** — `dealIllustration` emits grouped, label-bound compound illustration in named styles (flat-spot, ink-sketch, halftone-line, isometric-mono) on the Phase 4 layer model. Persistent scenes/illustration library storage maps to R7; 2D kit authoring and reusable motion scenes map to R3. (v0.07.91) on the Phase 4 engine: named illustration style
       systems (e.g. flat-spot, halftone-line, isometric-mono, ink-sketch), semantic icon/path
       recipe library, and compound-illustration operations that emit grouped multi-part
       artwork with bound labels in one validated transaction (extending the Layout Guard's
@@ -63,8 +64,7 @@ belong to the asset phase that follows).
       copy-lint) alongside — never replacing — the technical lint score; plus rendered-frame
       blind judging (canonical snapshots, rubric + anchor frames, builder ≠ judge, bounded
       fix rounds) before "completed" may be claimed. This closes audit F20.
-- [ ] **Reference grounding** — partial: template/imported brand tokens are preserved exactly into the brief; extracting tokens from an arbitrary owner-selected film look is not yet built.: owner-selected template/film look → extracted tokens/rules
-      into the Creative Brief (principles, not copies).
+- [ ] **Reference grounding (R4)** — partial: template/imported brand tokens are preserved exactly into the brief; extracting principles/tokens from an arbitrary owner-selected film look remains open: owner-selected template/film look → editable Creative Brief rules (principles, not copies).
 - [x] **Creative Skills packaging** — `CREATIVE_SKILLS` catalog (clinic-calm, ceramics-handmade, agri-field, memorial-quiet, finance-clarity, music-expressive + general) selected by deterministic subject classification. (v0.07.91): the above encoded as named, selectable skill packs
       (rules + dealers + references + checks), catalog-style, so capability is addressable
       per project/kind rather than one monolithic prompt (agentskills pattern).
@@ -89,16 +89,14 @@ weak/cheap. Pass bar, per film:
 
 ## Sequencing Notes
 
-- Phase 5 first (motion vocabulary feeds moment dealers; its evaluator keeps
-  Stage/snapshot/export judging honest).
-- Phase 7 (assets) later absorbs the scenes/illustration library storage and any
-  TRELLIS/procedural-3D dealer work the owner approves.
-- Phase 10 (autonomy) later runs this machinery in a full plan/execute/observe/revise
-  loop; Phase 6 builds the knowledge, dealers and judges it will use.
+- Phase 5 motion vocabulary/evaluator is already implemented; its owner gate is R0.2.
+- R4 owns the remaining Phase 6 brief/reference/weak-model work; R3 consumes the motion and illustration vocabulary.
+- R5 owns TRELLIS and procedural-3D evaluation; R7 owns longer-term platform/autonomy and shared-asset infrastructure.
+- The historical Phase 7/10 numbering in the original proposal is superseded by R0–R7 in `REMAINING-WORK.md`.
 
 ## Engineering Completion Record (v0.07.91)
 
-Deterministic creative core implemented and verified per the checklist above. Outstanding by design/owner-gate: reference grounding from arbitrary film looks, dedicated brief editor/re-deal UI, and the live multi-provider weak-model acceptance (needs owner API providers; harness + mocked tests shipped). Phase Gate Rule: owner acceptance closes the phase.
+Deterministic creative core implemented and verified per the checklist above. Remaining engineering work—reference grounding from arbitrary film looks and dedicated brief/re-deal UI—is assigned to R4. The live multi-provider weak-model run is the R0.4 owner gate (needs owner API providers; harness + mocked tests shipped). Phase Gate Rule: owner acceptance closes the phase.
 
 ## Post-Release Fix (v0.07.92) — Owner Export Diagnosis
 

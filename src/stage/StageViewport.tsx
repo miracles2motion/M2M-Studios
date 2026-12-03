@@ -64,12 +64,17 @@ import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPers
 import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
+  ensureMinContrast,
   resolveAccessibleStagePalette,
   resolveTextLayerColor,
   resolveBeatEffectiveDoc,
   resolveHighlightMarker,
   type AccessibleStagePalette,
 } from './stageContrast';
+import { parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
+import { composeRenderLayers, isGlobalOverlayLayerId } from './globalLayers';
+import { cssBackdropFilter, cssBlendMode, cssLayerFilter, resolveLayerShadow } from './layerEffects';
+import { cursorClickProgress, connectorPulsePhase, duplicatorItemAt, duplicatorPoses, resolveIconSlug } from './primitives';
 import { ThreeVolumetricStage } from './three/ThreeVolumetricStage';
 import { computeBeatTransitionStyle } from './transitions';
 import {
@@ -77,6 +82,7 @@ import {
   MotionWidgetCard,
   WIDGET_FIELD_CONFIG,
 } from './widgets/MotionWidgets';
+import { resolveAudioLevelAt } from '../audio/audioReactiveLevels';
 
 interface StageViewportProps {
   compact?: boolean;
@@ -84,20 +90,107 @@ interface StageViewportProps {
 
 type HandleDirection = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w';
 
-export function renderStyledTextMarkup(text: string, accentColor: string): React.ReactNode[] {
+/** Per-kind inline style shared by static and animated rich text (Stage). */
+export function styledCharStyle(kind: StyledCharKind, accent: string, foreground: string): React.CSSProperties {
+  switch (kind) {
+    case 'highlight':
+      return { color: ensureMinContrast(foreground, accent, 4.5) };
+    case 'accent':
+      return { color: accent, fontWeight: 'inherit' };
+    case 'underline':
+      return {
+        textDecoration: 'underline',
+        textDecorationColor: accent,
+        textUnderlineOffset: '0.16em',
+        textDecorationThickness: '0.09em',
+      };
+    default:
+      return {};
+  }
+}
+
+/**
+ * Render one line of styled characters. Consecutive characters of one kind form a run; highlight
+ * runs get a single pill background so animated characters still read as one marker.
+ */
+export function renderStyledCharRuns(
+  line: StyledChar[],
+  indexBase: number,
+  accent: string,
+  foreground: string,
+  renderChar: (char: StyledChar, index: number, style: React.CSSProperties) => React.ReactNode
+): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  while (i < line.length) {
+    const kind = line[i].kind;
+    const start = i;
+    while (i < line.length && line[i].kind === kind) i++;
+    const style = styledCharStyle(kind, accent, foreground);
+    const chars = line.slice(start, i).map((char, k) => renderChar(char, indexBase + start + k, style));
+    if (kind === 'highlight') {
+      out.push(
+        <span
+          key={`hl-${indexBase + start}`}
+          style={{
+            backgroundColor: accent,
+            borderRadius: '0.22em',
+            padding: '0.025em 0.14em',
+            boxDecorationBreak: 'clone',
+            WebkitBoxDecorationBreak: 'clone',
+          }}
+        >
+          {chars}
+        </span>
+      );
+    } else {
+      out.push(...chars);
+    }
+  }
+  return out;
+}
+
+export function renderStyledTextMarkup(
+  text: string,
+  accentColor: string,
+  foregroundColor = '#111318',
+  visibleCharacters = Number.POSITIVE_INFINITY
+): React.ReactNode[] {
   const lines = text.split('/').map((s) => s.trim());
   const out: React.ReactNode[] = [];
+  let remaining = visibleCharacters;
 
   lines.forEach((line, lineIdx) => {
-    const tokens = line.split(/(\*[^*]+\*|~[^~]+~)/g).filter(Boolean);
-    tokens.forEach((tok, tokIdx) => {
-      if (tok.startsWith('*') && tok.endsWith('*')) {
+    if (remaining <= 0) return;
+    parseStyledTextLine(line).forEach((token, tokIdx) => {
+      if (remaining <= 0) return;
+      const shownText = Number.isFinite(remaining) ? token.text.slice(0, remaining) : token.text;
+      if (!shownText) return;
+      if (Number.isFinite(remaining)) remaining -= shownText.length;
+
+      if (token.highlight) {
         out.push(
-          <span key={`${lineIdx}-${tokIdx}`} style={{ color: accentColor, fontWeight: 'inherit' }}>
-            {tok.slice(1, -1)}
+          <span
+            key={`${lineIdx}-${tokIdx}`}
+            style={{
+              color: ensureMinContrast(foregroundColor, accentColor, 4.5),
+              backgroundColor: accentColor,
+              borderRadius: '0.22em',
+              padding: '0.025em 0.14em',
+              boxDecorationBreak: 'clone',
+              WebkitBoxDecorationBreak: 'clone',
+            }}
+          >
+            {shownText}
           </span>
         );
-      } else if (tok.startsWith('~') && tok.endsWith('~')) {
+      } else if (token.accent) {
+        out.push(
+          <span key={`${lineIdx}-${tokIdx}`} style={{ color: accentColor, fontWeight: 'inherit' }}>
+            {shownText}
+          </span>
+        );
+      } else if (token.underline) {
         out.push(
           <span
             key={`${lineIdx}-${tokIdx}`}
@@ -108,15 +201,16 @@ export function renderStyledTextMarkup(text: string, accentColor: string): React
               textDecorationThickness: '0.09em',
             }}
           >
-            {tok.slice(1, -1)}
+            {shownText}
           </span>
         );
       } else {
-        out.push(<React.Fragment key={`${lineIdx}-${tokIdx}`}>{tok}</React.Fragment>);
+        out.push(<React.Fragment key={`${lineIdx}-${tokIdx}`}>{shownText}</React.Fragment>);
       }
     });
-    if (lineIdx < lines.length - 1) {
+    if (lineIdx < lines.length - 1 && remaining > 0) {
       out.push(<br key={`br-${lineIdx}`} />);
+      if (Number.isFinite(remaining)) remaining--;
     }
   });
   return out;
@@ -177,9 +271,9 @@ export function computeLayerEntranceTransform(
 
   const dur = Math.max(0.12, layer.entranceDurationSec ?? 0.55);
   const u = clamp(tRel / dur, 0, 1);
-  const easedRaw = evaluateLayerEasingCurve(layer.easing, tRel, dur, false);
+  const easedRaw = evaluateLayerEasingCurve(layer.easing, tRel, dur, false, layer.easingBezier);
   const eased = clamp(easedRaw, 0, 1);
-  const sp = evaluateLayerEasingCurve(layer.easing, tRel, dur, true);
+  const sp = evaluateLayerEasingCurve(layer.easing, tRel, dur, true, layer.easingBezier);
 
   let opacity = layer.opacity;
   let dxPx = 0;
@@ -220,7 +314,8 @@ export function computeLayerEntranceTransform(
         layer.easing === 'auto' ? 'elasticBounce' : layer.easing,
         tRel,
         dur,
-        true
+        true,
+        layer.easingBezier
       );
       opacity = layer.opacity * clamp(u * 2.6, 0, 1);
       scaleMul = Math.max(0.15, 0.72 + 0.28 * el);
@@ -446,7 +541,7 @@ export function StageLayerVisual({
               <div key={halfIdx} style={{ display: 'inline-flex', alignItems: 'center' }}>
                 {[0, 1, 2].map((repIdx) => (
                   <span key={repIdx} style={{ paddingRight: `${Math.max(18, fontPx * 0.85)}px` }}>
-                    {renderStyledTextMarkup(cleanStrip, palette.fgAccent)}
+                    {renderStyledTextMarkup(cleanStrip, palette.fgAccent, palette.fgPrimary)}
                     <span style={{ opacity: 0.45, marginLeft: `${Math.max(18, fontPx * 0.85)}px` }}>
                       ✦
                     </span>
@@ -483,22 +578,15 @@ export function StageLayerVisual({
 
     // 1. Typewriter Kinetic Reveal (character-by-character typing + blinking accent cursor)
     if (isPlaying && layer.entrance === 'typewriter') {
-      const cleanLines = rawText.replace(/[*~]/g, '').split('/').map((s) => s.trim());
-      const fullFlat = cleanLines.join('\n');
+      const fullFlat = stripStyledTextMarkup(rawText).split('/').map((s) => s.trim()).join('\n');
       const totalChars = Math.max(1, fullFlat.length);
       const charProgress = clamp(tRelText / inDurText, 0, 1);
       const shownCount = Math.floor(charProgress * totalChars);
-      const typedSlice = fullFlat.slice(0, shownCount);
       const showCursor = charProgress < 0.995 || Math.floor(localTimeSec * 3.2) % 2 === 0;
 
       return (
         <div style={baseTextStyle}>
-          {typedSlice.split('\n').map((ln, li, arr) => (
-            <React.Fragment key={li}>
-              <span>{ln}</span>
-              {li < arr.length - 1 && <br />}
-            </React.Fragment>
-          ))}
+          {renderStyledTextMarkup(rawText, palette.fgAccent, palette.fgPrimary, shownCount)}
           {showCursor && (
             <span
               aria-hidden="true"
@@ -520,49 +608,91 @@ export function StageLayerVisual({
     // 2. Word-by-Word Staggered Pop / Rise (`wordStagger`)
     if (isPlaying && layer.entrance === 'wordStagger') {
       const segments = rawText.split('/').map((s) => s.trim());
-      const allWords = segments.flatMap((seg) => seg.split(/\s+/).filter(Boolean));
+      const allWords = segments.flatMap((seg) => tokenizeStyledTextLine(seg).filter((token) => !/^\s+$/.test(token.text)));
       const wordCount = Math.max(1, allWords.length);
       let globalWordIdx = 0;
 
       return (
         <div style={baseTextStyle}>
-          {segments.map((seg, sIdx) => {
-            const words = seg.split(/\s+/).filter(Boolean);
+          {segments.map((seg, sIdx) => (
+            <React.Fragment key={sIdx}>
+              {tokenizeStyledTextLine(seg).map((token, tokenIdx) => {
+                if (/^\s+$/.test(token.text)) {
+                  return <React.Fragment key={`${sIdx}-space-${tokenIdx}`}>{token.text}</React.Fragment>;
+                }
+                const idx = globalWordIdx++;
+                const staggerSpan = inDurText * 0.68;
+                const syncedStart = layer.wordTimingsSec?.[idx];
+                const wordStart = syncedStart !== undefined ? syncedStart : wordCount > 1 ? (idx / (wordCount - 1)) * staggerSpan : 0;
+                const wordDur = Math.max(0.18, inDurText * 0.45);
+                const wp = clamp((tRelText - wordStart) / wordDur, 0, 1);
+                const wEase = easeOutQuint(wp);
+                return (
+                  <span
+                    key={`${sIdx}-${tokenIdx}`}
+                    style={{
+                      display: 'inline-block',
+                      opacity: wEase,
+                      transform: `translateY(${((1 - wEase) * 14).toFixed(1)}px) scale(${(
+                        0.9 +
+                        0.1 * wEase
+                      ).toFixed(3)})`,
+                      filter: wp < 0.98 ? `blur(${((1 - wEase) * 5).toFixed(1)}px)` : undefined,
+                      color: token.highlight ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5) : token.accent ? palette.fgAccent : undefined,
+                      textDecoration: token.underline ? 'underline' : undefined,
+                      textDecorationColor: token.underline ? palette.fgAccent : undefined,
+                      backgroundColor: token.highlight ? palette.fgAccent : undefined,
+                      borderRadius: token.highlight ? '0.22em' : undefined,
+                      padding: token.highlight ? '0.025em 0.14em' : undefined,
+                    }}
+                  >
+                    {token.text}
+                  </span>
+                );
+              })}
+              {sIdx < segments.length - 1 && <br />}
+            </React.Fragment>
+          ))}
+        </div>
+      );
+    }
+
+    // 3. Letter-by-Letter Wave Cascade (`letterWave`)
+    // Characters keep their markup kind (accent / underline / highlight) while animating.
+    if (isPlaying && layer.entrance === 'letterWave') {
+      if (tRelText >= inDurText) {
+        return <div style={baseTextStyle}>{renderStyledTextMarkup(rawText, palette.fgAccent, palette.fgPrimary)}</div>;
+      }
+      const styledLines = styledCharLines(rawText);
+      const totalChars = Math.max(1, styledLines.reduce((n, ln) => n + ln.length, 0));
+      let base = 0;
+
+      return (
+        <div style={baseTextStyle}>
+          {styledLines.map((ln, li) => {
+            const lineBase = base;
+            base += ln.length;
             return (
-              <React.Fragment key={sIdx}>
-                {words.map((w, wIdx) => {
-                  const idx = globalWordIdx++;
-                  const staggerSpan = inDurText * 0.68;
-                  const syncedStart = layer.wordTimingsSec?.[idx];
-                  const wordStart = syncedStart !== undefined ? syncedStart : wordCount > 1 ? (idx / (wordCount - 1)) * staggerSpan : 0;
-                  const wordDur = Math.max(0.18, inDurText * 0.45);
-                  const wp = clamp((tRelText - wordStart) / wordDur, 0, 1);
-                  const wEase = easeOutQuint(wp);
-                  const cleanW = w.replace(/^[*~]|[*~]$/g, '');
-                  const isAcc = w.startsWith('*') && w.endsWith('*');
-                  const isUnd = w.startsWith('~') && w.endsWith('~');
+              <React.Fragment key={li}>
+                {renderStyledCharRuns(ln, lineBase, palette.fgAccent, palette.fgPrimary, (c, idx, style) => {
+                  const charStart = (idx / totalChars) * (inDurText * 0.72);
+                  const cp = clamp((tRelText - charStart) / Math.max(0.16, inDurText * 0.38), 0, 1);
+                  const ce = easeOutQuint(cp);
                   return (
-                    <React.Fragment key={`${sIdx}-${wIdx}`}>
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          opacity: wEase,
-                          transform: `translateY(${((1 - wEase) * 14).toFixed(1)}px) scale(${(
-                            0.9 +
-                            0.1 * wEase
-                          ).toFixed(3)})`,
-                          filter: wp < 0.98 ? `blur(${((1 - wEase) * 5).toFixed(1)}px)` : undefined,
-                          color: isAcc ? palette.fgAccent : undefined,
-                          textDecoration: isUnd ? 'underline' : undefined,
-                        }}
-                      >
-                        {cleanW}
-                      </span>
-                      {wIdx < words.length - 1 ? ' ' : ''}
-                    </React.Fragment>
+                    <span
+                      key={idx}
+                      style={{
+                        ...style,
+                        display: c.ch === ' ' ? 'inline' : 'inline-block',
+                        opacity: ce,
+                        transform: c.ch === ' ' ? undefined : `translateY(${((1 - ce) * 16).toFixed(1)}px)`,
+                      }}
+                    >
+                      {c.ch}
+                    </span>
                   );
                 })}
-                {sIdx < segments.length - 1 && <br />}
+                {li < styledLines.length - 1 && <br />}
               </React.Fragment>
             );
           })}
@@ -570,70 +700,29 @@ export function StageLayerVisual({
       );
     }
 
-    // 3. Letter-by-Letter Wave Cascade (`letterWave`)
-    if (isPlaying && layer.entrance === 'letterWave') {
-      const cleanLines = rawText.replace(/[*~]/g, '').split('/').map((s) => s.trim());
-      const totalChars = Math.max(1, cleanLines.join('').length);
-      let cIdx = 0;
-
-      return (
-        <div style={baseTextStyle}>
-          {cleanLines.map((ln, li) => (
-            <React.Fragment key={li}>
-              {Array.from(ln).map((ch, ci) => {
-                const idx = cIdx++;
-                const charStart = (idx / totalChars) * (inDurText * 0.72);
-                const cp = clamp((tRelText - charStart) / Math.max(0.16, inDurText * 0.38), 0, 1);
-                const ce = easeOutQuint(cp);
-                return (
-                  <span
-                    key={`${li}-${ci}`}
-                    style={{
-                      display: ch === ' ' ? 'inline' : 'inline-block',
-                      opacity: ce,
-                      transform:
-                        ch === ' '
-                          ? undefined
-                          : `translateY(${((1 - ce) * 16).toFixed(1)}px)`,
-                    }}
-                  >
-                    {ch}
-                  </span>
-                );
-              })}
-              {li < cleanLines.length - 1 && <br />}
-            </React.Fragment>
-          ))}
-        </div>
-      );
-    }
-
-    // 4. Deterministic Cipher Scramble Decode (`scrambleDecode`)
+    // 4. Deterministic Cipher Scramble Decode (`scrambleDecode`) — shared with export.
     if (isPlaying && layer.entrance === 'scrambleDecode') {
-      const glyphs = '01#X∆%7K9Λ§';
-      const cleanLines = rawText.replace(/[*~]/g, '').split('/').map((s) => s.trim());
-      const totalChars = Math.max(1, cleanLines.join('').length);
+      if (tRelText >= inDurText) {
+        return <div style={baseTextStyle}>{renderStyledTextMarkup(rawText, palette.fgAccent, palette.fgPrimary)}</div>;
+      }
       const decodeProgress = clamp(tRelText / inDurText, 0, 1);
-      const lockedCount = Math.floor(decodeProgress * totalChars);
       const tickSeed = Math.floor(localTimeSec * 28);
-      let cIdx = 0;
+      const decoded = scrambleDecodeLines(styledCharLines(rawText), decodeProgress, tickSeed);
+      let base = 0;
 
       return (
         <div style={baseTextStyle}>
-          {cleanLines.map((ln, li) => {
-            const decodedLine = Array.from(ln)
-              .map((ch) => {
-                if (ch === ' ') return ' ';
-                const idx = cIdx++;
-                if (idx < lockedCount || decodeProgress >= 0.995) return ch;
-                if (idx > lockedCount + 7) return '';
-                return glyphs[(idx * 7 + tickSeed) % glyphs.length];
-              })
-              .join('');
+          {decoded.map((ln, li) => {
+            const lineBase = base;
+            base += ln.length;
             return (
               <React.Fragment key={li}>
-                <span>{decodedLine}</span>
-                {li < cleanLines.length - 1 && <br />}
+                {renderStyledCharRuns(ln, lineBase, palette.fgAccent, palette.fgPrimary, (c, idx, style) => (
+                  <span key={idx} style={style}>
+                    {c.ch}
+                  </span>
+                ))}
+                {li < decoded.length - 1 && <br />}
               </React.Fragment>
             );
           })}
@@ -660,7 +749,7 @@ export function StageLayerVisual({
               borderRadius: '4px',
             }}
           >
-            {renderStyledTextMarkup(rawText, palette.fgAccent)}
+            {renderStyledTextMarkup(rawText, palette.fgAccent, palette.fgPrimary)}
           </span>
         </div>
       );
@@ -668,7 +757,7 @@ export function StageLayerVisual({
 
     return (
       <div style={baseTextStyle}>
-        {renderStyledTextMarkup(rawText, palette.fgAccent)}
+        {renderStyledTextMarkup(rawText, palette.fgAccent, palette.fgPrimary)}
       </div>
     );
   }
@@ -884,6 +973,133 @@ export function StageLayerVisual({
   if (layer.kind === 'vector' || layer.kind === 'rig_part') return <VectorGraphic layer={resolveVectorSymbol(doc, layer)} progress={localProgress} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
   // Rig anchors/joints are skeleton scaffolding: never painted (posed via children).
   if (layer.kind === 'rig_anchor' || layer.kind === 'rig_joint') return null;
+
+  if (layer.kind === 'icon') {
+    const icon = resolveIconSlug(layer.iconSlug);
+    if (icon.kind === 'glyph') {
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: '100%', height: 'auto', display: 'block', overflow: 'visible' }}>
+          <path d={icon.d} fill="none" stroke={toneColor} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    }
+    return (
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: `${mu * 0.6}px ${mu * 1.1}px`,
+          borderRadius: '999px',
+          border: `1px solid ${toneColor}`,
+          color: toneColor,
+          fontWeight: 800,
+          fontSize: `${Math.max(10, mu * 2)}px`,
+          letterSpacing: '0.04em',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {icon.text}
+      </div>
+    );
+  }
+
+  if (layer.kind === 'duplicator') {
+    const poses = duplicatorPoses(layer, localTimeSec);
+    const itemPct = clamp(layer.duplicatorItemSizePct ?? 7, 1, 20);
+    return (
+      <div style={{ position: 'relative', width: '100%', aspectRatio: '1 / 1' }}>
+        {poses.map((pose) => {
+          const item = duplicatorItemAt(layer, pose.index);
+          const icon = item?.icon ? resolveIconSlug(item.icon) : undefined;
+          const chipColor = item?.color ?? toneColor;
+          const chipBg = item?.bg ?? palette.cardBg;
+          return (
+            <div
+              key={pose.index}
+              style={{
+                position: 'absolute',
+                left: `${(pose.nx + 0.5) * 100}%`,
+                top: `${(pose.ny + 0.5) * 100}%`,
+                width: `${itemPct}%`,
+                aspectRatio: '1 / 1',
+                transform: `translate(-50%, -50%) scale(${pose.scale.toFixed(3)})`,
+                opacity: pose.opacity,
+                filter: pose.blurFactor > 0.001 ? `blur(${(pose.blurFactor * 100 * 0.18).toFixed(2)}px)` : undefined,
+                zIndex: Math.round(pose.depth * 100),
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: '24%',
+                background: chipBg,
+                border: `1px solid ${palette.cardBorder}`,
+                color: chipColor,
+                fontWeight: 700,
+                fontSize: `${Math.max(8, mu * 1.5)}px`,
+                overflow: 'hidden',
+              }}
+            >
+              {icon && icon.kind === 'glyph' ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: '60%', height: '60%' }}>
+                  <path d={icon.d} fill="none" stroke={chipColor} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              ) : (
+                <span style={{ padding: '0 4%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {icon?.kind === 'badge' ? icon.text : item?.label ?? ''}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (layer.kind === 'cursor') {
+    const ripple = cursorClickProgress(layer, localTimeSec);
+    return (
+      <div style={{ position: 'relative', width: `${mu * 4}px`, height: `${mu * 4}px` }}>
+        {ripple > 0 && ripple < 1 && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: '50%',
+              width: `${mu * 4}px`,
+              height: `${mu * 4}px`,
+              borderRadius: '999px',
+              border: `2px solid ${toneColor}`,
+              transform: `translate(-50%, -50%) scale(${(0.4 + ripple * 1.2).toFixed(3)})`,
+              opacity: 1 - ripple,
+            }}
+          />
+        )}
+        <svg viewBox="0 0 24 24" aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.35))' }}>
+          <path d="M3 2l16 8-7 2-3 7z" fill={toneColor} stroke={palette.isDarkStage ? '#000000' : '#FFFFFF'} strokeWidth={1.2} strokeLinejoin="round" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (layer.kind === 'connector') {
+    const phase = connectorPulsePhase(localTimeSec);
+    const h = clamp(layer.connectorWidthPx ?? 3, 1, 12) * (mu / 8);
+    return (
+      <div
+        style={{
+          width: '100%',
+          height: `${h}px`,
+          borderRadius: '999px',
+          background: layer.connectorPulse === false
+            ? toneColor
+            : `linear-gradient(90deg, ${toneColor}55 0%, ${toneColor} 50%, ${toneColor}55 100%)`,
+          backgroundSize: '200% 100%',
+          backgroundPosition: `${((1 - phase) * 200 - 100).toFixed(1)}% 0`,
+        }}
+      />
+    );
+  }
 
   if (layer.kind === 'shape') {
     const sk = layer.shapeKind ?? 'pillLine';
@@ -1315,6 +1531,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     ? Math.max(0, evalTimeSec - beatStart)
     : currentBeat.durationSec * 0.55;
   const localProgress = clamp(localSec / Math.max(0.1, currentBeat.durationSec), 0, 1);
+  // Blueprint Pillar 1: persistent overlays composed around this beat's layers (non-selectable).
+  const renderLayers = composeRenderLayers(doc, beatIndex, currentBeat.layers);
 
   const effectiveBeatDoc = resolveBeatEffectiveDoc(doc, currentBeat);
   const palette = resolveAccessibleStagePalette(doc, currentBeat);
@@ -2093,7 +2311,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 ...transitionFrame.containerStyle,
               }}
             >
-              {currentBeat.layers.map((layer) => {
+              {renderLayers.map((layer) => {
                 const multiOrderIdx = selectedLayerIds.indexOf(layer.id);
                 const isSelected =
                   !isPlaying && (multiOrderIdx >= 0 || layer.id === selectedLayerId);
@@ -2105,7 +2323,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   currentBeat.childExit !== 'none'
                     ? { ...layer, exitAnimation: currentBeat.childExit }
                     : layer;
-                const motionLayer = evaluateMotionLayer(effectiveLayer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
+                const motionLayer = evaluateMotionLayer(effectiveLayer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelAt(doc)(evalTimeSec));
                 const ent = computeLayerEntranceTransform(
                   motionLayer,
                   localSec,
@@ -2145,7 +2363,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   <div
                     key={layer.id}
                     onPointerDown={(e) => {
-                      if (isPlaying || isEditing || isOrbitMode || vectorMode && layer.id === selectedLayerId && layer.kind === 'vector' && (vectorTool === 'node' || vectorTool === 'gradient')) return;
+                      if (isPlaying || isEditing || isOrbitMode || isGlobalOverlayLayerId(layer.id) || vectorMode && layer.id === selectedLayerId && layer.kind === 'vector' && (vectorTool === 'node' || vectorTool === 'gradient')) return;
                       e.stopPropagation();
 
                       const additive =
@@ -2213,7 +2431,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                         1
                       )}px, ${layer.z}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg)`,
                       opacity: ent.opacity,
-                      filter: ent.blurPx > 0.2 ? `blur(${ent.blurPx.toFixed(1)}px)` : undefined,
+                      filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx, resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+                      backdropFilter: cssBackdropFilter(motionLayer.backdropBlurPx),
+                      WebkitBackdropFilter: cssBackdropFilter(motionLayer.backdropBlurPx),
+                      mixBlendMode: cssBlendMode(motionLayer.blendMode) as React.CSSProperties['mixBlendMode'],
                       clipPath: ent.clipInsetPct > 0 ? `inset(0 0 ${ent.clipInsetPct}% 0)` : undefined,
                       outline:
                         isSelected && !isEditing && !isOrbitMode
@@ -2222,7 +2443,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       outlineOffset: `${5 * invScale}px`,
                       borderRadius: '6px',
                       cursor: isPlaying || isOrbitMode ? 'default' : layer.locked ? 'not-allowed' : 'grab',
-                      pointerEvents: isOrbitMode ? 'none' : 'auto',
+                      pointerEvents: isOrbitMode || isGlobalOverlayLayerId(layer.id) ? 'none' : 'auto',
                     }}
                   >
                     <StageLayerVisual
@@ -2381,7 +2602,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               {isMotionActive &&
                 currentBeat.layers.map((layer) => {
                   if (!layer.particleBurst) return null;
-                  const motionLayer = evaluateMotionLayer(layer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
+                  const motionLayer = evaluateMotionLayer(layer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelAt(doc)(evalTimeSec));
                   const parts = evaluateParticles(motionLayer, localSec, [palette.fgAccent, palette.fgAccent2, '#FFFFFF']);
                   if (!parts.length) return null;
                   return (

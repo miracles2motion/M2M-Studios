@@ -1,0 +1,100 @@
+import type { MotionDoc, StageLayer } from '../types/motionDoc';
+
+/**
+ * Blueprint Pillar 1 — persistent global tracks.
+ *
+ * Global layers are authored once on `doc.globalLayers` and composed into every beat inside
+ * their `beatRange` (1-based, inclusive). Stage and export both call this module, so the same
+ * overlay set, token text and z-order reach the screen and the MP4/WebM/PNG output.
+ *
+ * Rules:
+ * - An inverted range (start > end) or a range entirely outside the film matches no beat.
+ * - Ranges are clipped to the film length; a missing range means every beat.
+ * - `placement: belowBeat` draws under the beat's layers; `aboveBeat` (default) draws over them.
+ * - Only 2D kinds are composed. 3D, rig and parented/path-driven layers are excluded because
+ *   the 3D pass and rig evaluator operate on beat-owned layers only.
+ * - Layers are render-only copies. Their ids are prefixed with `global:` so they never collide
+ *   with beat layer ids and can be recognised as non-selectable overlays.
+ */
+
+export const GLOBAL_LAYER_ID_PREFIX = 'global:';
+
+// Cursor and connector poses reference beat-owned layers, so they stay beat-scoped.
+const EXCLUDED_KINDS = new Set<StageLayer['kind']>(['model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'cursor', 'connector']);
+
+export interface BeatTokenContext {
+  index: number;
+  total: number;
+  sectionLabel: string;
+}
+
+/** Replace `{{beat.index}}`, `{{beat.total}}` and `{{beat.sectionLabel}}` with the active beat's values. */
+export function resolveBeatTokens(text: string | undefined, context: BeatTokenContext): string | undefined {
+  if (text === undefined || !text.includes('{{')) return text;
+  return text
+    .replace(/\{\{\s*beat\.index\s*\}\}/g, String(context.index))
+    .replace(/\{\{\s*beat\.total\s*\}\}/g, String(context.total))
+    .replace(/\{\{\s*beat\.sectionLabel\s*\}\}/g, context.sectionLabel);
+}
+
+/** Editor-facing section label for a beat: its display name, else its headline, else its role. */
+export function beatSectionLabel(beat: { displayName?: string; headline?: string; role?: string }): string {
+  return (beat.displayName || beat.headline || beat.role || '').trim().slice(0, 120);
+}
+
+/** Whether a global layer covers the 1-based beat number in a film of `total` beats. */
+export function globalLayerCoversBeat(range: readonly [number, number] | undefined, beatNumber: number, total: number): boolean {
+  if (!range) return beatNumber >= 1 && beatNumber <= total;
+  const [start, end] = range;
+  if (start > end) return false;
+  if (start > total) return false;
+  const clippedEnd = Math.min(end, total);
+  return beatNumber >= start && beatNumber <= clippedEnd;
+}
+
+export interface GlobalOverlaySet {
+  below: StageLayer[];
+  above: StageLayer[];
+}
+
+/** Render-only overlay layers for one beat (0-based index), with tokens resolved. */
+export function globalLayersForBeat(doc: MotionDoc, beatIndex: number): GlobalOverlaySet {
+  const total = doc.beats.length;
+  const beat = doc.beats[beatIndex];
+  const result: GlobalOverlaySet = { below: [], above: [] };
+  if (!beat || !doc.globalLayers?.length) return result;
+  const context: BeatTokenContext = {
+    index: beatIndex + 1,
+    total,
+    sectionLabel: beatSectionLabel(beat),
+  };
+  for (const global of doc.globalLayers) {
+    if (!globalLayerCoversBeat(global.beatRange, beatIndex + 1, total)) continue;
+    if (EXCLUDED_KINDS.has(global.kind) || global.assembly3d) continue;
+    const { beatRange: _beatRange, placement, ...rest } = global;
+    const layer: StageLayer = {
+      ...rest,
+      id: `${GLOBAL_LAYER_ID_PREFIX}${global.id}`,
+      text: resolveBeatTokens(rest.text, context),
+      metricLabel: resolveBeatTokens(rest.metricLabel, context),
+      metricValue: resolveBeatTokens(rest.metricValue, context),
+      // Overlays never reference beat-owned layers.
+      parentLayerId: undefined,
+      pathMotion: undefined,
+    };
+    (placement === 'belowBeat' ? result.below : result.above).push(layer);
+  }
+  return result;
+}
+
+/** True when a layer id belongs to a composed global overlay (not selectable, not editable in place). */
+export function isGlobalOverlayLayerId(layerId: string): boolean {
+  return layerId.startsWith(GLOBAL_LAYER_ID_PREFIX);
+}
+
+/** Beat layers in paint order with global overlays composed around them. */
+export function composeRenderLayers(doc: MotionDoc, beatIndex: number, beatLayers: StageLayer[]): StageLayer[] {
+  const overlays = globalLayersForBeat(doc, beatIndex);
+  if (!overlays.below.length && !overlays.above.length) return beatLayers;
+  return [...overlays.below, ...beatLayers, ...overlays.above];
+}
