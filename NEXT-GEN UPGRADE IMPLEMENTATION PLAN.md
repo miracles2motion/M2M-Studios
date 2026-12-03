@@ -1,8 +1,8 @@
 # M2M Studio — Next-Gen Upgrade Implementation Plan
 
-**Status:** Active roadmap. Phase 1.1 and the 240p/480p export tiers were implemented and checked previously; this branch adds the post-mortem fixes and approved bounded foreground-3D scope, now undergoing final regression, sample, documentation, and release validation.
-**Repository baseline:** the current worktree targets M2M Studio `0.8.32`; the supplied blueprint was written against guide pack `v0.08.30`.
-**Source:** user-supplied *M2M Studio Next-Gen Architecture & Upgrade Blueprint.md*.
+**Status:** The approved implementation slice—Phase 1.1 timing, fine geometry, 240p/480p export tiers, and bounded foreground 3D—shipped as v0.08.33 and merged in PR #47. This document remains an active roadmap for the explicitly open work below; it does not claim the entire source blueprint is implemented. The current authoritative open-work inventory is [`REMAINING-WORK.md`](REMAINING-WORK.md).
+**Repository baseline:** app `0.8.34`, public guide pack `v0.08.34` after this documentation/status cleanup. The supplied blueprint was written against guide pack `v0.08.30`.
+**Source:** user-supplied *M2M Studio Next-Gen Architecture & Upgrade Blueprint.md*; the current product scope is narrower than that source proposal.
 
 > This is the implementation plan, not a promise that every example in the source blueprint is already supported. It reconciles the proposal with the current MotionDoc schema, renderer, export path, tests, and product constraints. The MotionDoc schema remains the single source of truth.
 >
@@ -41,8 +41,8 @@ Deliver a more expressive, compact, deterministic motion-graphics system while p
 - [x] Approve bounded `Primitive3D`, validated face decals and `VoxelSwarm3D`; integrate schema, authoring policy, Inspector, stage and export.
 - [x] Remove retired legacy renderers and update fixtures and public capability guidance.
 - [x] Regenerate the public docs, HTML/TXT mirrors, LLM pack and version/hash manifest after source-guide changes.
-- [x] Run `npm run check:all` (all 475 tests pass; typecheck, QA gates and production build pass).
-- [ ] Review the final scoped diff and push only the current Arena branch after the requested GitHub file scope is clarified.
+- [x] Run `npm run check:all` (58 Vitest files / 486 tests; typecheck, token checks, motion QA and production build pass).
+- [x] Review and push the scoped changes on the active Arena branch; PR #47 is merged. The v0.08.34 docs-only cleanup is tracked separately.
 
 **Exit criteria:** no active authoring surface advertises retired legacy presets or unsupported mesh authoring; legacy imports fail with a repairable explanation; approved primitives/swarms/decal validation, GLB/background/rig paths pass tests; full `npm run check:all` succeeds.
 
@@ -120,12 +120,11 @@ The approved bounded primitive, face-decal and voxel-swarm subset is implemented
 5. Regenerate public docs/HTML/TXT/LLM pack and `public/version.json` from their source after guide edits; verify hashes and guide version.
 6. Before each delivery run `npm run check:all`, inspect `git diff --check`, review staged files, and commit/push only to the active Arena branch.
 
-## 5. Immediate work queue
+## 5. Current work queue
 
-- [x] Retire the legacy foreground-3D catalogue while approving bounded `Primitive3D`, face decals and `VoxelSwarm3D`; reconcile product claims and the roadmap.
-- [x] Implement Phase 1.1 (`inSec`/`outSec`) with `delaySec` compatibility, focused Stage/export/audio/import/OpenUI/rig tests and `src/stage/layerLifespanFixture.ts`.
-- [ ] Finish regressions for aspect-aware rig stamping, fine geometry, literal custom text color, strict voice timing, procedural 3D validation and deterministic rendering; validate the supplied Wisp sample.
-- [x] Add 240p and 480p export tiers across all six aspect ratios, with even H.264 dimensions and low-resolution bitrate targets.
-- [x] Update this plan's status and acceptance notes after implementation.
-- [ ] Reassess Phase 1 order from test/performance findings before starting global tracks or recursive layout.
-- [ ] Regenerate and reconcile the public/LLM guide pack, run `npm run check:all` and `git diff --check`, then push this Arena branch, open/merge its PR, and verify the deployed main site.
+- [x] Ship the approved v0.08.33 implementation slice: Phase 1.1 timing, fine geometry, 240p/480p export tiers, and bounded `Primitive3D`/decals/`VoxelSwarm3D`; PR #47 is merged.
+- [x] Add regression coverage for aspect-aware rigs, fine geometry, literal custom text colors, voice timing, bounded 3D validation/rendering, import healing and the supplied Wisp sample.
+- [x] Reconcile the public Markdown/TXT/HTML guides and generated LLM pack; release checks passed at 486 tests with a successful production build.
+- [x] Clean up the implementation-plan status and create a single open-work register in [`REMAINING-WORK.md`](REMAINING-WORK.md).
+- [ ] Complete owner acceptance gates and the deployment smoke check listed in [`REMAINING-WORK.md`](REMAINING-WORK.md).
+- [ ] Decide the next engineering phase order using measured parity/performance results before starting global tracks or recursive layout.

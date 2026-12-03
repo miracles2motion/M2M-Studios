@@ -1,5 +1,7 @@
 # Phase 6 - Creative Intelligence & Design Quality
 
+> **Status:** The deterministic core is implemented. Reference grounding, dedicated brief/re-deal UI and live weak-model acceptance remain open; see the checklist below and [`REMAINING-WORK.md`](REMAINING-WORK.md). Automated/mock tests do not close the owner acceptance gate.
+
 ## Scope and Delivery Rule
 
 Owner-agreed 2026-12-02 (see `CREATIVITY RESEARCH - Model-Independent Design Intelligence.md`):
@@ -8,10 +10,13 @@ Phase 6 is inserted after Phase 5; former Phases 6–10 renumber to 7–11. Phas
 and copy, faithful to brand, regardless of which provider/model the owner configures.
 The engine teaches and constrains; the model art-directs inside a dealt system.
 
-Phase 6 starts only after Phase 5 is complete, verified and accepted, and only on the
-owner's explicit start signal. The Phase Gate Rule applies in full: complete scope,
-automated tests/parity/fixture, full verification suite + production build, then one
-final acceptance handoff. No incremental "test this foundation" releases.
+The original sequencing rule was written before this phase's implementation record.
+The deterministic Phase 6 core has since been delivered; its remaining owner-gated work
+is listed below. This does not imply Phase 5 or Phase 6 has received final owner
+acceptance. Any additional Phase 6 expansion still requires an explicit scope decision
+and the Phase Gate Rule: complete scope, automated tests/parity/fixture, full verification
+suite + production build, then one final acceptance handoff. No incremental "test this
+foundation" releases.
 
 It does not include Phase 7 nested composition/cloud asset systems, Phase 8 audio
 intelligence, Phase 10's full autonomy loop, or arbitrary 3D mesh generation

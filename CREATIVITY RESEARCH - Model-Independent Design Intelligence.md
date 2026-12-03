@@ -1,3 +1,5 @@
+> **Historical research record:** the proposal below was later owner-approved and implemented in part as Phase 6. Its original “not started” and sequencing statements describe the research date, not current status. Use [`PHASE 6 - CREATIVE INTELLIGENCE.md`](PHASE%206%20-%20CREATIVE%20INTELLIGENCE.md) and [`REMAINING-WORK.md`](REMAINING-WORK.md) for current status and open items.
+
 # Creativity Research — Model-Independent Design Intelligence
 
 ## Approval Boundary

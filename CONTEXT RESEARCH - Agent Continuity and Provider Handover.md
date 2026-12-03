@@ -1,3 +1,5 @@
+> **Research status:** this is a historical design/research note. Current provider behavior follows the no-silent-switch rule in `IMPLEMENTATION PLAN - Plan-First Beat-by-Beat Building.md` §7: a failed turn stops; retry stays on the same model; changing providers is an explicit owner action. The handover packet is copy/paste continuity, not automatic failover.
+
 # Context Research — Agent Continuity, Failure Recovery and Provider Handover
 
 ## Approval Boundary
@@ -92,10 +94,11 @@ anti-pattern we currently rely on beyond 20 turns.
    reason, provider, what was preserved) injected when relevant, plus a when-stuck playbook
    (inspect → read failure digest → smaller scoped edit → ask owner with options).
 4. **Provider handover packet** — one canonical, provider-agnostic context packet
-   (ledger + snapshot + history digest + brief); on rate-limit/timeout class failures,
-   offer or perform failover to the next configured provider with the identical packet;
-   receipts record the switch and what resumed. Atomicity already guarantees no
-   half-applied work crosses over.
+   (ledger + snapshot + history digest + brief) that the owner can copy into a provider
+   session they choose. Rate-limit/timeout failures stop the turn; same-model retry or
+   provider-settings changes require an explicit owner action. Automatic cross-provider
+   failover in the original v0.07.90 design was later removed by the no-silent-switch law.
+   Atomicity prevents half-applied work from crossing sessions.
 5. **Context budgeting & compaction** — structured note-taking replaces raw truncation:
    rail beyond the window is distilled into ledger decisions; per-model token budgets from
    discovered capability limits; tool-result clearing.
