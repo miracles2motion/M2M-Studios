@@ -463,8 +463,9 @@ export function updateProceduralForegroundGroup(
   localTimeSec: number,
   musical?: { filmTimeSec: number; bpm: number }
 ): void {
-  // Engine-driven time (wind in Scene3D and trees). Film time only, so Stage and Export agree.
-  group.userData.update?.(localTimeSec);
+  // Engine-driven time (wind, poses, pulses) is film time and BPM, so Stage and Export agree and clips stay in sync
+  // with the score. Falls back to local time only when no musical context is passed.
+  group.userData.update?.(musical?.filmTimeSec ?? localTimeSec, musical?.bpm ?? 120);
   const pivot = group.getObjectByName('procedural-foreground-pivot');
   if (!pivot) return;
   pivot.rotation.y = localTimeSec * layer.spinSpeed;

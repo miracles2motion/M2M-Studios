@@ -39,11 +39,11 @@ function parts(p: CharacterParams): { name: string; joint: 'root' | 'armR' | 'ar
   if (p.hair === 'bob') hairOps.push({ op: 'sphere', c: [0, headY + rh * 0.22, -rh * 0.05], r: rh * 1.05, blend: 0.05 });
   if (p.hair === 'ponytail') hairOps.push({ op: 'capsule', a: [0, headY + rh * 0.3, -rh * 0.7], b: [0, headY - rh * 0.4, -rh * 1.1], r: rh * 0.28 });
   const hair: Part = { colour: 'hair', ops: hairOps };
-  const torso: Part = { colour: 'skin', ops: [{ op: 'capsule', a: [0, 0.42, 0], b: [0, 0.76, 0], r: bodyW, blend: 0.08 }] };
-  const outfit: Part = { colour: 'outfit', ops: [{ op: 'capsule', a: [0, 0.42, 0], b: [0, 0.76, 0], r: bodyW + 0.03, blend: 0.08 }] };
+  // Torso ends at y 0.46, clear of the head bottom (about 0.53). Overlapping hulls would show ink through the outfit.
+  const outfit: Part = { colour: 'outfit', ops: [{ op: 'capsule', a: [0, 0.14, 0], b: [0, 0.22, 0], r: bodyW + 0.03, blend: 0.08 }] };
   const legs: Part = { colour: 'outfit', ops: [
-    { op: 'capsule', a: [-0.09, 0.42, 0], b: [-0.1, 0.1, 0], r: 0.085 + 0.02 * p.build },
-    { op: 'capsule', a: [0.09, 0.42, 0], b: [0.1, 0.1, 0], r: 0.085 + 0.02 * p.build },
+    { op: 'capsule', a: [-0.09, 0.16, 0], b: [-0.1, -0.02, 0], r: 0.085 + 0.02 * p.build },
+    { op: 'capsule', a: [0.09, 0.16, 0], b: [0.1, -0.02, 0], r: 0.085 + 0.02 * p.build },
   ] };
   const armR: Part = { colour: 'skin', ops: [
     { op: 'capsule', a: [0, 0, 0], b: [0.24, -0.22, 0], r: 0.065 + 0.02 * p.build, blend: 0.04 },
@@ -60,7 +60,6 @@ function parts(p: CharacterParams): { name: string; joint: 'root' | 'armR' | 'ar
   const out: { name: string; joint: 'root' | 'armR' | 'armL'; part: Part }[] = [
     { name: 'head', joint: 'root', part: head },
     { name: 'hair', joint: 'root', part: hair },
-    { name: 'torso', joint: 'root', part: torso },
     { name: 'outfit', joint: 'root', part: outfit },
     { name: 'legs', joint: 'root', part: legs },
     { name: 'eyes', joint: 'root', part: eyes },
@@ -85,8 +84,8 @@ export function partBound(ops: SdfOp[]): number {
   }
   return m;
 }
-const SHOULDER_R: [number, number, number] = [0.2, 0.7, 0];
-const SHOULDER_L: [number, number, number] = [-0.2, 0.7, 0];
+const SHOULDER_R: [number, number, number] = [0.2, 0.4, 0];
+const SHOULDER_L: [number, number, number] = [-0.2, 0.4, 0];
 
 const gen: Generator<CharacterParams> = {
   id: 'character',
@@ -109,6 +108,7 @@ const gen: Generator<CharacterParams> = {
       const mat = part.colour === 'ink' ? ctx.material(INK) : ctx.material(colourHex[part.colour]);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = name;
+      mesh.userData.sdfNormals = true; // outline hull keeps field-gradient normals
       joints[joint].add(mesh);
     }
     // Arm ops are written in shoulder-local space, so the arm meshes stay at the joint origin (no offset).

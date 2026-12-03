@@ -76,7 +76,18 @@ export function surfaceNets(field: (x: number, y: number, z: number) => number, 
     const len = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
     normals[v * 3] = gx / len; normals[v * 3 + 1] = gy / len; normals[v * 3 + 2] = gz / len;
   }
-  return { positions, normals, indices: Uint32Array.from(idx), cells: pos.length / 3 };
+  // Final winding pass. The per-quad rule holds on smooth shapes but can fold on sharp, non-planar quads. The field
+  // gradient is the ground truth for outward, so any triangle whose face normal opposes the mean vertex normal is flipped.
+  const indices = Uint32Array.from(idx);
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = indices[t] * 3, b = indices[t + 1] * 3, c = indices[t + 2] * 3;
+    const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
+    const wx = positions[c] - positions[a], wy = positions[c + 1] - positions[a + 1], wz = positions[c + 2] - positions[a + 2];
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const gx = normals[a] + normals[b] + normals[c], gy = normals[a + 1] + normals[b + 1] + normals[c + 1], gz = normals[a + 2] + normals[b + 2] + normals[c + 2];
+    if (nx * gx + ny * gy + nz * gz < 0) { const tmp = indices[t + 1]; indices[t + 1] = indices[t + 2]; indices[t + 2] = tmp; }
+  }
+  return { positions, normals, indices, cells: pos.length / 3 };
 }
 
 export function netsToGeometry(r: NetsResult): THREE.BufferGeometry {

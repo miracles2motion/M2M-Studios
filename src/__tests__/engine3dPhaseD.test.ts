@@ -309,3 +309,45 @@ describe('character geometry is not clipped or detached', () => {
     expect(meshesOf(r.object).some((m) => m.name === 'hair')).toBe(false);
   });
 });
+
+describe('regressions from the render check', () => {
+  it('no triangle faces inward on random SDF recipes (fold fix)', async () => {
+    const { surfaceNets } = await import('../engine3d/surfaceNets');
+    const { evalRecipeAt } = await import('../engine3d/sdf');
+    let seed = 5;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    let inward = 0;
+    for (let k = 0; k < 12; k++) {
+      const ops: SdfOp[] = [
+        { op: 'ellipsoid', c: [0, 0, 0], r: [0.3 + rnd() * 0.3, 0.3 + rnd() * 0.3, 0.2 + rnd() * 0.3] },
+        { op: 'capsule', a: [rnd() * 0.4 - 0.2, 0, 0], b: [0, 0.6 + rnd() * 0.3, 0], r: 0.1 + rnd() * 0.15, blend: 0.1 },
+      ];
+      const net = surfaceNets((x, y, z) => evalRecipeAt(ops, x, y, z), 40, 1.4);
+      const p = net.positions, idx = net.indices, nrm = net.normals;
+      for (let t = 0; t < idx.length; t += 3) {
+        const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+        const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+        const wx = p[c] - p[a], wy = p[c + 1] - p[a + 1], wz = p[c + 2] - p[a + 2];
+        const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+        if (nx * (nrm[a] + nrm[b] + nrm[c]) + ny * (nrm[a + 1] + nrm[b + 1] + nrm[c + 1]) + nz * (nrm[a + 2] + nrm[b + 2] + nrm[c + 2]) < 0) inward++;
+      }
+    }
+    expect(inward).toBe(0);
+  });
+
+  it('Asset3D layers receive film time and BPM, not layer-local time', async () => {
+    const { stageLayerSchema } = await import('../types/motionDoc');
+    const { buildProceduralForegroundGroup, updateProceduralForegroundGroup } = await import('../stage/three/proceduralForeground3d');
+    const layer = stageLayerSchema.parse({ id: 'c', kind: 'model3d', assembly3d: 'Asset3D', asset: 'character.chibi', params: { seed: 1, pose: 'wave' } });
+    const group = buildProceduralForegroundGroup(layer);
+    const arm = () => {
+      let z = 0;
+      group.traverse((o) => { if (o.name === 'armR' && (o.parent as THREE.Object3D)) z = (o.parent as THREE.Object3D).rotation.z; });
+      return z;
+    };
+    updateProceduralForegroundGroup(group, layer, 0, { filmTimeSec: 0, bpm: 120 });
+    const at0 = arm();
+    updateProceduralForegroundGroup(group, layer, 0, { filmTimeSec: 0.2, bpm: 120 });
+    expect(arm()).not.toBeCloseTo(at0, 3);
+  });
+});

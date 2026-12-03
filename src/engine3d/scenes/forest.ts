@@ -88,7 +88,7 @@ function buildSky(): THREE.Mesh {
     depthWrite: false,
     uniforms: {
       uHorizon: { value: new THREE.Color('#F6C7A1') },
-      uZenith: { value: new THREE.Color('#7FB7B0') },
+      uZenith: { value: new THREE.Color('#3FA9A0') },
       uSunDir: { value: new THREE.Vector3(0.6, 0.25, -0.75).normalize() },
       uSunColor: { value: new THREE.Color('#FFE2B8') },
     },

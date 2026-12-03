@@ -35,7 +35,7 @@ function patchRim(material: THREE.MeshToonMaterial, rimColor: THREE.Color, stren
         '#include <opaque_fragment>',
         [
           'float rimFacing = 1.0 - saturate(dot(normalize(vViewPosition), normal));',
-          'outgoingLight += uRimColor * smoothstep(0.55, 0.68, pow(rimFacing, 3.0)) * uRimStrength;',
+          'outgoingLight += uRimColor * smoothstep(0.55, 0.65, pow(rimFacing, 3.0)) * uRimStrength;',
           '#include <opaque_fragment>',
         ].join('\n')
       );
@@ -56,12 +56,19 @@ export const OUTLINE_INK = '#1B1530';
  * Inverted-hull outline. The hull uses a smoothed copy of the geometry so hard cube edges do not split the
  * normals. The offset is applied in view space and scaled by distance, so the width is steady on screen.
  */
-export function createOutlineHull(source: THREE.BufferGeometry, thickness: number, ink: string): THREE.Mesh {
-  const smooth = source.clone();
-  smooth.deleteAttribute('normal');
-  smooth.deleteAttribute('uv');
-  const welded = mergeVertices(smooth);
-  welded.computeVertexNormals();
+export function createOutlineHull(source: THREE.BufferGeometry, thickness: number, ink: string, keepNormals = false): THREE.Mesh {
+  let welded: THREE.BufferGeometry;
+  if (keepNormals && source.getAttribute('normal')) {
+    // SDF meshes already carry field-gradient normals, which are smooth. Recomputing would only add noise.
+    welded = source.clone();
+    welded.deleteAttribute('uv');
+  } else {
+    const smooth = source.clone();
+    smooth.deleteAttribute('normal');
+    smooth.deleteAttribute('uv');
+    welded = mergeVertices(smooth);
+    welded.computeVertexNormals();
+  }
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     uniforms: { uThick: { value: thickness }, uColor: { value: new THREE.Color(ink) } },
@@ -89,6 +96,6 @@ export function addToonOutlines(root: THREE.Object3D, thickness = 0.006, ink = O
     if (mesh.name === 'toon-outline') return;
     if (mesh.material instanceof THREE.MeshToonMaterial) targets.push(mesh);
   });
-  for (const mesh of targets) mesh.add(createOutlineHull(mesh.geometry, thickness, ink));
+  for (const mesh of targets) mesh.add(createOutlineHull(mesh.geometry, thickness, ink, mesh.userData.sdfNormals === true));
   return targets.length;
 }
