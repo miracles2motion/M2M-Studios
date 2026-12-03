@@ -1,5 +1,5 @@
-M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.36
-Guide version: v0.08.36 · /version.json is optional hash verification, not an AI source · State this version first.
+M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.37
+Guide version: v0.08.37 · /version.json is optional hash verification, not an AI source · State this version first.
 ========================================================================
 M2M Studio (https://m2m-studios.vercel.app) is a browser motion-graphics
 studio. A film is ONE JSON object (a MotionDoc): beats (scenes) containing
@@ -126,6 +126,12 @@ DESIGN RULES (quality gates)
    decoration may bleed when appropriately role-marked.
 7. Color: reuse 2-3 brand colors. Explicit custom text colors stay literal;
    check contrast against the local artwork, which the renderer does not sample.
+8. Authoring mistakes (do not repeat): a `/` in text is always a line break, so
+   write `site.com · path`. Never space-pad columns; use two aligned text layers.
+   Keep an accessory on its parent and place it from the rendered bounds, not a
+   guessed x/y. `heightScale` multiplies the kind's native height: a button is
+   widthPct 16-28 with heightScale 0.4. Start a particleBurst near 0.1s with
+   durationSec 2.2 or more, and start a celebration on the beat's inSec.
 
 SELF-CHECK BEFORE RETURNING
 [ ] One valid JSON object; unique beat ids and per-beat layer ids; valid enums.
@@ -137,4 +143,4 @@ SELF-CHECK BEFORE RETURNING
     3D text/widget lookalikes, arbitrary mesh bytes or generic duplicators.
 Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
 Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
-END OF CORE GUIDE · Guide version: v0.08.36 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.08.37 · Missing this line = stale copy, re-fetch.

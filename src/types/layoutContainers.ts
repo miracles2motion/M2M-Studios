@@ -1,14 +1,17 @@
 /**
  * Blueprint Pillar 2 / R1 — auto-layout containers.
  *
- * Pure geometry with no imports, so the schema module can call it during normalization without an
- * import cycle. All units are stage percent (0–100). `x`/`y` are layer centres, as everywhere else in
+ * Pure geometry. Its only imports are type-only or the pure `layerBoxModel` module, so the schema module can
+ * call it during normalization without a runtime import cycle. All units are stage percent (0–100). `x`/`y` are layer centres, as everywhere else in
  * the engine; a box spans `x ± widthPct/2` and `y ± heightPct/2`.
  *
  * Scope of this increment: containers are fixed-size boxes (their own `widthPct` and `heightScale`).
  * Hug-content sizing is not implemented. When children do not fit, they shrink proportionally and
  * the result says so; they are never silently clipped.
  */
+
+import type { StageLayer } from './motionDoc';
+import { unscaledLayerBoxPx } from './layerBoxModel';
 
 export type LayoutMode = 'row' | 'column' | 'stack' | 'grid';
 export type LayoutJustify = 'start' | 'center' | 'end' | 'between';
@@ -85,13 +88,14 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
     const gapTotal = gap * (n - 1);
     const available = Math.max(0, mainSpace - gapTotal);
 
+    // Scale only the main axis. Scaling the cross axis too (the old code) made a short column shrink its
+    // widths below the 0.5% schema minimum, which broke the document on the next safe-zone fit.
+    const scaleMain = (scale: number) => { for (const item of sized) { if (isRow) item.w *= scale; else item.h *= scale; } };
     if (options.fillWidth && isRow && sumMain > EPS) {
-      const scale = available / sumMain;
-      for (const item of sized) { item.w *= scale; item.h *= scale; }
+      scaleMain(available / sumMain);
     } else if (sumMain > available + EPS && sumMain > EPS) {
-      const scale = available / sumMain;
       shrunk = true;
-      for (const item of sized) { item.w *= scale; item.h *= scale; }
+      scaleMain(available / sumMain);
     }
 
     const usedMain = sized.reduce((s, item) => s + (isRow ? item.w : item.h), 0) + gapTotal;
@@ -146,36 +150,16 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
   return { placements, shrunk };
 }
 
-export interface LayoutSizingInput {
-  kind: string;
-  text?: string;
-  fontSizeMu?: number;
-  textRole?: string;
-  widthPct?: number;
-  heightScale?: number;
-}
-
 /**
- * Height estimate in stage percent for a child or container. Text uses the same line-count model as the
- * safe-zone engine. Other kinds are sized square in pixels. This is an estimate for layout only;
- * safe-zone and lint checks still measure the real box.
+ * Height estimate in stage percent for a child or container. It uses the same unscaled box model as the
+ * safe-zone engine (`layerBoxModel.ts`), so a container's size matches what the safe-zone check measures.
+ * Vector children fall back to the generic box here, because their ink path needs the paper module. The
+ * safe-zone check still measures them from the real path.
  */
-export function estimateLayoutHeightPct(layer: LayoutSizingInput, aspect: { width: number; height: number }): number {
-  const W = aspect.width;
-  const H = aspect.height;
-  const mu = Math.min(W, H) / 100;
-  const widthPx = (Math.max(0.5, Math.min(96, layer.widthPct || 40)) / 100) * W;
-  const hs = Math.max(0.1, Math.min(3, layer.heightScale || 1));
-  let heightPx: number;
-  if (layer.kind === 'text') {
-    const fontPx = (layer.fontSizeMu || 4.8) * mu;
-    const charsPerLine = Math.max(6, Math.max(100, widthPx) / Math.max(5.5, fontPx * 0.53));
-    const segments = (layer.text || 'Text').replace(/[*~]/g, '').split('/').map((s) => s.trim()).filter(Boolean);
-    const lines = segments.length === 0 ? 1 : segments.reduce((sum, seg) => sum + Math.max(1, Math.ceil(seg.length / charsPerLine)), 0);
-    const lineH = layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 1.38 : 1.2;
-    heightPx = (lines * fontPx * lineH + mu * 1.2) * hs;
-  } else {
-    heightPx = widthPx * hs;
-  }
-  return (heightPx / H) * 100;
+export function estimateLayoutHeightPct(
+  layer: Pick<StageLayer, 'kind'> & Partial<StageLayer>,
+  aspect: { width: number; height: number }
+): number {
+  const { heightPx } = unscaledLayerBoxPx(layer as StageLayer, aspect.width, aspect.height);
+  return (heightPx / aspect.height) * 100;
 }

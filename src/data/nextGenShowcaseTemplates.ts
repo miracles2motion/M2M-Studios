@@ -70,7 +70,7 @@ const NEXT_GEN_2D = flat2d(
       camera: { preset: 'gentleDrift', pitchX: 0, yawY: 0, rollZ: 0, zoom: 1, dof: 0.1 },
       layers: [
         title('ng-b1-t', 'Layout, ==highlights== and glow', 22, { widthPct: 84 }),
-        { id: CARD, kind: 'shape', name: 'Auto-layout card', shapeKind: 'highlightBlock', x: 50, y: 58, z: 8, widthPct: 56, heightScale: 0.34, colorTone: 'accent', shadow: 'elevated', autoLayout: { mode: 'column', gapPct: 3, paddingPct: 3, align: 'start' } },
+        { id: CARD, kind: 'shape', name: 'Auto-layout card', shapeKind: 'highlightBlock', x: 50, y: 58, z: 8, widthPct: 56, heightScale: 1.4, colorTone: 'accent', shadow: 'elevated', autoLayout: { mode: 'column', gapPct: 3, paddingPct: 3, align: 'start' } },
         { id: 'ng-b1-c1', kind: 'text', name: 'Card line 1', text: 'Children derive their position', layoutParentId: CARD, x: 0, y: 0, z: 9, widthPct: 48, fontSizeMu: 2.4, fontWeight: 600, colorTone: 'primary', align: 'left' },
         { id: 'ng-b1-c2', kind: 'text', name: 'Card line 2', text: 'from the card, not from guessed x and y', layoutParentId: CARD, x: 0, y: 0, z: 9, widthPct: 48, fontSizeMu: 1.9, fontWeight: 500, colorTone: 'secondary', align: 'left' },
         footer('ng-b1-f', 'Auto-layout · ==highlight== pills · bloom'),

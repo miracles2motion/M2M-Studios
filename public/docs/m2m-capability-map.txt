@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.08.36** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.37** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -26,6 +26,7 @@ templates prove the quality bar; imitate their structure in your own JSON.
 | Import project JSON | HUMAN clicks; **your JSON is the input** |
 | Export project.json (+ flight recorder diagnostics) | HUMAN; you may receive one back for restyling — beats/layers inside `doc` are yours to edit |
 | Starter templates | HUMAN claims them; you author originals instead |
+| Next-gen showcases `m2-next-gen-showcase-16x9` (2D) and `alien-3d-next-gen-swarm-16x9` (3D), and the four `alien-3d-*` fixtures | HUMAN claims them from the templates list. Fixtures are for testing and export, not finished films |
 
 ## Studio — top bar
 Rename, undo/redo, command palette (⌘K), theme, version. **N/A**, except
