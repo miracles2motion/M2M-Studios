@@ -1,0 +1,22 @@
+{
+  "title": "Three fruits",
+  "format": {"aspectRatio": "16:9"},
+  "beats": [
+    {
+      "id": "beat-1", "role": "hook", "durationSec": 4.0, "camera": {"move": "pushIn"},
+      "layers": [
+        {"id": "b1-title", "kind": "text", "text": "Three fruits, three shapes.", "textRole": "title", "x": 50, "y": 17, "widthPct": 84, "align": "center", "fontSizeMu": 5.4},
+        {"id": "b1-apple", "kind": "model3d", "assembly3d": "Asset3D", "asset": "fruit.apple", "x": 25, "y": 58, "widthPct": 26},
+        {"id": "b1-pear", "kind": "model3d", "assembly3d": "Asset3D", "asset": "fruit.pear", "x": 50, "y": 58, "widthPct": 26},
+        {"id": "b1-orange", "kind": "model3d", "assembly3d": "Asset3D", "asset": "fruit.orange", "x": 75, "y": 58, "widthPct": 26},
+        {"id": "b1-cap", "kind": "text", "text": "Each one is grown from a recipe.", "textRole": "caption", "x": 50, "y": 78, "widthPct": 70, "align": "center", "fontSizeMu": 2.8}
+      ]
+    },
+    {
+      "id": "beat-2", "role": "cta", "durationSec": 3.2, "camera": {"move": "orbitRight"},
+      "layers": [
+        {"id": "b2-hero", "kind": "text", "text": "Pick your fruit.", "textRole": "hero", "x": 50, "y": 40, "widthPct": 84, "align": "center", "fontSizeMu": 7}
+      ]
+    }
+  ]
+}

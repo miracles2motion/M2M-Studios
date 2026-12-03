@@ -1,0 +1,22 @@
+{
+  "title": "Heart and BPM",
+  "format": {"aspectRatio": "16:9"},
+  "beats": [
+    {
+      "id": "beat-1", "role": "mechanism", "durationSec": 4.2, "camera": {"move": "pushIn"},
+      "layers": [
+        {"id": "b1-title", "kind": "text", "text": "The heart keeps time.", "textRole": "title", "x": 50, "y": 15, "widthPct": 84, "align": "center", "fontSizeMu": 5.4},
+        {"id": "b1-heart", "kind": "model3d", "assembly3d": "Asset3D", "asset": "organ.heart", "x": 50, "y": 56, "widthPct": 34},
+        {"id": "b1-cap", "kind": "text", "text": "Each beat pumps the same rhythm.", "textRole": "caption", "x": 50, "y": 78, "widthPct": 80, "align": "center", "fontSizeMu": 2.8}
+      ]
+    },
+    {
+      "id": "beat-2", "role": "consequence", "durationSec": 3.8, "camera": {"move": "orbitLeft"},
+      "layers": [
+        {"id": "b2-num", "kind": "metric", "metricValue": "120", "metricLabel": "BEATS PER MINUTE", "countUp": true, "x": 50, "y": 42, "widthPct": 80, "align": "center", "fontSizeMu": 9},
+        {"id": "b2-cap", "kind": "text", "text": "Locked to the music.", "textRole": "caption", "x": 50, "y": 70, "widthPct": 70, "align": "center", "fontSizeMu": 3}
+      ]
+    }
+  ],
+  "audio": {"bpm": 120}
+}

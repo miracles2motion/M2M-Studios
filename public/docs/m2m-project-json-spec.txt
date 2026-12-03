@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.08.39** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.40** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -251,8 +251,10 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 - `assembly3d: "Primitive3D"`: `primitiveShape` = `roundedCube` `sphere`
   `cylinder` `coin` `torus` `capsule` `plane` `phone`; `primitiveColor` and
   `emissiveColor` are `#RRGGBB`; `material3d` = `pixarSoftClay`
-  `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft`;
+  `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft` `foliageSSS` (backlit leaves and petals; an approximation, not subsurface scattering);
   `bevelRadius` 0–0.6, `emissiveIntensity` 0–2, `transmission` 0–1.
+- `deform3d` (plane shape only, optional): `bend` `cup` `twist` `windStrength` 0–1, `windSpeed` 0.2–3,
+  `anchor` `bottom` `top` `left` `right`. The anchored edge stays still; other shapes ignore it.
 - `faceDecals` is an object with at most six keys from `front` `back` `left`
   `right` `top` `bottom`. Each decal has `kind`: `text` `icon` or `path`;
   text is non-empty and ≤40 characters, icon slugs are limited to

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { createFoliageSSSMaterial } from './foliageSSS';
 import type { Material3DPreset } from '../../types/motionDoc';
+import { createToonMaterial } from './toon3d';
 
 let cachedStudioEnvTexture: THREE.DataTexture | null = null;
 
@@ -98,6 +100,12 @@ export function resolveSilhouetteState(
   return flatSilhouetteMode ? 'flatSilhouette' : 'normal';
 }
 
+function withOpacity<T extends THREE.Material>(material: T, opacity: number): T {
+  material.transparent = opacity < 1;
+  material.opacity = opacity;
+  return material;
+}
+
 export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Material {
   const sil = opts.silhouetteState ?? 'normal';
   if (sil === 'flashNegative') {
@@ -178,6 +186,16 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         transparent: true,
         opacity: Math.min(opacity, 0.86),
       });
+
+    case 'foliageSSS':
+      return createFoliageSSSMaterial({ colorHex: opts.colorHex, opacity });
+
+    case 'toonCel':
+    case 'toonInk':
+      return withOpacity(createToonMaterial(opts.colorHex), opacity);
+
+    case 'anime':
+      return withOpacity(createToonMaterial(opts.colorHex, { rim: true, rimColor: opts.rimTintHex, rimStrength: 0.6 }), opacity);
 
     case 'mattePaperCraft':
       return new THREE.MeshPhysicalMaterial({

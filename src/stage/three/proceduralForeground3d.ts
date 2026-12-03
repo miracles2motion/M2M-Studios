@@ -4,6 +4,10 @@ import type { Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../t
 import { createStudio3DMaterial } from './materials3d';
 import { buildProceduralGeometry, isProceduralGeometryAssembly } from './proceduralGeometry3d';
 import { applyMaterialGraphToGroup } from './materialGraph3d';
+import { buildAsset } from '../../engine3d/buildAsset';
+import { addToonOutlines } from './toon3d';
+import { DEFORM_PANEL_SEGMENTS, attachDeform, geometryBox, isDeformActive } from './deform3d';
+import { buildScene } from '../../engine3d/buildScene';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
 
 const ICON_DRAWINGS: Record<string, { paths: string[]; fill?: boolean }> = {
@@ -53,7 +57,7 @@ function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number): THR
     }
     case 'torus': return new THREE.TorusGeometry(0.61, 0.17, 18, 56);
     case 'capsule': return new THREE.CapsuleGeometry(0.52, 0.78, 8, 32);
-    case 'plane': return new THREE.PlaneGeometry(1.65, 1.65);
+    case 'plane': return new THREE.PlaneGeometry(1.65, 1.65, DEFORM_PANEL_SEGMENTS.x, DEFORM_PANEL_SEGMENTS.y);
     case 'phone': return new RoundedBoxGeometry(0.96, 1.76, 0.16, 6, 0.1);
   }
 }
@@ -65,9 +69,12 @@ function createPrimitiveSurfaceMaterial(layer: StageLayer, silhouetteState: 'nor
     opacity: layer.opacity,
     silhouetteState,
   });
-  if (material instanceof THREE.MeshPhysicalMaterial) {
+  if (material instanceof THREE.MeshPhysicalMaterial || material instanceof THREE.MeshToonMaterial) {
     material.emissive.set(layer.emissiveColor);
     material.emissiveIntensity = layer.emissiveIntensity;
+  }
+  // Transmission is a physical-material feature. Toon presets ignore it.
+  if (material instanceof THREE.MeshPhysicalMaterial) {
     if (layer.transmission > 0) {
       material.transmission = layer.transmission;
       material.transparent = true;
@@ -342,7 +349,7 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
 
 /** Single source of truth for which assemblies are built procedurally (Stage and export both call this). */
 export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d']): boolean {
-  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || isProceduralGeometryAssembly(assembly);
+  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || isProceduralGeometryAssembly(assembly);
 }
 
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): string {
@@ -353,6 +360,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.swarmTargetShape, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
+    layer.asset, layer.params, layer.scene, layer.deform3d,
   ]);
 }
 
@@ -364,7 +372,13 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   root.add(pivot);
   if (layer.assembly3d === 'Primitive3D') {
     const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius);
-    const mesh = new THREE.Mesh(geometry, createPrimitiveSurfaceMaterial(layer, silhouetteState));
+    const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
+    // World engine Phase H: deform applies to plane panels only (the normal approximation holds for a plane).
+    const deform = layer.primitiveShape === 'plane' && isDeformActive(layer.deform3d)
+      ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
+      : null;
+    if (deform) root.userData.update = (timeSec: number) => deform.update(timeSec);
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
     mesh.receiveShadow = layer.castShadow3d;
     pivot.add(mesh);
@@ -373,6 +387,22 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   } else if (layer.assembly3d === 'VoxelSwarm3D') {
     root.userData.voxelSwarm = makeVoxelSwarm(layer, pivot, silhouetteState);
     root.userData.proceduralKind = 'VoxelSwarm3D';
+  } else if (layer.assembly3d === 'Asset3D') {
+    // World engine (Phase A). buildAsset never throws; its lints and budget ride on userData for QA.
+    const built = buildAsset({ asset: layer.asset, params: layer.params, material3d: layer.material3d });
+    pivot.add(built.object);
+    root.userData.proceduralKind = 'Asset3D';
+    root.userData.assetLints = built.lints;
+    root.userData.assetBudget = built.budget;
+    if (built.object.userData.update) root.userData.update = built.object.userData.update;
+  } else if (layer.assembly3d === 'Scene3D') {
+    // World engine Phase B: scene presets. The build is seeded; time drives wind through root.userData.update.
+    const built = buildScene({ scene: layer.scene, params: layer.params });
+    pivot.add(built.object);
+    root.userData.proceduralKind = 'Scene3D';
+    root.userData.assetLints = built.lints;
+    root.userData.assetBudget = built.budget;
+    root.userData.update = built.update;
   } else if (isProceduralGeometryAssembly(layer.assembly3d)) {
     // Invalid geometry input must not abort the frame loop (Stage and export share this path).
     // The schema rejects bad input at parse time; this guard covers direct API callers only.
@@ -404,6 +434,8 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     pivot.add(mesh);
     root.userData.proceduralKind = layer.assembly3d;
   }
+  // Phase C: toonInk and anime add an ink outline to every toon-shaded mesh in the pivot (both Stage and Export).
+  if (layer.material3d === 'toonInk' || layer.material3d === 'anime') addToonOutlines(pivot);
   return root;
 }
 
@@ -438,6 +470,9 @@ export function updateProceduralForegroundGroup(
   localTimeSec: number,
   musical?: { filmTimeSec: number; bpm: number }
 ): void {
+  // Engine-driven time (wind, poses, pulses) is film time and BPM, so Stage and Export agree and clips stay in sync
+  // with the score. Falls back to local time only when no musical context is passed.
+  group.userData.update?.(musical?.filmTimeSec ?? localTimeSec, musical?.bpm ?? 120);
   const pivot = group.getObjectByName('procedural-foreground-pivot');
   if (!pivot) return;
   pivot.rotation.y = localTimeSec * layer.spinSpeed;

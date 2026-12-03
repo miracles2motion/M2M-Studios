@@ -21,6 +21,16 @@
     <priority>0.9</priority>
   </url>
   <url>
+    <loc>https://m2m-studios.vercel.app/docs/m2m-small-model-guide.txt</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://m2m-studios.vercel.app/docs/examples/golden/index.txt</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
     <loc>https://m2m-studios.vercel.app/llms-full.txt</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>

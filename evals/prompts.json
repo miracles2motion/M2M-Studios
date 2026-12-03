@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "note": "30 prompts, 5 per category, from 04-weak-model 5.1. Use the same prompts for every model.",
+  "prompts": [
+    {
+      "id": "p01",
+      "category": "nature",
+      "prompt": "A 30-second film about a forest waking up at dawn, music only"
+    },
+    {
+      "id": "p02",
+      "category": "nature",
+      "prompt": "A film about one oak tree through the four seasons"
+    },
+    {
+      "id": "p03",
+      "category": "nature",
+      "prompt": "Show a pine tree and a bush in a calm morning"
+    },
+    {
+      "id": "p04",
+      "category": "nature",
+      "prompt": "A forest scene with a title and a short caption"
+    },
+    {
+      "id": "p05",
+      "category": "nature",
+      "prompt": "A tree that grows slowly across six beats"
+    },
+    {
+      "id": "p06",
+      "category": "objects",
+      "prompt": "Product-style film showing three fruits and a car"
+    },
+    {
+      "id": "p07",
+      "category": "objects",
+      "prompt": "Three fruits in a row, each with a short caption"
+    },
+    {
+      "id": "p08",
+      "category": "objects",
+      "prompt": "A coupe and an SUV side by side, two beats"
+    },
+    {
+      "id": "p09",
+      "category": "objects",
+      "prompt": "A van and a bus on a clean stage"
+    },
+    {
+      "id": "p10",
+      "category": "objects",
+      "prompt": "A simple product film for a truck"
+    },
+    {
+      "id": "p11",
+      "category": "characters",
+      "prompt": "A chibi character introduces my app in 4 beats"
+    },
+    {
+      "id": "p12",
+      "category": "characters",
+      "prompt": "A hero character welcomes viewers in three beats"
+    },
+    {
+      "id": "p13",
+      "category": "characters",
+      "prompt": "A chibi waves hello and asks for a click"
+    },
+    {
+      "id": "p14",
+      "category": "characters",
+      "prompt": "A character says what the team does, in five beats"
+    },
+    {
+      "id": "p15",
+      "category": "characters",
+      "prompt": "A hero character celebrates a finished task"
+    },
+    {
+      "id": "p16",
+      "category": "systems",
+      "prompt": "Explain how the heart works, 6 beats, narrated"
+    },
+    {
+      "id": "p17",
+      "category": "systems",
+      "prompt": "A heart beating to 120 BPM with a short caption"
+    },
+    {
+      "id": "p18",
+      "category": "systems",
+      "prompt": "A vessel tree showing how blood branches out"
+    },
+    {
+      "id": "p19",
+      "category": "systems",
+      "prompt": "Explain the heart in four beats, music only"
+    },
+    {
+      "id": "p20",
+      "category": "systems",
+      "prompt": "A systems film about branching paths"
+    },
+    {
+      "id": "p21",
+      "category": "games",
+      "prompt": "Trailer for a platformer called Coin Rush"
+    },
+    {
+      "id": "p22",
+      "category": "games",
+      "prompt": "A short trailer for a game with a hero and a coin count"
+    },
+    {
+      "id": "p23",
+      "category": "games",
+      "prompt": "A call to action for a game launch with pills"
+    },
+    {
+      "id": "p24",
+      "category": "games",
+      "prompt": "A game intro showing a hero, then a number"
+    },
+    {
+      "id": "p25",
+      "category": "games",
+      "prompt": "A launch teaser for a platformer, three beats"
+    },
+    {
+      "id": "p26",
+      "category": "data",
+      "prompt": "Launch film with $2.5M raised and a countdown"
+    },
+    {
+      "id": "p27",
+      "category": "data",
+      "prompt": "A metric film showing 1,000 signups in four beats"
+    },
+    {
+      "id": "p28",
+      "category": "data",
+      "prompt": "A year-end report with three numbers"
+    },
+    {
+      "id": "p29",
+      "category": "data",
+      "prompt": "A growth film with a rising number and a caption"
+    },
+    {
+      "id": "p30",
+      "category": "data",
+      "prompt": "A launch film with a hero number and a call to action"
+    }
+  ]
+}

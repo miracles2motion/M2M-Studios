@@ -1,3 +1,5 @@
+import type { Mesh } from 'three';
+import { buildAsset } from '../engine3d/buildAsset';
 import { resolveAccessibleStagePalette } from '../stage/stageContrast';
 import { auditBeatSafeZone, measureLayerSafeBox } from './safeZoneEngine';
 import { normalizeMotionDoc, resolvePixelDimensions, validateComponentInstances, autoLayoutShrinkReport, type AspectRatio, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
@@ -35,6 +37,20 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
   for (const shrink of autoLayoutShrinkReport(raw)) { checks.push({ id: 'auto-layout-shrink', severity: 'warn', category: 'spatial', message: `Auto-layout container \"${shrink.containerName}\" shrank its children to fit. Shorten their text or give the container more width or height.`, beatId: shrink.beatId }); penalty += 5; }
   // Blueprint R3: a component instance that cannot expand is dropped at normalisation; report why.
   for (const message of validateComponentInstances(raw)) { checks.push({ id: 'component-instance', severity: 'error', category: 'spatial', message }); penalty += 25; }
+  // World engine (Phase A): asset lints (not found, clamped params, reduced detail, over budget) come from the same
+  // buildAsset that Stage and Export use, so the report matches what renders. Info notes stay out of the report.
+  for (const beat of doc.beats) {
+    for (const layer of beat.layers) {
+      if (layer.assembly3d !== 'Asset3D') continue;
+      const built = buildAsset({ asset: layer.asset, params: layer.params, material3d: layer.material3d });
+      built.object.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) mesh.geometry.dispose(); });
+      for (const lint of built.lints) {
+        if (lint.level !== 'warn') continue;
+        checks.push({ id: `asset-${layer.id}`, severity: 'warn', category: 'spatial', message: `Asset "${layer.asset ?? ''}": ${lint.msg}`, beatId: beat.id });
+        penalty += 5;
+      }
+    }
+  }
   const palette = resolveAccessibleStagePalette(doc);
   if (palette.primaryContrast < 4.5 || palette.accentContrast < 4.5) { checks.push({ id: 'stage-wcag', severity: 'warn', category: 'contrast', message: `Theme WCAG contrast warning (${palette.primaryContrast}:1 primary, ${palette.accentContrast}:1 accent). Inspect actual artwork and custom paints separately.` }); penalty += 10; }
   else checks.push({ id: 'stage-wcag', severity: 'pass', category: 'contrast', message: `Theme WCAG AA contrast (${palette.primaryContrast}:1 primary, ${palette.accentContrast}:1 accent). This is not visual certification of every painted element.` });

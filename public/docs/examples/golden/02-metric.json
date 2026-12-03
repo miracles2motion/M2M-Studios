@@ -1,0 +1,20 @@
+{
+  "title": "Metric",
+  "format": {"aspectRatio": "16:9"},
+  "beats": [
+    {
+      "id": "beat-1", "role": "hook", "durationSec": 3.8, "camera": {"move": "pushIn"},
+      "layers": [
+        {"id": "b1-kicker", "kind": "text", "text": "2026 REPORT", "textRole": "monoLabel", "x": 50, "y": 14, "widthPct": 60, "align": "center", "fontSizeMu": 2.8},
+        {"id": "b1-num", "kind": "metric", "metricValue": "$2.5M", "metricLabel": "RAISED THIS YEAR", "countUp": true, "x": 50, "y": 42, "widthPct": 80, "align": "center", "fontSizeMu": 10},
+        {"id": "b1-cap", "kind": "text", "text": "Seed round, closed in March.", "textRole": "caption", "x": 50, "y": 70, "widthPct": 70, "align": "center", "fontSizeMu": 3}
+      ]
+    },
+    {
+      "id": "beat-2", "role": "cta", "durationSec": 3.2, "camera": {"move": "panLeft"},
+      "layers": [
+        {"id": "b2-hero", "kind": "text", "text": "Thank you.", "textRole": "hero", "x": 50, "y": 45, "widthPct": 80, "align": "center", "fontSizeMu": 7}
+      ]
+    }
+  ]
+}

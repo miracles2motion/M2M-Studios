@@ -247,6 +247,12 @@ export const material3dPresetSchema = z.enum([
   'brushedMetal',
   'frostedGlass',
   'mattePaperCraft',
+  // World engine Phase H: backlit foliage (leaves, petals, flags). An approximation, not subsurface scattering.
+  'foliageSSS',
+  // World engine Phase C: toon look. toonInk adds outlines, anime adds outlines and rim light.
+  'toonCel',
+  'toonInk',
+  'anime',
 ]);
 export type Material3DPreset = z.infer<typeof material3dPresetSchema>;
 
@@ -609,6 +615,17 @@ export const duplicatorItemSchema = z.object({
 });
 export type DuplicatorItem = z.infer<typeof duplicatorItemSchema>;
 
+/** World engine Phase H: bounded deform for plane panels (flags, banners). All zero means no motion. */
+export const deform3dSchema = z.object({
+  bend: z.number().min(0).max(1).default(0),
+  cup: z.number().min(0).max(1).default(0),
+  twist: z.number().min(0).max(1).default(0),
+  windStrength: z.number().min(0).max(1).default(0),
+  windSpeed: z.number().min(0.2).max(3).default(1),
+  anchor: z.enum(['bottom', 'top', 'left', 'right']).default('bottom'),
+});
+export type Deform3D = z.infer<typeof deform3dSchema>;
+
 export const stageLayerSchema = z.object({
   layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
   id: z.string().min(1),
@@ -808,7 +825,13 @@ export const stageLayerSchema = z.object({
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
-  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D']).optional(),
+  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D']).optional(),
+  // World engine Phase B: scene preset name (e.g. "forest.dawn") for Scene3D. Bad values fall back, never fail import.
+  scene: z.string().max(64).optional().catch(undefined),
+  // World engine: semantic asset name (e.g. "fruit.apple") and its params (seed, color, scale, ... inside params).
+  // Each field falls back on bad input (.catch) so an import never fails on a bad asset value.
+  asset: z.string().max(200).optional().catch(undefined),
+  params: z.record(z.string(), z.unknown()).optional().catch(undefined),
   material3d: material3dPresetSchema.default('pixarSoftClay'),
   rot3dX: z.number().min(-180).max(180).default(6),
   rot3dY: z.number().min(-180).max(180).default(-14),
@@ -821,6 +844,7 @@ export const stageLayerSchema = z.object({
   emissiveColor: hexColorSchema.default('#000000'),
   emissiveIntensity: z.number().min(0).max(2).default(0),
   transmission: z.number().min(0).max(1).default(0),
+  deform3d: deform3dSchema.optional(),
   faceDecals: z.record(primitive3dFaceSchema, primitive3dFaceDecalSchema).refine((faces) => Object.keys(faces).length <= 6, 'At most six face decals are supported.').default({}),
   swarmFormation: z.enum(['wave', 'vortex', 'grid', 'sphere', 'explode', 'coalesceToTarget', 'physicsSettle', 'spiral', 'lissajous']).default('wave'),
   particleCount: z.number().int().min(1).max(100000).default(96),

@@ -1,0 +1,2830 @@
+{
+  "title": "M2M World Engine — Showcase 001",
+  "templateId": "blank",
+  "renderMode": "hybridCinema",
+  "format": {
+    "aspectRatio": "16:9",
+    "resolutionTier": "1080p",
+    "fps": 30
+  },
+  "background": {
+    "family": "threeWorld",
+    "preset": "orbitalRings3D",
+    "stageMood": "midnightNavy",
+    "lightingRig": "softboxCyclorama",
+    "textZoneClearMask": true,
+    "floorReflection": true,
+    "postFx": {
+      "vignette": 0.15,
+      "grain": 0.08,
+      "bloom": 0.25,
+      "ssao": 0.35
+    },
+    "splatBackground": {
+      "count": 3000,
+      "seed": 11,
+      "spread": 7,
+      "opacity": 0.4
+    }
+  },
+  "typography": {
+    "archetype": "precisionGrotesk",
+    "entranceMode": "wordBlurRise"
+  },
+  "audio": {
+    "sfxEnabled": true,
+    "soundPack": "cleanGlass",
+    "musicEnabled": true,
+    "musicBed": "electricChill",
+    "bpm": 120,
+    "musicVolume": 0.4,
+    "musicFadeInSec": 1,
+    "musicFadeOutSec": 2,
+    "voiceoverEnabled": false,
+    "musicSearchQuery": "cinematic electronic tech showcase 120 bpm"
+  },
+  "brandKit": {
+    "id": "custom",
+    "name": "M2M World Engine",
+    "accent": "#5EEAD4",
+    "secondary": "#A78BFA",
+    "inkDark": "#0B0F1A",
+    "inkLight": "#F4F7FB",
+    "paperWarm": "#EEF2F7",
+    "stageDark": "#05070D",
+    "warningAmber": "#F59E0B"
+  },
+  "watermark": {
+    "enabled": true,
+    "tier": "free",
+    "position": "bottomRight",
+    "opacity": 0.6
+  },
+  "rigDefinitions": [
+    {
+      "id": "chibi-hero",
+      "name": "Chibi Hero",
+      "kind": "character",
+      "body": "#FFD9C0",
+      "belly": "#FFFFFF",
+      "accent": "#FF4F81",
+      "ink": "#1B1530",
+      "joints": [
+        {
+          "id": "root",
+          "restX": 0,
+          "restY": 0,
+          "restRotDeg": 0
+        },
+        {
+          "id": "head",
+          "parentId": "root",
+          "restX": 0,
+          "restY": -22,
+          "restRotDeg": 0
+        },
+        {
+          "id": "armL",
+          "parentId": "root",
+          "restX": -17,
+          "restY": -6,
+          "restRotDeg": 0
+        },
+        {
+          "id": "armR",
+          "parentId": "root",
+          "restX": 17,
+          "restY": -6,
+          "restRotDeg": 0
+        }
+      ],
+      "parts": [
+        {
+          "id": "torso",
+          "jointId": "root",
+          "shape2d": "capsule",
+          "primitive3d": "capsule",
+          "colorSlot": "belly",
+          "offsetX": 0,
+          "offsetY": 0,
+          "sizePct": 26,
+          "heightScale": 1.4
+        },
+        {
+          "id": "legL",
+          "jointId": "root",
+          "shape2d": "capsule",
+          "primitive3d": "capsule",
+          "colorSlot": "ink",
+          "offsetX": -6,
+          "offsetY": 24,
+          "sizePct": 9,
+          "heightScale": 2.4
+        },
+        {
+          "id": "legR",
+          "jointId": "root",
+          "shape2d": "capsule",
+          "primitive3d": "capsule",
+          "colorSlot": "ink",
+          "offsetX": 6,
+          "offsetY": 24,
+          "sizePct": 9,
+          "heightScale": 2.4
+        },
+        {
+          "id": "hair",
+          "jointId": "head",
+          "shape2d": "blob",
+          "primitive3d": "sphere",
+          "colorSlot": "accent",
+          "offsetX": 0,
+          "offsetY": -4,
+          "sizePct": 40,
+          "heightScale": 1.0
+        },
+        {
+          "id": "head",
+          "jointId": "head",
+          "shape2d": "circle",
+          "primitive3d": "sphere",
+          "colorSlot": "body",
+          "offsetX": 0,
+          "offsetY": 2,
+          "sizePct": 33,
+          "heightScale": 1.0
+        },
+        {
+          "id": "fringe",
+          "jointId": "head",
+          "shape2d": "ellipse",
+          "primitive3d": "sphere",
+          "colorSlot": "accent",
+          "offsetX": 0,
+          "offsetY": -9,
+          "sizePct": 34,
+          "heightScale": 0.5
+        },
+        {
+          "id": "eyeL",
+          "jointId": "head",
+          "shape2d": "ellipse",
+          "primitive3d": "sphere",
+          "colorSlot": "ink",
+          "offsetX": -7,
+          "offsetY": 3,
+          "sizePct": 5,
+          "heightScale": 1.8
+        },
+        {
+          "id": "eyeR",
+          "jointId": "head",
+          "shape2d": "ellipse",
+          "primitive3d": "sphere",
+          "colorSlot": "ink",
+          "offsetX": 7,
+          "offsetY": 3,
+          "sizePct": 5,
+          "heightScale": 1.8
+        },
+        {
+          "id": "armLp",
+          "jointId": "armL",
+          "shape2d": "capsule",
+          "primitive3d": "capsule",
+          "colorSlot": "body",
+          "offsetX": 0,
+          "offsetY": 9,
+          "sizePct": 7,
+          "heightScale": 2.6
+        },
+        {
+          "id": "armRp",
+          "jointId": "armR",
+          "shape2d": "capsule",
+          "primitive3d": "capsule",
+          "colorSlot": "body",
+          "offsetX": 0,
+          "offsetY": 9,
+          "sizePct": 7,
+          "heightScale": 2.6
+        }
+      ],
+      "poses": [
+        {
+          "id": "rest",
+          "name": "Rest",
+          "jointAngles": {}
+        },
+        {
+          "id": "wave",
+          "name": "Wave",
+          "jointAngles": {
+            "armR": -140
+          }
+        }
+      ],
+      "clips": [
+        {
+          "id": "wave-loop",
+          "name": "Wave loop",
+          "durationSec": 1.2,
+          "loop": true,
+          "tracks": [
+            {
+              "jointId": "armR",
+              "keys": [
+                {
+                  "timeSec": 0,
+                  "deg": -120,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 0.6,
+                  "deg": -160,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": -120,
+                  "easing": "easeInOut"
+                }
+              ]
+            },
+            {
+              "jointId": "head",
+              "keys": [
+                {
+                  "timeSec": 0,
+                  "deg": -4,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 0.6,
+                  "deg": 4,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": -4,
+                  "easing": "easeInOut"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "displayName": "Beat 1",
+      "durationSec": 4.5,
+      "transitionOut": "blurCrossfade",
+      "camera": {
+        "preset": "heroTiltReveal",
+        "move": "pushIn",
+        "moveAmount": 0.5
+      },
+      "layers": [
+        {
+          "id": "b1-kick",
+          "kind": "text",
+          "name": "b1-kick",
+          "layerRole": "content",
+          "text": "M2M WORLD ENGINE — SHOWCASE 001",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 10,
+          "z": 21,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "accent",
+          "entrance": "scrambleDecode",
+          "inSec": 0.05
+        },
+        {
+          "id": "b1-swarm",
+          "kind": "model3d",
+          "name": "b1-swarm",
+          "layerRole": "content",
+          "assembly3d": "VoxelSwarm3D",
+          "x": 50,
+          "y": 50,
+          "z": 3,
+          "widthPct": 64,
+          "entrance": "none",
+          "inSec": 0,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "particleTier": "massive",
+          "particleCount": 30000,
+          "particleShape3d": "cube",
+          "particlePalette": [
+            "#5EEAD4",
+            "#A78BFA",
+            "#F4F7FB"
+          ],
+          "swarmFormation": "coalesceToTarget",
+          "swarmTargetShape": "coin",
+          "formationProgress": 0,
+          "motionKeyframes": [
+            {
+              "id": "f0",
+              "timeSec": 0.2,
+              "channel": "formationProgress",
+              "value": 0,
+              "easing": "linear"
+            },
+            {
+              "id": "f1",
+              "timeSec": 3.4,
+              "channel": "formationProgress",
+              "value": 1,
+              "easing": "easeInOut"
+            }
+          ]
+        },
+        {
+          "id": "b1-hero",
+          "kind": "text",
+          "name": "b1-hero",
+          "layerRole": "content",
+          "text": "Not shapes. ==Worlds.==",
+          "textRole": "hero",
+          "x": 50,
+          "y": 84,
+          "z": 22,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 7.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordStagger",
+          "inSec": 0.6
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "threeWorld",
+        "preset": "dotTerrainWave",
+        "stageMood": "midnightNavy"
+      }
+    },
+    {
+      "id": "beat-2",
+      "role": "premise",
+      "displayName": "Beat 2",
+      "durationSec": 4.2,
+      "transitionOut": "zPortalFlyThrough",
+      "camera": {
+        "preset": "orbitSweep",
+        "move": "orbitRight",
+        "moveAmount": 0.45
+      },
+      "layers": [
+        {
+          "id": "b2-kick",
+          "kind": "text",
+          "name": "b2-kick",
+          "layerRole": "content",
+          "text": "LATHE · TUBE · EXTRUDE · CSG",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 10,
+          "z": 21,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "accent",
+          "entrance": "scrambleDecode",
+          "inSec": 0.05
+        },
+        {
+          "id": "b2-title",
+          "kind": "text",
+          "name": "b2-title",
+          "layerRole": "content",
+          "text": "Fruit from ==four== ideas.",
+          "textRole": "title",
+          "x": 50,
+          "y": 19,
+          "z": 20,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.1
+        },
+        {
+          "id": "b2-apple",
+          "kind": "model3d",
+          "name": "b2-apple",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 28,
+          "y": 56,
+          "z": 6,
+          "widthPct": 20,
+          "entrance": "popSpring",
+          "inSec": 0.3,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0,
+              "y": -0.85
+            },
+            {
+              "r": 0.35,
+              "y": -0.9
+            },
+            {
+              "r": 0.7,
+              "y": -0.7
+            },
+            {
+              "r": 0.92,
+              "y": -0.3
+            },
+            {
+              "r": 1,
+              "y": 0.1
+            },
+            {
+              "r": 0.9,
+              "y": 0.55
+            },
+            {
+              "r": 0.6,
+              "y": 0.8
+            },
+            {
+              "r": 0.25,
+              "y": 0.72
+            },
+            {
+              "r": 0,
+              "y": 0.55
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#E11D48",
+          "material3d": "glossyVinylToy",
+          "spinSpeed": 0.4
+        },
+        {
+          "id": "b2-apple-stem",
+          "kind": "model3d",
+          "name": "b2-apple-stem",
+          "layerRole": "content",
+          "assembly3d": "Tube3D",
+          "x": 28,
+          "y": 41,
+          "z": 7,
+          "widthPct": 5.5,
+          "entrance": "slideDown",
+          "inSec": 0.5,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "tubePoints": [
+            {
+              "x": 0,
+              "y": -0.9,
+              "z": 0
+            },
+            {
+              "x": 0.05,
+              "y": -0.2,
+              "z": 0
+            },
+            {
+              "x": 0.2,
+              "y": 0.5,
+              "z": 0
+            },
+            {
+              "x": 0.45,
+              "y": 0.9,
+              "z": 0
+            }
+          ],
+          "tubeRadius": 0.1,
+          "geometrySegments": 24,
+          "primitiveColor": "#78350F",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b2-apple-leaf",
+          "kind": "model3d",
+          "name": "b2-apple-leaf",
+          "layerRole": "content",
+          "assembly3d": "Extrude3D",
+          "x": 33,
+          "y": 41.5,
+          "z": 7,
+          "widthPct": 7,
+          "entrance": "elasticPop",
+          "inSec": 0.6,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "geometryPathData": "M0 50 C 20 10, 70 10, 100 50 C 70 90, 20 90, 0 50 Z",
+          "extrudeDepth": 0.08,
+          "geometrySegments": 32,
+          "primitiveColor": "#22C55E",
+          "material3d": "pixarSoftClay",
+          "rotationDeg": 20
+        },
+        {
+          "id": "b2-pear",
+          "kind": "model3d",
+          "name": "b2-pear",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 50,
+          "y": 56,
+          "z": 6,
+          "widthPct": 17,
+          "entrance": "popSpring",
+          "inSec": 0.45,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0,
+              "y": -1
+            },
+            {
+              "r": 0.4,
+              "y": -0.98
+            },
+            {
+              "r": 0.75,
+              "y": -0.8
+            },
+            {
+              "r": 0.95,
+              "y": -0.45
+            },
+            {
+              "r": 0.85,
+              "y": -0.1
+            },
+            {
+              "r": 0.6,
+              "y": 0.2
+            },
+            {
+              "r": 0.42,
+              "y": 0.55
+            },
+            {
+              "r": 0.3,
+              "y": 0.85
+            },
+            {
+              "r": 0.08,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#A3E635",
+          "material3d": "pixarSoftClay",
+          "spinSpeed": -0.4
+        },
+        {
+          "id": "b2-pear-stem",
+          "kind": "model3d",
+          "name": "b2-pear-stem",
+          "layerRole": "content",
+          "assembly3d": "Tube3D",
+          "x": 50,
+          "y": 40,
+          "z": 7,
+          "widthPct": 5,
+          "entrance": "slideDown",
+          "inSec": 0.65,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "tubePoints": [
+            {
+              "x": 0,
+              "y": -0.9,
+              "z": 0
+            },
+            {
+              "x": 0.05,
+              "y": -0.2,
+              "z": 0
+            },
+            {
+              "x": 0.2,
+              "y": 0.5,
+              "z": 0
+            },
+            {
+              "x": 0.45,
+              "y": 0.9,
+              "z": 0
+            }
+          ],
+          "tubeRadius": 0.1,
+          "geometrySegments": 24,
+          "primitiveColor": "#78350F",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b2-cut",
+          "kind": "model3d",
+          "name": "b2-cut",
+          "layerRole": "content",
+          "assembly3d": "CSG3D",
+          "x": 72,
+          "y": 56,
+          "z": 6,
+          "widthPct": 18,
+          "entrance": "popSpring",
+          "inSec": 0.6,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "csgOperation": "subtract",
+          "csgBaseShape": "sphere",
+          "csgToolShape": "box",
+          "csgToolOffset": [
+            0.55,
+            0.0,
+            0.0
+          ],
+          "csgToolScale": 1.0,
+          "primitiveColor": "#FB923C",
+          "material3d": "mattePaperCraft",
+          "spinSpeed": 0.3
+        },
+        {
+          "id": "b2-cap",
+          "kind": "text",
+          "name": "b2-cap",
+          "layerRole": "content",
+          "text": "A fruit is a profile curve, a spline and a leaf path. No mesh files.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 89,
+          "z": 21,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 600,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "inSec": 0.9
+        }
+      ]
+    },
+    {
+      "id": "beat-3",
+      "role": "mechanism",
+      "displayName": "Beat 3",
+      "durationSec": 4.2,
+      "transitionOut": "verticalEditorialPush",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "tiltUp",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b3-kick",
+          "kind": "text",
+          "name": "b3-kick",
+          "layerRole": "content",
+          "text": "ONE GRAMMAR · TRUNK · BRANCH · CROWN",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 10,
+          "z": 21,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "accent",
+          "entrance": "scrambleDecode",
+          "inSec": 0.05
+        },
+        {
+          "id": "b3-title",
+          "kind": "text",
+          "name": "b3-title",
+          "layerRole": "content",
+          "text": "A tree is a ==grammar.==",
+          "textRole": "title",
+          "x": 50,
+          "y": 17,
+          "z": 20,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordStagger",
+          "inSec": 0.1
+        },
+        {
+          "id": "b3-ground",
+          "kind": "model3d",
+          "name": "b3-ground",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 50,
+          "y": 84,
+          "z": 2,
+          "widthPct": 40,
+          "entrance": "scaleSnapLock",
+          "inSec": 0.1,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "coin",
+          "primitiveColor": "#14532D",
+          "material3d": "mattePaperCraft",
+          "rot3dX": 72
+        },
+        {
+          "id": "b3-trunk",
+          "kind": "model3d",
+          "name": "b3-trunk",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 50,
+          "y": 68,
+          "z": 4,
+          "widthPct": 9,
+          "entrance": "slideUp",
+          "inSec": 0.25,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.55,
+              "y": -1
+            },
+            {
+              "r": 0.3,
+              "y": -0.8
+            },
+            {
+              "r": 0.2,
+              "y": -0.3
+            },
+            {
+              "r": 0.16,
+              "y": 0.4
+            },
+            {
+              "r": 0.12,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#7C4A2D",
+          "material3d": "mattePaperCraft"
+        },
+        {
+          "id": "b3-branch-l",
+          "kind": "model3d",
+          "name": "b3-branch-l",
+          "layerRole": "content",
+          "assembly3d": "Tube3D",
+          "x": 42,
+          "y": 55,
+          "z": 5,
+          "widthPct": 9,
+          "entrance": "popSpring",
+          "inSec": 0.5,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "tubePoints": [
+            {
+              "x": 0,
+              "y": -0.8,
+              "z": 0
+            },
+            {
+              "x": -0.4,
+              "y": -0.2,
+              "z": 0
+            },
+            {
+              "x": -0.9,
+              "y": 0.5,
+              "z": 0
+            }
+          ],
+          "tubeRadius": 0.1,
+          "geometrySegments": 24,
+          "primitiveColor": "#7C4A2D",
+          "material3d": "mattePaperCraft"
+        },
+        {
+          "id": "b3-branch-r",
+          "kind": "model3d",
+          "name": "b3-branch-r",
+          "layerRole": "content",
+          "assembly3d": "Tube3D",
+          "x": 58,
+          "y": 53,
+          "z": 5,
+          "widthPct": 9,
+          "entrance": "popSpring",
+          "inSec": 0.55,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "tubePoints": [
+            {
+              "x": 0,
+              "y": -0.8,
+              "z": 0
+            },
+            {
+              "x": 0.4,
+              "y": -0.1,
+              "z": 0
+            },
+            {
+              "x": 0.9,
+              "y": 0.6,
+              "z": 0
+            }
+          ],
+          "tubeRadius": 0.1,
+          "geometrySegments": 24,
+          "primitiveColor": "#7C4A2D",
+          "material3d": "mattePaperCraft"
+        },
+        {
+          "id": "b3-crown-main",
+          "kind": "model3d",
+          "name": "b3-crown-main",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 50,
+          "y": 40,
+          "z": 6,
+          "widthPct": 30,
+          "entrance": "elasticPop",
+          "inSec": 0.7,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "sphere",
+          "primitiveColor": "#16A34A",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b3-crown-left",
+          "kind": "model3d",
+          "name": "b3-crown-left",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 39,
+          "y": 47,
+          "z": 7,
+          "widthPct": 21,
+          "entrance": "elasticPop",
+          "inSec": 0.85,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "sphere",
+          "primitiveColor": "#22C55E",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b3-crown-right",
+          "kind": "model3d",
+          "name": "b3-crown-right",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 61,
+          "y": 46,
+          "z": 7,
+          "widthPct": 22,
+          "entrance": "elasticPop",
+          "inSec": 0.95,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "sphere",
+          "primitiveColor": "#15803D",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b3-crown-top",
+          "kind": "model3d",
+          "name": "b3-crown-top",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 49,
+          "y": 29,
+          "z": 8,
+          "widthPct": 18,
+          "entrance": "elasticPop",
+          "inSec": 1.05,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "sphere",
+          "primitiveColor": "#4ADE80",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b3-apple-a",
+          "kind": "model3d",
+          "name": "b3-apple-a",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 44,
+          "y": 43,
+          "z": 9,
+          "widthPct": 3.2,
+          "entrance": "popSpring",
+          "inSec": 1.3,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "sphere",
+          "primitiveColor": "#EF4444",
+          "material3d": "glossyVinylToy"
+        },
+        {
+          "id": "b3-apple-b",
+          "kind": "model3d",
+          "name": "b3-apple-b",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 58,
+          "y": 38,
+          "z": 9,
+          "widthPct": 3.2,
+          "entrance": "popSpring",
+          "inSec": 1.4,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "sphere",
+          "primitiveColor": "#EF4444",
+          "material3d": "glossyVinylToy"
+        },
+        {
+          "id": "b3-apple-c",
+          "kind": "model3d",
+          "name": "b3-apple-c",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 52,
+          "y": 50,
+          "z": 9,
+          "widthPct": 3.2,
+          "entrance": "popSpring",
+          "inSec": 1.5,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "sphere",
+          "primitiveColor": "#EF4444",
+          "material3d": "glossyVinylToy"
+        },
+        {
+          "id": "b3-cap",
+          "kind": "text",
+          "name": "b3-cap",
+          "layerRole": "content",
+          "text": "Trunk is a lathe. Branches are tubes. The crown is clustered volume.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 89,
+          "z": 21,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 600,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "inSec": 1.2
+        }
+      ]
+    },
+    {
+      "id": "beat-4",
+      "role": "mechanism",
+      "displayName": "Beat 4",
+      "durationSec": 4.2,
+      "transitionOut": "whipPanDirectional",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "panLeft",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b4-kick",
+          "kind": "text",
+          "name": "b4-kick",
+          "layerRole": "content",
+          "text": "SCATTER · SCALE · DEPTH · FIREFLIES",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 10,
+          "z": 21,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "accent",
+          "entrance": "scrambleDecode",
+          "inSec": 0.05
+        },
+        {
+          "id": "b4-title",
+          "kind": "text",
+          "name": "b4-title",
+          "layerRole": "content",
+          "text": "A forest is one tree, ==repeated.==",
+          "textRole": "title",
+          "x": 50,
+          "y": 17,
+          "z": 20,
+          "widthPct": 86,
+          "align": "center",
+          "fontSizeMu": 6.2,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.1
+        },
+        {
+          "id": "b4-pine-1",
+          "kind": "model3d",
+          "name": "b4-pine-1",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 14,
+          "y": 60,
+          "z": 2,
+          "widthPct": 8,
+          "entrance": "slideUp",
+          "inSec": 0.2,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#0F3D2E",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-2",
+          "kind": "model3d",
+          "name": "b4-pine-2",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 30,
+          "y": 58,
+          "z": 2,
+          "widthPct": 8,
+          "entrance": "slideUp",
+          "inSec": 0.25,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#0F3D2E",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-3",
+          "kind": "model3d",
+          "name": "b4-pine-3",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 46,
+          "y": 60,
+          "z": 2,
+          "widthPct": 8,
+          "entrance": "slideUp",
+          "inSec": 0.3,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#0F3D2E",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-4",
+          "kind": "model3d",
+          "name": "b4-pine-4",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 62,
+          "y": 58,
+          "z": 2,
+          "widthPct": 8,
+          "entrance": "slideUp",
+          "inSec": 0.35,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#0F3D2E",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-5",
+          "kind": "model3d",
+          "name": "b4-pine-5",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 80,
+          "y": 60,
+          "z": 2,
+          "widthPct": 8,
+          "entrance": "slideUp",
+          "inSec": 0.4,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#0F3D2E",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-6",
+          "kind": "model3d",
+          "name": "b4-pine-6",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 22,
+          "y": 68,
+          "z": 4,
+          "widthPct": 12,
+          "entrance": "slideUp",
+          "inSec": 0.45,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#14532D",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-7",
+          "kind": "model3d",
+          "name": "b4-pine-7",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 50,
+          "y": 70,
+          "z": 4,
+          "widthPct": 12,
+          "entrance": "slideUp",
+          "inSec": 0.5,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#166534",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-8",
+          "kind": "model3d",
+          "name": "b4-pine-8",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 76,
+          "y": 68,
+          "z": 4,
+          "widthPct": 12,
+          "entrance": "slideUp",
+          "inSec": 0.55,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#14532D",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-9",
+          "kind": "model3d",
+          "name": "b4-pine-9",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 12,
+          "y": 78,
+          "z": 6,
+          "widthPct": 18,
+          "entrance": "slideUp",
+          "inSec": 0.6,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#15803D",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-10",
+          "kind": "model3d",
+          "name": "b4-pine-10",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 88,
+          "y": 78,
+          "z": 6,
+          "widthPct": 18,
+          "entrance": "slideUp",
+          "inSec": 0.65,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#15803D",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-11",
+          "kind": "model3d",
+          "name": "b4-pine-11",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 38,
+          "y": 80,
+          "z": 7,
+          "widthPct": 17,
+          "entrance": "slideUp",
+          "inSec": 0.7,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#16A34A",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-pine-12",
+          "kind": "model3d",
+          "name": "b4-pine-12",
+          "layerRole": "content",
+          "assembly3d": "Lathe3D",
+          "x": 64,
+          "y": 81,
+          "z": 7,
+          "widthPct": 17,
+          "entrance": "slideUp",
+          "inSec": 0.75,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "latheProfile": [
+            {
+              "r": 0.1,
+              "y": -1
+            },
+            {
+              "r": 0.1,
+              "y": -0.55
+            },
+            {
+              "r": 1,
+              "y": -0.55
+            },
+            {
+              "r": 0.15,
+              "y": -0.1
+            },
+            {
+              "r": 0.8,
+              "y": -0.1
+            },
+            {
+              "r": 0.1,
+              "y": 0.35
+            },
+            {
+              "r": 0.55,
+              "y": 0.35
+            },
+            {
+              "r": 0,
+              "y": 1
+            }
+          ],
+          "geometrySegments": 48,
+          "primitiveColor": "#22C55E",
+          "material3d": "pixarSoftClay"
+        },
+        {
+          "id": "b4-fireflies",
+          "kind": "model3d",
+          "name": "b4-fireflies",
+          "layerRole": "content",
+          "assembly3d": "VoxelSwarm3D",
+          "x": 50,
+          "y": 52,
+          "z": 30,
+          "widthPct": 92,
+          "entrance": "none",
+          "inSec": 0.2,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "particleCount": 140,
+          "particleShape3d": "sphere",
+          "particlePalette": [
+            "#FDE68A",
+            "#FACC15"
+          ],
+          "swarmFormation": "vortex",
+          "materialGraph": {
+            "emissive": {
+              "color": "#FDE047",
+              "peak": 1,
+              "rate": "beat"
+            }
+          }
+        },
+        {
+          "id": "b4-cap",
+          "kind": "text",
+          "name": "b4-cap",
+          "layerRole": "content",
+          "text": "Twelve pines, one lathe profile, three depth rows.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 89,
+          "z": 21,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 600,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "inSec": 1.0
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "threeWorld",
+        "preset": "painterlyRidgelines",
+        "stageMood": "emeraldNocturne"
+      }
+    },
+    {
+      "id": "beat-5",
+      "role": "mechanism",
+      "displayName": "Beat 5",
+      "durationSec": 4.2,
+      "transitionOut": "edgeOnOrbitSwap",
+      "camera": {
+        "preset": "isometricLeft",
+        "move": "orbitLeft",
+        "moveAmount": 0.45
+      },
+      "layers": [
+        {
+          "id": "b5-kick",
+          "kind": "text",
+          "name": "b5-kick",
+          "layerRole": "content",
+          "text": "EXTRUDE · COIN WHEELS · EMISSIVE LIGHTS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 10,
+          "z": 21,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "accent",
+          "entrance": "scrambleDecode",
+          "inSec": 0.05
+        },
+        {
+          "id": "b5-title",
+          "kind": "text",
+          "name": "b5-title",
+          "layerRole": "content",
+          "text": "Cars from a ==silhouette.==",
+          "textRole": "title",
+          "x": 50,
+          "y": 17,
+          "z": 20,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "scaleSnapLock",
+          "inSec": 0.1
+        },
+        {
+          "id": "b5-body",
+          "kind": "model3d",
+          "name": "b5-body",
+          "layerRole": "content",
+          "assembly3d": "Extrude3D",
+          "x": 50,
+          "y": 52,
+          "z": 5,
+          "widthPct": 48,
+          "entrance": "slideRight",
+          "inSec": 0.3,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "geometryPathData": "M5 70 L5 55 C5 50 15 48 25 45 L38 28 C42 24 48 22 55 22 L72 22 C78 22 83 26 87 34 L93 46 C97 48 98 52 98 58 L98 70 Z",
+          "extrudeDepth": 0.35,
+          "geometrySegments": 32,
+          "primitiveColor": "#F43F5E",
+          "material3d": "glossyVinylToy",
+          "rot3dY": -20
+        },
+        {
+          "id": "b5-wheel-rear",
+          "kind": "model3d",
+          "name": "b5-wheel-rear",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 36,
+          "y": 68,
+          "z": 7,
+          "widthPct": 10,
+          "entrance": "dropBounce",
+          "inSec": 0.6,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "coin",
+          "primitiveColor": "#111827",
+          "material3d": "brushedMetal",
+          "rot3dY": 90
+        },
+        {
+          "id": "b5-wheel-front",
+          "kind": "model3d",
+          "name": "b5-wheel-front",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 63,
+          "y": 68,
+          "z": 7,
+          "widthPct": 10,
+          "entrance": "dropBounce",
+          "inSec": 0.7,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "coin",
+          "primitiveColor": "#111827",
+          "material3d": "brushedMetal",
+          "rot3dY": 90
+        },
+        {
+          "id": "b5-headlight",
+          "kind": "model3d",
+          "name": "b5-headlight",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 71,
+          "y": 55,
+          "z": 8,
+          "widthPct": 2.6,
+          "entrance": "popSpring",
+          "inSec": 1.0,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "sphere",
+          "primitiveColor": "#FEF08A",
+          "material3d": "frostedGlass",
+          "emissiveColor": "#FEF08A",
+          "emissiveIntensity": 1.6
+        },
+        {
+          "id": "b5-taillight",
+          "kind": "model3d",
+          "name": "b5-taillight",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 28,
+          "y": 57,
+          "z": 8,
+          "widthPct": 2.2,
+          "entrance": "popSpring",
+          "inSec": 1.1,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "sphere",
+          "primitiveColor": "#EF4444",
+          "material3d": "frostedGlass",
+          "emissiveColor": "#EF4444",
+          "emissiveIntensity": 1.4
+        },
+        {
+          "id": "b5-cap",
+          "kind": "text",
+          "name": "b5-cap",
+          "layerRole": "content",
+          "text": "One closed path becomes the body. Four primitives finish the build.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 89,
+          "z": 21,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 600,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "inSec": 1.2
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "perspectiveHorizonGrid",
+        "stageMood": "cyberViolet"
+      }
+    },
+    {
+      "id": "beat-6",
+      "role": "mechanism",
+      "displayName": "Beat 6",
+      "durationSec": 4.2,
+      "transitionOut": "hingedDepthSwing",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "panRight",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b6-kick",
+          "kind": "text",
+          "name": "b6-kick",
+          "layerRole": "content",
+          "text": "CUSTOM RIG · 4 JOINTS · 10 PARTS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 10,
+          "z": 21,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "accent",
+          "entrance": "scrambleDecode",
+          "inSec": 0.05
+        },
+        {
+          "id": "b6-title",
+          "kind": "text",
+          "name": "b6-title",
+          "layerRole": "content",
+          "text": "Characters from ==joints.==",
+          "textRole": "title",
+          "x": 50,
+          "y": 17,
+          "z": 20,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordStagger",
+          "inSec": 0.1
+        },
+        {
+          "id": "b6-halo",
+          "kind": "model3d",
+          "name": "b6-halo",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 50,
+          "y": 56,
+          "z": 2,
+          "widthPct": 40,
+          "entrance": "scaleSnapLock",
+          "inSec": 0.1,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "torus",
+          "primitiveColor": "#FF4F81",
+          "material3d": "glossyVinylToy",
+          "emissiveColor": "#FF4F81",
+          "emissiveIntensity": 0.8,
+          "materialGraph": {
+            "emissive": {
+              "color": "#FF4F81",
+              "peak": 1,
+              "rate": "beat"
+            }
+          }
+        },
+        {
+          "id": "b6-hero",
+          "kind": "rig_anchor",
+          "name": "Chibi Hero",
+          "x": 50,
+          "y": 60,
+          "widthPct": 30,
+          "z": 8,
+          "inSec": 0.3,
+          "rig": {
+            "rigId": "chibi-hero",
+            "dimension": "3d",
+            "poseId": "wave",
+            "clipId": "wave-loop",
+            "jointAngles": {}
+          }
+        },
+        {
+          "id": "b6-cap",
+          "kind": "text",
+          "name": "b6-cap",
+          "layerRole": "content",
+          "text": "A skeleton, ten parts, one pose and one clip. The engine stamps the rest.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 89,
+          "z": 21,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 600,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "inSec": 1.0
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "shader",
+        "preset": "auroraCurtains",
+        "stageMood": "cyberViolet"
+      }
+    },
+    {
+      "id": "beat-7",
+      "role": "rule",
+      "displayName": "Beat 7",
+      "durationSec": 4.2,
+      "transitionOut": "focusRackDissolve",
+      "camera": {
+        "preset": "isometricRight",
+        "move": "dollyZoom",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b7-kick",
+          "kind": "text",
+          "name": "b7-kick",
+          "layerRole": "content",
+          "text": "BLOCKS · PHYSICS SETTLE · SPLINE PICKUP",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 10,
+          "z": 21,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "accent",
+          "entrance": "scrambleDecode",
+          "inSec": 0.05
+        },
+        {
+          "id": "b7-title",
+          "kind": "text",
+          "name": "b7-title",
+          "layerRole": "content",
+          "text": "A game scene in ==one beat.==",
+          "textRole": "title",
+          "x": 50,
+          "y": 17,
+          "z": 20,
+          "widthPct": 86,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "scaleSnapLock",
+          "inSec": 0.1
+        },
+        {
+          "id": "b7-step-1",
+          "kind": "model3d",
+          "name": "b7-step-1",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 26,
+          "y": 76,
+          "z": 4,
+          "widthPct": 13,
+          "entrance": "dropBounce",
+          "inSec": 0.2,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "roundedCube",
+          "primitiveColor": "#A78BFA",
+          "material3d": "pixarSoftClay",
+          "bevelRadius": 0.2
+        },
+        {
+          "id": "b7-step-2",
+          "kind": "model3d",
+          "name": "b7-step-2",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 38,
+          "y": 69,
+          "z": 5,
+          "widthPct": 13,
+          "entrance": "dropBounce",
+          "inSec": 0.32,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "roundedCube",
+          "primitiveColor": "#8B5CF6",
+          "material3d": "pixarSoftClay",
+          "bevelRadius": 0.2
+        },
+        {
+          "id": "b7-step-3",
+          "kind": "model3d",
+          "name": "b7-step-3",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 50,
+          "y": 62,
+          "z": 6,
+          "widthPct": 13,
+          "entrance": "dropBounce",
+          "inSec": 0.44,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "roundedCube",
+          "primitiveColor": "#7C3AED",
+          "material3d": "pixarSoftClay",
+          "bevelRadius": 0.2
+        },
+        {
+          "id": "b7-step-4",
+          "kind": "model3d",
+          "name": "b7-step-4",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 62,
+          "y": 55,
+          "z": 7,
+          "widthPct": 13,
+          "entrance": "dropBounce",
+          "inSec": 0.56,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "roundedCube",
+          "primitiveColor": "#6D28D9",
+          "material3d": "pixarSoftClay",
+          "bevelRadius": 0.2
+        },
+        {
+          "id": "b7-rubble",
+          "kind": "model3d",
+          "name": "b7-rubble",
+          "layerRole": "content",
+          "assembly3d": "VoxelSwarm3D",
+          "x": 72,
+          "y": 74,
+          "z": 3,
+          "widthPct": 40,
+          "entrance": "none",
+          "inSec": 0.4,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "particleCount": 120,
+          "particleShape3d": "cube",
+          "particlePalette": [
+            "#FACC15",
+            "#5EEAD4",
+            "#F43F5E"
+          ],
+          "swarmFormation": "physicsSettle"
+        },
+        {
+          "id": "b7-portal",
+          "kind": "model3d",
+          "name": "b7-portal",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 78,
+          "y": 44,
+          "z": 6,
+          "widthPct": 18,
+          "entrance": "elasticPop",
+          "inSec": 0.9,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "torus",
+          "primitiveColor": "#5EEAD4",
+          "material3d": "glossyVinylToy",
+          "emissiveColor": "#5EEAD4",
+          "emissiveIntensity": 1.0,
+          "materialGraph": {
+            "emissive": {
+              "color": "#5EEAD4",
+              "peak": 1,
+              "rate": "bar"
+            }
+          }
+        },
+        {
+          "id": "b7-coin",
+          "kind": "model3d",
+          "name": "b7-coin",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 50,
+          "y": 48,
+          "z": 12,
+          "widthPct": 9,
+          "entrance": "popSpring",
+          "inSec": 0.6,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "coin",
+          "primitiveColor": "#FACC15",
+          "material3d": "brushedMetal",
+          "spinSpeed": 1.2,
+          "faceDecals": {
+            "front": {
+              "kind": "text",
+              "text": "M2M",
+              "color": "#111208",
+              "scale": 0.55
+            }
+          },
+          "splinePath3dPoints": [
+            {
+              "x": -1.5,
+              "y": -0.5,
+              "z": 0
+            },
+            {
+              "x": -0.5,
+              "y": 0.8,
+              "z": 0.5
+            },
+            {
+              "x": 0.8,
+              "y": 0.3,
+              "z": -0.5
+            },
+            {
+              "x": 1.6,
+              "y": 1.0,
+              "z": 0
+            }
+          ],
+          "splinePath3dDurationSec": 3.2
+        },
+        {
+          "id": "b7-cap",
+          "kind": "text",
+          "name": "b7-cap",
+          "layerRole": "content",
+          "text": "Stairs, portal, collectible and rubble. All bounded, all deterministic.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 89,
+          "z": 21,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 600,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "inSec": 1.2
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "threeWorld",
+        "preset": "voxelSteps",
+        "stageMood": "midnightNavy"
+      }
+    },
+    {
+      "id": "beat-8",
+      "role": "consequence",
+      "displayName": "Beat 8",
+      "durationSec": 4.2,
+      "transitionOut": "softScaleThrough",
+      "camera": {
+        "preset": "macroCursorZoom",
+        "move": "pushIn",
+        "moveAmount": 0.5
+      },
+      "layers": [
+        {
+          "id": "b8-kick",
+          "kind": "text",
+          "name": "b8-kick",
+          "layerRole": "content",
+          "text": "EXTRUDE · TUBES · BEAT-LOCKED EMISSIVE",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 10,
+          "z": 21,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "accent",
+          "entrance": "scrambleDecode",
+          "inSec": 0.05
+        },
+        {
+          "id": "b8-title",
+          "kind": "text",
+          "name": "b8-title",
+          "layerRole": "content",
+          "text": "Even ==organ systems.==",
+          "textRole": "title",
+          "x": 50,
+          "y": 17,
+          "z": 20,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "letterWave",
+          "inSec": 0.1
+        },
+        {
+          "id": "b8-artery",
+          "kind": "model3d",
+          "name": "b8-artery",
+          "layerRole": "content",
+          "assembly3d": "Tube3D",
+          "x": 58,
+          "y": 36,
+          "z": 6,
+          "widthPct": 12,
+          "entrance": "slideDown",
+          "inSec": 0.5,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "tubePoints": [
+            {
+              "x": 0,
+              "y": -0.9,
+              "z": 0
+            },
+            {
+              "x": 0.3,
+              "y": 0,
+              "z": 0
+            },
+            {
+              "x": 0.8,
+              "y": 0.4,
+              "z": 0
+            },
+            {
+              "x": 0.95,
+              "y": -0.2,
+              "z": 0
+            }
+          ],
+          "tubeRadius": 0.12,
+          "geometrySegments": 24,
+          "primitiveColor": "#EF4444",
+          "material3d": "glossyVinylToy"
+        },
+        {
+          "id": "b8-vein",
+          "kind": "model3d",
+          "name": "b8-vein",
+          "layerRole": "content",
+          "assembly3d": "Tube3D",
+          "x": 42,
+          "y": 36,
+          "z": 6,
+          "widthPct": 12,
+          "entrance": "slideDown",
+          "inSec": 0.6,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "tubePoints": [
+            {
+              "x": 0,
+              "y": -0.9,
+              "z": 0
+            },
+            {
+              "x": -0.3,
+              "y": 0,
+              "z": 0
+            },
+            {
+              "x": -0.8,
+              "y": 0.4,
+              "z": 0
+            },
+            {
+              "x": -0.95,
+              "y": -0.2,
+              "z": 0
+            }
+          ],
+          "tubeRadius": 0.12,
+          "geometrySegments": 24,
+          "primitiveColor": "#3B82F6",
+          "material3d": "glossyVinylToy"
+        },
+        {
+          "id": "b8-heart",
+          "kind": "model3d",
+          "name": "b8-heart",
+          "layerRole": "content",
+          "assembly3d": "Extrude3D",
+          "x": 50,
+          "y": 57,
+          "z": 5,
+          "widthPct": 30,
+          "entrance": "elasticPop",
+          "inSec": 0.2,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "geometryPathData": "M50 88 C10 58 5 30 25 18 C38 10 48 18 50 28 C52 18 62 10 75 18 C95 30 90 58 50 88 Z",
+          "extrudeDepth": 0.4,
+          "geometrySegments": 32,
+          "primitiveColor": "#EF4444",
+          "material3d": "glossyVinylToy",
+          "loopMotion": "pulseBreath",
+          "loopSpeed": 1.0,
+          "materialGraph": {
+            "emissive": {
+              "color": "#FF3B5C",
+              "peak": 0.9,
+              "rate": "beat"
+            }
+          }
+        },
+        {
+          "id": "b8-bpm",
+          "kind": "metric",
+          "name": "BPM metric",
+          "layerRole": "content",
+          "metricValue": "120 BPM",
+          "metricLabel": "PULSE LOCKED TO THE MUSIC GRID",
+          "countUp": true,
+          "x": 50,
+          "y": 84,
+          "z": 22,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 6.2,
+          "fontWeight": 800,
+          "colorTone": "accent",
+          "entrance": "popSpring",
+          "inSec": 0.9
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "shader",
+        "preset": "volumetricGodRays",
+        "stageMood": "crimsonNoir"
+      }
+    },
+    {
+      "id": "beat-9",
+      "role": "consequence",
+      "displayName": "Beat 9",
+      "durationSec": 4.8,
+      "transitionOut": "worldCameraContinuous",
+      "camera": {
+        "preset": "orbitSweep",
+        "move": "static",
+        "moveAmount": 0.0,
+        "splinePoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "z": 9
+          },
+          {
+            "x": 4,
+            "y": 2,
+            "z": 6
+          },
+          {
+            "x": 0,
+            "y": 4,
+            "z": 4
+          },
+          {
+            "x": -4,
+            "y": 1,
+            "z": 6
+          },
+          {
+            "x": 0,
+            "y": 0,
+            "z": 8
+          }
+        ]
+      },
+      "layers": [
+        {
+          "id": "b9-kick",
+          "kind": "text",
+          "name": "b9-kick",
+          "layerRole": "content",
+          "text": "MASSIVE TIER · SPLINE CAMERA · SPLAT ATMOSPHERE",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 10,
+          "z": 21,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "accent",
+          "entrance": "scrambleDecode",
+          "inSec": 0.05
+        },
+        {
+          "id": "b9-swarm",
+          "kind": "model3d",
+          "name": "b9-swarm",
+          "layerRole": "content",
+          "assembly3d": "VoxelSwarm3D",
+          "x": 50,
+          "y": 50,
+          "z": 2,
+          "widthPct": 92,
+          "entrance": "none",
+          "inSec": 0,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "particleTier": "massive",
+          "particleCount": 60000,
+          "particleShape3d": "cube",
+          "particlePalette": [
+            "#5EEAD4",
+            "#A78BFA",
+            "#FACC15",
+            "#F43F5E"
+          ],
+          "swarmFormation": "spiral",
+          "formationProgress": 1
+        },
+        {
+          "id": "b9-metric",
+          "kind": "metric",
+          "name": "Particle metric",
+          "layerRole": "content",
+          "metricValue": "60,000",
+          "metricLabel": "INSTANCED PARTICLES, ONE BEAT",
+          "countUp": true,
+          "x": 50,
+          "y": 50,
+          "z": 24,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 10,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "popSpring",
+          "inSec": 0.6
+        },
+        {
+          "id": "b9-title",
+          "kind": "text",
+          "name": "b9-title",
+          "layerRole": "content",
+          "text": "Now push it ==past== the limit.",
+          "textRole": "title",
+          "x": 50,
+          "y": 84,
+          "z": 24,
+          "widthPct": 86,
+          "align": "center",
+          "fontSizeMu": 5.8,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordStagger",
+          "inSec": 1.2
+        }
+      ],
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "threeWorld",
+        "preset": "orbitalRings3D",
+        "stageMood": "cyberViolet"
+      }
+    },
+    {
+      "id": "beat-10",
+      "role": "cta",
+      "displayName": "Beat 10",
+      "durationSec": 4.0,
+      "camera": {
+        "preset": "heroTiltReveal",
+        "move": "pullOut",
+        "moveAmount": 0.45
+      },
+      "layers": [
+        {
+          "id": "b10-hero",
+          "kind": "text",
+          "name": "b10-hero",
+          "layerRole": "content",
+          "text": "Draw ==anything.== Ship light.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 22,
+          "z": 22,
+          "widthPct": 88,
+          "align": "center",
+          "fontSizeMu": 7.2,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "scaleSnapLock",
+          "inSec": 0.1
+        },
+        {
+          "id": "b10-coin",
+          "kind": "model3d",
+          "name": "b10-coin",
+          "layerRole": "content",
+          "assembly3d": "Primitive3D",
+          "x": 50,
+          "y": 44,
+          "z": 6,
+          "widthPct": 14,
+          "entrance": "popSpring",
+          "inSec": 0.4,
+          "entranceDurationSec": 0.7,
+          "castShadow3d": true,
+          "primitiveShape": "coin",
+          "primitiveColor": "#5EEAD4",
+          "material3d": "brushedMetal",
+          "spinSpeed": 1.0,
+          "faceDecals": {
+            "front": {
+              "kind": "text",
+              "text": "M2M",
+              "color": "#0B0F1A",
+              "scale": 0.55
+            }
+          }
+        },
+        {
+          "id": "b10-pill-1-bg",
+          "kind": "vector",
+          "name": "Pill TREES background",
+          "layerRole": "component",
+          "groupId": "g-pill-trees",
+          "vectorPrimitive": "capsule",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#5EEAD4"
+          },
+          "x": 16,
+          "y": 68,
+          "z": 8,
+          "widthPct": 17,
+          "heightScale": 0.55,
+          "entrance": "dropBounce",
+          "inSec": 0.7
+        },
+        {
+          "id": "b10-pill-1-txt",
+          "kind": "text",
+          "name": "Pill TREES label",
+          "layerRole": "component",
+          "groupId": "g-pill-trees",
+          "text": "TREES",
+          "textRole": "monoLabel",
+          "x": 16,
+          "y": 68,
+          "z": 12,
+          "widthPct": 15,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#0B0F1A",
+          "entrance": "dropBounce",
+          "inSec": 0.75
+        },
+        {
+          "id": "b10-pill-2-bg",
+          "kind": "vector",
+          "name": "Pill CARS background",
+          "layerRole": "component",
+          "groupId": "g-pill-cars",
+          "vectorPrimitive": "capsule",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#A78BFA"
+          },
+          "x": 38,
+          "y": 68,
+          "z": 8,
+          "widthPct": 17,
+          "heightScale": 0.55,
+          "entrance": "dropBounce",
+          "inSec": 0.82
+        },
+        {
+          "id": "b10-pill-2-txt",
+          "kind": "text",
+          "name": "Pill CARS label",
+          "layerRole": "component",
+          "groupId": "g-pill-cars",
+          "text": "CARS",
+          "textRole": "monoLabel",
+          "x": 38,
+          "y": 68,
+          "z": 12,
+          "widthPct": 15,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#0B0F1A",
+          "entrance": "dropBounce",
+          "inSec": 0.87
+        },
+        {
+          "id": "b10-pill-3-bg",
+          "kind": "vector",
+          "name": "Pill FRUIT background",
+          "layerRole": "component",
+          "groupId": "g-pill-fruit",
+          "vectorPrimitive": "capsule",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FACC15"
+          },
+          "x": 62,
+          "y": 68,
+          "z": 8,
+          "widthPct": 17,
+          "heightScale": 0.55,
+          "entrance": "dropBounce",
+          "inSec": 0.94
+        },
+        {
+          "id": "b10-pill-3-txt",
+          "kind": "text",
+          "name": "Pill FRUIT label",
+          "layerRole": "component",
+          "groupId": "g-pill-fruit",
+          "text": "FRUIT",
+          "textRole": "monoLabel",
+          "x": 62,
+          "y": 68,
+          "z": 12,
+          "widthPct": 15,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#0B0F1A",
+          "entrance": "dropBounce",
+          "inSec": 0.99
+        },
+        {
+          "id": "b10-pill-4-bg",
+          "kind": "vector",
+          "name": "Pill WORLDS background",
+          "layerRole": "component",
+          "groupId": "g-pill-worlds",
+          "vectorPrimitive": "capsule",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F43F5E"
+          },
+          "x": 84,
+          "y": 68,
+          "z": 8,
+          "widthPct": 17,
+          "heightScale": 0.55,
+          "entrance": "dropBounce",
+          "inSec": 1.06
+        },
+        {
+          "id": "b10-pill-4-txt",
+          "kind": "text",
+          "name": "Pill WORLDS label",
+          "layerRole": "component",
+          "groupId": "g-pill-worlds",
+          "text": "WORLDS",
+          "textRole": "monoLabel",
+          "x": 84,
+          "y": 68,
+          "z": 12,
+          "widthPct": 15,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#0B0F1A",
+          "entrance": "dropBounce",
+          "inSec": 1.1099999999999999
+        },
+        {
+          "id": "b10-cap",
+          "kind": "text",
+          "name": "b10-cap",
+          "layerRole": "content",
+          "text": "Recipes in. Worlds out. Light enough for any phone.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 89,
+          "z": 21,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 600,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "inSec": 1.4
+        }
+      ]
+    }
+  ]
+}

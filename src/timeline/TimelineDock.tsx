@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { ArrowLeft, ArrowRight, Copy, Music, Plus, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { renderMasterMixBuffer } from '../audio/musicAndMixEngine';
-import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
+import { computeBeatReadTimeFloorSec, lintMotionDoc } from '../ops/lintMotionDoc';
+import { countFixableIssues, fixPromptFor, lintLinesFromQa } from '../ops/autoRepair';
 import { useStudioStore } from '../store/studioStore';
 import type { BeatNode } from '../types/motionDoc';
 
@@ -39,6 +40,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
   const deleteSelectedBeat = useStudioStore((s) => s.deleteSelectedBeat);
   const moveSelectedBeat = useStudioStore((s) => s.moveSelectedBeat);
   const autoFixReadTimeFloors = useStudioStore((s) => s.autoFixReadTimeFloors);
+  const fixQaIssues = useStudioStore((s) => s.fixQaIssues);
+  const activeDoc = useStudioStore((s) => s.activeProject?.doc);
+  // Count of what "Fix N issues" will change. Recomputed only when the document changes.
+  const fixableCount = useMemo(() => (activeDoc ? countFixableIssues(activeDoc) : 0), [activeDoc]);
+  const qaLines = useMemo(() => (activeDoc ? lintLinesFromQa(lintMotionDoc(activeDoc)) : []), [activeDoc]);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const qaReport = useStudioStore((s) => s.qaReport);
 
@@ -188,6 +194,28 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
               title="Auto-heal beat read-time floors & spatial bounds"
             >
               <Sparkles size={12} /> Auto-Heal
+            </button>
+          )}
+          {fixableCount > 0 && (
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ height: '27px', padding: '0 8px', fontSize: '11px', color: 'var(--m2m-warn)', borderColor: 'var(--m2m-warn)' }}
+              onClick={fixQaIssues}
+              title="Fix the QA issues the repair pipeline can change: asset names, camera runs, reading time, overlaps, safe zone. Undo restores the film."
+            >
+              <Sparkles size={12} /> Fix {fixableCount} issue{fixableCount === 1 ? '' : 's'}
+            </button>
+          )}
+          {qaLines.length > 0 && (
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ height: '27px', padding: '0 8px', fontSize: '11px' }}
+              onClick={() => { void navigator.clipboard?.writeText(fixPromptFor(qaLines)); }}
+              title="Copy the QA notes as a prompt. Paste it into any AI with the file to get a corrected JSON back."
+            >
+              <Copy size={12} /> Copy fix prompt
             </button>
           )}
           <button
