@@ -27,6 +27,7 @@ import {
 } from '../types/motionDoc';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { BrandSetupModal } from './BrandSetupModal';
+import { BrandLogo } from './LlmGuideModal';
 import { TrashBinSection } from './SettingsScreen';
 
 export type HubTabId = 'projects' | 'templates';
@@ -295,11 +296,7 @@ export const ProjectsHub: React.FC = () => {
             overflow: 'hidden',
           }}
         >
-          <img
-            src="/brands/m2/logo-gradient.png"
-            alt="M2M Studio"
-            style={{ height: '24px', width: 'auto', objectFit: 'contain', flexShrink: 0 }}
-          />
+          <BrandLogo alt="M2M Studio" style={{ height: '24px' }} />
           <span
             style={{
               fontSize: '15px',

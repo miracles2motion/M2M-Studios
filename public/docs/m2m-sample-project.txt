@@ -1,0 +1,406 @@
+{
+  "title": "Pocket Launch — Sample Film",
+  "templateId": "blank",
+  "renderMode": "2.5dSpatial",
+  "format": {
+    "aspectRatio": "1:1",
+    "resolutionTier": "1080p",
+    "fps": 30
+  },
+  "background": {
+    "family": "grid",
+    "preset": "swissHairlineGrid",
+    "stageMood": "warmPaper"
+  },
+  "typography": {
+    "archetype": "precisionGrotesk",
+    "entranceMode": "wordBlurRise"
+  },
+  "audio": {
+    "sfxEnabled": true,
+    "soundPack": "warmTactile",
+    "musicEnabled": true,
+    "musicBed": "warmPulse",
+    "musicVolume": 0.32,
+    "voiceoverEnabled": true,
+    "ttsVoice": "nova",
+    "voiceStyle": "energetic"
+  },
+  "brandKit": {
+    "id": "custom",
+    "name": "Pocket Launch",
+    "accent": "#84CC16",
+    "secondary": "#FACC15",
+    "inkDark": "#111208",
+    "inkLight": "#FAFAF5",
+    "paperWarm": "#F6F4EC",
+    "stageDark": "#0C0E08",
+    "warningAmber": "#D97706"
+  },
+  "watermark": {
+    "enabled": true,
+    "tier": "free",
+    "position": "bottomRight",
+    "opacity": 0.68
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "displayName": "Hook — the promise",
+      "durationSec": 3.5,
+      "layout": "solo",
+      "isHero": true,
+      "transitionOut": "blurCrossfade",
+      "voiceoverLine": "Every film starts as a single idea.",
+      "camera": {
+        "preset": "frontClean",
+        "move": "pushIn",
+        "moveAmount": 0.45
+      },
+      "layers": [
+        {
+          "id": "b1-kicker",
+          "kind": "text",
+          "name": "Kicker",
+          "layerRole": "content",
+          "text": "M2M FIELD NOTES — 001",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 22,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 2.2,
+          "fontWeight": 700,
+          "colorTone": "secondary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b1-highlight",
+          "kind": "shape",
+          "name": "Lime highlight bar",
+          "layerRole": "component",
+          "groupId": "g-hero",
+          "shapeKind": "highlightBlock",
+          "fillMode": "solid",
+          "x": 50,
+          "y": 40,
+          "z": 4,
+          "widthPct": 64,
+          "heightScale": 0.8,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.15
+        },
+        {
+          "id": "b1-hero",
+          "kind": "text",
+          "name": "Hero headline",
+          "layerRole": "component",
+          "groupId": "g-hero",
+          "text": "Ideas become films.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 40,
+          "z": 12,
+          "widthPct": 78,
+          "align": "center",
+          "fontSizeMu": 8.2,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordStagger",
+          "delaySec": 0.2
+        },
+        {
+          "id": "b1-sub",
+          "kind": "text",
+          "name": "Subtitle",
+          "layerRole": "content",
+          "text": "A tiny sample project that shows the shape of a real M2M film.",
+          "textRole": "subtitle",
+          "x": 50,
+          "y": 60,
+          "z": 10,
+          "widthPct": 66,
+          "align": "center",
+          "fontSizeMu": 3.4,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.55
+        }
+      ]
+    },
+    {
+      "id": "beat-2",
+      "role": "mechanism",
+      "displayName": "Mechanism — how it works",
+      "durationSec": 4,
+      "layout": "stack",
+      "transitionOut": "verticalEditorialPush",
+      "voiceoverLine": "Three passes turn a rough prompt into a finished cut.",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "panRight",
+        "moveAmount": 0.4
+      },
+      "layers": [
+        {
+          "id": "b2-title",
+          "kind": "text",
+          "name": "Beat title",
+          "layerRole": "content",
+          "text": "Three passes, one film.",
+          "textRole": "title",
+          "x": 50,
+          "y": 20,
+          "z": 10,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b2-bars",
+          "kind": "widget",
+          "name": "Pass progress bars",
+          "layerRole": "content",
+          "widgetKind": "BarGrowth",
+          "widgetTitle": "PASSES COMPLETE",
+          "widgetData": {
+            "items": [
+              "Draft",
+              "Design",
+              "Polish"
+            ],
+            "values": [
+              40,
+              75,
+              100
+            ]
+          },
+          "x": 50,
+          "y": 52,
+          "z": 14,
+          "widthPct": 68,
+          "cardChrome": "solid",
+          "entrance": "popSpring",
+          "delaySec": 0.35
+        },
+        {
+          "id": "b2-caption",
+          "kind": "text",
+          "name": "Caption",
+          "layerRole": "content",
+          "text": "Draft the story. Design the frames. Polish the motion.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 3,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.7
+        }
+      ]
+    },
+    {
+      "id": "beat-3",
+      "role": "mechanism",
+      "displayName": "Proof — the number",
+      "durationSec": 4,
+      "layout": "stack",
+      "transitionOut": "focusRackDissolve",
+      "voiceoverLine": "One hundred thousand dollars, counted live on screen.",
+      "camera": {
+        "preset": "isometricLeft",
+        "move": "orbitLeft",
+        "moveAmount": 0.5
+      },
+      "layers": [
+        {
+          "id": "b3-metric",
+          "kind": "metric",
+          "name": "Prize metric",
+          "layerRole": "content",
+          "metricValue": "$100,000+",
+          "metricLabel": "IN PRIZES — COUNTED LIVE",
+          "countUp": true,
+          "x": 50,
+          "y": 34,
+          "z": 14,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 10,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "popSpring",
+          "delaySec": 0.1
+        },
+        {
+          "id": "b3-pill-a-bg",
+          "kind": "vector",
+          "name": "Pill Code background",
+          "layerRole": "component",
+          "groupId": "g-pill-code",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111208"
+          },
+          "x": 36,
+          "y": 62,
+          "z": 8,
+          "widthPct": 26,
+          "heightScale": 0.62,
+          "entrance": "dropBounce",
+          "delaySec": 0.45
+        },
+        {
+          "id": "b3-pill-a-txt",
+          "kind": "text",
+          "name": "Pill Code label",
+          "layerRole": "component",
+          "groupId": "g-pill-code",
+          "text": "CODE",
+          "textRole": "monoLabel",
+          "x": 36,
+          "y": 62,
+          "z": 12,
+          "widthPct": 24,
+          "align": "center",
+          "fontSizeMu": 2.6,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#FAFAF5",
+          "entrance": "dropBounce",
+          "delaySec": 0.5
+        },
+        {
+          "id": "b3-pill-b-bg",
+          "kind": "vector",
+          "name": "Pill Design background",
+          "layerRole": "component",
+          "groupId": "g-pill-design",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#84CC16"
+          },
+          "x": 64,
+          "y": 62,
+          "z": 8,
+          "widthPct": 26,
+          "heightScale": 0.62,
+          "entrance": "dropBounce",
+          "delaySec": 0.6
+        },
+        {
+          "id": "b3-pill-b-txt",
+          "kind": "text",
+          "name": "Pill Design label",
+          "layerRole": "component",
+          "groupId": "g-pill-design",
+          "text": "DESIGN",
+          "textRole": "monoLabel",
+          "x": 64,
+          "y": 62,
+          "z": 12,
+          "widthPct": 24,
+          "align": "center",
+          "fontSizeMu": 2.6,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#111208",
+          "entrance": "dropBounce",
+          "delaySec": 0.65
+        }
+      ]
+    },
+    {
+      "id": "beat-4",
+      "role": "cta",
+      "displayName": "CTA — closing call",
+      "durationSec": 3.5,
+      "layout": "cta",
+      "isHero": true,
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "Make yours tonight. The clock is already running.",
+      "camera": {
+        "preset": "heroTiltReveal",
+        "move": "pullOut",
+        "moveAmount": 0.45
+      },
+      "layers": [
+        {
+          "id": "b4-hero",
+          "kind": "text",
+          "name": "Closing headline",
+          "layerRole": "content",
+          "text": "Make yours.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 26,
+          "z": 12,
+          "widthPct": 76,
+          "align": "center",
+          "fontSizeMu": 8.6,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b4-countdown",
+          "kind": "widget",
+          "name": "Submission countdown",
+          "layerRole": "content",
+          "widgetKind": "CountdownTimer",
+          "widgetTitle": "SUBMISSIONS CLOSE IN",
+          "widgetData": {
+            "values": [
+              2,
+              4,
+              30,
+              0
+            ]
+          },
+          "x": 50,
+          "y": 55,
+          "z": 14,
+          "widthPct": 62,
+          "cardChrome": "solid",
+          "entrance": "focusPull",
+          "delaySec": 0.35
+        },
+        {
+          "id": "b4-caption",
+          "kind": "text",
+          "name": "Closing caption",
+          "layerRole": "content",
+          "text": "Open M2M Studio, choose Import JSON, and press play.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 10,
+          "widthPct": 70,
+          "align": "center",
+          "fontSizeMu": 3,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.65
+        }
+      ]
+    }
+  ]
+}

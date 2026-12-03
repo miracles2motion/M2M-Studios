@@ -41,6 +41,7 @@ import { TimelineDock } from '../timeline/TimelineDock';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { SHEET_PEEK_PX, clampSheetHeight, nearestSheetSnap, sheetSnapHeightPx } from './sheetSnap';
 import { triggerCommandPaletteOpen } from './CommandPaletteModal';
+import { BrandLogo } from './LlmGuideModal';
 import { ExportFlightModal } from './ExportFlightModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 
@@ -240,11 +241,7 @@ export const StudioEditor: React.FC = () => {
               <ArrowLeft size={14} /> Projects
             </button>
 
-            <img
-              src="/brands/m2/logo-gradient.png"
-              alt="M2"
-              style={{ height: '21px', width: 'auto', objectFit: 'contain', flexShrink: 0 }}
-            />
+            <BrandLogo alt="M2" style={{ height: '21px' }} />
 
             <span
               className="m2m-badge m2m-mono"
@@ -493,11 +490,7 @@ export const StudioEditor: React.FC = () => {
             >
               <ArrowLeft size={14} /> Projects
             </button>
-            <img
-              src="/brands/m2/logo-gradient.png"
-              alt="M2"
-              style={{ height: '19px', width: 'auto', flexShrink: 0 }}
-            />
+            <BrandLogo alt="M2" style={{ height: '19px' }} />
             <span className="m2m-badge m2m-mono" style={{ fontSize: '9.5px', padding: '2px 6px', flexShrink: 0 }}>
               {M2M_ENGINE_VERSION}
             </span>
@@ -696,7 +689,7 @@ export const StudioEditor: React.FC = () => {
             >
               <ArrowLeft size={14} />
             </button>
-            <img src="/brands/m2/logo-gradient.png" alt="M2" style={{ height: '16px', width: 'auto' }} />
+            <BrandLogo alt="M2" style={{ height: '16px' }} />
             <span className="m2m-badge m2m-mono" style={{ fontSize: '9px', padding: '1px 5px', flexShrink: 0 }}>
               {M2M_ENGINE_VERSION}
             </span>
@@ -910,7 +903,7 @@ export const StudioEditor: React.FC = () => {
           >
             <ArrowLeft size={15} />
           </button>
-          <img src="/brands/m2/logo-gradient.png" alt="M2" style={{ height: '18px', width: 'auto' }} />
+          <BrandLogo alt="M2" style={{ height: '18px' }} />
           <span
             className="m2m-badge m2m-mono"
             title={M2M_VERSION_TOOLTIP}

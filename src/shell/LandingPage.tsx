@@ -25,6 +25,7 @@ import { useStudioStore } from '../store/studioStore';
 import { resolvePixelDimensions, type AspectRatio } from '../types/motionDoc';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { triggerCommandPaletteOpen } from './CommandPaletteModal';
+import { BrandLogo } from './LlmGuideModal';
 
 const HERO_PROMPT_SUGGESTIONS: Array<{ label: string; aspect: AspectRatio; prompt: string }> = [
   {
@@ -134,11 +135,7 @@ export const LandingPage: React.FC = () => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-          <img
-            src="/brands/m2/logo-gradient.png"
-            alt="M2"
-            style={{ height: '24px', width: 'auto', objectFit: 'contain', flexShrink: 0 }}
-          />
+          <BrandLogo alt="M2" style={{ height: '24px' }} />
           <span
             style={{
               fontWeight: 800,
@@ -852,11 +849,7 @@ export const LandingPage: React.FC = () => {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <img
-              src="/brands/m2/logo-gradient.png"
-              alt="M2"
-              style={{ height: '18px', width: 'auto', objectFit: 'contain' }}
-            />
+            <BrandLogo alt="M2" style={{ height: '18px' }} />
             <span>
               M2M Studio · Local-First IndexedDB · Direct Browser BYOK · Press{' '}
               <span className="m2m-mono">⌘K</span> anywhere

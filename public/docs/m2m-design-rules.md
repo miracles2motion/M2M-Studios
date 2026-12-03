@@ -1,0 +1,125 @@
+# M2M Studio — Design Rules for AI Authors (quality gates)
+
+A film that merely *validates* can still look poor. These are the rules that
+separate a designed M2M film from a pile of layers. M2M enforces several of
+them automatically (layout repair, motion floors, narration sanitising), but
+a film authored to these rules arrives already good.
+
+Spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md ·
+Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+
+---
+
+## 1. Story shape
+
+- 6–16 beats for a 30–60s film; 4–8 layers per beat.
+- Beat roles in arc order: `hook` → `premise` → `mechanism`/`rule` →
+  `consequence` → `cta`. One idea per beat; one hero element per beat.
+- Beat durations: 2.8–4.5s. With narration, duration ≈ spoken words ÷ 2.5
+  (+0.4s breathing room). Total should match the human's requested runtime.
+
+## 2. Narration integrity (hard rule)
+
+- `voiceoverLine` contains **spoken words only** — the exact sentence a human
+  would say aloud. Never production notes: no "Music only, no voiceover",
+  no "On-screen text: …", no "[beat]", no camera directions.
+- Music-only film → every `voiceoverLine` empty **and**
+  `audio.voiceoverEnabled: false`. (M2M strips note-like lines and switches
+  the voice off when nothing speakable remains; author it correctly instead.)
+- Narrated film → `audio.voiceoverEnabled: true`, one natural sentence per
+  beat (two short ones max), written for the ear, under 320 chars.
+
+## 3. Camera variety (hard rule)
+
+- Exactly **one** `camera.move` per beat. Vary across the film: never the
+  same move 3 beats in a row; no single move on more than half the beats.
+- Good rhythm for 8 beats: pushIn, panRight, pushIn, orbitLeft, tiltUp,
+  panRight, pullOut, pull-out-into-CTA… Use `static` sparingly (a held beat
+  before a reveal is a real choice; all-static is not).
+- Match move to content: `macroCursorZoom`/`pushIn` for detail,
+  `orbitLeft/Right` for 3D, `whipPan…` via `transitionOut` for energy.
+
+## 4. Entrances & motion
+
+- Vary entrances; never stamp the same entrance on every layer. Suggested
+  grammar: headlines `wordStagger`/`wordBlurRise`/`editorialMaskSlide`;
+  metrics `popSpring`; cards `scaleSnapLock`/`focusPull`; pills
+  `dropBounce` (sparingly — it is loud); type-led beats `typewriter` or
+  `scrambleDecode`; a word to emphasise gets `highlightSweep`.
+- Stagger with `delaySec` in reading order (steps of 0.12–0.25s). Big builds
+  (6+ layers) deserve two entrance families, not one repeated stamp.
+- Give hero objects a gentle `loopMotion` (`floatIdle`, `pulseBreath`) only
+  when the beat holds still; busy beats stay clean. Motion within a beat can
+  also use `motionTarget` drift or explicit `motionKeyframes` (spec §5).
+
+## 5. Numbers must move
+
+- Hero numbers are `metric` layers with `countUp: true`, value written as
+  displayed (`$100,000+`, `51M+`, `98%`) — M2M animates the real formatted
+  count, commas/currency included.
+- Deadlines use a `CountdownTimer` widget with
+  `widgetData.values: [days, hours, minutes, seconds]`; rolling digits use
+  `OdometerStat`. A plain text "100000" is a quality failure when the number
+  is the point of the beat.
+- Charts are widgets (`BarGrowth`, `SparklineTrend`) with real `items`/`values`.
+
+## 6. Grouped components (hard rule)
+
+Cards, pills, badges, highlights are **components**, built from parts that
+share one `groupId`:
+
+- Background part: `vector roundedRectangle` (pills: `vectorCornerRadius: 50`)
+  or `shape highlightBlock` for marker bars; `layerRole: "component"`.
+- Label part: `text` at the **same centre** (`x`, `y`) as its background,
+  `widthPct` slightly smaller, **higher `z`**, `align: "center"`.
+- Name parts after their content ("Pill Code background", "Pill Code label")
+  — M2M's repair pairs named content to named containers.
+- A highlight bar sits centred **behind** its headline (same centre, lower
+  `z`, width ≈ 80–100% of the headline width). A bar stranded away from any
+  headline is a defect.
+- Never split a component across distant positions; parts that belong
+  together share a centre and a `groupId`.
+
+## 7. Layout & safe zones
+
+- Stage is 100×100 (%). Keep all reading content within x 8–92, y 8–92.
+  Backgrounds/decoration may bleed (−30…130) — mark them
+  `layerRole: "background"|"decoration"`.
+- No unintended overlaps: separate text blocks by at least ~6% vertically
+  unless one is the other's component background. Z-order deliberate:
+  backgrounds < components < hero content.
+- Text width: hero `widthPct` 72–86 centred; body 60–78. If text is long,
+  shrink `fontSizeMu` before widening past 90.
+- Contrast: dark ink on light grounds, light ink on dark. On dark `stageMood`
+  grounds prefer `colorTone: "custom"` light colours only if brand tones
+  would vanish.
+
+## 8. Colour & brand
+
+- Set `brandKit` from the human's brand (or invent a tight palette: one
+  accent, one secondary, near-black ink, warm paper). Reuse 2–3 colours
+  film-wide; accents highlight (bars, pills, metrics), ink carries text.
+- Gradients: `vectorFill.kind: "linearGradient"` with `stops`; keep them
+  inside artwork, not behind paragraphs.
+
+## 9. Sound
+
+- Pick a `musicBed` that matches energy; `soundPack` `warmTactile` (paper/
+  product), `cleanGlass` (tech), `editorialAnalog` (print/editorial).
+- Leave layer `soundCue: "auto"` unless a moment deserves a named cue
+  (`successChime` on the win, `counterTicks` under a counting metric).
+
+## 10. Self-check before returning the JSON
+
+1. Valid JSON, one object, no fences/comments inside the file.
+2. Unique beat ids; unique layer ids per beat; every layer has `kind`.
+3. Only enum values copied from the spec.
+4. Cameras vary; no 3-in-a-row repeats; no move >50% of beats.
+5. Entrances vary; `dropBounce`/`focusPull` are not the whole film.
+6. Every hero number is a counting `metric` (or Odometer/Countdown widget).
+7. Every pill/card/highlight: parts share `groupId`, label centred on
+   background, label `z` above background.
+8. Narration is spoken words only — or empty with voiceover disabled.
+9. Reading content inside the safe zone; overlaps are only intended
+   component stacks.
+10. Beat durations sum to the requested runtime; narrated beats fit their lines.
