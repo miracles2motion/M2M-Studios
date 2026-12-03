@@ -15,6 +15,7 @@ describe('LLM knowledge pack (public/)', () => {
       'robots.txt',
       'sitemap.xml',
       'docs/m2m-overview.md',
+      'docs/m2m-capability-map.md',
       'docs/m2m-project-json-spec.md',
       'docs/m2m-design-rules.md',
       'docs/m2m-prompt-recipes.md',
@@ -38,7 +39,7 @@ describe('LLM knowledge pack (public/)', () => {
     }
     expect(read('llms-part-1.txt')).toContain('PROJECT JSON SPECIFICATION');
     expect(read('llms-part-2.txt')).toContain(read('docs/m2m-sample-project.txt').trim());
-    for (const base of ['m2m-overview', 'm2m-project-json-spec', 'm2m-design-rules', 'm2m-prompt-recipes', 'm2m-import-guide', 'm2m-core-guide']) {
+    for (const base of ['m2m-overview', 'm2m-project-json-spec', 'm2m-design-rules', 'm2m-prompt-recipes', 'm2m-import-guide', 'm2m-capability-map', 'm2m-core-guide']) {
       expect(fs.existsSync(path.join(PUBLIC, `docs/${base}.txt`)), `${base}.txt`).toBe(true);
       const html = read(`docs/${base}.html`);
       expect(html).toContain('M2M Studio');

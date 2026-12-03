@@ -10,6 +10,7 @@
 
 ## Full reference
 
+- [Capability map — every app tab vs AI access](https://m2m-studios.vercel.app/docs/m2m-capability-map.md): What you can do in JSON, what only the human can do (assets, accounts), and the honest cannot-fake list — rigs included: one `rig_anchor` layer is stamped into a full character at import.
 - [Project JSON specification](https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md): The complete MotionDoc contract — document, beats, layers, every enum, widgets, vectors, cameras, rigs, advanced motion (.md; .txt and .html twins at the same path).
 - [Overview for AI assistants](https://m2m-studios.vercel.app/docs/m2m-overview.md): What M2M Studio is, what an AI can create with it, and the deliverable contract (one JSON file).
 - [Complete guide in two parts](https://m2m-studios.vercel.app/llms-part-1.txt): Part 1 — overview + full JSON specification. [Part 2](https://m2m-studios.vercel.app/llms-part-2.txt) — design rules, prompt recipes, import guide and the sample project.

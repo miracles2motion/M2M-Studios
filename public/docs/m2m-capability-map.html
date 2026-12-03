@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>M2M Studio — Capability Map: every tab, and what an external AI can reach — M2M Studio</title>
+<meta name="description" content="M2M Studio — Capability Map: every tab, and what an external AI can reach — part of the M2M Studio guide for AI assistants. Index: https://m2m-studios.vercel.app/llms.txt" />
+<link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-capability-map.html" />
+</head>
+<body>
+<main>
+<h1>M2M Studio — Capability Map: every tab, and what an external AI can reach</h1>
+<p>Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a>. Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-capability-map.txt">/docs/m2m-capability-map.txt</a></p>
+<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Capability Map: every tab, and what an external AI can reach
+
+You author films as JSON. This map walks **every tab and panel in the app**
+and marks each capability:
+
+- **JSON** — you can do this in your JSON file today.
+- **HUMAN** — only the human can do it in the app (assets, accounts, clicks).
+  Your job: author everything around it and leave a clearly named slot.
+- **N/A** — not film content (navigation, marketing, workspace housekeeping).
+
+Spec for all JSON fields: m2m-project-json-spec.md · Core guide:
+m2m-core-guide.txt · Sample: m2m-sample-project.txt
+
+---
+
+## Landing page
+Showcase player, template gallery previews. **N/A** — but the gallery
+templates prove the quality bar; imitate their structure in your own JSON.
+
+## Projects Hub
+| Capability | Access |
+|---|---|
+| Create / duplicate / trash / restore projects | HUMAN (workspace ops) |
+| Import project JSON | HUMAN clicks; **your JSON is the input** |
+| Export project.json (+ flight recorder diagnostics) | HUMAN; you may receive one back for restyling — beats/layers inside `doc` are yours to edit |
+| Starter templates | HUMAN claims them; you author originals instead |
+
+## Studio — top bar
+Rename, undo/redo, command palette (⌘K), theme, version. **N/A**, except
+title = `doc.title` (**JSON**).
+
+## Studio — left tabs (mobile: + Add · Props · Beats · AI · Rig · Style · Cam · Audio)
+
+### + Add (Component Palette)
+| Capability | Access |
+|---|---|
+| Text presets (hero/title/subtitle/caption/monoLabel) | **JSON** `text` layers |
+| Widget kinds (all 21) | **JSON** `widget` layers |
+| Shapes, vector presets | **JSON** `shape` / `vector` layers |
+| Saved components library | **JSON** via `componentDefinitions` + grouped layers (spec §6) |
+| Upload brand image / logo file | HUMAN — leave a `logo` slot layer named &quot;LOGO SLOT — replace me&quot; |
+| Editable Vector Studio (draw/boolean/SVG import) | Output is **JSON** (`vectorPathData`, paints, node types); the drawing gestures are HUMAN |
+
+### Props (Inspector — properties)
+Beat name/role/duration (**JSON** beat fields) · element timing, child
+entrance/exit, stagger (**JSON**) · transition + morph link (**JSON**
+`transitionOut`, `morphId`) · per-beat background (**JSON**
+`backgroundOverride`) · narration script + per-beat voice (**JSON**
+`voiceoverLine`, `beatVoice`) · text copy with inline markup (**JSON** —
+`*accent*`, `~underline~`, `/` line break) · size/weight/align, stat
+value/caption (**JSON**) · widget content &amp; data (**JSON**) · shape/vector
+editing incl. gradient stops, dash, trim, node editor (**JSON** vector
+fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &amp;
+position, colour &amp; opacity (**JSON**) · element sound FX (**JSON**
+`soundCue/volume/pitch`) · 3D beveled text &amp; PBR (**JSON** `model3d`
+fields) · Logo DNA trace (photo→vector) — HUMAN (needs an image file);
+its output would be vector layers you could have authored directly.
+
+### Beats (list + Timeline dock)
+Add/duplicate/reorder/delete beats, beat durations, lock — **JSON**:
+array order, `durationSec`, `locked`. Drag gestures are HUMAN equivalents.
+
+### AI (Agent Rail)
+The in-app co-director chat, cards, BYOK providers. **N/A for you** — you
+*are* the external alternative to this tab. Never ask for API keys.
+
+### Rig (Characters)
+| Capability | Access |
+|---|---|
+| Built-in rig families (9) with poses &amp; clips | **JSON** — ONE `rig_anchor` layer per rig per beat; **M2M stamps the full character at import** (spec §6) |
+| Custom rig skeletons | **JSON** `rigDefinitions` + one anchor |
+| Joint-angle sliders, re-posing | **JSON** equivalent: `poseId`, `clipId`, `jointAngles` on the anchor |
+
+### Style (Inspector — look)
+Stage mood &amp; procedural ground, ground family/presets (**JSON**
+`background`) · lighting rig, silhouette flash, text-zone clear mask,
+counter-light, floor reflection (**JSON** background extras, spec §1.2) ·
+typography families + text-3D hero toggle (**JSON** `typography`) · brand
+palette &amp; watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
+app-side report; obey the contrast rules in m2m-design-rules.md.
+
+### Cam (Inspector — camera)
+Preset, move, lens (focal length, aperture, depth of field, focus +
+rack-focus between two layers), zoom/pitch/yaw/roll — **JSON** `camera`
+(spec §2.2, including `focusAnchorA/B` + `focusRackSec`).
+
+### Audio (Inspector — format + Audio Studio)
+| Capability | Access |
+|---|---|
+| Music bed presets, volume, fades, transition style | **JSON** `audio` (spec §1.4) |
+| SFX packs + per-layer cues | **JSON** |
+| Voiceover lines, voice, style, rate/pitch, breath, auto-sync | **JSON** `audio` + beat lines; synthesis itself is HUMAN pressing generate (or app auto-flow) |
+| Real CC0 music via Openverse search | HUMAN picks; you may set `openverseMusicUrl` **only** if the human hands you the exact URL |
+| Upload custom music / transition SFX files | HUMAN — set `musicSearchQuery` to describe the wanted track instead |
+| Metronome, mix levels at export | **JSON** flags exist (`metronomeEnabled`); final mix is app-side |
+
+## Export (Export Flight Modal)
+MP4 render, PNG-frames ZIP + WAV, resolution override, 180° shutter blur,
+flight-recorder export — HUMAN. Your responsibility ends at a document
+that plays correctly; mention export in your summary, never fake a render.
+
+## Settings
+Theme (**N/A**) · My Brand global defaults (per-film equivalent =
+`brandKit`, **JSON**) · BYOK AI Vault — HUMAN credentials; never request,
+never emit keys · Backup/restore = the same project JSON (**JSON**) ·
+Trash (HUMAN).
+
+---
+
+## The honest &quot;cannot&quot; list (do not fake these)
+
+1. **Binary assets**: uploaded logos, custom fonts, background photos, GLB
+   models, music files. Use a named placeholder layer (&quot;LOGO SLOT&quot;,
+   `logoCaption: &quot;Replace in + Add&quot;`) and tell the human where to drop the
+   real asset. Never invent data URLs.
+2. **Generated media**: synthesized voice clips, AI background photos.
+   Write the narration lines; the app generates audio after import.
+3. **Accounts &amp; keys**: no provider settings, no sign-in, no purchase.
+4. **Live catalogues**: Openverse results, template claiming, rig stamping
+   UI. You get the documented equivalents above (anchor → stamped at
+   import; component definitions; search *queries* as intent).
+5. **Anything not in the spec**: if a field is not in m2m-project-json-spec
+   .md, it does not exist. Inventing fields fails validation.
+</pre>
+</main>
+</body>
+</html>

@@ -75,6 +75,13 @@ const GUIDE_FILES: GuideFile[] = [
     icon: 'full',
   },
   {
+    href: '/docs/m2m-capability-map.md',
+    filename: 'm2m-capability-map.md',
+    title: 'Capability map',
+    detail: 'Every app tab checked: what an AI can do in JSON, what stays human (assets, accounts), and the cannot-fake list.',
+    icon: 'spec',
+  },
+  {
     href: '/docs/m2m-project-json-spec.md',
     filename: 'm2m-project-json-spec.md',
     title: 'Project JSON specification',
