@@ -232,6 +232,40 @@ export const LlmGuideModal: React.FC = () => {
 
         {/* Body */}
         <div style={{ overflowY: 'auto', padding: '18px 22px 22px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* One-click complete pack */}
+          <div
+            style={{
+              border: '1px solid var(--m2m-border-subtle)',
+              borderRadius: 'var(--m2m-radius-md)',
+              padding: '16px',
+              background: 'var(--m2m-bg-inset)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '14px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+              <div style={{ fontSize: '14px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                Complete M2M knowledge pack <span className="m2m-badge">ONE CLICK · ONE FILE</span>
+              </div>
+              <div style={{ fontSize: '12.5px', lineHeight: 1.55, color: 'var(--m2m-text-secondary)', marginTop: '4px' }}>
+                Every guide in a single .txt — spec, design rules, recipes, import guide, sample project and capability
+                map. Download it once and upload/paste that one file into ChatGPT, Gemini or Claude — especially when
+                your AI cannot open links itself. No need to download the files below one by one.
+              </div>
+            </div>
+            <a
+              href="/llms-full.txt"
+              download="llms-full.txt"
+              className="m2m-btn m2m-btn-primary"
+              style={{ flexShrink: 0, textDecoration: 'none', padding: '10px 16px', fontSize: '13px' }}
+              aria-label="Download complete knowledge pack (one file)"
+            >
+              <Download size={15} /> Download complete pack (.txt)
+            </a>
+          </div>
+
           {/* Steps */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
             {[
