@@ -76,22 +76,22 @@ const GUIDE_FILES: GuideFile[] = [
     icon: 'full',
   },
   {
-    href: '/docs/m2m-capability-map.md',
-    filename: 'm2m-capability-map.md',
+    href: '/docs/m2m-capability-map.txt',
+    filename: 'm2m-capability-map.txt',
     title: 'Capability map',
     detail: 'Every app tab checked: what an AI can do in JSON, what stays human (assets, accounts), and the cannot-fake list.',
     icon: 'spec',
   },
   {
-    href: '/docs/m2m-project-json-spec.md',
-    filename: 'm2m-project-json-spec.md',
+    href: '/docs/m2m-project-json-spec.txt',
+    filename: 'm2m-project-json-spec.txt',
     title: 'Project JSON specification',
     detail: 'The exact MotionDoc contract: beats, layers, widgets, vectors, cameras, every allowed value.',
     icon: 'spec',
   },
   {
-    href: '/docs/m2m-design-rules.md',
-    filename: 'm2m-design-rules.md',
+    href: '/docs/m2m-design-rules.txt',
+    filename: 'm2m-design-rules.txt',
     title: 'Design rules',
     detail: 'The quality gates: camera variety, narration integrity, grouped components, counting numbers, safe zones.',
     icon: 'rules',
@@ -104,22 +104,22 @@ const GUIDE_FILES: GuideFile[] = [
     icon: 'sample',
   },
   {
-    href: '/docs/m2m-prompt-recipes.md',
-    filename: 'm2m-prompt-recipes.md',
+    href: '/docs/m2m-prompt-recipes.txt',
+    filename: 'm2m-prompt-recipes.txt',
     title: 'Prompt recipes',
     detail: 'Copy-paste prompts for building, fixing, restyling and extending films with any AI.',
     icon: 'recipes',
   },
   {
-    href: '/docs/m2m-overview.md',
-    filename: 'm2m-overview.md',
+    href: '/docs/m2m-overview.txt',
+    filename: 'm2m-overview.txt',
     title: 'Overview for AI assistants',
     detail: 'What M2M Studio is and what an AI can create with it.',
     icon: 'overview',
   },
   {
-    href: '/docs/m2m-import-guide.md',
-    filename: 'm2m-import-guide.md',
+    href: '/docs/m2m-import-guide.txt',
+    filename: 'm2m-import-guide.txt',
     title: 'Import guide',
     detail: 'How to turn the AI\u2019s JSON file into a playable film — and how to fix a rejected import.',
     icon: 'import',
@@ -210,13 +210,13 @@ export const LlmGuideModal: React.FC = () => {
               <a href="/llms.txt" target="_blank" rel="noreferrer" style={{ color: 'var(--m2m-text-brand)' }}>
                 {SITE}/llms.txt
               </a>{' '}
-              so AIs and crawlers can find it from our URL alone. Every file is stamped{' '}
-              <strong>Guide {M2M_ENGINE_VERSION}</strong> — ask your AI{' '}
-              <em>"what guide version are you using?"</em> and compare with{' '}
+              so AIs and crawlers can find it from our URL alone. Every AI guide is stamped{' '}
+              <strong>Guide {M2M_ENGINE_VERSION}</strong>. Ask your AI{' '}
+              <em>"what guide version are you using?"</em> and compare its answer with the badge here. The{' '}
               <a href="/version.json" target="_blank" rel="noreferrer" style={{ color: 'var(--m2m-text-brand)' }}>
-                {SITE}/version.json
-              </a>
-              .
+                version/hash manifest
+              </a>{' '}
+              is optional verification only, not an AI source — the current version is printed in every text guide.
             </p>
           </div>
           <button
@@ -322,7 +322,7 @@ export const LlmGuideModal: React.FC = () => {
           {/* Downloads */}
           <div>
             <span className="m2m-label" style={{ display: 'block', marginBottom: '8px' }}>
-              Downloads — the complete M2M knowledge pack
+              Individual guides — plain-text .txt files
             </span>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {GUIDE_FILES.map((f) => (

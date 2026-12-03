@@ -20,8 +20,8 @@ const SITE = 'https://m2m-studios.vercel.app';
 const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
 const [maj = '0', min = '0', pat = '0'] = String(pkg.version).split('.');
 const GUIDE_TAG = `v${Number(maj)}.${String(Number(min)).padStart(2, '0')}.${String(Number(pat)).padStart(2, '0')}`;
-const versionLineMd = `> **Guide version: ${GUIDE_TAG}** · Latest: ${SITE}/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").`;
-const versionLineTxt = `Guide version: ${GUIDE_TAG} · Latest: /version.json · AI: state this version when you begin.`;
+const versionLineMd = `> **Guide version: ${GUIDE_TAG}** · Optional version/hash manifest (not a film source): ${SITE}/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").`;
+const versionLineTxt = `Guide version: ${GUIDE_TAG} · /version.json is optional hash verification, not an AI source · State this version first.`;
 
 /** Insert or refresh the Guide-version line in a source document. */
 function stampVersion(filePath, style) {
@@ -64,7 +64,7 @@ function htmlTwin(title, rawText, canonicalPath) {
 <body>
 <main>
 <h1>${escapeHtml(title)}</h1>
-<p><strong>M2M AI Guide ${GUIDE_TAG}</strong> · Part of the <a href="${SITE}/llms.txt">M2M Studio guide for AI assistants</a> · Latest version: <a href="${SITE}/version.json">version.json</a> · Plain-text twin: <a href="${SITE}${canonicalPath.replace(/\.html$/, '.txt')}">${canonicalPath.replace(/\.html$/, '.txt')}</a></p>
+<p><strong>M2M AI Guide ${GUIDE_TAG}</strong> · Part of the <a href="${SITE}/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="${SITE}/version.json">version.json</a> · Plain-text twin: <a href="${SITE}${canonicalPath.replace(/\.html$/, '.txt')}">${canonicalPath.replace(/\.html$/, '.txt')}</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">${escapeHtml(rawText)}</pre>
 </main>
 </body>
@@ -108,18 +108,18 @@ stampVersion(path.join(PUB, 'llms.txt'), 'md');
 // guide.html — human/agent landing listing the whole pack
 const guideLinks = [
   ['/llms.txt', 'llms.txt — the index (start here)'],
-  ['/version.json', 'version.json — version manifest (check you have the latest pack)'],
+  ['/version.json', 'Optional version/hash manifest — verification only, not an AI source'],
   ['/docs/m2m-core-guide.txt', 'Core guide — small single file with everything essential to build a film'],
   ['/llms-full.txt', 'llms-full.txt — the complete guide in one file'],
   ['/llms-part-1.txt', 'llms-part-1.txt — overview + full JSON specification'],
   ['/llms-part-2.txt', 'llms-part-2.txt — design rules, prompt recipes, import guide, sample project'],
-  ['/docs/m2m-capability-map.md', 'Capability map — every app tab vs AI access (.md / .txt / .html)'],
-  ['/docs/m2m-overview.md', 'Overview for AI assistants (.md / .txt / .html)'],
-  ['/docs/m2m-project-json-spec.md', 'Project JSON specification (.md / .txt / .html)'],
-  ['/docs/m2m-design-rules.md', 'Design rules (.md / .txt / .html)'],
+  ['/docs/m2m-capability-map.txt', 'Capability map — every app tab vs AI access (.txt for AI; .md and .html mirrors)'],
+  ['/docs/m2m-overview.txt', 'Overview for AI assistants (.txt for AI; .md and .html mirrors)'],
+  ['/docs/m2m-project-json-spec.txt', 'Project JSON specification (.txt for AI; .md and .html mirrors)'],
+  ['/docs/m2m-design-rules.txt', 'Design rules (.txt for AI; .md and .html mirrors)'],
   ['/docs/m2m-sample-project.txt', 'Sample project — valid importable JSON as plain text'],
-  ['/docs/m2m-prompt-recipes.md', 'Prompt recipes for humans (.md / .txt / .html)'],
-  ['/docs/m2m-import-guide.md', 'Import guide for humans (.md / .txt / .html)'],
+  ['/docs/m2m-prompt-recipes.txt', 'Prompt recipes for humans (.txt for AI; .md and .html mirrors)'],
+  ['/docs/m2m-import-guide.txt', 'Import guide for humans (.txt for AI; .md and .html mirrors)'],
 ];
 fs.writeFileSync(
   path.join(PUB, 'guide.html'),
@@ -136,13 +136,13 @@ fs.writeFileSync(
 <body>
 <main style="font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 20px; line-height: 1.6;">
 <h1>Teach any AI to build your M2M film</h1>
-<p><strong>M2M AI Guide ${GUIDE_TAG}</strong> (matches M2M Studio ${GUIDE_TAG}). Check for a newer pack any time at <a href="/version.json">/version.json</a> — if an AI tells you it is working from an older guide version, send it back here.</p>
+<p><strong>M2M AI Guide ${GUIDE_TAG}</strong> (matches M2M Studio ${GUIDE_TAG}). The version is printed in every text guide. <a href="/version.json">/version.json</a> is an optional version/hash manifest, not an AI source to add. If an AI tells you it is working from an older guide version, download a fresh .txt guide below.</p>
 <p>M2M Studio films are structured JSON. Any AI assistant can author a complete film as <strong>one JSON file</strong> which you import via Projects → Import JSON, then play, edit and export to MP4. Give your AI the core guide (small) or the full guide, describe your film, and ask for a single JSON file back.</p>
 <h2>The knowledge pack</h2>
 <ul>
 ${guideLinks.map(([href, label]) => `<li><a href="${href}">${escapeHtml(label)}</a></li>`).join('\n')}
 </ul>
-<p>Machine-readable index: <a href="/llms.txt">/llms.txt</a>. Every document is served as .txt, .md and .html twins so any fetch tool can read it.</p>
+<p>Machine-readable index: <a href="/llms.txt">/llms.txt</a>. AI-facing links use .txt first; .md source files and .html pages remain available as mirrors for tools that prefer them.</p>
 </main>
 </body>
 </html>
@@ -152,7 +152,7 @@ ${guideLinks.map(([href, label]) => `<li><a href="${href}">${escapeHtml(label)}<
 // Split parts + full guide (with version banner)
 const sample = fs.readFileSync(path.join(DOCS, 'm2m-sample-project.txt'), 'utf8');
 const header =
-  `M2M Studio — Complete Guide for AI Assistants\nGuide version: ${GUIDE_TAG} (state this version when you begin; latest check: ${SITE}/version.json)\nCanonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt\nSmall core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt\n`;
+  `M2M Studio — Complete Guide for AI Assistants\nGuide version: ${GUIDE_TAG} (state this version when you begin; optional version/hash manifest, not a film source: ${SITE}/version.json)\nCanonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt\nSmall core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt\n`;
 const part1 = `${header}\n======================================================================\nPART 1 — OVERVIEW\n======================================================================\n\n${parts['m2m-overview']}\n\n======================================================================\nPART 2 — PROJECT JSON SPECIFICATION\n======================================================================\n\n${parts['m2m-project-json-spec']}`;
 const part2 = `${header}\n======================================================================\nPART 3 — DESIGN RULES (QUALITY GATES)\n======================================================================\n\n${parts['m2m-design-rules']}\n\n======================================================================\nPART 4 — PROMPT RECIPES (FOR HUMANS)\n======================================================================\n\n${parts['m2m-prompt-recipes']}\n\n======================================================================\nPART 5 — IMPORT GUIDE (FOR HUMANS)\n======================================================================\n\n${parts['m2m-import-guide']}\n\n======================================================================\nPART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)\n======================================================================\n\n${sample}\n\n======================================================================\nPART 7 — CAPABILITY MAP (every app tab vs AI access)\n======================================================================\n\n${parts['m2m-capability-map']}`;
 fs.writeFileSync(path.join(PUB, 'llms-part-1.txt'), part1);

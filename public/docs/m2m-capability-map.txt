@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -10,7 +10,7 @@ and marks each capability:
   Your job: author everything around it and leave a clearly named slot.
 - **N/A** — not film content (navigation, marketing, workspace housekeeping).
 
-Spec for all JSON fields: m2m-project-json-spec.md · Core guide:
+Spec for all JSON fields: m2m-project-json-spec.txt · Core guide:
 m2m-core-guide.txt · Sample: m2m-sample-project.txt
 
 ---
@@ -79,7 +79,7 @@ Stage mood & procedural ground, ground family/presets (**JSON**
 counter-light, floor reflection (**JSON** background extras, spec §1.2) ·
 typography families + text-3D hero toggle (**JSON** `typography`) · brand
 palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
-app-side report; obey the contrast rules in m2m-design-rules.md.
+app-side report; obey the contrast rules in m2m-design-rules.txt.
 
 ### Cam (Inspector — camera)
 Preset, move, lens (focal length, aperture, depth of field, focus +
@@ -121,5 +121,5 @@ Trash (HUMAN).
 4. **Live catalogues**: Openverse results, template claiming, rig stamping
    UI. You get the documented equivalents above (anchor → stamped at
    import; component definitions; search *queries* as intent).
-5. **Anything not in the spec**: if a field is not in m2m-project-json-spec
-   .md, it does not exist. Inventing fields fails validation.
+5. **Anything not in the spec**: if a field is not in the MotionDoc JSON
+   specification (`m2m-project-json-spec.txt`), it does not exist. Inventing fields fails validation.

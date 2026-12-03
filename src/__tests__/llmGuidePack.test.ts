@@ -14,6 +14,12 @@ describe('LLM knowledge pack (public/)', () => {
       'llms-full.txt',
       'robots.txt',
       'sitemap.xml',
+      'docs/m2m-overview.txt',
+      'docs/m2m-capability-map.txt',
+      'docs/m2m-project-json-spec.txt',
+      'docs/m2m-design-rules.txt',
+      'docs/m2m-prompt-recipes.txt',
+      'docs/m2m-import-guide.txt',
       'docs/m2m-overview.md',
       'docs/m2m-capability-map.md',
       'docs/m2m-project-json-spec.md',
@@ -26,6 +32,32 @@ describe('LLM knowledge pack (public/)', () => {
     }
     expect(read('robots.txt')).toContain('Sitemap: https://m2m-studios.vercel.app/sitemap.xml');
     expect(read('sitemap.xml')).toContain('https://m2m-studios.vercel.app/llms.txt');
+  });
+
+  it('uses .txt links first for AI sources while retaining .md mirrors', () => {
+    const bases = [
+      'm2m-overview',
+      'm2m-capability-map',
+      'm2m-project-json-spec',
+      'm2m-design-rules',
+      'm2m-prompt-recipes',
+      'm2m-import-guide',
+    ];
+    const llms = read('llms.txt');
+    const landing = read('guide.html');
+    const sitemap = read('sitemap.xml');
+    const guideText = bases.map((base) => read(`docs/${base}.txt`)).join('\n');
+
+    for (const base of bases) {
+      expect(llms).toContain(`https://m2m-studios.vercel.app/docs/${base}.txt`);
+      expect(llms).not.toContain(`https://m2m-studios.vercel.app/docs/${base}.md`);
+      expect(landing).toContain(`href=\"/docs/${base}.txt\"`);
+      expect(landing).not.toContain(`href=\"/docs/${base}.md\"`);
+      expect(sitemap).toContain(`https://m2m-studios.vercel.app/docs/${base}.txt`);
+      expect(fs.existsSync(path.join(PUBLIC, `docs/${base}.md`)), `${base}.md mirror`).toBe(true);
+    }
+    expect(guideText).not.toMatch(/m2m-[a-z0-9-]+\.md/);
+    expect(landing).toContain('not an AI source');
   });
 
   it('ships fetch-hardened twins: core guide, split parts, .txt and .html twins', () => {

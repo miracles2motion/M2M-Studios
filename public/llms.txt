@@ -1,27 +1,27 @@
 # M2M Studio
 
-> **Guide version: v0.08.30** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
-> M2M Studio is a browser-based, cinema-grade motion graphics and explainer film studio at https://m2m-studios.vercel.app. A film is a structured JSON document (a "MotionDoc") of beats and animated layers. Any AI assistant can author a complete film as ONE JSON file, which the human imports via Projects → Import JSON and can then play, edit and export to MP4. To create a film: read the core guide (small, start there), imitate the sample project, run the self-check list, and return a single raw MotionDoc JSON object (no export envelope, no markdown fences inside the file). Every document below is served as .txt, .md and .html twins at predictable URLs — if one format fails to fetch, try another (e.g. /docs/m2m-project-json-spec.txt, .md or .html).
+> M2M Studio is a browser-based, cinema-grade motion graphics and explainer film studio at https://m2m-studios.vercel.app. A film is a structured JSON document (a "MotionDoc") of beats and animated layers. Any AI assistant can author a complete film as ONE JSON file, which the human imports via Projects → Import JSON and can then play, edit and export to MP4. To create a film: read the core guide (small, start there), imitate the sample project, run the self-check list, and return a single raw MotionDoc JSON object (no export envelope, no markdown fences inside the file). AI-facing links below use plain-text .txt first; .md sources and .html pages remain published as mirrors. If the AI cannot read a link, the human can upload llms-full.txt. The Guide version is printed in each text guide; /version.json is only an optional version/hash manifest, not a source needed to build a film.
 
 ## Start here (smallest first — any one of these is enough to begin)
 
 - [Core guide — everything essential in one small file](https://m2m-studios.vercel.app/docs/m2m-core-guide.txt): The deliverable contract, document/beat/layer fields, every key enum, design rules and self-check, condensed to fit any fetch tool (.txt; also .html twin). Fetch this first.
 - [Sample project (plain-text JSON)](https://m2m-studios.vercel.app/docs/m2m-sample-project.txt): A small, valid, importable 4-beat film to imitate structurally — grouped pills, a counting $100,000+ metric, a ticking CountdownTimer.
-- [Design rules (quality gates)](https://m2m-studios.vercel.app/docs/m2m-design-rules.md): Camera variety, narration-is-spoken-words-only, grouped components, counting numbers, safe zones, and the pre-return self-check list (.md; .txt and .html twins at the same path).
+- [Design rules (quality gates)](https://m2m-studios.vercel.app/docs/m2m-design-rules.txt): Camera variety, narration-is-spoken-words-only, grouped components, counting numbers, safe zones, and the pre-return self-check list (.txt for AI; .md and .html mirrors).
 
 ## Full reference
 
-- [Capability map — every app tab vs AI access](https://m2m-studios.vercel.app/docs/m2m-capability-map.md): What you can do in JSON, what only the human can do (assets, accounts), and the honest cannot-fake list — rigs included: one `rig_anchor` layer is stamped into a full character at import.
-- [Project JSON specification](https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md): The complete MotionDoc contract — document, beats, layers, every enum, widgets, vectors, cameras, rigs, advanced motion (.md; .txt and .html twins at the same path).
-- [Overview for AI assistants](https://m2m-studios.vercel.app/docs/m2m-overview.md): What M2M Studio is, what an AI can create with it, and the deliverable contract (one JSON file).
+- [Capability map — every app tab vs AI access](https://m2m-studios.vercel.app/docs/m2m-capability-map.txt): What you can do in JSON, what only the human can do (assets, accounts), and the honest cannot-fake list — rigs included: one `rig_anchor` layer is stamped into a full character at import (.txt for AI; .md and .html mirrors).
+- [Project JSON specification](https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt): The complete MotionDoc contract — document, beats, layers, every enum, widgets, vectors, cameras, rigs, advanced motion (.txt for AI; .md and .html mirrors).
+- [Overview for AI assistants](https://m2m-studios.vercel.app/docs/m2m-overview.txt): What M2M Studio is, what an AI can create with it, and the deliverable contract (one JSON file; .txt for AI, .md and .html mirrors).
 - [Complete guide in two parts](https://m2m-studios.vercel.app/llms-part-1.txt): Part 1 — overview + full JSON specification. [Part 2](https://m2m-studios.vercel.app/llms-part-2.txt) — design rules, prompt recipes, import guide and the sample project.
 - [Full guide — everything in one file](https://m2m-studios.vercel.app/llms-full.txt): All of the above concatenated, for pasting into an AI chat in one step (large file; prefer the core guide or the two parts when fetching).
 
 ## For humans
 
-- [Prompt recipes](https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.md): Copy-paste prompts for asking any AI to build, fix, restyle or extend an M2M film.
-- [Import guide](https://m2m-studios.vercel.app/docs/m2m-import-guide.md): How to turn an AI's JSON file into a playable, editable, exportable film, and how to fix a rejected import.
+- [Prompt recipes](https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt): Copy-paste prompts for asking any AI to build, fix, restyle or extend an M2M film (.txt for AI; .md and .html mirrors).
+- [Import guide](https://m2m-studios.vercel.app/docs/m2m-import-guide.txt): How to turn an AI's JSON file into a playable, editable, exportable film, and how to fix a rejected import (.txt for AI; .md and .html mirrors).
 - [Guide landing page](https://m2m-studios.vercel.app/guide.html): The whole pack as a browsable HTML page.
 
 ## The app
