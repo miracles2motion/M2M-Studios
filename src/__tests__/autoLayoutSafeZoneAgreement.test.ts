@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { createStarterProjectRecord } from '../data/starterProjects';
 import { normalizeMotionDoc, autoLayoutShrinkReport } from '../types/motionDoc';
 import { estimateLayoutHeightPct } from '../types/layoutContainers';
-import { measureLayerSafeBox } from '../ops/safeZoneEngine';
+import { fitDocToSafeZone, measureLayerSafeBox } from '../ops/safeZoneEngine';
 import type { StageLayer } from '../types/motionDoc';
 
 const ASPECT = { width: 1920, height: 1080 };
@@ -50,6 +50,24 @@ describe('showcase template auto-layout', () => {
       const h = estimateLayoutHeightPct(child, ASPECT);
       expect(child.y - h / 2).toBeGreaterThanOrEqual(card.y - half - 0.01);
       expect(child.y + h / 2).toBeLessThanOrEqual(card.y + half + 0.01);
+    }
+  });
+});
+
+describe('opening the showcase keeps its authored card and children', () => {
+  it('the template opened in the studio has the authored card width and scale, and centred children', () => {
+    // Same path as the studio's createNewProject: the starter doc is fitted with decollide and allowResize.
+    const record = createStarterProjectRecord('m2-next-gen-showcase-16x9');
+    const opened = fitDocToSafeZone(record.doc, { allowResize: true, respectLocks: false, decollide: true }).doc;
+    const beat = opened.beats[0];
+    const card = beat.layers.find((l) => l.id === 'show-card') as StageLayer;
+    expect(card.widthPct).toBe(56);
+    expect(card.scale).toBe(1);
+    expect(card.heightScale).toBe(1.4);
+    const children = beat.layers.filter((l) => l.layoutParentId === 'show-card');
+    expect(children.length).toBe(2);
+    for (const child of children) {
+      expect(Math.abs(child.x - 50)).toBeLessThan(5);
     }
   });
 });
