@@ -128,6 +128,12 @@ Companion files:
 5. `z` is stage depth/order: higher = closer to camera / in front. Background
    pieces get low `z`, labels above their backgrounds get higher `z`.
 6. Enums are exact and case-sensitive. Copy them verbatim from this spec.
+7. Numeric ranges in this spec are **hard** (e.g. `widthPct` 8–96, beat
+   `durationSec` 1–30, `x/y` −30…130). Small dots/nodes sit at the 8 floor;
+   full-bleed art is 96 wide and offset via `x/y`. The importer mercifully
+   clamps near-miss widths/durations/timings into range instead of
+   rejecting the film — but enums, structure and unknown fields are never
+   healed, so stay inside every documented range.
 
 ---
 

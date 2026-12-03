@@ -134,8 +134,70 @@ export function expandRigAnchors(doc: MotionDoc): MotionDoc {
   return changed ? { ...doc, beats } : doc;
 }
 
+/**
+ * Import healing for hand/AI-authored files: near-miss numbers (a 112%-wide
+ * bleed background, a 6% connector dot) used to reject the WHOLE film at
+ * schema parse. Clamp the prone numeric fields into their schema ranges
+ * instead — geometry intent survives (dot lands at the 8% floor, bleed at
+ * the 96% cap). Enums and structure are never healed: those stay hard errors.
+ */
+const LAYER_NUMERIC_CLAMPS: ReadonlyArray<readonly [string, number, number]> = [
+  ['widthPct', 8, 96],
+  ['heightScale', 0.4, 3],
+  ['scale', 0.25, 3.5],
+  ['opacity', 0, 1],
+  ['x', -30, 130],
+  ['y', -30, 130],
+  ['z', -240, 240],
+  ['rotationDeg', -180, 180],
+  ['delaySec', 0, 8],
+  ['entranceDurationSec', 0.1, 3.5],
+  ['exitDurationSec', 0.1, 2.5],
+  ['fontSizeMu', 1.4, 18],
+];
+
+function clampFinite(value: unknown, min: number, max: number): unknown {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : value;
+}
+
+export function healImportCandidate(candidate: unknown): unknown {
+  if (!candidate || typeof candidate !== 'object') return candidate;
+  const root = candidate as Record<string, unknown>;
+  const doc = (root.doc && typeof root.doc === 'object' ? root.doc : root) as Record<string, unknown>;
+  const beats = Array.isArray(doc.beats) ? doc.beats : [];
+  for (const beat of beats) {
+    if (!beat || typeof beat !== 'object') continue;
+    const b = beat as Record<string, unknown>;
+    b.durationSec = clampFinite(b.durationSec, 1, 30);
+    const layers = Array.isArray(b.layers) ? b.layers : [];
+    for (const layer of layers) {
+      if (!layer || typeof layer !== 'object') continue;
+      const l = layer as Record<string, unknown>;
+      for (const [key, min, max] of LAYER_NUMERIC_CLAMPS) {
+        if (key in l) l[key] = clampFinite(l[key], min, max);
+      }
+    }
+  }
+  return candidate;
+}
+
+function friendlyImportError(error: unknown): Error {
+  const issues = (error as { issues?: Array<{ path?: Array<string | number>; message?: string }> })?.issues;
+  if (Array.isArray(issues) && issues.length > 0) {
+    const lines = issues.slice(0, 6).map((i) => `${(i.path ?? []).join('.') || '(root)'} — ${i.message ?? 'invalid'}`);
+    const extra = issues.length > 6 ? `\n…and ${issues.length - 6} more` : '';
+    return new Error(`This file does not match the M2M project format yet:\n${lines.join('\n')}${extra}\nFix those fields (see the JSON spec at /docs/m2m-project-json-spec.md) and import again.`);
+  }
+  return error instanceof Error ? error : new Error('Import failed.');
+}
+
 export function importProjectJson(jsonText: string): ProjectRecord {
-  const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(jsonText) as Record<string, unknown>;
+  } catch {
+    throw new Error('That file is not valid JSON. Make sure it contains only the JSON object (starts with { and ends with }) and import again.');
+  }
   const strict = m2mProjectExportSchema.safeParse(parsed);
   const now = Date.now();
   const newId = `proj_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -179,8 +241,14 @@ export function importProjectJson(jsonText: string): ProjectRecord {
   }
 
   // Fallback recovery if someone imports a raw MotionDoc JSON
-  const docCandidate = parsed.doc ?? parsed;
-  const doc = expandRigAnchors(normalizeMotionDoc(motionDocSchema.parse(docCandidate)));
+  const docCandidate = healImportCandidate(parsed.doc ?? parsed);
+  let parsedDoc: MotionDoc;
+  try {
+    parsedDoc = motionDocSchema.parse(docCandidate);
+  } catch (error) {
+    throw friendlyImportError(error);
+  }
+  const doc = expandRigAnchors(normalizeMotionDoc(parsedDoc));
   return redactSecrets({
     id: newId,
     createdAt: now,
