@@ -1,19 +1,25 @@
 # M2M Studio
 
-> M2M Studio is a browser-based, cinema-grade motion graphics and explainer film studio at https://m2m-studios.vercel.app. A film is a structured JSON document (a "MotionDoc") of beats and animated layers. Any AI assistant can author a complete film as ONE JSON file, which the human imports via Projects → Import JSON and can then play, edit and export to MP4. To create a film: read the JSON specification and design rules below, imitate the sample project, run the self-check list, and return a single raw MotionDoc JSON object (no export envelope, no markdown fences inside the file).
+> M2M Studio is a browser-based, cinema-grade motion graphics and explainer film studio at https://m2m-studios.vercel.app. A film is a structured JSON document (a "MotionDoc") of beats and animated layers. Any AI assistant can author a complete film as ONE JSON file, which the human imports via Projects → Import JSON and can then play, edit and export to MP4. To create a film: read the core guide (small, start there), imitate the sample project, run the self-check list, and return a single raw MotionDoc JSON object (no export envelope, no markdown fences inside the file). Every document below is served as .txt, .md and .html twins at predictable URLs — if one format fails to fetch, try another (e.g. /docs/m2m-project-json-spec.txt, .md or .html).
 
-## Start here
+## Start here (smallest first — any one of these is enough to begin)
 
-- [Full guide — everything in one file](https://m2m-studios.vercel.app/llms-full.txt): Overview, complete JSON specification, design rules, prompt recipes, import guide and the sample project concatenated. Paste this into any AI chat to teach it M2M in one step.
-- [Overview for AI assistants](https://m2m-studios.vercel.app/docs/m2m-overview.md): What M2M Studio is, what an AI can create with it, and the deliverable contract (one JSON file).
-- [Project JSON specification](https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md): The complete MotionDoc contract — document, beats, layers, every enum, widgets, vectors, cameras, rigs, advanced motion.
-- [Design rules (quality gates)](https://m2m-studios.vercel.app/docs/m2m-design-rules.md): Camera variety, narration-is-spoken-words-only, grouped components, counting numbers, safe zones, and the pre-return self-check list.
+- [Core guide — everything essential in one small file](https://m2m-studios.vercel.app/docs/m2m-core-guide.txt): The deliverable contract, document/beat/layer fields, every key enum, design rules and self-check, condensed to fit any fetch tool (.txt; also .html twin). Fetch this first.
 - [Sample project (plain-text JSON)](https://m2m-studios.vercel.app/docs/m2m-sample-project.txt): A small, valid, importable 4-beat film to imitate structurally — grouped pills, a counting $100,000+ metric, a ticking CountdownTimer.
+- [Design rules (quality gates)](https://m2m-studios.vercel.app/docs/m2m-design-rules.md): Camera variety, narration-is-spoken-words-only, grouped components, counting numbers, safe zones, and the pre-return self-check list (.md; .txt and .html twins at the same path).
+
+## Full reference
+
+- [Project JSON specification](https://m2m-studios.vercel.app/docs/m2m-project-json-spec.md): The complete MotionDoc contract — document, beats, layers, every enum, widgets, vectors, cameras, rigs, advanced motion (.md; .txt and .html twins at the same path).
+- [Overview for AI assistants](https://m2m-studios.vercel.app/docs/m2m-overview.md): What M2M Studio is, what an AI can create with it, and the deliverable contract (one JSON file).
+- [Complete guide in two parts](https://m2m-studios.vercel.app/llms-part-1.txt): Part 1 — overview + full JSON specification. [Part 2](https://m2m-studios.vercel.app/llms-part-2.txt) — design rules, prompt recipes, import guide and the sample project.
+- [Full guide — everything in one file](https://m2m-studios.vercel.app/llms-full.txt): All of the above concatenated, for pasting into an AI chat in one step (large file; prefer the core guide or the two parts when fetching).
 
 ## For humans
 
 - [Prompt recipes](https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.md): Copy-paste prompts for asking any AI to build, fix, restyle or extend an M2M film.
 - [Import guide](https://m2m-studios.vercel.app/docs/m2m-import-guide.md): How to turn an AI's JSON file into a playable, editable, exportable film, and how to fix a rejected import.
+- [Guide landing page](https://m2m-studios.vercel.app/guide.html): The whole pack as a browsable HTML page.
 
 ## The app
 

@@ -38,7 +38,7 @@ export const BrandLogo: React.FC<{
 
 const SITE = 'https://m2m-studios.vercel.app';
 
-const STARTER_PROMPT = `Read ${SITE}/llms-full.txt (the complete M2M Studio guide for AI assistants). If you cannot open the link, tell me and I will paste the file instead.
+const STARTER_PROMPT = `Read ${SITE}/docs/m2m-core-guide.txt (the small M2M Studio core guide for AI assistants; the complete guide is ${SITE}/llms-full.txt). If you cannot open the link, tell me and I will paste the file instead.
 
 Then create a motion film for me with M2M Studio:
 - Topic: [DESCRIBE YOUR FILM]
@@ -60,12 +60,19 @@ interface GuideFile {
 
 const GUIDE_FILES: GuideFile[] = [
   {
+    href: '/docs/m2m-core-guide.txt',
+    filename: 'm2m-core-guide.txt',
+    title: 'Core AI guide (small)',
+    detail: 'Everything essential in one small file — contract, fields, enums, design rules, self-check. Best for AI fetch tools and quick pastes.',
+    icon: 'full',
+    recommended: true,
+  },
+  {
     href: '/llms-full.txt',
     filename: 'llms-full.txt',
     title: 'Complete AI guide',
     detail: 'Everything in one file — spec, design rules, recipes and the sample project. Paste this into any AI chat.',
     icon: 'full',
-    recommended: true,
   },
   {
     href: '/docs/m2m-project-json-spec.md',
@@ -304,8 +311,9 @@ export const LlmGuideModal: React.FC = () => {
               ))}
             </div>
             <p style={{ margin: '12px 0 0', fontSize: '12px', lineHeight: 1.55, color: 'var(--m2m-text-secondary)' }}>
-              In a hurry? You only need the <strong>Complete AI guide</strong> — it contains every other file,
-              including the sample project. When your AI returns its JSON, import it from{' '}
+              In a hurry? Start with the <strong>Core AI guide</strong> — small enough for any AI to fetch,
+              and enough to build a real film. The Complete guide adds the full spec and sample project.
+              When your AI returns its JSON, import it from{' '}
               <strong>Projects → Import</strong> and press play.
             </p>
           </div>

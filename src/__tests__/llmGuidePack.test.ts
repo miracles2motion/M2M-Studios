@@ -27,6 +27,27 @@ describe('LLM knowledge pack (public/)', () => {
     expect(read('sitemap.xml')).toContain('https://m2m-studios.vercel.app/llms.txt');
   });
 
+  it('ships fetch-hardened twins: core guide, split parts, .txt and .html twins', () => {
+    const core = read('docs/m2m-core-guide.txt');
+    expect(core.length).toBeLessThan(12000); // fits fetchers that rejected the 15k spec
+    for (const needle of ['MotionDoc', 'CountdownTimer', 'voiceoverLine', 'groupId', 'SELF-CHECK']) {
+      expect(core).toContain(needle);
+    }
+    for (const file of ['llms-part-1.txt', 'llms-part-2.txt', 'guide.html']) {
+      expect(fs.existsSync(path.join(PUBLIC, file)), file).toBe(true);
+    }
+    expect(read('llms-part-1.txt')).toContain('PROJECT JSON SPECIFICATION');
+    expect(read('llms-part-2.txt')).toContain(read('docs/m2m-sample-project.txt').trim());
+    for (const base of ['m2m-overview', 'm2m-project-json-spec', 'm2m-design-rules', 'm2m-prompt-recipes', 'm2m-import-guide', 'm2m-core-guide']) {
+      expect(fs.existsSync(path.join(PUBLIC, `docs/${base}.txt`)), `${base}.txt`).toBe(true);
+      const html = read(`docs/${base}.html`);
+      expect(html).toContain('M2M Studio');
+      expect(html.length).toBeGreaterThan(800);
+    }
+    expect(read('guide.html')).toContain('/llms.txt');
+    expect(read('llms.txt')).toContain('m2m-core-guide.txt');
+  });
+
   it('llms-full.txt contains the spec, the design rules and the sample verbatim', () => {
     const full = read('llms-full.txt');
     expect(full).toContain('Project JSON Specification');
