@@ -25,6 +25,8 @@ export const ASSETS: Record<string, CatalogueEntry> = {
   'bus': { gen: 'car', defaults: { kind: 'bus', height: 1.3, roofStart: 0.05, roofEnd: 0.95, wheelSize: 1.0 }, aliases: ['school bus'] },
   'van': { gen: 'car', defaults: { kind: 'van', height: 1.2, roofStart: 0.1, roofEnd: 0.9, wheelSize: 1.0 }, aliases: ['minivan'] },
   'building.tower': { gen: 'building', defaults: { floors: 20, width: 0.18, depth: 0.18, roof: 'flat' }, aliases: ['tower', 'skyscraper'] },
+  'vessels.tree': { gen: 'vessels', defaults: { depth: 4, spread: 0.55, length: 0.3, trunkRadius: 0.06 }, aliases: ['vessels', 'arteries', 'blood vessels'] },
+  'organ.heart': { gen: 'organ', defaults: { scale: 1 }, aliases: ['heart'] },
   'building.house': { gen: 'building', defaults: { floors: 2, width: 0.3, depth: 0.25, roof: 'gable' }, aliases: ['house'] },
 };
 

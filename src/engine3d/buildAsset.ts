@@ -11,6 +11,8 @@ import tree from './gen/tree';
 import character from './gen/character';
 import car from './gen/car';
 import building from './gen/building';
+import vessels from './gen/vessels';
+import organ from './gen/organ';
 import { createStudio3DMaterial } from '../stage/three/materials3d';
 
 registerGenerator(fruit);
@@ -19,6 +21,8 @@ registerGenerator(tree);
 registerGenerator(character);
 registerGenerator(car);
 registerGenerator(building);
+registerGenerator(vessels);
+registerGenerator(organ);
 
 export interface BuildAssetInput {
   asset?: unknown;
