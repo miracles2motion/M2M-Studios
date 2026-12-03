@@ -2120,7 +2120,7 @@ The showcase should automatically verify:
 
 This template should ship with the feature and appear prominently on the landing page as an interactive proof that M2M is no longer only arranging motion—it is creating visual language from first principles.
 
-## Current Delivery Status (v0.08.34)
+## Delivery Status as of v0.08.34 (historical; current release is v0.08.35)
 
 > This status supersedes the older “Remaining Delivery Phases (updated after v0.07.66)” and the earlier Phase 4-only handoff at the end of this research paper. The canonical open-work inventory is [`REMAINING-WORK.md`](REMAINING-WORK.md); this long paper remains research, not a commitment to build every proposal.
 
