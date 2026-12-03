@@ -1,11 +1,15 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
 complete authoring contract. Do not invent fields or enum values: anything
-not listed here will fail validation or be ignored.
+not listed here will fail validation or be ignored. **3D preset retirement:**
+built-in foreground `model3d` assemblies, the legacy 3D widgets, and
+`typography.enableText3DHero: true` are rejected by JSON import. Only a real
+human-uploaded `CustomGlb` may be referenced; arbitrary AI-authored 3D meshes
+are not supported yet. For AI-created artwork, use original vector/shape layers.
 
 Companion files:
 - Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
@@ -55,7 +59,7 @@ Companion files:
 
 ### 1.1 `format`
 `aspectRatio`: `9:16` · `4:5` · `1:1` · `5:4` · `4:3` · `16:9` ·
-`resolutionTier`: `720p` · `1080p` · `1440p` · `2160p` ·
+`resolutionTier`: `240p` · `480p` · `720p` · `1080p` · `1440p` · `2160p` (short-axis; long axis rounded to even pixels) ·
 `fps`: `24` · `30` · `60` · `posterizeFps`: `0` · `8` · `12` · `seamlessLoop`: boolean
 
 ### 1.2 `background`
@@ -73,7 +77,9 @@ Companion files:
 ### 1.3 `typography`
 - `archetype`: `precisionGrotesk` (sharp grotesque, default for tech) · `geometricModern` · `editorialAuthority` · `swissKinetic` · `humanistCreator` · `systemsMono`
 - `entranceMode`: `wordBlurRise` · `editorialMaskSlide` · `scaleSnapLock` · `focusPull`
-- `enableText3DHero` bool — render hero headlines as beveled 3D text.
+
+The legacy beveled 3D text hero toggle is retired; imports containing it set to
+`true` are rejected.
 
 ### 1.4 `audio`
 - `sfxEnabled` bool, `soundPack`: `warmTactile` · `cleanGlass` · `editorialAnalog` · `silent`
@@ -109,7 +115,7 @@ Companion files:
 | `beatVoice` | ttsVoice enum | Optional per-beat voice override. |
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
 | `camera` | object | See §2.2 |
-| `staggerMode` | enum | `manual` (honour `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
+| `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
 | `staggerStepSec` | number | Step for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
@@ -148,7 +154,10 @@ Common fields (defaults in brackets):
 | `scale` | 0.25–3.5 [1], `rotationDeg` −180…180, `opacity` 0–1 | |
 | `entrance` | enum §3.1 [wordBlurRise] | How it arrives. |
 | `easing` | enum | `auto` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` |
-| `entranceDurationSec` | 0.1–3.5 [0.55], `delaySec` 0–8 [0] | Stagger with `delaySec`. |
+| `entranceDurationSec` | 0.1–3.5 [0.55] | Entrance duration. |
+| `inSec` | 0–30 [0] | Optional beat-local start time; `inSec` wins over the legacy `delaySec` alias. |
+| `outSec` | 0–30, exclusive | Optional beat-local end time; must be later than the start and no later than `durationSec`. Exit animation runs immediately before it. |
+| `delaySec` | 0–8 [0], legacy | Backwards-compatible start-time alias for `inSec`; keep for older documents. |
 | `exitAnimation` | enum | `none` `fadeOut` `slideUpOut` `slideDownOut` `scaleShrinkOut` `blurDissolveOut` `zoomPopOut` |
 | `loopMotion` | enum | `none` `floatIdle` `pulseBreath` `pendulumSway` `marqueeLeft` `marqueeRight`; `loopSpeed` 0.1–4 |
 | `groupId` | string ≤64 | Groups layers into one component (card, pill). See design rules. |
@@ -190,7 +199,7 @@ Kinds: `TimelineKeyframes` `DualRailEasing` `StaggerBars` `JitterGrid`
 `ChatSequence` (`items` = messages) `FocusSpotlight` `ToggleChoice`
 `BarGrowth` (`items` labels + `values` 0–100) `SparklineTrend` (`values`)
 `CodeDiffWindow` `BentoRevealGrid` `LayeredStackFan` `DeviceFrameCard`
-`ClayDominoChain` `ExpressiveClayOrb` `Text3DMonument` `none`.
+`none`. Legacy 3D widget presets are retired and rejected by import; do not author them.
 Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 
 **`shape`** — `shapeKind`: `pillLine` `circleOrb` `frameBox` `arrowRight`
@@ -222,10 +231,15 @@ slot, e.g. name `"LOGO SLOT — replace me"`, `logoCaption: "Drop logo in + Add"
 and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 `logoCaption` (≤80).
 
-**`model3d`** — `assembly3d`: `FocusCoreDome` `ClayDominoChain` `ExpressiveClayOrb` `SdfHardwarePod` `SdfMetaballSculpture` `SdfMonolithDevice` `Tower3DBars` `BouncingMarblesScatter` `Vault3DSafe` `BalanceScale3D` `MagnetAttract3D` `RocketStage3D` `ClockworkGears3D` `CoinStack3D` `FunnelDrop3D` `ToggleSwitch3D` `FloatingIslandPedestal` `ExtrudedText3D` `CustomGlb`;
-`material3d`: `pixarSoftClay` `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft`;
-`text3dContent` (for ExtrudedText3D/Text3DMonument), `extrudeDepth` 0.1–2.5, `bevelSize` 0–0.4, `roughness3d`/`metalness3d` 0–1, `rot3dX`/`rot3dY` −180…180 (rest pose), `spinSpeed` −3…3 (continuous turntable), `squashIntensity` 0–1 (jelly squash), `rimTint` (CSS colour rim light), `castShadow3d` bool.
-`CustomGlb` needs `glbDataUrl` from a human upload — never invent it; use a procedural assembly instead.
+**`model3d`** is reserved for a real human-uploaded GLB: use
+`assembly3d: "CustomGlb"` with that uploaded asset's `glbDataUrl`. Built-in
+foreground 3D props and beveled 3D text have been removed; imports containing
+the retired presets are rejected. The editor can position, orient and animate
+an uploaded model with normal layer transforms, `rot3dX`/`rot3dY`, `spinSpeed`
+and `castShadow3d`. Never invent or generate GLB data. MotionDoc does not
+currently support arbitrary AI-authored 3D meshes; for original AI-created
+artwork, use vector and shape layers. The `threeWorld` background family is a
+separate supported 3D background feature.
 
 ---
 
@@ -235,7 +249,7 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   pills: background part then label part, same `groupId`, label centred on
   its background, label `z` higher) → hero text/metric (high `z`).
 - One idea per beat. 4–8 layers per beat is rich; 15+ needs care.
-- Stagger `delaySec` in reading order (0, 0.15, 0.35, 0.6…).
+- Stagger `inSec` in reading order (0, 0.15, 0.35, 0.6…); `delaySec` is the legacy alias.
 - Full rules: m2m-design-rules.txt.
 
 ## 5. Advanced motion (optional)
@@ -249,7 +263,6 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 - Parenting: `parentLayerId` (another layer in the same beat) + `parentFollow: { rotation, scale }` — the child rides the parent's transform (rig parts use this; also handy for a label glued to a moving card). No cycles; a layer cannot parent itself.
 - `pathMorph`: `{ targetPathData, progress 0–1, samplePoints }` on a `path` vector — morphs the path toward the target; animate `morphProgress` with keyframes.
 - `motionTarget`: `{ dxPct, dyPct, dScale, dRotDeg }` — simple whole-beat drift; prefer explicit keyframes when timing matters.
-- `puppetWarp` −1…1 on widgets — a playful skew/warp amount for card widgets.
 - Word timing: `wordTimingsSec` (seconds from entrance start) +
   `wordTimingSource: "estimated"|"provider"` on text layers — only when you
   truly have timings; never fabricate "provider" timings.
@@ -271,6 +284,8 @@ Anchor shape (position/size on the anchor become the character's):
            "poseId": "wave", "clipId": "sway", "jointAngles": {} } }
 ```
 `dimension: "3d"` renders the same family as a procedural 3D hierarchy.
+Optional `inSec`/`outSec` on the anchor time the whole rig; generated 2D
+parts inherit the same lifetime.
 Unknown pose/clip ids fall back to rest — still copy ids exactly:
 
 | Rig id | Kind | Poses | Clips |

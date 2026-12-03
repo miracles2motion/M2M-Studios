@@ -44,7 +44,8 @@ import { evaluateParticles } from '../stage/particleEvaluator';
 import { ensureMinContrast } from '../stage/stageContrast';
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
 import { evaluateMotionLayer } from '../stage/motionEvaluator';
-import { buildDioramaAssemblyGroup, evaluateDioramaPose, preloadUserGlb, uploadedGlbState } from '../stage/three/dioramaAssemblies';
+import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
+import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploadedGlbState } from '../stage/three/uploadedGlb';
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
@@ -285,7 +286,7 @@ export async function prepareExportMasterAudio(doc: MotionDoc): Promise<MasterMi
 }
 
 /* ==========================================================================
-   Offscreen Three.js WebGL2 Volumetric Export Rig (3D Clay, SDF, Text3D)
+   Offscreen Three.js WebGL2 Export Rig (uploaded GLB models, 3D rigs, worlds)
    ========================================================================== */
 
 class OffscreenThreeExportRig {
@@ -511,55 +512,23 @@ class OffscreenThreeExportRig {
     for (const rawLayer of model3dLayers) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
       activeIds.add(layer.id);
-      const primaryColor =
-        layer.colorTone === 'custom' && layer.customColor
-          ? layer.customColor
-          : layer.colorTone === 'secondary'
-          ? palette.fgSecondary
-          : palette.fgAccent;
-
-      const assembly = layer.assembly3d ?? 'FocusCoreDome';
-      const sig = [
-        assembly,
-        layer.material3d,
-        primaryColor,
-        palette.fgAccent2,
-        layer.rimTint ?? '',
-        layer.roughness3d,
-        layer.metalness3d,
-        layer.extrudeDepth,
-        layer.bevelSize,
-        layer.text3dContent ?? '',
-        layer.glbDataUrl ?? '',
-        uploadedGlbState(layer.glbDataUrl),
-        layer.castShadow3d,
-        layer.opacity.toFixed(2),
-        silState,
-      ].join('|');
+      const glbState = uploadedGlbState(layer.glbDataUrl);
+      const sig = [layer.glbDataUrl ?? '', glbState, layer.castShadow3d].join('|');
 
       let entry = this.layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
         if (entry) this.layersGroup.remove(entry.group);
-        const built = buildDioramaAssemblyGroup({
-          assembly,
-          materialPreset: layer.material3d,
-          primaryHex: primaryColor,
-          secondaryHex: palette.fgAccent2,
-          rimTintHex: layer.rimTint,
-          roughness: layer.roughness3d,
-          metalness: layer.metalness3d,
-          castShadow: layer.castShadow3d,
-          text3dContent: layer.text3dContent || layer.text || 'M2M 3D',
-          glbDataUrl: layer.glbDataUrl,
-          extrudeDepth: layer.extrudeDepth,
-          bevelSize: layer.bevelSize,
-          opacity: layer.opacity,
-          silhouetteState: silState,
-        });
+        const built = buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
         this.layersGroup.add(built);
         entry = { sig, group: built };
         this.layerCache.set(layer.id, entry);
       }
+
+      const timeWindow = resolveLayerTimeWindow(layer, beat.durationSec);
+      const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+      const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
+      entry.group.visible = activeInWindow;
+      if (!activeInWindow) continue;
 
       let worldX = ((layer.x - 50) / 50) * frustumHalfW;
       let worldY = ((50 - layer.y) / 50) * frustumHalfH;
@@ -570,7 +539,7 @@ class OffscreenThreeExportRig {
       const dur = Math.max(0.12, layer.entranceDurationSec ?? 0.55);
 
       if (layer.entrance !== 'none' && layer.entrance !== 'marqueeScroll') {
-        const tRel = localSec - (layer.delaySec ?? 0);
+        const tRel = localSec - layerStartSec(layer);
         if (tRel <= 0) {
           entranceScaleMul = 0.001;
         } else {
@@ -624,9 +593,12 @@ class OffscreenThreeExportRig {
         layer.exitAnimation && layer.exitAnimation !== 'none'
           ? layer.exitAnimation
           : beat.childExit ?? 'none';
-      const exitDur = Math.min(beat.durationSec * 0.48, Math.max(0.12, layer.exitDurationSec ?? 0.42));
-      if (exitKind !== 'none' && beat.durationSec > exitDur + 0.15 && localSec > beat.durationSec - exitDur) {
-        const eu = clamp((localSec - (beat.durationSec - exitDur)) / exitDur, 0, 1);
+      const exitEndSec = layer.outSec ?? beat.durationSec;
+      const exitDur = hasExplicitLifetime
+        ? timeWindow.exitDurationSec
+        : Math.min(beat.durationSec * 0.48, Math.max(0.12, layer.exitDurationSec ?? 0.42));
+      if (exitKind !== 'none' && exitEndSec > exitDur + 0.15 && localSec > exitEndSec - exitDur) {
+        const eu = clamp((localSec - (exitEndSec - exitDur)) / exitDur, 0, 1);
         const eCurve = eu * eu * (3 - 2 * eu);
         if (exitKind === 'slideUpOut') {
           worldY += eCurve * frustumHalfH * 0.9;
@@ -654,15 +626,7 @@ class OffscreenThreeExportRig {
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
-      evaluateDioramaPose(
-        entry.group,
-        assembly,
-        localSec,
-        localProgress,
-        layer.squashIntensity,
-        layer.spinSpeed,
-        true
-      );
+      evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
 
     for (const rawLayer of rigLayers) {
@@ -679,6 +643,10 @@ class OffscreenThreeExportRig {
         entry = { sig, group: built };
         this.layerCache.set(layer.id, entry);
       }
+      const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+      const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
+      entry.group.visible = activeInWindow;
+      if (!activeInWindow) continue;
       const worldX = ((layer.x - 50) / 50) * frustumHalfW;
       const worldY = ((50 - layer.y) / 50) * frustumHalfH;
       entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
@@ -1875,96 +1843,7 @@ function paintWidgetLayerCanvas(
         return boxH;
       }
 
-      case 'ClayDominoChain': {
-        const dominoHeights = values.length > 0 ? values : [86, 86, 86, 86, 86];
-        const stageH = mu * 11.5 * hMul;
-        const capPx = Math.round(baseFontPx * 0.78);
-        const totalH = stageH + (primaryText ? mu * 1.1 + capPx * 1.3 : 0);
-        if (paint) {
-          const domW = mu * 2.5;
-          const step = innerW / dominoHeights.length;
-          dominoHeights.forEach((hPct, idx) => {
-            const dh = stageH * (clamp(hPct, 25, 100) / 100);
-            const tipDeg = clamp((localProgress - idx * 0.12) * 3.2, 0, 1) * 34;
-            const pivotX = startX + step * (idx + 0.5) + domW * 0.5;
-            const pivotY = y + stageH;
-            ctx.save();
-            ctx.translate(pivotX, pivotY);
-            ctx.rotate((tipDeg * Math.PI) / 180);
-            ctx.fillStyle = idx % 2 === 0 ? accent : accent2;
-            drawRoundedRect(ctx, -domW, -dh, domW, dh, mu * 1.0);
-            ctx.fill();
-            ctx.restore();
-          });
-          if (primaryText) {
-            ctx.font = `500 ${capPx}px ${bodyFont}`;
-            ctx.fillStyle = palette.fgSecondary;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'top';
-            ctx.fillText(primaryText, startX + innerW * 0.5, y + stageH + mu * 1.0);
-            ctx.textAlign = 'left';
-          }
-        }
-        return totalH;
-      }
 
-      case 'ExpressiveClayOrb': {
-        const d = mu * 10.5 * hMul;
-        const lblPx = Math.round(baseFontPx * 0.84);
-        const totalH = d + mu * 1.6 + (primaryText ? mu * 1.2 + lblPx * 1.3 : 0);
-        if (paint) {
-          const squash = 1 + Math.sin(localTimeSec * 4.5) * 0.08;
-          const cxOrb = startX + innerW * 0.5;
-          const cyOrb = y + mu * 0.8 + d * 0.5;
-          ctx.save();
-          ctx.translate(cxOrb, cyOrb);
-          ctx.scale(squash, 2 - squash);
-          const g = ctx.createRadialGradient(-d * 0.18, -d * 0.22, d * 0.04, 0, 0, d * 0.5);
-          g.addColorStop(0, '#FFFFFFCC');
-          g.addColorStop(0.55, accent);
-          g.addColorStop(1, '#1E1038');
-          ctx.beginPath();
-          ctx.arc(0, 0, d * 0.5, 0, Math.PI * 2);
-          ctx.fillStyle = g;
-          ctx.fill();
-          ctx.restore();
-          if (primaryText) {
-            ctx.font = `700 ${lblPx}px ${bodyFont}`;
-            ctx.fillStyle = palette.fgPrimary;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'top';
-            ctx.fillText(primaryText, cxOrb, y + mu * 0.8 + d + mu * 1.1);
-            ctx.textAlign = 'left';
-          }
-        }
-        return totalH;
-      }
-
-      case 'Text3DMonument': {
-        const heroPx = Math.round(baseFontPx * 1.75);
-        const subPx = Math.round(baseFontPx * 0.8);
-        const totalH = heroPx * 1.35 + (secondaryText ? mu * 0.9 + subPx * 1.3 : 0);
-        if (paint) {
-          const cxM = startX + innerW * 0.5;
-          const txt = primaryText || 'DEPTH 3D';
-          ctx.font = `900 ${heroPx}px ${bodyFont}`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'top';
-          for (let d = 3; d >= 1; d--) {
-            ctx.fillStyle = accent;
-            ctx.fillText(txt, cxM + d * 1.3, y + d * 1.3);
-          }
-          ctx.fillStyle = palette.fgPrimary;
-          ctx.fillText(txt, cxM, y);
-          if (secondaryText) {
-            ctx.font = `500 ${subPx}px ${bodyFont}`;
-            ctx.fillStyle = palette.fgSecondary;
-            ctx.fillText(secondaryText, cxM, y + heroPx * 1.35 + mu * 0.8);
-          }
-          ctx.textAlign = 'left';
-        }
-        return totalH;
-      }
     }
   };
 
@@ -2257,7 +2136,7 @@ export function renderMotionDocSubframeToCtx(params: {
       ctx.textBaseline = 'middle';
 
       let displayRaw = effectiveLayer.text || '';
-      const tRelText = Math.max(0, localSec - (effectiveLayer.delaySec ?? 0));
+      const tRelText = Math.max(0, localSec - layerStartSec(effectiveLayer));
       const inDurText = Math.max(0.2, effectiveLayer.entranceDurationSec ?? 0.65);
 
       if (effectiveLayer.entrance === 'typewriter') {
@@ -2639,6 +2518,17 @@ export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string
 
 function yieldToBrowser(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Keep low-resolution drafts compact while preserving the existing HD/4K bitrate ladder. */
+export function resolveVideoTargetBitrate(width: number, height: number): number {
+  const pixels = width * height;
+  if (pixels <= 150_000) return 700_000; // 240p
+  if (pixels <= 450_000) return 2_500_000; // 480p
+  if (pixels >= 3840 * 2160) return 38_000_000;
+  if (pixels >= 2560 * 1440) return 22_000_000;
+  if (pixels >= 1920 * 1080) return 12_000_000;
+  return 7_500_000;
 }
 
 async function selectSupportedVideoCodec(
@@ -3034,15 +2924,7 @@ export async function exportStudioDeliverable(
       }
 
       // ─── DELIVERABLE C: WEBCODECS + MP4-MUXER REAL .MP4 EXPORT ───────────
-      const pixels = width * height;
-      const targetBitrate =
-        pixels >= 3840 * 2160
-          ? 38_000_000
-          : pixels >= 2560 * 1440
-          ? 22_000_000
-          : pixels >= 1920 * 1080
-          ? 12_000_000
-          : 7_500_000;
+      const targetBitrate = resolveVideoTargetBitrate(width, height);
 
       const selectedVideo =
         requestedFormat === 'mp4'
@@ -3411,7 +3293,7 @@ async function exportViaMediaRecorderFallback(params: {
   const chunks: BlobPart[] = [];
   const recorder = new MediaRecorder(stream, {
     mimeType: chosenMime,
-    videoBitsPerSecond: 10_000_000,
+    videoBitsPerSecond: resolveVideoTargetBitrate(width, height),
   });
   recorder.ondataavailable = (ev) => {
     if (ev.data && ev.data.size > 0) chunks.push(ev.data);

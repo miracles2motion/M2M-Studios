@@ -39,14 +39,12 @@ import {
   cameraAnglePresetSchema,
   cameraMoveSchema,
   cardWidgetKindSchema,
-  dioramaAssemblySchema,
   layerEasingSchema,
   layerEntranceSchema,
   layerExitSchema,
   layerLoopMotionSchema,
   layerSoundCueSchema,
   lightingRigSchema,
-  material3dPresetSchema,
   renderModeSchema,
   resolvePixelDimensions,
   resolutionTierSchema,
@@ -59,7 +57,6 @@ import {
   type BeatRole,
   type CameraAnglePreset,
   type CardWidgetKind,
-  type DioramaAssemblyKind,
   type FrameRate,
   type LayerEasing,
   type LayerEntrance,
@@ -68,7 +65,6 @@ import {
   type LayerSoundCue,
   type VectorPrimitive,
   type LightingRig,
-  type Material3DPreset,
   type RenderMode,
   type ResolutionTier,
   type ShapeKind,
@@ -167,8 +163,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
   if (!activeProject) return null;
   const { doc } = activeProject;
   const selectedBeat = doc.beats.find((b) => b.id === selectedBeatId) ?? doc.beats[0];
+  const selectedBeatDurationSec = selectedBeat?.durationSec ?? 4;
   const beatIdx = doc.beats.findIndex((b) => b.id === selectedBeat?.id);
   const selectedLayer = selectedBeat?.layers.find((l) => l.id === selectedLayerId) ?? null;
+  const selectedLayerStartSeconds = selectedLayer ? selectedLayer.inSec ?? selectedLayer.delaySec : 0;
+  const canSetLayerOutTime = Boolean(selectedBeat && selectedLayer && selectedLayerStartSeconds < selectedBeat.durationSec - 0.01);
   const readFloor = selectedBeat ? computeBeatReadTimeFloorSec(selectedBeat) : 1.8;
   const safeEnv = getSafeZoneEnvelope(doc.format.aspectRatio);
   const beatSafeAudit = selectedBeat
@@ -858,7 +857,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                                 </span>
                               ) : null}
                               <span>
-                                +{ly.delaySec.toFixed(2)}s · {ly.entrance}
+                                +{(ly.inSec ?? ly.delaySec).toFixed(2)}s · {ly.entrance}
                               </span>
                             </span>
                           </button>
@@ -1357,105 +1356,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
 
                 {selectedLayer.kind === 'model3d' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '8px' }}>
-                      <div>
-                        <label className="m2m-label">{selectedLayer.assembly3d === 'CustomGlb' ? 'User-Uploaded GLB Model' : 'Archived 3D Object'}</label>
-                        <select
-                          className="m2m-select"
-                          value={selectedLayer.assembly3d ?? 'FocusCoreDome'}
-                          disabled
-                          onChange={(e) =>
-                            updateSelectedLayer('Switched 3D diorama assembly', {
-                              assembly3d: e.target.value as DioramaAssemblyKind,
-                              name: e.target.value,
-                            })
-                          }
-                        >
-                          {dioramaAssemblySchema.options.filter((a) => a === (selectedLayer.assembly3d ?? 'FocusCoreDome')).map((a) => (
-                            <option key={a} value={a}>
-                              {a}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="m2m-label">3D PBR Shader</label>
-                        <select
-                          className="m2m-select"
-                          value={selectedLayer.material3d}
-                          onChange={(e) =>
-                            updateSelectedLayer('Switched 3D PBR material', {
-                              material3d: e.target.value as Material3DPreset,
-                            })
-                          }
-                        >
-                          {material3dPresetSchema.options.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {selectedLayer.assembly3d === 'ExtrudedText3D' && (
-                      <>
-                        <div>
-                          <label className="m2m-label">3D Beveled Text String</label>
-                          <input
-                            className="m2m-input"
-                            value={selectedLayer.text3dContent ?? 'FOCUS'}
-                            onChange={(e) =>
-                              updateSelectedLayer('Updated 3D extruded text', {
-                                text3dContent: e.target.value,
-                              })
-                            }
-                          />
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                          <div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                              <span style={{ color: 'var(--m2m-text-secondary)' }}>Extrude Depth</span>
-                              <span className="m2m-mono">{selectedLayer.extrudeDepth.toFixed(2)}</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={0.1}
-                              max={2.4}
-                              step={0.05}
-                              value={selectedLayer.extrudeDepth}
-                              onChange={(e) =>
-                                updateSelectedLayer('Adjusted 3D extrusion depth', {
-                                  extrudeDepth: Number(e.target.value),
-                                })
-                              }
-                              style={{ width: '100%' }}
-                            />
-                          </div>
-                          <div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                              <span style={{ color: 'var(--m2m-text-secondary)' }}>Bevel Chamfer</span>
-                              <span className="m2m-mono">{selectedLayer.bevelSize.toFixed(2)}</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={0}
-                              max={0.35}
-                              step={0.02}
-                              value={selectedLayer.bevelSize}
-                              onChange={(e) =>
-                                updateSelectedLayer('Adjusted 3D bevel chamfer', {
-                                  bevelSize: Number(e.target.value),
-                                })
-                              }
-                              style={{ width: '100%' }}
-                            />
-                          </div>
-                        </div>
-                      </>
-                    )}
-
+                    <p style={{ margin: 0, color: 'var(--m2m-text-secondary)', fontSize: '11.5px', lineHeight: 1.5 }}>
+                      {selectedLayer.glbDataUrl
+                        ? 'Using a human-uploaded GLB. MotionDoc does not support arbitrary AI-authored 3D meshes.'
+                        : 'Upload a GLB supplied by a human. MotionDoc does not support arbitrary AI-authored 3D meshes.'}
+                    </p>
                     <input
                       ref={replaceGlbRef}
                       type="file"
@@ -1478,75 +1383,46 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                         reader.readAsDataURL(file);
                       }}
                     />
-                    {selectedLayer.assembly3d === 'CustomGlb' && (
-                      <button
-                        type="button"
-                        className="m2m-btn"
-                        onClick={() => replaceGlbRef.current?.click()}
-                      >
-                        <Upload size={13} /> Upload / Replace .glb 3D Model
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      onClick={() => replaceGlbRef.current?.click()}
+                    >
+                      <Upload size={13} /> Upload / Replace .glb 3D Model
+                    </button>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                       {[
-                        { key: 'roughness3d' as const, label: 'Roughness', min: 0.04, max: 1, step: 0.04, val: selectedLayer.roughness3d },
-                        { key: 'metalness3d' as const, label: 'Metalness', min: 0, max: 1, step: 0.05, val: selectedLayer.metalness3d },
                         { key: 'rot3dX' as const, label: '3D Tilt X (°)', min: -90, max: 90, step: 2, val: selectedLayer.rot3dX },
                         { key: 'rot3dY' as const, label: '3D Orbit Y (°)', min: -180, max: 180, step: 4, val: selectedLayer.rot3dY },
                         { key: 'spinSpeed' as const, label: 'Turntable Spin', min: -3, max: 3, step: 0.1, val: selectedLayer.spinSpeed },
-                        { key: 'squashIntensity' as const, label: 'Disney Squash', min: 0, max: 1, step: 0.05, val: selectedLayer.squashIntensity },
-                      ].map((c3d) => (
-                        <div key={c3d.key}>
+                      ].map((control) => (
+                        <div key={control.key}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                            <span style={{ color: 'var(--m2m-text-secondary)' }}>{c3d.label}</span>
-                            <span className="m2m-mono">{c3d.val}</span>
+                            <span style={{ color: 'var(--m2m-text-secondary)' }}>{control.label}</span>
+                            <span className="m2m-mono">{control.val}</span>
                           </div>
                           <input
                             type="range"
-                            min={c3d.min}
-                            max={c3d.max}
-                            step={c3d.step}
-                            value={c3d.val}
-                            onChange={(e) =>
-                              updateSelectedLayer(`Adjusted 3D ${c3d.key}`, {
-                                [c3d.key]: Number(e.target.value),
-                              })
-                            }
+                            min={control.min}
+                            max={control.max}
+                            step={control.step}
+                            value={control.val}
+                            onChange={(e) => updateSelectedLayer(`Adjusted uploaded GLB ${control.key}`, { [control.key]: Number(e.target.value) })}
                             style={{ width: '100%' }}
                           />
                         </div>
                       ))}
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: '8px', alignItems: 'center' }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedLayer.castShadow3d}
-                          onChange={(e) =>
-                            updateSelectedLayer('Toggled 3D floor shadow', {
-                              castShadow3d: e.target.checked,
-                            })
-                          }
-                        />
-                        Cast Studio Contact Shadow
-                      </label>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Rim Tint</span>
-                        <input
-                          type="color"
-                          value={selectedLayer.rimTint || doc.brandKit.secondary}
-                          onChange={(e) =>
-                            updateSelectedLayer('Updated 3D rim sheen tint', {
-                              rimTint: e.target.value,
-                            })
-                          }
-                          style={{ width: '36px', height: '26px', border: 'none', borderRadius: '5px', cursor: 'pointer' }}
-                        />
-                      </div>
-                    </div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedLayer.castShadow3d}
+                        onChange={(e) => updateSelectedLayer('Toggled uploaded GLB floor shadow', { castShadow3d: e.target.checked })}
+                      />
+                      Cast Studio Contact Shadow
+                    </label>
                   </div>
                 )}
 
@@ -1792,21 +1668,61 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     />
                   </div>
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
-                      <span style={{ color: 'var(--m2m-text-secondary)' }}>Start Delay</span>
-                      <span className="m2m-mono">{selectedLayer.delaySec.toFixed(2)}s</span>
-                    </div>
-                    <input
-                      type="range"
+                    <label className="m2m-label">Layer In (seconds)</label>
+                    <DraftNumberInput
+                      ariaLabel="Layer start time in seconds"
                       min={0}
-                      max={2.5}
+                      max={Math.max(0, Math.min(selectedBeatDurationSec - 0.01, (selectedLayer.outSec ?? selectedBeatDurationSec) - 0.01))}
                       step={0.05}
-                      value={selectedLayer.delaySec}
-                      onChange={(e) =>
-                        updateSelectedLayer('Adjusted layer delay', { delaySec: Number(e.target.value) })
+                      value={selectedLayer.inSec ?? selectedLayer.delaySec}
+                      onCommit={(value) =>
+                        updateSelectedLayer('Adjusted layer start time', { inSec: value })
                       }
-                      style={{ width: '100%' }}
                     />
+                    <div style={{ color: 'var(--m2m-text-secondary)', fontSize: '9.5px', marginTop: '3px' }}>
+                      inSec overrides legacy delaySec.
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+                  <div>
+                    <label className="m2m-label">Layer Out (seconds)</label>
+                    {selectedLayer.outSec === undefined ? (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                        <span className="m2m-mono">Beat end · {selectedBeatDurationSec.toFixed(2)}s</span>
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          disabled={!canSetLayerOutTime}
+                          onClick={() => updateSelectedLayer('Set explicit layer end time', { outSec: selectedBeatDurationSec })}
+                        >
+                          Set
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <DraftNumberInput
+                          ariaLabel="Layer end time in seconds"
+                          min={selectedLayerStartSeconds + 0.01}
+                          max={selectedBeatDurationSec}
+                          step={0.01}
+                          value={selectedLayer.outSec}
+                          onCommit={(value) => updateSelectedLayer('Adjusted layer end time', { outSec: value })}
+                        />
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          style={{ width: '100%', marginTop: '4px' }}
+                          onClick={() => updateSelectedLayer('Use beat end for layer lifetime', { outSec: undefined })}
+                        >
+                          Use beat end
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <div style={{ color: 'var(--m2m-text-secondary)', fontSize: '10px', lineHeight: 1.4, alignSelf: 'center' }}>
+                    Optional end time. The layer is hidden at this exclusive boundary; its exit can play just before it.
                   </div>
                 </div>
 
@@ -2157,10 +2073,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     {(selectedLayer.soundCue ?? 'auto') === 'none'
                       ? 'Muted individually — this element stays silent even when a Global Sound Pack is active.'
                       : (selectedLayer.soundCue ?? 'auto') !== 'auto'
-                      ? `Plays synced to +${selectedLayer.delaySec.toFixed(2)}s entrance in Stage preview & MP4 export (even if Global Sound Pack is OFF).`
+                      ? `Plays synced to +${(selectedLayer.inSec ?? selectedLayer.delaySec).toFixed(2)}s entrance in Stage preview & MP4 export (even if Global Sound Pack is OFF).`
                       : doc.audio.soundPack === 'silent'
                       ? 'Global Sound Pack is OFF. Pick a cue above to give ONLY this widget/element sound, or enable a Global Sound Pack in the Audio tab.'
-                      : `Auto-synced to +${selectedLayer.delaySec.toFixed(2)}s using active Global Sound Pack (${doc.audio.soundPack}).`}
+                      : `Auto-synced to +${(selectedLayer.inSec ?? selectedLayer.delaySec).toFixed(2)}s using active Global Sound Pack (${doc.audio.soundPack}).`}
                   </div>
                 </div>
               </>

@@ -14,7 +14,7 @@ import {
 } from '../types/motionDoc';
 
 describe('Milestone 1 — Core MotionDoc, Persistence, Undo/Redo & Flight-Recorder Export', () => {
-  it('validates all starter templates and guarantees even-pixel H.264 dimensions across 24 aspect×resolution cells', () => {
+  it('validates starter templates and guarantees even-pixel H.264 dimensions across 36 aspect×resolution cells', () => {
     for (const tpl of STARTER_TEMPLATES) {
       const parsed = motionDocSchema.parse(tpl.doc);
       const qa = lintMotionDoc(parsed);

@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -54,8 +54,9 @@ value/caption (**JSON**) · widget content & data (**JSON**) · shape/vector
 editing incl. gradient stops, dash, trim, node editor (**JSON** vector
 fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &
 position, colour & opacity (**JSON**) · element sound FX (**JSON**
-`soundCue/volume/pitch`) · 3D beveled text & PBR (**JSON** `model3d`
-fields) · Logo DNA trace (photo→vector) — HUMAN (needs an image file);
+`soundCue/volume/pitch`) · built-in foreground 3D props and 3D text — **RETIRED**
+(import rejects them); a real uploaded `CustomGlb` is HUMAN-supplied only ·
+Logo DNA trace (photo→vector) — HUMAN (needs an image file);
 its output would be vector layers you could have authored directly.
 
 ### Beats (list + Timeline dock)
@@ -77,8 +78,8 @@ The in-app co-director chat, cards, BYOK providers. **N/A for you** — you
 Stage mood & procedural ground, ground family/presets (**JSON**
 `background`) · lighting rig, silhouette flash, text-zone clear mask,
 counter-light, floor reflection (**JSON** background extras, spec §1.2) ·
-typography families + text-3D hero toggle (**JSON** `typography`) · brand
-palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
+typography families (**JSON** `typography`; the legacy beveled-3D-text toggle
+is retired and rejected) · brand palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
 app-side report; obey the contrast rules in m2m-design-rules.txt.
 
 ### Cam (Inspector — camera)

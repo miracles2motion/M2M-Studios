@@ -110,15 +110,19 @@ describe('Phase 8 stamping & agent ops', () => {
   });
 
   it('3D instances stamp as a single anchor; setRigPose re-poses in place', () => {
-    let doc = applyStudioEdits(baseDoc(), [{ operation: 'setRig', targetIds: ['b2'], options: { rig: { rigId: 'desk-lamp', dimension: '3d', poseId: 'rest' } } }]);
+    let doc = applyStudioEdits(baseDoc(), [{ operation: 'setRig', targetIds: ['b2'], options: { rig: { rigId: 'desk-lamp', dimension: '3d', poseId: 'rest', inSec: 0.8, outSec: 2.4 } } }]);
     const anchors = doc.beats[1].layers.filter((l) => l.kind === 'rig_anchor');
     expect(anchors).toHaveLength(1);
     expect(anchors[0].rig?.dimension).toBe('3d');
+    expect(anchors[0].inSec).toBe(0.8);
+    expect(anchors[0].outSec).toBe(2.4);
     doc = applyStudioEdits(doc, [{ operation: 'setRigPose', targetIds: [anchors[0].id], options: { rig: { poseId: 'lookAt', clipId: 'scan' } } }]);
     const after = doc.beats[1].layers.filter((l) => l.kind === 'rig_anchor');
     expect(after).toHaveLength(1);
     expect(after[0].rig?.poseId).toBe('lookAt');
     expect(after[0].rig?.clipId).toBe('scan');
+    expect(after[0].inSec).toBe(0.8);
+    expect(after[0].outSec).toBe(2.4);
   });
 
   it('defineRig registers a custom skeleton that setRig can then stamp', () => {

@@ -32,13 +32,11 @@ import {
   cameraAnglePresetSchema,
   cameraMoveSchema,
   cardWidgetKindSchema,
-  dioramaAssemblySchema,
   layerEasingSchema,
   layerEntranceSchema,
   layerExitSchema,
   layerLoopMotionSchema,
   layerSoundCueSchema,
-  material3dPresetSchema,
   motionDocSchema,
   musicBedSchema,
   renderModeSchema,
@@ -59,8 +57,6 @@ import {
   type BeatRole,
   type CameraAnglePreset,
   type CardWidgetKind,
-  type DioramaAssemblyKind,
-  type Material3DPreset,
   type MotionDoc,
   type RenderMode,
   type ShapeKind,
@@ -83,7 +79,7 @@ const noopRenderer = () => null;
 export const StageConfigComp = defineComponent({
   name: 'StageConfig',
   description:
-    'Global film art direction. aspectRatio: the project orientation, locked at creation — always repeat the current value; it can never be switched mid-project. renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (12 distinct cinema color worlds — NEVER repeat the same mood across unrelated films!): "midnightNavy"|"emeraldNocturne"|"espressoVelvet"|"cyberViolet"|"crimsonNoir"|"studioCyclorama"|"editorialIvory"|"alabasterGrid"|"brandWash"|"mineralSlate"|"obsidianInk"|"warmPaper". bgFamily & bgPreset (33 curated grounds — NEVER default to silkFolds or swissHairlineGrid out of habit!): (1) bgFamily="shader" -> "auroraCurtains"|"waterCaustics"|"volumetricGodRays"|"topographicSeismic"|"flutedGlassRefraction"|"lineEngraving"|"halftoneScreen"|"bayerOrderedDither"|"silkFolds"; (2) bgFamily="grid" -> "gridPulseBeams"|"perspectiveHorizonGrid"|"isometricBlueprint"|"concentricArcs"|"dotMatrixMargin"|"crosshairLedger"|"swissHairlineGrid"; (3) bgFamily="materialStock" -> "cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"corrugatedCardboard"|"wovenBookcloth"|"brushedTitanium"|"warmPaperClassic"|"obsidianAnodized"; (4) bgFamily="threeWorld" (use when NO foreground Model3DLayer) -> "dottedGlobe3D"|"dotTerrainWave"|"orbitalRings3D"|"kineticMonoliths3D"|"painterlyRidgelines"|"architecturalSunlitBlinds"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "geometricModern"|"editorialAuthority"|"swissKinetic"|"precisionGrotesk"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128. Optional Studio Look & Audio controls: lightingRig ("softboxCyclorama"|"macroKeyLight"), counterLightTone ("brand"|"sky"|"sand"|"sage"), floorReflection (true|false), musicBed ("warmPulse"|"pianoChord"|"minimalPluck"|"acousticMarimba"|"editorialDrone"|"electricChill"|"lofiChord"|"analogGroove"|"none"), posterizeFps (0|8|12).',
+    'Global film art direction. aspectRatio: the project orientation, locked at creation — always repeat the current value; it can never be switched mid-project. renderMode: "2dMinimal"|"2.5dSpatial"|"3dTactileClay"|"hybridCinema". stageMood (12 distinct cinema color worlds — NEVER repeat the same mood across unrelated films!): "midnightNavy"|"emeraldNocturne"|"espressoVelvet"|"cyberViolet"|"crimsonNoir"|"studioCyclorama"|"editorialIvory"|"alabasterGrid"|"brandWash"|"mineralSlate"|"obsidianInk"|"warmPaper". bgFamily & bgPreset (33 curated grounds — NEVER default to silkFolds or swissHairlineGrid out of habit!): (1) bgFamily="shader" -> "auroraCurtains"|"waterCaustics"|"volumetricGodRays"|"topographicSeismic"|"flutedGlassRefraction"|"lineEngraving"|"halftoneScreen"|"bayerOrderedDither"|"silkFolds"; (2) bgFamily="grid" -> "gridPulseBeams"|"perspectiveHorizonGrid"|"isometricBlueprint"|"concentricArcs"|"dotMatrixMargin"|"crosshairLedger"|"swissHairlineGrid"; (3) bgFamily="materialStock" -> "cottonRagWatercolor"|"japaneseWashiBacklit"|"risographPrint"|"corrugatedCardboard"|"wovenBookcloth"|"brushedTitanium"|"warmPaperClassic"|"obsidianAnodized"; (4) bgFamily="threeWorld" (3D background world, independent of foreground assets) -> "dottedGlobe3D"|"dotTerrainWave"|"orbitalRings3D"|"kineticMonoliths3D"|"painterlyRidgelines"|"architecturalSunlitBlinds"|"voxelSteps"; (5) bgFamily="morphIllustration" -> "morphStoryHorizon". typeArchetype (6): "geometricModern"|"editorialAuthority"|"swissKinetic"|"precisionGrotesk"|"humanistCreator"|"systemsMono". soundPack: "warmTactile"|"cleanGlass"|"editorialAnalog"|"silent". bpm: 97|110|120|128. Optional Studio Look & Audio controls: lightingRig ("softboxCyclorama"|"macroKeyLight"), counterLightTone ("brand"|"sky"|"sand"|"sage"), floorReflection (true|false), musicBed ("warmPulse"|"pianoChord"|"minimalPluck"|"acousticMarimba"|"editorialDrone"|"electricChill"|"lofiChord"|"analogGroove"|"none"), posterizeFps (0|8|12).',
   props: z.object({
     aspectRatio: z.string(),
     renderMode: z.string(),
@@ -106,7 +102,7 @@ export const StageConfigComp = defineComponent({
 export const BrandPaletteComp = defineComponent({
   name: 'BrandPalette',
   description:
-    'Project brand palette hex colors (6-digit hex strings). accentHex colors *asterisk* highlight words, 3D accent meshes, and widget primary signals; secondaryHex colors secondary accents and supporting shapes. Only modify palette when the user asks to change colors, fix poor contrast/palette, or redesign visual taste.',
+    'Project brand palette hex colors (6-digit hex strings). accentHex colors *asterisk* highlight words, rig accents, and widget primary signals; secondaryHex colors secondary accents and supporting shapes. Only modify palette when the user asks to change colors, fix poor contrast/palette, or redesign visual taste.',
   props: z.object({
     accentHex: z.string(),
     secondaryHex: z.string().optional(),
@@ -180,7 +176,7 @@ export const CameraShotComp = defineComponent({
 export const TextLayerComp = defineComponent({
   name: 'TextLayer',
   description:
-    '2D kinetic typography block (supports Typewriter, Word Stagger, Letter Wave, Cipher Scramble, Highlight Sweep & Marquee!). Wrap 1-2 key impact words in *asterisks* for brand accent color, ~tilde~ for underline, and / for intentional line breaks. Roles: "hero"|"title"|"subtitle"|"caption"|"monoLabel". colorTone: "primary"|"secondary"|"accent"|"custom". entrance (18): "typewriter"|"wordStagger"|"letterWave"|"scrambleDecode"|"highlightSweep"|"wordBlurRise"|"editorialMaskSlide"|"scaleSnapLock"|"focusPull"|"slideLeft"|"slideRight"|"slideUp"|"slideDown"|"dropBounce"|"popSpring"|"elasticPop"|"marqueeScroll"|"none". Optional delaySec (0..2.5s), fontWeight (400..900), customColor, easing ("auto"|"easeOut"|"easeIn"|"easeInOut"|"springGentle"|"springBouncy"|"overshootSnap"|"elasticBounce"|"linear"), loopMotion ("none"|"marqueeLeft"|"marqueeRight"|"floatIdle"|"pulseBreath"|"pendulumSway"), exitAnimation ("none"|"fadeOut"|"slideUpOut"|"slideDownOut"|"scaleShrinkOut"|"blurDissolveOut"|"zoomPopOut"), entranceDurationSec (0.15..2.5s), loopSpeed (0.2..3.5).',
+    '2D kinetic typography block (supports Typewriter, Word Stagger, Letter Wave, Cipher Scramble, Highlight Sweep & Marquee!). Wrap 1-2 key impact words in *asterisks* for brand accent color, ~tilde~ for underline, and / for intentional line breaks. Roles: "hero"|"title"|"subtitle"|"caption"|"monoLabel". colorTone: "primary"|"secondary"|"accent"|"custom". entrance (18): "typewriter"|"wordStagger"|"letterWave"|"scrambleDecode"|"highlightSweep"|"wordBlurRise"|"editorialMaskSlide"|"scaleSnapLock"|"focusPull"|"slideLeft"|"slideRight"|"slideUp"|"slideDown"|"dropBounce"|"popSpring"|"elasticPop"|"marqueeScroll"|"none". Optional inSec/outSec in beat-local seconds (outSec exclusive; legacy delaySec remains the start alias), fontWeight (400..900), customColor, easing ("auto"|"easeOut"|"easeIn"|"easeInOut"|"springGentle"|"springBouncy"|"overshootSnap"|"elasticBounce"|"linear"), loopMotion ("none"|"marqueeLeft"|"marqueeRight"|"floatIdle"|"pulseBreath"|"pendulumSway"), exitAnimation ("none"|"fadeOut"|"slideUpOut"|"slideDownOut"|"scaleShrinkOut"|"blurDissolveOut"|"zoomPopOut"), entranceDurationSec (0.15..2.5s), loopSpeed (0.2..3.5).',
   props: z.object({
     text: z.string(),
     textRole: z.string().optional(),
@@ -199,6 +195,8 @@ export const TextLayerComp = defineComponent({
     exitAnimation: z.string().optional(),
     entranceDurationSec: z.number().optional(),
     loopSpeed: z.number().optional(),
+    inSec: z.number().optional(),
+    outSec: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -218,6 +216,8 @@ export const MetricLayerComp = defineComponent({
     easing: z.string().optional(),
     loopMotion: z.string().optional(),
     exitAnimation: z.string().optional(),
+    inSec: z.number().optional(),
+    outSec: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -242,29 +242,8 @@ export const WidgetLayerComp = defineComponent({
     loopMotion: z.string().optional(),
     exitAnimation: z.string().optional(),
     delaySec: z.number().optional(),
-  }),
-  component: noopRenderer,
-});
-
-export const Model3DLayerComp = defineComponent({
-  name: 'Model3DLayer',
-  description:
-    'Volumetric Three.js 3D Pixar-Clay, SDF Hardware, or Beveled Text3D centerpiece. Exact assembly3d options (18): "SdfHardwarePod", "SdfMonolithDevice", "Vault3DSafe", "ClayDominoChain", "ClockworkGears3D", "CoinStack3D", "BalanceScale3D", "RocketStage3D", "MagnetAttract3D", "FunnelDrop3D", "ToggleSwitch3D", "Tower3DBars", "FloatingIslandPedestal", "FocusCoreDome", "ExpressiveClayOrb", "BouncingMarblesScatter", "ExtrudedText3D" (max 1-3 hero words in text3dContent!). material3d (5): "pixarSoftClay"|"glossyVinylToy"|"brushedMetal"|"frostedGlass"|"mattePaperCraft". entrance (12): "dropBounce"|"slideDown"|"slideUp"|"slideLeft"|"slideRight"|"popSpring"|"elasticPop"|"scaleSnapLock"|"none". colorTone: "accent"|"secondary"|"primary". spinSpeed: rad/s Y-rotation. squashIntensity: 0..0.6. Optional easing, loopMotion ("none"|"floatIdle"|"pulseBreath"|"pendulumSway"), exitAnimation.',
-  props: z.object({
-    assembly3d: z.string(),
-    material3d: z.string().optional(),
-    text3dContent: z.string().optional(),
-    x: z.number().optional(),
-    y: z.number().optional(),
-    widthPct: z.number().optional(),
-    scale: z.number().optional(),
-    entrance: z.string().optional(),
-    colorTone: z.string().optional(),
-    spinSpeed: z.number().optional(),
-    squashIntensity: z.number().optional(),
-    easing: z.string().optional(),
-    loopMotion: z.string().optional(),
-    exitAnimation: z.string().optional(),
+    inSec: z.number().optional(),
+    outSec: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -283,6 +262,8 @@ export const ShapeLayerComp = defineComponent({
     easing: z.string().optional(),
     loopMotion: z.string().optional(),
     exitAnimation: z.string().optional(),
+    inSec: z.number().optional(),
+    outSec: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -293,6 +274,7 @@ export const LogoLayerComp = defineComponent({
   props: z.object({
     name: z.string(), x: z.number().optional(), y: z.number().optional(), widthPct: z.number().optional(),
     scale: z.number().optional(), rotationDeg: z.number().optional(), opacity: z.number().optional(),
+    inSec: z.number().optional(), outSec: z.number().optional(),
   }),
   component: noopRenderer,
 });
@@ -306,7 +288,8 @@ export const VectorLayerComp = defineComponent({
     strokeColor: z.string().optional(), strokeWidth: z.number().optional(), trimAnimated: z.boolean().optional(),
     points: z.number().optional(), innerRadius: z.number().optional(), copies: z.number().optional(),
     copyRotation: z.number().optional(), copyScale: z.number().optional(),
-    settings: z.string().max(100000).optional().describe('Authoritative JSON object of StageLayer properties. Preserve the persistent id and all unrequested properties. Supports every vector paint (kind/color/secondaryColor/angleDeg/opacity/stops/startX/startY/endX/endY), viewBox, fill rule, nodes, caps/joins/miter/dashes, trim, primitive parameters, masks, symbols, transforms and motion property.'),
+    inSec: z.number().optional(), outSec: z.number().optional(),
+    settings: z.string().max(100000).optional().describe('Authoritative JSON object of StageLayer properties. Preserve the persistent id and all unrequested properties. Supports every vector paint (kind/color/secondaryColor/angleDeg/opacity/stops/startX/startY/endX/endY), viewBox, fill rule, nodes, caps/joins/miter/dashes, trim, primitive parameters, masks, symbols, transforms, timing and motion properties.'),
   }),
   component: noopRenderer,
 });
@@ -338,7 +321,6 @@ const AnyStageLayerRef = z.union([
   TextLayerComp.ref,
   MetricLayerComp.ref,
   WidgetLayerComp.ref,
-  Model3DLayerComp.ref,
   ShapeLayerComp.ref,
   LogoLayerComp.ref,
   VectorLayerComp.ref,
@@ -411,7 +393,6 @@ export const motionStageLibrary = createLibrary({
     TextLayerComp,
     MetricLayerComp,
     WidgetLayerComp,
-    Model3DLayerComp,
     ShapeLayerComp,
     LogoLayerComp,
     VectorLayerComp,
@@ -437,7 +418,7 @@ export const motionStageLibrary = createLibrary({
     },
     {
       name: 'Freeform Stage Layers',
-      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'Model3DLayer', 'ShapeLayer', 'LogoLayer', 'VectorLayer', 'VectorEdit'],
+      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'ShapeLayer', 'LogoLayer', 'VectorLayer', 'VectorEdit'],
     },
   ],
 });
@@ -470,9 +451,10 @@ export function buildMotionStageSystemPrompt(opts: {
       additionalRules: [
         'Use stable persistent IDs and deep partial StudioEdit patches. Unmentioned objects and fields remain unchanged. Use VectorEdit or vector:<operation> for path operations rather than approximating geometry with unrelated presets.',
         'Respect locks, readable text, safe margins, uploaded media and intentional internal component overlap. Request inspection when estimates are insufficient. The application does not prescribe a layout.',
-        'Built-in foreground 3D catalog objects are retired. Use user GLB uploads via useUploadedModel and an existing assetLayerId. Never invent asset bytes or claim arbitrary mesh sculpting.',
+        'Layer timing uses beat-local seconds: prefer inSec/outSec (outSec is exclusive); legacy delaySec remains an alias for inSec. Preserve existing lifetimes during unrelated edits; set timing on a rig anchor and the stamped parts inherit it.',
+        'Built-in foreground prop assemblies and 3D-text widget presets are retired. Use user GLB uploads via useUploadedModel and an existing assetLayerId. The separate rig system and threeWorld backgrounds remain supported; use setRig only when requested. Never invent asset bytes or claim arbitrary mesh sculpting.',
         'For original artwork use canonical Layer settings: id, kind, vectorPrimitive, vectorPathData, vectorViewBox, vectorFill/vectorStroke, masks, gradients, symbols, text and motion properties. Do not replace a requested concept with a catalog stencil.',
-        `Creation field values: layer kind = text|metric|widget|shape|vector|logo|model3d (model3d only references uploaded CustomGlb); vectorPrimitive = ${vectorPrimitiveSchema.options.join('|')}; stageMood = ${stageMoodSchema.options.join('|')}; background family = ${backgroundFamilySchema.options.join('|')}; background preset = ${backgroundPresetSchema.options.join('|')}; type archetype = ${typographyArchetypeSchema.options.join('|')}. Use layerRole="background" for original full-bleed vector backgrounds, layerRole="component" and a shared groupId for intentional multi-part artwork. No preset is mandatory.`,
+        `Creation field values: layer kind = text|metric|widget|shape|vector|logo; add model3d layers only through useUploadedModel referencing a human-uploaded GLB already present in the project. Use setRig for the separate supported character/object rig system only when requested. vectorPrimitive = ${vectorPrimitiveSchema.options.join('|')}; stageMood = ${stageMoodSchema.options.join('|')}; background family = ${backgroundFamilySchema.options.join('|')}; background preset = ${backgroundPresetSchema.options.join('|')}; type archetype = ${typographyArchetypeSchema.options.join('|')}. Use layerRole="background" for original full-bleed vector backgrounds, layerRole="component" and a shared groupId for intentional multi-part artwork. No preset is mandatory.`,
         'Background edits use patchProject {"patch":{"background":{...}}} or patchBeat {"patch":{"backgroundOverride":{...}}} with real family/preset/stageMood values. Preserve audio during existing non-audio edits. A new film may use a deliberate score or silence.',
         `Audio controls use patchProject {"patch":{"audio":{...}}}: sfxEnabled, transitionSfxEnabled, autoLayerSfxEnabled, elementSfxEnabled, sfxVolume, musicEnabled, musicVolume, musicBed, musicSearchQuery, sfxSearchQuery, voiceoverEnabled, voiceoverVolume, voiceRate (0.65..1.45), voicePitch (-6..6), voiceBreathPause, voiceAutoSyncEnabled and metronomeEnabled. ttsVoice IDs: ${ttsVoiceSchema.options.join('|')}; voiceStyle: ${voiceStyleSchema.options.join('|')}; soundPack: ${soundPackSchema.options.join('|')}; musicBed: ${musicBedSchema.options.join('|')}. These are available choices, not mandatory casting or a canned score. Silence is valid. Per-layer patchLayer {"patch":{...}} controls soundCue (${layerSoundCueSchema.options.join('|')}), soundVolume and soundPitch. Preserve unrequested tracks, clips and parameters.`,
         'Complete the requested beat count and every referenced object. Application receipts, not model prose or a layout score, determine whether work was applied and fulfilled.',
@@ -698,10 +680,7 @@ function mapLayerNode(
   const isWide = aspect === '16:9' || aspect === '4:3' || aspect === '5:4';
   const allTextBeat = allLayerNodes.every((el) => el.typeName === 'TextLayer');
   const hasVisualLayer = allLayerNodes.some(
-    (el) =>
-      el.typeName === 'WidgetLayer' ||
-      el.typeName === 'Model3DLayer' ||
-      el.typeName === 'MetricLayer'
+    (el) => el.typeName === 'WidgetLayer' || el.typeName === 'MetricLayer'
   );
   const textLayerNodes = allLayerNodes.filter((el) => el.typeName === 'TextLayer');
   const textSlotIndex = textLayerNodes.indexOf(node);
@@ -725,11 +704,7 @@ function mapLayerNode(
             ? 38
             : Math.min(80, 38 + textSlotIndex * 24)
           : 50;
-    } else if (
-      node.typeName === 'WidgetLayer' ||
-      node.typeName === 'Model3DLayer' ||
-      node.typeName === 'MetricLayer'
-    ) {
+    } else if (node.typeName === 'WidgetLayer' || node.typeName === 'MetricLayer') {
       defaultX = 73;
       defaultY = 50;
     }
@@ -761,6 +736,10 @@ function mapLayerNode(
     typeof p.loopSpeed === 'number' && Number.isFinite(p.loopSpeed)
       ? Math.max(0.1, Math.min(4.0, p.loopSpeed))
       : 1.0;
+  const commonTiming = {
+    ...(typeof p.inSec === 'number' ? { inSec: p.inSec } : {}),
+    ...(typeof p.outSec === 'number' ? { outSec: p.outSec } : {}),
+  };
 
   if (node.typeName === 'TextLayer') {
     const text = typeof p.text === 'string' ? p.text : '';
@@ -828,6 +807,7 @@ function mapLayerNode(
       entranceDurationSec: commonEntranceDur,
       loopSpeed: commonLoopSpeed,
       delaySec: resolvedDelay,
+      ...commonTiming,
     });
   }
 
@@ -849,6 +829,7 @@ function mapLayerNode(
       easing: commonEasing,
       loopMotion: commonLoopMotion,
       exitAnimation: commonExitAnimation,
+      ...commonTiming,
     });
   }
 
@@ -918,61 +899,10 @@ function mapLayerNode(
         typeof p.delaySec === 'number' && p.delaySec >= 0 && p.delaySec <= 4
           ? p.delaySec
           : Number(Math.min(1.4, layerIndex * 0.18).toFixed(2)),
+      ...commonTiming,
     });
   }
 
-  if (node.typeName === 'Model3DLayer') {
-    const assembly3d: DioramaAssemblyKind = pickEnum(
-      dioramaAssemblySchema.options,
-      p.assembly3d,
-      'SdfHardwarePod'
-    );
-    const material3d: Material3DPreset = pickEnum(
-      material3dPresetSchema.options,
-      p.material3d,
-      'pixarSoftClay'
-    );
-    const tone3d = pickEnum(
-      ['accent', 'secondary', 'primary'] as const,
-      p.colorTone,
-      'accent'
-    );
-    return stageLayerSchema.parse({
-      id,
-      kind: 'model3d',
-      name: assembly3d,
-      assembly3d,
-      material3d,
-      colorTone: tone3d === 'primary' && !p.colorTone ? 'accent' : tone3d,
-      text3dContent:
-        assembly3d === 'ExtrudedText3D'
-          ? typeof p.text3dContent === 'string' && p.text3dContent.trim()
-            ? p.text3dContent.trim()
-            : 'FOCUS'
-          : undefined,
-      x,
-      y,
-      z,
-      widthPct: typeof p.widthPct === 'number' ? p.widthPct : isWide && totalLayersInBeat > 1 ? 42 : 58,
-      scale: typeof p.scale === 'number' ? p.scale : 1,
-      spinSpeed:
-        typeof p.spinSpeed === 'number' && Number.isFinite(p.spinSpeed)
-          ? Math.max(0, Math.min(6, p.spinSpeed))
-          : 0.34,
-      squashIntensity:
-        typeof p.squashIntensity === 'number' && Number.isFinite(p.squashIntensity)
-          ? Math.max(0, Math.min(0.8, p.squashIntensity))
-          : 0,
-      entrance:
-        p.entrance === 'drop' || p.entrance === 'fall'
-          ? 'dropBounce'
-          : pickEnum(layerEntranceSchema.options, p.entrance, 'popSpring'),
-      easing: commonEasing,
-      loopMotion: commonLoopMotion,
-      exitAnimation: commonExitAnimation,
-      delaySec: layerIndex > 0 ? 0.14 : 0,
-    });
-  }
 
   if (node.typeName === 'LogoLayer') {
     return stageLayerSchema.parse({
@@ -982,17 +912,18 @@ function mapLayerNode(
       rotationDeg: typeof p.rotationDeg === 'number' ? p.rotationDeg : 0,
       opacity: typeof p.opacity === 'number' ? p.opacity : 1,
       entrance: 'popSpring', easing: commonEasing, loopMotion: commonLoopMotion, exitAnimation: commonExitAnimation,
+      ...commonTiming,
     });
   }
 
   if (node.typeName === 'VectorLayer') {
     const settings = typeof p.settings === 'string' && p.settings.trim() ? stageLayerSchema.partial().strict().parse(JSON.parse(p.settings)) : {};
-    const pairs: Array<[string, keyof StageLayer]> = [['primitive', 'vectorPrimitive'], ['pathData', 'vectorPathData'], ['x', 'x'], ['y', 'y'], ['widthPct', 'widthPct'], ['strokeWidth', 'vectorStrokeWidth'], ['points', 'vectorPoints'], ['innerRadius', 'vectorInnerRadius'], ['copies', 'vectorRepeaterCopies']];
+    const pairs: Array<[string, keyof StageLayer]> = [['primitive', 'vectorPrimitive'], ['pathData', 'vectorPathData'], ['x', 'x'], ['y', 'y'], ['widthPct', 'widthPct'], ['strokeWidth', 'vectorStrokeWidth'], ['points', 'vectorPoints'], ['innerRadius', 'vectorInnerRadius'], ['copies', 'vectorRepeaterCopies'], ['inSec', 'inSec'], ['outSec', 'outSec']];
     for (const [parameter, property] of pairs) {
       const a = p[parameter]; const b = settings[property];
       if (a !== undefined && b !== undefined && (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) > 0.005001 : JSON.stringify(a) !== JSON.stringify(b))) throw new Error(`Conflicting VectorLayer ${parameter} and settings.${property}. Use one canonical Layer or StudioEdit patch.`);
     }
-    if (typeof p.settings === 'string' && p.settings.trim()) return stageLayerSchema.parse({ ...(previous?.kind === 'vector' ? previous : {}), ...settings, id: settings.id ?? (previous?.kind === 'vector' ? previous.id : id), kind: 'vector' });
+    if (typeof p.settings === 'string' && p.settings.trim()) return stageLayerSchema.parse({ ...(previous?.kind === 'vector' ? previous : {}), ...settings, ...commonTiming, id: settings.id ?? (previous?.kind === 'vector' ? previous.id : id), kind: 'vector' });
     const primitive: VectorPrimitive = pickEnum(vectorPrimitiveSchema.options, p.primitive, 'path');
     const fillColor = typeof p.fillColor === 'string' ? p.fillColor || 'none' : 'currentColor';
     const fillColor2 = typeof p.fillColor2 === 'string' ? p.fillColor2 : '';
@@ -1012,6 +943,7 @@ function mapLayerNode(
       vectorRepeaterRotation: typeof p.copyRotation === 'number' ? p.copyRotation : 0,
       vectorRepeaterScale: typeof p.copyScale === 'number' ? p.copyScale : 1,
       entrance: 'popSpring', easing: commonEasing, loopMotion: commonLoopMotion, exitAnimation: commonExitAnimation,
+      ...commonTiming,
       ...settings,
       kind: 'vector',
     });
@@ -1034,6 +966,7 @@ function mapLayerNode(
       easing: commonEasing,
       loopMotion: commonLoopMotion,
       exitAnimation: commonExitAnimation,
+      ...commonTiming,
     });
   }
 
@@ -1623,11 +1556,13 @@ function compileOpenUILangToDocUnsafe(opts: {
           : layer;
       });
 
+    const withLayerStart = (layer: StageLayer, startSec: number): StageLayer =>
+      layer.inSec !== undefined ? { ...layer, inSec: startSec } : { ...layer, delaySec: startSec };
     const layers: StageLayer[] =
       bp.staggerMode === 'simultaneous'
-        ? mappedLayers.map((l) => ({ ...l, delaySec: 0 }))
+        ? mappedLayers.map((layer) => withLayerStart(layer, 0))
         : bp.staggerMode === 'sequentialHold'
-        ? mappedLayers.map((l, idx) => ({ ...l, delaySec: Number((idx * 0.55).toFixed(2)) }))
+        ? mappedLayers.map((layer, idx) => withLayerStart(layer, Number((idx * 0.55).toFixed(2))))
         : mappedLayers;
 
     const backgroundOverride =
@@ -1644,8 +1579,6 @@ function compileOpenUILangToDocUnsafe(opts: {
           }
         : priorBeat?.backgroundOverride;
 
-    const has3D = layers.some((l) => l.kind === 'model3d');
-
     return {
       id: resolvedBeatId,
       role,
@@ -1659,7 +1592,7 @@ function compileOpenUILangToDocUnsafe(opts: {
       voiceoverDeliveryNote: priorBeat?.voiceoverDeliveryNote,
       layout: 'autoReflow',
       cardWidget: 'none',
-      isHero: role === 'hook' || has3D,
+      isHero: role === 'hook',
       morphId: typeof bp.morphId === 'string' && bp.morphId.trim() ? bp.morphId : priorBeat?.morphId,
       transitionOut,
       childEntrance: priorBeat?.childEntrance,
@@ -1706,19 +1639,13 @@ function compileOpenUILangToDocUnsafe(opts: {
       })
     : compiledBeats;
 
-  const anyBeatHas3D = aspectReflowedBeats.some((b) => b.layers.some((l) => l.kind === 'model3d'));
-  const resolvedRenderMode: RenderMode =
-    anyBeatHas3D && (renderMode === '2dMinimal' || renderMode === '2.5dSpatial')
-      ? 'hybridCinema'
-      : renderMode;
-
   let candidateDoc = motionDocSchema.parse({
     ...opts.baseDoc,
     title:
       typeof rootProps.title === 'string' && rootProps.title.trim()
         ? rootProps.title.trim().slice(0, 90)
         : opts.baseDoc.title,
-    renderMode: resolvedRenderMode,
+    renderMode,
     brandKit: {
       ...opts.baseDoc.brandKit,
       name: resolvedBrandName,

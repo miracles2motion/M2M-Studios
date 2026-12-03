@@ -1,3 +1,4 @@
+import { layerStartSec } from '../stage/layerTiming';
 import type { CreativeBrief, MotionDoc, StageLayer } from '../types/motionDoc';
 import { dealMoment, hashSeed, seededRng } from './designDealers';
 
@@ -101,10 +102,14 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
       const artPick = pick(ART_ENTRANCES);
       const textPick = pick(TEXT_ENTRANCES);
       const titleLayer = beat.layers.filter((layer) => layer.kind === 'text').sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
-      const anyDelay = beat.layers.some((layer) => (layer.delaySec ?? 0) > 0);
+      const anyDelay = beat.layers.some((layer) => layerStartSec(layer) > 0);
       [...beat.layers].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)).forEach((layer, order) => {
         layer.entrance = (layer === titleLayer ? titlePick : layer.kind === 'text' ? textPick : artPick) as StageLayer['entrance'];
-        if (!anyDelay) layer.delaySec = Math.round(order * 0.09 * 100) / 100;
+        if (!anyDelay) {
+          const startSec = Math.round(order * 0.09 * 100) / 100;
+          if (layer.inSec !== undefined) layer.inSec = startSec;
+          else layer.delaySec = startSec;
+        }
         if (layer.kind !== 'text' && layer.easing === 'auto') layer.easing = 'springGentle' as StageLayer['easing'];
       });
       result.entrancesVaried++;

@@ -41,10 +41,10 @@ const HERO_PROMPT_SUGGESTIONS: Array<{ label: string; aspect: AspectRatio; promp
       'Build a 6-beat 16:9 FinTech launch film showing instant treasury clearing, live odometer metrics, and crisp Swiss typography.',
   },
   {
-    label: '1:1 Pixar-Clay Story',
+    label: '1:1 Tactile Story',
     aspect: '1:1',
     prompt:
-      'Direct a 1:1 12fps tactile clay explainer about how two-minute creative rituals compound across 90 days.',
+      'Direct a 1:1 12fps tactile, hand-built motion explainer about how two-minute creative rituals compound across 90 days.',
   },
 ];
 
@@ -281,7 +281,7 @@ export const LandingPage: React.FC = () => {
                 maxWidth: '560px',
               }}
             >
-              Combine deterministic spring physics, volumetric Pixar-clay &amp; SDF 3D, synced{' '}
+              Combine deterministic spring physics, poseable 3D rigs, spatial background worlds and your uploaded GLB models, synced{' '}
               <span className="m2m-mono" style={{ fontSize: '0.92em', color: 'var(--m2m-text-primary)' }}>
                 48kHz
               </span>{' '}
@@ -494,7 +494,7 @@ export const LandingPage: React.FC = () => {
                 Surgical single-beat patches without clobbering your timeline.
               </h3>
               <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.55, color: 'var(--m2m-text-secondary)' }}>
-                Ask the Co-Director to tighten Beat 3’s spring curve, swap a 3D sculpture, or reflow to
+                Ask the Co-Director to tighten Beat 3’s spring curve, replace an uploaded GLB model, or reflow to
                 widescreen. Untouched beats, locked layers, and full flight-recorder history stay intact.
               </p>
 
@@ -522,7 +522,7 @@ export const LandingPage: React.FC = () => {
               </div>
             </article>
 
-            {/* Bento 2 (Narrow): Volumetric 3D Clay, SDF & Render Spectrum */}
+            {/* Bento 2 (Narrow): Supported 3D assets, rigs & render spectrum */}
             <article
               className="m2m-card m2m-landing-bento-narrow"
               style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '14px' }}
@@ -532,12 +532,12 @@ export const LandingPage: React.FC = () => {
                   <Box size={12} /> Original vectors and your uploaded 3D models
                 </span>
                 <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-brand)' }}>
-                  19 Assemblies
+                  Poseable Rigs + GLB Uploads
                 </span>
               </div>
 
               <h3 style={{ margin: 0, fontSize: '19px', fontWeight: 700 }}>
-                Pixar-clay stop-motion, Surface-Nets SDF hardware &amp; kinetic UI cards.
+                Poseable 3D rigs, live spatial worlds &amp; kinetic UI cards.
               </h3>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>

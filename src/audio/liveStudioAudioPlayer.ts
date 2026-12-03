@@ -1174,7 +1174,7 @@ export function useLiveStudioAudioSync(
           voClipLen: doc.audio.voiceoverEnabled ? b.voiceoverAudioDataUrl?.length ?? 0 : 0,
           layers: b.layers.map(
             (l) =>
-              `${l.id}:${l.kind}:${l.delaySec}:${l.entrance}:${l.widgetKind ?? ''}:${
+              `${l.id}:${l.kind}:${l.inSec ?? ''}:${l.outSec ?? ''}:${l.delaySec}:${l.entrance}:${l.widgetKind ?? ''}:${
                 l.soundCue ?? 'auto'
               }:${l.soundVolume ?? 1}:${l.soundPitch ?? 1}`
           ),

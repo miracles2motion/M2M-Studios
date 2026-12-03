@@ -31,6 +31,8 @@ export interface RigBuildOptions {
   accent?: string;
   ink?: string;
   delaySec?: number;
+  inSec?: number;
+  outSec?: number;
   z?: number;
 }
 
@@ -441,7 +443,14 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
     poseId: raw.poseId && def.poses.some((pose) => pose.id === raw.poseId) ? raw.poseId : undefined,
     clipId: raw.clipId && def.clips.some((clip) => clip.id === raw.clipId) ? raw.clipId : undefined,
     jointAngles: raw.jointAngles ?? {},
-    delaySec: raw.delaySec ?? 0, z: raw.z ?? 6,
+    delaySec: raw.delaySec ?? 0,
+    inSec: raw.inSec,
+    outSec: raw.outSec,
+    z: raw.z ?? 6,
+  };
+  const timing = {
+    ...(o.inSec !== undefined ? { inSec: o.inSec } : {}),
+    ...(o.outSec !== undefined ? { outSec: o.outSec } : {}),
   };
   const groupId = `rig:${def.id}`;
   const prefix = `${beatId}-rig-${def.id}`;
@@ -449,7 +458,7 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
   const anchor: LayerInput = {
     id: `${prefix}-root`, kind: 'rig_anchor', name: o.name, groupId,
     x: o.x, y: o.y, z: o.z, widthPct: o.widthPct, heightScale: 1,
-    entrance: 'none', delaySec: o.delaySec, rig: instance,
+    entrance: 'none', delaySec: o.delaySec, ...timing, rig: instance,
     material3d: raw.material3d ?? (def.kind === 'object' ? 'glossyVinylToy' : 'pixarSoftClay'),
   };
   if (o.dimension === '3d') return [stageLayerSchema.parse(anchor)];
@@ -480,7 +489,7 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
     layers.push(vec({
       id: `${prefix}-j-${joint.id}`, kind: 'rig_joint', name: `${o.name} ${joint.id}`, groupId,
       x: pos.x, y: pos.y, z: o.z, widthPct: 8, heightScale: 0.4,
-      entrance: 'none', delaySec: o.delaySec,
+      entrance: 'none', delaySec: o.delaySec, ...timing,
       rotationDeg: Number(((joint.restRotDeg ?? 0) + (baseAngles[joint.id] ?? 0)).toFixed(2)),
       parentLayerId: joint.parentId === def.joints.find((j) => !j.parentId)?.id ? `${prefix}-root` : `${prefix}-j-${joint.parentId}`,
       parentFollow: { rotation: true, scale: true },
@@ -502,7 +511,7 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
       id: `${prefix}-p-${part.id}`, kind: 'rig_part', name: `${o.name} ${part.id}`, groupId,
       x: pos.x, y: pos.y, z: o.z + (zOrder[part.id] ?? 4), widthPct: Math.max(8, (o.widthPct * part.sizePct) / 100),
       heightScale: Math.max(0.4, part.heightScale), rotationDeg: Number((jointNode.rot + (part.restRotDeg ?? 0)).toFixed(2)),
-      entrance: 'none', delaySec: o.delaySec,
+      entrance: 'none', delaySec: o.delaySec, ...timing,
       parentLayerId: anchorIdFor(part.jointId), parentFollow: { rotation: true, scale: true },
       rigPartId: part.id, rigJointId: part.jointId, rig: { rigId: def.id, dimension: '2d', jointAngles: {} },
       vectorPrimitive: part.shape2d === 'path' ? 'path' : part.shape2d,

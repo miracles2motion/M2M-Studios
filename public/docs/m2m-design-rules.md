@@ -1,6 +1,6 @@
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -39,7 +39,9 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   panRight, pullOut, pull-out-into-CTA… Use `static` sparingly (a held beat
   before a reveal is a real choice; all-static is not).
 - Match move to content: `macroCursorZoom`/`pushIn` for detail,
-  `orbitLeft/Right` for 3D, `whipPan…` via `transitionOut` for energy.
+  `orbitLeft/Right` only when a supported 3D background, rig, or human-uploaded
+  GLB is present; use `whipPan…` via `transitionOut` for energy. Do not add
+  retired built-in 3D props.
 
 ## 4. Entrances & motion
 
@@ -48,7 +50,8 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   metrics `popSpring`; cards `scaleSnapLock`/`focusPull`; pills
   `dropBounce` (sparingly — it is loud); type-led beats `typewriter` or
   `scrambleDecode`; a word to emphasise gets `highlightSweep`.
-- Stagger with `delaySec` in reading order (steps of 0.12–0.25s). Big builds
+- Stagger with `inSec` in reading order (steps of 0.12–0.25s); `delaySec` is
+  the legacy alias. Big builds
   (6+ layers) deserve two entrance families, not one repeated stamp.
 - Give hero objects a gentle `loopMotion` (`floatIdle`, `pulseBreath`) only
   when the beat holds still; busy beats stay clean. Motion within a beat can
@@ -85,23 +88,26 @@ share one `groupId`:
 ### Rotating / stacked labels (carousel beats)
 
 Never stack several pills at the same centre to show "one after another"
-using only delays and exits — they will all render at once, overlapping
-into mush. Two engine facts matter: a layer stays visible from its
-`delaySec` until the beat ends, and `exitAnimation` plays **only** in the
-final `exitDurationSec` of the beat. Choose one real pattern:
+using only entrances — they will all remain visible and overlap. A layer is
+active from `inSec` (or legacy `delaySec`) until exclusive `outSec` (default:
+beat end); its exit animation runs immediately before that end. Choose a real
+pattern:
 - **Spread them**: distinct centres (row, column or grid, ≥14% apart), each
-  component with its own `groupId`; or
-- **Rotate them in one slot with opacity keyframes**: `delaySec: 0`, and
-  give *both parts* of each pill identical `motionKeyframes` on channel
-  `opacity` (`timeSec` is beat-local, values are absolute, ends hold):
-  0 before its slot, ramp to 1 over ~0.25s, hold, ramp back to 0 exactly
-  as the slot ends; the last pill holds 1. For a slot of [1.3s, 2.3s):
-  keys at 0→0, 1.3→0, 1.55→1, 2.05→1, 2.3→0. Any pill entrance may ride
-  on top of the fade.
+  component with its own `groupId`.
+- **Give each one a lifetime**: for a slot [1.3s, 2.3s), set `inSec: 1.3` and
+  `outSec: 2.3` on both the pill background and label; use the same values for
+  each grouped component. An optional exit animation can fade/slide it before
+  `outSec`.
+- **Overlap with opacity keyframes**: set `inSec: 0` and give *both parts* of
+  each pill identical `motionKeyframes` on channel `opacity` (`timeSec` is
+  beat-local, values are absolute, ends hold): 0 before its slot, ramp to 1
+  over ~0.25s, hold, ramp back to 0 exactly as the slot ends; the last pill
+  holds 1. For [1.3s, 2.3s), keys are 0→0, 1.3→0, 1.55→1, 2.05→1, 2.3→0.
 
 Same-centre parts of *one* component (its own background + label) are the
-intended stack. Same-centre *different* components without keyframed
-rotation are an overlap defect, and layout repair cannot unstack them.
+intended stack. Different components may share a centre with non-overlapping
+lifetimes or deliberate opacity keyframes; overlapping lifetimes are a layout
+defect that geometry repair cannot unstack.
 
 ### Decoration behind heroes
 

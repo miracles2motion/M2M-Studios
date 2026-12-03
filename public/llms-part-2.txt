@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.08.31 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.08.32 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -48,7 +48,9 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   panRight, pullOut, pull-out-into-CTA… Use `static` sparingly (a held beat
   before a reveal is a real choice; all-static is not).
 - Match move to content: `macroCursorZoom`/`pushIn` for detail,
-  `orbitLeft/Right` for 3D, `whipPan…` via `transitionOut` for energy.
+  `orbitLeft/Right` only when a supported 3D background, rig, or human-uploaded
+  GLB is present; use `whipPan…` via `transitionOut` for energy. Do not add
+  retired built-in 3D props.
 
 ## 4. Entrances & motion
 
@@ -57,7 +59,8 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   metrics `popSpring`; cards `scaleSnapLock`/`focusPull`; pills
   `dropBounce` (sparingly — it is loud); type-led beats `typewriter` or
   `scrambleDecode`; a word to emphasise gets `highlightSweep`.
-- Stagger with `delaySec` in reading order (steps of 0.12–0.25s). Big builds
+- Stagger with `inSec` in reading order (steps of 0.12–0.25s); `delaySec` is
+  the legacy alias. Big builds
   (6+ layers) deserve two entrance families, not one repeated stamp.
 - Give hero objects a gentle `loopMotion` (`floatIdle`, `pulseBreath`) only
   when the beat holds still; busy beats stay clean. Motion within a beat can
@@ -94,23 +97,26 @@ share one `groupId`:
 ### Rotating / stacked labels (carousel beats)
 
 Never stack several pills at the same centre to show "one after another"
-using only delays and exits — they will all render at once, overlapping
-into mush. Two engine facts matter: a layer stays visible from its
-`delaySec` until the beat ends, and `exitAnimation` plays **only** in the
-final `exitDurationSec` of the beat. Choose one real pattern:
+using only entrances — they will all remain visible and overlap. A layer is
+active from `inSec` (or legacy `delaySec`) until exclusive `outSec` (default:
+beat end); its exit animation runs immediately before that end. Choose a real
+pattern:
 - **Spread them**: distinct centres (row, column or grid, ≥14% apart), each
-  component with its own `groupId`; or
-- **Rotate them in one slot with opacity keyframes**: `delaySec: 0`, and
-  give *both parts* of each pill identical `motionKeyframes` on channel
-  `opacity` (`timeSec` is beat-local, values are absolute, ends hold):
-  0 before its slot, ramp to 1 over ~0.25s, hold, ramp back to 0 exactly
-  as the slot ends; the last pill holds 1. For a slot of [1.3s, 2.3s):
-  keys at 0→0, 1.3→0, 1.55→1, 2.05→1, 2.3→0. Any pill entrance may ride
-  on top of the fade.
+  component with its own `groupId`.
+- **Give each one a lifetime**: for a slot [1.3s, 2.3s), set `inSec: 1.3` and
+  `outSec: 2.3` on both the pill background and label; use the same values for
+  each grouped component. An optional exit animation can fade/slide it before
+  `outSec`.
+- **Overlap with opacity keyframes**: set `inSec: 0` and give *both parts* of
+  each pill identical `motionKeyframes` on channel `opacity` (`timeSec` is
+  beat-local, values are absolute, ends hold): 0 before its slot, ramp to 1
+  over ~0.25s, hold, ramp back to 0 exactly as the slot ends; the last pill
+  holds 1. For [1.3s, 2.3s), keys are 0→0, 1.3→0, 1.55→1, 2.05→1, 2.3→0.
 
 Same-centre parts of *one* component (its own background + label) are the
-intended stack. Same-centre *different* components without keyframed
-rotation are an overlap defect, and layout repair cannot unstack them.
+intended stack. Different components may share a centre with non-overlapping
+lifetimes or deliberate opacity keyframes; overlapping lifetimes are a layout
+defect that geometry repair cannot unstack.
 
 ### Decoration behind heroes
 
@@ -171,7 +177,7 @@ PART 4 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -239,7 +245,7 @@ PART 5 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -265,6 +271,10 @@ You can also import from **Settings → Import Project JSON**.
 - **Schema error naming a field** — send the error text back to the AI with:
   *"Fix only that field using https://m2m-studios.vercel.app/llms-full.txt —
   return the complete corrected JSON file only."*
+- **"retired built-in 3D props"** — foreground preset props and beveled 3D
+  text are no longer supported. Remove those layers; a `threeWorld` background
+  is separate and remains supported. A foreground 3D model must be a real GLB
+  supplied by a human; MotionDoc does not support arbitrary AI-authored meshes.
 - **Film imports but looks empty** — check you imported the AI's *final*
   JSON (some AIs first reply with a plan and only produce JSON when you say
   "now return the JSON file").
@@ -705,7 +715,7 @@ PART 7 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -759,8 +769,9 @@ value/caption (**JSON**) · widget content & data (**JSON**) · shape/vector
 editing incl. gradient stops, dash, trim, node editor (**JSON** vector
 fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &
 position, colour & opacity (**JSON**) · element sound FX (**JSON**
-`soundCue/volume/pitch`) · 3D beveled text & PBR (**JSON** `model3d`
-fields) · Logo DNA trace (photo→vector) — HUMAN (needs an image file);
+`soundCue/volume/pitch`) · built-in foreground 3D props and 3D text — **RETIRED**
+(import rejects them); a real uploaded `CustomGlb` is HUMAN-supplied only ·
+Logo DNA trace (photo→vector) — HUMAN (needs an image file);
 its output would be vector layers you could have authored directly.
 
 ### Beats (list + Timeline dock)
@@ -782,8 +793,8 @@ The in-app co-director chat, cards, BYOK providers. **N/A for you** — you
 Stage mood & procedural ground, ground family/presets (**JSON**
 `background`) · lighting rig, silhouette flash, text-zone clear mask,
 counter-light, floor reflection (**JSON** background extras, spec §1.2) ·
-typography families + text-3D hero toggle (**JSON** `typography`) · brand
-palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
+typography families (**JSON** `typography`; the legacy beveled-3D-text toggle
+is retired and rejected) · brand palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
 app-side report; obey the contrast rules in m2m-design-rules.txt.
 
 ### Cam (Inspector — camera)

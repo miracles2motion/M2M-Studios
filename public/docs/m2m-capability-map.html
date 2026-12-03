@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Capability Map: every tab, and what an external AI can reach — M2M Studio</title>
-<meta name="description" content="M2M Studio — Capability Map: every tab, and what an external AI can reach — part of the M2M Studio guide for AI assistants (Guide v0.08.31). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.08.31" />
+<meta name="description" content="M2M Studio — Capability Map: every tab, and what an external AI can reach — part of the M2M Studio guide for AI assistants (Guide v0.08.32). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.08.32" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-capability-map.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Capability Map: every tab, and what an external AI can reach</h1>
-<p><strong>M2M AI Guide v0.08.31</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-capability-map.txt">/docs/m2m-capability-map.txt</a></p>
+<p><strong>M2M AI Guide v0.08.32</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-capability-map.txt">/docs/m2m-capability-map.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-&gt; **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -68,8 +68,9 @@ value/caption (**JSON**) · widget content &amp; data (**JSON**) · shape/vector
 editing incl. gradient stops, dash, trim, node editor (**JSON** vector
 fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &amp;
 position, colour &amp; opacity (**JSON**) · element sound FX (**JSON**
-`soundCue/volume/pitch`) · 3D beveled text &amp; PBR (**JSON** `model3d`
-fields) · Logo DNA trace (photo→vector) — HUMAN (needs an image file);
+`soundCue/volume/pitch`) · built-in foreground 3D props and 3D text — **RETIRED**
+(import rejects them); a real uploaded `CustomGlb` is HUMAN-supplied only ·
+Logo DNA trace (photo→vector) — HUMAN (needs an image file);
 its output would be vector layers you could have authored directly.
 
 ### Beats (list + Timeline dock)
@@ -91,8 +92,8 @@ The in-app co-director chat, cards, BYOK providers. **N/A for you** — you
 Stage mood &amp; procedural ground, ground family/presets (**JSON**
 `background`) · lighting rig, silhouette flash, text-zone clear mask,
 counter-light, floor reflection (**JSON** background extras, spec §1.2) ·
-typography families + text-3D hero toggle (**JSON** `typography`) · brand
-palette &amp; watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
+typography families (**JSON** `typography`; the legacy beveled-3D-text toggle
+is retired and rejected) · brand palette &amp; watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
 app-side report; obey the contrast rules in m2m-design-rules.txt.
 
 ### Cam (Inspector — camera)

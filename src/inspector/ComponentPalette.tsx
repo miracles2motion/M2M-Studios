@@ -16,8 +16,8 @@ import {
   Upload,
 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
-import { readUserGlb, RETIRED_WIDGETS } from '../ops/creationPolicy';
-import { preloadUserGlb } from '../stage/three/dioramaAssemblies';
+import { readUserGlb } from '../ops/creationPolicy';
+import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
   cardWidgetKindSchema,
   type CardWidgetKind,
@@ -99,7 +99,6 @@ export const ComponentPalette: React.FC = () => {
         glbDataUrl: dataUrl,
         widthPct: 58,
         spinSpeed: 0,
-        squashIntensity: 0,
         entrance: 'none',
       });
       setInspectorTab('properties');
@@ -163,7 +162,7 @@ export const ComponentPalette: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const widgetOptions = cardWidgetKindSchema.options.filter((w) => w !== 'none' && !RETIRED_WIDGETS.has(w));
+  const widgetOptions = cardWidgetKindSchema.options.filter((w) => w !== 'none');
 
   return (
     <div
@@ -219,7 +218,7 @@ export const ComponentPalette: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Volumetric 3D Pixar-Clay, SDF Hardware, Text3D & Custom .glb */}
+      {/* 2. Human-uploaded GLB models */}
       <div>
         <span className="m2m-label">
           <Cuboid size={11} style={{ verticalAlign: 'middle' }} /> YOUR 3D MODELS

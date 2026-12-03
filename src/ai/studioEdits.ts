@@ -433,6 +433,8 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         clipId: poseOpts.clipId !== undefined ? poseOpts.clipId : anchor.rig?.clipId,
         jointAngles: { ...(anchor.rig?.jointAngles ?? {}), ...(isPlainObject(poseOpts.jointAngles) ? poseOpts.jointAngles : {}) },
         delaySec: anchor.delaySec,
+        inSec: anchor.inSec,
+        outSec: anchor.outSec,
       });
       const groupId = `rig:${def.id}`;
       beat.layers = [...beat.layers.filter((item) => item.groupId !== groupId), ...generated];

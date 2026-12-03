@@ -313,13 +313,17 @@ export const ExportFlightModal: React.FC = () => {
                   >
                     {resolutionTierSchema.options.map((rt) => (
                       <option key={rt} value={rt}>
-                        {rt === '720p'
+                        {rt === '240p'
+                          ? '240p Compact Draft'
+                          : rt === '480p'
+                          ? '480p SD'
+                          : rt === '720p'
                           ? '720p Fast HD'
                           : rt === '1080p'
                           ? '1080p Full HD'
                           : rt === '1440p'
                           ? '1440p 2K QHD'
-                          : '4K Cinema UHD'}
+                          : '2160p 4K Cinema UHD'}
                       </option>
                     ))}
                   </select>

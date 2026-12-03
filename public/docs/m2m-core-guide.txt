@@ -1,5 +1,5 @@
-M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.31
-Guide version: v0.08.31 · /version.json is optional hash verification, not an AI source · State this version first.
+M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.32
+Guide version: v0.08.32 · /version.json is optional hash verification, not an AI source · State this version first.
 ========================================================================
 M2M Studio (https://m2m-studios.vercel.app) is a browser motion-graphics
 studio. A film is ONE JSON object (a "MotionDoc"): beats (scenes) containing
@@ -31,7 +31,7 @@ DOCUMENT (top level; only "title" and "beats" are truly needed)
                 "inkDark": "#111208", "inkLight": "#FAFAF5", "paperWarm": "#F6F4EC" },
   "beats": [ ... ]
 }
-aspectRatio: 9:16 | 4:5 | 1:1 | 5:4 | 4:3 | 16:9. fps: 24 | 30 | 60.
+aspectRatio: 9:16 | 4:5 | 1:1 | 5:4 | 4:3 | 16:9. resolutionTier: 240p | 480p | 720p | 1080p | 1440p | 2160p (short axis). fps: 24 | 30 | 60.
 background.family: grid | materialStock | shader | threeWorld | morphIllustration | photo
 grid presets: swissHairlineGrid crosshairLedger dotMatrixMargin isometricBlueprint
   perspectiveHorizonGrid gridPulseBeams concentricArcs
@@ -77,11 +77,12 @@ Beat extras: "backgroundOverride": {"enabled":true,"stageMood","family",
 
 LAYER (one element). Common fields:
 { "id": "b1-hero",           // unique WITHIN the beat
-  "kind": "text",            // text metric widget shape vector logo model3d
+  "kind": "text",            // text metric widget shape vector logo model3d (CustomGlb only)
   "name": "Hero headline",   // name component parts after their content
   "layerRole": "content",    // content background decoration component
   "x": 50, "y": 40, "z": 12, "widthPct": 78, "heightScale": 1,
-  "entrance": "wordStagger", "delaySec": 0.2, "entranceDurationSec": 0.55,
+  "entrance": "wordStagger", "inSec": 0.2, "outSec": 3.5,
+  "entranceDurationSec": 0.55,
   "exitAnimation": "none",   // none fadeOut slideUpOut slideDownOut scaleShrinkOut blurDissolveOut zoomPopOut
   "loopMotion": "none",      // none floatIdle pulseBreath pendulumSway marqueeLeft marqueeRight
   "groupId": "g-hero",       // parts of one card/pill share a groupId
@@ -89,6 +90,8 @@ LAYER (one element). Common fields:
 entrance: wordBlurRise editorialMaskSlide scaleSnapLock focusPull typewriter
   wordStagger letterWave scrambleDecode highlightSweep slideLeft slideRight
   slideUp slideDown dropBounce popSpring elasticPop marqueeScroll none
+Layer timing: `inSec`/`outSec` are beat-local seconds (`outSec` is exclusive);
+  `delaySec` remains a legacy start alias, with `inSec` taking precedence.
 
 KIND-SPECIFIC FIELDS
 text:   "text" supports inline markup: *accent* = brand accent, ~underline~,
@@ -105,8 +108,8 @@ widget: "widgetKind", "widgetTitle", "widgetData": {"primaryText","secondaryText
         widgetKind: TimelineKeyframes DualRailEasing StaggerBars JitterGrid
         OdometerStat CountdownTimer BeforeAfterWipe ProcessFlow LockSecurity
         ChatSequence FocusSpotlight ToggleChoice BarGrowth SparklineTrend
-        CodeDiffWindow BentoRevealGrid LayeredStackFan DeviceFrameCard
-        ClayDominoChain ExpressiveClayOrb Text3DMonument none
+        CodeDiffWindow BentoRevealGrid LayeredStackFan DeviceFrameCard none
+        Legacy 3D widget presets are retired; imports containing them are rejected.
         CountdownTimer: widgetData.values = [days, hours, minutes, seconds].
         BarGrowth: items = labels, values = 0-100. ChatSequence: items = messages.
 shape:  "shapeKind": pillLine circleOrb frameBox arrowRight crosshair
@@ -126,9 +129,9 @@ rig:    kind "rig_anchor" + "rig": {"rigId","dimension":"2d"|"3d","poseId",
         quadruped, gloss-tile, gloss-coin, gloss-card, phone-hero,
         jelly-stack (poses/clips in the spec). One per rig per beat;
         custom rigs via "rigDefinitions". Cast only on request.
-model3d:"assembly3d" (e.g. ExpressiveClayOrb, CoinStack3D, RocketStage3D,
-        Vault3DSafe, ExtrudedText3D + "text3dContent"), "material3d":
-        pixarSoftClay|glossyVinylToy|brushedMetal|frostedGlass|mattePaperCraft
+model3d: only human-uploaded CustomGlb; built-ins retired and rejected.
+        Never invent GLB data. MotionDoc has no arbitrary AI mesh authoring;
+        use original vector/shape art.
 
 DESIGN RULES (quality gates)
 1. STORY: 6-16 beats for 30-60s; roles in arc order hook -> premise ->
@@ -140,7 +143,7 @@ DESIGN RULES (quality gates)
    move on more than half the beats.
 4. ENTRANCES VARY: headlines wordStagger/wordBlurRise, metrics popSpring,
    cards scaleSnapLock/focusPull, pills dropBounce (sparingly). Stagger
-   delaySec in reading order (0, 0.15, 0.35, 0.6...).
+   inSec in reading order (0, 0.15, 0.35, 0.6...); delaySec remains a legacy alias.
 5. NUMBERS MOVE: hero numbers are metric layers with countUp (never plain
    text); deadlines are CountdownTimer widgets; charts are BarGrowth/
    SparklineTrend widgets with real data.
@@ -149,17 +152,11 @@ DESIGN RULES (quality gates)
    SAME x/y centre, slightly smaller widthPct, HIGHER z, align center, same
    groupId, layerRole "component". Highlight bars sit centred behind their
    headline. Name parts after content ("Pill Code background").
-6b. ROTATING / STACKED LABELS: never stack several pills at the same centre
-   to show "one after another" using only delays/exits — exits play only in
-   the beat's final moments, so delayed pills simply pile up. Either
-   (a) SPREAD them: distinct centres (row/column/grid, >=14% apart), or
-   (b) ROTATE with OPACITY KEYFRAMES on a shared slot: delaySec 0, and give
-   BOTH parts of each pill identical "motionKeyframes" on channel "opacity"
-   (timeSec beat-local): 0 before its slot, ramp to 1 in 0.25s, hold, back
-   to 0 at slot end (last pill holds 1). E.g. slot [1.3,2.3): 0:0 1.3:0
-   1.55:1 2.05:1 2.3:0.
-   Same-centre parts of ONE component (its own background + label) are fine;
-   same-centre DIFFERENT components without keyframed rotation are defects.
+6b. ROTATING LABELS: entrances alone do not hide layers. Spread slots (>=14%
+   apart), set matching inSec/outSec windows on both grouped parts (e.g.
+   [1.3,2.3)), or use matching opacity keyframes (fade in, hold, fade out;
+   last holds 1). Same-centre background+label in one component is fine;
+   separate components need non-overlapping lifetimes or deliberate keyframes.
 6c. DECORATION BEHIND HEROES: a glow ring/disc behind a metric is welcome
    (layerRole "decoration", low z, translucent fill), but size it to the hero
    it backs (widthPct close to the hero's) and keep it from crossing OTHER
@@ -177,4 +174,4 @@ SELF-CHECK BEFORE RETURNING
 [ ] Durations sum to the requested runtime.
 Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
 Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
-END OF CORE GUIDE · Guide version: v0.08.31 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.08.32 · Missing this line = stale copy, re-fetch.

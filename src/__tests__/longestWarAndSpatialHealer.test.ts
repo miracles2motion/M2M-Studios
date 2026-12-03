@@ -2,9 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { createStarterProjectRecord, STARTER_TEMPLATES } from '../data/starterProjects';
 import { estimateLayerBoxPct, healAndLintAIDoc, lintMotionDoc } from '../ops/lintMotionDoc';
-import { buildDioramaAssemblyGroup, evaluateDioramaPose } from '../stage/three/dioramaAssemblies';
-import { resolveAccessibleStagePalette } from '../stage/stageContrast';
-import { motionDocSchema } from '../types/motionDoc';
+import { motionDocSchema, stageLayerSchema } from '../types/motionDoc';
 
 describe('Milestone 5.3 — "The Longest War in Human History" Starter Template & 2D/3D Spatial Anti-Overlap Engine', () => {
   it('ships redesigned "The Longest War in Human History" template with 100/100 QA, 12 complete 2-tier beats, silent defaults, and zero overlaps', () => {
@@ -39,7 +37,7 @@ describe('Milestone 5.3 — "The Longest War in Human History" Starter Template 
     expect(rec.doc.title).toBe('The Longest War in Human History');
   });
 
-  it('auto-heals left/right column collisions, right-edge bleeds, oversized 36-word subtitles, and scale=3.2 3D toys from AI sessions', () => {
+  it('reports left/right column collisions, right-edge bleeds, oversized subtitles, and oversized original artwork', () => {
     const brokenDoc = motionDocSchema.parse({
       title: 'Broken Session Fixture',
       renderMode: 'hybridCinema',
@@ -111,10 +109,9 @@ describe('Milestone 5.3 — "The Longest War in Human History" Starter Template 
             },
             {
               id: 'l-3d-giant',
-              kind: 'model3d',
-              name: 'Runaway Safe',
-              assembly3d: 'Vault3DSafe',
-              material3d: 'glossyVinylToy',
+              kind: 'shape',
+              name: 'Oversized Original Artwork',
+              shapeKind: 'circleOrb',
               colorTone: 'accent',
               x: 74,
               y: 50,
@@ -146,21 +143,9 @@ describe('Milestone 5.3 — "The Longest War in Human History" Starter Template 
     expect(healed).toEqual(brokenDoc); expect(afterQa.checks.some((c) => c.category === 'spatial' && c.severity === 'warn')).toBe(true);
   });
 
-  it('constructs upgraded sculptural Vault3DSafe, BalanceScale3D, and spoked ClockworkGears3D meshes cleanly', () => {
-    const tpl = STARTER_TEMPLATES[0];
-    const palette = resolveAccessibleStagePalette(tpl.doc);
-
-    for (const assembly of ['Vault3DSafe', 'BalanceScale3D', 'ClockworkGears3D'] as const) {
-      const group = buildDioramaAssemblyGroup({
-        assembly,
-        materialPreset: 'brushedMetal',
-        primaryHex: palette.fgAccent,
-        secondaryHex: palette.fgSecondary,
-        silhouetteState: 'normal',
-      });
-      expect(group.children.length).toBeGreaterThanOrEqual(2);
-      evaluateDioramaPose(group, assembly, 1.4, 0.5, 0.6, 0.5);
-      expect(Number.isFinite(group.rotation.y)).toBe(true);
-    }
+  it('allows only human-uploaded GLB layers, not the retired foreground catalog', () => {
+    expect(() => stageLayerSchema.parse({ id: 'legacy', kind: 'model3d', assembly3d: 'Vault3DSafe' })).toThrow();
+    expect(stageLayerSchema.parse({ id: 'owner-glb', kind: 'model3d', assembly3d: 'CustomGlb' }).assembly3d).toBe('CustomGlb');
+    expect(STARTER_TEMPLATES.every((template) => template.doc.beats.every((beat) => beat.layers.every((layer) => layer.kind !== 'model3d')))).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.08.31 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.08.32 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -10,7 +10,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -33,9 +33,10 @@ Import guide (for the human, plain text): https://m2m-studios.vercel.app/docs/m2
 M2M Studio is a browser-based, cinema-grade **motion graphics and explainer
 film studio**. A film is not rendered video frames — it is a structured
 document (a "MotionDoc") made of **beats** (scenes), and each beat is made of
-**layers** (text, metrics, widgets, shapes, vectors, logos, 3D models, rigged
-characters) placed on a normalized stage, animated with entrances, cameras,
-keyframes and sound, then played back or exported to real MP4 in the browser.
+**layers** (text, metrics, widgets, shapes, vectors, logos, and rig anchors;
+a human-supplied GLB can also be used) placed on a normalized stage, animated
+with entrances, cameras, keyframes and sound, then played back or exported to
+real MP4 in the browser.
 
 Because a film is pure JSON data, **you can author a complete film without
 ever opening the app**. The human pastes/imports your JSON, presses play, and
@@ -45,7 +46,7 @@ can keep editing everything visually afterwards.
 
 - Launch films, product explainers, hackathon/pitch films, social ads,
   kinetic-typography pieces, data stories, countdown/announcement films.
-- Formats: `9:16`, `4:5`, `1:1`, `5:4`, `4:3`, `16:9` at 720p–2160p, 24/30/60 fps.
+- Formats: `9:16`, `4:5`, `1:1`, `5:4`, `4:3`, `16:9` at 240p–2160p (short-axis tiers), 24/30/60 fps.
 - Huge display typography with word/letter entrances, typewriter, scramble
   decode, highlight sweeps, marker highlights behind headlines.
 - Animated numbers that actually count: formatted money (`$100,000+`),
@@ -57,8 +58,11 @@ can keep editing everything visually afterwards.
   animation — grouped into cards, pills, badges and UI components.
 - Cameras that move: push-in, pull-out, pans, tilts, orbits, handheld,
   dolly-zoom — varied across beats like a real edit.
-- 3D tactile dioramas (clay orbs, domino chains, vaults, coin stacks, rockets,
-  extruded 3D text) and rigged 2D/3D characters with poses and animation clips.
+- Camera depth, 3D background worlds, and rigged 2D/3D characters are available
+  where appropriate. The built-in foreground 3D prop catalog is retired and
+  JSON imports reject it. True custom 3D requires a real GLB supplied by the
+  human; MotionDoc does not support AI-authored arbitrary meshes yet. Use
+  original vector/shape artwork for AI-created illustrations.
 - Sound design: music beds, per-layer sound cues (taps, whooshes, chimes),
   and AI voiceover narration per beat with selectable voices and styles.
 - Brand kits: custom accent colours, ink/paper colours, uploaded logos.
@@ -93,7 +97,8 @@ whatever you were given; never guess field names you have not seen.
 ## 5. What M2M is not
 
 - Not a video editor for footage: no video-file layers. Film = designed layers,
-  text, vectors, widgets, 3D dioramas, rigs, narration and music.
+  text, vectors, widgets, rigs, narration and music. Built-in foreground 3D props
+  are retired; only a real human-uploaded GLB can supply a custom 3D model.
 - Not a place to embed external URLs as artwork: vector colours must be CSS
   colours; path data must be real SVG path data within budget.
 - Narration is spoken words only — never put stage directions ("Music only,
@@ -108,12 +113,16 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
 complete authoring contract. Do not invent fields or enum values: anything
-not listed here will fail validation or be ignored.
+not listed here will fail validation or be ignored. **3D preset retirement:**
+built-in foreground `model3d` assemblies, the legacy 3D widgets, and
+`typography.enableText3DHero: true` are rejected by JSON import. Only a real
+human-uploaded `CustomGlb` may be referenced; arbitrary AI-authored 3D meshes
+are not supported yet. For AI-created artwork, use original vector/shape layers.
 
 Companion files:
 - Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
@@ -163,7 +172,7 @@ Companion files:
 
 ### 1.1 `format`
 `aspectRatio`: `9:16` · `4:5` · `1:1` · `5:4` · `4:3` · `16:9` ·
-`resolutionTier`: `720p` · `1080p` · `1440p` · `2160p` ·
+`resolutionTier`: `240p` · `480p` · `720p` · `1080p` · `1440p` · `2160p` (short-axis; long axis rounded to even pixels) ·
 `fps`: `24` · `30` · `60` · `posterizeFps`: `0` · `8` · `12` · `seamlessLoop`: boolean
 
 ### 1.2 `background`
@@ -181,7 +190,9 @@ Companion files:
 ### 1.3 `typography`
 - `archetype`: `precisionGrotesk` (sharp grotesque, default for tech) · `geometricModern` · `editorialAuthority` · `swissKinetic` · `humanistCreator` · `systemsMono`
 - `entranceMode`: `wordBlurRise` · `editorialMaskSlide` · `scaleSnapLock` · `focusPull`
-- `enableText3DHero` bool — render hero headlines as beveled 3D text.
+
+The legacy beveled 3D text hero toggle is retired; imports containing it set to
+`true` are rejected.
 
 ### 1.4 `audio`
 - `sfxEnabled` bool, `soundPack`: `warmTactile` · `cleanGlass` · `editorialAnalog` · `silent`
@@ -217,7 +228,7 @@ Companion files:
 | `beatVoice` | ttsVoice enum | Optional per-beat voice override. |
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
 | `camera` | object | See §2.2 |
-| `staggerMode` | enum | `manual` (honour `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
+| `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
 | `staggerStepSec` | number | Step for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
@@ -256,7 +267,10 @@ Common fields (defaults in brackets):
 | `scale` | 0.25–3.5 [1], `rotationDeg` −180…180, `opacity` 0–1 | |
 | `entrance` | enum §3.1 [wordBlurRise] | How it arrives. |
 | `easing` | enum | `auto` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` |
-| `entranceDurationSec` | 0.1–3.5 [0.55], `delaySec` 0–8 [0] | Stagger with `delaySec`. |
+| `entranceDurationSec` | 0.1–3.5 [0.55] | Entrance duration. |
+| `inSec` | 0–30 [0] | Optional beat-local start time; `inSec` wins over the legacy `delaySec` alias. |
+| `outSec` | 0–30, exclusive | Optional beat-local end time; must be later than the start and no later than `durationSec`. Exit animation runs immediately before it. |
+| `delaySec` | 0–8 [0], legacy | Backwards-compatible start-time alias for `inSec`; keep for older documents. |
 | `exitAnimation` | enum | `none` `fadeOut` `slideUpOut` `slideDownOut` `scaleShrinkOut` `blurDissolveOut` `zoomPopOut` |
 | `loopMotion` | enum | `none` `floatIdle` `pulseBreath` `pendulumSway` `marqueeLeft` `marqueeRight`; `loopSpeed` 0.1–4 |
 | `groupId` | string ≤64 | Groups layers into one component (card, pill). See design rules. |
@@ -298,7 +312,7 @@ Kinds: `TimelineKeyframes` `DualRailEasing` `StaggerBars` `JitterGrid`
 `ChatSequence` (`items` = messages) `FocusSpotlight` `ToggleChoice`
 `BarGrowth` (`items` labels + `values` 0–100) `SparklineTrend` (`values`)
 `CodeDiffWindow` `BentoRevealGrid` `LayeredStackFan` `DeviceFrameCard`
-`ClayDominoChain` `ExpressiveClayOrb` `Text3DMonument` `none`.
+`none`. Legacy 3D widget presets are retired and rejected by import; do not author them.
 Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 
 **`shape`** — `shapeKind`: `pillLine` `circleOrb` `frameBox` `arrowRight`
@@ -330,10 +344,15 @@ slot, e.g. name `"LOGO SLOT — replace me"`, `logoCaption: "Drop logo in + Add"
 and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 `logoCaption` (≤80).
 
-**`model3d`** — `assembly3d`: `FocusCoreDome` `ClayDominoChain` `ExpressiveClayOrb` `SdfHardwarePod` `SdfMetaballSculpture` `SdfMonolithDevice` `Tower3DBars` `BouncingMarblesScatter` `Vault3DSafe` `BalanceScale3D` `MagnetAttract3D` `RocketStage3D` `ClockworkGears3D` `CoinStack3D` `FunnelDrop3D` `ToggleSwitch3D` `FloatingIslandPedestal` `ExtrudedText3D` `CustomGlb`;
-`material3d`: `pixarSoftClay` `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft`;
-`text3dContent` (for ExtrudedText3D/Text3DMonument), `extrudeDepth` 0.1–2.5, `bevelSize` 0–0.4, `roughness3d`/`metalness3d` 0–1, `rot3dX`/`rot3dY` −180…180 (rest pose), `spinSpeed` −3…3 (continuous turntable), `squashIntensity` 0–1 (jelly squash), `rimTint` (CSS colour rim light), `castShadow3d` bool.
-`CustomGlb` needs `glbDataUrl` from a human upload — never invent it; use a procedural assembly instead.
+**`model3d`** is reserved for a real human-uploaded GLB: use
+`assembly3d: "CustomGlb"` with that uploaded asset's `glbDataUrl`. Built-in
+foreground 3D props and beveled 3D text have been removed; imports containing
+the retired presets are rejected. The editor can position, orient and animate
+an uploaded model with normal layer transforms, `rot3dX`/`rot3dY`, `spinSpeed`
+and `castShadow3d`. Never invent or generate GLB data. MotionDoc does not
+currently support arbitrary AI-authored 3D meshes; for original AI-created
+artwork, use vector and shape layers. The `threeWorld` background family is a
+separate supported 3D background feature.
 
 ---
 
@@ -343,7 +362,7 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   pills: background part then label part, same `groupId`, label centred on
   its background, label `z` higher) → hero text/metric (high `z`).
 - One idea per beat. 4–8 layers per beat is rich; 15+ needs care.
-- Stagger `delaySec` in reading order (0, 0.15, 0.35, 0.6…).
+- Stagger `inSec` in reading order (0, 0.15, 0.35, 0.6…); `delaySec` is the legacy alias.
 - Full rules: m2m-design-rules.txt.
 
 ## 5. Advanced motion (optional)
@@ -357,7 +376,6 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 - Parenting: `parentLayerId` (another layer in the same beat) + `parentFollow: { rotation, scale }` — the child rides the parent's transform (rig parts use this; also handy for a label glued to a moving card). No cycles; a layer cannot parent itself.
 - `pathMorph`: `{ targetPathData, progress 0–1, samplePoints }` on a `path` vector — morphs the path toward the target; animate `morphProgress` with keyframes.
 - `motionTarget`: `{ dxPct, dyPct, dScale, dRotDeg }` — simple whole-beat drift; prefer explicit keyframes when timing matters.
-- `puppetWarp` −1…1 on widgets — a playful skew/warp amount for card widgets.
 - Word timing: `wordTimingsSec` (seconds from entrance start) +
   `wordTimingSource: "estimated"|"provider"` on text layers — only when you
   truly have timings; never fabricate "provider" timings.
@@ -379,6 +397,8 @@ Anchor shape (position/size on the anchor become the character's):
            "poseId": "wave", "clipId": "sway", "jointAngles": {} } }
 ```
 `dimension: "3d"` renders the same family as a procedural 3D hierarchy.
+Optional `inSec`/`outSec` on the anchor time the whole rig; generated 2D
+parts inherit the same lifetime.
 Unknown pose/clip ids fall back to rest — still copy ids exactly:
 
 | Rig id | Kind | Poses | Clips |
@@ -438,7 +458,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -477,7 +497,9 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   panRight, pullOut, pull-out-into-CTA… Use `static` sparingly (a held beat
   before a reveal is a real choice; all-static is not).
 - Match move to content: `macroCursorZoom`/`pushIn` for detail,
-  `orbitLeft/Right` for 3D, `whipPan…` via `transitionOut` for energy.
+  `orbitLeft/Right` only when a supported 3D background, rig, or human-uploaded
+  GLB is present; use `whipPan…` via `transitionOut` for energy. Do not add
+  retired built-in 3D props.
 
 ## 4. Entrances & motion
 
@@ -486,7 +508,8 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   metrics `popSpring`; cards `scaleSnapLock`/`focusPull`; pills
   `dropBounce` (sparingly — it is loud); type-led beats `typewriter` or
   `scrambleDecode`; a word to emphasise gets `highlightSweep`.
-- Stagger with `delaySec` in reading order (steps of 0.12–0.25s). Big builds
+- Stagger with `inSec` in reading order (steps of 0.12–0.25s); `delaySec` is
+  the legacy alias. Big builds
   (6+ layers) deserve two entrance families, not one repeated stamp.
 - Give hero objects a gentle `loopMotion` (`floatIdle`, `pulseBreath`) only
   when the beat holds still; busy beats stay clean. Motion within a beat can
@@ -523,23 +546,26 @@ share one `groupId`:
 ### Rotating / stacked labels (carousel beats)
 
 Never stack several pills at the same centre to show "one after another"
-using only delays and exits — they will all render at once, overlapping
-into mush. Two engine facts matter: a layer stays visible from its
-`delaySec` until the beat ends, and `exitAnimation` plays **only** in the
-final `exitDurationSec` of the beat. Choose one real pattern:
+using only entrances — they will all remain visible and overlap. A layer is
+active from `inSec` (or legacy `delaySec`) until exclusive `outSec` (default:
+beat end); its exit animation runs immediately before that end. Choose a real
+pattern:
 - **Spread them**: distinct centres (row, column or grid, ≥14% apart), each
-  component with its own `groupId`; or
-- **Rotate them in one slot with opacity keyframes**: `delaySec: 0`, and
-  give *both parts* of each pill identical `motionKeyframes` on channel
-  `opacity` (`timeSec` is beat-local, values are absolute, ends hold):
-  0 before its slot, ramp to 1 over ~0.25s, hold, ramp back to 0 exactly
-  as the slot ends; the last pill holds 1. For a slot of [1.3s, 2.3s):
-  keys at 0→0, 1.3→0, 1.55→1, 2.05→1, 2.3→0. Any pill entrance may ride
-  on top of the fade.
+  component with its own `groupId`.
+- **Give each one a lifetime**: for a slot [1.3s, 2.3s), set `inSec: 1.3` and
+  `outSec: 2.3` on both the pill background and label; use the same values for
+  each grouped component. An optional exit animation can fade/slide it before
+  `outSec`.
+- **Overlap with opacity keyframes**: set `inSec: 0` and give *both parts* of
+  each pill identical `motionKeyframes` on channel `opacity` (`timeSec` is
+  beat-local, values are absolute, ends hold): 0 before its slot, ramp to 1
+  over ~0.25s, hold, ramp back to 0 exactly as the slot ends; the last pill
+  holds 1. For [1.3s, 2.3s), keys are 0→0, 1.3→0, 1.55→1, 2.05→1, 2.3→0.
 
 Same-centre parts of *one* component (its own background + label) are the
-intended stack. Same-centre *different* components without keyframed
-rotation are an overlap defect, and layout repair cannot unstack them.
+intended stack. Different components may share a centre with non-overlapping
+lifetimes or deliberate opacity keyframes; overlapping lifetimes are a layout
+defect that geometry repair cannot unstack.
 
 ### Decoration behind heroes
 
@@ -600,7 +626,7 @@ PART 4 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -668,7 +694,7 @@ PART 5 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -694,6 +720,10 @@ You can also import from **Settings → Import Project JSON**.
 - **Schema error naming a field** — send the error text back to the AI with:
   *"Fix only that field using https://m2m-studios.vercel.app/llms-full.txt —
   return the complete corrected JSON file only."*
+- **"retired built-in 3D props"** — foreground preset props and beveled 3D
+  text are no longer supported. Remove those layers; a `threeWorld` background
+  is separate and remains supported. A foreground 3D model must be a real GLB
+  supplied by a human; MotionDoc does not support arbitrary AI-authored meshes.
 - **Film imports but looks empty** — check you imported the AI's *final*
   JSON (some AIs first reply with a plan and only produce JSON when you say
   "now return the JSON file").
@@ -1134,7 +1164,7 @@ PART 7 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.08.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -1188,8 +1218,9 @@ value/caption (**JSON**) · widget content & data (**JSON**) · shape/vector
 editing incl. gradient stops, dash, trim, node editor (**JSON** vector
 fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &
 position, colour & opacity (**JSON**) · element sound FX (**JSON**
-`soundCue/volume/pitch`) · 3D beveled text & PBR (**JSON** `model3d`
-fields) · Logo DNA trace (photo→vector) — HUMAN (needs an image file);
+`soundCue/volume/pitch`) · built-in foreground 3D props and 3D text — **RETIRED**
+(import rejects them); a real uploaded `CustomGlb` is HUMAN-supplied only ·
+Logo DNA trace (photo→vector) — HUMAN (needs an image file);
 its output would be vector layers you could have authored directly.
 
 ### Beats (list + Timeline dock)
@@ -1211,8 +1242,8 @@ The in-app co-director chat, cards, BYOK providers. **N/A for you** — you
 Stage mood & procedural ground, ground family/presets (**JSON**
 `background`) · lighting rig, silhouette flash, text-zone clear mask,
 counter-light, floor reflection (**JSON** background extras, spec §1.2) ·
-typography families + text-3D hero toggle (**JSON** `typography`) · brand
-palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
+typography families (**JSON** `typography`; the legacy beveled-3D-text toggle
+is retired and rejected) · brand palette & watermark (**JSON** `brandKit`, `watermark`) · WCAG/QA linter —
 app-side report; obey the contrast rules in m2m-design-rules.txt.
 
 ### Cam (Inspector — camera)

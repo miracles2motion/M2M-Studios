@@ -1,5 +1,6 @@
 import { computeBeatReadTimeFloorSec, countCleanWords } from '../ops/lintMotionDoc';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
+import { layerStartSec } from '../stage/layerTiming';
 import type {
   BeatNode,
   MotionDoc,
@@ -220,18 +221,26 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
       }
 
       const volGainDbOffset = 20 * Math.log10(Math.max(0.05, volMul));
-      const enterT = Math.min(
-        beatEnd - 0.12,
-        beatStart + Math.max(0.03, layer.delaySec || lIdx * 0.08)
-      );
+      const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+      const layerEndT = Math.min(beatEnd, beatStart + (layer.outSec ?? beat.durationSec));
+      const startOffset = hasExplicitLifetime ? layerStartSec(layer) : (layer.delaySec || lIdx * 0.08);
+      const enterT = hasExplicitLifetime
+        ? beatStart + Math.max(0.03, startOffset)
+        : Math.min(beatEnd - 0.12, beatStart + Math.max(0.03, startOffset));
+      const latestEnterT = Math.min(beatEnd - 0.12, layerEndT - 0.06);
+      if (hasExplicitLifetime && enterT > latestEnterT) return;
+      const pushLayerEvent = (event: MotionAudioEvent) => {
+        if (hasExplicitLifetime && (event.t < beatStart + startOffset || event.t >= layerEndT)) return;
+        events.push(event);
+      };
 
       // Explicit per-element / per-widget sound FX (gated by `elementSfxEnabled`)
       if (cuePref !== 'auto') {
         if (!allowElementSfx) return;
         if (cuePref === 'counterTicks') {
           for (let k = 0; k < 4; k++) {
-            const tickT = Math.min(beatEnd - 0.14, enterT + 0.08 + k * 0.11);
-            events.push({
+            const tickT = Math.min(beatEnd - 0.14, layerEndT - 0.02, enterT + 0.08 + k * 0.11);
+            pushLayerEvent({
               id: `evt_explicit_tick_${beat.id}_${layer.id}_${k}`,
               name: 'metric.tick',
               t: quantizeEventTime(tickT, post),
@@ -247,7 +256,7 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
             });
           }
         } else {
-          events.push({
+          pushLayerEvent({
             id: `evt_explicit_${beat.id}_${layer.id}`,
             t: quantizeEventTime(enterT + 0.08, post),
             name: 'card.open',
@@ -272,7 +281,7 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
         const ratchetPitch = Number(((0.9 + frac * 0.4) * pitchMul).toFixed(3));
         cardRatchetStep++;
 
-        events.push({
+        pushLayerEvent({
           id: `evt_card_${beat.id}_${layer.id}`,
           name: 'card.open',
           t: quantizeEventTime(enterT + 0.11, post),
@@ -289,12 +298,10 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
         if (
           layer.widgetKind === 'ToggleChoice' ||
           layer.widgetKind === 'LockSecurity' ||
-          layer.widgetKind === 'CodeDiffWindow' ||
-          layer.assembly3d === 'ToggleSwitch3D' ||
-          layer.assembly3d === 'Vault3DSafe'
+          layer.widgetKind === 'CodeDiffWindow'
         ) {
-          const clickT = Math.min(beatEnd - 0.2, beatStart + beat.durationSec * 0.48);
-          events.push({
+          const clickT = Math.min(beatEnd - 0.2, layerEndT - 0.02, beatStart + beat.durationSec * 0.48);
+          pushLayerEvent({
             id: `evt_click_${beat.id}_${layer.id}`,
             name: 'ui.click',
             t: quantizeEventTime(clickT, post),
@@ -315,8 +322,8 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
           layer.widgetKind === 'BarGrowth'
         ) {
           for (let k = 0; k < 4; k++) {
-            const tickT = Math.min(beatEnd - 0.18, enterT + 0.18 + k * 0.12);
-            events.push({
+            const tickT = Math.min(beatEnd - 0.18, layerEndT - 0.02, enterT + 0.18 + k * 0.12);
+            pushLayerEvent({
               id: `evt_wtick_${beat.id}_${layer.id}_${k}`,
               name: 'metric.tick',
               t: quantizeEventTime(tickT, post),
@@ -332,8 +339,8 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
         }
       } else if (layer.kind === 'metric') {
         for (let k = 0; k < 5; k++) {
-          const tickT = Math.min(beatEnd - 0.16, enterT + 0.1 + k * 0.11);
-          events.push({
+          const tickT = Math.min(beatEnd - 0.16, layerEndT - 0.02, enterT + 0.1 + k * 0.11);
+          pushLayerEvent({
             id: `evt_mtick_${beat.id}_${layer.id}_${k}`,
             name: 'metric.tick',
             t: quantizeEventTime(tickT, post),
@@ -347,7 +354,7 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
           });
         }
       } else if (layer.kind === 'text' && layer.entrance !== 'none') {
-        events.push({
+        pushLayerEvent({
           id: `evt_type_${beat.id}_${layer.id}`,
           name: 'type.reveal',
           t: quantizeEventTime(enterT + 0.06, post),

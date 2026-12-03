@@ -7,44 +7,57 @@ import { isSafeVectorColor, vectorPathError } from '../vector/pathValidation';
 export const aspectRatioSchema = z.enum(['9:16', '4:5', '1:1', '5:4', '4:3', '16:9']);
 export type AspectRatio = z.infer<typeof aspectRatioSchema>;
 
-export const resolutionTierSchema = z.enum(['720p', '1080p', '1440p', '2160p']);
+export const resolutionTierSchema = z.enum(['240p', '480p', '720p', '1080p', '1440p', '2160p']);
 export type ResolutionTier = z.infer<typeof resolutionTierSchema>;
 
 export const fpsSchema = z.union([z.literal(24), z.literal(30), z.literal(60)]);
 export type FrameRate = z.infer<typeof fpsSchema>;
 
+/** The tier names the shorter axis; long-axis dimensions are rounded to even pixels for H.264. */
 export const PIXEL_MATRIX: Record<AspectRatio, Record<ResolutionTier, { width: number; height: number }>> = {
   '9:16': {
+    '240p': { width: 240, height: 426 },
+    '480p': { width: 480, height: 854 },
     '720p': { width: 720, height: 1280 },
     '1080p': { width: 1080, height: 1920 },
     '1440p': { width: 1440, height: 2560 },
     '2160p': { width: 2160, height: 3840 },
   },
   '4:5': {
+    '240p': { width: 240, height: 300 },
+    '480p': { width: 480, height: 600 },
     '720p': { width: 720, height: 900 },
     '1080p': { width: 1080, height: 1350 },
     '1440p': { width: 1440, height: 1800 },
     '2160p': { width: 2160, height: 2700 },
   },
   '1:1': {
+    '240p': { width: 240, height: 240 },
+    '480p': { width: 480, height: 480 },
     '720p': { width: 720, height: 720 },
     '1080p': { width: 1080, height: 1080 },
     '1440p': { width: 1440, height: 1440 },
     '2160p': { width: 2160, height: 2160 },
   },
   '5:4': {
+    '240p': { width: 300, height: 240 },
+    '480p': { width: 600, height: 480 },
     '720p': { width: 900, height: 720 },
     '1080p': { width: 1350, height: 1080 },
     '1440p': { width: 1800, height: 1440 },
     '2160p': { width: 2700, height: 2160 },
   },
   '4:3': {
+    '240p': { width: 320, height: 240 },
+    '480p': { width: 640, height: 480 },
     '720p': { width: 960, height: 720 },
     '1080p': { width: 1440, height: 1080 },
     '1440p': { width: 1920, height: 1440 },
     '2160p': { width: 2880, height: 2160 },
   },
   '16:9': {
+    '240p': { width: 426, height: 240 },
+    '480p': { width: 854, height: 480 },
     '720p': { width: 1280, height: 720 },
     '1080p': { width: 1920, height: 1080 },
     '1440p': { width: 2560, height: 1440 },
@@ -206,9 +219,6 @@ export const cardWidgetKindSchema = z.enum([
   'BentoRevealGrid',
   'LayeredStackFan',
   'DeviceFrameCard',
-  'ClayDominoChain',
-  'ExpressiveClayOrb',
-  'Text3DMonument',
 ]);
 export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
 
@@ -218,29 +228,6 @@ export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
    ========================================================================== */
 export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part']);
 export type LayerKind = z.infer<typeof layerKindSchema>;
-
-export const dioramaAssemblySchema = z.enum([
-  'FocusCoreDome',
-  'ClayDominoChain',
-  'ExpressiveClayOrb',
-  'SdfHardwarePod',
-  'SdfMetaballSculpture',
-  'SdfMonolithDevice',
-  'Tower3DBars',
-  'BouncingMarblesScatter',
-  'Vault3DSafe',
-  'BalanceScale3D',
-  'MagnetAttract3D',
-  'RocketStage3D',
-  'ClockworkGears3D',
-  'CoinStack3D',
-  'FunnelDrop3D',
-  'ToggleSwitch3D',
-  'FloatingIslandPedestal',
-  'ExtrudedText3D',
-  'CustomGlb',
-]);
-export type DioramaAssemblyKind = z.infer<typeof dioramaAssemblySchema>;
 
 export const material3dPresetSchema = z.enum([
   'pixarSoftClay',
@@ -536,6 +523,9 @@ export const stageLayerSchema = z.object({
   exitDurationSec: z.number().min(0.1).max(2.5).default(0.42),
   loopMotion: layerLoopMotionSchema.default('none'),
   loopSpeed: z.number().min(0.1).max(4.0).default(1.0),
+  // Explicit beat-local visible window. `delaySec` remains the legacy start alias.
+  inSec: z.number().min(0).max(30).optional(),
+  outSec: z.number().min(0).max(30).optional(),
   delaySec: z.number().min(0.0).max(8).default(0),
   // Individual per-element / per-widget sound FX
   soundCue: layerSoundCueSchema.default('auto'),
@@ -641,7 +631,6 @@ export const stageLayerSchema = z.object({
   widgetKind: cardWidgetKindSchema.optional(),
   widgetTitle: z.string().max(80).optional(),
   widgetData: widgetDataSchema.optional(),
-  puppetWarp: z.number().min(-1).max(1).default(0),
 
   // Kind === 'shape'
   shapeKind: shapeKindSchema.optional(),
@@ -693,20 +682,13 @@ export const stageLayerSchema = z.object({
   logoAspectRatio: z.number().min(0.05).max(20).optional(),
   logoCaption: z.string().max(80).optional(),
 
-  // Kind === 'model3d' (Milestone 3 Volumetric 3D Pixar-Clay, SDF Hardware, Beveled Text3D & .glb)
-  assembly3d: dioramaAssemblySchema.optional(),
+  // User-uploaded 3D model marker and transforms. No built-in foreground assemblies exist.
+  assembly3d: z.literal('CustomGlb').optional(),
   material3d: material3dPresetSchema.default('pixarSoftClay'),
-  extrudeDepth: z.number().min(0.1).max(2.5).default(0.45),
-  bevelSize: z.number().min(0).max(0.4).default(0.05),
-  roughness3d: z.number().min(0).max(1).default(0.38),
-  metalness3d: z.number().min(0).max(1).default(0.12),
   rot3dX: z.number().min(-180).max(180).default(6),
   rot3dY: z.number().min(-180).max(180).default(-14),
   spinSpeed: z.number().min(-3).max(3).default(0),
-  squashIntensity: z.number().min(0).max(1).default(0),
   castShadow3d: z.boolean().default(true),
-  rimTint: z.string().optional(),
-  text3dContent: z.string().max(48).optional(),
   glbDataUrl: z.string().optional(),
 });
 export type StageLayer = z.infer<typeof stageLayerSchema>;
@@ -822,6 +804,14 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
     }
     if (layer.pathMotion && !ids.has(layer.pathMotion.pathLayerId)) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'pathMotion'], message: `Path-motion layer ${layer.pathMotion.pathLayerId} does not exist in this beat.` });
     if (layer.pathMorph && !layer.pathMorph.targetPathData.trim()) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'pathMorph'], message: 'Path morph needs a non-empty target path.' });
+    const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+    if (hasExplicitLifetime) {
+      const startsAt = layer.inSec ?? layer.delaySec;
+      const endsAt = layer.outSec ?? beat.durationSec;
+      if (startsAt >= beat.durationSec) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'inSec'], message: 'A layer must start before the beat ends.' });
+      if (layer.outSec !== undefined && layer.outSec > beat.durationSec) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'outSec'], message: 'A layer must end at or before the beat duration.' });
+      if (endsAt <= startsAt) ctx.addIssue({ code: 'custom', path: ['layers', layer.id, 'outSec'], message: 'outSec must be later than the layer start time.' });
+    }
   }
   for (const layer of beat.layers) {
     const seen = new Set<string>([layer.id]);
@@ -920,7 +910,6 @@ export const motionDocSchema = z.object({
     .object({
       archetype: typographyArchetypeSchema.default('geometricModern'),
       entranceMode: z.enum(['wordBlurRise', 'editorialMaskSlide', 'scaleSnapLock', 'focusPull']).default('wordBlurRise'),
-      enableText3DHero: z.boolean().default(false),
     })
     .default({}),
   audio: z

@@ -193,13 +193,3 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
       });
   }
 }
-
-/**
- * Disney Volume-Preserving Squash & Stretch helper:
- * `sy = s` while `sx = sz = 1 / sqrt(s)` so `sx * sy * sz === 1.0`!
- */
-export function applyVolumePreservingSquash(s: number): [number, number, number] {
-  const clamped = Math.max(0.55, Math.min(1.65, s));
-  const invRoot = 1 / Math.sqrt(clamped);
-  return [invRoot, clamped, invRoot];
-}

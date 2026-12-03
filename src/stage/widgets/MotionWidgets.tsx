@@ -76,20 +76,9 @@ export const WIDGET_FIELD_CONFIG: Record<Exclude<CardWidgetKind, 'none'>, Widget
     primaryLabel: 'Screen Headline',
     secondaryLabel: 'Top URL / App Bar Label',
   },
-  ClayDominoChain: {
-    primaryLabel: 'Caption Under Dominoes (Optional)',
-    valuesLabel: 'Domino Count (comma list orheights, e.g. 85, 85, 85, 85, 85)',
-  },
-  ExpressiveClayOrb: {
-    primaryLabel: 'Orb Label / Badge (Optional)',
-  },
   FocusSpotlight: {
     primaryLabel: 'Highlighted Focal Signal',
     secondaryLabel: 'Blurred Background Line',
-  },
-  Text3DMonument: {
-    primaryLabel: '3D Extruded Hero Text',
-    secondaryLabel: 'Optional Subtitle Below',
   },
 };
 
@@ -166,10 +155,6 @@ export function getDefaultWidgetData(kind: CardWidgetKind): Required<WidgetData>
       return { primaryText: 'Active Layer', secondaryText: '', items: [], values: [] };
     case 'DeviceFrameCard':
       return { primaryText: 'Interactive Preview', secondaryText: 'app.yourdomain.com', items: [], values: [] };
-    case 'ClayDominoChain':
-      return { primaryText: '', secondaryText: '', items: [], values: [86, 86, 86, 86, 86] };
-    case 'ExpressiveClayOrb':
-      return { primaryText: '', secondaryText: '', items: [], values: [] };
     case 'FocusSpotlight':
       return {
         primaryText: 'One Clear Focal Signal',
@@ -177,8 +162,6 @@ export function getDefaultWidgetData(kind: CardWidgetKind): Required<WidgetData>
         items: [],
         values: [],
       };
-    case 'Text3DMonument':
-      return { primaryText: 'DEPTH 3D', secondaryText: '', items: [], values: [] };
     default:
       return { primaryText: '', secondaryText: '', items: [], values: [] };
   }
@@ -195,7 +178,6 @@ interface MotionWidgetProps {
   localTimeSec: number;
   palette: AccessibleStagePalette;
   mu: number;
-  puppetWarp?: number;
   aspectRatio?: AspectRatio;
   widthPct?: number;
 }
@@ -211,7 +193,6 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   localTimeSec,
   palette,
   mu,
-  puppetWarp = 0,
   aspectRatio = '9:16',
   widthPct = 78,
 }) => {
@@ -1223,58 +1204,6 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         );
       }
 
-      case 'ClayDominoChain': {
-        const dominoHeights = values.length > 0 ? values : [86, 86, 86, 86, 86];
-        return (
-          <div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', height: `${mu * 12.5 * hMul}px` }}>
-              {dominoHeights.map((hPct, idx) => {
-                const tip = clamp((localProgress - idx * 0.12) * 3.2, 0, 1) * 34;
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      width: `${mu * 2.5}px`,
-                      height: `${clamp(hPct, 25, 100)}%`,
-                      borderRadius: `${mu * 1.1}px`,
-                      background: idx % 2 === 0 ? accent : accent2,
-                      transformOrigin: 'bottom right',
-                      transform: `rotate(${tip}deg)`,
-                      boxShadow: 'inset 2px 2px 4px rgba(255,255,255,0.35)',
-                    }}
-                  />
-                );
-              })}
-            </div>
-            {primaryText && (
-              <div style={{ marginTop: `${mu * 1.2}px`, textAlign: 'center', fontSize: '0.78em', color: palette.fgSecondary }}>
-                {primaryText}
-              </div>
-            )}
-          </div>
-        );
-      }
-
-      case 'ExpressiveClayOrb': {
-        const squash = 1 + Math.sin(localTimeSec * 4.5) * 0.08 + puppetWarp * 0.15;
-        const d = mu * 11 * hMul;
-        return (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: `${mu * 1.4}px`, padding: `${mu * 1}px 0` }}>
-            <div
-              style={{
-                width: `${d}px`,
-                height: `${d}px`,
-                borderRadius: '50%',
-                background: `radial-gradient(circle at 32% 28%, #FFFFFF99 0%, ${accent} 58%, #1E1038 100%)`,
-                transform: `scale(${squash.toFixed(3)}, ${(2 - squash).toFixed(3)})`,
-                boxShadow: `0 12px 24px ${accent}44`,
-              }}
-            />
-            {primaryText && <span style={{ fontWeight: 700, fontSize: '0.84em' }}>{primaryText}</span>}
-          </div>
-        );
-      }
-
       case 'FocusSpotlight': {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px`, minWidth: 0 }}>
@@ -1321,28 +1250,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         );
       }
 
-      case 'Text3DMonument': {
-        return (
-          <div style={{ textAlign: 'center', padding: `${mu * 0.8 * hMul}px 0` }}>
-            <div
-              style={{
-                fontSize: '1.75em',
-                fontWeight: 900,
-                letterSpacing: '-0.04em',
-                color: palette.fgPrimary,
-                textShadow: `1px 1px 0 ${accent}, 2px 2px 0 ${accent}, 3px 3px 0 ${accent}, 4px 6px 14px rgba(0,0,0,0.35)`,
-              }}
-            >
-              {primaryText || 'DEPTH 3D'}
-            </div>
-            {secondaryText && (
-              <div style={{ marginTop: `${mu * 1}px`, fontSize: '0.8em', color: palette.fgSecondary }}>
-                {secondaryText}
-              </div>
-            )}
-          </div>
-        );
-      }
+
     }
   };
 

@@ -4,7 +4,7 @@ import { scorePropCinemaTraits } from '../ai/propTraits';
 import { BUILTIN_RIGS, PROP_RIG_IDS } from '../ai/rigLibrary';
 import { evaluateFocusDistance } from '../stage/cameraEvaluator';
 import { evaluateMotionLayer } from '../stage/motionEvaluator';
-import { motionDocSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 
 /**
  * Phase 9 — Prop Cinema. Note the architecture the codebase enforces:
@@ -49,10 +49,9 @@ describe('Phase 9 hero props are rigs', () => {
     expect(anchor.material3d).toBe('glossyVinylToy');
   });
 
-  it('the new-authoring policy still retires catalog assemblies (props come via rigs)', () => {
-    expect(() => applyStudioEdits(baseDoc(), [
-      { operation: 'createLayer', targetIds: ['b1'], options: { layer: { id: 'legacy-1', kind: 'model3d', assembly3d: 'CoinStack3D', x: 50, y: 50, widthPct: 40 } as Partial<StageLayer> } },
-    ])).toThrow(/retired/);
+  it('the MotionDoc schema no longer contains built-in foreground assembly presets', () => {
+    expect(() => stageLayerSchema.parse({ id: 'legacy-1', kind: 'model3d', assembly3d: 'CoinStack3D', x: 50, y: 50, widthPct: 40 })).toThrow();
+    expect(stageLayerSchema.parse({ id: 'owner-glb', kind: 'model3d', assembly3d: 'CustomGlb' }).assembly3d).toBe('CustomGlb');
   });
 
   it('a prop film scores on prop/rig/settle traits; a plain film scores zero', () => {
