@@ -65,6 +65,9 @@ related parts. Kinds: text, metric, widget, shape, vector, logo, model3d, rig_an
   ocean.calm, space.nebula. Scene params go in params.
 - Primitive3D: primitiveShape (roundedCube, sphere, cylinder, coin, torus,
   capsule, plane, phone). Up to six decals.
+- deform3d (plane shape only): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3),
+  anchor (bottom, top, left, right). The anchored edge stays still; use for flags and banners.
+  Other shapes ignore it.
 - VoxelSwarm3D: 1 to 300 particles (standard tier).
 - Extrude3D (closed SVG path), Lathe3D, Tube3D, CSG3D (one boolean of fixed shapes).
 - CustomGlb: only a real GLB the human uploaded. Never invent model bytes.

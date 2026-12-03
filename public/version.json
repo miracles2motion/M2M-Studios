@@ -122,13 +122,13 @@
     },
     {
       "path": "/docs/m2m-core-guide.txt",
-      "bytes": 5329,
-      "sha256": "d9baac8d8e1e5f9d"
+      "bytes": 5544,
+      "sha256": "96cd425265fa97ba"
     },
     {
       "path": "/docs/m2m-core-guide.html",
-      "bytes": 6912,
-      "sha256": "ceaf3e962be2f48a"
+      "bytes": 7127,
+      "sha256": "97b8d0a4f7cd74b3"
     },
     {
       "path": "/docs/m2m-sample-project.txt",

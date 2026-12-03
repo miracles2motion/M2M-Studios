@@ -6,6 +6,7 @@ import { buildProceduralGeometry, isProceduralGeometryAssembly } from './procedu
 import { applyMaterialGraphToGroup } from './materialGraph3d';
 import { buildAsset } from '../../engine3d/buildAsset';
 import { addToonOutlines } from './toon3d';
+import { DEFORM_PANEL_SEGMENTS, attachDeform, geometryBox, isDeformActive } from './deform3d';
 import { buildScene } from '../../engine3d/buildScene';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
 
@@ -56,7 +57,7 @@ function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number): THR
     }
     case 'torus': return new THREE.TorusGeometry(0.61, 0.17, 18, 56);
     case 'capsule': return new THREE.CapsuleGeometry(0.52, 0.78, 8, 32);
-    case 'plane': return new THREE.PlaneGeometry(1.65, 1.65);
+    case 'plane': return new THREE.PlaneGeometry(1.65, 1.65, DEFORM_PANEL_SEGMENTS.x, DEFORM_PANEL_SEGMENTS.y);
     case 'phone': return new RoundedBoxGeometry(0.96, 1.76, 0.16, 6, 0.1);
   }
 }
@@ -359,7 +360,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.swarmTargetShape, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
-    layer.asset, layer.params, layer.scene,
+    layer.asset, layer.params, layer.scene, layer.deform3d,
   ]);
 }
 
@@ -371,7 +372,13 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   root.add(pivot);
   if (layer.assembly3d === 'Primitive3D') {
     const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius);
-    const mesh = new THREE.Mesh(geometry, createPrimitiveSurfaceMaterial(layer, silhouetteState));
+    const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
+    // World engine Phase H: deform applies to plane panels only (the normal approximation holds for a plane).
+    const deform = layer.primitiveShape === 'plane' && isDeformActive(layer.deform3d)
+      ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
+      : null;
+    if (deform) root.userData.update = (timeSec: number) => deform.update(timeSec);
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
     mesh.receiveShadow = layer.castShadow3d;
     pivot.add(mesh);
