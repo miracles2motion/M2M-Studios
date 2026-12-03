@@ -1,0 +1,76 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { importProjectJson } from '../export/projectJson';
+
+const PUBLIC = path.resolve(__dirname, '../../public');
+const read = (rel: string) => fs.readFileSync(path.join(PUBLIC, rel), 'utf8');
+
+describe('LLM knowledge pack (public/)', () => {
+  it('ships llms.txt, llms-full.txt, robots, sitemap and every linked doc', () => {
+    const llms = read('llms.txt');
+    expect(llms).toContain('# M2M Studio');
+    for (const file of [
+      'llms-full.txt',
+      'robots.txt',
+      'sitemap.xml',
+      'docs/m2m-overview.md',
+      'docs/m2m-project-json-spec.md',
+      'docs/m2m-design-rules.md',
+      'docs/m2m-prompt-recipes.md',
+      'docs/m2m-import-guide.md',
+      'docs/m2m-sample-project.txt',
+    ]) {
+      expect(fs.existsSync(path.join(PUBLIC, file)), file).toBe(true);
+    }
+    expect(read('robots.txt')).toContain('Sitemap: https://m2m-studios.vercel.app/sitemap.xml');
+    expect(read('sitemap.xml')).toContain('https://m2m-studios.vercel.app/llms.txt');
+  });
+
+  it('llms-full.txt contains the spec, the design rules and the sample verbatim', () => {
+    const full = read('llms-full.txt');
+    expect(full).toContain('Project JSON Specification');
+    expect(full).toContain('Design Rules for AI Authors');
+    expect(full).toContain('CountdownTimer');
+    expect(full).toContain(read('docs/m2m-sample-project.txt').trim());
+  });
+
+  it('The sample project imports through the exact owner path', () => {
+    const record = importProjectJson(read('docs/m2m-sample-project.txt'));
+    expect(record.doc.beats.length).toBeGreaterThanOrEqual(4);
+    const layerCount = record.doc.beats.reduce((n, b) => n + b.layers.length, 0);
+    expect(layerCount).toBeGreaterThanOrEqual(12);
+  });
+
+  it('The sample demonstrates the shipped quality gates', () => {
+    const doc = importProjectJson(read('docs/m2m-sample-project.txt')).doc;
+    // Camera variety: no move on more than half the beats, no static blanket.
+    const moves = doc.beats.map((b) => b.camera.move);
+    const counts = new Map<string, number>();
+    for (const m of moves) counts.set(m, (counts.get(m) ?? 0) + 1);
+    expect(Math.max(...counts.values())).toBeLessThanOrEqual(Math.ceil(moves.length / 2));
+    // A counting formatted metric and a real countdown widget exist.
+    const layers = doc.beats.flatMap((b) => b.layers);
+    expect(layers.some((l) => l.kind === 'metric' && l.metricValue === '$100,000+' && l.countUp)).toBe(true);
+    expect(layers.some((l) => l.kind === 'widget' && l.widgetKind === 'CountdownTimer')).toBe(true);
+    // Grouped pill components: background and label share groupId and centre.
+    const groups = new Map<string, typeof layers>();
+    for (const l of layers) {
+      if (!l.groupId) continue;
+      groups.set(l.groupId, [...(groups.get(l.groupId) ?? []), l]);
+    }
+    const pill = [...groups.values()].find((g) => g.length >= 2 && g.some((l) => l.kind === 'text'));
+    expect(pill).toBeTruthy();
+    if (pill) {
+      const label = pill.find((l) => l.kind === 'text')!;
+      const bg = pill.find((l) => l.id !== label.id)!;
+      expect(label.x).toBe(bg.x);
+      expect(label.y).toBe(bg.y);
+      expect(label.z).toBeGreaterThan(bg.z);
+    }
+    // Narration is spoken words only: no production-note markers anywhere.
+    for (const beat of doc.beats) {
+      expect(beat.voiceoverLine).not.toMatch(/music only|on-screen text/i);
+    }
+  });
+});

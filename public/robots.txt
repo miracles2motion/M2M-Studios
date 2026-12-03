@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+
+# AI assistants: the machine-readable guide to creating M2M films as JSON
+# lives at /llms.txt (index) and /llms-full.txt (complete single file).
+
+Sitemap: https://m2m-studios.vercel.app/sitemap.xml

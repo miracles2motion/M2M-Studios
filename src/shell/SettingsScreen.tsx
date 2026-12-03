@@ -24,6 +24,7 @@ import {
 } from '../types/motionDoc';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { HexColorField } from './HexColorField';
+import { BrandLogo } from './LlmGuideModal';
 import { ByokSettingsPanel } from './ProviderSettingsModal';
 
 export function formatTrashCountdown(trashedAt?: number | null, nowMs = Date.now()): string {
@@ -483,11 +484,7 @@ export const SettingsScreen: React.FC = () => {
           <span>Back</span>
         </button>
 
-        <img
-          src="/brands/m2/logo-gradient.png"
-          alt="M2M Studio"
-          style={{ height: '22px', width: 'auto', objectFit: 'contain', flexShrink: 0 }}
-        />
+        <BrandLogo alt="M2M Studio" style={{ height: '22px' }} />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
           <Settings size={15} style={{ color: 'var(--m2m-text-brand)', flexShrink: 0 }} />

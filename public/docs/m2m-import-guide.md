@@ -1,0 +1,46 @@
+# M2M Studio — Import Guide (for humans)
+
+You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
+It handed you a JSON file. Here is how that file becomes a playable,
+editable, exportable film.
+
+## Fastest path
+
+1. Save the AI's answer as a file ending in `.json`
+   (e.g. `my-film.json`). Make sure the file contains **only** JSON —
+   it should start with `{` and end with `}`.
+2. Open **https://m2m-studios.vercel.app** and go to **Projects**.
+3. Click **Import JSON** and choose your file.
+4. Your film appears as a new project. Open it, press **Play**, then edit
+   anything you like — text, colours, timing, camera — visually.
+
+You can also import from **Settings → Import Project JSON**.
+
+## If the import fails
+
+- **"Unexpected token" / parse error** — the file probably contains extra
+  text (the AI explained itself inside the file, or markdown ``` fences were
+  saved too). Delete everything before the first `{` and after the last `}`.
+- **Schema error naming a field** — send the error text back to the AI with:
+  *"Fix only that field using https://m2m-studios.vercel.app/llms-full.txt —
+  return the complete corrected JSON file only."*
+- **Film imports but looks empty** — check you imported the AI's *final*
+  JSON (some AIs first reply with a plan and only produce JSON when you say
+  "now return the JSON file").
+
+## Getting a better film next time
+
+- Start from **AI → Teach any AI** (click the M2M logo anywhere): download
+  the full guide + sample project and paste them into your AI chat, then
+  describe your film. The AI then works from the real specification.
+- Ask for specific things: duration, aspect ratio (`1:1`, `9:16`, `16:9`),
+  narration or music-only, brand colours, the exact numbers to show.
+- Ask the AI to confirm: *"Did you vary the camera across beats, keep
+  narration as spoken words only, and run the self-check list?"*
+
+## After import
+
+- **Play / preview** in the studio timeline.
+- **Audio Studio**: generate or re-generate voiceover for any beat.
+- **Export**: render a real MP4 (WebCodecs) or export the project JSON
+  again for backup/sharing.

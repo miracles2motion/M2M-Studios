@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { applyThemeVariables } from './design/m2mTokens';
 import { CommandPaletteModal } from './shell/CommandPaletteModal';
 import { LandingPage } from './shell/LandingPage';
+import { LlmGuideModal } from './shell/LlmGuideModal';
 import { ProjectsHub } from './shell/ProjectsHub';
 import { SettingsScreen } from './shell/SettingsScreen';
 import { StudioEditor } from './shell/StudioEditor';
@@ -25,6 +26,7 @@ export const App: React.FC = () => {
         <Route path="*" element={<Navigate to="/projects" replace />} />
       </Routes>
       <CommandPaletteModal />
+      <LlmGuideModal />
     </BrowserRouter>
   );
 };
