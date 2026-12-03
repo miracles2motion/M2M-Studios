@@ -1,5 +1,7 @@
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
+> **Guide version: v0.08.27** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
 **AI → Teach any AI**, or point it at https://m2m-studios.vercel.app/llms.txt),

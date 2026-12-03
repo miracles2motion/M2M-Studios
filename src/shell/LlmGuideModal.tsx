@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BookOpen, Check, Copy, Download, FileJson, FileText, Sparkles, X } from 'lucide-react';
+import { M2M_ENGINE_VERSION } from '../version';
 
 export const OPEN_LLM_GUIDE_EVENT = 'm2m:open-llm-guide';
 
@@ -38,7 +39,7 @@ export const BrandLogo: React.FC<{
 
 const SITE = 'https://m2m-studios.vercel.app';
 
-const STARTER_PROMPT = `Read ${SITE}/docs/m2m-core-guide.txt (the small M2M Studio core guide for AI assistants; the complete guide is ${SITE}/llms-full.txt). If you cannot open the link, tell me and I will paste the file instead.
+const STARTER_PROMPT = `Read ${SITE}/docs/m2m-core-guide.txt (the small M2M Studio core guide for AI assistants; the complete guide is ${SITE}/llms-full.txt). Begin by stating the Guide version printed at the top of that file, so I know your copy is current. If you cannot open the link, tell me and I will paste the file instead.
 
 Then create a motion film for me with M2M Studio:
 - Topic: [DESCRIBE YOUR FILM]
@@ -196,7 +197,12 @@ export const LlmGuideModal: React.FC = () => {
         >
           <img src="/brands/m2/logo-gradient.png" alt="M2M Studio" style={{ height: '38px', width: 'auto', flexShrink: 0 }} />
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: '19px', fontWeight: 800, lineHeight: 1.2 }}>Teach any AI to build your film</div>
+            <div style={{ fontSize: '19px', fontWeight: 800, lineHeight: 1.2 }}>
+              Teach any AI to build your film{' '}
+              <span className="m2m-badge m2m-mono" title="The AI guide version matches this app version. Ask your AI: what guide version are you using?">
+                Guide {M2M_ENGINE_VERSION}
+              </span>
+            </div>
             <p style={{ margin: '6px 0 0', fontSize: '13px', lineHeight: 1.55, color: 'var(--m2m-text-secondary)' }}>
               ChatGPT, Gemini, Claude, Kimi — any AI can design a complete M2M film for you and hand back{' '}
               <strong>one JSON file</strong>. Download the guide, paste it into your AI chat, describe your film, then
@@ -204,7 +210,13 @@ export const LlmGuideModal: React.FC = () => {
               <a href="/llms.txt" target="_blank" rel="noreferrer" style={{ color: 'var(--m2m-text-brand)' }}>
                 {SITE}/llms.txt
               </a>{' '}
-              so AIs and crawlers can find it from our URL alone.
+              so AIs and crawlers can find it from our URL alone. Every file is stamped{' '}
+              <strong>Guide {M2M_ENGINE_VERSION}</strong> — ask your AI{' '}
+              <em>"what guide version are you using?"</em> and compare with{' '}
+              <a href="/version.json" target="_blank" rel="noreferrer" style={{ color: 'var(--m2m-text-brand)' }}>
+                {SITE}/version.json
+              </a>
+              .
             </p>
           </div>
           <button

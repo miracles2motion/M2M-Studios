@@ -1,5 +1,7 @@
 # M2M Studio — Overview for AI Assistants
 
+> **Guide version: v0.08.27** · Latest: https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
 > **M2M Studio**. This document tells you what M2M Studio is, what you can make
