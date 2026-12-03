@@ -19,6 +19,13 @@ export const ASSETS: Record<string, CatalogueEntry> = {
   'bush': { gen: 'tree', defaults: { kind: 'bush' }, aliases: ['shrub'] },
   'character.chibi': { gen: 'character', defaults: { headScale: 1.9 }, aliases: ['chibi'] },
   'character.hero': { gen: 'character', defaults: { headScale: 1.0 }, aliases: ['hero character'] },
+  'car.coupe': { gen: 'car', defaults: { kind: 'coupe', height: 0.7, roofStart: 0.38, roofEnd: 0.72, wheelSize: 1.2 }, aliases: ['car', 'cars', 'coupe'] },
+  'car.suv': { gen: 'car', defaults: { kind: 'suv', height: 1.05, roofStart: 0.25, roofEnd: 0.88, wheelSize: 1.1 }, aliases: ['suv'] },
+  'car.truck': { gen: 'car', defaults: { kind: 'truck', height: 1.0, roofStart: 0.18, roofEnd: 0.38, wheelSize: 1.1 }, aliases: ['truck', 'pickup'] },
+  'bus': { gen: 'car', defaults: { kind: 'bus', height: 1.3, roofStart: 0.05, roofEnd: 0.95, wheelSize: 1.0 }, aliases: ['school bus'] },
+  'van': { gen: 'car', defaults: { kind: 'van', height: 1.2, roofStart: 0.1, roofEnd: 0.9, wheelSize: 1.0 }, aliases: ['minivan'] },
+  'building.tower': { gen: 'building', defaults: { floors: 20, width: 0.18, depth: 0.18, roof: 'flat' }, aliases: ['tower', 'skyscraper'] },
+  'building.house': { gen: 'building', defaults: { floors: 2, width: 0.3, depth: 0.25, roof: 'gable' }, aliases: ['house'] },
 };
 
 export interface ResolvedAsset {

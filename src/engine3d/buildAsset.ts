@@ -9,12 +9,16 @@ import fruit from './gen/fruit';
 import pine from './gen/pine';
 import tree from './gen/tree';
 import character from './gen/character';
+import car from './gen/car';
+import building from './gen/building';
 import { createStudio3DMaterial } from '../stage/three/materials3d';
 
 registerGenerator(fruit);
 registerGenerator(pine);
 registerGenerator(tree);
 registerGenerator(character);
+registerGenerator(car);
+registerGenerator(building);
 
 export interface BuildAssetInput {
   asset?: unknown;
