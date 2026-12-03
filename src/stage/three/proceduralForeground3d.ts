@@ -4,6 +4,7 @@ import type { Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../t
 import { createStudio3DMaterial } from './materials3d';
 import { buildProceduralGeometry, isProceduralGeometryAssembly } from './proceduralGeometry3d';
 import { applyMaterialGraphToGroup } from './materialGraph3d';
+import { buildAsset } from '../../engine3d/buildAsset';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
 
 const ICON_DRAWINGS: Record<string, { paths: string[]; fill?: boolean }> = {
@@ -342,7 +343,7 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
 
 /** Single source of truth for which assemblies are built procedurally (Stage and export both call this). */
 export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d']): boolean {
-  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || isProceduralGeometryAssembly(assembly);
+  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || isProceduralGeometryAssembly(assembly);
 }
 
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): string {
@@ -353,6 +354,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.swarmTargetShape, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
+    layer.asset, layer.assetParams, layer.assetSeed,
   ]);
 }
 
@@ -373,6 +375,13 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   } else if (layer.assembly3d === 'VoxelSwarm3D') {
     root.userData.voxelSwarm = makeVoxelSwarm(layer, pivot, silhouetteState);
     root.userData.proceduralKind = 'VoxelSwarm3D';
+  } else if (layer.assembly3d === 'Asset3D') {
+    // World engine (Phase A). buildAsset never throws; its lints and budget ride on userData for QA.
+    const built = buildAsset({ asset: layer.asset, params: layer.assetParams, seed: layer.assetSeed });
+    pivot.add(built.object);
+    root.userData.proceduralKind = 'Asset3D';
+    root.userData.assetLints = built.lints;
+    root.userData.assetBudget = built.budget;
   } else if (isProceduralGeometryAssembly(layer.assembly3d)) {
     // Invalid geometry input must not abort the frame loop (Stage and export share this path).
     // The schema rejects bad input at parse time; this guard covers direct API callers only.

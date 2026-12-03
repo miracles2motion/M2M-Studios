@@ -808,7 +808,12 @@ export const stageLayerSchema = z.object({
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
-  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D']).optional(),
+  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D']).optional(),
+  // World engine (Phase A): semantic asset name (e.g. "fruit.apple"), its params, and a seed. Each field
+  // falls back on bad input (.catch) so an import never fails on a bad asset value.
+  asset: z.string().max(200).optional().catch(undefined),
+  assetParams: z.record(z.string(), z.unknown()).optional().catch(undefined),
+  assetSeed: z.number().int().min(0).max(999999).default(1).catch(1),
   material3d: material3dPresetSchema.default('pixarSoftClay'),
   rot3dX: z.number().min(-180).max(180).default(6),
   rot3dY: z.number().min(-180).max(180).default(-14),

@@ -1,0 +1,106 @@
+{
+  "phase": "A",
+  "generatedBy": "scripts/engine3d-perf.mjs",
+  "timingEnvironment": "node v22.22.3 (not a device)",
+  "rows": [
+    {
+      "asset": "fruit.apple",
+      "tier": "low",
+      "tris": 540,
+      "drawCalls": 3,
+      "budgetTris": 540,
+      "budgetDrawCalls": 3,
+      "buildMsMedian": 1.069,
+      "buildMsP95": 2.216,
+      "textures": 0
+    },
+    {
+      "asset": "fruit.apple",
+      "tier": "mid",
+      "tris": 732,
+      "drawCalls": 3,
+      "budgetTris": 732,
+      "budgetDrawCalls": 3,
+      "buildMsMedian": 0.702,
+      "buildMsP95": 5.646,
+      "textures": 0
+    },
+    {
+      "asset": "fruit.apple",
+      "tier": "high",
+      "tris": 860,
+      "drawCalls": 3,
+      "budgetTris": 860,
+      "budgetDrawCalls": 3,
+      "buildMsMedian": 0.568,
+      "buildMsP95": 1.07,
+      "textures": 0
+    },
+    {
+      "asset": "fruit.pear",
+      "tier": "low",
+      "tris": 540,
+      "drawCalls": 3,
+      "budgetTris": 540,
+      "budgetDrawCalls": 3,
+      "buildMsMedian": 0.476,
+      "buildMsP95": 1.102,
+      "textures": 0
+    },
+    {
+      "asset": "fruit.pear",
+      "tier": "mid",
+      "tris": 732,
+      "drawCalls": 3,
+      "budgetTris": 732,
+      "budgetDrawCalls": 3,
+      "buildMsMedian": 0.469,
+      "buildMsP95": 1.705,
+      "textures": 0
+    },
+    {
+      "asset": "fruit.pear",
+      "tier": "high",
+      "tris": 860,
+      "drawCalls": 3,
+      "budgetTris": 860,
+      "budgetDrawCalls": 3,
+      "buildMsMedian": 0.512,
+      "buildMsP95": 0.978,
+      "textures": 0
+    },
+    {
+      "asset": "fruit.orange",
+      "tier": "low",
+      "tris": 540,
+      "drawCalls": 3,
+      "budgetTris": 540,
+      "budgetDrawCalls": 3,
+      "buildMsMedian": 0.253,
+      "buildMsP95": 0.543,
+      "textures": 0
+    },
+    {
+      "asset": "fruit.orange",
+      "tier": "mid",
+      "tris": 732,
+      "drawCalls": 3,
+      "budgetTris": 732,
+      "budgetDrawCalls": 3,
+      "buildMsMedian": 0.288,
+      "buildMsP95": 0.631,
+      "textures": 0
+    },
+    {
+      "asset": "fruit.orange",
+      "tier": "high",
+      "tris": 860,
+      "drawCalls": 3,
+      "budgetTris": 860,
+      "budgetDrawCalls": 3,
+      "buildMsMedian": 0.385,
+      "buildMsP95": 0.751,
+      "textures": 0
+    }
+  ]
+}
