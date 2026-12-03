@@ -82,19 +82,24 @@ share one `groupId`:
 
 ### Rotating / stacked labels (carousel beats)
 
-Never stack several pills at the same centre with the same `delaySec` —
-they will all render at once, overlapping into mush. Choose one:
+Never stack several pills at the same centre to show "one after another"
+using only delays and exits — they will all render at once, overlapping
+into mush. Two engine facts matter: a layer stays visible from its
+`delaySec` until the beat ends, and `exitAnimation` plays **only** in the
+final `exitDurationSec` of the beat. Choose one real pattern:
 - **Spread them**: distinct centres (row, column or grid, ≥14% apart), each
   component with its own `groupId`; or
-- **Rotate them in one slot**: same centre is allowed *only* with escalating
-  `delaySec` (0, 1.2, 2.4…) **and** an `exitAnimation` (`fadeOut` /
-  `slideUpOut`) on each label except the last, timed so the next arrives as
-  the previous leaves. Both parts of a rotating pill (background + label)
-  share the same delay/exit.
+- **Rotate them in one slot with opacity keyframes**: `delaySec: 0`, and
+  give *both parts* of each pill identical `motionKeyframes` on channel
+  `opacity` (`timeSec` is beat-local, values are absolute, ends hold):
+  0 before its slot, ramp to 1 over ~0.25s, hold, ramp back to 0 exactly
+  as the slot ends; the last pill holds 1. For a slot of [1.3s, 2.3s):
+  keys at 0→0, 1.3→0, 1.55→1, 2.05→1, 2.3→0. Any pill entrance may ride
+  on top of the fade.
 
 Same-centre parts of *one* component (its own background + label) are the
-intended stack. Same-centre *different* components are an overlap defect,
-and layout repair cannot unstack them for you.
+intended stack. Same-centre *different* components without keyframed
+rotation are an overlap defect, and layout repair cannot unstack them.
 
 ### Decoration behind heroes
 

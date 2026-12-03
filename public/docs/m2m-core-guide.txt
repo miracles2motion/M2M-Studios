@@ -11,8 +11,10 @@ Sample:    https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 
 COORDINATES
 - x: 0-100 left->right, y: 0-100 top->bottom. (50,50) = centre of a layer.
-- widthPct = layer width in % of stage width. Keep reading content inside
-  x 8-92, y 8-92 (safe zone). z = front order: labels above backgrounds.
+- widthPct = width in % of stage width, HARD range 8-96: dots/nodes use 8
+  (the floor); full-bleed backgrounds use 96 and shift via x/y, never wider.
+  (Import clamps near-miss widths into range, but author inside bounds.)
+- Reading content stays inside x/y 8-92. z = front order (labels higher).
 
 DOCUMENT (top level; only "title" and "beats" are truly needed)
 {
@@ -148,13 +150,16 @@ DESIGN RULES (quality gates)
    groupId, layerRole "component". Highlight bars sit centred behind their
    headline. Name parts after content ("Pill Code background").
 6b. ROTATING / STACKED LABELS: never stack several pills at the same centre
-   with the same delaySec — they will all show at once, overlapping. Either
+   to show "one after another" using only delays/exits — exits play only in
+   the beat's final moments, so delayed pills simply pile up. Either
    (a) SPREAD them: distinct centres (row/column/grid, >=14% apart), or
-   (b) ROTATE them in one slot: same centre is allowed ONLY with escalating
-   delaySec (0, 1.2, 2.4...) AND each label (except the last) gets an
-   exitAnimation (fadeOut or slideUpOut) timed before the next arrives.
+   (b) ROTATE with OPACITY KEYFRAMES on a shared slot: delaySec 0, and give
+   BOTH parts of each pill identical "motionKeyframes" on channel "opacity"
+   (timeSec beat-local): 0 before its slot, ramp to 1 in 0.25s, hold, back
+   to 0 at slot end (last pill holds 1). E.g. slot [1.3,2.3): 0:0 1.3:0
+   1.55:1 2.05:1 2.3:0.
    Same-centre parts of ONE component (its own background + label) are fine;
-   same-centre DIFFERENT components are an overlap defect.
+   same-centre DIFFERENT components without keyframed rotation are defects.
 6c. DECORATION BEHIND HEROES: a glow ring/disc behind a metric is welcome
    (layerRole "decoration", low z, translucent fill), but size it to the hero
    it backs (widthPct close to the hero's) and keep it from crossing OTHER
