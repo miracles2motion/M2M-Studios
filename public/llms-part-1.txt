@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.08.36 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.08.37 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.08.36** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.37** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -114,7 +114,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.08.36** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.37** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -469,7 +469,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 
 ## 5d. Layout, components, audio and effects (v0.08.35)
 
-- **Auto-layout (`autoLayout` on a container layer).** `{ mode: row | column | stack | grid, gapPct 0–20 (default 2), paddingPct 0–20 (default 0), justify: start | center | end | between, align: start | center | end, columns 1–6 (default 2, grid only), fillWidth (row only) }`. Children set `layoutParentId` to the container's `id`. The container is the source of truth: its `x`, `y` and `widthPct` place it, and the children's `x`, `y` and `widthPct` are derived when the doc is normalised. Do not hand-place a child that has `layoutParentId`. Overflow shrinks the children proportionally. Nesting works (containers resolve shallowest first). Rejections: a missing parent, a self-parent, a parent without `autoLayout`, a cycle, and more than 24 children.
+- **Auto-layout (`autoLayout` on a container layer).** `{ mode: row | column | stack | grid, gapPct 0–20 (default 2), paddingPct 0–20 (default 0), justify: start | center | end | between, align: start | center | end, columns 1–6 (default 2, grid only), fillWidth (row only) }`. Children set `layoutParentId` to the container's `id`. The container is the source of truth: its `x`, `y` and `widthPct` place it, and the children's `x`, `y` and `widthPct` are derived when the doc is normalised. Do not hand-place a child that has `layoutParentId`. Overflow shrinks the children proportionally, along the main axis only: the cross axis keeps its width, and a child is never narrower than 0.5. Child heights use the same box model as the safe-zone check (text by line count, shapes by `shapeKind`, widgets by item count). Vector children are estimated as a generic box, so leave them room inside their container. Nesting works (containers resolve shallowest first). Rejections: a missing parent, a self-parent, a parent without `autoLayout`, a cycle, and more than 24 children.
 - **Component instances (nested components with override slots).** Save the layers once in `componentDefinitions` (the Phase 10 store) with two optional fields. `slots: [{ id, layerId, field: text | customColor }]` names the child layers that an instance may override. `instances: [{ id, componentId, x, y, scale, overrides }]` nests other definitions (at most 4 per definition). Place a definition on a beat with `componentInstances: [{ id, componentId, x 0–100, y 0–100, scale 0.2–3, overrides: { <slotId>: { text?, customColor? }, "<nestedId>/<slotId>": {…} } }]` (at most 8 per beat). Definition coordinates are local: the origin (0, 0) is the instance point, and the layers are in stage-percent units scaled by the instance `scale`. Expansion runs when the doc is normalised. Expanded children get `layerRole: "component"` and the id `<instanceId>.<childId>`, and they are regenerated on every normalisation. **Edit the definition or an override, not an expanded child.** Limits: nesting depth 3, 96 layers per instance tree, and cycles rejected. A bad instance is dropped and reported (lint shows the reason). An override key that matches no slot is reported too.
 - **Audio-reactive scale (`audioReactive: { amount 0–0.5 }`).** The layer scales by `1 + amount × loudness`, where loudness is a 0–1 envelope of the generated score (the same master mix in Stage and export). Limit: it analyses the generated score only. An uploaded track is not analysed. Opacity is not reactive yet.
 - **Massive swarms (`particleTier: "massive"`).** Lifts the `VoxelSwarm3D` particle cap from 300 to 100,000 (instanced). Standard swarms still stop at 300. Massive swarms skip shadow casting for frame cost. `physicsSettle` is limited to 300 and cannot use the massive tier.
@@ -478,6 +478,10 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 - **Post-effect order (Stage and export).** Foreground 3D (with SSAO) → bloom → vignette → grain. Export never skips bloom. Where the canvas supports `filter` the glow is a blurred copy; where it does not (Safari before 18) export shrinks the frame and draws it back up to blur it by a similar radius. Stage uses a CSS backdrop filter. The two glows are close but not pixel-identical, and visual confirmation is still open.
 - **Duplicators.** `duplicatorDistribution: sphere3D` (shipped) places items on a rotating sphere, sorted back to front.
 - **Export frame profile.** The MP4/WebM recording path records per-frame render milliseconds and adds a warning when frames exceed the 1000 ÷ fps budget. Reporting only; the output is unchanged.
+
+- **Rich-text highlights (`==word==`).** Wrap words in `==` to draw a highlight pill in the accent colour. The text on the pill is contrast-checked to 4.5:1. Stage and export use the same parser and draw the same pill. Visual confirmation of the rendered frame is still open.
+- **Starter showcases and fixtures.** `m2-next-gen-showcase-16x9` (2D: auto-layout, components with slots, highlights, bloom, musical timing, sphere3D duplicator, cursor, connector) and `alien-3d-next-gen-swarm-16x9` (3D: spiral, lissajous and sphere swarms, splat background, SSAO, bloom) open from the templates list. The four `alien-3d-*` fixtures are for testing and export, not finished films, so the film QA bar does not apply to them.
+- **Project asset library (R7).** Uploaded GLB, image and font files are tracked per project. The library de-duplicates by content fingerprint, keeps version history, and supports archive, trash and restore. It is stored on the project record and shown in the Studio assets panel. Not built: cloud sync. Browser QA of the panel is still open, and uploads are a human action.
 
 ## 6. Rigs — characters & prop actors (one layer from you)
 

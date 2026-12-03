@@ -1546,7 +1546,8 @@ function resolveBeatAutoLayout(
       const placed = placements[child.id];
       if (!placed) continue;
       const live = out.get(child.id) as StageLayer;
-      out.set(child.id, { ...live, x: roundLayout(placed.x), y: roundLayout(placed.y), widthPct: roundLayout(placed.widthPct) });
+      // Never write a width below the schema minimum (0.5): an out-of-range layout must not reach the document.
+      out.set(child.id, { ...live, x: roundLayout(placed.x), y: roundLayout(placed.y), widthPct: Math.max(0.5, roundLayout(placed.widthPct)) });
     }
   }
   return layers.map((layer) => out.get(layer.id) as StageLayer);

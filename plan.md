@@ -1,6 +1,6 @@
 # M2M Studio — Current Plan
 
-> **Current release:** app `0.8.36`, guide pack `v0.08.36` (Blueprint increment in v0.08.35, PR #49; version follow-up PR #50; docs version correction v0.08.36). The bounded 3D/timing implementation shipped in v0.08.33 (PR #47); v0.08.34 was the documentation baseline before this increment. This roadmap assignment is documentation-only: it adds no runtime feature and does not bump the product or guide-pack version.
+> **Current release:** app `0.8.37`, guide pack `v0.08.37` (auto-layout sizing and showcase crash fix in v0.08.37; Blueprint increment in v0.08.35, PR #49; version follow-up PR #50; docs version correction v0.08.36). The bounded 3D/timing implementation shipped in v0.08.33 (PR #47); v0.08.34 was the documentation baseline before this increment. This roadmap assignment is documentation-only: it adds no runtime feature and does not bump the product or guide-pack version.
 >
 > **Phase map and complete remaining-work inventory:** [`REMAINING-WORK.md`](REMAINING-WORK.md). It is the source of truth for phase grouping, priority and source-document mapping; all recorded future work is assigned to R0–R7.
 

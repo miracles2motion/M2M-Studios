@@ -6,6 +6,7 @@ import {
   type StageLayer,
 } from '../types/motionDoc';
 import { measureVectorInkBox } from '../vector/vectorBounds';
+import { unscaledLayerBoxPx } from '../types/layerBoxModel';
 
 export interface SafeZoneEnvelope {
   aspectRatio: AspectRatio;
@@ -145,8 +146,6 @@ export function measureLayerSafeBox(
     return { ...bounds, overflowLeft, overflowRight, overflowTop, overflowBottom, maxOverflowPct, isOutsideSafeZone: maxOverflowPct > 0.45 };
   }
   const { width: W, height: H } = resolvePixelDimensions(aspectRatio, '1080p');
-  const minDim = Math.min(W, H);
-  const mu = minDim / 100;
 
   const baseScale = Math.max(0.25, Math.min(3.5, layer.scale || 1));
   const peakDriftScale =
@@ -154,61 +153,10 @@ export function measureLayerSafeBox(
       ? 1 + layer.motionTarget.dScale
       : 1;
   const effScale = baseScale * peakDriftScale;
-  const hScale = Math.max(0.1, Math.min(3.0, layer.heightScale || 1));
-  const rawWidthPct = Math.max(0.5, Math.min(96, layer.widthPct || 40));
-
-  let unscaledWidthPx = (rawWidthPct / 100) * W;
-  let unscaledHeightPx = 14 * mu;
-
-  if (layer.kind === 'text') {
-    const fontPx = (layer.fontSizeMu || 4.8) * mu;
-    const boxWidthPx = Math.max(100, unscaledWidthPx);
-    const charsPerLine = Math.max(6, boxWidthPx / Math.max(5.5, fontPx * 0.53));
-    const segments = (layer.text || 'Text')
-      .replace(/[*~]/g, '')
-      .split('/')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const estLines =
-      segments.length === 0
-        ? 1
-        : segments.reduce(
-            (sum, seg) => sum + Math.max(1, Math.ceil(seg.length / charsPerLine)),
-            0
-          );
-    const lineH =
-      layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 1.38 : 1.2;
-    unscaledHeightPx = (estLines * fontPx * lineH + mu * 1.2) * hScale;
-  } else if (layer.kind === 'metric') {
-    const fontPx = (layer.fontSizeMu || 8) * mu;
-    const labelPx = layer.metricLabel ? 4.6 * mu : 1.2 * mu;
-    unscaledHeightPx = (fontPx * 1.15 + labelPx) * hScale;
-  } else if (layer.kind === 'widget') {
-    const itemCount = layer.widgetData?.items?.length ?? 0;
-    const baseMu = 20.5 + Math.min(5, itemCount) * 2.8;
-    unscaledHeightPx = baseMu * mu * hScale;
-  } else if (layer.kind === 'model3d') {
-    unscaledWidthPx = Math.min(unscaledWidthPx, 30 * mu);
-    unscaledHeightPx = 24.5 * mu * hScale;
-  } else if (layer.kind === 'logo') {
-    unscaledHeightPx = layer.logoAspectRatio
-      ? (unscaledWidthPx / layer.logoAspectRatio) * hScale + (layer.logoCaption ? 4.2 * mu : 0)
-      : (14 * hScale + (layer.logoCaption ? 4.2 : 0)) * mu;
-  } else if (layer.kind === 'shape') {
-    const sk = layer.shapeKind ?? 'pillLine';
-    if (sk === 'pillLine') unscaledHeightPx = 2.2 * mu * hScale;
-    else if (sk === 'arrowRight') unscaledHeightPx = 6.2 * mu * hScale;
-    else if (sk === 'crosshair') {
-      unscaledWidthPx = Math.min(unscaledWidthPx, 10 * mu * hScale);
-      unscaledHeightPx = 10 * mu * hScale;
-    } else if (sk === 'circleOrb') {
-      const orbPx = Math.min(unscaledWidthPx, 18.5 * mu * hScale);
-      unscaledWidthPx = orbPx;
-      unscaledHeightPx = orbPx;
-    } else {
-      unscaledHeightPx = 14.5 * mu * hScale;
-    }
-  }
+  // Non-vector sizing lives in layerBoxModel.ts so auto-layout (layoutContainers) measures the same box.
+  const unscaled = unscaledLayerBoxPx(layer, W, H);
+  const unscaledWidthPx = unscaled.widthPx;
+  const unscaledHeightPx = unscaled.heightPx;
 
   const scaledW = unscaledWidthPx * effScale;
   const scaledH = unscaledHeightPx * effScale;
