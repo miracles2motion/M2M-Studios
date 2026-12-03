@@ -122,13 +122,13 @@
     },
     {
       "path": "/docs/m2m-core-guide.txt",
-      "bytes": 10352,
-      "sha256": "799fb8ce6758dac6"
+      "bytes": 5329,
+      "sha256": "d9baac8d8e1e5f9d"
     },
     {
       "path": "/docs/m2m-core-guide.html",
-      "bytes": 12196,
-      "sha256": "93857f0dbef0afff"
+      "bytes": 6912,
+      "sha256": "ceaf3e962be2f48a"
     },
     {
       "path": "/docs/m2m-sample-project.txt",
@@ -137,8 +137,8 @@
     },
     {
       "path": "/docs/m2m-small-model-guide.txt",
-      "bytes": 3709,
-      "sha256": "0b2fd60a4a3d213a"
+      "bytes": 3757,
+      "sha256": "37662c5f0261cb99"
     },
     {
       "path": "/docs/examples/golden/index.txt",

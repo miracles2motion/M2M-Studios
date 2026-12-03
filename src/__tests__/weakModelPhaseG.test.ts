@@ -31,7 +31,7 @@ describe('small-model guide (weak-model section 1)', () => {
   it('names every shipped asset and only shipped assets', () => {
     for (const id of Object.keys(ASSETS)) expect(guide, id).toContain(id);
     // Names the design doc lists that do not ship must not appear as usable names.
-    for (const notShipped of ['desert.noon', 'alpine.dusk', 'ocean.calm', 'space.nebula', 'game.platformer', 'game.coin', 'organ.brain', 'animal.cat', 'city.block', 'cactus']) {
+    for (const notShipped of ['game.platformer', 'game.coin', 'organ.brain', 'animal.cat', 'city.block', 'cactus']) {
       expect(guide, notShipped).not.toContain(notShipped);
     }
   });

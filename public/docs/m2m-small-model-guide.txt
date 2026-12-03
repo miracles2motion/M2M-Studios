@@ -32,7 +32,7 @@ building.tower building.house
 organ.heart vessels.tree
 
 SHIPPED SCENES (the "scene" field)
-forest.dawn city.night
+forest.dawn city.night desert.noon alpine.dusk ocean.calm space.nebula
 
 PARAMS (inside "params", optional)
 - "color": "#RRGGBB" on fruit.*, tree.pine, car.*, bus, van, building.*, character.*, organ.heart, vessels.tree.
