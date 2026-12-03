@@ -159,15 +159,15 @@ describe('Lossless canonical state and scoped property edits', () => {
 });
 
 describe('Creation-first policy and truthful scene facts', () => {
-  it('rejects retired foreground catalog assets from the schema, authoring policy, and project imports', () => {
+  it('rejects legacy foreground catalog assets while allowing the bounded procedural scope', () => {
     const base = document();
     const legacy = JSON.parse(JSON.stringify(base)) as MotionDoc;
     legacy.beats[0].layers.push(
       { id: 'stock', kind: 'model3d', assembly3d: 'ExpressiveClayOrb' } as unknown as StageLayer,
       { id: 'old-widget', kind: 'widget', widgetKind: 'Text3DMonument' } as unknown as StageLayer,
     );
-    expect(() => validateNewAuthoring(legacy, base)).toThrow(/retired/);
-    expect(() => importProjectJson(JSON.stringify(legacy))).toThrow(/retired built-in 3D props/);
+    expect(() => validateNewAuthoring(legacy, base)).toThrow(/Unsupported foreground 3D assembly/);
+    expect(() => importProjectJson(JSON.stringify(legacy))).toThrow(/unsupported retired presets/);
     expect(() => stageLayerSchema.parse({ id: 'stock', kind: 'model3d', assembly3d: 'Vault3DSafe' })).toThrow();
     expect(cardWidgetKindSchema.safeParse('Text3DMonument').success).toBe(false);
     expect(AUTHORING_TEMPLATES.length).toBeGreaterThan(0);
@@ -181,6 +181,20 @@ describe('Creation-first policy and truthful scene facts', () => {
     expect(state().addLayerToSelectedBeat({ kind: 'widget', widgetKind: 'ClayDominoChain' } as never)).toBeNull();
     expect(() => state().mutateDoc('bypass', 'Do not bypass policy', (doc) => ({ ...doc, beats: [{ ...doc.beats[0], layers: [...doc.beats[0].layers, layer('stock', { kind: 'model3d', assembly3d: 'ClockworkGears3D' } as never)] }] }))).toThrow();
     expect(compileOpenUILangToDoc({ rawModelOutput: batch('createLayer', ['scene'], { layer: { id: 'bad', kind: 'model3d', assembly3d: 'ExpressiveClayOrb' } }), baseDoc: state().activeProject!.doc }).ok).toBe(false);
+  });
+  it('allows bounded foreground primitives and swarms through the store, edit grammar and import policy', () => {
+    const base = activate().doc;
+    const primitive = state().addLayerToSelectedBeat({ kind: 'model3d', assembly3d: 'Primitive3D', name: 'Logo cube', primitiveShape: 'roundedCube', faceDecals: { front: { kind: 'icon', iconSlug: 'brand:solana', color: '#FFFFFF', scale: 0.65 } } });
+    const swarm = state().addLayerToSelectedBeat({ kind: 'model3d', assembly3d: 'VoxelSwarm3D', name: 'Voxels', particleCount: 120, swarmFormation: 'vortex' });
+    expect(primitive?.assembly3d).toBe('Primitive3D');
+    expect(swarm?.assembly3d).toBe('VoxelSwarm3D');
+    const current = state().activeProject!.doc;
+    expect(() => validateNewAuthoring(current, base)).not.toThrow();
+    const edited = applyStudioEdits(base, [{ operation: 'createLayer', targetIds: ['scene'], options: { layer: { id: 'authored-primitive', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'phone' } } }]);
+    expect(edited.beats[0].layers.at(-1)?.assembly3d).toBe('Primitive3D');
+    const parsed = compileOpenUILangToDoc({ rawModelOutput: batch('createLayer', ['scene'], { layer: { id: 'streamed-swarm', kind: 'model3d', assembly3d: 'VoxelSwarm3D', particleCount: 80 } }), baseDoc: base });
+    expect(parsed.ok).toBe(true);
+    expect(parsed.doc?.beats[0].layers.at(-1)?.assembly3d).toBe('VoxelSwarm3D');
   });
   it('keeps user GLB uploads and uploaded-asset instancing enabled', () => {
     const uploaded = state().addLayerToSelectedBeat({ kind: 'model3d', assembly3d: 'CustomGlb', name: 'Owner model', glbDataUrl: 'data:model/gltf-binary;base64,AAAA' });
@@ -269,6 +283,6 @@ describe('Contracts, provider visibility and private diagnostics', () => {
     expect(current.beats.every((beat) => beat.layers.every((item) => item.kind !== 'model3d'))).toBe(true);
     const legacy = JSON.parse(JSON.stringify(current));
     legacy.beats[0].layers.push({ id: 'legacy-orb', kind: 'model3d', assembly3d: 'ExpressiveClayOrb' });
-    expect(() => importProjectJson(JSON.stringify(legacy))).toThrow(/retired built-in 3D props/);
+    expect(() => importProjectJson(JSON.stringify(legacy))).toThrow(/unsupported retired presets/);
   });
 });

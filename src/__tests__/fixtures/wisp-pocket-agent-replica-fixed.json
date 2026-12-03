@@ -1,0 +1,5228 @@
+{
+  "title": "Wisp — Your Pocket Agent",
+  "templateId": "blank",
+  "renderMode": "2.5dSpatial",
+  "format": {
+    "aspectRatio": "16:9",
+    "resolutionTier": "1080p",
+    "fps": 60,
+    "posterizeFps": 0,
+    "seamlessLoop": false
+  },
+  "background": {
+    "family": "materialStock",
+    "preset": "warmPaperClassic",
+    "stageMood": "warmPaper",
+    "lightingRig": "softboxCyclorama",
+    "textZoneClearMask": true,
+    "counterLightTone": "sand",
+    "floorReflection": false
+  },
+  "typography": {
+    "archetype": "geometricModern",
+    "entranceMode": "wordBlurRise",
+    "enableText3DHero": false
+  },
+  "audio": {
+    "sfxEnabled": true,
+    "soundPack": "warmTactile",
+    "sfxVolume": 0.7,
+    "transitionSfxEnabled": true,
+    "autoLayerSfxEnabled": true,
+    "elementSfxEnabled": true,
+    "musicEnabled": true,
+    "musicBed": "minimalPluck",
+    "musicVolume": 0.28,
+    "bpm": 110,
+    "musicFadeInSec": 0.6,
+    "musicFadeOutSec": 1.4,
+    "musicFadeCurve": "sCurve",
+    "beatTransitionStyle": "subtleDip",
+    "musicSearchQuery": "warm friendly minimalist marimba pluck indie tech product launch",
+    "voiceoverEnabled": true,
+    "ttsVoice": "nova",
+    "ttsEngine": "auto",
+    "voiceStyle": "natural",
+    "voiceRate": 1.06,
+    "voicePitch": 0,
+    "voiceBreathPause": 0.4,
+    "voiceAutoSyncEnabled": false,
+    "metronomeEnabled": false
+  },
+  "brandKit": {
+    "id": "custom",
+    "name": "Wisp",
+    "accent": "#6347FF",
+    "secondary": "#F9A8D4",
+    "inkDark": "#18181B",
+    "inkLight": "#FFFFFF",
+    "paperWarm": "#FDF8F5",
+    "stageDark": "#131B3A",
+    "warningAmber": "#D97706"
+  },
+  "watermark": {
+    "enabled": true,
+    "tier": "free",
+    "position": "bottomRight",
+    "opacity": 0.5
+  },
+  "constraints": {
+    "durationSec": 32,
+    "toleranceSec": 1
+  },
+  "rigDefinitions": [
+    {
+      "id": "pom-wisp",
+      "name": "Pom (Wisp Pocket Agent)",
+      "kind": "character",
+      "body": "#E9E1FF",
+      "belly": "#FAF8FF",
+      "accent": "#FBCFE8",
+      "ink": "#1E1B2E",
+      "defaultWidthPct": 24,
+      "joints": [
+        {
+          "id": "root",
+          "restX": 0,
+          "restY": 4,
+          "restRotDeg": 0,
+          "minDeg": -12,
+          "maxDeg": 12
+        },
+        {
+          "id": "head",
+          "parentId": "root",
+          "restX": 0,
+          "restY": -6,
+          "restRotDeg": 0,
+          "minDeg": -16,
+          "maxDeg": 16
+        },
+        {
+          "id": "armL",
+          "parentId": "root",
+          "restX": -27,
+          "restY": 10,
+          "restRotDeg": 22,
+          "minDeg": -125,
+          "maxDeg": 125
+        },
+        {
+          "id": "armR",
+          "parentId": "root",
+          "restX": 27,
+          "restY": 10,
+          "restRotDeg": -22,
+          "minDeg": -125,
+          "maxDeg": 125
+        },
+        {
+          "id": "footL",
+          "parentId": "root",
+          "restX": -13,
+          "restY": 36,
+          "restRotDeg": 0,
+          "minDeg": -25,
+          "maxDeg": 25
+        },
+        {
+          "id": "footR",
+          "parentId": "root",
+          "restX": 13,
+          "restY": 36,
+          "restRotDeg": 0,
+          "minDeg": -25,
+          "maxDeg": 25
+        }
+      ],
+      "parts": [
+        {
+          "id": "foot-l",
+          "jointId": "footL",
+          "shape2d": "ellipse",
+          "primitive3d": "sphere",
+          "colorSlot": "body",
+          "offsetX": 0,
+          "offsetY": 2,
+          "sizePct": 16,
+          "heightScale": 0.65
+        },
+        {
+          "id": "foot-r",
+          "jointId": "footR",
+          "shape2d": "ellipse",
+          "primitive3d": "sphere",
+          "colorSlot": "body",
+          "offsetX": 0,
+          "offsetY": 2,
+          "sizePct": 16,
+          "heightScale": 0.65
+        },
+        {
+          "id": "arm-l",
+          "jointId": "armL",
+          "shape2d": "capsule",
+          "primitive3d": "capsule",
+          "colorSlot": "body",
+          "offsetX": -4,
+          "offsetY": 5,
+          "sizePct": 14,
+          "heightScale": 1.55
+        },
+        {
+          "id": "arm-r",
+          "jointId": "armR",
+          "shape2d": "capsule",
+          "primitive3d": "capsule",
+          "colorSlot": "body",
+          "offsetX": 4,
+          "offsetY": 5,
+          "sizePct": 14,
+          "heightScale": 1.55
+        },
+        {
+          "id": "tuft",
+          "jointId": "head",
+          "shape2d": "cloud",
+          "primitive3d": "sphere",
+          "colorSlot": "body",
+          "offsetX": 0,
+          "offsetY": -35,
+          "sizePct": 18,
+          "heightScale": 0.7
+        },
+        {
+          "id": "torso",
+          "jointId": "root",
+          "shape2d": "ellipse",
+          "primitive3d": "sphere",
+          "colorSlot": "body",
+          "offsetX": 0,
+          "offsetY": 0,
+          "sizePct": 62,
+          "heightScale": 1.24
+        },
+        {
+          "id": "belly-glow",
+          "jointId": "root",
+          "shape2d": "ellipse",
+          "primitive3d": "sphere",
+          "colorSlot": "belly",
+          "offsetX": 0,
+          "offsetY": -4,
+          "sizePct": 48,
+          "heightScale": 1.1
+        },
+        {
+          "id": "cheek-l",
+          "jointId": "head",
+          "shape2d": "ellipse",
+          "primitive3d": "none",
+          "colorSlot": "accent",
+          "offsetX": -16,
+          "offsetY": 4,
+          "sizePct": 12,
+          "heightScale": 0.58
+        },
+        {
+          "id": "cheek-r",
+          "jointId": "head",
+          "shape2d": "ellipse",
+          "primitive3d": "none",
+          "colorSlot": "accent",
+          "offsetX": 16,
+          "offsetY": 4,
+          "sizePct": 12,
+          "heightScale": 0.58
+        },
+        {
+          "id": "eye-l",
+          "jointId": "head",
+          "shape2d": "ellipse",
+          "primitive3d": "sphere",
+          "colorSlot": "ink",
+          "offsetX": -10,
+          "offsetY": -4,
+          "sizePct": 8,
+          "heightScale": 1.28
+        },
+        {
+          "id": "eye-r",
+          "jointId": "head",
+          "shape2d": "ellipse",
+          "primitive3d": "sphere",
+          "colorSlot": "ink",
+          "offsetX": 10,
+          "offsetY": -4,
+          "sizePct": 8,
+          "heightScale": 1.28
+        },
+        {
+          "id": "glint-l",
+          "jointId": "head",
+          "shape2d": "circle",
+          "primitive3d": "none",
+          "colorSlot": "paper",
+          "offsetX": -11.5,
+          "offsetY": -6.5,
+          "sizePct": 2.8,
+          "heightScale": 1.0
+        },
+        {
+          "id": "glint-r",
+          "jointId": "head",
+          "shape2d": "circle",
+          "primitive3d": "none",
+          "colorSlot": "paper",
+          "offsetX": 8.5,
+          "offsetY": -6.5,
+          "sizePct": 2.8,
+          "heightScale": 1.0
+        },
+        {
+          "id": "smile",
+          "jointId": "head",
+          "shape2d": "path",
+          "pathData2d": "M 24 38 Q 50 64 76 38 Q 50 53 24 38 Z",
+          "primitive3d": "none",
+          "colorSlot": "ink",
+          "offsetX": 0,
+          "offsetY": 4,
+          "sizePct": 13,
+          "heightScale": 0.85
+        }
+      ],
+      "poses": [
+        {
+          "id": "idle",
+          "name": "Idle",
+          "jointAngles": {
+            "root": 0,
+            "head": 0,
+            "armL": 18,
+            "armR": -18,
+            "footL": 0,
+            "footR": 0
+          }
+        },
+        {
+          "id": "wave",
+          "name": "Wave",
+          "jointAngles": {
+            "root": -3,
+            "head": 6,
+            "armL": 18,
+            "armR": -110,
+            "footL": -4,
+            "footR": 4
+          }
+        },
+        {
+          "id": "celebrate",
+          "name": "Celebrate",
+          "jointAngles": {
+            "root": 0,
+            "head": 0,
+            "armL": 110,
+            "armR": -110,
+            "footL": -14,
+            "footR": 14
+          }
+        },
+        {
+          "id": "hold",
+          "name": "Hold Bouquet",
+          "jointAngles": {
+            "root": 0,
+            "head": 3,
+            "armL": -26,
+            "armR": 26,
+            "footL": 0,
+            "footR": 0
+          }
+        },
+        {
+          "id": "curious",
+          "name": "Curious Tilt",
+          "jointAngles": {
+            "root": 2,
+            "head": -7,
+            "armL": 24,
+            "armR": -24,
+            "footL": 0,
+            "footR": 0
+          }
+        }
+      ],
+      "clips": [
+        {
+          "id": "sway",
+          "name": "Gentle Sway",
+          "durationSec": 2.4,
+          "loop": true,
+          "tracks": [
+            {
+              "jointId": "root",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": -2,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": 2,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 2.4,
+                  "deg": -2,
+                  "easing": "easeInOut"
+                }
+              ]
+            },
+            {
+              "jointId": "head",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": 3,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": -3,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 2.4,
+                  "deg": 3,
+                  "easing": "easeInOut"
+                }
+              ]
+            },
+            {
+              "jointId": "armL",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": 16,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": 26,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 2.4,
+                  "deg": 16,
+                  "easing": "easeInOut"
+                }
+              ]
+            },
+            {
+              "jointId": "armR",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": -16,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": -26,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 2.4,
+                  "deg": -16,
+                  "easing": "easeInOut"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "wave-loop",
+          "name": "Friendly Wave",
+          "durationSec": 1.4,
+          "loop": true,
+          "tracks": [
+            {
+              "jointId": "armR",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": -96,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 0.35,
+                  "deg": -122,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 0.7,
+                  "deg": -96,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.05,
+                  "deg": -122,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.4,
+                  "deg": -96,
+                  "easing": "easeInOut"
+                }
+              ]
+            },
+            {
+              "jointId": "head",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": 4,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 0.7,
+                  "deg": 8,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.4,
+                  "deg": 4,
+                  "easing": "easeInOut"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "cheer",
+          "name": "Confetti Cheer",
+          "durationSec": 1.2,
+          "loop": true,
+          "tracks": [
+            {
+              "jointId": "armL",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": 98,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 0.6,
+                  "deg": 122,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": 98,
+                  "easing": "easeInOut"
+                }
+              ]
+            },
+            {
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": -98,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 0.6,
+                  "deg": -122,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": -98,
+                  "easing": "easeInOut"
+                }
+              ],
+              "jointId": "armR"
+            },
+            {
+              "jointId": "root",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": -4,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 0.6,
+                  "deg": 4,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": -4,
+                  "easing": "easeInOut"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "displayName": "Hook — Your week is full",
+      "durationSec": 2.0,
+      "layout": "solo",
+      "isHero": true,
+      "transitionOut": "magicMoveMorph",
+      "voiceoverLine": "Your week is full,",
+      "voiceoverDeliveryNote": "Warm, relatable conversational opening",
+      "camera": {
+        "preset": "frontClean",
+        "move": "pushIn",
+        "moveAmount": 0.32,
+        "moveEasing": "easeOut",
+        "focalLengthMm": 35,
+        "aperture": 2.8,
+        "dof": 0.15
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b1-bg-base",
+          "kind": "vector",
+          "name": "Warm cream backdrop",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FDF8F5"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.35,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b1-aura-peach",
+          "kind": "vector",
+          "name": "Ambient peach glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FCD5B8",
+                "opacity": 0.52
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 16,
+          "y": 26,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b1-aura-lavender",
+          "kind": "vector",
+          "name": "Ambient periwinkle glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C7D7FF",
+                "opacity": 0.55
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 85,
+          "y": 76,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b1-cal-bg",
+          "kind": "vector",
+          "name": "Card Calendar background",
+          "layerRole": "component",
+          "groupId": "g-b1-cal",
+          "morphId": "card-cal-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 15,
+          "y": 13,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": -3,
+          "entrance": "slideDown",
+          "delaySec": 0.05,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-cal-icon",
+          "kind": "vector",
+          "name": "Card Calendar icon",
+          "layerRole": "component",
+          "groupId": "g-b1-cal",
+          "morphId": "card-cal-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#3B82F6"
+          },
+          "x": 7.2,
+          "y": 13,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": -3,
+          "entrance": "slideDown",
+          "delaySec": 0.05,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-cal-txt",
+          "kind": "text",
+          "name": "Card Calendar label",
+          "layerRole": "component",
+          "groupId": "g-b1-cal",
+          "morphId": "card-cal-txt",
+          "text": "Calendar / Dinner with Sam · Fri",
+          "textRole": "caption",
+          "x": 17.2,
+          "y": 13,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": -3,
+          "entrance": "slideDown",
+          "delaySec": 0.05,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-notes-bg",
+          "kind": "vector",
+          "name": "Card Notes background",
+          "layerRole": "component",
+          "groupId": "g-b1-notes",
+          "morphId": "card-notes-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 51,
+          "y": 10,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": 1,
+          "entrance": "slideDown",
+          "delaySec": 0.25,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-notes-icon",
+          "kind": "vector",
+          "name": "Card Notes icon",
+          "layerRole": "component",
+          "groupId": "g-b1-notes",
+          "morphId": "card-notes-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#8B5CF6"
+          },
+          "x": 43.2,
+          "y": 10,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": 1,
+          "entrance": "slideDown",
+          "delaySec": 0.25,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-notes-txt",
+          "kind": "text",
+          "name": "Card Notes label",
+          "layerRole": "component",
+          "groupId": "g-b1-notes",
+          "morphId": "card-notes-txt",
+          "text": "Notes / Shopping list",
+          "textRole": "caption",
+          "x": 53.2,
+          "y": 10,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": 1,
+          "entrance": "slideDown",
+          "delaySec": 0.25,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-rem-bg",
+          "kind": "vector",
+          "name": "Card Reminders background",
+          "layerRole": "component",
+          "groupId": "g-b1-rem",
+          "morphId": "card-rem-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 85,
+          "y": 14,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": 3,
+          "entrance": "slideDown",
+          "delaySec": 0.15,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-rem-icon",
+          "kind": "vector",
+          "name": "Card Reminders icon",
+          "layerRole": "component",
+          "groupId": "g-b1-rem",
+          "morphId": "card-rem-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F59E0B"
+          },
+          "x": 77.2,
+          "y": 14,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": 3,
+          "entrance": "slideDown",
+          "delaySec": 0.15,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-rem-txt",
+          "kind": "text",
+          "name": "Card Reminders label",
+          "layerRole": "component",
+          "groupId": "g-b1-rem",
+          "morphId": "card-rem-txt",
+          "text": "Reminders / Gran's birthday gift",
+          "textRole": "caption",
+          "x": 87.2,
+          "y": 14,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": 3,
+          "entrance": "slideDown",
+          "delaySec": 0.15,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-mail-bg",
+          "kind": "vector",
+          "name": "Card Mail background",
+          "layerRole": "component",
+          "groupId": "g-b1-mail",
+          "morphId": "card-mail-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 15,
+          "y": 81,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": 2,
+          "entrance": "slideUp",
+          "delaySec": 0.45,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-mail-icon",
+          "kind": "vector",
+          "name": "Card Mail icon",
+          "layerRole": "component",
+          "groupId": "g-b1-mail",
+          "morphId": "card-mail-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#EF4444"
+          },
+          "x": 7.2,
+          "y": 81,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": 2,
+          "entrance": "slideUp",
+          "delaySec": 0.45,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-mail-txt",
+          "kind": "text",
+          "name": "Card Mail label",
+          "layerRole": "component",
+          "groupId": "g-b1-mail",
+          "morphId": "card-mail-txt",
+          "text": "Mail / 12 unread",
+          "textRole": "caption",
+          "x": 17.2,
+          "y": 81,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": 2,
+          "entrance": "slideUp",
+          "delaySec": 0.45,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-tasks-bg",
+          "kind": "vector",
+          "name": "Card Tasks background",
+          "layerRole": "component",
+          "groupId": "g-b1-tasks",
+          "morphId": "card-tasks-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 54,
+          "y": 89,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": -2,
+          "entrance": "slideUp",
+          "delaySec": 0.55,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-tasks-icon",
+          "kind": "vector",
+          "name": "Card Tasks icon",
+          "layerRole": "component",
+          "groupId": "g-b1-tasks",
+          "morphId": "card-tasks-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#EC4899"
+          },
+          "x": 46.2,
+          "y": 89,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": -2,
+          "entrance": "slideUp",
+          "delaySec": 0.55,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-tasks-txt",
+          "kind": "text",
+          "name": "Card Tasks label",
+          "layerRole": "component",
+          "groupId": "g-b1-tasks",
+          "morphId": "card-tasks-txt",
+          "text": "Tasks / Renew passport",
+          "textRole": "caption",
+          "x": 56.2,
+          "y": 89,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": -2,
+          "entrance": "slideUp",
+          "delaySec": 0.55,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-msg-bg",
+          "kind": "vector",
+          "name": "Card Messages background",
+          "layerRole": "component",
+          "groupId": "g-b1-msg",
+          "morphId": "card-msg-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 85,
+          "y": 81,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": -3,
+          "entrance": "slideUp",
+          "delaySec": 0.35,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-msg-icon",
+          "kind": "vector",
+          "name": "Card Messages icon",
+          "layerRole": "component",
+          "groupId": "g-b1-msg",
+          "morphId": "card-msg-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#22C55E"
+          },
+          "x": 77.2,
+          "y": 81,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": -3,
+          "entrance": "slideUp",
+          "delaySec": 0.35,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-msg-txt",
+          "kind": "text",
+          "name": "Card Messages label",
+          "layerRole": "component",
+          "groupId": "g-b1-msg",
+          "morphId": "card-msg-txt",
+          "text": "Messages / Still on for Friday?",
+          "textRole": "caption",
+          "x": 87.2,
+          "y": 81,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": -3,
+          "entrance": "slideUp",
+          "delaySec": 0.35,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b1-hero",
+          "kind": "text",
+          "name": "Headline Your week is full",
+          "layerRole": "content",
+          "text": "Your week is full,",
+          "textRole": "hero",
+          "x": 50,
+          "y": 50,
+          "z": 20,
+          "widthPct": 76,
+          "align": "center",
+          "fontSizeMu": 6.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordBlurRise",
+          "entranceDurationSec": 0.65,
+          "delaySec": 0.1,
+          "soundCue": "tactileTap"
+        }
+      ]
+    },
+    {
+      "id": "beat-2",
+      "role": "premise",
+      "displayName": "Premise — Gran's birthday's days away",
+      "durationSec": 2.4,
+      "layout": "solo",
+      "transitionOut": "floodShapeMorph",
+      "voiceoverLine": "Gran's birthday's days away.",
+      "voiceoverDeliveryNote": "Light emphasis on days away",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "pullOut",
+        "moveAmount": 0.28,
+        "moveEasing": "easeInOut",
+        "focalLengthMm": 35,
+        "aperture": 2.8,
+        "dof": 0.15
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b2-bg-base",
+          "kind": "vector",
+          "name": "Warm cream backdrop",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FDF8F5"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.35,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b2-aura-peach",
+          "kind": "vector",
+          "name": "Ambient peach glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FCD5B8",
+                "opacity": 0.52
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 16,
+          "y": 26,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b2-aura-lavender",
+          "kind": "vector",
+          "name": "Ambient periwinkle glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C7D7FF",
+                "opacity": 0.55
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 85,
+          "y": 76,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b2-cal-bg",
+          "kind": "vector",
+          "name": "Card Calendar background",
+          "layerRole": "component",
+          "groupId": "g-b2-cal",
+          "morphId": "card-cal-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 15,
+          "y": 13,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": -3,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-cal-icon",
+          "kind": "vector",
+          "name": "Card Calendar icon",
+          "layerRole": "component",
+          "groupId": "g-b2-cal",
+          "morphId": "card-cal-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#3B82F6"
+          },
+          "x": 7.2,
+          "y": 13,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": -3,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-cal-txt",
+          "kind": "text",
+          "name": "Card Calendar label",
+          "layerRole": "component",
+          "groupId": "g-b2-cal",
+          "morphId": "card-cal-txt",
+          "text": "Calendar / Dinner with Sam · Fri",
+          "textRole": "caption",
+          "x": 17.2,
+          "y": 13,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": -3,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-notes-bg",
+          "kind": "vector",
+          "name": "Card Notes background",
+          "layerRole": "component",
+          "groupId": "g-b2-notes",
+          "morphId": "card-notes-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 51,
+          "y": 10,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": 1,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-notes-icon",
+          "kind": "vector",
+          "name": "Card Notes icon",
+          "layerRole": "component",
+          "groupId": "g-b2-notes",
+          "morphId": "card-notes-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#8B5CF6"
+          },
+          "x": 43.2,
+          "y": 10,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": 1,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-notes-txt",
+          "kind": "text",
+          "name": "Card Notes label",
+          "layerRole": "component",
+          "groupId": "g-b2-notes",
+          "morphId": "card-notes-txt",
+          "text": "Notes / Shopping list",
+          "textRole": "caption",
+          "x": 53.2,
+          "y": 10,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": 1,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-rem-bg",
+          "kind": "vector",
+          "name": "Card Reminders background",
+          "layerRole": "component",
+          "groupId": "g-b2-rem",
+          "morphId": "card-rem-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 85,
+          "y": 14,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": 3,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-rem-icon",
+          "kind": "vector",
+          "name": "Card Reminders icon",
+          "layerRole": "component",
+          "groupId": "g-b2-rem",
+          "morphId": "card-rem-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F59E0B"
+          },
+          "x": 77.2,
+          "y": 14,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": 3,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-rem-txt",
+          "kind": "text",
+          "name": "Card Reminders label",
+          "layerRole": "component",
+          "groupId": "g-b2-rem",
+          "morphId": "card-rem-txt",
+          "text": "Reminders / Gran's birthday gift",
+          "textRole": "caption",
+          "x": 87.2,
+          "y": 14,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": 3,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-mail-bg",
+          "kind": "vector",
+          "name": "Card Mail background",
+          "layerRole": "component",
+          "groupId": "g-b2-mail",
+          "morphId": "card-mail-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 15,
+          "y": 81,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": 2,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-mail-icon",
+          "kind": "vector",
+          "name": "Card Mail icon",
+          "layerRole": "component",
+          "groupId": "g-b2-mail",
+          "morphId": "card-mail-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#EF4444"
+          },
+          "x": 7.2,
+          "y": 81,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": 2,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-mail-txt",
+          "kind": "text",
+          "name": "Card Mail label",
+          "layerRole": "component",
+          "groupId": "g-b2-mail",
+          "morphId": "card-mail-txt",
+          "text": "Mail / 12 unread",
+          "textRole": "caption",
+          "x": 17.2,
+          "y": 81,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": 2,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-tasks-bg",
+          "kind": "vector",
+          "name": "Card Tasks background",
+          "layerRole": "component",
+          "groupId": "g-b2-tasks",
+          "morphId": "card-tasks-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 54,
+          "y": 89,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": -2,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-tasks-icon",
+          "kind": "vector",
+          "name": "Card Tasks icon",
+          "layerRole": "component",
+          "groupId": "g-b2-tasks",
+          "morphId": "card-tasks-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#EC4899"
+          },
+          "x": 46.2,
+          "y": 89,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": -2,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-tasks-txt",
+          "kind": "text",
+          "name": "Card Tasks label",
+          "layerRole": "component",
+          "groupId": "g-b2-tasks",
+          "morphId": "card-tasks-txt",
+          "text": "Tasks / Renew passport",
+          "textRole": "caption",
+          "x": 56.2,
+          "y": 89,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": -2,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-msg-bg",
+          "kind": "vector",
+          "name": "Card Messages background",
+          "layerRole": "component",
+          "groupId": "g-b2-msg",
+          "morphId": "card-msg-bg",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 85,
+          "y": 81,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 0.48,
+          "rotationDeg": -3,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-msg-icon",
+          "kind": "vector",
+          "name": "Card Messages icon",
+          "layerRole": "component",
+          "groupId": "g-b2-msg",
+          "morphId": "card-msg-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#22C55E"
+          },
+          "x": 77.2,
+          "y": 81,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.34,
+          "rotationDeg": -3,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-msg-txt",
+          "kind": "text",
+          "name": "Card Messages label",
+          "layerRole": "component",
+          "groupId": "g-b2-msg",
+          "morphId": "card-msg-txt",
+          "text": "Messages / Still on for Friday?",
+          "textRole": "caption",
+          "x": 87.2,
+          "y": 81,
+          "z": 12,
+          "widthPct": 16,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#27272A",
+          "rotationDeg": -3,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.55
+        },
+        {
+          "id": "b2-hero",
+          "kind": "text",
+          "name": "Headline Gran's birthday's days away",
+          "layerRole": "content",
+          "text": "Gran's birthday's *days* away.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 50,
+          "z": 20,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 6.2,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordStagger",
+          "entranceDurationSec": 0.6,
+          "delaySec": 0.08,
+          "soundCue": "glassSelect"
+        }
+      ]
+    },
+    {
+      "id": "beat-3",
+      "role": "premise",
+      "displayName": "Reveal — Meet Wisp, your pocket agent from Nova",
+      "durationSec": 2.6,
+      "layout": "split",
+      "isHero": true,
+      "transitionOut": "verticalEditorialPush",
+      "voiceoverLine": "Meet Wisp, your pocket agent from Nova.",
+      "voiceoverDeliveryNote": "Bright, welcoming product introduction",
+      "backgroundOverride": {
+        "enabled": true,
+        "stageMood": "brandWash",
+        "family": "shader",
+        "preset": "silkFolds"
+      },
+      "camera": {
+        "preset": "heroTiltReveal",
+        "move": "pushIn",
+        "moveAmount": 0.35,
+        "moveEasing": "easeOut",
+        "focalLengthMm": 35,
+        "aperture": 2.4,
+        "dof": 0.2
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b3-bg-solid",
+          "kind": "vector",
+          "name": "Full-bleed solid ground",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#6347FF"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.4,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b3-wisp-icon-bg",
+          "kind": "vector",
+          "name": "Wisp icon tile",
+          "layerRole": "component",
+          "groupId": "g-b3-wisp-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 24,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "x": 16,
+          "y": 44,
+          "z": 14,
+          "widthPct": 8,
+          "scale": 0.85,
+          "entrance": "popSpring",
+          "delaySec": 0.1
+        },
+        {
+          "id": "b3-wisp-icon-star",
+          "kind": "vector",
+          "name": "Wisp sparkle star",
+          "layerRole": "component",
+          "groupId": "g-b3-wisp-icon",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 50 14 C 52 38 62 48 86 50 C 62 52 52 62 50 86 C 48 62 38 52 14 50 C 38 48 48 38 50 14 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#6347FF"
+          },
+          "x": 16,
+          "y": 44,
+          "z": 16,
+          "widthPct": 8,
+          "scale": 0.52,
+          "entrance": "popSpring",
+          "delaySec": 0.1
+        },
+        {
+          "id": "b3-hero",
+          "kind": "text",
+          "name": "Headline Meet Wisp",
+          "layerRole": "content",
+          "text": "Meet Wisp,",
+          "textRole": "hero",
+          "x": 42,
+          "y": 44,
+          "z": 16,
+          "widthPct": 44,
+          "align": "left",
+          "fontSizeMu": 7.6,
+          "fontWeight": 900,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "editorialMaskSlide",
+          "entranceDurationSec": 0.55,
+          "delaySec": 0.14,
+          "soundCue": "riserUp"
+        },
+        {
+          "id": "b3-sub",
+          "kind": "text",
+          "name": "Subtitle pocket agent from Nova",
+          "layerRole": "content",
+          "text": "your pocket agent from Nova.",
+          "textRole": "subtitle",
+          "x": 36,
+          "y": 56,
+          "z": 16,
+          "widthPct": 50,
+          "align": "left",
+          "fontSizeMu": 3.0,
+          "fontWeight": 500,
+          "colorTone": "custom",
+          "customColor": "#E9E5FF",
+          "entrance": "wordBlurRise",
+          "entranceDurationSec": 0.5,
+          "delaySec": 0.55
+        },
+        {
+          "id": "b3-pom",
+          "kind": "rig_anchor",
+          "name": "Pom character",
+          "layerRole": "content",
+          "x": 76,
+          "y": 62,
+          "z": 14,
+          "widthPct": 24,
+          "entrance": "popSpring",
+          "delaySec": 0.22,
+          "rig": {
+            "rigId": "pom-wisp",
+            "dimension": "2d",
+            "poseId": "wave",
+            "clipId": "sway",
+            "jointAngles": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": "beat-4",
+      "role": "mechanism",
+      "displayName": "Persona — Call yours Captain",
+      "durationSec": 1.8,
+      "layout": "split",
+      "transitionOut": "verticalEditorialPush",
+      "voiceoverLine": "Call yours Captain.",
+      "voiceoverDeliveryNote": "Playful, crisp",
+      "backgroundOverride": {
+        "enabled": true,
+        "stageMood": "midnightNavy",
+        "family": "grid",
+        "preset": "dotMatrixMargin"
+      },
+      "camera": {
+        "preset": "isometricRight",
+        "move": "panLeft",
+        "moveAmount": 0.3,
+        "moveEasing": "easeOut",
+        "focalLengthMm": 40,
+        "aperture": 2.4,
+        "dof": 0.2
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b4-bg-solid",
+          "kind": "vector",
+          "name": "Full-bleed solid ground",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#131B3A"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.4,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b4-kicker",
+          "kind": "text",
+          "name": "Call yours label",
+          "layerRole": "content",
+          "text": "Call yours",
+          "textRole": "subtitle",
+          "x": 32,
+          "y": 42,
+          "z": 14,
+          "widthPct": 44,
+          "align": "left",
+          "fontSizeMu": 3.3,
+          "fontWeight": 600,
+          "colorTone": "custom",
+          "customColor": "#E2E8F0",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b4-hero",
+          "kind": "text",
+          "name": "Captain persona title",
+          "layerRole": "content",
+          "text": "Captain",
+          "textRole": "hero",
+          "x": 32,
+          "y": 54,
+          "z": 16,
+          "widthPct": 48,
+          "align": "left",
+          "fontSizeMu": 8.6,
+          "fontWeight": 900,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.12,
+          "soundCue": "tactileTap"
+        },
+        {
+          "id": "b4-pom",
+          "kind": "rig_anchor",
+          "name": "Pom character",
+          "layerRole": "content",
+          "x": 74,
+          "y": 62,
+          "z": 12,
+          "widthPct": 24,
+          "entrance": "popSpring",
+          "delaySec": 0.08,
+          "rig": {
+            "rigId": "pom-wisp",
+            "dimension": "2d",
+            "poseId": "curious",
+            "clipId": "sway",
+            "jointAngles": {}
+          }
+        },
+        {
+          "id": "b4-hat-crown",
+          "kind": "vector",
+          "name": "Captain hat crown",
+          "layerRole": "component",
+          "groupId": "g-b4-captain-hat",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 60",
+          "vectorPathData": "M 14 36 C 18 10 82 10 86 36 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#CBD5E1",
+            "opacity": 0.9
+          },
+          "vectorStrokeWidth": 1.6,
+          "x": 74,
+          "y": 38,
+          "z": 18,
+          "widthPct": 14,
+          "heightScale": 0.72,
+          "rotationDeg": -3,
+          "entrance": "dropBounce",
+          "delaySec": 0.18
+        },
+        {
+          "id": "b4-hat-band",
+          "kind": "vector",
+          "name": "Captain hat navy visor",
+          "layerRole": "component",
+          "groupId": "g-b4-captain-hat",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 30",
+          "vectorPathData": "M 14 8 Q 50 26 86 8 L 82 22 Q 50 32 18 22 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#0F172A"
+          },
+          "x": 74,
+          "y": 42,
+          "z": 19,
+          "widthPct": 14,
+          "heightScale": 0.48,
+          "rotationDeg": -3,
+          "entrance": "dropBounce",
+          "delaySec": 0.18
+        },
+        {
+          "id": "b4-hat-badge",
+          "kind": "vector",
+          "name": "Captain hat gold emblem",
+          "layerRole": "component",
+          "groupId": "g-b4-captain-hat",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F59E0B"
+          },
+          "x": 74,
+          "y": 37,
+          "z": 20,
+          "widthPct": 8,
+          "scale": 0.25,
+          "entrance": "dropBounce",
+          "delaySec": 0.2
+        }
+      ]
+    },
+    {
+      "id": "beat-5",
+      "role": "mechanism",
+      "displayName": "Persona — Call yours Chef",
+      "durationSec": 1.4,
+      "layout": "split",
+      "transitionOut": "blurCrossfade",
+      "voiceoverLine": "Or Chef.",
+      "voiceoverDeliveryNote": "Quick, charming beat",
+      "backgroundOverride": {
+        "enabled": true,
+        "stageMood": "warmPaper",
+        "family": "grid",
+        "preset": "dotMatrixMargin"
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "panRight",
+        "moveAmount": 0.3,
+        "moveEasing": "easeOut",
+        "focalLengthMm": 35,
+        "aperture": 2.8,
+        "dof": 0.15
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b5-bg-solid",
+          "kind": "vector",
+          "name": "Full-bleed solid ground",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FCE5A6"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.4,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b5-kicker",
+          "kind": "text",
+          "name": "Call yours label",
+          "layerRole": "content",
+          "text": "Call yours",
+          "textRole": "subtitle",
+          "x": 32,
+          "y": 42,
+          "z": 14,
+          "widthPct": 44,
+          "align": "left",
+          "fontSizeMu": 3.3,
+          "fontWeight": 600,
+          "colorTone": "custom",
+          "customColor": "#18181B",
+          "entrance": "none",
+          "delaySec": 0.0
+        },
+        {
+          "id": "b5-hero",
+          "kind": "text",
+          "name": "Chef persona title",
+          "layerRole": "content",
+          "text": "Chef",
+          "textRole": "hero",
+          "x": 32,
+          "y": 54,
+          "z": 16,
+          "widthPct": 44,
+          "align": "left",
+          "fontSizeMu": 8.8,
+          "fontWeight": 900,
+          "colorTone": "custom",
+          "customColor": "#C2410C",
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.08,
+          "soundCue": "tactileTap"
+        },
+        {
+          "id": "b5-pom",
+          "kind": "rig_anchor",
+          "name": "Pom character",
+          "layerRole": "content",
+          "x": 74,
+          "y": 62,
+          "z": 12,
+          "widthPct": 24,
+          "entrance": "popSpring",
+          "delaySec": 0.05,
+          "rig": {
+            "rigId": "pom-wisp",
+            "dimension": "2d",
+            "poseId": "idle",
+            "clipId": "sway",
+            "jointAngles": {}
+          }
+        },
+        {
+          "id": "b5-toque-puff",
+          "kind": "vector",
+          "name": "Chef hat puff",
+          "layerRole": "component",
+          "groupId": "g-b5-chef-hat",
+          "vectorPrimitive": "cloud",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#F3F4F6",
+            "opacity": 0.9
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 74,
+          "y": 37,
+          "z": 18,
+          "widthPct": 14,
+          "heightScale": 0.85,
+          "entrance": "dropBounce",
+          "delaySec": 0.14
+        },
+        {
+          "id": "b5-toque-band",
+          "kind": "vector",
+          "name": "Chef hat rim",
+          "layerRole": "component",
+          "groupId": "g-b5-chef-hat",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F8FAFC"
+          },
+          "x": 74,
+          "y": 42,
+          "z": 19,
+          "widthPct": 11,
+          "heightScale": 0.42,
+          "entrance": "dropBounce",
+          "delaySec": 0.14
+        }
+      ]
+    },
+    {
+      "id": "beat-6",
+      "role": "mechanism",
+      "displayName": "Messages — Pom lives in your messages",
+      "durationSec": 2.4,
+      "layout": "split",
+      "transitionOut": "magicMoveMorph",
+      "voiceoverLine": "Pom lives in your messages,",
+      "voiceoverDeliveryNote": "Clear, helpful rhythm",
+      "camera": {
+        "preset": "frontClean",
+        "move": "pushIn",
+        "moveAmount": 0.3,
+        "moveEasing": "easeOut",
+        "focalLengthMm": 35,
+        "aperture": 2.8,
+        "dof": 0.15
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b6-bg-base",
+          "kind": "vector",
+          "name": "Warm cream backdrop",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FDF8F5"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.35,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b6-aura-peach",
+          "kind": "vector",
+          "name": "Ambient peach glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FCD5B8",
+                "opacity": 0.52
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 12,
+          "y": 22,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b6-aura-lavender",
+          "kind": "vector",
+          "name": "Ambient periwinkle glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C7D7FF",
+                "opacity": 0.55
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 82,
+          "y": 68,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b6-headline",
+          "kind": "text",
+          "name": "Headline Pom lives in your messages",
+          "layerRole": "content",
+          "text": "Pom lives in your *messages*,",
+          "textRole": "title",
+          "x": 50,
+          "y": 11,
+          "z": 18,
+          "widthPct": 78,
+          "align": "center",
+          "fontSizeMu": 4.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b6-phone-bezel",
+          "kind": "vector",
+          "name": "Phone frame background",
+          "layerRole": "component",
+          "groupId": "g-b6-phone",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#141418"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#27272A",
+            "opacity": 0.9
+          },
+          "vectorStrokeWidth": 2.4,
+          "x": 34,
+          "y": 56,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 1.85,
+          "entrance": "slideUp",
+          "delaySec": 0.08
+        },
+        {
+          "id": "b6-phone-island",
+          "kind": "vector",
+          "name": "Phone dynamic island",
+          "layerRole": "component",
+          "groupId": "g-b6-phone",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#09090B"
+          },
+          "x": 34,
+          "y": 23,
+          "z": 11,
+          "widthPct": 8,
+          "scale": 0.6,
+          "heightScale": 0.4,
+          "entrance": "slideUp",
+          "delaySec": 0.08
+        },
+        {
+          "id": "b6-phone-avatar",
+          "kind": "vector",
+          "name": "Phone Pom avatar",
+          "layerRole": "component",
+          "groupId": "g-b6-phone",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#C4B5FD"
+          },
+          "x": 26.5,
+          "y": 29,
+          "z": 12,
+          "widthPct": 8,
+          "scale": 0.34,
+          "entrance": "slideUp",
+          "delaySec": 0.1
+        },
+        {
+          "id": "b6-phone-name",
+          "kind": "text",
+          "name": "Phone contact Pom",
+          "layerRole": "component",
+          "groupId": "g-b6-phone",
+          "text": "Pom",
+          "textRole": "monoLabel",
+          "x": 35,
+          "y": 29,
+          "z": 13,
+          "widthPct": 12,
+          "align": "left",
+          "fontSizeMu": 1.8,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "slideUp",
+          "delaySec": 0.1
+        },
+        {
+          "id": "b6-msg1-bg",
+          "kind": "vector",
+          "name": "Bubble Morning Sam background",
+          "layerRole": "component",
+          "groupId": "g-b6-msg1",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 14,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#27272E"
+          },
+          "x": 32.5,
+          "y": 40,
+          "z": 12,
+          "widthPct": 16,
+          "heightScale": 0.56,
+          "entrance": "popSpring",
+          "delaySec": 0.4,
+          "soundCue": "tactileTap"
+        },
+        {
+          "id": "b6-msg1-txt",
+          "kind": "text",
+          "name": "Bubble Morning Sam label",
+          "layerRole": "component",
+          "groupId": "g-b6-msg1",
+          "text": "Morning, Sam! Dinner for / four on Friday?",
+          "textRole": "caption",
+          "x": 32.5,
+          "y": 40,
+          "z": 14,
+          "widthPct": 14.5,
+          "align": "left",
+          "fontSizeMu": 1.5,
+          "fontWeight": 500,
+          "colorTone": "custom",
+          "customColor": "#F4F4F5",
+          "entrance": "popSpring",
+          "delaySec": 0.42
+        },
+        {
+          "id": "b6-msg2-bg",
+          "kind": "vector",
+          "name": "Bubble Yes please background",
+          "layerRole": "component",
+          "groupId": "g-b6-msg2",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 14,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#6347FF"
+          },
+          "x": 35.5,
+          "y": 51,
+          "z": 12,
+          "widthPct": 15,
+          "heightScale": 0.52,
+          "entrance": "popSpring",
+          "delaySec": 0.95,
+          "soundCue": "glassSelect"
+        },
+        {
+          "id": "b6-msg2-txt",
+          "kind": "text",
+          "name": "Bubble Yes please label",
+          "layerRole": "component",
+          "groupId": "g-b6-msg2",
+          "text": "Yes please, somewhere / cozy.",
+          "textRole": "caption",
+          "x": 35.5,
+          "y": 51,
+          "z": 14,
+          "widthPct": 13.5,
+          "align": "left",
+          "fontSizeMu": 1.5,
+          "fontWeight": 600,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "popSpring",
+          "delaySec": 0.97
+        },
+        {
+          "id": "b6-msg3-bg",
+          "kind": "vector",
+          "name": "Bubble Checking spots background",
+          "layerRole": "component",
+          "groupId": "g-b6-msg3",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 14,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#27272E"
+          },
+          "x": 32.5,
+          "y": 62,
+          "z": 12,
+          "widthPct": 16,
+          "heightScale": 0.52,
+          "entrance": "popSpring",
+          "delaySec": 1.5,
+          "soundCue": "tactileTap"
+        },
+        {
+          "id": "b6-msg3-txt",
+          "kind": "text",
+          "name": "Bubble Checking spots label",
+          "layerRole": "component",
+          "groupId": "g-b6-msg3",
+          "text": "On it. Checking three / spots...",
+          "textRole": "caption",
+          "x": 32.5,
+          "y": 62,
+          "z": 14,
+          "widthPct": 14.5,
+          "align": "left",
+          "fontSizeMu": 1.5,
+          "fontWeight": 500,
+          "colorTone": "custom",
+          "customColor": "#F4F4F5",
+          "entrance": "popSpring",
+          "delaySec": 1.52
+        },
+        {
+          "id": "b6-pom",
+          "kind": "rig_anchor",
+          "name": "Pom character",
+          "layerRole": "content",
+          "x": 79,
+          "y": 64,
+          "z": 14,
+          "widthPct": 22,
+          "entrance": "popSpring",
+          "delaySec": 0.1,
+          "rig": {
+            "rigId": "pom-wisp",
+            "dimension": "2d",
+            "poseId": "idle",
+            "clipId": "sway",
+            "jointAngles": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": "beat-7",
+      "role": "mechanism",
+      "displayName": "Booking — Osteria Nina table booked",
+      "durationSec": 2.1,
+      "layout": "split",
+      "transitionOut": "blurCrossfade",
+      "voiceoverLine": "and books the table.",
+      "voiceoverDeliveryNote": "Confident completion",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "panRight",
+        "moveAmount": 0.28,
+        "moveEasing": "easeOut",
+        "focalLengthMm": 35,
+        "aperture": 2.8,
+        "dof": 0.15
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b7-bg-base",
+          "kind": "vector",
+          "name": "Warm cream backdrop",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FDF8F5"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.35,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b7-aura-peach",
+          "kind": "vector",
+          "name": "Ambient peach glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FCD5B8",
+                "opacity": 0.52
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 12,
+          "y": 22,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b7-aura-lavender",
+          "kind": "vector",
+          "name": "Ambient periwinkle glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C7D7FF",
+                "opacity": 0.55
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 82,
+          "y": 68,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b7-headline",
+          "kind": "text",
+          "name": "Headline and books the table",
+          "layerRole": "content",
+          "text": "and books the *table*,",
+          "textRole": "title",
+          "x": 50,
+          "y": 11,
+          "z": 18,
+          "widthPct": 74,
+          "align": "center",
+          "fontSizeMu": 4.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b7-status-bg",
+          "kind": "vector",
+          "name": "Pill Pom browsing background",
+          "layerRole": "component",
+          "groupId": "g-b7-status",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.9
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 20,
+          "y": 18,
+          "z": 12,
+          "widthPct": 16,
+          "heightScale": 0.44,
+          "entrance": "slideRight",
+          "delaySec": 0.08
+        },
+        {
+          "id": "b7-status-txt",
+          "kind": "text",
+          "name": "Pill Pom browsing label",
+          "layerRole": "component",
+          "groupId": "g-b7-status",
+          "text": "*●* Pom is browsing...",
+          "textRole": "monoLabel",
+          "x": 20,
+          "y": 18,
+          "z": 14,
+          "widthPct": 14,
+          "align": "center",
+          "fontSizeMu": 1.5,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "slideRight",
+          "delaySec": 0.1
+        },
+        {
+          "id": "b7-win-bg",
+          "kind": "vector",
+          "name": "Browser Osteria Nina background",
+          "layerRole": "component",
+          "groupId": "g-b7-win",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 16,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.95
+          },
+          "vectorStrokeWidth": 1.4,
+          "x": 36,
+          "y": 51,
+          "z": 8,
+          "widthPct": 49,
+          "heightScale": 1.08,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.08
+        },
+        {
+          "id": "b7-url-bar",
+          "kind": "text",
+          "name": "Browser URL tablefor.co",
+          "layerRole": "component",
+          "groupId": "g-b7-win",
+          "text": "tablefor.co/osteria-nina",
+          "textRole": "monoLabel",
+          "x": 36,
+          "y": 24,
+          "z": 12,
+          "widthPct": 42,
+          "align": "left",
+          "fontSizeMu": 1.5,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.1
+        },
+        {
+          "id": "b7-rest-title",
+          "kind": "text",
+          "name": "Osteria Nina title",
+          "layerRole": "component",
+          "groupId": "g-b7-win",
+          "text": "Osteria Nina",
+          "textRole": "title",
+          "x": 35,
+          "y": 32,
+          "z": 14,
+          "widthPct": 42,
+          "align": "left",
+          "fontSizeMu": 3.2,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.14
+        },
+        {
+          "id": "b7-rest-sub",
+          "kind": "text",
+          "name": "Osteria Nina details",
+          "layerRole": "component",
+          "groupId": "g-b7-win",
+          "text": "Friday · 4 guests · Cozy corner table",
+          "textRole": "caption",
+          "x": 35,
+          "y": 38,
+          "z": 14,
+          "widthPct": 42,
+          "align": "left",
+          "fontSizeMu": 1.8,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.18
+        },
+        {
+          "id": "b7-t1-bg",
+          "kind": "vector",
+          "name": "Time 6:30 pm background",
+          "layerRole": "component",
+          "groupId": "g-b7-t1",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F3F4F6"
+          },
+          "x": 19,
+          "y": 46,
+          "z": 12,
+          "widthPct": 9.5,
+          "heightScale": 0.48,
+          "entrance": "popSpring",
+          "delaySec": 0.22
+        },
+        {
+          "id": "b7-t1-txt",
+          "kind": "text",
+          "name": "Time 6:30 pm label",
+          "layerRole": "component",
+          "groupId": "g-b7-t1",
+          "text": "6:30 pm",
+          "textRole": "monoLabel",
+          "x": 19,
+          "y": 46,
+          "z": 14,
+          "widthPct": 8.5,
+          "align": "center",
+          "fontSizeMu": 1.6,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "popSpring",
+          "delaySec": 0.22
+        },
+        {
+          "id": "b7-t2-bg",
+          "kind": "vector",
+          "name": "Time 7:00 pm selected background",
+          "layerRole": "component",
+          "groupId": "g-b7-t2",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#6347FF"
+          },
+          "x": 30,
+          "y": 46,
+          "z": 12,
+          "widthPct": 9.5,
+          "heightScale": 0.48,
+          "entrance": "popSpring",
+          "delaySec": 0.3,
+          "soundCue": "glassSelect"
+        },
+        {
+          "id": "b7-t2-txt",
+          "kind": "text",
+          "name": "Time 7:00 pm selected label",
+          "layerRole": "component",
+          "groupId": "g-b7-t2",
+          "text": "7:00 pm",
+          "textRole": "monoLabel",
+          "x": 30,
+          "y": 46,
+          "z": 14,
+          "widthPct": 8.5,
+          "align": "center",
+          "fontSizeMu": 1.6,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "popSpring",
+          "delaySec": 0.3
+        },
+        {
+          "id": "b7-t3-bg",
+          "kind": "vector",
+          "name": "Time 8:15 pm background",
+          "layerRole": "component",
+          "groupId": "g-b7-t3",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F3F4F6"
+          },
+          "x": 41,
+          "y": 46,
+          "z": 12,
+          "widthPct": 9.5,
+          "heightScale": 0.48,
+          "entrance": "popSpring",
+          "delaySec": 0.25
+        },
+        {
+          "id": "b7-t3-txt",
+          "kind": "text",
+          "name": "Time 8:15 pm label",
+          "layerRole": "component",
+          "groupId": "g-b7-t3",
+          "text": "8:15 pm",
+          "textRole": "monoLabel",
+          "x": 41,
+          "y": 46,
+          "z": 14,
+          "widthPct": 8.5,
+          "align": "center",
+          "fontSizeMu": 1.6,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "popSpring",
+          "delaySec": 0.25
+        },
+        {
+          "id": "b7-table-row",
+          "kind": "text",
+          "name": "Table for 4 and Free cancellation",
+          "layerRole": "component",
+          "groupId": "g-b7-win",
+          "text": "Table for 4                                   Free cancellation",
+          "textRole": "caption",
+          "x": 36,
+          "y": 56,
+          "z": 13,
+          "widthPct": 43,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 600,
+          "colorTone": "secondary",
+          "entrance": "none",
+          "delaySec": 0.2
+        },
+        {
+          "id": "b7-btn-confirm-bg",
+          "kind": "vector",
+          "name": "Button Confirm table background",
+          "layerRole": "component",
+          "groupId": "g-b7-btn-confirm",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#6347FF"
+          },
+          "x": 36,
+          "y": 66,
+          "z": 13,
+          "widthPct": 43,
+          "heightScale": 0.46,
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 1.01,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 1.15,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b7-btn-confirm-txt",
+          "kind": "text",
+          "name": "Button Confirm table label",
+          "layerRole": "component",
+          "groupId": "g-b7-btn-confirm",
+          "text": "Confirm table",
+          "textRole": "monoLabel",
+          "x": 36,
+          "y": 66,
+          "z": 15,
+          "widthPct": 38,
+          "align": "center",
+          "fontSizeMu": 2.0,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 1.01,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 1.15,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b7-btn-booked-bg",
+          "kind": "vector",
+          "name": "Button Booked background",
+          "layerRole": "component",
+          "groupId": "g-b7-btn-booked",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#16A34A"
+          },
+          "x": 36,
+          "y": 66,
+          "z": 14,
+          "widthPct": 43,
+          "heightScale": 0.46,
+          "entrance": "none",
+          "delaySec": 0,
+          "soundCue": "successChime",
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.15,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.29,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b7-btn-booked-txt",
+          "kind": "text",
+          "name": "Button Booked label",
+          "layerRole": "component",
+          "groupId": "g-b7-btn-booked",
+          "text": "Booked ✓",
+          "textRole": "monoLabel",
+          "x": 36,
+          "y": 66,
+          "z": 16,
+          "widthPct": 38,
+          "align": "center",
+          "fontSizeMu": 2.0,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.15,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.29,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b7-pom",
+          "kind": "rig_anchor",
+          "name": "Pom character",
+          "layerRole": "content",
+          "x": 80,
+          "y": 64,
+          "z": 14,
+          "widthPct": 22,
+          "entrance": "none",
+          "delaySec": 0.05,
+          "rig": {
+            "rigId": "pom-wisp",
+            "dimension": "2d",
+            "poseId": "curious",
+            "clipId": "sway",
+            "jointAngles": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": "beat-8",
+      "role": "mechanism",
+      "displayName": "Memory — Mention once that Gran loves tulips",
+      "durationSec": 3.3,
+      "layout": "split",
+      "transitionOut": "focusRackDissolve",
+      "voiceoverLine": "Mention once that Gran loves tulips,",
+      "voiceoverDeliveryNote": "Warm, observant",
+      "camera": {
+        "preset": "isometricLeft",
+        "move": "tiltUp",
+        "moveAmount": 0.28,
+        "moveEasing": "easeInOut",
+        "focalLengthMm": 35,
+        "aperture": 2.4,
+        "dof": 0.2
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b8-bg-base",
+          "kind": "vector",
+          "name": "Warm cream backdrop",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FDF8F5"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.35,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b8-aura-peach",
+          "kind": "vector",
+          "name": "Ambient peach glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FCD5B8",
+                "opacity": 0.52
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 82,
+          "y": 76,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b8-aura-lavender",
+          "kind": "vector",
+          "name": "Ambient periwinkle glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C7D7FF",
+                "opacity": 0.55
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 16,
+          "y": 22,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b8-headline",
+          "kind": "text",
+          "name": "Headline Mention once Gran loves tulips",
+          "layerRole": "content",
+          "text": "Mention once that Gran loves *tulips*,",
+          "textRole": "title",
+          "x": 50,
+          "y": 14,
+          "z": 18,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 4.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordStagger",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b8-vn-bg",
+          "kind": "vector",
+          "name": "Voice note pill background",
+          "layerRole": "component",
+          "groupId": "g-b8-voicenote",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#1E1B3A"
+          },
+          "x": 34,
+          "y": 49,
+          "z": 10,
+          "widthPct": 44,
+          "heightScale": 0.56,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.2,
+          "soundCue": "tactileTap"
+        },
+        {
+          "id": "b8-vn-play-btn",
+          "kind": "vector",
+          "name": "Voice note play button",
+          "layerRole": "component",
+          "groupId": "g-b8-voicenote",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "x": 16,
+          "y": 49,
+          "z": 12,
+          "widthPct": 8,
+          "scale": 0.44,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.22
+        },
+        {
+          "id": "b8-vn-play-tri",
+          "kind": "vector",
+          "name": "Voice note play triangle",
+          "layerRole": "component",
+          "groupId": "g-b8-voicenote",
+          "vectorPrimitive": "triangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#1E1B3A"
+          },
+          "x": 16.2,
+          "y": 49,
+          "z": 14,
+          "widthPct": 8,
+          "scale": 0.25,
+          "rotationDeg": 90,
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.22
+        },
+        {
+          "id": "b8-vn-wave",
+          "kind": "vector",
+          "name": "Voice note waveform bars",
+          "layerRole": "component",
+          "groupId": "g-b8-voicenote",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 30",
+          "vectorPathData": "M 4 12 L 4 18 M 9 7 L 9 23 M 14 4 L 14 26 M 19 10 L 19 20 M 24 6 L 24 24 M 29 3 L 29 27 M 34 9 L 34 21 M 39 5 L 39 25 M 44 11 L 44 19 M 49 6 L 49 24 M 54 3 L 54 27 M 59 8 L 59 22 M 64 11 L 64 19 M 69 5 L 69 25 M 74 8 L 74 22 M 79 4 L 79 26 M 84 10 L 84 20 M 89 7 L 89 23 M 94 12 L 94 18",
+          "vectorFill": {
+            "kind": "none"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#C4B5FD",
+            "opacity": 0.95
+          },
+          "vectorStrokeWidth": 2.2,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "x": 34,
+          "y": 49,
+          "z": 13,
+          "widthPct": 28,
+          "heightScale": 0.45,
+          "entrance": "none",
+          "delaySec": 0.35
+        },
+        {
+          "id": "b8-vn-time",
+          "kind": "text",
+          "name": "Voice note duration 0:03",
+          "layerRole": "component",
+          "groupId": "g-b8-voicenote",
+          "text": "0:03",
+          "textRole": "monoLabel",
+          "x": 51.5,
+          "y": 49,
+          "z": 14,
+          "widthPct": 8,
+          "align": "center",
+          "fontSizeMu": 1.6,
+          "fontWeight": 600,
+          "colorTone": "custom",
+          "customColor": "#CBD5E1",
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.25
+        },
+        {
+          "id": "b8-quote",
+          "kind": "text",
+          "name": "Quote Gran loves tulips",
+          "layerRole": "content",
+          "text": "\"Oh, and Gran loves tulips.\"",
+          "textRole": "subtitle",
+          "x": 29,
+          "y": 60,
+          "z": 14,
+          "widthPct": 38,
+          "align": "left",
+          "fontSizeMu": 2.4,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "typewriter",
+          "entranceDurationSec": 1.0,
+          "delaySec": 0.75
+        },
+        {
+          "id": "b8-bubble-bg",
+          "kind": "vector",
+          "name": "Thought bubble disc",
+          "layerRole": "component",
+          "groupId": "g-b8-tulip-thought",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.96
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#F3F4F6",
+            "opacity": 0.9
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 69,
+          "y": 36,
+          "z": 12,
+          "widthPct": 11,
+          "entrance": "popSpring",
+          "delaySec": 0.95,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.7,
+          "soundCue": "notifyBell"
+        },
+        {
+          "id": "b8-tulip-stem",
+          "kind": "vector",
+          "name": "Tulip stem and leaf",
+          "layerRole": "component",
+          "groupId": "g-b8-tulip-thought",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 50 48 L 50 86 M 50 76 C 36 74 30 62 38 58 C 44 62 48 70 50 76 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#16A34A"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#16A34A",
+            "opacity": 1
+          },
+          "vectorStrokeWidth": 4.5,
+          "x": 69,
+          "y": 36,
+          "z": 14,
+          "widthPct": 8,
+          "scale": 0.65,
+          "entrance": "popSpring",
+          "delaySec": 1.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.7
+        },
+        {
+          "id": "b8-tulip-bloom",
+          "kind": "vector",
+          "name": "Tulip red bloom",
+          "layerRole": "component",
+          "groupId": "g-b8-tulip-thought",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 34 24 C 34 46 42 54 50 54 C 58 54 66 46 66 24 L 58 32 L 50 18 L 42 32 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F43F5E"
+          },
+          "x": 69,
+          "y": 36,
+          "z": 15,
+          "widthPct": 8,
+          "scale": 0.65,
+          "entrance": "popSpring",
+          "delaySec": 1.0,
+          "loopMotion": "floatIdle",
+          "loopSpeed": 0.7
+        },
+        {
+          "id": "b8-pom",
+          "kind": "rig_anchor",
+          "name": "Pom character",
+          "layerRole": "content",
+          "x": 78,
+          "y": 66,
+          "z": 14,
+          "widthPct": 22,
+          "entrance": "popSpring",
+          "delaySec": 0.1,
+          "rig": {
+            "rigId": "pom-wisp",
+            "dimension": "2d",
+            "poseId": "curious",
+            "clipId": "sway",
+            "jointAngles": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": "beat-9",
+      "role": "rule",
+      "displayName": "Trust — Pom asks first, never spends without your yes",
+      "durationSec": 4.5,
+      "layout": "split",
+      "transitionOut": "floodShapeMorph",
+      "voiceoverLine": "Pom asks first. Never spends a cent without your yes.",
+      "voiceoverDeliveryNote": "Reassuring, trustworthy emphasis on yes",
+      "camera": {
+        "preset": "frontClean",
+        "move": "pullOut",
+        "moveAmount": 0.28,
+        "moveEasing": "easeInOut",
+        "focalLengthMm": 35,
+        "aperture": 2.8,
+        "dof": 0.15
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b9-bg-base",
+          "kind": "vector",
+          "name": "Warm cream backdrop",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FDF8F5"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.35,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b9-aura-peach",
+          "kind": "vector",
+          "name": "Ambient peach glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FCD5B8",
+                "opacity": 0.52
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 86,
+          "y": 80,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b9-aura-lavender",
+          "kind": "vector",
+          "name": "Ambient periwinkle glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C7D7FF",
+                "opacity": 0.55
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 16,
+          "y": 18,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b9-hdr-1",
+          "kind": "text",
+          "name": "Headline Pom asks first",
+          "layerRole": "content",
+          "text": "Pom asks *first*.",
+          "textRole": "title",
+          "x": 50,
+          "y": 11,
+          "z": 18,
+          "widthPct": 76,
+          "align": "center",
+          "fontSizeMu": 4.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 1.27,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 1.45,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-hdr-2",
+          "kind": "text",
+          "name": "Headline Never spends without your yes",
+          "layerRole": "content",
+          "text": "Never spends a cent without your *yes*.",
+          "textRole": "title",
+          "x": 50,
+          "y": 11,
+          "z": 19,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 4.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.45,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.63,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-phone-bezel",
+          "kind": "vector",
+          "name": "Lock screen phone frame",
+          "layerRole": "component",
+          "groupId": "g-b9-phone",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "linearGradient",
+            "angleDeg": 165,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C7D2FE",
+                "opacity": 1
+              },
+              {
+                "offset": 0.5,
+                "color": "#E9D5FF",
+                "opacity": 1
+              },
+              {
+                "offset": 1,
+                "color": "#FDE2CF",
+                "opacity": 1
+              }
+            ]
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111318",
+            "opacity": 1
+          },
+          "vectorStrokeWidth": 4.2,
+          "x": 32,
+          "y": 56,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 1.85,
+          "entrance": "slideUp",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b9-phone-island",
+          "kind": "vector",
+          "name": "Lock screen dynamic island",
+          "layerRole": "component",
+          "groupId": "g-b9-phone",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111318"
+          },
+          "x": 32,
+          "y": 23,
+          "z": 12,
+          "widthPct": 8,
+          "scale": 0.6,
+          "heightScale": 0.4,
+          "entrance": "slideUp",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b9-lock-day",
+          "kind": "text",
+          "name": "Lock screen Thursday",
+          "layerRole": "component",
+          "groupId": "g-b9-phone",
+          "text": "Thursday",
+          "textRole": "caption",
+          "x": 32,
+          "y": 31,
+          "z": 12,
+          "widthPct": 16,
+          "align": "center",
+          "fontSizeMu": 1.7,
+          "fontWeight": 600,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "slideUp",
+          "delaySec": 0.08
+        },
+        {
+          "id": "b9-lock-clock",
+          "kind": "text",
+          "name": "Lock screen 8:02 clock",
+          "layerRole": "component",
+          "groupId": "g-b9-phone",
+          "text": "8:02",
+          "textRole": "hero",
+          "x": 32,
+          "y": 39,
+          "z": 12,
+          "widthPct": 18,
+          "align": "center",
+          "fontSizeMu": 5.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "slideUp",
+          "delaySec": 0.08
+        },
+        {
+          "id": "b9-notif-bg",
+          "kind": "vector",
+          "name": "Notification Tulips for Gran background",
+          "layerRole": "component",
+          "groupId": "g-b9-notif",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 14,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.94
+          },
+          "x": 32,
+          "y": 58,
+          "z": 14,
+          "widthPct": 18.5,
+          "heightScale": 0.65,
+          "entrance": "popSpring",
+          "delaySec": 0.7,
+          "soundCue": "notifyBell"
+        },
+        {
+          "id": "b9-notif-txt",
+          "kind": "text",
+          "name": "Notification Tulips for Gran label",
+          "layerRole": "component",
+          "groupId": "g-b9-notif",
+          "text": "*■* Pom · now / Tulips for Gran? / Needs your OK before I order.",
+          "textRole": "caption",
+          "x": 32,
+          "y": 58,
+          "z": 16,
+          "widthPct": 16.5,
+          "align": "left",
+          "fontSizeMu": 1.45,
+          "fontWeight": 600,
+          "colorTone": "primary",
+          "entrance": "popSpring",
+          "delaySec": 0.72
+        },
+        {
+          "id": "b9-modal-bg",
+          "kind": "vector",
+          "name": "Approval modal card background",
+          "layerRole": "component",
+          "groupId": "g-b9-modal",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 20,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.95
+          },
+          "vectorStrokeWidth": 1.4,
+          "x": 68,
+          "y": 50,
+          "z": 10,
+          "widthPct": 34,
+          "heightScale": 1.15,
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.5,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.72,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-mod-brand",
+          "kind": "text",
+          "name": "Modal Wisp header",
+          "layerRole": "component",
+          "groupId": "g-b9-modal-a",
+          "text": "*■* Wisp",
+          "textRole": "monoLabel",
+          "x": 68,
+          "y": 32,
+          "z": 14,
+          "widthPct": 28,
+          "align": "left",
+          "fontSizeMu": 1.8,
+          "fontWeight": 700,
+          "colorTone": "secondary",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.55,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.73,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 3.47,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 3.65,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-mod-title",
+          "kind": "text",
+          "name": "Modal Allow Pom headline",
+          "layerRole": "component",
+          "groupId": "g-b9-modal-a",
+          "text": "Allow Pom to order tulips for / Gran?",
+          "textRole": "subtitle",
+          "x": 68,
+          "y": 41,
+          "z": 14,
+          "widthPct": 28,
+          "align": "left",
+          "fontSizeMu": 2.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.55,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.73,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 3.47,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 3.65,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-mod-desc",
+          "kind": "text",
+          "name": "Modal delivery details",
+          "layerRole": "component",
+          "groupId": "g-b9-modal-a",
+          "text": "Spring tulips · 12 stems / Delivery Friday, 9:00 am",
+          "textRole": "caption",
+          "x": 68,
+          "y": 50,
+          "z": 14,
+          "widthPct": 28,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.55,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.73,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 3.47,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 3.65,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-mod-price",
+          "kind": "metric",
+          "name": "Modal price $38.00 metric",
+          "layerRole": "component",
+          "groupId": "g-b9-modal-a",
+          "metricValue": "$38.00",
+          "metricLabel": "",
+          "countUp": true,
+          "x": 68,
+          "y": 57,
+          "z": 15,
+          "widthPct": 28,
+          "align": "left",
+          "fontSizeMu": 2.8,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.55,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.73,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 3.47,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 3.65,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-btn-allow-bg",
+          "kind": "vector",
+          "name": "Button Allow background",
+          "layerRole": "component",
+          "groupId": "g-b9-allow",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#6347FF"
+          },
+          "x": 61,
+          "y": 64,
+          "z": 14,
+          "widthPct": 13.5,
+          "heightScale": 0.44,
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.6,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.78,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 3.47,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 3.65,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-btn-allow-txt",
+          "kind": "text",
+          "name": "Button Allow label",
+          "layerRole": "component",
+          "groupId": "g-b9-allow",
+          "text": "Allow",
+          "textRole": "monoLabel",
+          "x": 61,
+          "y": 64,
+          "z": 16,
+          "widthPct": 11,
+          "align": "center",
+          "fontSizeMu": 1.8,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.6,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.78,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 3.47,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 3.65,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-btn-deny-bg",
+          "kind": "vector",
+          "name": "Button Deny background",
+          "layerRole": "component",
+          "groupId": "g-b9-deny",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F3F4F6"
+          },
+          "x": 76,
+          "y": 64,
+          "z": 14,
+          "widthPct": 13.5,
+          "heightScale": 0.44,
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.6,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.78,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 3.47,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 3.65,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-btn-deny-txt",
+          "kind": "text",
+          "name": "Button Deny label",
+          "layerRole": "component",
+          "groupId": "g-b9-deny",
+          "text": "Deny",
+          "textRole": "monoLabel",
+          "x": 76,
+          "y": 64,
+          "z": 16,
+          "widthPct": 11,
+          "align": "center",
+          "fontSizeMu": 1.8,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "none",
+          "delaySec": 0,
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 1.6,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 1.78,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k3",
+              "timeSec": 3.47,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "easeIn"
+            },
+            {
+              "id": "k4",
+              "timeSec": 3.65,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b9-approved-txt",
+          "kind": "text",
+          "name": "Approved confirmation",
+          "layerRole": "component",
+          "groupId": "g-b9-approved",
+          "text": "✓ Approved",
+          "textRole": "title",
+          "x": 68,
+          "y": 50,
+          "z": 18,
+          "widthPct": 26,
+          "align": "center",
+          "fontSizeMu": 3.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#16A34A",
+          "entrance": "none",
+          "delaySec": 0,
+          "soundCue": "successChime",
+          "motionKeyframes": [
+            {
+              "id": "k0",
+              "timeSec": 0.0,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "linear"
+            },
+            {
+              "id": "k1",
+              "timeSec": 3.65,
+              "channel": "opacity",
+              "value": 0.0,
+              "easing": "easeOut"
+            },
+            {
+              "id": "k2",
+              "timeSec": 3.81,
+              "channel": "opacity",
+              "value": 1.0,
+              "easing": "linear"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-10",
+      "role": "consequence",
+      "displayName": "Celebration — Order placed with confetti",
+      "durationSec": 2.4,
+      "layout": "solo",
+      "isHero": true,
+      "transitionOut": "blurCrossfade",
+      "voiceoverLine": "So the tulips arrive on time.",
+      "voiceoverDeliveryNote": "Upbeat, joyful relief",
+      "backgroundOverride": {
+        "enabled": true,
+        "stageMood": "brandWash",
+        "family": "shader",
+        "preset": "silkFolds"
+      },
+      "camera": {
+        "preset": "heroTiltReveal",
+        "move": "pushIn",
+        "moveAmount": 0.38,
+        "moveEasing": "easeOut",
+        "focalLengthMm": 35,
+        "aperture": 2.4,
+        "dof": 0.2
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b10-bg-solid",
+          "kind": "vector",
+          "name": "Full-bleed solid ground",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#6347FF"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.4,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b10-hero",
+          "kind": "text",
+          "name": "Headline Order placed",
+          "layerRole": "content",
+          "text": "Order placed.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 15,
+          "z": 18,
+          "widthPct": 72,
+          "align": "center",
+          "fontSizeMu": 7.6,
+          "fontWeight": 900,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "scaleSnapLock",
+          "delaySec": 0.05,
+          "soundCue": "successChime"
+        },
+        {
+          "id": "b10-pill-bg",
+          "kind": "vector",
+          "name": "Pill Order summary background",
+          "layerRole": "component",
+          "groupId": "g-b10-summary",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.22
+          },
+          "x": 50,
+          "y": 25,
+          "z": 12,
+          "widthPct": 38,
+          "heightScale": 0.44,
+          "entrance": "popSpring",
+          "delaySec": 0.25
+        },
+        {
+          "id": "b10-pill-txt",
+          "kind": "text",
+          "name": "Pill Order summary label",
+          "layerRole": "component",
+          "groupId": "g-b10-summary",
+          "text": "Tulips for Gran · Friday, 9:00 am · $38.00",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 25,
+          "z": 14,
+          "widthPct": 35,
+          "align": "center",
+          "fontSizeMu": 1.65,
+          "fontWeight": 600,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "popSpring",
+          "delaySec": 0.27
+        },
+        {
+          "id": "b10-confetti-emitter",
+          "kind": "vector",
+          "name": "Confetti burst anchor",
+          "layerRole": "decoration",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 0.01
+          },
+          "x": 50,
+          "y": 56,
+          "z": 22,
+          "widthPct": 16,
+          "entrance": "none",
+          "delaySec": 0.0,
+          "particleBurst": {
+            "kind": "confetti",
+            "count": 48,
+            "startSec": 0.35,
+            "durationSec": 1.85,
+            "spreadPct": 48,
+            "seed": 2026
+          }
+        },
+        {
+          "id": "b10-pom",
+          "kind": "rig_anchor",
+          "name": "Pom character",
+          "layerRole": "content",
+          "x": 50,
+          "y": 62,
+          "z": 16,
+          "widthPct": 24,
+          "entrance": "slideUp",
+          "delaySec": 0.15,
+          "rig": {
+            "rigId": "pom-wisp",
+            "dimension": "2d",
+            "poseId": "celebrate",
+            "clipId": "cheer",
+            "jointAngles": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": "beat-11",
+      "role": "consequence",
+      "displayName": "Payoff — Incoming call from Gran",
+      "durationSec": 3.3,
+      "layout": "split",
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "And the next call you get is from Gran.",
+      "voiceoverDeliveryNote": "Heartfelt, smiling warmth",
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "panLeft",
+        "moveAmount": 0.25,
+        "moveEasing": "easeInOut",
+        "focalLengthMm": 35,
+        "aperture": 2.8,
+        "dof": 0.15
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b11-bg-base",
+          "kind": "vector",
+          "name": "Warm cream backdrop",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FDF8F5"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.35,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b11-aura-peach",
+          "kind": "vector",
+          "name": "Ambient peach glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FCD5B8",
+                "opacity": 0.52
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 12,
+          "y": 24,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b11-aura-lavender",
+          "kind": "vector",
+          "name": "Ambient periwinkle glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C7D7FF",
+                "opacity": 0.55
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 86,
+          "y": 72,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b11-headline",
+          "kind": "text",
+          "name": "Headline next call from Gran",
+          "layerRole": "content",
+          "text": "And the next call you get is from *Gran*.",
+          "textRole": "title",
+          "x": 50,
+          "y": 11,
+          "z": 18,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 4.4,
+          "fontWeight": 800,
+          "colorTone": "primary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b11-pom",
+          "kind": "rig_anchor",
+          "name": "Pom character",
+          "layerRole": "content",
+          "x": 30,
+          "y": 58,
+          "z": 12,
+          "widthPct": 23,
+          "entrance": "slideUp",
+          "delaySec": 0.1,
+          "rig": {
+            "rigId": "pom-wisp",
+            "dimension": "2d",
+            "poseId": "hold",
+            "clipId": "sway",
+            "jointAngles": {}
+          }
+        },
+        {
+          "id": "b11-bouquet-leaves",
+          "kind": "vector",
+          "name": "Bouquet green leaves",
+          "layerRole": "component",
+          "groupId": "g-b11-bouquet",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 32 54 C 24 42 30 34 42 46 Z M 68 54 C 76 42 70 34 58 46 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#22C55E"
+          },
+          "x": 30,
+          "y": 70,
+          "z": 14,
+          "widthPct": 11,
+          "heightScale": 1.15,
+          "entrance": "slideUp",
+          "delaySec": 0.14
+        },
+        {
+          "id": "b11-bouquet-blooms",
+          "kind": "vector",
+          "name": "Bouquet tulip blooms",
+          "layerRole": "component",
+          "groupId": "g-b11-bouquet",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 24 38 C 24 52 34 54 38 46 L 34 32 L 28 38 Z M 42 26 C 42 44 58 44 58 26 L 54 32 L 50 20 L 46 32 Z M 62 46 C 66 54 76 52 76 38 L 72 38 L 66 32 Z",
+          "vectorFill": {
+            "kind": "linearGradient",
+            "angleDeg": 90,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FB7185",
+                "opacity": 1
+              },
+              {
+                "offset": 0.5,
+                "color": "#F97316",
+                "opacity": 1
+              },
+              {
+                "offset": 1,
+                "color": "#F43F5E",
+                "opacity": 1
+              }
+            ]
+          },
+          "x": 30,
+          "y": 69,
+          "z": 15,
+          "widthPct": 11,
+          "heightScale": 1.15,
+          "entrance": "slideUp",
+          "delaySec": 0.14
+        },
+        {
+          "id": "b11-bouquet-wrap",
+          "kind": "vector",
+          "name": "Bouquet paper cone",
+          "layerRole": "component",
+          "groupId": "g-b11-bouquet",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 22 46 L 78 46 L 50 96 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F3E8D2"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5D3B3",
+            "opacity": 0.9
+          },
+          "vectorStrokeWidth": 1.4,
+          "x": 30,
+          "y": 72,
+          "z": 16,
+          "widthPct": 11,
+          "heightScale": 1.15,
+          "entrance": "slideUp",
+          "delaySec": 0.14
+        },
+        {
+          "id": "b11-deliv-bg",
+          "kind": "vector",
+          "name": "Pill Delivered to Gran background",
+          "layerRole": "component",
+          "groupId": "g-b11-deliv",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#E5E7EB",
+            "opacity": 0.9
+          },
+          "vectorStrokeWidth": 1.2,
+          "x": 29,
+          "y": 89,
+          "z": 16,
+          "widthPct": 22,
+          "heightScale": 0.42,
+          "entrance": "popSpring",
+          "delaySec": 0.65
+        },
+        {
+          "id": "b11-deliv-txt",
+          "kind": "text",
+          "name": "Pill Delivered to Gran label",
+          "layerRole": "component",
+          "groupId": "g-b11-deliv",
+          "text": "✓ Delivered to Gran, from Sam",
+          "textRole": "monoLabel",
+          "x": 29,
+          "y": 89,
+          "z": 18,
+          "widthPct": 20,
+          "align": "center",
+          "fontSizeMu": 1.45,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#15803D",
+          "entrance": "popSpring",
+          "delaySec": 0.67
+        },
+        {
+          "id": "b11-call-bezel",
+          "kind": "vector",
+          "name": "Incoming call phone frame",
+          "layerRole": "component",
+          "groupId": "g-b11-phone",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111318"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#27272A",
+            "opacity": 0.95
+          },
+          "vectorStrokeWidth": 2.4,
+          "x": 73,
+          "y": 56,
+          "z": 8,
+          "widthPct": 22,
+          "heightScale": 1.85,
+          "entrance": "slideUp",
+          "delaySec": 0.25,
+          "soundCue": "notifyBell"
+        },
+        {
+          "id": "b11-call-island",
+          "kind": "vector",
+          "name": "Incoming call dynamic island",
+          "layerRole": "component",
+          "groupId": "g-b11-phone",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 50,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#09090B"
+          },
+          "x": 73,
+          "y": 23,
+          "z": 12,
+          "widthPct": 8,
+          "scale": 0.6,
+          "heightScale": 0.4,
+          "entrance": "slideUp",
+          "delaySec": 0.25
+        },
+        {
+          "id": "b11-call-label",
+          "kind": "text",
+          "name": "Incoming call kicker",
+          "layerRole": "component",
+          "groupId": "g-b11-phone",
+          "text": "Incoming call",
+          "textRole": "caption",
+          "x": 73,
+          "y": 35,
+          "z": 14,
+          "widthPct": 16,
+          "align": "center",
+          "fontSizeMu": 1.6,
+          "fontWeight": 500,
+          "colorTone": "custom",
+          "customColor": "#A1A1AA",
+          "entrance": "slideUp",
+          "delaySec": 0.28
+        },
+        {
+          "id": "b11-call-name",
+          "kind": "text",
+          "name": "Caller Gran name",
+          "layerRole": "component",
+          "groupId": "g-b11-phone",
+          "text": "Gran",
+          "textRole": "title",
+          "x": 73,
+          "y": 42,
+          "z": 14,
+          "widthPct": 16,
+          "align": "center",
+          "fontSizeMu": 3.8,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "slideUp",
+          "delaySec": 0.3
+        },
+        {
+          "id": "b11-heart-ring",
+          "kind": "vector",
+          "name": "Caller heart glow ring",
+          "layerRole": "component",
+          "groupId": "g-b11-phone",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#F43F5E",
+            "opacity": 0.22
+          },
+          "x": 73,
+          "y": 58,
+          "z": 13,
+          "widthPct": 9,
+          "entrance": "popSpring",
+          "delaySec": 0.4,
+          "loopMotion": "pulseBreath",
+          "loopSpeed": 1.1
+        },
+        {
+          "id": "b11-heart-icon",
+          "kind": "vector",
+          "name": "Caller pink heart",
+          "layerRole": "component",
+          "groupId": "g-b11-phone",
+          "vectorPrimitive": "heart",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FB7185"
+          },
+          "x": 73,
+          "y": 58,
+          "z": 15,
+          "widthPct": 8,
+          "scale": 0.45,
+          "entrance": "popSpring",
+          "delaySec": 0.42,
+          "loopMotion": "pulseBreath",
+          "loopSpeed": 1.1
+        },
+        {
+          "id": "b11-call-decline",
+          "kind": "vector",
+          "name": "Call decline button",
+          "layerRole": "component",
+          "groupId": "g-b11-phone",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#EF4444"
+          },
+          "x": 69,
+          "y": 79,
+          "z": 14,
+          "widthPct": 8,
+          "scale": 0.56,
+          "entrance": "popSpring",
+          "delaySec": 0.45
+        },
+        {
+          "id": "b11-call-accept",
+          "kind": "vector",
+          "name": "Call accept button",
+          "layerRole": "component",
+          "groupId": "g-b11-phone",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#22C55E"
+          },
+          "x": 77,
+          "y": 79,
+          "z": 14,
+          "widthPct": 8,
+          "scale": 0.56,
+          "entrance": "popSpring",
+          "delaySec": 0.48,
+          "loopMotion": "pulseBreath",
+          "loopSpeed": 1.2
+        }
+      ]
+    },
+    {
+      "id": "beat-12",
+      "role": "cta",
+      "displayName": "CTA — Get Wisp on App Store and Google Play",
+      "durationSec": 3.8,
+      "layout": "cta",
+      "isHero": true,
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "Get Wisp on the App Store and Google Play.",
+      "voiceoverDeliveryNote": "Warm, inviting closing CTA",
+      "camera": {
+        "preset": "heroTiltReveal",
+        "move": "pullOut",
+        "moveAmount": 0.32,
+        "moveEasing": "easeOut",
+        "focalLengthMm": 35,
+        "aperture": 2.4,
+        "dof": 0.2
+      },
+      "staggerMode": "manual",
+      "layers": [
+        {
+          "id": "b12-bg-base",
+          "kind": "vector",
+          "name": "Warm cream backdrop",
+          "layerRole": "background",
+          "vectorPrimitive": "rectangle",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FDF8F5"
+          },
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 96,
+          "scale": 1.35,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b12-aura-peach",
+          "kind": "vector",
+          "name": "Ambient peach glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FCD5B8",
+                "opacity": 0.52
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 16,
+          "y": 22,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b12-aura-lavender",
+          "kind": "vector",
+          "name": "Ambient periwinkle glow",
+          "layerRole": "background",
+          "vectorPrimitive": "circle",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C7D7FF",
+                "opacity": 0.55
+              },
+              {
+                "offset": 1,
+                "color": "#FDF8F5",
+                "opacity": 0.0
+              }
+            ]
+          },
+          "x": 82,
+          "y": 74,
+          "z": -30,
+          "widthPct": 62,
+          "scale": 1.1,
+          "entrance": "none",
+          "delaySec": 0
+        },
+        {
+          "id": "b12-wisp-icon-bg",
+          "kind": "vector",
+          "name": "Wisp icon tile",
+          "layerRole": "component",
+          "groupId": "g-b12-wisp-icon",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 24,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#6347FF"
+          },
+          "x": 12,
+          "y": 35,
+          "z": 14,
+          "widthPct": 8,
+          "scale": 0.85,
+          "entrance": "popSpring",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b12-wisp-icon-star",
+          "kind": "vector",
+          "name": "Wisp sparkle star",
+          "layerRole": "component",
+          "groupId": "g-b12-wisp-icon",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 100 100",
+          "vectorPathData": "M 50 14 C 52 38 62 48 86 50 C 62 52 52 62 50 86 C 48 62 38 52 14 50 C 38 48 48 38 50 14 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "x": 12,
+          "y": 35,
+          "z": 16,
+          "widthPct": 8,
+          "scale": 0.52,
+          "entrance": "popSpring",
+          "delaySec": 0.05
+        },
+        {
+          "id": "b12-brand",
+          "kind": "text",
+          "name": "Wisp wordmark",
+          "layerRole": "content",
+          "text": "Wisp",
+          "textRole": "hero",
+          "x": 30,
+          "y": 35,
+          "z": 16,
+          "widthPct": 28,
+          "align": "left",
+          "fontSizeMu": 8.4,
+          "fontWeight": 900,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "delaySec": 0.1
+        },
+        {
+          "id": "b12-sub",
+          "kind": "text",
+          "name": "Store CTA subtitle",
+          "layerRole": "content",
+          "text": "Get Wisp on the App Store / and Google Play.",
+          "textRole": "subtitle",
+          "x": 28,
+          "y": 51,
+          "z": 16,
+          "widthPct": 39,
+          "align": "left",
+          "fontSizeMu": 2.9,
+          "fontWeight": 500,
+          "colorTone": "secondary",
+          "entrance": "wordBlurRise",
+          "delaySec": 0.25
+        },
+        {
+          "id": "b12-appstore-bg",
+          "kind": "vector",
+          "name": "Button App Store background",
+          "layerRole": "component",
+          "groupId": "g-b12-appstore",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111318"
+          },
+          "x": 14,
+          "y": 64,
+          "z": 14,
+          "widthPct": 11,
+          "heightScale": 0.44,
+          "entrance": "popSpring",
+          "delaySec": 0.45
+        },
+        {
+          "id": "b12-appstore-txt",
+          "kind": "text",
+          "name": "Button App Store label",
+          "layerRole": "component",
+          "groupId": "g-b12-appstore",
+          "text": "App Store",
+          "textRole": "monoLabel",
+          "x": 14,
+          "y": 64,
+          "z": 16,
+          "widthPct": 9.5,
+          "align": "center",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "popSpring",
+          "delaySec": 0.47
+        },
+        {
+          "id": "b12-gplay-bg",
+          "kind": "vector",
+          "name": "Button Google Play background",
+          "layerRole": "component",
+          "groupId": "g-b12-gplay",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#111318"
+          },
+          "x": 27,
+          "y": 64,
+          "z": 14,
+          "widthPct": 12,
+          "heightScale": 0.44,
+          "entrance": "popSpring",
+          "delaySec": 0.55
+        },
+        {
+          "id": "b12-gplay-txt",
+          "kind": "text",
+          "name": "Button Google Play label",
+          "layerRole": "component",
+          "groupId": "g-b12-gplay",
+          "text": "Google Play",
+          "textRole": "monoLabel",
+          "x": 27,
+          "y": 64,
+          "z": 16,
+          "widthPct": 10.5,
+          "align": "center",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "popSpring",
+          "delaySec": 0.57
+        },
+        {
+          "id": "b12-pom",
+          "kind": "rig_anchor",
+          "name": "Pom character",
+          "layerRole": "content",
+          "x": 74,
+          "y": 60,
+          "z": 14,
+          "widthPct": 25,
+          "entrance": "popSpring",
+          "delaySec": 0.18,
+          "rig": {
+            "rigId": "pom-wisp",
+            "dimension": "2d",
+            "poseId": "wave",
+            "clipId": "wave-loop",
+            "jointAngles": {}
+          }
+        }
+      ]
+    }
+  ]
+}

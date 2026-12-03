@@ -1,0 +1,360 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import type { Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../types/motionDoc';
+import { createStudio3DMaterial } from './materials3d';
+
+const ICON_DRAWINGS: Record<string, { paths: string[]; fill?: boolean }> = {
+  'lucide:send': { paths: ['M22 2 11 13', 'M22 2 15 22 11 13 2 9 22 2'] },
+  'lucide:check': { paths: ['M20 6 9 17 4 12'] },
+  'lucide:trending-up': { paths: ['M3 17 9 11 13 15 21 7', 'M15 7h6v6'] },
+  'lucide:sparkles': { paths: ['M12 3 13.8 9.2 20 11 13.8 12.8 12 19 10.2 12.8 4 11 10.2 9.2 12 3', 'M19 16v5', 'M16.5 18.5h5'] },
+  'lucide:arrow-right': { paths: ['M5 12h14', 'm12 5 7 7-7 7'] },
+  'brand:solana': { fill: true, paths: ['M5 6h14l-3 3H2z', 'M5 11h14l-3 3H2z', 'M5 16h14l-3 3H2z'] },
+  'brand:ethereum': { fill: true, paths: ['M12 2 4.5 12 12 16 19.5 12z', 'M12 22 4.5 13.5 12 17.5 19.5 13.5z'] },
+};
+
+interface PrimitiveDimensions { width: number; height: number; depth: number }
+interface SwarmInstanceMesh { mesh: THREE.InstancedMesh; indices: number[] }
+interface VoxelSwarmData {
+  count: number;
+  meshes: SwarmInstanceMesh[];
+  shape: StageLayer['particleShape3d'];
+  targetShape: Primitive3DShape;
+  formation: StageLayer['swarmFormation'];
+  seed: number;
+}
+
+function getPrimitiveDimensions(shape: Primitive3DShape): PrimitiveDimensions {
+  switch (shape) {
+    case 'phone': return { width: 0.96, height: 1.76, depth: 0.16 };
+    case 'coin': return { width: 1.72, height: 1.72, depth: 0.22 };
+    case 'plane': return { width: 1.65, height: 1.65, depth: 0.015 };
+    case 'cylinder': return { width: 1.58, height: 1.46, depth: 1.58 };
+    case 'torus': return { width: 1.55, height: 1.55, depth: 0.38 };
+    case 'capsule': return { width: 1.16, height: 1.85, depth: 1.16 };
+    case 'sphere': return { width: 1.68, height: 1.68, depth: 1.68 };
+    case 'roundedCube': return { width: 1.68, height: 1.68, depth: 1.68 };
+  }
+}
+
+function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number): THREE.BufferGeometry {
+  switch (shape) {
+    case 'roundedCube':
+      return new RoundedBoxGeometry(1.68, 1.68, 1.68, 5, Math.min(0.6, Math.max(0.001, bevelRadius)));
+    case 'sphere': return new THREE.SphereGeometry(0.84, 40, 28);
+    case 'cylinder': return new THREE.CylinderGeometry(0.78, 0.78, 1.46, 48, 1, false);
+    case 'coin': {
+      const geometry = new THREE.CylinderGeometry(0.86, 0.86, 0.22, 64, 1, false);
+      geometry.rotateX(Math.PI / 2);
+      return geometry;
+    }
+    case 'torus': return new THREE.TorusGeometry(0.61, 0.17, 18, 56);
+    case 'capsule': return new THREE.CapsuleGeometry(0.52, 0.78, 8, 32);
+    case 'plane': return new THREE.PlaneGeometry(1.65, 1.65);
+    case 'phone': return new RoundedBoxGeometry(0.96, 1.76, 0.16, 6, 0.1);
+  }
+}
+
+function createPrimitiveSurfaceMaterial(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): THREE.Material {
+  const material = createStudio3DMaterial({
+    preset: layer.material3d,
+    colorHex: layer.primitiveColor,
+    opacity: layer.opacity,
+    silhouetteState,
+  });
+  if (material instanceof THREE.MeshPhysicalMaterial) {
+    material.emissive.set(layer.emissiveColor);
+    material.emissiveIntensity = layer.emissiveIntensity;
+    if (layer.transmission > 0) {
+      material.transmission = layer.transmission;
+      material.transparent = true;
+      material.opacity = Math.max(0, Math.min(1, layer.opacity));
+      material.thickness = 0.7;
+      material.ior = 1.45;
+    }
+  }
+  return material;
+}
+
+function createDecalTexture(decal: Primitive3DFaceDecal): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  if (decal.backgroundColor) {
+    ctx.fillStyle = decal.backgroundColor;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  if (decal.kind === 'text' && decal.text) {
+    const targetSize = 300 * decal.scale;
+    let fontSize = Math.max(24, targetSize);
+    ctx.font = `800 ${fontSize}px system-ui, sans-serif`;
+    while (ctx.measureText(decal.text).width > 440 * decal.scale && fontSize > 22) {
+      fontSize -= 4;
+      ctx.font = `800 ${fontSize}px system-ui, sans-serif`;
+    }
+    ctx.fillStyle = decal.color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(decal.text, 256, 256, 440 * decal.scale);
+  } else if (decal.kind === 'icon' && decal.iconSlug) {
+    if (decal.iconSlug === 'brand:usdc') {
+      const r = 154 * decal.scale;
+      ctx.strokeStyle = decal.color;
+      ctx.lineWidth = Math.max(10, 24 * decal.scale);
+      ctx.beginPath();
+      ctx.arc(256, 256, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = decal.color;
+      ctx.font = `800 ${Math.round(210 * decal.scale)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('$', 256, 260);
+    } else {
+      const icon = ICON_DRAWINGS[decal.iconSlug];
+      if (!icon || typeof Path2D === 'undefined') return null;
+      const paths = icon.paths.map((path) => new Path2D(path));
+      ctx.save();
+      ctx.translate(256 - 12 * 14 * decal.scale, 256 - 12 * 14 * decal.scale);
+      ctx.scale(14 * decal.scale, 14 * decal.scale);
+      ctx.fillStyle = decal.color;
+      ctx.strokeStyle = decal.color;
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const path of paths) icon.fill ? ctx.fill(path) : ctx.stroke(path);
+      ctx.restore();
+    }
+  } else if (decal.kind === 'path' && decal.pathData && typeof Path2D !== 'undefined') {
+    const path = new Path2D(decal.pathData);
+    ctx.save();
+    ctx.translate(256, 256);
+    const unit = 4.3 * decal.scale;
+    ctx.scale(unit, unit);
+    ctx.translate(-50, -50);
+    ctx.fillStyle = decal.color;
+    ctx.fill(path);
+    ctx.restore();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function addFaceDecal(pivot: THREE.Group, shape: Primitive3DShape, face: string, decal: Primitive3DFaceDecal, opacity: number): void {
+  const texture = createDecalTexture(decal);
+  if (!texture) return;
+  const d = getPrimitiveDimensions(shape);
+  const overlayMaterial = new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  let width = d.width * 0.78;
+  let height = d.height * 0.78;
+  const position = new THREE.Vector3();
+  const rotation = new THREE.Euler();
+  const lift = 0.012;
+  if (face === 'front') position.z = d.depth / 2 + lift;
+  else if (face === 'back') { position.z = -d.depth / 2 - lift; rotation.y = Math.PI; }
+  else if (face === 'right') { position.x = d.width / 2 + lift; rotation.y = Math.PI / 2; width = d.depth * 0.76; }
+  else if (face === 'left') { position.x = -d.width / 2 - lift; rotation.y = -Math.PI / 2; width = d.depth * 0.76; }
+  else if (face === 'top') { position.y = d.height / 2 + lift; rotation.x = -Math.PI / 2; height = d.depth * 0.76; }
+  else if (face === 'bottom') { position.y = -d.height / 2 - lift; rotation.x = Math.PI / 2; height = d.depth * 0.76; }
+  const decalMesh = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(0.04, width * 0.9), Math.max(0.04, height * 0.9)), overlayMaterial);
+  decalMesh.position.copy(position);
+  decalMesh.rotation.copy(rotation);
+  decalMesh.renderOrder = 2;
+  pivot.add(decalMesh);
+}
+
+function particleGeometry(shape: StageLayer['particleShape3d']): THREE.BufferGeometry {
+  if (shape === 'sphere') return new THREE.SphereGeometry(0.064, 10, 8);
+  if (shape === 'coin') {
+    const geometry = new THREE.CylinderGeometry(0.075, 0.075, 0.035, 12, 1, false);
+    geometry.rotateX(Math.PI / 2);
+    return geometry;
+  }
+  return new THREE.BoxGeometry(0.12, 0.12, 0.12);
+}
+
+function seededUnit(seed: number, i: number, channel: number): number {
+  let value = (seed + Math.imul(i + 1, 0x9e3779b1) + Math.imul(channel + 1, 0x85ebca6b)) | 0;
+  value ^= value >>> 16;
+  value = Math.imul(value, 0x7feb352d);
+  value ^= value >>> 15;
+  value = Math.imul(value, 0x846ca68b);
+  value ^= value >>> 16;
+  return (value >>> 0) / 4294967296;
+}
+
+type Vec3Tuple = [number, number, number];
+function sphericalPoint(i: number, count: number, radius = 0.86): Vec3Tuple {
+  const y = 1 - ((i + 0.5) / count) * 2;
+  const r = Math.sqrt(Math.max(0, 1 - y * y));
+  const theta = Math.PI * (3 - Math.sqrt(5)) * i;
+  return [Math.cos(theta) * r * radius, y * radius, Math.sin(theta) * r * radius];
+}
+
+function targetPoint(shape: Primitive3DShape, i: number, count: number, seed: number): Vec3Tuple {
+  if (shape === 'sphere' || shape === 'roundedCube') {
+    if (shape === 'sphere') return sphericalPoint(i, count, 0.82);
+    return [
+      (seededUnit(seed, i, 1) - 0.5) * 1.42,
+      (seededUnit(seed, i, 2) - 0.5) * 1.42,
+      (seededUnit(seed, i, 3) - 0.5) * 1.42,
+    ];
+  }
+  if (shape === 'coin' || shape === 'cylinder') {
+    const p = sphericalPoint(i, count, 0.8);
+    return [p[0], p[1], (seededUnit(seed, i, 4) - 0.5) * 0.12];
+  }
+  if (shape === 'phone') return [(seededUnit(seed, i, 1) - 0.5) * 0.76, (seededUnit(seed, i, 2) - 0.5) * 1.5, (seededUnit(seed, i, 3) - 0.5) * 0.06];
+  if (shape === 'torus') {
+    const angle = (i / count) * Math.PI * 2;
+    const around = seededUnit(seed, i, 2) * Math.PI * 2;
+    const ring = 0.58 + Math.cos(around) * 0.12;
+    return [Math.cos(angle) * ring, Math.sin(around) * 0.12, Math.sin(angle) * ring];
+  }
+  if (shape === 'capsule') return [(seededUnit(seed, i, 1) - 0.5) * 0.7, (seededUnit(seed, i, 2) - 0.5) * 1.5, (seededUnit(seed, i, 3) - 0.5) * 0.7];
+  return [(seededUnit(seed, i, 1) - 0.5) * 1.4, (seededUnit(seed, i, 2) - 0.5) * 1.4, 0];
+}
+
+function sourcePoint(formation: StageLayer['swarmFormation'], i: number, count: number, timeSec: number, progress: number, seed: number): Vec3Tuple {
+  if (formation === 'grid') {
+    const side = Math.ceil(Math.cbrt(count));
+    const a = i % side; const b = Math.floor(i / side) % side; const c = Math.floor(i / (side * side));
+    const step = 1.8 / Math.max(1, side - 1);
+    return [a * step - 0.9, b * step - 0.9, c * step - 0.9];
+  }
+  if (formation === 'sphere') return sphericalPoint(i, count, 0.88);
+  if (formation === 'vortex') {
+    const angle = i * 2.399963 + timeSec * 1.4;
+    const radius = 0.22 + 0.58 * ((i % 29) / 28);
+    return [Math.cos(angle) * radius, ((i % 31) / 30 - 0.5) * 1.5, Math.sin(angle) * radius];
+  }
+  if (formation === 'explode') {
+    const p = sphericalPoint(i, count, 0.3 + progress * 1.3);
+    return [p[0], p[1], p[2]];
+  }
+  const x = (i / Math.max(1, count - 1) - 0.5) * 2.25;
+  const y = Math.sin(i * 0.43 + timeSec * 1.8) * 0.24;
+  const z = Math.cos(i * 0.21 + timeSec * 0.72) * 0.42 + (seededUnit(seed, i, 9) - 0.5) * 0.16;
+  return [x, y, z];
+}
+
+function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'): VoxelSwarmData {
+  const count = layer.particleCount;
+  const geometry = particleGeometry(layer.particleShape3d);
+  const palette = layer.particlePalette.length ? layer.particlePalette : ['#84CC16', '#8B5CF6'];
+  const seed = layer.vectorSeed || 1;
+  const meshes: SwarmInstanceMesh[] = [];
+  for (let colorIndex = 0; colorIndex < palette.length; colorIndex++) {
+    const indices = Array.from({ length: count }, (_, i) => i).filter((i) => i % palette.length === colorIndex);
+    if (!indices.length) continue;
+    const color = palette[colorIndex];
+    const material = createStudio3DMaterial({ preset: layer.material3d, colorHex: color, opacity: layer.opacity, silhouetteState });
+    if (material instanceof THREE.MeshPhysicalMaterial) {
+      material.emissive.set(color);
+      material.emissiveIntensity = 0.16;
+    }
+    const mesh = new THREE.InstancedMesh(geometry, material, indices.length);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
+    mesh.receiveShadow = layer.castShadow3d;
+    mesh.userData.swarmIndices = indices;
+    meshes.push({ mesh, indices });
+    pivot.add(mesh);
+  }
+  return { count, meshes, shape: layer.particleShape3d, targetShape: layer.swarmTargetShape, formation: layer.swarmFormation, seed };
+}
+
+function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number): void {
+  const data = group.userData.voxelSwarm as VoxelSwarmData | undefined;
+  if (!data) return;
+  const progress = Math.max(0, Math.min(1, layer.formationProgress));
+  const mixToTarget = layer.swarmFormation === 'coalesceToTarget';
+  const sourceFormation = mixToTarget ? 'wave' : layer.swarmFormation;
+  const matrix = new THREE.Matrix4();
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  const euler = new THREE.Euler();
+  for (const set of data.meshes) {
+    set.indices.forEach((index, localIndex) => {
+      const source = sourcePoint(sourceFormation, index, data.count, timeSec, progress, data.seed);
+      const target = targetPoint(data.targetShape, index, data.count, data.seed);
+      const mix = mixToTarget ? progress : 0;
+      position.set(
+        source[0] + (target[0] - source[0]) * mix,
+        source[1] + (target[1] - source[1]) * mix,
+        source[2] + (target[2] - source[2]) * mix,
+      );
+      const baseSize = 0.65 + seededUnit(data.seed, index, 5) * 0.72;
+      const wobble = sourceFormation === 'wave' && !mixToTarget ? 0.84 + Math.sin(timeSec * 3.2 + index) * 0.16 : 1;
+      scale.setScalar(baseSize * wobble);
+      euler.set(timeSec * 0.7 + seededUnit(data.seed, index, 6) * Math.PI, timeSec * 0.5, seededUnit(data.seed, index, 7) * Math.PI);
+      quaternion.setFromEuler(euler);
+      matrix.compose(position, quaternion, scale);
+      set.mesh.setMatrixAt(localIndex, matrix);
+    });
+    set.mesh.instanceMatrix.needsUpdate = true;
+    set.mesh.computeBoundingSphere();
+  }
+}
+
+export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): string {
+  return JSON.stringify([
+    layer.assembly3d, layer.primitiveShape, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
+    layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.faceDecals,
+    layer.particleCount, layer.particleShape3d, layer.particlePalette, layer.swarmFormation,
+    layer.swarmTargetShape, layer.vectorSeed,
+  ]);
+}
+
+/** Creates a stage/export-identical local group. The caller owns position, scale and camera transform. */
+export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): THREE.Group {
+  const root = new THREE.Group();
+  const pivot = new THREE.Group();
+  pivot.name = 'procedural-foreground-pivot';
+  root.add(pivot);
+  if (layer.assembly3d === 'Primitive3D') {
+    const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius);
+    const mesh = new THREE.Mesh(geometry, createPrimitiveSurfaceMaterial(layer, silhouetteState));
+    mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
+    mesh.receiveShadow = layer.castShadow3d;
+    pivot.add(mesh);
+    for (const [face, decal] of Object.entries(layer.faceDecals ?? {})) addFaceDecal(pivot, layer.primitiveShape, face, decal, layer.opacity);
+    root.userData.proceduralKind = 'Primitive3D';
+  } else if (layer.assembly3d === 'VoxelSwarm3D') {
+    root.userData.voxelSwarm = makeVoxelSwarm(layer, pivot, silhouetteState);
+    root.userData.proceduralKind = 'VoxelSwarm3D';
+  }
+  return root;
+}
+
+/** Dispose only resources owned by a procedural foreground group (never shared env maps). */
+export function disposeProceduralForegroundGroup(group: THREE.Group): void {
+  group.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry.dispose();
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      const map = (material as THREE.MeshBasicMaterial).map;
+      if (map instanceof THREE.CanvasTexture) map.dispose();
+      material.dispose();
+    }
+  });
+}
+
+/** Deterministic local-time update; safe for random seeks and offscreen export. */
+export function updateProceduralForegroundGroup(group: THREE.Group, layer: StageLayer, localTimeSec: number): void {
+  const pivot = group.getObjectByName('procedural-foreground-pivot');
+  if (!pivot) return;
+  pivot.rotation.y = localTimeSec * layer.spinSpeed;
+  if (layer.assembly3d === 'VoxelSwarm3D') updateVoxelSwarm(group, layer, localTimeSec);
+}

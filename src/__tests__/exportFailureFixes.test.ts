@@ -8,7 +8,7 @@ import { motionDocSchema, type MotionDoc } from '../types/motionDoc';
  * ("EXPORT FAILURE DIAGNOSIS - v0.07.97 Wisp Build Attempts.md"):
  * the owner's Wisp replication prompt failed twice — (1) a complete film was
  * rejected wholesale for missing the 32s total; (2) a single layer with
- * widthPct < 8 surfaced as a raw Zod JSON dump; (3) truncated streams were
+ * sub-0.5 widthPct surfaced as a raw Zod JSON dump; (3) truncated streams were
  * discarded in full. These tests pin the salvage behaviour.
  */
 
@@ -62,22 +62,22 @@ describe('F1 — duration salvage (flight entry 1: complete film, wrong total)',
 
 describe('F3 — human-readable rejections (flight entry 2: raw Zod dump)', () => {
   it('translates a stringified Zod issues array into plain language', () => {
-    const raw = '[\n  {\n    "code": "too_small",\n    "minimum": 8,\n    "type": "number",\n    "inclusive": true,\n    "exact": false,\n    "message": "Number must be greater than or equal to 8",\n    "path": [\n      "widthPct"\n    ]\n  }\n]';
+    const raw = '[\n  {\n    "code": "too_small",\n    "minimum": 0.5,\n    "type": "number",\n    "inclusive": true,\n    "exact": false,\n    "message": "Number must be greater than or equal to 0.5",\n    "path": [\n      "widthPct"\n    ]\n  }\n]';
     const human = humanizeRejection(raw);
     expect(human).not.toContain('"code"');
     expect(human).not.toContain('too_small');
     expect(human).toContain('widthPct');
-    expect(human).toContain('8');
+    expect(human).toContain('0.5');
   });
 
   it('never returns JSON braces for schema-ish input', () => {
-    const human = humanizeRejection('Invalid layer b1-x: widthPct: Number must be greater than or equal to 8');
+    const human = humanizeRejection('Invalid layer b1-x: widthPct: Number must be greater than or equal to 0.5');
     expect(human).not.toMatch(/[{}[\]]/);
   });
 
   it('near-miss numerics are normalized by the layer dialect, not rejected', () => {
-    const normalized = normalizeLayerDialect({ id: 'x', kind: 'vector', widthPct: 7.4, x: 200, opacity: 1.4 }) as { widthPct: number; x: number; opacity: number };
-    expect(normalized.widthPct).toBe(8);
+    const normalized = normalizeLayerDialect({ id: 'x', kind: 'vector', widthPct: 0.1, x: 200, opacity: 1.4 }) as { widthPct: number; x: number; opacity: number };
+    expect(normalized.widthPct).toBe(0.5);
     expect(normalized.x).toBe(130);
     expect(normalized.opacity).toBe(1);
   });

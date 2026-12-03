@@ -1,4 +1,4 @@
-import { rigDefinitionSchema, stageLayerSchema, type MotionDoc, type RigDefinition, type StageLayer } from '../types/motionDoc';
+import { aspectRatioValue, rigDefinitionSchema, stageLayerSchema, type AspectRatio, type MotionDoc, type RigDefinition, type StageLayer } from '../types/motionDoc';
 import { applyMotionEasing } from '../stage/motionEvaluator';
 
 /**
@@ -21,6 +21,7 @@ export interface RigBuildOptions {
   x?: number;
   y?: number;
   widthPct?: number;
+  aspectRatio?: AspectRatio;
   dimension?: '2d' | '3d';
   poseId?: string;
   clipId?: string;
@@ -227,10 +228,10 @@ function quadruped(): RigDefinition {
 
 /**
  * Phase 9 (Prop Cinema): glossy hero props are RIGS TOO — single-skeleton
- * object rigs (root joint + bound parts), per the codebase rule that built-in
- * 3D catalog assemblies are retired from new authoring. Unrigged in spirit
- * (one root joint), posable via transform-3D keyframes on the anchor, glossy
- * via the studio material system. PROP_RIG_IDS is the trait-scoring set.
+ * object rigs (root joint + bound parts). They remain a distinct, articulated
+ * option alongside the bounded Primitive3D and VoxelSwarm3D assemblies. Unrigged
+ * in spirit (one root joint), posable via transform-3D keyframes on the anchor,
+ * glossy via the studio material system. PROP_RIG_IDS is the trait-scoring set.
  */
 export const PROP_RIG_IDS = ['gloss-tile', 'gloss-coin', 'gloss-card', 'phone-hero', 'jelly-stack'];
 
@@ -465,7 +466,9 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
 
   const baseAngles = evaluateRigJointAngles(def, { poseId: o.poseId, jointAngles: o.jointAngles }, 0);
   const fk = rigForwardKinematics(def, baseAngles);
-  const toStage = (rigX: number, rigY: number) => ({ x: o.x + (rigX / 100) * o.widthPct, y: o.y + (rigY / 100) * o.widthPct });
+  const stageAspect = raw.aspectRatio ? aspectRatioValue(raw.aspectRatio) : 1;
+  // Rig units are square pixels anchored to the rig's width, not equal stage percentages.
+  const toStage = (rigX: number, rigY: number) => ({ x: o.x + (rigX / 100) * o.widthPct, y: o.y + (rigY / 100) * o.widthPct * stageAspect });
   const anchorIdFor = (jointId: string) => {
     const joint = def.joints.find((j) => j.id === jointId);
     if (!joint?.parentId) return `${prefix}-root`;
@@ -488,7 +491,7 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
       : undefined;
     layers.push(vec({
       id: `${prefix}-j-${joint.id}`, kind: 'rig_joint', name: `${o.name} ${joint.id}`, groupId,
-      x: pos.x, y: pos.y, z: o.z, widthPct: 8, heightScale: 0.4,
+      x: pos.x, y: pos.y, z: o.z, widthPct: 0.5, heightScale: 0.1,
       entrance: 'none', delaySec: o.delaySec, ...timing,
       rotationDeg: Number(((joint.restRotDeg ?? 0) + (baseAngles[joint.id] ?? 0)).toFixed(2)),
       parentLayerId: joint.parentId === def.joints.find((j) => !j.parentId)?.id ? `${prefix}-root` : `${prefix}-j-${joint.parentId}`,
@@ -509,8 +512,8 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
     const isBodyBlob = part.id === 'bodyPart' && part.shape2d === 'blob';
     layers.push(vec({
       id: `${prefix}-p-${part.id}`, kind: 'rig_part', name: `${o.name} ${part.id}`, groupId,
-      x: pos.x, y: pos.y, z: o.z + (zOrder[part.id] ?? 4), widthPct: Math.max(8, (o.widthPct * part.sizePct) / 100),
-      heightScale: Math.max(0.4, part.heightScale), rotationDeg: Number((jointNode.rot + (part.restRotDeg ?? 0)).toFixed(2)),
+      x: pos.x, y: pos.y, z: o.z + (zOrder[part.id] ?? 4), widthPct: Math.max(0.5, (o.widthPct * part.sizePct) / 100),
+      heightScale: Math.max(0.1, part.heightScale), rotationDeg: Number((jointNode.rot + (part.restRotDeg ?? 0)).toFixed(2)),
       entrance: 'none', delaySec: o.delaySec, ...timing,
       parentLayerId: anchorIdFor(part.jointId), parentFollow: { rotation: true, scale: true },
       rigPartId: part.id, rigJointId: part.jointId, rig: { rigId: def.id, dimension: '2d', jointAngles: {} },

@@ -143,9 +143,11 @@ describe('Milestone 5.3 — "The Longest War in Human History" Starter Template 
     expect(healed).toEqual(brokenDoc); expect(afterQa.checks.some((c) => c.category === 'spatial' && c.severity === 'warn')).toBe(true);
   });
 
-  it('allows only human-uploaded GLB layers, not the retired foreground catalog', () => {
+  it('allows supported foreground assemblies and GLB layers while rejecting retired catalog names', () => {
     expect(() => stageLayerSchema.parse({ id: 'legacy', kind: 'model3d', assembly3d: 'Vault3DSafe' })).toThrow();
     expect(stageLayerSchema.parse({ id: 'owner-glb', kind: 'model3d', assembly3d: 'CustomGlb' }).assembly3d).toBe('CustomGlb');
+    expect(stageLayerSchema.parse({ id: 'primitive', kind: 'model3d', assembly3d: 'Primitive3D' }).assembly3d).toBe('Primitive3D');
+    expect(stageLayerSchema.parse({ id: 'swarm', kind: 'model3d', assembly3d: 'VoxelSwarm3D' }).assembly3d).toBe('VoxelSwarm3D');
     expect(STARTER_TEMPLATES.every((template) => template.doc.beats.every((beat) => beat.layers.every((layer) => layer.kind !== 'model3d')))).toBe(true);
   });
 });

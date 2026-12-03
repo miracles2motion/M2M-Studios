@@ -221,7 +221,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const accent2 = palette.fgAccent2;
   const trackBg = palette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(11,13,20,0.08)';
   const radius = mu * (isLandscapeCanvas ? 2.3 : 2.8);
-  const hMul = clamp(heightScale, 0.45, 2.8) * vDensity;
+  const hMul = clamp(heightScale, 0.1, 2.8) * vDensity;
 
   const baseFontPx = Math.max(10.5, mu * (isLandscapeCanvas ? 2.55 : 2.85));
 

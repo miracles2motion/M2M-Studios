@@ -330,7 +330,7 @@ export function estimateLayerVisualHeightPct(layer: StageLayer, aspectRatio: Asp
   const minDim = Math.min(dims.width, dims.height);
   // 1 mu = min(w, h) / 100 px -> as % of stage height = (min(w, h) / height)%
   const muPctOfHeight = minDim / dims.height;
-  const hScale = Math.max(0.45, Math.min(2.8, layer.heightScale ?? 1));
+  const hScale = Math.max(0.1, Math.min(2.8, layer.heightScale ?? 1));
   const scale = Math.max(0.3, Math.min(3.2, layer.scale ?? 1));
 
   let heightMu = 12;
@@ -1357,7 +1357,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   addLayerToSelectedBeat: (layerInit) => {
     const proj = get().activeProject;
     if (!proj) return null;
-    if (isRetiredAsset(layerInit)) { set({ vectorError: 'Built-in 3D objects are retired. Upload your own GLB or draw original vector artwork.' }); return null; }
+    if (isRetiredAsset(layerInit)) { set({ vectorError: 'Unsupported 3D assembly. Add a procedural primitive, voxel swarm, supported rig, or upload your own GLB.' }); return null; }
     const beatId = get().selectedBeatId ?? proj.doc.beats[0]?.id;
     const beat = proj.doc.beats.find((b) => b.id === beatId);
     if (!beat) return null;
@@ -1418,7 +1418,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const layerId = get().selectedLayerId;
     if (!proj || !beatId || !layerId) return;
     const original = proj.doc.beats.find((beat) => beat.id === beatId)?.layers.find((layer) => layer.id === layerId);
-    if (original && isRetiredAsset({ ...original, ...patch }) && (patch.assembly3d !== undefined && patch.assembly3d !== original.assembly3d || patch.widgetKind !== undefined && patch.widgetKind !== original.widgetKind)) { set({ vectorError: 'Retired catalog assets cannot be selected for new artwork. Upload your own model.' }); return; }
+    if (original && isRetiredAsset({ ...original, ...patch }) && (patch.assembly3d !== undefined && patch.assembly3d !== original.assembly3d || patch.widgetKind !== undefined && patch.widgetKind !== original.widgetKind)) { set({ vectorError: 'Unsupported 3D assemblies cannot be selected for new artwork. Use a procedural primitive/swarm or an uploaded model.' }); return; }
 
     const multiIds = get().selectedLayerIds;
     const applyToMulti =

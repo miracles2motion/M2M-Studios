@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Overview for AI Assistants — M2M Studio</title>
-<meta name="description" content="M2M Studio — Overview for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.08.32). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.08.32" />
+<meta name="description" content="M2M Studio — Overview for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.08.33). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.08.33" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-overview.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Overview for AI Assistants</h1>
-<p><strong>M2M AI Guide v0.08.32</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-overview.txt">/docs/m2m-overview.txt</a></p>
+<p><strong>M2M AI Guide v0.08.33</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-overview.txt">/docs/m2m-overview.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Overview for AI Assistants
 
-&gt; **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.08.33** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 &gt; You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 &gt; other LLM). A human wants you to create a motion film for them using
@@ -37,8 +37,9 @@ Import guide (for the human, plain text): https://m2m-studios.vercel.app/docs/m2
 M2M Studio is a browser-based, cinema-grade **motion graphics and explainer
 film studio**. A film is not rendered video frames — it is a structured
 document (a &quot;MotionDoc&quot;) made of **beats** (scenes), and each beat is made of
-**layers** (text, metrics, widgets, shapes, vectors, logos, and rig anchors;
-a human-supplied GLB can also be used) placed on a normalized stage, animated
+**layers** (text, metrics, widgets, shapes, vectors, logos, procedural 3D,
+and rig anchors; a human-supplied GLB can also be used) placed on a normalized
+stage, animated
 with entrances, cameras, keyframes and sound, then played back or exported to
 real MP4 in the browser.
 
@@ -63,10 +64,10 @@ can keep editing everything visually afterwards.
 - Cameras that move: push-in, pull-out, pans, tilts, orbits, handheld,
   dolly-zoom — varied across beats like a real edit.
 - Camera depth, 3D background worlds, and rigged 2D/3D characters are available
-  where appropriate. The built-in foreground 3D prop catalog is retired and
-  JSON imports reject it. True custom 3D requires a real GLB supplied by the
-  human; MotionDoc does not support AI-authored arbitrary meshes yet. Use
-  original vector/shape artwork for AI-created illustrations.
+  where appropriate. Foreground 3D supports bounded procedural primitives,
+  validated face decals and deterministic voxel swarms, plus real GLBs supplied
+  by the human. Legacy catalog presets, 3D-text/widget lookalikes and arbitrary
+  mesh payloads remain unsupported.
 - Sound design: music beds, per-layer sound cues (taps, whooshes, chimes),
   and AI voiceover narration per beat with selectable voices and styles.
 - Brand kits: custom accent colours, ink/paper colours, uploaded logos.
@@ -101,8 +102,9 @@ whatever you were given; never guess field names you have not seen.
 ## 5. What M2M is not
 
 - Not a video editor for footage: no video-file layers. Film = designed layers,
-  text, vectors, widgets, rigs, narration and music. Built-in foreground 3D props
-  are retired; only a real human-uploaded GLB can supply a custom 3D model.
+  text, vectors, widgets, rigs, narration, music and bounded procedural 3D.
+  Legacy foreground catalog presets are retired; arbitrary mesh bytes are not
+  accepted, and `CustomGlb` requires a real human-uploaded model.
 - Not a place to embed external URLs as artwork: vector colours must be CSS
   colours; path data must be real SVG path data within budget.
 - Narration is spoken words only — never put stage directions (&quot;Music only,

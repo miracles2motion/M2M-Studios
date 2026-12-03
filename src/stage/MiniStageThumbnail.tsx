@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { normalizeMotionDoc, resolvePixelDimensions, type MotionDoc } from '../types/motionDoc';
+import { aspectRatioValue, normalizeMotionDoc, resolvePixelDimensions, type MotionDoc } from '../types/motionDoc';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from './stageContrast';
 import { StageLayerVisual } from './StageViewport';
@@ -175,7 +175,7 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
             </div>
           ) : (
             activeBeat.layers.map((layer) => {
-              const motionLayer = evaluateMotionLayer(layer, localSec, activeBeat.layers);
+              const motionLayer = evaluateMotionLayer(layer, localSec, activeBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
               return (
               <div
                 key={layer.id}

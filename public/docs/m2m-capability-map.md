@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.08.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.33** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -54,9 +54,11 @@ value/caption (**JSON**) · widget content & data (**JSON**) · shape/vector
 editing incl. gradient stops, dash, trim, node editor (**JSON** vector
 fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &
 position, colour & opacity (**JSON**) · element sound FX (**JSON**
-`soundCue/volume/pitch`) · built-in foreground 3D props and 3D text — **RETIRED**
-(import rejects them); a real uploaded `CustomGlb` is HUMAN-supplied only ·
-Logo DNA trace (photo→vector) — HUMAN (needs an image file);
+`soundCue/volume/pitch`) · bounded `Primitive3D`, validated face decals and
+`VoxelSwarm3D` (**JSON + Inspector; live stage + export**) · legacy catalog
+assemblies/3D text/3D-widget presets — **RETIRED** (import rejects them) ·
+`CustomGlb` remains HUMAN-uploaded only · Logo DNA trace (photo→vector) —
+HUMAN (needs an image file);
 its output would be vector layers you could have authored directly.
 
 ### Beats (list + Timeline dock)

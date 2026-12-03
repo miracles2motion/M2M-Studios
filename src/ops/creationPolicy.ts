@@ -3,7 +3,9 @@ import type { MotionDoc, StageLayer } from '../types/motionDoc';
 export const RETIRED_WIDGETS = new Set(['ClayDominoChain', 'ExpressiveClayOrb', 'Text3DMonument']);
 
 export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'>): boolean {
-  return layer.kind === 'model3d' ? layer.assembly3d !== 'CustomGlb' : layer.kind === 'widget' && RETIRED_WIDGETS.has(layer.widgetKind ?? '');
+  return layer.kind === 'model3d'
+    ? !['CustomGlb', 'Primitive3D', 'VoxelSwarm3D'].includes(layer.assembly3d ?? '')
+    : layer.kind === 'widget' && RETIRED_WIDGETS.has(layer.widgetKind ?? '');
 }
 
 export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUserUploads = false): void {
@@ -16,8 +18,9 @@ export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUser
     for (const layer of beat.layers) {
       if (ids.has(layer.id)) throw new Error(`Duplicate layer ID: ${layer.id}`);
       ids.add(layer.id);
-      if (isRetiredAsset(layer)) throw new Error('Built-in 3D props are retired and cannot be created or retained in edits. Use original vector/shape artwork, or a human-uploaded GLB; arbitrary AI-authored 3D meshes are not supported yet.');
-      if (layer.kind === 'model3d' && layer.assembly3d === 'CustomGlb' && (!layer.glbDataUrl || !uploads.has(layer.glbDataUrl) && !(allowUserUploads && layer.glbDataUrl.startsWith('data:')))) throw new Error('A 3D layer must reference a GLB already uploaded by the user. Upload a model in Add before asking the agent to use it.');
+      if (isRetiredAsset(layer)) throw new Error('Unsupported foreground 3D assembly. Use an approved procedural primitive or voxel swarm, an existing rig, or a human-uploaded GLB.');
+      if (layer.kind === 'model3d' && layer.assembly3d === 'CustomGlb' && (!layer.glbDataUrl || !uploads.has(layer.glbDataUrl) && !(allowUserUploads && layer.glbDataUrl.startsWith('data:')))) throw new Error('A CustomGlb layer must reference a GLB already uploaded by the user. Upload a model in Add before asking the agent to use it.');
+      if (layer.kind === 'model3d' && layer.assembly3d !== 'CustomGlb' && layer.glbDataUrl) throw new Error('Only a user-uploaded CustomGlb layer may contain GLB bytes. Procedural primitives and swarms do not accept external assets.');
     }
   }
 }

@@ -168,7 +168,7 @@ describe('chat hygiene — no errors or JSON in chat', () => {
   });
 
   it('translates Zod dumps without leaking braces or codes', () => {
-    const zod = '[{"code":"too_small","minimum":8,"type":"number","path":["layers",0,"widthPct"],"message":"Number must be greater than or equal to 8"}]';
+    const zod = '[{"code":"too_small","minimum":0.5,"type":"number","path":["layers",0,"widthPct"],"message":"Number must be greater than or equal to 0.5"}]';
     const out = sanitizeOwnerText(`Edit rejected: ${zod}`);
     expect(out).not.toContain('"code"');
     expect(out).not.toContain('[{');

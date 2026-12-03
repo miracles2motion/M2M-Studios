@@ -1,5 +1,7 @@
 # M2M Studio — Master Implementation Plan (A–Z)
 
+> **Current capability correction — v0.08.32:** This plan contains historical design/roadmap text. Legacy built-in foreground assembly presets, 3D text heroes, and 3D widget presets are retired and JSON imports reject them. The approved bounded `Primitive3D`, validated face decals, and deterministic `VoxelSwarm3D` subset is supported, alongside human-uploaded `CustomGlb`, 3D background worlds, and camera/rig features. MotionDoc still rejects arbitrary AI-authored mesh payloads and generic sphere/orbit duplicators.
+
 > **Product Identity & Stack:** **`M2M Studio`** (*Miracles2Motion Studio*, paired with the **`M2`** folded-ribbon monogram — where `M²` = `M × M` = *Miracles 2 Motion*), built on **React + Vite + TypeScript** (`Museware` architecture: shared document tree, blueprint-before-pixels, unified 50-step undo/redo, deterministic lint/QA gates, and our custom **`/home/user/m2m-ui-tokens.json`** design system with zero raw shell hex) — fused with **OpenUI Lang (`@openuidev/lang-core` / `@openuidev/react-lang`)** for streaming-first, provider-universal generative output, and an industrial-grade **deterministic Three.js + WebGL2 + Canvas2D + WebCodecs + WebAudio pipeline** that exports portable **`.json`** projects and real **1080p/4K `.mp4`** videos with synchronized sound.
 
 ---

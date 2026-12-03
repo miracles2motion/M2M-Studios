@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useStudioStore } from '../store/studioStore';
 import { applyMotionEasing, evaluateMotionLayer, sampleMotionChannel } from '../stage/motionEvaluator';
 import {
+  aspectRatioValue,
   motionChannelSchema,
   motionEasingSchema,
   type BeatNode,
@@ -40,6 +41,7 @@ function baseValue(layer: StageLayer, channel: MotionChannel): number {
     case 'rot3dX': return layer.rot3dX ?? 0;
     case 'rot3dY': return layer.rot3dY ?? 0;
     case 'zDepth': return layer.z ?? 0;
+    case 'formationProgress': return layer.formationProgress ?? 0;
   }
 }
 
@@ -76,7 +78,7 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
     updateSelectedLayer(summary, { motionKeyframes: next.slice().sort((a, b) => a.timeSec - b.timeSec || a.channel.localeCompare(b.channel)) });
 
   const addKeyAtPlayhead = () => {
-    const evaluated = evaluateMotionLayer(layer, localT, beat.layers);
+    const evaluated = evaluateMotionLayer(layer, localT, beat.layers, new Set(), doc ? aspectRatioValue(doc.format.aspectRatio) : 1);
     const value = sampleMotionChannel(layer, channel, localT) ?? (() => {
       const probe: StageLayer = { ...layer, motionKeyframes: [] };
       void probe;

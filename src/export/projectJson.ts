@@ -119,6 +119,7 @@ export function expandRigAnchors(doc: MotionDoc): MotionDoc {
         x: anchor.x,
         y: anchor.y,
         widthPct: anchor.widthPct,
+        aspectRatio: doc.format.aspectRatio,
         z: anchor.z,
         delaySec: anchor.delaySec,
         inSec: anchor.inSec,
@@ -141,12 +142,12 @@ export function expandRigAnchors(doc: MotionDoc): MotionDoc {
  * Import healing for hand/AI-authored files: near-miss numbers (a 112%-wide
  * bleed background, a 6% connector dot) used to reject the WHOLE film at
  * schema parse. Clamp the prone numeric fields into their schema ranges
- * instead — geometry intent survives (dot lands at the 8% floor, bleed at
+ * instead — geometry intent survives (dot lands at the 0.5% floor, bleed at
  * the 96% cap). Enums and structure are never healed: those stay hard errors.
  */
 const LAYER_NUMERIC_CLAMPS: ReadonlyArray<readonly [string, number, number]> = [
-  ['widthPct', 8, 96],
-  ['heightScale', 0.4, 3],
+  ['widthPct', 0.5, 96],
+  ['heightScale', 0.1, 3],
   ['scale', 0.25, 3.5],
   ['opacity', 0, 1],
   ['x', -30, 130],
@@ -224,7 +225,7 @@ function rejectRetiredBuiltIn3D(candidate: Record<string, unknown>): void {
 
   if (retired.length > 0) {
     throw new Error(
-      `This file uses retired built-in 3D props: ${retired.join(', ')}. Imports containing these presets are no longer supported. Remove them and use original vector/shape artwork, or a real GLB uploaded by the human. MotionDoc does not support AI-authored arbitrary 3D meshes yet.`
+      `This file uses unsupported retired presets: ${retired.join(', ')}. Remove the legacy catalog preset or beveled 3D-text toggle. Supported foreground choices are bounded procedural primitives, voxel swarms, rigs, or a real GLB uploaded by the human; arbitrary generated mesh bytes are not accepted.`
     );
   }
 }

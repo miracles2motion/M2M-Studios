@@ -41,7 +41,7 @@ import {
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg } from '../stage/cameraEvaluator';
 import { evaluateParticles } from '../stage/particleEvaluator';
-import { ensureMinContrast } from '../stage/stageContrast';
+import { resolveTextLayerColor } from '../stage/stageContrast';
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
 import { evaluateMotionLayer } from '../stage/motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
@@ -50,11 +50,13 @@ import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
+import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, proceduralForegroundSignature, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
 import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
 import {
   normalizeMotionDoc,
+  aspectRatioValue,
   resolvePixelDimensions,
   type BeatNode,
   type MotionDoc,
@@ -496,29 +498,36 @@ class OffscreenThreeExportRig {
     }
 
     const activeIds = new Set<string>();
-    const model3dLayers = beat.layers.filter((l) => l.kind === 'model3d');
+    const model3dLayers = beat.layers.filter((l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl)));
     // Phase 8: procedural rig instances render through the same builder as Stage.
     const rigLayers = beat.layers.filter(isRig3dLayer);
     for (const layer of rigLayers) activeIds.add(layer.id);
     const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * orbitRadius;
     const frustumHalfW = frustumHalfH * aspect;
 
-    this.shadowFloor.visible = model3dLayers.some((l) => l.castShadow3d) && silState === 'normal';
+    this.shadowFloor.visible = [...model3dLayers, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) && silState === 'normal';
     (this.shadowFloor.material as THREE.ShadowMaterial).opacity = palette.isDarkStage ? 0.16 : 0.13;
     let minShadowBaseY = Infinity;
     let sumShadowX = 0;
     let shadowCount = 0;
 
     for (const rawLayer of model3dLayers) {
-      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
       activeIds.add(layer.id);
-      const glbState = uploadedGlbState(layer.glbDataUrl);
-      const sig = [layer.glbDataUrl ?? '', glbState, layer.castShadow3d].join('|');
+      const isProcedural = layer.assembly3d === 'Primitive3D' || layer.assembly3d === 'VoxelSwarm3D';
+      const signature = isProcedural ? proceduralForegroundSignature(layer, silState) : '';
+      const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
+      const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d].join('|');
 
       let entry = this.layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
-        if (entry) this.layersGroup.remove(entry.group);
-        const built = buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
+        if (entry) {
+          this.layersGroup.remove(entry.group);
+          if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
+        }
+        const built = isProcedural
+          ? buildProceduralForegroundGroup(layer, silState)
+          : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
         this.layersGroup.add(built);
         entry = { sig, group: built };
         this.layerCache.set(layer.id, entry);
@@ -527,8 +536,8 @@ class OffscreenThreeExportRig {
       const timeWindow = resolveLayerTimeWindow(layer, beat.durationSec);
       const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
       const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
-      entry.group.visible = activeInWindow;
-      if (!activeInWindow) continue;
+      entry.group.visible = activeInWindow && (!isProcedural || layer.opacity > 0.001);
+      if (!entry.group.visible) continue;
 
       let worldX = ((layer.x - 50) / 50) * frustumHalfW;
       let worldY = ((50 - layer.y) / 50) * frustumHalfH;
@@ -615,7 +624,7 @@ class OffscreenThreeExportRig {
       const clampedLayerScale = Math.min(1.65, Math.max(0.35, layer.scale));
       const baseScale = Math.min(1.38, (layer.widthPct / 62) * clampedLayerScale * 0.86) * entranceScaleMul;
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
-      if (layer.castShadow3d) {
+      if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
         sumShadowX += worldX;
         shadowCount += 1;
@@ -626,11 +635,12 @@ class OffscreenThreeExportRig {
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
-      evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
+      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec);
+      else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
 
     for (const rawLayer of rigLayers) {
-      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers);
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
       const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
       if (!def) continue;
       const colored = withRigColors(def, { body: layer.customColor && layer.colorTone === 'custom' ? layer.customColor : undefined });
@@ -654,7 +664,7 @@ class OffscreenThreeExportRig {
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
       poseRigGroup3d(entry.group, colored, layer, localSec);
-      if (layer.castShadow3d) {
+      if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
         sumShadowX += worldX;
         shadowCount += 1;
@@ -671,6 +681,7 @@ class OffscreenThreeExportRig {
     for (const [id, entry] of this.layerCache.entries()) {
       if (!activeIds.has(id)) {
         this.layersGroup.remove(entry.group);
+        if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
         this.layerCache.delete(id);
       }
     }
@@ -688,6 +699,9 @@ class OffscreenThreeExportRig {
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer = null;
+    }
+    for (const entry of this.layerCache.values()) {
+      if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
     }
     this.layerCache.clear();
   }
@@ -840,7 +854,7 @@ function paintWidgetLayerCanvas(
     doc.format.aspectRatio === '5:4';
   const isWideCard = isLandscapeCanvas && layer.widthPct >= 34;
   const vDensity = isLandscapeCanvas ? 0.8 : 1.0;
-  const hMul = clamp(layer.heightScale ?? 1, 0.45, 2.8) * vDensity;
+  const hMul = clamp(layer.heightScale ?? 1, 0.1, 2.8) * vDensity;
 
   const bodyFont = resolveStageFontStack(
     doc.typography.archetype,
@@ -2050,7 +2064,7 @@ export function renderMotionDocSubframeToCtx(params: {
       currentBeat.childExit !== 'none'
         ? { ...rawLayer, exitAnimation: currentBeat.childExit }
         : rawLayer;
-    const effectiveLayer: StageLayer = evaluateMotionLayer(childExitLayer, localSec, currentBeat.layers);
+    const effectiveLayer: StageLayer = evaluateMotionLayer(childExitLayer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
 
     const ent = computeLayerEntranceTransform(
       effectiveLayer,
@@ -2086,8 +2100,8 @@ export function renderMotionDocSubframeToCtx(params: {
     const cx = ((effectiveLayer.x + driftDxPct) / 100) * width + ent.dxPx * (mu / 3.4);
     const cy = ((effectiveLayer.y + driftDyPct) / 100) * height + ent.dyPx * (mu / 3.4);
     if (effectiveLayer.particleBurst) particleBursts.push({ layer: effectiveLayer, cx, cy });
-    const bw = Math.max(24, (effectiveLayer.widthPct / 100) * width);
-    const bh = Math.max(18, (box.heightPct / 100) * height);
+    const bw = Math.max(1, (effectiveLayer.widthPct / 100) * width);
+    const bh = Math.max(1, (box.heightPct / 100) * height);
 
     ctx.save();
     ctx.globalAlpha *= clamp(ent.opacity, 0, 1);
@@ -2107,14 +2121,7 @@ export function renderMotionDocSubframeToCtx(params: {
       ctx.clip();
     }
 
-    const toneColor =
-      effectiveLayer.colorTone === 'accent'
-        ? palette.fgAccent
-        : effectiveLayer.colorTone === 'secondary'
-        ? palette.fgSecondary
-        : effectiveLayer.colorTone === 'custom' && effectiveLayer.customColor
-        ? ensureMinContrast(effectiveLayer.customColor, palette.bgBaseHex, 3.1)
-        : palette.fgPrimary;
+    const toneColor = resolveTextLayerColor(effectiveLayer, palette);
 
     if (effectiveLayer.kind === 'text') {
       const roleKind =

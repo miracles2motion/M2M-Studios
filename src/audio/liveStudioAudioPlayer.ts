@@ -1321,7 +1321,7 @@ export function useLiveStudioAudioSync(
       lastSpokenBeatIdRef.current = null;
       // Only hard-cancel live Web Speech when user manually pauses mid-film or Voiceover is OFF;
       // at natural end-of-film reset (`currentTimeSec === 0`), let any final syllable finish cleanly!
-      if ('speechSynthesis' in window && (!finishedAtEndOfFilm || !doc?.audio.voiceoverEnabled)) {
+      if ('speechSynthesis' in window && (!finishedAtEndOfFilm || !doc?.audio.voiceoverEnabled || doc.audio.voiceAutoSyncEnabled === false)) {
         window.speechSynthesis.cancel();
       }
       return;
@@ -1375,6 +1375,7 @@ export function useLiveStudioAudioSync(
         );
         // Honor the same visual settle & breath intake (`leadInSec`) before speaking!
         if (currentTimeSec >= currentBeatStart + cadence.leadInSec * 0.85) {
+          if (doc.audio.voiceAutoSyncEnabled === false) window.speechSynthesis.cancel();
           lastSpokenBeatIdRef.current = currentBeat.id;
           // Voice honesty: when the neural engine is selected, a beat whose clip is still
           // synthesizing must stay silent — never speak with a browser fallback, or one film

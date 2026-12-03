@@ -58,7 +58,7 @@ export function buildRigGroup3d(def: RigDefinition, materialPreset: StageLayer['
     mesh.name = `part:${part.id}`;
     mesh.position.set(part.offsetX / 28, -part.offsetY / 28, (part.offsetZ ?? 0) / 28);
     mesh.rotation.z = THREE.MathUtils.degToRad(-(part.restRotDeg ?? 0));
-    if (part.shape2d === 'blob' || part.primitive3d === 'sphere') mesh.scale.y = Math.max(0.3, part.heightScale);
+    if (part.shape2d === 'blob' || part.primitive3d === 'sphere') mesh.scale.y = Math.max(0.1, part.heightScale);
     mesh.castShadow = true;
     parent.add(mesh);
   }

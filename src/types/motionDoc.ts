@@ -69,6 +69,12 @@ export function resolvePixelDimensions(aspect: AspectRatio, tier: ResolutionTier
   return PIXEL_MATRIX[aspect][tier];
 }
 
+/** Width/height ratio used by spatial transforms that must remain isotropic in pixels. */
+export function aspectRatioValue(aspect: AspectRatio): number {
+  const { width, height } = resolvePixelDimensions(aspect, '1080p');
+  return width / height;
+}
+
 /* ==========================================================================
    2. Render Spectrum, Grounds, Camera, Transitions, Typography & Sound
    ========================================================================== */
@@ -238,6 +244,37 @@ export const material3dPresetSchema = z.enum([
 ]);
 export type Material3DPreset = z.infer<typeof material3dPresetSchema>;
 
+export const primitive3dShapeSchema = z.enum([
+  'roundedCube', 'sphere', 'cylinder', 'coin', 'torus', 'capsule', 'plane', 'phone',
+]);
+export type Primitive3DShape = z.infer<typeof primitive3dShapeSchema>;
+
+export const primitive3dFaceSchema = z.enum(['front', 'back', 'left', 'right', 'top', 'bottom']);
+export const primitive3dIconSlugSchema = z.enum([
+  'lucide:send', 'lucide:check', 'lucide:trending-up', 'lucide:sparkles', 'lucide:arrow-right',
+  'brand:solana', 'brand:ethereum', 'brand:usdc',
+]);
+export const DEFAULT_PRIMITIVE_3D_COLOR = '#6C4CF1';
+export const DEFAULT_VOXEL_PARTICLE_PALETTE = ['#84CC16', '#8B5CF6'] as const;
+export const DEFAULT_FACE_DECAL_COLOR = '#FFFFFF';
+export const DEFAULT_FACE_DECAL_BACKGROUND_COLOR = '#241C3D';
+const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex color.');
+
+export const primitive3dFaceDecalSchema = z.object({
+  kind: z.enum(['text', 'icon', 'path']).default('text'),
+  text: z.string().max(40).optional(),
+  iconSlug: primitive3dIconSlugSchema.optional(),
+  pathData: z.string().max(24000).refine((value) => !vectorPathError(value), 'Invalid SVG decal path.').optional(),
+  color: hexColorSchema.default(DEFAULT_FACE_DECAL_COLOR),
+  backgroundColor: hexColorSchema.optional(),
+  scale: z.number().min(0.1).max(0.9).default(0.58),
+}).superRefine((decal, ctx) => {
+  if (decal.kind === 'text' && !decal.text?.trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['text'], message: 'Text decals need non-empty text.' });
+  if (decal.kind === 'icon' && !decal.iconSlug) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['iconSlug'], message: 'Icon decals need a registered iconSlug.' });
+  if (decal.kind === 'path' && !decal.pathData) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['pathData'], message: 'Path decals need validated SVG path data.' });
+});
+export type Primitive3DFaceDecal = z.infer<typeof primitive3dFaceDecalSchema>;
+
 export const lightingRigSchema = z.enum(['softboxCyclorama', 'macroKeyLight']);
 export type LightingRig = z.infer<typeof lightingRigSchema>;
 
@@ -269,7 +306,7 @@ export const rigPartSchema = z.object({
   offsetY: z.number().min(-100).max(100).default(0),
   offsetZ: z.number().min(-100).max(100).default(0),
   sizePct: z.number().min(2).max(200).default(40),
-  heightScale: z.number().min(0.2).max(4).default(1),
+  heightScale: z.number().min(0.1).max(4).default(1),
   restRotDeg: z.number().min(-360).max(360).default(0),
 });
 export type RigPart = z.infer<typeof rigPartSchema>;
@@ -311,9 +348,9 @@ export const rigDefinitionSchema = z.object({
   accent: z.string().max(16).default('#FF9FB2'),
   ink: z.string().max(16).default('#262040'),
   /** Stamp size (stage width %) when the author does not specify one. Tall
-   * articulated rigs (desk lamp) need presence or every part clamps to the
-   * 8% layer floor and reads as a blob (export 11). */
-  defaultWidthPct: z.number().min(8).max(96).optional(),
+   * articulated rigs should be sized for the target aspect and export, rather
+   * than relying on the small 0.5% layer minimum to remain legible. */
+  defaultWidthPct: z.number().min(0.5).max(96).optional(),
 });
 export type RigDefinition = z.infer<typeof rigDefinitionSchema>;
 
@@ -475,7 +512,7 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 /* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
-export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth']);
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
 export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold']);
@@ -510,8 +547,8 @@ export const stageLayerSchema = z.object({
   x: z.number().min(-30).max(130).default(50),
   y: z.number().min(-30).max(130).default(50),
   z: z.number().min(-240).max(240).default(0),
-  widthPct: z.number().min(8).max(96).default(82),
-  heightScale: z.number().min(0.4).max(3.0).default(1),
+  widthPct: z.number().min(0.5).max(96).default(82),
+  heightScale: z.number().min(0.1).max(3.0).default(1),
   scale: z.number().min(0.25).max(3.5).default(1),
   rotationDeg: z.number().min(-180).max(180).default(0),
   opacity: z.number().min(0).max(1).default(1),
@@ -682,14 +719,27 @@ export const stageLayerSchema = z.object({
   logoAspectRatio: z.number().min(0.05).max(20).optional(),
   logoCaption: z.string().max(80).optional(),
 
-  // User-uploaded 3D model marker and transforms. No built-in foreground assemblies exist.
-  assembly3d: z.literal('CustomGlb').optional(),
+  // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
+  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D']).optional(),
   material3d: material3dPresetSchema.default('pixarSoftClay'),
   rot3dX: z.number().min(-180).max(180).default(6),
   rot3dY: z.number().min(-180).max(180).default(-14),
   spinSpeed: z.number().min(-3).max(3).default(0),
   castShadow3d: z.boolean().default(true),
   glbDataUrl: z.string().optional(),
+  primitiveShape: primitive3dShapeSchema.default('roundedCube'),
+  primitiveColor: hexColorSchema.default(DEFAULT_PRIMITIVE_3D_COLOR),
+  bevelRadius: z.number().min(0).max(0.6).default(0.14),
+  emissiveColor: hexColorSchema.default('#000000'),
+  emissiveIntensity: z.number().min(0).max(2).default(0),
+  transmission: z.number().min(0).max(1).default(0),
+  faceDecals: z.record(primitive3dFaceSchema, primitive3dFaceDecalSchema).refine((faces) => Object.keys(faces).length <= 6, 'At most six face decals are supported.').default({}),
+  swarmFormation: z.enum(['wave', 'vortex', 'grid', 'sphere', 'explode', 'coalesceToTarget']).default('wave'),
+  particleCount: z.number().int().min(1).max(300).default(96),
+  particleShape3d: z.enum(['cube', 'sphere', 'coin']).default('cube'),
+  particlePalette: z.array(hexColorSchema).min(1).max(8).default([...DEFAULT_VOXEL_PARTICLE_PALETTE]),
+  swarmTargetShape: primitive3dShapeSchema.default('roundedCube'),
+  formationProgress: z.number().min(0).max(1).default(0),
 });
 export type StageLayer = z.infer<typeof stageLayerSchema>;
 

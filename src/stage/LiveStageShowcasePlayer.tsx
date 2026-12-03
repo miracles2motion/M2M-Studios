@@ -3,6 +3,7 @@ import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { computeEffectivePlaybackDurationSec } from '../audio/eventsBus';
 import { useLiveStudioAudioSync } from '../audio/liveStudioAudioPlayer';
 import {
+  aspectRatioValue,
   normalizeMotionDoc,
   resolvePixelDimensions,
   type MotionDoc,
@@ -343,7 +344,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
                 {currentBeat.layers
                   .filter((l) => l.kind !== 'model3d' || !hasVolumetric3D)
                   .map((layer) => {
-                    const motionLayer = evaluateMotionLayer(layer, localSec, currentBeat.layers);
+                    const motionLayer = evaluateMotionLayer(layer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
                     const ent = computeLayerEntranceTransform(
                       motionLayer,
                       localSec,

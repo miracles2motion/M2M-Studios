@@ -529,15 +529,15 @@ export const LandingPage: React.FC = () => {
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span className="m2m-badge">
-                  <Box size={12} /> Original vectors and your uploaded 3D models
+                  <Box size={12} /> Procedural 3D, editable rigs & your GLBs
                 </span>
                 <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-brand)' }}>
-                  Poseable Rigs + GLB Uploads
+                  Primitives + Voxel Swarms + GLB
                 </span>
               </div>
 
               <h3 style={{ margin: 0, fontSize: '19px', fontWeight: 700 }}>
-                Poseable 3D rigs, live spatial worlds &amp; kinetic UI cards.
+                Editable 3D primitives, voxel swarms, poseable rigs, live worlds &amp; kinetic UI cards.
               </h3>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>

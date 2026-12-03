@@ -409,7 +409,7 @@ export function repairLayoutOverlaps(doc: MotionDoc): { doc: MotionDoc; movedLay
           continue;
         }
         // Shrink the artwork once; if that still cannot clear reading areas, report this pair and try the next one.
-        const shrunk: StageLayer = { ...mover, widthPct: Math.max(8, Math.round(mover.widthPct * 0.75)), scale: Math.max(0.25, Number((mover.scale * 0.85).toFixed(3))) };
+        const shrunk: StageLayer = { ...mover, widthPct: Math.max(0.5, Math.round(mover.widthPct * 0.75 * 10) / 10), scale: Math.max(0.25, Number((mover.scale * 0.85).toFixed(3))) };
         const trial = { ...beat, layers: beat.layers.map((layer) => (layer.id === mover.id ? shrunk : layer)) };
         const remaining = analyzeBeatOverlaps(next, trial).filter((item) => item.otherLayerId === mover.id || item.textLayerId === mover.id);
         if (remaining.length) {

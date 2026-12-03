@@ -43,7 +43,7 @@ export function stampComponent(beatId: string, def: ComponentDefinition, at: { x
     id: `${beatId}-cmp-${def.id}-${layer.id.replace(/^[^-]+-/, '')}`,
     x: Math.min(130, Math.max(-30, x + layer.x * scale)),
     y: Math.min(130, Math.max(-30, y + layer.y * scale)),
-    widthPct: Math.min(96, Math.max(8, layer.widthPct * scale)),
+    widthPct: Math.min(96, Math.max(0.5, layer.widthPct * scale)),
     groupId: `cmp:${def.id}`,
     componentId: def.id,
     componentSourceId: layer.id,

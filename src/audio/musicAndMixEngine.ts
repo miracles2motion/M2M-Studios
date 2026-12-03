@@ -276,9 +276,9 @@ export function renderMasterMixBuffer(
   const breathPause = doc.audio.voiceBreathPause ?? 1.0;
   const totalBeats = doc.beats.length;
 
-  // Guarantee NO beat's decoded voiceover is EVER sliced off if its PCM + cadence extends past nominal beat sum!
+  // Auto-sync mode extends to protect decoded speech; manual timing clips every decoded line at its beat boundary.
   let requiredVoEndSec = nominalDurationSec;
-  if (doc.audio.voiceoverEnabled && opts.decodedVoiceovers && totalBeats > 0) {
+  if (doc.audio.voiceoverEnabled && doc.audio.voiceAutoSyncEnabled !== false && opts.decodedVoiceovers && totalBeats > 0) {
     let cursor = 0;
     doc.beats.forEach((beat, bIdx) => {
       const clip = opts.decodedVoiceovers?.[beat.id];
@@ -313,7 +313,11 @@ export function renderMasterMixBuffer(
 
     if (decodedVo && decodedVo.length > 0 && (doc.audio.voiceoverVolume ?? 0.95) > 0.001) {
       const startSample = Math.round((beatStartCursor + cadence.leadInSec) * sampleRate);
-      const maxLen = Math.max(0, Math.min(decodedVo.length, totalSamples - startSample));
+      const beatEndSample = Math.round((beatStartCursor + beat.durationSec) * sampleRate);
+      const remainingInBeat = doc.audio.voiceAutoSyncEnabled === false
+        ? Math.max(0, beatEndSample - startSample)
+        : totalSamples - startSample;
+      const maxLen = Math.max(0, Math.min(decodedVo.length, totalSamples - startSample, remainingInBeat));
       const voVol = doc.audio.voiceoverVolume ?? 0.95;
       const fadeInSamples = Math.min(Math.round(0.012 * sampleRate), Math.floor(maxLen / 6));
       const fadeOutSamples = Math.min(Math.round(0.022 * sampleRate), Math.floor(maxLen / 4));

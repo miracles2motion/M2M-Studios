@@ -30,6 +30,28 @@ describe('deterministic evaluator', () => {
     expect(evaluateMotionLayer(knob, 2.0, [knob]).x).toBe(62); // end holds
   });
 
+  it('maps path motion and parent rotation through stage pixels on non-square formats', () => {
+    const path = layer({ id: 'path', kind: 'vector', vectorPrimitive: 'path', vectorPathData: 'M 0 0 L 0 100', vectorViewBox: '0 0 100 100', x: 50, y: 50, widthPct: 40 });
+    const follower = layer({ id: 'follower', kind: 'vector', vectorPrimitive: 'circle', x: 50, y: 50, widthPct: 5,
+      pathMotion: { pathLayerId: 'path', startSec: 0, durationSec: 2, startProgress: 0, endProgress: 1, orientToPath: false, easing: 'linear' } });
+    const square = evaluateMotionLayer(follower, 1.5, [path, follower], new Set(), 1);
+    const wide = evaluateMotionLayer(follower, 1.5, [path, follower], new Set(), 16 / 9);
+    expect((wide.y - path.y) / (16 / 9)).toBeCloseTo(square.y - path.y, 4);
+
+    const parent = layer({ id: 'parent', kind: 'vector', x: 50, y: 50, widthPct: 20, rotationDeg: 90 });
+    const child = layer({ id: 'child', kind: 'vector', x: 60, y: 50, widthPct: 5, parentLayerId: 'parent', parentFollow: { rotation: true, scale: false } });
+    const squareChild = evaluateMotionLayer(child, 0, [parent, child], new Set(), 1);
+    const wideChild = evaluateMotionLayer(child, 0, [parent, child], new Set(), 16 / 9);
+    expect(wideChild.x).toBeCloseTo(squareChild.x, 4);
+    expect((wideChild.y - 50) / (16 / 9)).toBeCloseTo(squareChild.y - 50, 4);
+  });
+
+  it('clamps width and height to the fine-geometry floors while allowing formationProgress keyframes', () => {
+    const layer3d = layer({ id: 'swarm', kind: 'model3d', assembly3d: 'VoxelSwarm3D', widthPct: 0.5, heightScale: 0.1,
+      motionKeyframes: [{ id: 'fp0', timeSec: 0, channel: 'formationProgress', value: 0, easing: 'linear' }, { id: 'fp1', timeSec: 2, channel: 'formationProgress', value: 1, easing: 'linear' }] });
+    expect(evaluateMotionLayer(layer3d, 1, [layer3d]).formationProgress).toBeCloseTo(0.5);
+  });
+
   it('seeded modifiers are reproducible and constraints clamp afterwards', () => {
     const orb = layer({ id: 'o', kind: 'vector', vectorPrimitive: 'circle', x: 50, y: 48, widthPct: 15,
       motionModifiers: [{ id: 'm', kind: 'oscillate', channel: 'x', amplitude: 26, frequencyHz: 0.22, phaseDeg: 0, seed: 11 }],

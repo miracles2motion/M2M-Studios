@@ -39,6 +39,9 @@ import {
   cameraAnglePresetSchema,
   cameraMoveSchema,
   cardWidgetKindSchema,
+  DEFAULT_FACE_DECAL_BACKGROUND_COLOR,
+  DEFAULT_FACE_DECAL_COLOR,
+  DEFAULT_VOXEL_PARTICLE_PALETTE,
   layerEasingSchema,
   layerEntranceSchema,
   layerExitSchema,
@@ -46,6 +49,10 @@ import {
   layerSoundCueSchema,
   lightingRigSchema,
   renderModeSchema,
+  material3dPresetSchema,
+  primitive3dFaceSchema,
+  primitive3dIconSlugSchema,
+  primitive3dShapeSchema,
   resolvePixelDimensions,
   resolutionTierSchema,
   shapeKindSchema,
@@ -55,6 +62,7 @@ import {
   type BackgroundFamily,
   type BackgroundPreset,
   type BeatRole,
+  type Primitive3DFaceDecal,
   type CameraAnglePreset,
   type CardWidgetKind,
   type FrameRate,
@@ -109,6 +117,18 @@ export const DraftNumberInput: React.FC<DraftNumberInputProps> = ({ value, min, 
     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === 'Escape') { e.stopPropagation(); cancelNextBlur.current = true; setDraft(String(value)); e.currentTarget.blur(); } }} />;
 };
 
+interface DecalTextInputProps {
+  value: string;
+  onCommit: (value: string) => void;
+}
+
+const DecalTextInput: React.FC<DecalTextInputProps> = ({ value, onCommit }) => {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return <input className="m2m-input" aria-label="Decal text" maxLength={40} value={draft} placeholder="Text on this face"
+    onChange={(e) => setDraft(e.target.value)} onBlur={() => draft.trim() ? onCommit(draft.trim()) : setDraft(value)} />;
+};
+
 interface InspectorPanelProps {
   forcedSection?: 'properties' | 'look' | 'camera' | 'format';
 }
@@ -141,6 +161,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
   const [logoTraceColors, setLogoTraceColors] = useState(6);
   const [logoTraceFidelity, setLogoTraceFidelity] = useState(0.78);
   const [logoTraceIsolate, setLogoTraceIsolate] = useState(true);
+  const [decalFace, setDecalFace] = useState<'front' | 'back' | 'left' | 'right' | 'top' | 'bottom'>('front');
   const selectedVectorNodeIndex = useStudioStore((s) => s.vectorSelectedNodes[0] ?? 0);
   const setSelectedVectorNodeIndex = (value: number | ((previous: number) => number)) => useStudioStore.getState().setVectorSelectedNodes([typeof value === 'function' ? value(useStudioStore.getState().vectorSelectedNodes[0] ?? 0) : value]);
 
@@ -150,6 +171,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
   const selectLayer = useStudioStore((s) => s.selectLayer);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const updateSelectedLayer = useStudioStore((s) => s.updateSelectedLayer);
+  const updateActiveFaceDecal = (patch: Partial<Primitive3DFaceDecal>) => {
+    if (!selectedLayer || selectedLayer.kind !== 'model3d') return;
+    const current = selectedLayer.faceDecals[decalFace];
+    const next = current
+      ? { ...current, ...patch }
+      : { kind: 'text' as const, text: 'M2M', color: DEFAULT_FACE_DECAL_COLOR, scale: 0.58, ...patch };
+    updateSelectedLayer(`Updated ${decalFace} face decal`, { faceDecals: { ...selectedLayer.faceDecals, [decalFace]: next } });
+  };
   const duplicateSelectedLayer = useStudioStore((s) => s.duplicateSelectedLayer);
   const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
   const reorderSelectedLayer = useStudioStore((s) => s.reorderSelectedLayer);
@@ -1357,10 +1386,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 {selectedLayer.kind === 'model3d' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
                     <p style={{ margin: 0, color: 'var(--m2m-text-secondary)', fontSize: '11.5px', lineHeight: 1.5 }}>
-                      {selectedLayer.glbDataUrl
-                        ? 'Using a human-uploaded GLB. MotionDoc does not support arbitrary AI-authored 3D meshes.'
-                        : 'Upload a GLB supplied by a human. MotionDoc does not support arbitrary AI-authored 3D meshes.'}
+                      {selectedLayer.assembly3d === 'CustomGlb'
+                        ? (selectedLayer.glbDataUrl ? 'Using a human-uploaded GLB. Procedural primitives and swarms remain fully editable.' : 'Upload a self-contained GLB supplied by a human.')
+                        : selectedLayer.assembly3d === 'VoxelSwarm3D'
+                        ? 'A deterministic, instanced voxel swarm. Formation, count, palette, target and progress are editable and render in stage and export.'
+                        : 'A deterministic procedural 3D primitive. Shape, material, surface, decals and transforms are editable and render in stage and export.'}
                     </p>
+                    {selectedLayer.assembly3d === 'CustomGlb' && <>
                     <input
                       ref={replaceGlbRef}
                       type="file"
@@ -1390,6 +1422,64 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     >
                       <Upload size={13} /> Upload / Replace .glb 3D Model
                     </button>
+                    </>}
+
+                    {selectedLayer.assembly3d !== 'CustomGlb' && <>
+                      <div>
+                        <label className="m2m-label">3D Material</label>
+                        <select className="m2m-select" value={selectedLayer.material3d} onChange={(e) => updateSelectedLayer('Changed procedural 3D material', { material3d: e.target.value as typeof selectedLayer.material3d })}>
+                          {material3dPresetSchema.options.map((preset) => <option key={preset} value={preset}>{preset.replace(/([A-Z])/g, ' $1').replace(/^./, (v) => v.toUpperCase())}</option>)}
+                        </select>
+                      </div>
+                      {selectedLayer.assembly3d === 'Primitive3D' && <>
+                        <div>
+                          <label className="m2m-label">Primitive Shape</label>
+                          <select className="m2m-select" value={selectedLayer.primitiveShape} onChange={(e) => updateSelectedLayer('Changed primitive shape', { primitiveShape: e.target.value as typeof selectedLayer.primitiveShape })}>
+                            {primitive3dShapeSchema.options.map((shape) => <option key={shape} value={shape}>{shape === 'roundedCube' ? 'Rounded Cube' : shape[0].toUpperCase() + shape.slice(1)}</option>)}
+                          </select>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', alignItems: 'end' }}>
+                          <div><label className="m2m-label">Surface Color</label><input type="color" aria-label="3D primitive color" value={selectedLayer.primitiveColor} onChange={(e) => updateSelectedLayer('Changed primitive surface color', { primitiveColor: e.target.value })} style={{ width: '100%', height: '32px', border: 'none', borderRadius: '6px' }} /></div>
+                          <div><label className="m2m-label">Bevel Radius</label><DraftNumberInput ariaLabel="Primitive bevel radius" min={0} max={0.6} step={0.01} value={selectedLayer.bevelRadius} onCommit={(value) => updateSelectedLayer('Adjusted primitive bevel', { bevelRadius: value })} /></div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div><label className="m2m-label">Emissive Color</label><input type="color" aria-label="Primitive emissive color" value={selectedLayer.emissiveColor} onChange={(e) => updateSelectedLayer('Changed primitive emissive color', { emissiveColor: e.target.value })} style={{ width: '100%', height: '32px', border: 'none', borderRadius: '6px' }} /></div>
+                          <div><label className="m2m-label">Glow · {selectedLayer.emissiveIntensity.toFixed(2)}</label><input aria-label="Primitive emissive intensity" type="range" min={0} max={2} step={0.05} value={selectedLayer.emissiveIntensity} onChange={(e) => updateSelectedLayer('Adjusted primitive glow', { emissiveIntensity: Number(e.target.value) })} style={{ width: '100%' }} /></div>
+                        </div>
+                        <div><label className="m2m-label">Glass Transmission · {Math.round(selectedLayer.transmission * 100)}%</label><input aria-label="Primitive transmission" type="range" min={0} max={1} step={0.05} value={selectedLayer.transmission} onChange={(e) => updateSelectedLayer('Adjusted primitive transmission', { transmission: Number(e.target.value) })} style={{ width: '100%' }} /></div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}>
+                          <span className="m2m-label">FACE DECAL</span>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}>
+                            <select className="m2m-select" aria-label="Decal face" value={decalFace} onChange={(e) => setDecalFace(e.target.value as typeof decalFace)}>{primitive3dFaceSchema.options.map((face) => <option key={face} value={face}>{face[0].toUpperCase() + face.slice(1)}</option>)}</select>
+                            <select className="m2m-select" aria-label="Decal type" value={selectedLayer.faceDecals[decalFace]?.kind ?? 'text'} onChange={(e) => {
+                              const kind = e.target.value as 'text' | 'icon';
+                              const old = selectedLayer.faceDecals[decalFace];
+                              updateActiveFaceDecal(kind === 'icon'
+                                ? { kind, iconSlug: 'lucide:sparkles', text: undefined, color: old?.color ?? DEFAULT_FACE_DECAL_COLOR, scale: old?.scale ?? 0.58 }
+                                : { kind, text: 'M2M', iconSlug: undefined, color: old?.color ?? DEFAULT_FACE_DECAL_COLOR, scale: old?.scale ?? 0.58 });
+                            }}><option value="text">Text</option><option value="icon">Icon</option></select>
+                          </div>
+                          {selectedLayer.faceDecals[decalFace]?.kind === 'icon' ? <select className="m2m-select" aria-label="Decal icon" value={selectedLayer.faceDecals[decalFace]?.iconSlug ?? 'lucide:sparkles'} onChange={(e) => updateActiveFaceDecal({ iconSlug: e.target.value as NonNullable<Primitive3DFaceDecal['iconSlug']> })}>{primitive3dIconSlugSchema.options.map((icon) => <option key={icon} value={icon}>{icon}</option>)}</select> : <DecalTextInput key={`${selectedLayer.id}-${decalFace}`} value={selectedLayer.faceDecals[decalFace]?.text ?? ''} onCommit={(text) => updateActiveFaceDecal({ kind: 'text', text })} />}
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', alignItems: 'end' }}>
+                            <div><label className="m2m-label">Decal Color</label><input type="color" aria-label="Decal color" value={selectedLayer.faceDecals[decalFace]?.color ?? DEFAULT_FACE_DECAL_COLOR} onChange={(e) => updateActiveFaceDecal({ color: e.target.value })} style={{ width: '100%', height: '30px', border: 'none', borderRadius: '6px' }} /></div>
+                            <div><label className="m2m-label">Decal Scale · {(selectedLayer.faceDecals[decalFace]?.scale ?? 0.58).toFixed(2)}</label><input aria-label="Decal scale" type="range" min={0.1} max={0.9} step={0.05} value={selectedLayer.faceDecals[decalFace]?.scale ?? 0.58} onChange={(e) => updateActiveFaceDecal({ scale: Number(e.target.value) })} style={{ width: '100%' }} /></div>
+                          </div>
+                          <label className="m2m-check"><input type="checkbox" checked={Boolean(selectedLayer.faceDecals[decalFace]?.backgroundColor)} onChange={(e) => updateActiveFaceDecal({ backgroundColor: e.target.checked ? DEFAULT_FACE_DECAL_BACKGROUND_COLOR : undefined })} /> Add decal background plate</label>
+                          {selectedLayer.faceDecals[decalFace]?.backgroundColor && <input type="color" aria-label="Decal background color" value={selectedLayer.faceDecals[decalFace]?.backgroundColor ?? DEFAULT_FACE_DECAL_BACKGROUND_COLOR} onChange={(e) => updateActiveFaceDecal({ backgroundColor: e.target.value })} style={{ width: '100%', height: '30px', border: 'none', borderRadius: '6px' }} />}
+                          <button type="button" className="m2m-btn" disabled={!selectedLayer.faceDecals[decalFace]} onClick={() => { const faceDecals = { ...selectedLayer.faceDecals }; delete faceDecals[decalFace]; updateSelectedLayer(`Removed ${decalFace} face decal`, { faceDecals }); }}>Remove this face decal</button>
+                        </div>
+                      </>}
+                      {selectedLayer.assembly3d === 'VoxelSwarm3D' && <>
+                        <div><label className="m2m-label">Formation</label><select className="m2m-select" value={selectedLayer.swarmFormation} onChange={(e) => updateSelectedLayer('Changed swarm formation', { swarmFormation: e.target.value as typeof selectedLayer.swarmFormation })}><option value="wave">Wave</option><option value="vortex">Vortex</option><option value="grid">Grid</option><option value="sphere">Sphere</option><option value="explode">Explode</option><option value="coalesceToTarget">Coalesce to Target</option></select></div>
+                        <div><label className="m2m-label">Target Shape</label><select className="m2m-select" value={selectedLayer.swarmTargetShape} onChange={(e) => updateSelectedLayer('Changed swarm target shape', { swarmTargetShape: e.target.value as typeof selectedLayer.swarmTargetShape })}>{primitive3dShapeSchema.options.map((shape) => <option key={shape} value={shape}>{shape === 'roundedCube' ? 'Rounded Cube' : shape[0].toUpperCase() + shape.slice(1)}</option>)}</select></div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div><label className="m2m-label">Particle Count</label><DraftNumberInput ariaLabel="Swarm particle count" min={1} max={300} step={1} value={selectedLayer.particleCount} onCommit={(value) => updateSelectedLayer('Changed swarm count', { particleCount: Math.round(value) })} /></div>
+                          <div><label className="m2m-label">Voxel Shape</label><select className="m2m-select" value={selectedLayer.particleShape3d} onChange={(e) => updateSelectedLayer('Changed swarm voxel shape', { particleShape3d: e.target.value as typeof selectedLayer.particleShape3d })}><option value="cube">Cube</option><option value="sphere">Sphere</option><option value="coin">Coin</option></select></div>
+                        </div>
+                        <div><label className="m2m-label">Formation Progress · {Math.round(selectedLayer.formationProgress * 100)}%</label><input aria-label="Formation progress" type="range" min={0} max={1} step={0.01} value={selectedLayer.formationProgress} onChange={(e) => updateSelectedLayer('Adjusted swarm formation progress', { formationProgress: Number(e.target.value) })} style={{ width: '100%' }} /></div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>{[0, 1].map((index) => <div key={index}><label className="m2m-label">Palette {index + 1}</label><input aria-label={`Swarm palette ${index + 1}`} type="color" value={selectedLayer.particlePalette[index] ?? selectedLayer.particlePalette[0] ?? DEFAULT_VOXEL_PARTICLE_PALETTE[0]} onChange={(e) => { const particlePalette = [...selectedLayer.particlePalette]; particlePalette[index] = e.target.value; updateSelectedLayer('Changed swarm palette', { particlePalette }); }} style={{ width: '100%', height: '30px', border: 'none', borderRadius: '6px' }} /></div>)}</div>
+                      </>}
+                    </>}
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                       {[
@@ -1522,8 +1612,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   {[
                     { key: 'scale' as const, label: 'Corner Scale (×)', min: 0.35, max: 2.8, step: 0.05, val: selectedLayer.scale },
-                    { key: 'widthPct' as const, label: 'Width (%)', min: 12, max: 95, step: 1, val: selectedLayer.widthPct },
-                    { key: 'heightScale' as const, label: 'Height Stretch (×)', min: 0.45, max: 2.6, step: 0.05, val: selectedLayer.heightScale ?? 1 },
+                    { key: 'widthPct' as const, label: 'Width (%)', min: 0.5, max: 96, step: 1, val: selectedLayer.widthPct },
+                    { key: 'heightScale' as const, label: 'Height Stretch (×)', min: 0.1, max: 3, step: 0.05, val: selectedLayer.heightScale ?? 1 },
                     { key: 'rotationDeg' as const, label: 'Rotate (°)', min: -90, max: 90, step: 1, val: selectedLayer.rotationDeg },
                     { key: 'x' as const, label: 'Pos X (%)', min: 0, max: 100, step: 1, val: selectedLayer.x },
                     { key: 'y' as const, label: 'Pos Y (%)', min: 0, max: 100, step: 1, val: selectedLayer.y },

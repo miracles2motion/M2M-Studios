@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cameraFocusBlur, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg } from '../stage/cameraEvaluator';
-import { ensureMinContrast, contrastRatio } from '../stage/stageContrast';
+import { ensureMinContrast, contrastRatio, resolveAccessibleStagePalette, resolveTextLayerColor } from '../stage/stageContrast';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { draftCreativeBrief } from '../ai/creativeBrief';
 import { applyStudioEdits } from '../ai/studioEdits';
@@ -123,6 +123,15 @@ describe('Camera floor + agent access', () => {
 });
 
 describe('Text contrast guard (the washed-out label in the owner screenshots)', () => {
+  it('keeps an explicit custom text color literal instead of auto-contrasting it against the wrong surface', () => {
+    const doc = film();
+    const beat = doc.beats[0];
+    const palette = resolveAccessibleStagePalette(doc, beat);
+    expect(resolveTextLayerColor({ colorTone: 'custom', customColor: '#FFFFFF' }, palette)).toBe('#FFFFFF');
+    expect(resolveTextLayerColor({ colorTone: 'custom', customColor: '#241B4D' }, palette)).toBe('#241B4D');
+    expect(resolveTextLayerColor({ colorTone: 'secondary' }, palette)).toBe(palette.fgSecondary);
+  });
+
   it('near-white custom text on an ivory stage is pulled to a legible ink; valid colors pass through', () => {
     const fixed = ensureMinContrast('#FFF8EC', '#F7F1E3', 3.1);
     expect(contrastRatio(fixed, '#F7F1E3')).toBeGreaterThanOrEqual(3.1);

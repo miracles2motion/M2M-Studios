@@ -532,11 +532,11 @@ export function restoreVisualTimingOnVoiceOff(doc: MotionDoc): MotionDoc {
 
 /**
  * Computes the effective timeline end time (`seconds`), extending the final beat hold if
- * `voiceoverEnabled` is ON and any beat's voiceover clip or final-beat script runs past nominal `durationSec`.
+ * `voiceoverEnabled` is ON and auto-sync is enabled; with auto-sync disabled, authored beat durations are a hard cap.
  */
 export function computeEffectivePlaybackDurationSec(doc: MotionDoc): number {
   const nominalTotal = doc.beats.reduce((sum, b) => sum + b.durationSec, 0);
-  if (nominalTotal <= 0 || !doc.audio.voiceoverEnabled || doc.beats.length === 0) {
+  if (nominalTotal <= 0 || !doc.audio.voiceoverEnabled || doc.beats.length === 0 || doc.audio.voiceAutoSyncEnabled === false) {
     return nominalTotal;
   }
 
