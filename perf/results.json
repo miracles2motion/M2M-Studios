@@ -15,8 +15,8 @@
       "budgetDrawCalls": 3,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 1.283,
-      "buildMsP95": 3.363,
+      "buildMsMedian": 1.516,
+      "buildMsP95": 2.436,
       "textures": 0
     },
     {
@@ -31,8 +31,8 @@
       "budgetDrawCalls": 3,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 0.888,
-      "buildMsP95": 2.213,
+      "buildMsMedian": 0.796,
+      "buildMsP95": 2.461,
       "textures": 0
     },
     {
@@ -47,8 +47,8 @@
       "budgetDrawCalls": 3,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 0.687,
-      "buildMsP95": 9.135,
+      "buildMsMedian": 0.802,
+      "buildMsP95": 8.733,
       "textures": 0
     },
     {
@@ -63,8 +63,8 @@
       "budgetDrawCalls": 3,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 0.455,
-      "buildMsP95": 1.995,
+      "buildMsMedian": 0.481,
+      "buildMsP95": 1.813,
       "textures": 0
     },
     {
@@ -79,8 +79,8 @@
       "budgetDrawCalls": 3,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 0.696,
-      "buildMsP95": 1.507,
+      "buildMsMedian": 0.553,
+      "buildMsP95": 1.854,
       "textures": 0
     },
     {
@@ -95,8 +95,8 @@
       "budgetDrawCalls": 3,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 0.587,
-      "buildMsP95": 8.832,
+      "buildMsMedian": 0.572,
+      "buildMsP95": 1.26,
       "textures": 0
     },
     {
@@ -111,8 +111,8 @@
       "budgetDrawCalls": 3,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 0.587,
-      "buildMsP95": 0.846,
+      "buildMsMedian": 0.497,
+      "buildMsP95": 2.61,
       "textures": 0
     },
     {
@@ -127,8 +127,8 @@
       "budgetDrawCalls": 3,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 0.615,
-      "buildMsP95": 1.065,
+      "buildMsMedian": 0.517,
+      "buildMsP95": 1.144,
       "textures": 0
     },
     {
@@ -143,8 +143,8 @@
       "budgetDrawCalls": 3,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 0.609,
-      "buildMsP95": 1.07,
+      "buildMsMedian": 0.552,
+      "buildMsP95": 0.941,
       "textures": 0
     },
     {
@@ -159,8 +159,8 @@
       "budgetDrawCalls": 2,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 1.311,
-      "buildMsP95": 9.309,
+      "buildMsMedian": 1.25,
+      "buildMsP95": 11.184,
       "textures": 0
     },
     {
@@ -175,8 +175,8 @@
       "budgetDrawCalls": 2,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 0.728,
-      "buildMsP95": 1.161,
+      "buildMsMedian": 0.727,
+      "buildMsP95": 2.188,
       "textures": 0
     },
     {
@@ -191,8 +191,8 @@
       "budgetDrawCalls": 2,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 0.95,
-      "buildMsP95": 8.367,
+      "buildMsMedian": 0.808,
+      "buildMsP95": 4.965,
       "textures": 0
     },
     {
@@ -207,8 +207,8 @@
       "budgetDrawCalls": 2,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 0.163,
-      "buildMsP95": 1.657,
+      "buildMsMedian": 0.156,
+      "buildMsP95": 0.548,
       "textures": 0
     },
     {
@@ -223,8 +223,8 @@
       "budgetDrawCalls": 2,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 0.24,
-      "buildMsP95": 0.323,
+      "buildMsMedian": 0.262,
+      "buildMsP95": 0.519,
       "textures": 0
     },
     {
@@ -239,8 +239,8 @@
       "budgetDrawCalls": 2,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 0.548,
-      "buildMsP95": 0.825,
+      "buildMsMedian": 0.574,
+      "buildMsP95": 1.075,
       "textures": 0
     },
     {
@@ -255,8 +255,8 @@
       "budgetDrawCalls": 1,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 0.037,
-      "buildMsP95": 0.145,
+      "buildMsMedian": 0.073,
+      "buildMsP95": 0.149,
       "textures": 0
     },
     {
@@ -271,8 +271,8 @@
       "budgetDrawCalls": 1,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 0.036,
-      "buildMsP95": 0.096,
+      "buildMsMedian": 0.089,
+      "buildMsP95": 0.533,
       "textures": 0
     },
     {
@@ -287,8 +287,8 @@
       "budgetDrawCalls": 1,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 0.035,
-      "buildMsP95": 0.09,
+      "buildMsMedian": 0.085,
+      "buildMsP95": 0.138,
       "textures": 0
     },
     {
@@ -296,15 +296,15 @@
       "kind": "asset",
       "name": "character.chibi",
       "tier": "low",
-      "tris": 3494,
+      "tris": 5460,
       "drawCalls": 8,
       "instances": 0,
-      "budgetTris": 5735,
+      "budgetTris": 7783,
       "budgetDrawCalls": 16,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 22.264,
-      "buildMsP95": 27.203,
+      "buildMsMedian": 23.21,
+      "buildMsP95": 26.2,
       "textures": 0
     },
     {
@@ -312,15 +312,15 @@
       "kind": "asset",
       "name": "character.chibi",
       "tier": "mid",
-      "tris": 5510,
+      "tris": 8052,
       "drawCalls": 8,
       "instances": 0,
-      "budgetTris": 8960,
+      "budgetTris": 12160,
       "budgetDrawCalls": 16,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 42.032,
-      "buildMsP95": 52.206,
+      "buildMsMedian": 39.922,
+      "buildMsP95": 43.474,
       "textures": 0
     },
     {
@@ -328,15 +328,15 @@
       "kind": "asset",
       "name": "character.chibi",
       "tier": "high",
-      "tris": 7850,
+      "tris": 11948,
       "drawCalls": 8,
       "instances": 0,
-      "budgetTris": 12903,
+      "budgetTris": 17511,
       "budgetDrawCalls": 16,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 70.481,
-      "buildMsP95": 79.826,
+      "buildMsMedian": 55.343,
+      "buildMsP95": 70.485,
       "textures": 0
     },
     {
@@ -344,15 +344,15 @@
       "kind": "asset",
       "name": "character.hero",
       "tier": "low",
-      "tris": 2378,
+      "tris": 4508,
       "drawCalls": 8,
       "instances": 0,
-      "budgetTris": 5735,
+      "budgetTris": 7783,
       "budgetDrawCalls": 16,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 21.281,
-      "buildMsP95": 22.488,
+      "buildMsMedian": 22.767,
+      "buildMsP95": 23.732,
       "textures": 0
     },
     {
@@ -360,15 +360,15 @@
       "kind": "asset",
       "name": "character.hero",
       "tier": "mid",
-      "tris": 3698,
+      "tris": 6576,
       "drawCalls": 8,
       "instances": 0,
-      "budgetTris": 8960,
+      "budgetTris": 12160,
       "budgetDrawCalls": 16,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 38.606,
-      "buildMsP95": 41.161,
+      "buildMsMedian": 43.682,
+      "buildMsP95": 55.612,
       "textures": 0
     },
     {
@@ -376,15 +376,15 @@
       "kind": "asset",
       "name": "character.hero",
       "tier": "high",
-      "tris": 5278,
+      "tris": 9852,
       "drawCalls": 8,
       "instances": 0,
-      "budgetTris": 12903,
+      "budgetTris": 17511,
       "budgetDrawCalls": 16,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 61.161,
-      "buildMsP95": 72.246,
+      "buildMsMedian": 56.44,
+      "buildMsP95": 69.59,
       "textures": 0
     },
     {
@@ -399,8 +399,8 @@
       "budgetDrawCalls": 4,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 14.881,
-      "buildMsP95": 17.439,
+      "buildMsMedian": 18.044,
+      "buildMsP95": 23.606,
       "textures": 0
     },
     {
@@ -415,8 +415,8 @@
       "budgetDrawCalls": 4,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 26.099,
-      "buildMsP95": 29,
+      "buildMsMedian": 25.574,
+      "buildMsP95": 35.069,
       "textures": 0
     },
     {
@@ -431,8 +431,8 @@
       "budgetDrawCalls": 4,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 54.331,
-      "buildMsP95": 68.576,
+      "buildMsMedian": 60.217,
+      "buildMsP95": 70.969,
       "textures": 0
     },
     {
@@ -447,8 +447,8 @@
       "budgetDrawCalls": 1,
       "tierLimitTris": 60000,
       "tierLimitDrawCalls": 40,
-      "buildMsMedian": 16.64,
-      "buildMsP95": 20.744,
+      "buildMsMedian": 22.459,
+      "buildMsP95": 26.79,
       "textures": 0
     },
     {
@@ -463,8 +463,8 @@
       "budgetDrawCalls": 1,
       "tierLimitTris": 150000,
       "tierLimitDrawCalls": 80,
-      "buildMsMedian": 16.734,
-      "buildMsP95": 28.932,
+      "buildMsMedian": 16.292,
+      "buildMsP95": 20.922,
       "textures": 0
     },
     {
@@ -479,8 +479,8 @@
       "budgetDrawCalls": 1,
       "tierLimitTris": 400000,
       "tierLimitDrawCalls": 150,
-      "buildMsMedian": 16.71,
-      "buildMsP95": 17.236,
+      "buildMsMedian": 17.792,
+      "buildMsP95": 33.611,
       "textures": 0
     }
   ]

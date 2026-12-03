@@ -38,7 +38,7 @@ function parts(p: CharacterParams): { name: string; joint: 'root' | 'armR' | 'ar
   const hairOps: SdfOp[] = [];
   if (p.hair === 'bob') hairOps.push({ op: 'sphere', c: [0, headY + rh * 0.22, -rh * 0.05], r: rh * 1.05, blend: 0.05 });
   if (p.hair === 'ponytail') hairOps.push({ op: 'capsule', a: [0, headY + rh * 0.3, -rh * 0.7], b: [0, headY - rh * 0.4, -rh * 1.1], r: rh * 0.28 });
-  const hair: Part = { colour: 'hair', ops: hairOps.length ? hairOps : [{ op: 'sphere', c: [0, -5, 0], r: 0.01 }] };
+  const hair: Part = { colour: 'hair', ops: hairOps };
   const torso: Part = { colour: 'skin', ops: [{ op: 'capsule', a: [0, 0.42, 0], b: [0, 0.76, 0], r: bodyW, blend: 0.08 }] };
   const outfit: Part = { colour: 'outfit', ops: [{ op: 'capsule', a: [0, 0.42, 0], b: [0, 0.76, 0], r: bodyW + 0.03, blend: 0.08 }] };
   const legs: Part = { colour: 'outfit', ops: [
@@ -71,14 +71,29 @@ function parts(p: CharacterParams): { name: string; joint: 'root' | 'armR' | 'ar
 }
 
 const INK = '#1B1530';
+
+/**
+ * Grid bound for a part: the farthest point any op reaches (centre or capsule end, plus radius), with a margin for
+ * smooth blends. Surface nets clips at the bound, so a fixed bound flattened large heads.
+ */
+export function partBound(ops: SdfOp[]): number {
+  let m = 0.3;
+  for (const o of ops) {
+    const reach = o.op === 'ellipsoid' ? Math.max(o.r[0], o.r[1], o.r[2]) : o.r;
+    const pts = o.op === 'capsule' ? [o.a, o.b] : [o.c];
+    for (const q of pts) m = Math.max(m, Math.max(Math.abs(q[0]), Math.abs(q[1]), Math.abs(q[2])) + reach + 0.15);
+  }
+  return m;
+}
 const SHOULDER_R: [number, number, number] = [0.2, 0.7, 0];
 const SHOULDER_L: [number, number, number] = [-0.2, 0.7, 0];
 
 const gen: Generator<CharacterParams> = {
   id: 'character',
   schema: characterSchema,
-  // Measured worst case over 40 fuzz param sets: about 0.55 triangles per part per res^2. Budget uses 0.7 (about 1.3x margin).
-  budget: (_p, tier) => ({ tris: Math.ceil(PART_COUNT * CHARACTER_RES[tier] * CHARACTER_RES[tier] * 0.7), instances: 0, drawCalls: PART_COUNT * 2 }),
+  // Measured worst case over 60 fuzz param sets: about 0.76 triangles per part per res^2 (per-part grid bounds made parts
+  // finer). Budget uses 0.95, about a 1.25x margin.
+  budget: (_p, tier) => ({ tris: Math.ceil(PART_COUNT * CHARACTER_RES[tier] * CHARACTER_RES[tier] * 0.95), instances: 0, drawCalls: PART_COUNT * 2 }),
   build(p, ctx) {
     const res = CHARACTER_RES[ctx.tier];
     const root = new THREE.Group();
@@ -88,23 +103,24 @@ const gen: Generator<CharacterParams> = {
     const joints = { root, armR, armL };
     const colourHex = { skin: p.skin, hair: p.hairColor, outfit: p.outfitColor, ink: INK };
     for (const { name, joint, part } of parts(p)) {
-      const geo = netsToGeometry(cachedNets(part.ops, res, 1.2));
+      if (part.ops.length === 0) continue; // e.g. hair: none
+      const geo = netsToGeometry(cachedNets(part.ops, res, partBound(part.ops)));
       // Colour goes through ctx.material, so the layer's material3d preset applies in Stage and Export alike.
       const mat = part.colour === 'ink' ? ctx.material(INK) : ctx.material(colourHex[part.colour]);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = name;
       joints[joint].add(mesh);
     }
-    // Shoulder joints are placed at the shoulder. Their meshes were built around the shoulder, so offset them back.
-    armR.children.forEach((m) => { m.position.set(-SHOULDER_R[0], -SHOULDER_R[1], -SHOULDER_R[2]); });
-    armL.children.forEach((m) => { m.position.set(-SHOULDER_L[0], -SHOULDER_L[1], -SHOULDER_L[2]); });
+    // Arm ops are written in shoulder-local space, so the arm meshes stay at the joint origin (no offset).
     root.add(armR, armL);
     // Outlines are added by the layer pass for toonInk and anime (proceduralForeground3d), not here.
     root.scale.setScalar(p.height);
 
     const update = (tSec: number) => {
       const wave = p.pose === 'wave';
-      armR.rotation.z = wave ? -0.9 + Math.sin(tSec * Math.PI * 2 * 1.5) * 0.55 : Math.sin(tSec * Math.PI) * 0.08;
+      // The arm hangs down-right at -42 degrees. 1.09 rad (62 degrees) puts the hand about 20 degrees above horizontal,
+      // clear of the head, so the wave reads. The sway is +/-0.25 rad.
+      armR.rotation.z = wave ? 1.09 + Math.sin(tSec * Math.PI * 2 * 1.5) * 0.25 : Math.sin(tSec * Math.PI) * 0.08;
       armL.rotation.z = wave ? 0.12 : -Math.sin(tSec * Math.PI) * 0.06;
     };
     root.userData.update = update;

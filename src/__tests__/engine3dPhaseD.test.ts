@@ -279,3 +279,33 @@ describe('regression: tree geometry is finite', () => {
     }
   });
 });
+
+describe('character geometry is not clipped or detached', () => {
+  const meshesOf = (obj: THREE.Object3D) => {
+    const out: THREE.Mesh[] = [];
+    obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh); });
+    return out;
+  };
+  it('the chibi head reaches its full height (no flat top from a fixed grid bound)', () => {
+    const r = buildAsset({ asset: 'character.chibi', tier: 'mid', params: { seed: 3, height: 1 } });
+    const head = meshesOf(r.object).find((m) => m.name === 'head')!;
+    head.geometry.computeBoundingBox();
+    const top = head.geometry.boundingBox!.max.y;
+    // headY 0.95 + rh * 0.95, rh = 0.23 * 1.9 = 0.437: about 1.365. Allow a grid step of slack.
+    expect(top).toBeGreaterThan(1.3);
+  });
+  it('the right arm starts at the shoulder joint, not at the torso centre', () => {
+    const r = buildAsset({ asset: 'character.chibi', tier: 'low', params: { seed: 1, pose: 'idle' } });
+    const arm = meshesOf(r.object).find((m) => m.name === 'armR')!;
+    arm.geometry.computeBoundingBox();
+    const b = arm.geometry.boundingBox!;
+    // Shoulder is the joint origin. The arm extends down and out from it, so its top sits near 0.
+    expect(b.max.y).toBeLessThan(0.15);
+    expect(b.min.y).toBeLessThan(-0.2);
+    expect(b.min.x).toBeGreaterThanOrEqual(-0.1);
+  });
+  it('hair: none removes the hair mesh instead of adding a stray point', () => {
+    const r = buildAsset({ asset: 'character.chibi', tier: 'low', params: { seed: 1, hair: 'none' } });
+    expect(meshesOf(r.object).some((m) => m.name === 'hair')).toBe(false);
+  });
+});
