@@ -1,9 +1,10 @@
-# M2M Studio — Complete Guide for AI Assistants (llms-full.txt)
+M2M Studio — Complete Guide for AI Assistants
+Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
+Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
-> Everything an AI assistant needs to author a complete M2M Studio motion film as ONE importable JSON file: overview, full JSON specification, design rules, prompt recipes, import guide, and a worked sample project. Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
-PART 1/6 — OVERVIEW
+PART 1 — OVERVIEW
 ======================================================================
 
 # M2M Studio — Overview for AI Assistants
@@ -97,8 +98,9 @@ whatever you were given; never guess field names you have not seen.
   the voice off. To request a music-only film, leave narration empty and set
   `audio.voiceoverEnabled: false`.
 
+
 ======================================================================
-PART 2/6 — PROJECT JSON SPECIFICATION
+PART 2 — PROJECT JSON SPECIFICATION
 ======================================================================
 
 # M2M Studio — Project JSON Specification (for AI assistants)
@@ -347,8 +349,10 @@ Instantiate with a `rig_anchor` layer carrying `rig: { rigId, dimension: "2d"|"3
 Full worked example (4 beats, grouped pills, counting metric, countdown):
 https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 
+
+
 ======================================================================
-PART 3/6 — DESIGN RULES (QUALITY GATES)
+PART 3 — DESIGN RULES (QUALITY GATES)
 ======================================================================
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
@@ -477,8 +481,9 @@ share one `groupId`:
    component stacks.
 10. Beat durations sum to the requested runtime; narrated beats fit their lines.
 
+
 ======================================================================
-PART 4/6 — PROMPT RECIPES (FOR HUMANS)
+PART 4 — PROMPT RECIPES (FOR HUMANS)
 ======================================================================
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
@@ -542,8 +547,9 @@ then use a recipe.
 - If the AI answers with a plan instead of JSON, reply: **"Good. Now return
   the single JSON file."**
 
+
 ======================================================================
-PART 5/6 — IMPORT GUIDE (FOR HUMANS)
+PART 5 — IMPORT GUIDE (FOR HUMANS)
 ======================================================================
 
 # M2M Studio — Import Guide (for humans)
@@ -593,8 +599,9 @@ You can also import from **Settings → Import Project JSON**.
 - **Export**: render a real MP4 (WebCodecs) or export the project JSON
   again for backup/sharing.
 
+
 ======================================================================
-PART 6/6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
+PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
 ======================================================================
 
 {

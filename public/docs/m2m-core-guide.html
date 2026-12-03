@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>M2M Studio — Core Guide for AI Assistants — M2M Studio</title>
+<meta name="description" content="M2M Studio — Core Guide for AI Assistants — part of the M2M Studio guide for AI assistants. Index: https://m2m-studios.vercel.app/llms.txt" />
+<link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-core-guide.html" />
+</head>
+<body>
+<main>
+<h1>M2M Studio — Core Guide for AI Assistants</h1>
+<p>Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a>. Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-core-guide.txt">/docs/m2m-core-guide.txt</a></p>
+<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (small file, fetch this first)
+========================================================================
+M2M Studio (https://m2m-studios.vercel.app) is a browser motion-graphics
+studio. A film is ONE JSON object (a &quot;MotionDoc&quot;): beats (scenes) containing
+layers (text, numbers, widgets, vector art) on a 100x100 stage.
+YOUR DELIVERABLE: one raw MotionDoc JSON object, nothing else. No markdown
+fences inside the file, no comments, no invented fields or values. The human
+imports it via Projects -&gt; Import JSON, then plays/edits/exports MP4.
+Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
+Sample:    https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+
+COORDINATES
+- x: 0-100 left-&gt;right, y: 0-100 top-&gt;bottom. (50,50) = centre of a layer.
+- widthPct = layer width in % of stage width. Keep reading content inside
+  x 8-92, y 8-92 (safe zone). z = front order: labels above backgrounds.
+
+DOCUMENT (top level; only &quot;title&quot; and &quot;beats&quot; are truly needed)
+{
+  &quot;title&quot;: &quot;Film title (max 90 chars)&quot;,
+  &quot;templateId&quot;: &quot;blank&quot;,
+  &quot;renderMode&quot;: &quot;2.5dSpatial&quot;,   // 2dMinimal | 2.5dSpatial | 3dTactileClay | hybridCinema
+  &quot;format&quot;: { &quot;aspectRatio&quot;: &quot;1:1&quot;, &quot;resolutionTier&quot;: &quot;1080p&quot;, &quot;fps&quot;: 30 },
+  &quot;background&quot;: { &quot;family&quot;: &quot;grid&quot;, &quot;preset&quot;: &quot;swissHairlineGrid&quot;, &quot;stageMood&quot;: &quot;warmPaper&quot; },
+  &quot;typography&quot;: { &quot;archetype&quot;: &quot;precisionGrotesk&quot;, &quot;entranceMode&quot;: &quot;wordBlurRise&quot; },
+  &quot;audio&quot;: { &quot;musicEnabled&quot;: true, &quot;musicBed&quot;: &quot;warmPulse&quot;, &quot;soundPack&quot;: &quot;warmTactile&quot;,
+             &quot;voiceoverEnabled&quot;: false, &quot;ttsVoice&quot;: &quot;nova&quot;, &quot;voiceStyle&quot;: &quot;energetic&quot; },
+  &quot;brandKit&quot;: { &quot;id&quot;: &quot;custom&quot;, &quot;accent&quot;: &quot;#84CC16&quot;, &quot;secondary&quot;: &quot;#FACC15&quot;,
+                &quot;inkDark&quot;: &quot;#111208&quot;, &quot;inkLight&quot;: &quot;#FAFAF5&quot;, &quot;paperWarm&quot;: &quot;#F6F4EC&quot; },
+  &quot;beats&quot;: [ ... ]
+}
+aspectRatio: 9:16 | 4:5 | 1:1 | 5:4 | 4:3 | 16:9. fps: 24 | 30 | 60.
+background.family: grid | materialStock | shader | threeWorld | morphIllustration | photo
+grid presets: swissHairlineGrid crosshairLedger dotMatrixMargin isometricBlueprint
+  perspectiveHorizonGrid gridPulseBeams concentricArcs
+materialStock presets: warmPaperClassic corrugatedCardboard cottonRagWatercolor
+  japaneseWashiBacklit risographPrint wovenBookcloth obsidianAnodized brushedTitanium
+shader presets: silkFolds auroraCurtains topographicSeismic flutedGlassRefraction
+  volumetricGodRays waterCaustics bayerOrderedDither halftoneScreen lineEngraving
+threeWorld presets: dotTerrainWave dottedGlobe3D architecturalSunlitBlinds
+  painterlyRidgelines kineticMonoliths3D orbitalRings3D voxelSteps
+stageMood: warmPaper alabasterGrid obsidianInk editorialIvory mineralSlate brandWash
+  studioCyclorama midnightNavy emeraldNocturne espressoVelvet cyberViolet crimsonNoir
+typography.archetype: precisionGrotesk geometricModern editorialAuthority
+  swissKinetic humanistCreator systemsMono
+musicBed: none warmPulse minimalPluck editorialDrone lofiChord pianoChord
+  analogGroove acousticMarimba electricChill. soundPack: warmTactile cleanGlass
+  editorialAnalog silent. ttsVoice: onyx nova alloy sage echo coral ash fable
+  shimmer aria brian emma ryan sonia william ezinne.
+voiceStyle: natural cinematic energetic calm documentary.
+
+BEAT (one scene)
+{ &quot;id&quot;: &quot;beat-1&quot;,                        // unique in the film
+  &quot;role&quot;: &quot;hook&quot;,                        // hook premise mechanism rule consequence cta
+  &quot;displayName&quot;: &quot;Hook&quot;,                 // editor-only label
+  &quot;durationSec&quot;: 3.5,                    // 1-30; narrated beats: words/2.5 + 0.4
+  &quot;layout&quot;: &quot;solo&quot;,                      // autoReflow solo stack split warning cta
+  &quot;isHero&quot;: true,
+  &quot;transitionOut&quot;: &quot;blurCrossfade&quot;,
+  &quot;voiceoverLine&quot;: &quot;Spoken words only.&quot;, // see narration rule below
+  &quot;camera&quot;: { &quot;preset&quot;: &quot;frontClean&quot;, &quot;move&quot;: &quot;pushIn&quot;, &quot;moveAmount&quot;: 0.45 },
+  &quot;layers&quot;: [ ... ] }
+transitionOut: blurCrossfade floodShapeMorph magicMoveMorph zPortalFlyThrough
+  whipPanDirectional edgeOnOrbitSwap hingedDepthSwing verticalEditorialPush
+  softScaleThrough splitColumnShutter baselineMaskWipe focusRackDissolve
+  worldCameraContinuous
+camera.preset: frontClean gentleDrift isometricLeft isometricRight heroTiltReveal
+  dutchEditorial macroCursorZoom topDownTabletop orbitSweep
+camera.move (ONE per beat): static pushIn pullOut panLeft panRight tiltUp tiltDown
+  orbitLeft orbitRight handheld dollyZoom
+
+LAYER (one element). Common fields:
+{ &quot;id&quot;: &quot;b1-hero&quot;,           // unique WITHIN the beat
+  &quot;kind&quot;: &quot;text&quot;,            // text metric widget shape vector logo model3d
+  &quot;name&quot;: &quot;Hero headline&quot;,   // name component parts after their content
+  &quot;layerRole&quot;: &quot;content&quot;,    // content background decoration component
+  &quot;x&quot;: 50, &quot;y&quot;: 40, &quot;z&quot;: 12, &quot;widthPct&quot;: 78, &quot;heightScale&quot;: 1,
+  &quot;entrance&quot;: &quot;wordStagger&quot;, &quot;delaySec&quot;: 0.2, &quot;entranceDurationSec&quot;: 0.55,
+  &quot;exitAnimation&quot;: &quot;none&quot;,   // none fadeOut slideUpOut slideDownOut scaleShrinkOut blurDissolveOut zoomPopOut
+  &quot;loopMotion&quot;: &quot;none&quot;,      // none floatIdle pulseBreath pendulumSway marqueeLeft marqueeRight
+  &quot;groupId&quot;: &quot;g-hero&quot;,       // parts of one card/pill share a groupId
+  &quot;soundCue&quot;: &quot;auto&quot; }       // auto none tactileTap glassSelect mechanicalClick counterTicks softWhoosh riserUp dropDown successChime warningPulse notifyBell
+entrance: wordBlurRise editorialMaskSlide scaleSnapLock focusPull typewriter
+  wordStagger letterWave scrambleDecode highlightSweep slideLeft slideRight
+  slideUp slideDown dropBounce popSpring elasticPop marqueeScroll none
+
+KIND-SPECIFIC FIELDS
+text:   &quot;text&quot;, &quot;textRole&quot;: hero|title|subtitle|caption|monoLabel,
+        &quot;align&quot;: left|center|right, &quot;fontSizeMu&quot; (hero 7-9, title 5.5-7,
+        subtitle 3-3.8, caption 2.6-3.2, monoLabel 2-2.8), &quot;fontWeight&quot; 300-900,
+        &quot;colorTone&quot;: primary|secondary|accent|custom (+ &quot;customColor&quot;: &quot;#FAFAF5&quot;)
+metric: &quot;metricValue&quot; exactly as displayed (&quot;$100,000+&quot;, &quot;51M+&quot;, &quot;98%&quot;),
+        &quot;metricLabel&quot;, &quot;countUp&quot;: true  -&gt; the number ANIMATES its count-up.
+widget: &quot;widgetKind&quot;, &quot;widgetTitle&quot;, &quot;widgetData&quot;: {&quot;primaryText&quot;,&quot;secondaryText&quot;,
+        &quot;items&quot;:[max 12 strings], &quot;values&quot;:[max 16 numbers]},
+        &quot;cardChrome&quot;: glass|solid|minimal
+        widgetKind: TimelineKeyframes DualRailEasing StaggerBars JitterGrid
+        OdometerStat CountdownTimer BeforeAfterWipe ProcessFlow LockSecurity
+        ChatSequence FocusSpotlight ToggleChoice BarGrowth SparklineTrend
+        CodeDiffWindow BentoRevealGrid LayeredStackFan DeviceFrameCard
+        ClayDominoChain ExpressiveClayOrb Text3DMonument none
+        CountdownTimer: widgetData.values = [days, hours, minutes, seconds].
+        BarGrowth: items = labels, values = 0-100. ChatSequence: items = messages.
+shape:  &quot;shapeKind&quot;: pillLine circleOrb frameBox arrowRight crosshair
+        highlightBlock (marker bar behind a headline), &quot;fillMode&quot;: solid|outline|glass
+vector: &quot;vectorPrimitive&quot;: path line rectangle roundedRectangle circle ellipse
+        triangle polygon star arc ring spiral wave blob heart speechBubble pie
+        capsule diamond trapezoid parallelogram chevron cross cloud superellipse arrow
+        &quot;vectorFill&quot;/&quot;vectorStroke&quot;: {&quot;kind&quot;:&quot;solid&quot;,&quot;color&quot;:&quot;#111208&quot;} (CSS
+        colours only, gradients: kind linearGradient + stops [{offset,color,opacity}]),
+        &quot;vectorCornerRadius&quot; (50 = pill), &quot;vectorPathData&quot; (SVG path for path),
+        &quot;vectorStrokeWidth&quot;, &quot;vectorTrimStart&quot;/&quot;vectorTrimEnd&quot; + &quot;vectorTrimAnimated&quot;
+logo:   &quot;logoCaption&quot; (keep only if the human supplied a logo data URL)
+model3d:&quot;assembly3d&quot; (e.g. ExpressiveClayOrb, CoinStack3D, RocketStage3D,
+        Vault3DSafe, ExtrudedText3D + &quot;text3dContent&quot;), &quot;material3d&quot;:
+        pixarSoftClay|glossyVinylToy|brushedMetal|frostedGlass|mattePaperCraft
+
+DESIGN RULES (quality gates)
+1. STORY: 6-16 beats for 30-60s; roles in arc order hook -&gt; premise -&gt;
+   mechanism/rule -&gt; consequence -&gt; cta. One idea and one hero per beat.
+2. NARRATION INTEGRITY: voiceoverLine = spoken words only. NEVER production
+   notes (&quot;Music only, no voiceover&quot;, &quot;On-screen text: ...&quot;). Music-only film:
+   all voiceoverLines empty AND audio.voiceoverEnabled false.
+3. CAMERA VARIETY: one move per beat; never same move 3 beats in a row; no
+   move on more than half the beats.
+4. ENTRANCES VARY: headlines wordStagger/wordBlurRise, metrics popSpring,
+   cards scaleSnapLock/focusPull, pills dropBounce (sparingly). Stagger
+   delaySec in reading order (0, 0.15, 0.35, 0.6...).
+5. NUMBERS MOVE: hero numbers are metric layers with countUp (never plain
+   text); deadlines are CountdownTimer widgets; charts are BarGrowth/
+   SparklineTrend widgets with real data.
+6. GROUPED COMPONENTS: a pill/card = background part (vector roundedRectangle,
+   cornerRadius 50 for pills; or shape highlightBlock) + text label at the
+   SAME x/y centre, slightly smaller widthPct, HIGHER z, align center, same
+   groupId, layerRole &quot;component&quot;. Highlight bars sit centred behind their
+   headline. Name parts after content (&quot;Pill Code background&quot;).
+7. LAYOUT: reading content inside x/y 8-92; no unintended overlaps (separate
+   text blocks ~6% vertically unless one is the other's component background).
+8. COLOUR: 2-3 brand colours film-wide; accents highlight, ink carries text.
+9. SOUND: leave soundCue &quot;auto&quot; unless a moment earns a named cue.
+
+SELF-CHECK BEFORE RETURNING
+[ ] One JSON object only; unique beat ids; unique layer ids per beat; kind set.
+[ ] Every enum value copied verbatim from lists above (case-sensitive).
+[ ] Cameras vary; entrances vary; numbers count; components grouped+centred.
+[ ] Narration speakable only, or empty with voiceover disabled.
+[ ] Durations sum to the requested runtime.
+Advanced (keyframes, path motion, rigs, 3D detail): full spec at
+https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
+Sample to imitate: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+</pre>
+</main>
+</body>
+</html>
