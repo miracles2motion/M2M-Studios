@@ -1,6 +1,6 @@
 # World Engine Phase H: living bounded geometry (flags, cloth-like panels, backlit foliage)
 
-Status (end of 2026-12-01 session): A, B, C, D, F, G, H done. E (foliageSSS backlight) deferred to the next session.
+Status (release v0.08.40, 2026-12-01): A–H done. Tentacles for the jellyfish are a stated engine limit (below).
 Builds on Phases A–G (`7d75347`, `94c6cfc`).
 Source: the leaf analysis in the session (curvature, anchored deform, backlight, veins).
 
@@ -31,7 +31,7 @@ collision, leaf generator (SDF), vein geometry, and any PR.
   A pure TypeScript replica (`deformOffset`) is the reference for tests.
 - **D. Flag and panel.** The Primitive3D `plane` gets 24 × 16 segments. A layer with `deform3d` gets a time
   uniform, set in `userData.update`. Signature includes `deform3d`, so the cache rebuilds on change.
-- **E. foliageSSS preset (deferred).** A new `material3d` value. A physical material with a thin-surface backlight term,
+- **E. foliageSSS preset (done).** A new `material3d` value. A physical material with a thin-surface backlight term,
   driven by a fixed view-space light direction. This is an approximation, not subsurface scattering. Judge by render.
 - **F. Budget.** `DEFORM_PLANE_TRIS` measured from geometry at module load; a test fails if it exceeds 1,000.
 - **G. Tests.** `deform3dPhaseH.test.ts`: schema defaults; zero deform is identity; pinned edge stays fixed;
@@ -56,3 +56,22 @@ collision, leaf generator (SDF), vein geometry, and any PR.
   A flat plane (deform off) is an unbent rectangle. Render check is visual, not pixel-diffed.
 - Tests: `deform3dPhaseH.test.ts` 18, `coreGuideCompact` 18, full `check:all` exit 0 (97 files, 930 tests).
 - Known limits as stated above. Not verified: a backlit look (E), a jellyfish (next), cloth collision (out of scope).
+
+## Phase H, second session (release v0.08.40)
+
+- **E foliageSSS (done).** `src/stage/three/foliageSSS.ts`: physical material, double-sided, with a view-dependent
+  backlight term. Bug found and fixed in review: `vViewPosition` already points to the camera, so the view vector
+  must not be negated. Render at 1080p, same flag, strength 0 gives mean RGB (48, 109, 50); strength 0.9 gives
+  (59, 134, 55). The effect is modest and stylised. The strength is not exposed in the schema yet; it is a
+  constant (0.9) and a tuning hook on `material.userData.foliageUniforms` for tests and tools.
+- **Jellyfish (partial).** `docs/examples/jellyfish-foliage-bpm.json`: a backlit Lathe3D bell with a beat-locked
+  emissive pulse (120 BPM) and a film-time float. Imports at QA 100 with no repair. Rendered once (`/tmp`, not kept).
+- **Tentacles (not built; engine limit).** Each Lathe3D, Tube3D, Extrude3D or CSG3D layer is centred and
+  fit-scaled on its own (`proceduralGeometry3d.ts`, the "centred on the origin" rule). Separate tube layers
+  stacked on the bell and rendered as a cluster through the centre, not as a ring. Fix needs a shared-frame group
+  or a multi-tube layer. This is the next engine task. The guide says so.
+- **Deform on tubes:** not built. `deform3d` applies to plane panels only (the normal approximation holds only for
+  a plane).
+- **Tests:** `foliageSSSPhaseH.test.ts`, `jellyfishPhaseH.test.ts`, updated `deform3dPhaseH.test.ts`.
+- **Docs:** core guide (1,452 tokens by chars/4, under 1,500), spec mirrors (`.txt`, `.md`, `.html`) list
+  `foliageSSS` and `deform3d`; pack rebuilt at v0.08.40.

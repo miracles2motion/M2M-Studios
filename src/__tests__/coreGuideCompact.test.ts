@@ -37,7 +37,7 @@ describe('core guide is compact', () => {
   });
 
   it('keeps the needles the pack test and fetchers rely on', () => {
-    for (const needle of ['MotionDoc', 'CountdownTimer', 'voiceoverLine', 'groupId', 'SELF-CHECK', 'Guide version: v0.08.39', 'END OF CORE GUIDE']) {
+    for (const needle of ['MotionDoc', 'CountdownTimer', 'voiceoverLine', 'groupId', 'SELF-CHECK', `Guide version: v${(JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8')).version as string).split('.').map((p, i) => (i === 0 ? p : p.padStart(2, '0'))).join('.')}`, 'END OF CORE GUIDE']) {
       expect(guide, needle).toContain(needle);
     }
   });

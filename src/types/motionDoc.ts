@@ -247,6 +247,8 @@ export const material3dPresetSchema = z.enum([
   'brushedMetal',
   'frostedGlass',
   'mattePaperCraft',
+  // World engine Phase H: backlit foliage (leaves, petals, flags). An approximation, not subsurface scattering.
+  'foliageSSS',
   // World engine Phase C: toon look. toonInk adds outlines, anime adds outlines and rim light.
   'toonCel',
   'toonInk',

@@ -1,0 +1,110 @@
+{
+  "title": "Jellyfish on the beat",
+  "format": {
+    "aspectRatio": "16:9"
+  },
+  "audio": {
+    "bpm": 120
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "durationSec": 4.2,
+      "camera": {
+        "move": "orbitLeft"
+      },
+      "layers": [
+        {
+          "id": "b1-title",
+          "kind": "text",
+          "text": "The jellyfish keeps the beat.",
+          "textRole": "title",
+          "x": 50,
+          "y": 15,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 5.2
+        },
+        {
+          "id": "b1-bell",
+          "kind": "model3d",
+          "assembly3d": "Lathe3D",
+          "latheProfile": [
+            {
+              "r": 0.0,
+              "y": 0.55
+            },
+            {
+              "r": 0.25,
+              "y": 0.52
+            },
+            {
+              "r": 0.42,
+              "y": 0.38
+            },
+            {
+              "r": 0.5,
+              "y": 0.15
+            },
+            {
+              "r": 0.5,
+              "y": -0.02
+            },
+            {
+              "r": 0.44,
+              "y": -0.06
+            }
+          ],
+          "material3d": "foliageSSS",
+          "primitiveColor": "#7FD8E8",
+          "materialGraph": {
+            "emissive": {
+              "color": "#9FF0FF",
+              "peak": 0.6,
+              "rate": "beat"
+            }
+          },
+          "z": 3,
+          "x": 50,
+          "y": 40,
+          "widthPct": 46,
+          "heightScale": 1,
+          "spinSpeed": 0,
+          "splinePath3dPoints": [
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0.22,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          ],
+          "splinePath3dDurationSec": 4,
+          "inSec": 0,
+          "outSec": 4.2,
+          "groupId": "g-jelly"
+        },
+        {
+          "id": "b1-cap",
+          "kind": "text",
+          "text": "Each pulse follows the music.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.8
+        }
+      ]
+    }
+  ]
+}
