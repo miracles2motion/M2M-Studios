@@ -1,0 +1,20 @@
+{
+  "title": "Autumn oak",
+  "format": {"aspectRatio": "16:9"},
+  "beats": [
+    {
+      "id": "beat-1", "role": "hook", "durationSec": 4.0, "camera": {"move": "orbitRight"},
+      "layers": [
+        {"id": "b1-title", "kind": "text", "text": "Grown, not modelled.", "textRole": "title", "x": 50, "y": 17, "widthPct": 84, "align": "center", "fontSizeMu": 5.4},
+        {"id": "b1-tree", "kind": "model3d", "assembly3d": "Asset3D", "asset": "tree.oak", "x": 50, "y": 58, "widthPct": 36, "params": {"season": "autumn"}},
+        {"id": "b1-cap", "kind": "text", "text": "One seed. One grammar.", "textRole": "caption", "x": 50, "y": 78, "widthPct": 70, "align": "center", "fontSizeMu": 2.8}
+      ]
+    },
+    {
+      "id": "beat-2", "role": "cta", "durationSec": 3.2, "camera": {"move": "static"},
+      "layers": [
+        {"id": "b2-hero", "kind": "text", "text": "Plant the idea.", "textRole": "hero", "x": 50, "y": 42, "widthPct": 84, "align": "center", "fontSizeMu": 7}
+      ]
+    }
+  ]
+}

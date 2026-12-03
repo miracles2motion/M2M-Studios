@@ -1,0 +1,88 @@
+{
+  "title": "Seed: camera run",
+  "format": {
+    "aspectRatio": "16:9"
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "durationSec": 3.5,
+      "camera": {
+        "move": "pushIn"
+      },
+      "layers": [
+        {
+          "id": "b1-hero",
+          "kind": "text",
+          "text": "One idea.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 40,
+          "widthPct": 80,
+          "align": "center"
+        }
+      ]
+    },
+    {
+      "id": "beat-2",
+      "role": "premise",
+      "durationSec": 3.5,
+      "camera": {
+        "move": "pushIn"
+      },
+      "layers": [
+        {
+          "id": "b2-hero",
+          "kind": "text",
+          "text": "Two ideas.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 40,
+          "widthPct": 80,
+          "align": "center"
+        }
+      ]
+    },
+    {
+      "id": "beat-3",
+      "role": "mechanism",
+      "durationSec": 3.5,
+      "camera": {
+        "move": "pushIn"
+      },
+      "layers": [
+        {
+          "id": "b3-hero",
+          "kind": "text",
+          "text": "Three ideas.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 40,
+          "widthPct": 80,
+          "align": "center"
+        }
+      ]
+    },
+    {
+      "id": "beat-4",
+      "role": "cta",
+      "durationSec": 3.5,
+      "camera": {
+        "move": "panLeft"
+      },
+      "layers": [
+        {
+          "id": "b4-hero",
+          "kind": "text",
+          "text": "Done.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 40,
+          "widthPct": 80,
+          "align": "center"
+        }
+      ]
+    }
+  ]
+}

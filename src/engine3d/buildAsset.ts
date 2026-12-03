@@ -42,6 +42,18 @@ function readSeed(raw: Record<string, unknown>, lints: Lint[]): number {
   return fallback;
 }
 
+/**
+ * One colour name for authors: `params.color` also drives generators whose primary colour has another key.
+ * Applied only when the generator does not already read `color` itself. Keys are generator ids from catalogue.ts.
+ */
+const PRIMARY_COLOUR_KEY: Record<string, string> = { car: 'paint', building: 'facade', character: 'outfitColor' };
+
+function aliasColourParam(params: Record<string, unknown>, gen: string | null): Record<string, unknown> {
+  if (!gen || !('color' in params) || !(gen in PRIMARY_COLOUR_KEY)) return params;
+  const { color, ...others } = params;
+  return { [PRIMARY_COLOUR_KEY[gen]]: color, ...others };
+}
+
 export interface BuildAssetResult {
   object: THREE.Object3D;
   budget: Budget;
@@ -68,9 +80,10 @@ export function buildAsset(input: BuildAssetInput): BuildAssetResult {
   const rawParams: Record<string, unknown> =
     input.params && typeof input.params === 'object' && !Array.isArray(input.params) ? (input.params as Record<string, unknown>) : {};
   const seed = readSeed(rawParams, lints);
-  const { seed: _seed, ...genParams } = rawParams;
+  const { seed: _seed, ...rest } = rawParams;
   const name = typeof input.asset === 'string' ? input.asset : '';
   const { match, suggestion } = resolveAssetName(name);
+  const genParams = aliasColourParam(rest, match?.entry.gen ?? null);
 
   if (!match) {
     lints.push({

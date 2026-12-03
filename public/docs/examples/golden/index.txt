@@ -1,0 +1,17 @@
+M2M STUDIO — GOLDEN EXAMPLES (ten small films, one per beat category) · Guide v0.08.39
+Each file is valid, imports cleanly, scores 100 in the Studio QA, and needs no auto-repair.
+Copy one, change the text, keep the structure. Use only the asset and scene names in the small-model guide.
+
+01-hero-text.json    hook with kicker, hero and subtitle; CTA hero line
+02-metric.json       counting number with a caption
+03-fruit.json        three fruit assets in a row
+04-tree.json         one tree.oak, autumn
+05-forest-scene.json forest.dawn scene with a title
+06-car.json          car.coupe with a custom colour
+07-character.json    character.chibi with an intro line
+08-heart-bpm.json    organ.heart with a BPM metric (audio.bpm 120)
+09-game.json         character.hero with a coin-count metric (a game-style trailer)
+10-cta-pills.json    grouped pills: a background shape plus a label, one groupId each
+
+Small-model guide: https://m2m-studios.vercel.app/docs/m2m-small-model-guide.txt
+END OF GOLDEN EXAMPLES INDEX

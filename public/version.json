@@ -7,8 +7,8 @@
   "files": [
     {
       "path": "/llms.txt",
-      "bytes": 4078,
-      "sha256": "9a1f2ce53bd215ea"
+      "bytes": 4632,
+      "sha256": "7450172b55248583"
     },
     {
       "path": "/llms-full.txt",
@@ -134,6 +134,16 @@
       "path": "/docs/m2m-sample-project.txt",
       "bytes": 10680,
       "sha256": "40d00dd577e5737d"
+    },
+    {
+      "path": "/docs/m2m-small-model-guide.txt",
+      "bytes": 3709,
+      "sha256": "0b2fd60a4a3d213a"
+    },
+    {
+      "path": "/docs/examples/golden/index.txt",
+      "bytes": 1014,
+      "sha256": "327c2b37c3b964d7"
     }
   ]
 }

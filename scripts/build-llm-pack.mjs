@@ -85,21 +85,23 @@ for (const file of MD_FILES) {
 // Core guide (plain-text source) stamp + HTML twin.
 // Make the version unmissable even for fetchers serving stale/partial copies:
 // stamp it INTO the title line and as an END-OF-FILE footer, refreshed each run.
-function stampCoreGuide(filePath) {
+function stampCoreGuide(filePath, label = 'CORE GUIDE') {
   let text = stampVersion(filePath, 'txt');
   const lines = text.split('\n');
   lines[0] = /· Guide v\d+\.\d+\.\d+/.test(lines[0])
     ? lines[0].replace(/· Guide v\d+\.\d+\.\d+/, `· Guide ${GUIDE_TAG}`)
     : `${lines[0]} · Guide ${GUIDE_TAG}`;
   text = lines.join('\n');
-  const footer = `END OF CORE GUIDE · Guide version: ${GUIDE_TAG} · Missing this line = stale copy, re-fetch.`;
-  text = /END OF CORE GUIDE/.test(text)
-    ? text.replace(/END OF CORE GUIDE.*/, footer)
+  const footer = `END OF ${label} · Guide version: ${GUIDE_TAG} · Missing this line = stale copy, re-fetch.`;
+  text = new RegExp(`END OF ${label}`).test(text)
+    ? text.replace(new RegExp(`END OF ${label}.*`), footer)
     : `${text.trimEnd()}\n${footer}\n`;
   fs.writeFileSync(filePath, text);
   return text;
 }
 const core = stampCoreGuide(path.join(DOCS, 'm2m-core-guide.txt'));
+// Weak-model guide (plain .txt, no html twin): same version stamp, its own footer.
+stampCoreGuide(path.join(DOCS, 'm2m-small-model-guide.txt'), 'SMALL-MODEL GUIDE');
 fs.writeFileSync(path.join(DOCS, 'm2m-core-guide.html'), htmlTwin('M2M Studio — Core Guide for AI Assistants', core, '/docs/m2m-core-guide.html'));
 
 // llms.txt stamp (blockquote is the first paragraph block)
@@ -164,6 +166,7 @@ const manifestFiles = [
   'llms.txt', 'llms-full.txt', 'llms-part-1.txt', 'llms-part-2.txt', 'guide.html',
   ...MD_FILES.flatMap((f) => { const b = `docs/${f.replace(/\.md$/, '')}`; return [`${b}.md`, `${b}.txt`, `${b}.html`]; }),
   'docs/m2m-core-guide.txt', 'docs/m2m-core-guide.html', 'docs/m2m-sample-project.txt',
+  'docs/m2m-small-model-guide.txt', 'docs/examples/golden/index.txt',
 ];
 const files = manifestFiles.map((rel) => {
   const buf = fs.readFileSync(path.join(PUB, rel));

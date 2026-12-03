@@ -1,0 +1,21 @@
+{
+  "title": "Hero text",
+  "format": {"aspectRatio": "16:9"},
+  "beats": [
+    {
+      "id": "beat-1", "role": "hook", "durationSec": 3.5, "camera": {"move": "pushIn"},
+      "layers": [
+        {"id": "b1-kicker", "kind": "text", "text": "M2M STUDIO", "textRole": "monoLabel", "x": 50, "y": 14, "widthPct": 60, "align": "center", "fontSizeMu": 2.8},
+        {"id": "b1-hero", "kind": "text", "text": "Make films with words.", "textRole": "hero", "x": 50, "y": 40, "widthPct": 84, "align": "center", "fontSizeMu": 8},
+        {"id": "b1-sub", "kind": "text", "text": "One JSON file. One clear idea.", "textRole": "subtitle", "x": 50, "y": 62, "widthPct": 70, "align": "center", "fontSizeMu": 3.6}
+      ]
+    },
+    {
+      "id": "beat-2", "role": "cta", "durationSec": 3.5, "camera": {"move": "pullOut"},
+      "layers": [
+        {"id": "b2-hero", "kind": "text", "text": "Start with one beat.", "textRole": "hero", "x": 50, "y": 36, "widthPct": 84, "align": "center", "fontSizeMu": 7},
+        {"id": "b2-line", "kind": "text", "text": "Try it today.", "textRole": "caption", "x": 50, "y": 62, "widthPct": 60, "align": "center", "fontSizeMu": 3.2}
+      ]
+    }
+  ]
+}

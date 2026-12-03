@@ -1,0 +1,57 @@
+{
+  "title": "Seed: asset alias",
+  "format": {
+    "aspectRatio": "16:9"
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "durationSec": 3.8,
+      "camera": {
+        "move": "pushIn"
+      },
+      "layers": [
+        {
+          "id": "b1-title",
+          "kind": "text",
+          "text": "Grown, not modelled.",
+          "textRole": "title",
+          "x": 50,
+          "y": 17,
+          "widthPct": 80,
+          "align": "center"
+        },
+        {
+          "id": "b1-tree",
+          "kind": "model3d",
+          "assembly3d": "Asset3D",
+          "asset": "oak tree",
+          "x": 50,
+          "y": 58,
+          "widthPct": 36
+        }
+      ]
+    },
+    {
+      "id": "beat-2",
+      "role": "cta",
+      "durationSec": 3.2,
+      "camera": {
+        "move": "pullOut"
+      },
+      "layers": [
+        {
+          "id": "b2-hero",
+          "kind": "text",
+          "text": "Plant the idea.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 42,
+          "widthPct": 80,
+          "align": "center"
+        }
+      ]
+    }
+  ]
+}

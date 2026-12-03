@@ -27,7 +27,7 @@ export const HEART_OPS: SdfOp[] = [
 
 export const organSchema = z.object({
   scale: num(0.4, 2, 1),
-  colour: hex('#B91C1C'),
+  color: hex('#B91C1C'),
   pulse: num(0, 1, 0.6),
 });
 export type OrganParams = z.infer<typeof organSchema>;
@@ -35,7 +35,7 @@ export type OrganParams = z.infer<typeof organSchema>;
 export function buildHeart(p: OrganParams, tier: Tier, material: (hex: string) => THREE.Material): THREE.Group {
   const group = new THREE.Group();
   group.name = 'organ-heart';
-  const mesh = new THREE.Mesh(netsToGeometry(cachedNets(HEART_OPS, HEART_RES[tier], 1.4)), material(p.colour));
+  const mesh = new THREE.Mesh(netsToGeometry(cachedNets(HEART_OPS, HEART_RES[tier], 1.4)), material(p.color));
   mesh.name = 'heart-mesh';
   mesh.userData.sdfNormals = true; // outline keeps field-gradient normals
   group.add(mesh);

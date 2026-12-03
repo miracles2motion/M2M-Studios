@@ -1,0 +1,16 @@
+{
+  "title": "Call to action pills",
+  "format": {"aspectRatio": "16:9"},
+  "beats": [
+    {
+      "id": "beat-1", "role": "cta", "durationSec": 4.0, "camera": {"move": "static"},
+      "layers": [
+        {"id": "b1-hero", "kind": "text", "text": "Ready when you are.", "textRole": "hero", "x": 50, "y": 30, "widthPct": 84, "align": "center", "fontSizeMu": 7},
+        {"id": "b1-pill", "kind": "shape", "name": "Pill background", "layerRole": "component", "groupId": "g-pill-1", "shapeKind": "highlightBlock", "fillMode": "solid", "x": 36, "y": 62, "z": 2, "widthPct": 36, "heightScale": 0.6},
+        {"id": "b1-pill-label", "kind": "text", "text": "Start free", "textRole": "monoLabel", "x": 36, "y": 62, "widthPct": 30, "align": "center", "fontSizeMu": 3.2},
+        {"id": "b1-pill2", "kind": "shape", "name": "Pill background two", "layerRole": "component", "groupId": "g-pill-2", "shapeKind": "highlightBlock", "fillMode": "outline", "x": 66, "y": 62, "z": 2, "widthPct": 36, "heightScale": 0.6},
+        {"id": "b1-pill2-label", "kind": "text", "text": "See the guide", "textRole": "monoLabel", "x": 66, "y": 62, "widthPct": 30, "align": "center", "fontSizeMu": 3.2}
+      ]
+    }
+  ]
+}

@@ -12,6 +12,7 @@ import {
 import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
+import { repairMotionDoc } from '../ops/autoRepair';
 import { fitDocToSafeZone, transformDocAspectRatio } from '../ops/safeZoneEngine';
 import {
   deleteProject,
@@ -498,6 +499,8 @@ export interface StudioState {
   deleteSelectedBeat: () => void;
   moveSelectedBeat: (direction: -1 | 1) => void;
   autoFixReadTimeFloors: () => void;
+  /** Weak-model guide section 3: runs the auto-repair pipeline as one undoable edit ("Fix N issues"). */
+  fixQaIssues: () => void;
   undo: () => void;
   redo: () => void;
 
@@ -1760,6 +1763,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return;
     }
     if (JSON.stringify(next) !== JSON.stringify(doc)) get().mutateDoc('reading_time_floors', 'Adjusted estimated reading-time floors only', () => next);
+  },
+
+  fixQaIssues: () => {
+    const doc = get().activeProject?.doc;
+    if (!doc) return;
+    const { doc: next, notes } = repairMotionDoc(doc);
+    if (!notes.length) return;
+    get().mutateDoc('fix_qa_issues', `Fixed ${notes.length} issue${notes.length === 1 ? '' : 's'} from the QA report`, () => next);
   },
 
   undo: () => {

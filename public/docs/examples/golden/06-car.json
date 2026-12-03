@@ -1,0 +1,20 @@
+{
+  "title": "Coupe on the grid",
+  "format": {"aspectRatio": "16:9"},
+  "beats": [
+    {
+      "id": "beat-1", "role": "hook", "durationSec": 4.0, "camera": {"move": "orbitRight"},
+      "layers": [
+        {"id": "b1-title", "kind": "text", "text": "Built for the late drive.", "textRole": "title", "x": 50, "y": 17, "widthPct": 84, "align": "center", "fontSizeMu": 5.4},
+        {"id": "b1-car", "kind": "model3d", "assembly3d": "Asset3D", "asset": "car.coupe", "x": 50, "y": 58, "widthPct": 44, "params": {"color": "#F43F5E"}},
+        {"id": "b1-cap", "kind": "text", "text": "Paint, glass and wheels.", "textRole": "caption", "x": 50, "y": 78, "widthPct": 70, "align": "center", "fontSizeMu": 2.8}
+      ]
+    },
+    {
+      "id": "beat-2", "role": "cta", "durationSec": 3.2, "camera": {"move": "pullOut"},
+      "layers": [
+        {"id": "b2-hero", "kind": "text", "text": "Take the long road.", "textRole": "hero", "x": 50, "y": 40, "widthPct": 84, "align": "center", "fontSizeMu": 7}
+      ]
+    }
+  ]
+}

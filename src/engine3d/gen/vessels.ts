@@ -26,7 +26,7 @@ export const vesselsSchema = z.object({
   spread: num(0.2, 0.9, 0.55),
   length: num(0.1, 0.6, 0.3),
   trunkRadius: num(0.02, 0.12, 0.06),
-  colour: hex('#B91C1C'),
+  color: hex('#B91C1C'),
   pulse: num(0, 1, 0.6),
   seed: num(0, 999999, 1),
 });
@@ -76,7 +76,7 @@ export function buildVessels(p: VesselsParams, tier: Tier, material: (hex: strin
   const segs = growVessels(p, Math.min(p.depth, DEPTH_CAP[tier]), rng);
   const group = new THREE.Group();
   group.name = 'vessels';
-  const mesh = new THREE.Mesh(vesselsGeometry(segs), material(p.colour));
+  const mesh = new THREE.Mesh(vesselsGeometry(segs), material(p.color));
   mesh.name = 'vessels-tube';
   group.add(mesh);
   group.userData.material = mesh.material;

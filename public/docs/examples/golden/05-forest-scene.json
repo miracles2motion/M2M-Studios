@@ -1,0 +1,20 @@
+{
+  "title": "Forest at dawn",
+  "format": {"aspectRatio": "16:9"},
+  "beats": [
+    {
+      "id": "beat-1", "role": "hook", "durationSec": 4.5, "camera": {"move": "pushIn"},
+      "layers": [
+        {"id": "b1-forest", "kind": "model3d", "assembly3d": "Scene3D", "scene": "forest.dawn", "layerRole": "background", "x": 50, "y": 50, "widthPct": 96},
+        {"id": "b1-title", "kind": "text", "text": "A forest waking up.", "textRole": "title", "x": 50, "y": 14, "widthPct": 84, "align": "center", "fontSizeMu": 5.4},
+        {"id": "b1-cap", "kind": "text", "text": "Music only. No narration.", "textRole": "caption", "x": 50, "y": 78, "widthPct": 70, "align": "center", "fontSizeMu": 2.8}
+      ]
+    },
+    {
+      "id": "beat-2", "role": "cta", "durationSec": 3.2, "camera": {"move": "panRight"},
+      "layers": [
+        {"id": "b2-hero", "kind": "text", "text": "Good morning.", "textRole": "hero", "x": 50, "y": 44, "widthPct": 84, "align": "center", "fontSizeMu": 7}
+      ]
+    }
+  ]
+}

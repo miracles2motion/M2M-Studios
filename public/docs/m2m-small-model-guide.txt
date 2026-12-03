@@ -1,0 +1,64 @@
+M2M STUDIO — SMALL-MODEL GUIDE (start here if you are a smaller model) · Guide v0.08.39
+Guide version: v0.08.39 · /version.json is optional hash verification, not an AI source · State this version first.
+
+You write ONE JSON file: a film. Return raw JSON only. No code fences, no comments, no text before or after.
+
+SHAPE
+{ "title": "Film title", "format": {"aspectRatio": "16:9"}, "beats": [ BEAT, BEAT ] }
+BEAT = { "id": "beat-1", "role": "hook", "durationSec": 3.5, "camera": {"move": "pushIn"}, "layers": [ LAYER, ... ] }
+- beat ids unique in the film; layer ids unique inside their beat.
+- role order: first beat "hook", last beat "cta", between them premise, mechanism, rule, consequence.
+- aspectRatio: 9:16, 4:5, 1:1, 5:4, 4:3 or 16:9.
+- Optional: "audio": {"bpm": 120} (bpm must be 97, 110, 120 or 128).
+
+POSITIONS
+- x and y are percentages. (50, 50) is the centre.
+- Keep text centres inside y 14 to 78 and x 10 to 90. Kicker at y 14, captions at y 78. Keep every layer inside this band for every aspect ratio.
+
+LAYERS (copy these patterns)
+Text:    {"id":"b1-hero","kind":"text","text":"Big idea.","textRole":"hero","x":50,"y":40,"widthPct":84,"align":"center"}
+Metric:  {"id":"b2-num","kind":"metric","metricValue":"$2.5M","metricLabel":"RAISED","countUp":true,"x":50,"y":42,"widthPct":80,"align":"center"}
+Object:  {"id":"b3-car","kind":"model3d","assembly3d":"Asset3D","asset":"car.coupe","params":{"color":"#F43F5E"},"x":50,"y":58,"widthPct":44}
+Scene:   {"id":"b4-sc","kind":"model3d","assembly3d":"Scene3D","scene":"forest.dawn","layerRole":"background","x":50,"y":50,"widthPct":96}
+- textRole: hero, title, subtitle, caption, monoLabel.
+- Pills: a shape layer and a text layer with the same "groupId". Shape kind: "highlightBlock", "pillLine".
+
+SHIPPED ASSETS (the "asset" field; use these names exactly)
+fruit.apple fruit.pear fruit.orange
+tree.oak tree.pine bush
+character.chibi character.hero
+car.coupe car.suv car.truck bus van
+building.tower building.house
+organ.heart vessels.tree
+
+SHIPPED SCENES (the "scene" field)
+forest.dawn city.night
+
+PARAMS (inside "params", optional)
+- "color": "#RRGGBB" on fruit.*, tree.pine, car.*, bus, van, building.*, character.*, organ.heart, vessels.tree.
+- "seed": 0 to 999999 for a different variation.
+- "season": spring, summer, autumn or winter (tree.oak only).
+Leave other params out. Defaults are good.
+
+FIVE RULES
+1. One idea per beat. 6 to 12 beats. 3.0 to 4.5 seconds each.
+2. Change camera.move every beat. Moves: static, pushIn, pullOut, panLeft, panRight, tiltUp, tiltDown, orbitLeft, orbitRight. Never the same move three beats in a row (static may repeat).
+3. Narration is spoken words only. For a music-only film, leave out voice lines and set audio.voiceoverEnabled to false.
+4. A hero number is a "metric", never plain text.
+5. Use only names in this guide. If unsure, leave a field out.
+
+BEAT RECIPES
+Hook:     kicker (monoLabel, y 14) + hero text (y 40) + subtitle (y 62)
+Object:   title (y 17) + one Asset3D (y 55 to 60, widthPct 30 to 40) + caption (y 78)
+Scene:    one Scene3D (widthPct 96, layerRole background) + title (y 17) + caption (y 78)
+Number:   one metric (y 42) + caption (y 70)
+CTA:      hero text (y 36) + one line (y 62)
+
+SELF-CHECK BEFORE RETURNING
+[ ] One valid JSON object. Unique beat ids and layer ids. Valid enums.
+[ ] Cameras change every beat. Every layer inside the y 14 to 78 band.
+[ ] Every asset and scene name is in this guide.
+[ ] Output the file only.
+
+If the import lists problems, the Studio shows a "Copy fix prompt" button. Paste its lines back with the file and return the full corrected JSON.
+END OF SMALL-MODEL GUIDE · Guide version: v0.08.39 · Missing this line = stale copy, re-fetch.
