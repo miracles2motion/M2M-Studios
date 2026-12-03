@@ -13,7 +13,7 @@ const DOCS = path.resolve('public/docs');
 const PUB = path.resolve('public');
 const SITE = 'https://m2m-studios.vercel.app';
 
-const MD_FILES = ['m2m-overview.md', 'm2m-project-json-spec.md', 'm2m-design-rules.md', 'm2m-prompt-recipes.md', 'm2m-import-guide.md'];
+const MD_FILES = ['m2m-overview.md', 'm2m-project-json-spec.md', 'm2m-design-rules.md', 'm2m-prompt-recipes.md', 'm2m-import-guide.md', 'm2m-capability-map.md'];
 
 const escapeHtml = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -65,6 +65,7 @@ const guideLinks = [
   ['/llms-full.txt', 'llms-full.txt — the complete guide in one file'],
   ['/llms-part-1.txt', 'llms-part-1.txt — overview + full JSON specification'],
   ['/llms-part-2.txt', 'llms-part-2.txt — design rules, prompt recipes, import guide, sample project'],
+  ['/docs/m2m-capability-map.md', 'Capability map — every app tab vs AI access (.md / .txt / .html)'],
   ['/docs/m2m-overview.md', 'Overview for AI assistants (.md / .txt / .html)'],
   ['/docs/m2m-project-json-spec.md', 'Project JSON specification (.md / .txt / .html)'],
   ['/docs/m2m-design-rules.md', 'Design rules (.md / .txt / .html)'],
@@ -103,7 +104,7 @@ const sample = fs.readFileSync(path.join(DOCS, 'm2m-sample-project.txt'), 'utf8'
 const header =
   'M2M Studio — Complete Guide for AI Assistants\nCanonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt\nSmall core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt\n';
 const part1 = `${header}\n======================================================================\nPART 1 — OVERVIEW\n======================================================================\n\n${parts['m2m-overview']}\n\n======================================================================\nPART 2 — PROJECT JSON SPECIFICATION\n======================================================================\n\n${parts['m2m-project-json-spec']}`;
-const part2 = `${header}\n======================================================================\nPART 3 — DESIGN RULES (QUALITY GATES)\n======================================================================\n\n${parts['m2m-design-rules']}\n\n======================================================================\nPART 4 — PROMPT RECIPES (FOR HUMANS)\n======================================================================\n\n${parts['m2m-prompt-recipes']}\n\n======================================================================\nPART 5 — IMPORT GUIDE (FOR HUMANS)\n======================================================================\n\n${parts['m2m-import-guide']}\n\n======================================================================\nPART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)\n======================================================================\n\n${sample}`;
+const part2 = `${header}\n======================================================================\nPART 3 — DESIGN RULES (QUALITY GATES)\n======================================================================\n\n${parts['m2m-design-rules']}\n\n======================================================================\nPART 4 — PROMPT RECIPES (FOR HUMANS)\n======================================================================\n\n${parts['m2m-prompt-recipes']}\n\n======================================================================\nPART 5 — IMPORT GUIDE (FOR HUMANS)\n======================================================================\n\n${parts['m2m-import-guide']}\n\n======================================================================\nPART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)\n======================================================================\n\n${sample}\n\n======================================================================\nPART 7 — CAPABILITY MAP (every app tab vs AI access)\n======================================================================\n\n${parts['m2m-capability-map']}`;
 fs.writeFileSync(path.join(PUB, 'llms-part-1.txt'), part1);
 fs.writeFileSync(path.join(PUB, 'llms-part-2.txt'), part2);
 fs.writeFileSync(path.join(PUB, 'llms-full.txt'), `${header}\n${part1.split('\n').slice(3).join('\n')}\n\n${part2.split('\n').slice(3).join('\n')}`);

@@ -1,3 +1,4 @@
+import { buildRigLayers, resolveRigDefinition } from '../ai/rigLibrary';
 import { M2M_UI_TOKENS } from '../design/m2mTokens';
 import { redactSecrets } from '../persist/redactSecrets';
 import { M2M_ENGINE_VERSION, M2M_GIT_SHA, M2M_BUILD_ISO } from '../version';
@@ -7,6 +8,7 @@ import {
   motionDocSchema,
   normalizeMotionDoc,
   type M2MProjectExport,
+  type MotionDoc,
   type ProjectRecord,
   type RenderDiagnosticEntry,
   type UIInteractionEvent,
@@ -90,6 +92,48 @@ export function serializeProjectJson(opts: BuildExportOptions): string {
   return JSON.stringify(buildProjectJsonExport(opts), null, 2);
 }
 
+/**
+ * External-author access to rigs: an imported doc may carry a bare
+ * `rig_anchor` layer (e.g. authored by an external LLM from the public
+ * guide). Anchors render nothing until their joint/part layers are stamped,
+ * so expand any un-stamped anchor whose rig resolves (built-in family or a
+ * doc-level `rigDefinitions` entry) into the full stamped layer set at
+ * import. One instance per rig per beat (mirrors the studio's own setRig
+ * replace semantics); already-stamped beats pass through untouched.
+ */
+export function expandRigAnchors(doc: MotionDoc): MotionDoc {
+  let changed = false;
+  const beats = doc.beats.map((beat) => {
+    const anchors = beat.layers.filter((l) => l.kind === 'rig_anchor' && l.rig?.rigId);
+    if (anchors.length === 0) return beat;
+    let layers = [...beat.layers];
+    for (const anchor of anchors) {
+      const rigId = anchor.rig!.rigId;
+      const prefix = `${beat.id}-rig-${rigId}`;
+      if (layers.some((l) => l.id.startsWith(prefix) && l.id !== anchor.id)) continue; // already stamped
+      const def = resolveRigDefinition(doc, rigId);
+      if (!def) continue; // unknown rig: leave for preflight to report
+      const stamped = buildRigLayers(beat.id, def, {
+        name: anchor.name,
+        x: anchor.x,
+        y: anchor.y,
+        widthPct: anchor.widthPct,
+        z: anchor.z,
+        delaySec: anchor.delaySec,
+        dimension: anchor.rig!.dimension ?? '2d',
+        poseId: anchor.rig!.poseId,
+        clipId: anchor.rig!.clipId,
+        jointAngles: anchor.rig!.jointAngles ?? {},
+      });
+      const idx = layers.findIndex((l) => l.id === anchor.id);
+      layers = [...layers.slice(0, idx), ...stamped, ...layers.slice(idx + 1)];
+      changed = true;
+    }
+    return layers === beat.layers ? beat : { ...beat, layers };
+  });
+  return changed ? { ...doc, beats } : doc;
+}
+
 export function importProjectJson(jsonText: string): ProjectRecord {
   const parsed = JSON.parse(jsonText) as Record<string, unknown>;
   const strict = m2mProjectExportSchema.safeParse(parsed);
@@ -98,7 +142,7 @@ export function importProjectJson(jsonText: string): ProjectRecord {
 
   if (strict.success) {
     const data = strict.data;
-    const normalizedDoc = normalizeMotionDoc(data.doc);
+    const normalizedDoc = expandRigAnchors(normalizeMotionDoc(data.doc));
     return redactSecrets({
       id: newId,
       createdAt: now,
@@ -136,7 +180,7 @@ export function importProjectJson(jsonText: string): ProjectRecord {
 
   // Fallback recovery if someone imports a raw MotionDoc JSON
   const docCandidate = parsed.doc ?? parsed;
-  const doc = normalizeMotionDoc(motionDocSchema.parse(docCandidate));
+  const doc = expandRigAnchors(normalizeMotionDoc(motionDocSchema.parse(docCandidate)));
   return redactSecrets({
     id: newId,
     createdAt: now,

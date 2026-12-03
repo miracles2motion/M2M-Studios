@@ -67,6 +67,10 @@ camera.preset: frontClean gentleDrift isometricLeft isometricRight heroTiltRevea
   dutchEditorial macroCursorZoom topDownTabletop orbitSweep
 camera.move (ONE per beat): static pushIn pullOut panLeft panRight tiltUp tiltDown
   orbitLeft orbitRight handheld dollyZoom
+Beat extras: "backgroundOverride": {"enabled":true,"stageMood","family",
+  "preset"} changes the ground for one beat; "visualDurationSec" holds
+  visuals longer than narration; "staggerMode": manual|simultaneous|
+  staggerCascade|sequentialHold (+ "staggerStepSec").
 
 LAYER (one element). Common fields:
 { "id": "b1-hero",           // unique WITHIN the beat
@@ -84,7 +88,9 @@ entrance: wordBlurRise editorialMaskSlide scaleSnapLock focusPull typewriter
   slideUp slideDown dropBounce popSpring elasticPop marqueeScroll none
 
 KIND-SPECIFIC FIELDS
-text:   "text", "textRole": hero|title|subtitle|caption|monoLabel,
+text:   "text" supports inline markup: *accent* = brand accent, ~underline~,
+        "/" = line break (e.g. "Built for *builders* / in a weekend").
+        "textRole": hero|title|subtitle|caption|monoLabel,
         "align": left|center|right, "fontSizeMu" (hero 7-9, title 5.5-7,
         subtitle 3-3.8, caption 2.6-3.2, monoLabel 2-2.8), "fontWeight" 300-900,
         "colorTone": primary|secondary|accent|custom (+ "customColor": "#FAFAF5")
@@ -109,7 +115,15 @@ vector: "vectorPrimitive": path line rectangle roundedRectangle circle ellipse
         colours only, gradients: kind linearGradient + stops [{offset,color,opacity}]),
         "vectorCornerRadius" (50 = pill), "vectorPathData" (SVG path for path),
         "vectorStrokeWidth", "vectorTrimStart"/"vectorTrimEnd" + "vectorTrimAnimated"
-logo:   "logoCaption" (keep only if the human supplied a logo data URL)
+logo:   "logoCaption". NEVER invent data URLs: without a human-supplied logo
+        file, name the layer "LOGO SLOT - replace me" and tell the human.
+rig:    kind "rig_anchor" + "rig": {"rigId","dimension":"2d"|"3d","poseId",
+        "clipId","jointAngles"} — ONE layer; M2M stamps the full character
+        at import. Built-ins: soft-character (poses idle wave celebrate point
+        hold lookUp; clips sway wave-loop nod), desk-lamp, robot-arm,
+        quadruped, gloss-tile, gloss-coin, gloss-card, phone-hero,
+        jelly-stack. One per rig per beat; custom rigs via "rigDefinitions".
+        Only cast a character when the human asks for one.
 model3d:"assembly3d" (e.g. ExpressiveClayOrb, CoinStack3D, RocketStage3D,
         Vault3DSafe, ExtrudedText3D + "text3dContent"), "material3d":
         pixarSoftClay|glossyVinylToy|brushedMetal|frostedGlass|mattePaperCraft

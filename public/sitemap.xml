@@ -36,6 +36,11 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://m2m-studios.vercel.app/docs/m2m-capability-map.md</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://m2m-studios.vercel.app/docs/m2m-overview.md</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>

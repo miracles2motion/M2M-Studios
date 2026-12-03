@@ -80,6 +80,10 @@ camera.preset: frontClean gentleDrift isometricLeft isometricRight heroTiltRevea
   dutchEditorial macroCursorZoom topDownTabletop orbitSweep
 camera.move (ONE per beat): static pushIn pullOut panLeft panRight tiltUp tiltDown
   orbitLeft orbitRight handheld dollyZoom
+Beat extras: &quot;backgroundOverride&quot;: {&quot;enabled&quot;:true,&quot;stageMood&quot;,&quot;family&quot;,
+  &quot;preset&quot;} changes the ground for one beat; &quot;visualDurationSec&quot; holds
+  visuals longer than narration; &quot;staggerMode&quot;: manual|simultaneous|
+  staggerCascade|sequentialHold (+ &quot;staggerStepSec&quot;).
 
 LAYER (one element). Common fields:
 { &quot;id&quot;: &quot;b1-hero&quot;,           // unique WITHIN the beat
@@ -97,7 +101,9 @@ entrance: wordBlurRise editorialMaskSlide scaleSnapLock focusPull typewriter
   slideUp slideDown dropBounce popSpring elasticPop marqueeScroll none
 
 KIND-SPECIFIC FIELDS
-text:   &quot;text&quot;, &quot;textRole&quot;: hero|title|subtitle|caption|monoLabel,
+text:   &quot;text&quot; supports inline markup: *accent* = brand accent, ~underline~,
+        &quot;/&quot; = line break (e.g. &quot;Built for *builders* / in a weekend&quot;).
+        &quot;textRole&quot;: hero|title|subtitle|caption|monoLabel,
         &quot;align&quot;: left|center|right, &quot;fontSizeMu&quot; (hero 7-9, title 5.5-7,
         subtitle 3-3.8, caption 2.6-3.2, monoLabel 2-2.8), &quot;fontWeight&quot; 300-900,
         &quot;colorTone&quot;: primary|secondary|accent|custom (+ &quot;customColor&quot;: &quot;#FAFAF5&quot;)
@@ -122,7 +128,15 @@ vector: &quot;vectorPrimitive&quot;: path line rectangle roundedRectangle circle
         colours only, gradients: kind linearGradient + stops [{offset,color,opacity}]),
         &quot;vectorCornerRadius&quot; (50 = pill), &quot;vectorPathData&quot; (SVG path for path),
         &quot;vectorStrokeWidth&quot;, &quot;vectorTrimStart&quot;/&quot;vectorTrimEnd&quot; + &quot;vectorTrimAnimated&quot;
-logo:   &quot;logoCaption&quot; (keep only if the human supplied a logo data URL)
+logo:   &quot;logoCaption&quot;. NEVER invent data URLs: without a human-supplied logo
+        file, name the layer &quot;LOGO SLOT - replace me&quot; and tell the human.
+rig:    kind &quot;rig_anchor&quot; + &quot;rig&quot;: {&quot;rigId&quot;,&quot;dimension&quot;:&quot;2d&quot;|&quot;3d&quot;,&quot;poseId&quot;,
+        &quot;clipId&quot;,&quot;jointAngles&quot;} — ONE layer; M2M stamps the full character
+        at import. Built-ins: soft-character (poses idle wave celebrate point
+        hold lookUp; clips sway wave-loop nod), desk-lamp, robot-arm,
+        quadruped, gloss-tile, gloss-coin, gloss-card, phone-hero,
+        jelly-stack. One per rig per beat; custom rigs via &quot;rigDefinitions&quot;.
+        Only cast a character when the human asks for one.
 model3d:&quot;assembly3d&quot; (e.g. ExpressiveClayOrb, CoinStack3D, RocketStage3D,
         Vault3DSafe, ExtrudedText3D + &quot;text3dContent&quot;), &quot;material3d&quot;:
         pixarSoftClay|glossyVinylToy|brushedMetal|frostedGlass|mattePaperCraft
