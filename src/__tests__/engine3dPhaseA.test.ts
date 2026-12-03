@@ -24,9 +24,9 @@ function measure(obj: THREE.Object3D): { tris: number; drawCalls: number; positi
 
 describe('Phase A: determinism', () => {
   it('same asset, params and seed give the same position hash, and a different seed differs', () => {
-    const a = measure(buildAsset({ asset: 'fruit.apple', seed: 7 }).object);
-    const b = measure(buildAsset({ asset: 'fruit.apple', seed: 7 }).object);
-    const c = measure(buildAsset({ asset: 'fruit.apple', seed: 8 }).object);
+    const a = measure(buildAsset({ asset: 'fruit.apple', params: { seed: 7 } }).object);
+    const b = measure(buildAsset({ asset: 'fruit.apple', params: { seed: 7 } }).object);
+    const c = measure(buildAsset({ asset: 'fruit.apple', params: { seed: 8 } }).object);
     expect(hashFloats(a.positions)).toBe(hashFloats(b.positions));
     expect(hashFloats(a.positions)).not.toBe(hashFloats(c.positions));
   });
@@ -40,7 +40,7 @@ describe('Phase A: determinism', () => {
 
 describe('Phase A: clamp instead of reject', () => {
   it('wobble 999, segments NaN and kind "banana" all give valid output plus lint', () => {
-    const result = buildAsset({ asset: 'fruit.apple', seed: 3, params: { wobble: 999, segments: Number.NaN, kind: 'banana' } });
+    const result = buildAsset({ asset: 'fruit.apple', params: { seed: 3, wobble: 999, segments: Number.NaN, kind: 'banana' } });
     const m = measure(result.object);
     expect(m.tris).toBeGreaterThan(0);
     expect(Number.isFinite(m.positions[0])).toBe(true);
@@ -57,8 +57,8 @@ describe('Phase A: clamp instead of reject', () => {
 
 describe('Phase A: budget', () => {
   it('tier low reduces segments and reports it', () => {
-    const mid = buildAsset({ asset: 'fruit.apple', seed: 1, tier: 'mid' });
-    const low = buildAsset({ asset: 'fruit.apple', seed: 1, tier: 'low' });
+    const mid = buildAsset({ asset: 'fruit.apple', params: { seed: 1 }, tier: 'mid' });
+    const low = buildAsset({ asset: 'fruit.apple', params: { seed: 1 }, tier: 'low' });
     expect(low.lints).toContainEqual(expect.objectContaining({ msg: expect.stringContaining('Reduced detail for tier low') }));
     expect(low.budget.tris).toBeLessThan(mid.budget.tris);
     expect(measure(low.object).tris).toBeLessThan(measure(mid.object).tris);
@@ -136,7 +136,7 @@ describe('Phase A: fuzz (1,000 cases)', () => {
       const tier = pick(['low', 'mid', 'high'] as const);
       const asset = pick(names);
       let result: ReturnType<typeof buildAsset> | undefined;
-      expect(() => { result = buildAsset({ asset, params, seed: Math.floor(rng() * 1000), tier }); }).not.toThrow();
+      expect(() => { result = buildAsset({ asset, params: { ...params, seed: Math.floor(rng() * 1000) }, tier }); }).not.toThrow();
       expect(result).toBeDefined();
       expect(withinLimits(result!.budget, 'high')).toBe(true);
       expect(measure(result!.object).tris).toBeLessThanOrEqual(LIMITS.high.tris);
@@ -170,18 +170,17 @@ describe('Phase A: Asset3D layer integration', () => {
   const layerInput = (extra: Record<string, unknown> = {}) => ({ id: 'fruit-hero', kind: 'model3d', assembly3d: 'Asset3D', asset: 'fruit.apple', ...extra });
 
   it('a valid Asset3D layer parses and is treated as procedural (no GLB, no retirement)', () => {
-    const layer = stageLayerSchema.parse(layerInput({ assetSeed: 7 }));
+    const layer = stageLayerSchema.parse(layerInput({ params: { seed: 7 } }));
     expect(layer.asset).toBe('fruit.apple');
     expect(isProceduralForegroundAssembly('Asset3D')).toBe(true);
     expect(isRetiredAsset(layer)).toBe(false);
   });
 
   it('bad asset values never fail the layer parse', () => {
-    expect(() => stageLayerSchema.parse(layerInput({ asset: 42, assetParams: 'garbage', assetSeed: -5 }))).not.toThrow();
-    const parsed = stageLayerSchema.parse(layerInput({ asset: 42, assetParams: 'garbage', assetSeed: -5 }));
+    expect(() => stageLayerSchema.parse(layerInput({ asset: 42, params: 'garbage' }))).not.toThrow();
+    const parsed = stageLayerSchema.parse(layerInput({ asset: 42, params: 'garbage' }));
     expect(parsed.asset).toBeUndefined();
-    expect(parsed.assetParams).toBeUndefined();
-    expect(parsed.assetSeed).toBe(1);
+    expect(parsed.params).toBeUndefined();
   });
 
   it('builds a group tagged Asset3D with a real mesh and a budget report', () => {
@@ -194,7 +193,7 @@ describe('Phase A: Asset3D layer integration', () => {
   });
 
   it('Stage and Export call the same builder with the same layer and get identical geometry', () => {
-    const layer = stageLayerSchema.parse(layerInput({ assetSeed: 11 }));
+    const layer = stageLayerSchema.parse(layerInput({ params: { seed: 11 } }));
     const hashOf = (g: THREE.Group) => {
       const chunks: number[] = [];
       g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) chunks.push(...Array.from(m.geometry.attributes.position.array as ArrayLike<number>)); });
@@ -212,10 +211,10 @@ describe('Phase A: Asset3D layer integration', () => {
     }
   });
 
-  it('the signature changes when the asset, params or seed change, so caches refresh', () => {
+  it('the signature changes when the asset or params (incl. seed) change, so caches refresh', () => {
     const base = stageLayerSchema.parse(layerInput());
     const other = stageLayerSchema.parse(layerInput({ asset: 'fruit.pear' }));
-    const seeded = stageLayerSchema.parse(layerInput({ assetSeed: 9 }));
+    const seeded = stageLayerSchema.parse(layerInput({ params: { seed: 9 } }));
     const sig = proceduralForegroundSignature(base);
     expect(proceduralForegroundSignature(other)).not.toBe(sig);
     expect(proceduralForegroundSignature(seeded)).not.toBe(sig);
