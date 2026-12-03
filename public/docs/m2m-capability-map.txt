@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.08.37** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.08.38** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -42,6 +42,7 @@ title = `doc.title` (**JSON**).
 | Shapes, vector presets | **JSON** `shape` / `vector` layers |
 | Saved components library | **JSON** via `componentDefinitions` + grouped layers (spec §6) |
 | Upload brand image / logo file | HUMAN — leave a `logo` slot layer named "LOGO SLOT — replace me" |
+| Project asset library (R7): uploaded GLB, image and font files with versions, archive, trash and restore | HUMAN uploads and manages them in the Studio assets panel. The library is stored on the project record. Browser QA of the panel is still open |
 | Editable Vector Studio (draw/boolean/SVG import) | Output is **JSON** (`vectorPathData`, paints, node types); the drawing gestures are HUMAN |
 
 ### Props (Inspector — properties)
