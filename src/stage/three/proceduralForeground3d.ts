@@ -71,6 +71,9 @@ function createPrimitiveSurfaceMaterial(layer: StageLayer, silhouetteState: 'nor
   if (material instanceof THREE.MeshPhysicalMaterial || material instanceof THREE.MeshToonMaterial) {
     material.emissive.set(layer.emissiveColor);
     material.emissiveIntensity = layer.emissiveIntensity;
+  }
+  // Transmission is a physical-material feature. Toon presets ignore it.
+  if (material instanceof THREE.MeshPhysicalMaterial) {
     if (layer.transmission > 0) {
       material.transmission = layer.transmission;
       material.transparent = true;

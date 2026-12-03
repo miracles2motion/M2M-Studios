@@ -113,6 +113,9 @@ export function treeKnobs(p: TreeParams) {
     length: (bush ? 0.32 : 0.42) * p.height,
     droop: bush ? 0.1 : 0.3,
     trunkR: (bush ? 0.035 : 0.06) * p.height,
+    // Spec 02 takes taper as an input but gives no value. 0.7 per level is a typical branch taper.
+    // Without it r1 became NaN, so every segment radius was NaN. Covered by a finite-geometry test.
+    taper: 0.7,
   };
 }
 

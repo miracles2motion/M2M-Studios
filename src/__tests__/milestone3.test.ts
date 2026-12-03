@@ -19,10 +19,11 @@ describe('3D backgrounds, user-uploaded GLBs, and studio lighting', () => {
     expect(resolveSilhouetteState(true, 0.45, 0.47)).toBe('flashNegative');
     expect(resolveSilhouetteState(true, 0.45, 0.75)).toBe('flatSilhouette');
 
-    // All 5 PBR studio shaders instantiate cleanly
+    // PBR studio shaders instantiate cleanly. Toon presets (world engine Phase C) are MeshToonMaterial by design.
+    const toonPresets = new Set(['toonCel', 'toonInk', 'anime']);
     for (const preset of material3dPresetSchema.options) {
       const mat = createStudio3DMaterial({ preset, colorHex: '#4F7CFF' });
-      expect(mat).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+      expect(mat).toBeInstanceOf(toonPresets.has(preset) ? THREE.MeshToonMaterial : THREE.MeshPhysicalMaterial);
     }
     const silMat = createStudio3DMaterial({
       preset: 'pixarSoftClay',

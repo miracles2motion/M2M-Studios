@@ -8,11 +8,13 @@ import type { Budget, Lint, Tier } from './types';
 import fruit from './gen/fruit';
 import pine from './gen/pine';
 import tree from './gen/tree';
+import character from './gen/character';
 import { createStudio3DMaterial } from '../stage/three/materials3d';
 
 registerGenerator(fruit);
 registerGenerator(pine);
 registerGenerator(tree);
+registerGenerator(character);
 
 export interface BuildAssetInput {
   asset?: unknown;

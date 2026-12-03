@@ -14,7 +14,8 @@ await build({
   entryPoints: [join(root, 'src/engine3d/perfEntry.ts')],
   bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error',
 });
-const { buildAsset, buildScene, LIMITS } = await import(pathToFileURL(outfile).href);
+const { buildAsset, buildScene, LIMITS, surfaceNets, netsToGeometry, clearNetsCache } = await import(pathToFileURL(outfile).href);
+import * as THREE from 'three';
 
 const measure = (obj) => {
   let tris = 0; let drawCalls = 0; let instances = 0;
@@ -32,7 +33,15 @@ const TIERS = ['low', 'mid', 'high'];
 const RUNS = 15;
 const cases = [
   ...['fruit.apple', 'fruit.pear', 'fruit.orange', 'tree.oak', 'bush', 'tree.pine'].map((asset) => ({ phase: asset.startsWith('fruit') ? 'A' : 'B', kind: 'asset', name: asset, run: (tier) => buildAsset({ asset, tier, params: { seed: 7 } }) })),
+  // Characters: the mesh cache is cleared before every timed run, so build time is the real cold meshing cost.
+  ...['character.chibi', 'character.hero'].map((asset) => ({ phase: 'D', kind: 'asset', name: asset, run: (tier) => { clearNetsCache(); return buildAsset({ asset, tier, params: { seed: 7 } }); } })),
   { phase: 'B', kind: 'scene', name: 'forest.dawn', run: (tier) => buildScene({ scene: 'forest.dawn', tier, params: { seed: 42, pines: 999, bushes: 999 } }) },
+  // Mesher only, no cache. Res 64 is the spec target (under 60 ms in a worker). Same res for all tiers, so read it as one row.
+  { phase: 'D', kind: 'mesher', name: 'sdf.sphere.res64', run: () => {
+    clearNetsCache();
+    const net = surfaceNets((x, y, z) => Math.sqrt(x * x + y * y + z * z) - 1, 64, 1.6);
+    return { object: new THREE.Mesh(netsToGeometry(net)), budget: { tris: net.indices.length / 3, drawCalls: 1, instances: 0 } };
+  } },
 ];
 const rows = [];
 for (const c of cases) {

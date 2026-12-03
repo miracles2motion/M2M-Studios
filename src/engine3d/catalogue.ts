@@ -17,6 +17,8 @@ export const ASSETS: Record<string, CatalogueEntry> = {
   'tree.oak': { gen: 'tree', defaults: { kind: 'oak' }, aliases: ['oak', 'oak tree'] },
   'tree.pine': { gen: 'pine', defaults: {}, aliases: ['pine', 'pine tree'] },
   'bush': { gen: 'tree', defaults: { kind: 'bush' }, aliases: ['shrub'] },
+  'character.chibi': { gen: 'character', defaults: { headScale: 1.9 }, aliases: ['chibi'] },
+  'character.hero': { gen: 'character', defaults: { headScale: 1.0 }, aliases: ['hero character'] },
 };
 
 export interface ResolvedAsset {

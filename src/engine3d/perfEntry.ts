@@ -2,3 +2,5 @@
 export { buildAsset } from './buildAsset';
 export { buildScene } from './buildScene';
 export { LIMITS } from './budget';
+export { surfaceNets, netsToGeometry } from './surfaceNets';
+export { clearNetsCache } from './sdfCache';
