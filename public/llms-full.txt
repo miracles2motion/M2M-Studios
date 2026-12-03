@@ -437,6 +437,30 @@ share one `groupId`:
 - Never split a component across distant positions; parts that belong
   together share a centre and a `groupId`.
 
+### Rotating / stacked labels (carousel beats)
+
+Never stack several pills at the same centre with the same `delaySec` —
+they will all render at once, overlapping into mush. Choose one:
+- **Spread them**: distinct centres (row, column or grid, ≥14% apart), each
+  component with its own `groupId`; or
+- **Rotate them in one slot**: same centre is allowed *only* with escalating
+  `delaySec` (0, 1.2, 2.4…) **and** an `exitAnimation` (`fadeOut` /
+  `slideUpOut`) on each label except the last, timed so the next arrives as
+  the previous leaves. Both parts of a rotating pill (background + label)
+  share the same delay/exit.
+
+Same-centre parts of *one* component (its own background + label) are the
+intended stack. Same-centre *different* components are an overlap defect,
+and layout repair cannot unstack them for you.
+
+### Decoration behind heroes
+
+A glow ring/disc behind a metric is welcome composition (`layerRole:
+"decoration"`, low `z`, translucent fill). Size it to the hero it backs and
+keep it from crossing *other* text (kickers, captions) — artwork crossing
+reading text is flagged as a layout error even when the hero stack itself
+is deliberate.
+
 ## 7. Layout & safe zones
 
 - Stage is 100×100 (%). Keep all reading content within x 8–92, y 8–92.

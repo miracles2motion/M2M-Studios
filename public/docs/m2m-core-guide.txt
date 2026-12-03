@@ -133,6 +133,18 @@ DESIGN RULES (quality gates)
    SAME x/y centre, slightly smaller widthPct, HIGHER z, align center, same
    groupId, layerRole "component". Highlight bars sit centred behind their
    headline. Name parts after content ("Pill Code background").
+6b. ROTATING / STACKED LABELS: never stack several pills at the same centre
+   with the same delaySec — they will all show at once, overlapping. Either
+   (a) SPREAD them: distinct centres (row/column/grid, >=14% apart), or
+   (b) ROTATE them in one slot: same centre is allowed ONLY with escalating
+   delaySec (0, 1.2, 2.4...) AND each label (except the last) gets an
+   exitAnimation (fadeOut or slideUpOut) timed before the next arrives.
+   Same-centre parts of ONE component (its own background + label) are fine;
+   same-centre DIFFERENT components are an overlap defect.
+6c. DECORATION BEHIND HEROES: a glow ring/disc behind a metric is welcome
+   (layerRole "decoration", low z, translucent fill), but size it to the hero
+   it backs (widthPct close to the hero's) and keep it from crossing OTHER
+   text (kickers, captions) or it reads as a layout error.
 7. LAYOUT: reading content inside x/y 8-92; no unintended overlaps (separate
    text blocks ~6% vertically unless one is the other's component background).
 8. COLOUR: 2-3 brand colours film-wide; accents highlight, ink carries text.
