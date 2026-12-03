@@ -55,21 +55,20 @@ const gen: Generator<FruitParams> = {
     body.computeVertexNormals();
 
     const group = new THREE.Group();
-    group.add(new THREE.Mesh(body, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.45 })));
+    group.add(new THREE.Mesh(body, ctx.material(p.color)));
 
     const top = FRUIT_PROFILES[p.kind][FRUIT_PROFILES[p.kind].length - 1][1];
     if (p.stem > 0) {
       const curve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, top - 0.05, 0), new THREE.Vector3(0.03, top + 0.15, 0), new THREE.Vector3(0.12, top + 0.32, 0),
       ]);
-      group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.045 * p.stem, 8),
-        new THREE.MeshStandardMaterial({ color: '#78350F', roughness: 0.8 })));
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.045 * p.stem, 8), ctx.material('#78350F')));
     }
     if (p.leaf > 0) {
       const s = new THREE.Shape();
       s.moveTo(0, 0); s.bezierCurveTo(0.1, 0.12, 0.3, 0.12, 0.4, 0); s.bezierCurveTo(0.3, -0.12, 0.1, -0.12, 0, 0);
       const leafGeo = new THREE.ExtrudeGeometry(s, { depth: 0.02, bevelEnabled: false });
-      const leaf = new THREE.Mesh(leafGeo, new THREE.MeshStandardMaterial({ color: '#22C55E', roughness: 0.6 }));
+      const leaf = new THREE.Mesh(leafGeo, ctx.material('#22C55E'));
       leaf.position.set(0.1, top + 0.25, 0);
       leaf.rotation.z = 0.5;
       group.add(leaf);

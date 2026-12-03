@@ -5,6 +5,8 @@ import { createStudio3DMaterial } from './materials3d';
 import { buildProceduralGeometry, isProceduralGeometryAssembly } from './proceduralGeometry3d';
 import { applyMaterialGraphToGroup } from './materialGraph3d';
 import { buildAsset } from '../../engine3d/buildAsset';
+import { addToonOutlines } from './toon3d';
+import { buildScene } from '../../engine3d/buildScene';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
 
 const ICON_DRAWINGS: Record<string, { paths: string[]; fill?: boolean }> = {
@@ -66,7 +68,7 @@ function createPrimitiveSurfaceMaterial(layer: StageLayer, silhouetteState: 'nor
     opacity: layer.opacity,
     silhouetteState,
   });
-  if (material instanceof THREE.MeshPhysicalMaterial) {
+  if (material instanceof THREE.MeshPhysicalMaterial || material instanceof THREE.MeshToonMaterial) {
     material.emissive.set(layer.emissiveColor);
     material.emissiveIntensity = layer.emissiveIntensity;
     if (layer.transmission > 0) {
@@ -343,7 +345,7 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
 
 /** Single source of truth for which assemblies are built procedurally (Stage and export both call this). */
 export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d']): boolean {
-  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || isProceduralGeometryAssembly(assembly);
+  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || isProceduralGeometryAssembly(assembly);
 }
 
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): string {
@@ -354,7 +356,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.swarmTargetShape, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
-    layer.asset, layer.assetParams, layer.assetSeed,
+    layer.asset, layer.params, layer.scene,
   ]);
 }
 
@@ -377,11 +379,20 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     root.userData.proceduralKind = 'VoxelSwarm3D';
   } else if (layer.assembly3d === 'Asset3D') {
     // World engine (Phase A). buildAsset never throws; its lints and budget ride on userData for QA.
-    const built = buildAsset({ asset: layer.asset, params: layer.assetParams, seed: layer.assetSeed });
+    const built = buildAsset({ asset: layer.asset, params: layer.params, material3d: layer.material3d });
     pivot.add(built.object);
     root.userData.proceduralKind = 'Asset3D';
     root.userData.assetLints = built.lints;
     root.userData.assetBudget = built.budget;
+    if (built.object.userData.update) root.userData.update = built.object.userData.update;
+  } else if (layer.assembly3d === 'Scene3D') {
+    // World engine Phase B: scene presets. The build is seeded; time drives wind through root.userData.update.
+    const built = buildScene({ scene: layer.scene, params: layer.params });
+    pivot.add(built.object);
+    root.userData.proceduralKind = 'Scene3D';
+    root.userData.assetLints = built.lints;
+    root.userData.assetBudget = built.budget;
+    root.userData.update = built.update;
   } else if (isProceduralGeometryAssembly(layer.assembly3d)) {
     // Invalid geometry input must not abort the frame loop (Stage and export share this path).
     // The schema rejects bad input at parse time; this guard covers direct API callers only.
@@ -413,6 +424,8 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     pivot.add(mesh);
     root.userData.proceduralKind = layer.assembly3d;
   }
+  // Phase C: toonInk and anime add an ink outline to every toon-shaded mesh in the pivot (both Stage and Export).
+  if (layer.material3d === 'toonInk' || layer.material3d === 'anime') addToonOutlines(pivot);
   return root;
 }
 
@@ -447,6 +460,8 @@ export function updateProceduralForegroundGroup(
   localTimeSec: number,
   musical?: { filmTimeSec: number; bpm: number }
 ): void {
+  // Engine-driven time (wind in Scene3D and trees). Film time only, so Stage and Export agree.
+  group.userData.update?.(localTimeSec);
   const pivot = group.getObjectByName('procedural-foreground-pivot');
   if (!pivot) return;
   pivot.rotation.y = localTimeSec * layer.spinSpeed;

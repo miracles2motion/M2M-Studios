@@ -6,14 +6,30 @@ import { getGenerator, registerGenerator } from './registry';
 import { mulberry32 } from './rng';
 import type { Budget, Lint, Tier } from './types';
 import fruit from './gen/fruit';
+import pine from './gen/pine';
+import tree from './gen/tree';
+import { createStudio3DMaterial } from '../stage/three/materials3d';
 
 registerGenerator(fruit);
+registerGenerator(pine);
+registerGenerator(tree);
 
 export interface BuildAssetInput {
   asset?: unknown;
   params?: unknown;
-  seed?: number;
   tier?: Tier;
+  /** Layer material3d preset. Defaults to pixarSoftClay, the layer schema default. */
+  material3d?: string;
+}
+
+/** Common params every asset accepts. `seed` is read here and never reaches a generator schema. */
+function readSeed(raw: Record<string, unknown>, lints: Lint[]): number {
+  const v = raw.seed;
+  if (v === undefined) return 1;
+  if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 999999) return v;
+  const fallback = typeof v === 'number' && Number.isFinite(v) ? Math.min(999999, Math.max(0, Math.trunc(v))) : 1;
+  lints.push({ level: 'warn', path: 'params.seed', msg: `Value adjusted to ${fallback}.` });
+  return fallback;
 }
 
 export interface BuildAssetResult {
@@ -28,7 +44,7 @@ export const DEFAULT_ASSET_TIER: Tier = 'mid';
 
 function placeholder(): THREE.Object3D {
   const geo = new THREE.CylinderGeometry(0.5, 0.5, 0.12, 24);
-  const mat = new THREE.MeshStandardMaterial({ color: '#9CA3AF', roughness: 0.9 });
+  const mat = createStudio3DMaterial({ preset: 'mattePaperCraft', colorHex: '#9CA3AF' });
   return new THREE.Mesh(geo, mat);
 }
 
@@ -39,7 +55,10 @@ function placeholder(): THREE.Object3D {
 export function buildAsset(input: BuildAssetInput): BuildAssetResult {
   const lints: Lint[] = [];
   const tier: Tier = input.tier ?? DEFAULT_ASSET_TIER;
-  const seed = Number.isFinite(input.seed) ? Math.trunc(input.seed as number) : 1;
+  const rawParams: Record<string, unknown> =
+    input.params && typeof input.params === 'object' && !Array.isArray(input.params) ? (input.params as Record<string, unknown>) : {};
+  const seed = readSeed(rawParams, lints);
+  const { seed: _seed, ...genParams } = rawParams;
   const name = typeof input.asset === 'string' ? input.asset : '';
   const { match, suggestion } = resolveAssetName(name);
 
@@ -58,7 +77,7 @@ export function buildAsset(input: BuildAssetInput): BuildAssetResult {
     return { object: placeholder(), budget: { tris: 128, instances: 0, drawCalls: 1 }, lints, resolvedId: null };
   }
 
-  const params = parseWithLint(gen.schema, { ...match.entry.defaults, ...(input.params as object | undefined) }, 'params', (l) => lints.push(l));
+  const params = parseWithLint(gen.schema, { ...match.entry.defaults, ...genParams }, 'params', (l) => lints.push(l));
   let p: unknown = params;
   const lodParams = gen.lod ? gen.lod(params, tier) : params;
   if (JSON.stringify(lodParams) !== JSON.stringify(params)) {
@@ -69,7 +88,10 @@ export function buildAsset(input: BuildAssetInput): BuildAssetResult {
   if (!withinLimits(budget, tier)) {
     lints.push({ level: 'warn', path: 'params', msg: 'Over budget for this tier.' });
   }
-  const object = gen.build(p, { seed, tier, rng: mulberry32(seed), lint: (l) => lints.push(l) });
+  const preset = (['pixarSoftClay', 'glossyVinylToy', 'brushedMetal', 'frostedGlass', 'mattePaperCraft', 'toonCel', 'toonInk', 'anime'] as const)
+    .find((name) => name === input.material3d) ?? 'pixarSoftClay';
+  const material = (colorHex: string) => createStudio3DMaterial({ preset, colorHex });
+  const object = gen.build(p, { seed, tier, rng: mulberry32(seed), lint: (l) => lints.push(l), material });
   budget = gen.budget(p, tier);
   return { object, budget, lints, resolvedId: match.id };
 }

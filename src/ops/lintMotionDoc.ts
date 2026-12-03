@@ -42,7 +42,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
   for (const beat of doc.beats) {
     for (const layer of beat.layers) {
       if (layer.assembly3d !== 'Asset3D') continue;
-      const built = buildAsset({ asset: layer.asset, params: layer.assetParams, seed: layer.assetSeed });
+      const built = buildAsset({ asset: layer.asset, params: layer.params, material3d: layer.material3d });
       built.object.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) mesh.geometry.dispose(); });
       for (const lint of built.lints) {
         if (lint.level !== 'warn') continue;

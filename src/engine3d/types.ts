@@ -1,4 +1,4 @@
-import type { Object3D } from 'three';
+import type { Material, Object3D } from 'three';
 import type { ZodType } from 'zod';
 
 export type Tier = 'low' | 'mid' | 'high';
@@ -10,6 +10,8 @@ export interface BuildCtx {
   tier: Tier;
   rng: () => number; // seeded, 0..1
   lint: (l: Lint) => void;
+  /** Material from the layer's material3d preset (the same code path Stage and Export use). */
+  material: (colorHex: string) => Material;
 }
 
 /**

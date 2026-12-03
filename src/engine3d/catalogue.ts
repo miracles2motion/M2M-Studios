@@ -14,6 +14,9 @@ export const ASSETS: Record<string, CatalogueEntry> = {
   'fruit.apple': { gen: 'fruit', defaults: { kind: 'apple', color: '#E11D48' }, aliases: ['apple'] },
   'fruit.pear': { gen: 'fruit', defaults: { kind: 'pear', color: '#A3E635' }, aliases: ['pear'] },
   'fruit.orange': { gen: 'fruit', defaults: { kind: 'orange', color: '#FB923C' }, aliases: ['orange'] },
+  'tree.oak': { gen: 'tree', defaults: { kind: 'oak' }, aliases: ['oak', 'oak tree'] },
+  'tree.pine': { gen: 'pine', defaults: {}, aliases: ['pine', 'pine tree'] },
+  'bush': { gen: 'tree', defaults: { kind: 'bush' }, aliases: ['shrub'] },
 };
 
 export interface ResolvedAsset {
