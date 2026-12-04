@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import type { Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../types/motionDoc';
+import type { Group3DPart, Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../types/motionDoc';
 import { createStudio3DMaterial } from './materials3d';
 import {
+  PROCEDURAL_GEOMETRY_BUDGET,
   applySharedFrame,
   buildProceduralGeometry,
   isProceduralGeometryAssembly,
@@ -93,29 +94,50 @@ function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number): THR
   }
 }
 
-function createPrimitiveSurfaceMaterial(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): THREE.Material {
+interface SurfaceMaterialInput {
+  material3d: StageLayer['material3d'];
+  primitiveColor: string;
+  opacity: number;
+  emissiveColor: string;
+  emissiveIntensity: number;
+  transmission: number;
+  doubleSided?: boolean;
+}
+
+function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): THREE.Material {
   const material = createStudio3DMaterial({
-    preset: layer.material3d,
-    colorHex: layer.primitiveColor,
-    opacity: layer.opacity,
+    preset: input.material3d,
+    colorHex: input.primitiveColor,
+    opacity: input.opacity,
     silhouetteState,
   });
   if (material instanceof THREE.MeshPhysicalMaterial || material instanceof THREE.MeshToonMaterial) {
-    material.emissive.set(layer.emissiveColor);
-    material.emissiveIntensity = layer.emissiveIntensity;
+    material.emissive.set(input.emissiveColor);
+    material.emissiveIntensity = input.emissiveIntensity;
   }
+  const clampedOpacity = Math.max(0, Math.min(1, input.opacity));
+  if (clampedOpacity < 0.99) {
+    material.transparent = true;
+    material.opacity = clampedOpacity;
+    material.depthWrite = false;
+  }
+  if (input.doubleSided) material.side = THREE.DoubleSide;
   // Transmission is a physical-material feature. Toon presets ignore it.
   if (material instanceof THREE.MeshPhysicalMaterial) {
     const allowTransmission = activePreviewTier ? activePreviewTier.transmission : true;
-    if (layer.transmission > 0 && allowTransmission) {
-      material.transmission = layer.transmission;
+    if (input.transmission > 0 && allowTransmission) {
+      material.transmission = input.transmission;
       material.transparent = true;
-      material.opacity = Math.max(0, Math.min(1, layer.opacity));
+      material.opacity = clampedOpacity;
       material.thickness = 0.7;
       material.ior = 1.45;
     }
   }
   return material;
+}
+
+function createPrimitiveSurfaceMaterial(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): THREE.Material {
+  return createSurfaceMaterial(layer, silhouetteState);
 }
 
 function createDecalTexture(decal: Primitive3DFaceDecal): THREE.CanvasTexture | null {
@@ -386,7 +408,7 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
 
 /** Single source of truth for which assemblies are built procedurally (Stage and export both call this). */
 export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d']): boolean {
-  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || assembly === 'ShaderStage3D' || isProceduralGeometryAssembly(assembly);
+  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || assembly === 'Group3D' || assembly === 'ShaderStage3D' || isProceduralGeometryAssembly(assembly);
 }
 
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): string {
@@ -397,7 +419,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.swarmTargetShape, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
-    layer.asset, layer.params, layer.scene, layer.deform3d,
+    layer.asset, layer.params, layer.scene, layer.parts3d, layer.deform3d,
     layer.shaderPreset, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
   ]);
 }
@@ -430,6 +452,113 @@ export function sharedFrameForLayer(beatLayers: readonly StageLayer[], layer: St
     .filter((l) => l.frameId === layer.frameId && isProceduralGeometryAssembly(l.assembly3d))
     .map(geometrySpecFor);
   return sharedFrameFor(members);
+}
+
+function buildPartGeometry(part: Group3DPart): THREE.BufferGeometry {
+  if (part.kind === 'Primitive3D') return getPrimitiveGeometry(part.primitiveShape, part.bevelRadius);
+  const spec: ProceduralGeometrySpec = {
+    assembly3d: part.kind,
+    geometryPathData: part.geometryPathData,
+    extrudeDepth: part.extrudeDepth,
+    latheProfile: part.latheProfile,
+    tubePoints: part.tubePoints,
+    tubeRadius: part.tubeRadius,
+    geometrySegments: part.geometrySegments,
+    csg: part.csgOperation ? {
+      operation: part.csgOperation,
+      baseShape: part.csgBaseShape,
+      toolShape: part.csgToolShape,
+      toolOffset: part.csgToolOffset,
+      toolScale: part.csgToolScale,
+    } : undefined,
+  };
+  return buildProceduralGeometry(spec, {
+    finish: (geo) => {
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+      return geo;
+    },
+    capSubdivision: part.kind === 'Extrude3D' && isDeformActive(part.deform3d),
+  });
+}
+
+function buildGroup3dAssembly(
+  layer: StageLayer,
+  silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'
+): { assemblyGroup: THREE.Group; updaters: Array<(timeSec: number) => void>; hasDeform: boolean } {
+  const assemblyGroup = new THREE.Group();
+  assemblyGroup.name = 'group3d-assembly';
+  const parts = layer.parts3d ?? [];
+  const partGroups = new Map<string, THREE.Group>();
+  const updaters: Array<(timeSec: number) => void> = [];
+  let hasDeform = false;
+
+  for (const part of parts) {
+    const partGroup = new THREE.Group();
+    partGroup.name = `group3d-part-${part.id}`;
+    partGroup.position.set(part.position[0], part.position[1], part.position[2]);
+    const baseRx = THREE.MathUtils.degToRad(part.rotation[0]);
+    const baseRy = THREE.MathUtils.degToRad(part.rotation[1]);
+    const baseRz = THREE.MathUtils.degToRad(part.rotation[2]);
+    partGroup.rotation.set(baseRx, baseRy, baseRz);
+    partGroup.scale.set(part.scale[0], part.scale[1], part.scale[2]);
+    partGroups.set(part.id, partGroup);
+
+    let geometry: THREE.BufferGeometry;
+    try {
+      geometry = buildPartGeometry(part);
+    } catch {
+      continue;
+    }
+    const material = createSurfaceMaterial(part, silhouetteState);
+    if (isDeformActive(part.deform3d)) {
+      const deform = attachDeform(material, geometryBox(geometry), part.deform3d!);
+      updaters.push((timeSec) => deform.update(timeSec));
+      hasDeform = true;
+    }
+    if (part.spinSpeed) {
+      const [sx, sy, sz] = part.spinSpeed;
+      updaters.push((timeSec) => {
+        partGroup.rotation.set(baseRx + timeSec * sx, baseRy + timeSec * sy, baseRz + timeSec * sz);
+      });
+    }
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = layer.castShadow3d && part.opacity > 0.001;
+    mesh.receiveShadow = layer.castShadow3d;
+    partGroup.add(mesh);
+  }
+
+  for (const part of parts) {
+    const child = partGroups.get(part.id);
+    if (!child) continue;
+    const parent = part.parentPartId && part.parentPartId !== part.id ? partGroups.get(part.parentPartId) : undefined;
+    // Guard against parent-child cycles before attaching.
+    let safeParent: THREE.Group | undefined = parent;
+    let cursor = parent;
+    const seen = new Set<THREE.Object3D>([child]);
+    while (cursor) {
+      if (seen.has(cursor)) { safeParent = undefined; break; }
+      seen.add(cursor);
+      cursor = cursor.parent instanceof THREE.Group ? cursor.parent : undefined;
+    }
+    (safeParent ?? assemblyGroup).add(child);
+  }
+
+  assemblyGroup.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(assemblyGroup);
+  if (!box.isEmpty()) {
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const longest = Math.max(size.x, size.y, size.z);
+    const normScale = longest > 1e-6 ? PROCEDURAL_GEOMETRY_BUDGET.fitSize / longest : 1;
+    const wrapper = new THREE.Group();
+    wrapper.name = 'group3d-normalized';
+    assemblyGroup.position.set(-center.x * normScale, -center.y * normScale, -center.z * normScale);
+    assemblyGroup.scale.setScalar(normScale);
+    wrapper.add(assemblyGroup);
+    return { assemblyGroup: wrapper, updaters, hasDeform };
+  }
+  return { assemblyGroup, updaters, hasDeform };
 }
 
 /** Creates a stage/export-identical local group. The caller owns position, scale and camera transform. */
@@ -497,6 +626,16 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     mesh.receiveShadow = layer.castShadow3d;
     pivot.add(mesh);
     root.userData.proceduralKind = layer.assembly3d;
+  } else if (layer.assembly3d === 'Group3D') {
+    const { assemblyGroup, updaters, hasDeform } = buildGroup3dAssembly(layer, silhouetteState);
+    pivot.add(assemblyGroup);
+    root.userData.proceduralKind = 'Group3D';
+    deformApplied = hasDeform;
+    if (updaters.length > 0) {
+      root.userData.update = (timeSec: number) => {
+        for (const fn of updaters) fn(timeSec);
+      };
+    }
   } else if (layer.assembly3d === 'ShaderStage3D') {
     const shaderGroup = buildShaderStageGroup3d(layer, activePreviewTier?.assetTier === 'low');
     pivot.add(shaderGroup);

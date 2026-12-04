@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.63** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.64** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -254,8 +254,9 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   `emissiveColor` are `#RRGGBB`; `material3d` = `pixarSoftClay`
   `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft` `foliageSSS` (backlit leaves and petals; an approximation, not subsurface scattering);
   `bevelRadius` 0–0.6, `emissiveIntensity` 0–2, `transmission` 0–1.
-- `deform3d` (`Primitive3D`, `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`, optional): `bend` `cup` `twist` `windStrength` 0–1, `windSpeed` 0.2–3,
+- `deform3d` (`Primitive3D`, `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`, `Group3D` parts, optional): `bend` `cup` `twist` `windStrength` 0–1, `windSpeed` 0.2–3,
   `anchor` `bottom` `top` `left` `right`. The anchored edge stays still; deform turns toon ink off.
+- `assembly3d: "Group3D"` + `parts3d` (1–32 parts): builds a multi-part 3D assembly in one shared 3D coordinate space (so `Lathe3D`, `Tube3D`, `Primitive3D`, `Extrude3D`, and `CSG3D` parts attach cleanly at exact `[x, y, z]` positions without per-part re-centering). Each part supports `id`, optional `parentPartId`, `kind`, `position` `[x, y, z]`, `rotation` `[rx, ry, rz]`, `scale` `[sx, sy, sz]`, per-part material/color/emissive/`opacity`/`doubleSided`, `deform3d`, and `spinSpeed`.
 - `faceDecals` is an object with at most six keys from `front` `back` `left`
   `right` `top` `bottom`. Each decal has `kind`: `text` `icon` or `path`;
   text is non-empty and ≤40 characters, icon slugs are limited to

@@ -120,4 +120,36 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     expect(typeof tubeGroup.userData.update).toBe('function');
     expect(typeof sphereGroup.userData.update).toBe('function');
   });
+
+  it('builds Group3D assemblies in shared 3D space with parentPartId, deform3d, and transparency', () => {
+    const layer = stageLayerSchema.parse({
+      id: 'jelly-group',
+      kind: 'model3d',
+      name: 'Shared Space Creature',
+      assembly3d: 'Group3D',
+      parts3d: [
+        {
+          id: 'bell',
+          kind: 'Lathe3D',
+          latheProfile: [{ r: 0, y: 0.4 }, { r: 0.5, y: 0 }, { r: 0, y: 0.1 }],
+          opacity: 0.6,
+          doubleSided: true,
+          deform3d: { cup: 0.25, windStrength: 0.5, windSpeed: 1.2, anchor: 'top' },
+        },
+        {
+          id: 'tentacle-1',
+          parentPartId: 'bell',
+          kind: 'Tube3D',
+          position: [0.35, 0, 0.2],
+          tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0.05, y: -0.6, z: 0.05 }, { x: -0.05, y: -1.2, z: 0 }],
+          tubeRadius: 0.025,
+          deform3d: { windStrength: 0.9, windSpeed: 1.1, anchor: 'top' },
+        },
+      ],
+    });
+    const group = buildProceduralForegroundGroup(layer);
+    expect(group.userData.proceduralKind).toBe('Group3D');
+    expect(typeof group.userData.update).toBe('function');
+    expect(() => updateProceduralForegroundGroup(group, layer, 1.25, { filmTimeSec: 1.25, bpm: 120 })).not.toThrow();
+  });
 });

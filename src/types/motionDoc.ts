@@ -644,6 +644,38 @@ export const deform3dSchema = z.object({
 });
 export type Deform3D = z.infer<typeof deform3dSchema>;
 
+export const group3dPartSchema = z.object({
+  id: z.string().min(1).max(60),
+  parentPartId: z.string().min(1).max(60).optional(),
+  kind: z.enum(['Primitive3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D']).default('Primitive3D'),
+  position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).default([0, 0, 0]),
+  rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).default([0, 0, 0]),
+  scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).default([1, 1, 1]),
+  primitiveShape: primitive3dShapeSchema.default('sphere'),
+  bevelRadius: z.number().min(0).max(0.6).default(0.14),
+  geometryPathData: vectorPathDataSchema.optional(),
+  extrudeDepth: z.number().min(0.02).max(2).default(0.25),
+  latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
+  tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
+  tubeRadius: z.number().min(0.005).max(0.3).default(0.04),
+  geometrySegments: z.number().int().min(8).max(96).default(32),
+  csgOperation: z.enum(['union', 'subtract', 'intersect']).optional(),
+  csgBaseShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).default('box'),
+  csgToolShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).default('sphere'),
+  csgToolOffset: z.tuple([z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6)]).default([0.35, 0.2, 0]),
+  csgToolScale: z.number().min(0.2).max(1.2).default(0.8),
+  material3d: material3dPresetSchema.default('pixarSoftClay'),
+  primitiveColor: hexColorSchema.default(DEFAULT_PRIMITIVE_3D_COLOR),
+  emissiveColor: hexColorSchema.default('#000000'),
+  emissiveIntensity: z.number().min(0).max(2).default(0),
+  transmission: z.number().min(0).max(1).default(0),
+  opacity: z.number().min(0).max(1).default(1),
+  doubleSided: z.boolean().default(false),
+  deform3d: deform3dSchema.optional(),
+  spinSpeed: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
+});
+export type Group3DPart = z.infer<typeof group3dPartSchema>;
+
 export const stageLayerSchema = z.object({
   layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
   id: z.string().min(1),
@@ -862,7 +894,8 @@ export const stageLayerSchema = z.object({
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
-  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'ShaderStage3D']).optional(),
+  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D']).optional(),
+  parts3d: z.array(group3dPartSchema).min(1).max(32).optional(),
   shaderPreset: z.enum(['liquidChrome', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon', 'custom']).optional(),
   customFragmentShader: z.string().max(4000).optional(),
   shaderIntensity: z.number().min(0).max(2).default(1).optional(),
@@ -1122,7 +1155,8 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
     if (layer.pathMotion && !ids.has(layer.pathMotion.pathLayerId)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'pathMotion'], message: `Path-motion layer ${layer.pathMotion.pathLayerId} does not exist in this beat.` });
     // Alien-3D Phase 3: each parametric geometry mode needs its own input.
     if (layer.assembly3d === 'Extrude3D' && !layer.geometryPathData) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'geometryPathData'], message: 'Extrude3D needs geometryPathData (a closed SVG path).' });
-    if (layer.splinePath3dPoints && !(layer.kind === 'model3d' && (layer.assembly3d === 'Primitive3D' || layer.assembly3d === 'VoxelSwarm3D' || layer.assembly3d === 'Extrude3D' || layer.assembly3d === 'Lathe3D' || layer.assembly3d === 'Tube3D' || layer.assembly3d === 'CSG3D' || layer.assembly3d === 'ShaderStage3D'))) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'splinePath3dPoints'], message: 'splinePath3dPoints only applies to procedural 3D layers (model3d with Primitive3D, VoxelSwarm3D or a parametric geometry mode).' });
+    if (layer.splinePath3dPoints && !(layer.kind === 'model3d' && (layer.assembly3d === 'Primitive3D' || layer.assembly3d === 'VoxelSwarm3D' || layer.assembly3d === 'Extrude3D' || layer.assembly3d === 'Lathe3D' || layer.assembly3d === 'Tube3D' || layer.assembly3d === 'CSG3D' || layer.assembly3d === 'Group3D' || layer.assembly3d === 'ShaderStage3D'))) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'splinePath3dPoints'], message: 'splinePath3dPoints only applies to procedural 3D layers (model3d with Primitive3D, VoxelSwarm3D, Group3D or a parametric geometry mode).' });
+    if (layer.assembly3d === 'Group3D' && (!layer.parts3d || layer.parts3d.length === 0)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parts3d'], message: 'Group3D needs at least one part in parts3d.' });
     if (layer.assembly3d === 'Lathe3D' && !layer.latheProfile) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'latheProfile'], message: 'Lathe3D needs latheProfile points.' });
     if (layer.assembly3d === 'CSG3D' && !layer.csgOperation) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'csgOperation'], message: 'CSG3D needs csgOperation: union, subtract or intersect.' });
     if (layer.assembly3d === 'Tube3D') {

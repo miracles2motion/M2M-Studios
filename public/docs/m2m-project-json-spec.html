@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.63). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.63" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.64). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.64" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.09.63</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.09.64</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.09.63** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.64** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -268,8 +268,9 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   `emissiveColor` are `#RRGGBB`; `material3d` = `pixarSoftClay`
   `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft` `foliageSSS` (backlit leaves and petals; an approximation, not subsurface scattering);
   `bevelRadius` 0–0.6, `emissiveIntensity` 0–2, `transmission` 0–1.
-- `deform3d` (`Primitive3D`, `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`, optional): `bend` `cup` `twist` `windStrength` 0–1, `windSpeed` 0.2–3,
+- `deform3d` (`Primitive3D`, `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`, `Group3D` parts, optional): `bend` `cup` `twist` `windStrength` 0–1, `windSpeed` 0.2–3,
   `anchor` `bottom` `top` `left` `right`. The anchored edge stays still; deform turns toon ink off.
+- `assembly3d: &quot;Group3D&quot;` + `parts3d` (1–32 parts): builds a multi-part 3D assembly in one shared 3D coordinate space (so `Lathe3D`, `Tube3D`, `Primitive3D`, `Extrude3D`, and `CSG3D` parts attach cleanly at exact `[x, y, z]` positions without per-part re-centering). Each part supports `id`, optional `parentPartId`, `kind`, `position` `[x, y, z]`, `rotation` `[rx, ry, rz]`, `scale` `[sx, sy, sz]`, per-part material/color/emissive/`opacity`/`doubleSided`, `deform3d`, and `spinSpeed`.
 - `faceDecals` is an object with at most six keys from `front` `back` `left`
   `right` `top` `bottom`. Each decal has `kind`: `text` `icon` or `path`;
   text is non-empty and ≤40 characters, icon slugs are limited to
