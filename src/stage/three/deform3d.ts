@@ -27,7 +27,7 @@ export interface DeformHandle {
 const ANCHOR_INDEX = { bottom: 0, top: 1, left: 2, right: 3 } as const;
 
 export function isDeformActive(d: Deform3D | undefined): boolean {
-  return !!d && (d.bend > 0 || d.cup > 0 || d.twist > 0 || d.windStrength > 0);
+  return !!d && (d.bend > 0 || d.cup > 0 || d.twist > 0 || d.windStrength > 0 || (d.radialPulse ?? 0) > 0);
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -58,6 +58,7 @@ uniform float uDfCup;
 uniform float uDfTwist;
 uniform float uDfWind;
 uniform float uDfSpeed;
+uniform float uDfRadial;
 uniform float uDfAnchor;
 uniform float uDfTime;
 uniform vec3 uDfMin;
@@ -80,6 +81,24 @@ float dfDz(vec3 p) {
     + uDfTwist * A * 0.35 * s * hv
     + uDfWind * A * 0.12 * h2 * sin(uDfTime * uDfSpeed * 2.0 + hv * 3.0 + s * 2.0);
 }
+vec3 dfRadialOffset(vec3 p) {
+  if (uDfRadial <= 0.0001) return vec3(0.0);
+  vec3 q = p - uDfMin;
+  float W = max(uDfSize.x, 1e-6);
+  float H = max(uDfSize.y, 1e-6);
+  float A = max(W, H);
+  float hv = uDfAnchor < 0.5 ? q.y / H : (uDfAnchor < 1.5 ? (H - q.y) / H : (uDfAnchor < 2.5 ? q.x / W : (W - q.x) / W));
+  hv = clamp(hv, 0.0, 1.0);
+  float rPhase = uDfTime * uDfSpeed * 2.4 - hv * 1.4;
+  float rWave = sin(rPhase) + 0.35 * sin(2.0 * rPhase - 0.5);
+  float rScale = -uDfRadial * 0.24 * pow(hv, 1.35) * rWave;
+  float cx = uDfMin.x + W * 0.5;
+  float cz = uDfMin.z + uDfSize.z * 0.5;
+  float dx = (p.x - cx) * rScale;
+  float dzRad = (p.z - cz) * rScale;
+  float dy = uDfRadial * A * (0.08 * (1.0 - hv) - 0.10 * pow(hv, 1.6)) * rWave;
+  return vec3(dx, dy, dzRad);
+}
 vec3 dfNormal(vec3 p, vec3 n) {
   float e = max(uDfSize.x, uDfSize.y) * 0.01;
   float d0 = dfDz(p);
@@ -96,7 +115,7 @@ export function patchDeformVertex(src: string): string {
   return src
     .replace('#include <common>', `#include <common>\n${DEFORM_GLSL}`)
     .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  objectNormal = dfNormal(position, objectNormal);')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed.z += dfDz(position);');
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed.z += dfDz(position);\n  transformed += dfRadialOffset(position);');
 }
 
 /**
@@ -110,6 +129,7 @@ export function attachDeform(material: THREE.Material, box: DeformBox, d: Deform
     uDfTwist: { value: d.twist },
     uDfWind: { value: d.windStrength },
     uDfSpeed: { value: d.windSpeed },
+    uDfRadial: { value: d.radialPulse ?? 0 },
     uDfAnchor: { value: ANCHOR_INDEX[d.anchor] },
     uDfTime: { value: 0 },
     uDfMin: { value: new THREE.Vector3(...box.min) },

@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.66** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.67** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -252,11 +252,11 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 - `assembly3d: "Primitive3D"`: `primitiveShape` = `roundedCube` `sphere`
   `cylinder` `coin` `torus` `capsule` `plane` `phone`; `primitiveColor` and
   `emissiveColor` are `#RRGGBB`; `material3d` = `pixarSoftClay`
-  `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft` `foliageSSS` (backlit leaves and petals; an approximation, not subsurface scattering);
-  `bevelRadius` 0–0.6, `emissiveIntensity` 0–2, `transmission` 0–1.
-- `deform3d` (`Primitive3D`, `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`, `Group3D` parts, optional): `bend` `cup` `twist` `windStrength` 0–1, `windSpeed` 0.2–3,
+  `glossyVinylToy` `brushedMetal` `frostedGlass` `fresnelGlass` (translucent rim-lit glass with `depthWrite: false`) `mattePaperCraft` `foliageSSS` (backlit leaves and petals; an approximation, not subsurface scattering);
+  `bevelRadius` 0–0.6, `emissiveIntensity` 0–2, `transmission` 0–1, `tubeTaper` 0–1 (smoothly tapers `Tube3D` radius toward the tip).
+- `deform3d` (`Primitive3D`, `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`, `Group3D` parts, optional): `bend` `cup` `twist` `windStrength` `radialPulse` 0–1, `windSpeed` 0.2–3,
   `anchor` `bottom` `top` `left` `right`. The anchored edge stays still; deform turns toon ink off.
-- `assembly3d: "Group3D"` + `parts3d` (1–32 parts) + optional `partTemplates3d` (`{ <templateId>: { kind, tubePoints / latheProfile / ..., material3d, primitiveColor, deform3d, ... } }`): builds a multi-part 3D assembly in one shared 3D coordinate space (so `Lathe3D`, `Tube3D`, `Primitive3D`, `Extrude3D`, and `CSG3D` parts attach cleanly at exact `[x, y, z]` positions without per-part re-centering). A part can set `templateId` to inherit geometry/material/deform from `partTemplates3d` and override `position`, `rotation`, `scale`, `primitiveColor`, `emissiveColor`, `deform3d`, or `spinSpeed` per instance. Each part also supports `id`, optional `parentPartId`, `opacity`, and `doubleSided`.
+- `assembly3d: "Group3D"` + `parts3d` (1–32 parts) + optional `partTemplates3d` (`{ <templateId>: { kind, tubePoints / latheProfile / ..., material3d, primitiveColor, deform3d, ... } }`): builds a multi-part 3D assembly in one shared 3D coordinate space (so `Lathe3D`, `Tube3D`, `Primitive3D`, `Extrude3D`, and `CSG3D` parts attach cleanly at exact `[x, y, z]` positions without per-part re-centering). A part can set `templateId` to inherit geometry/material/deform from `partTemplates3d` and override `position`, `rotation`, `scale`, `primitiveColor`, `emissiveColor`, `deform3d`, `renderOrder`, or `spinSpeed` per instance. Each part also supports `id`, optional `parentPartId`, `opacity`, `renderOrder` (`-10..50`), and `doubleSided`.
 - `faceDecals` is an object with at most six keys from `front` `back` `left`
   `right` `top` `bottom`. Each decal has `kind`: `text` `icon` or `path`;
   text is non-empty and ≤40 characters, icon slugs are limited to

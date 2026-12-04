@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createFoliageSSSMaterial } from './foliageSSS';
+import { createFresnelGlassMaterial } from './fresnelGlass';
 import type { Material3DPreset } from '../../types/motionDoc';
 import { createToonMaterial } from './toon3d';
 
@@ -234,6 +235,14 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         envMapIntensity: 1.2,
         transparent: true,
         opacity: Math.min(opacity, 0.86),
+      });
+
+    case 'fresnelGlass':
+      return createFresnelGlassMaterial({
+        colorHex: opts.colorHex,
+        opacity,
+        rimTintHex: opts.rimTintHex,
+        envMap,
       });
 
     case 'foliageSSS':

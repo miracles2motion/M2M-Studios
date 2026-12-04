@@ -53,6 +53,7 @@ export interface ProceduralGeometrySpec {
   latheProfile?: LatheProfilePoint[];
   tubePoints?: TubePoint[];
   tubeRadius?: number;
+  tubeTaper?: number;
   geometrySegments?: number;
 }
 
@@ -225,7 +226,7 @@ export function buildLatheGeometry(profile: readonly LatheProfilePoint[], segmen
  * Tube along a centripetal Catmull-Rom spline through the control points. Adjacent control points
  * must be distinct, otherwise the tangent is undefined and the tube would fold.
  */
-export function buildTubeGeometry(points: readonly TubePoint[], radius: number, segments: number, finish: GeometryFinish = fitGeometryToUnitBox): THREE.BufferGeometry {
+export function buildTubeGeometry(points: readonly TubePoint[], radius: number, segments: number, finish: GeometryFinish = fitGeometryToUnitBox, taper = 0): THREE.BufferGeometry {
   if (points.length < 2) throw new Error('Tube3D needs at least two control points.');
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
@@ -243,7 +244,29 @@ export function buildTubeGeometry(points: readonly TubePoint[], radius: number, 
   const tubular = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxTubeSegments, Math.max(8, Math.round(segments * 4)));
   const radial = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxRadialSegments, Math.max(6, Math.round(segments / 2)));
   const clampedRadius = Math.min(0.3, Math.max(0.01, radius));
-  return assertBudget(finish(new THREE.TubeGeometry(curve, tubular, clampedRadius, radial, false)));
+  const tubeGeo = new THREE.TubeGeometry(curve, tubular, clampedRadius, radial, false);
+  const clampedTaper = Math.min(1, Math.max(0, taper));
+  if (clampedTaper > 0) {
+    const pos = tubeGeo.getAttribute('position');
+    const center = new THREE.Vector3();
+    for (let i = 0; i <= tubular; i++) {
+      const u = i / tubular;
+      curve.getPointAt(u, center);
+      const scale = 1 - clampedTaper * 0.88 * Math.pow(u, 0.85);
+      for (let j = 0; j <= radial; j++) {
+        const idx = i * (radial + 1) + j;
+        pos.setXYZ(
+          idx,
+          center.x + (pos.getX(idx) - center.x) * scale,
+          center.y + (pos.getY(idx) - center.y) * scale,
+          center.z + (pos.getZ(idx) - center.z) * scale,
+        );
+      }
+    }
+    pos.needsUpdate = true;
+    tubeGeo.computeVertexNormals();
+  }
+  return assertBudget(finish(tubeGeo));
 }
 
 /** One entry point for every geometry spec. Throws with a human-readable reason on bad input. */
@@ -259,7 +282,7 @@ export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: {
       return buildLatheGeometry(spec.latheProfile, segments, finish);
     case 'Tube3D':
       if (!spec.tubePoints) throw new Error('Tube3D needs tubePoints control points.');
-      return buildTubeGeometry(spec.tubePoints, spec.tubeRadius ?? 0.06, segments, finish);
+      return buildTubeGeometry(spec.tubePoints, spec.tubeRadius ?? 0.06, segments, finish, spec.tubeTaper ?? 0);
     case 'CSG3D':
       if (!spec.csg) throw new Error('CSG3D needs csg operands.');
       return buildCsgGeometry(spec.csg, finish);

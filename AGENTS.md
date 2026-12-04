@@ -32,3 +32,7 @@
 - The titanium lamp review was recorded without changing its accepted final design; raw exports stay outside Git. Its motion scenarios are now the R0.2 owner-acceptance gate.
 - Phase 5 Motion Systems was implemented and verified in the same delivery sequence and documented in `PHASE 5 - MOTION SYSTEMS.md`. The current roadmap, not this historical request, controls any future implementation scope.
 - A deterministic motion evaluator and stable-ID user/agent operations are shipped. Treat their shared preview/export state, explicit keyframes and truthful speech-word timing as regression and R0.2 acceptance requirements.
+
+## Standing Auto-Release Rule
+
+- Whenever authorized code/schema/engine changes are completed, automatically update `public/docs/m2m-project-json-spec.md`, run `npm run version:bump`, run `node scripts/build-llm-pack.mjs`, verify (`check:version`, `test:release`, `check:tokens`, `tsc --noEmit`, Vitest, `vite build`), commit, tag `vX.XX.XX`, and push `main` + tag to `origin` without requiring the user to repeat these steps.

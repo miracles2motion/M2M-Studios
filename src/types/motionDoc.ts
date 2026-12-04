@@ -246,6 +246,7 @@ export const material3dPresetSchema = z.enum([
   'glossyVinylToy',
   'brushedMetal',
   'frostedGlass',
+  'fresnelGlass',
   'mattePaperCraft',
   // World engine Phase H: backlit foliage (leaves, petals, flags). An approximation, not subsurface scattering.
   'foliageSSS',
@@ -640,6 +641,7 @@ export const deform3dSchema = z.object({
   twist: z.number().min(0).max(1).default(0),
   windStrength: z.number().min(0).max(1).default(0),
   windSpeed: z.number().min(0.2).max(3).default(1),
+  radialPulse: z.number().min(0).max(1).optional(),
   anchor: z.enum(['bottom', 'top', 'left', 'right']).default('bottom'),
 });
 export type Deform3D = z.infer<typeof deform3dSchema>;
@@ -659,6 +661,7 @@ export const group3dPartSchema = z.object({
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
   tubeRadius: z.number().min(0.005).max(0.3).optional(),
+  tubeTaper: z.number().min(0).max(1).optional(),
   geometrySegments: z.number().int().min(8).max(96).optional(),
   csgOperation: z.enum(['union', 'subtract', 'intersect']).optional(),
   csgBaseShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).optional(),
@@ -672,6 +675,7 @@ export const group3dPartSchema = z.object({
   transmission: z.number().min(0).max(1).optional(),
   opacity: z.number().min(0).max(1).optional(),
   doubleSided: z.boolean().optional(),
+  renderOrder: z.number().int().min(-10).max(50).optional(),
   deform3d: deform3dSchema.optional(),
   spinSpeed: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
 });
@@ -949,6 +953,7 @@ export const stageLayerSchema = z.object({
   latheProfile: z.array(z.object({ r: z.number().min(0).max(1), y: z.number().min(-1).max(1) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-1).max(1), y: z.number().min(-1).max(1), z: z.number().min(-1).max(1) })).min(2).max(32).optional(),
   tubeRadius: z.number().min(0.01).max(0.3).default(0.06),
+  tubeTaper: z.number().min(0).max(1).default(0),
   // World engine H: layers in the same beat with the same frameId share one centre and scale (tentacles around a bell).
   frameId: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/).optional(),
   // CSG3D (alien-3D roadmap): boolean of two fixed primitives. Only read when assembly3d is CSG3D.

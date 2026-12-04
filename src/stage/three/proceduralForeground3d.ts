@@ -417,7 +417,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.faceDecals,
     layer.particleCount, layer.particleShape3d, layer.particlePalette, layer.swarmFormation,
     layer.swarmTargetShape, layer.vectorSeed,
-    layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
+    layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
     layer.asset, layer.params, layer.scene, layer.partTemplates3d, layer.parts3d, layer.deform3d,
     layer.shaderPreset, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
@@ -434,6 +434,7 @@ export function geometrySpecFor(layer: StageLayer): ProceduralGeometrySpec {
     latheProfile: layer.latheProfile,
     tubePoints: layer.tubePoints,
     tubeRadius: layer.tubeRadius,
+    tubeTaper: layer.tubeTaper,
     geometrySegments: layer.geometrySegments,
     csg: layer.csgOperation ? {
       operation: layer.csgOperation,
@@ -468,6 +469,7 @@ interface ResolvedGroup3DPart {
   latheProfile?: Group3DPart['latheProfile'];
   tubePoints?: Group3DPart['tubePoints'];
   tubeRadius: number;
+  tubeTaper: number;
   geometrySegments: number;
   csgOperation?: Group3DPart['csgOperation'];
   csgBaseShape: 'box' | 'sphere' | 'cylinder' | 'torus';
@@ -481,6 +483,7 @@ interface ResolvedGroup3DPart {
   transmission: number;
   opacity: number;
   doubleSided: boolean;
+  renderOrder: number;
   deform3d?: StageLayer['deform3d'];
   spinSpeed?: [number, number, number];
 }
@@ -502,6 +505,7 @@ function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTempla
     latheProfile: m.latheProfile,
     tubePoints: m.tubePoints,
     tubeRadius: m.tubeRadius ?? 0.04,
+    tubeTaper: m.tubeTaper ?? 0,
     geometrySegments: m.geometrySegments ?? 32,
     csgOperation: m.csgOperation,
     csgBaseShape: m.csgBaseShape ?? 'box',
@@ -515,6 +519,7 @@ function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTempla
     transmission: m.transmission ?? 0,
     opacity: m.opacity ?? 1,
     doubleSided: m.doubleSided ?? false,
+    renderOrder: m.renderOrder ?? 0,
     deform3d: m.deform3d,
     spinSpeed: m.spinSpeed,
   };
@@ -529,6 +534,7 @@ function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry {
     latheProfile: part.latheProfile,
     tubePoints: part.tubePoints,
     tubeRadius: part.tubeRadius,
+    tubeTaper: part.tubeTaper,
     geometrySegments: part.geometrySegments,
     csg: part.csgOperation ? {
       operation: part.csgOperation,
@@ -590,6 +596,7 @@ function buildGroup3dAssembly(
       });
     }
     const mesh = new THREE.Mesh(geometry, material);
+    mesh.renderOrder = part.renderOrder;
     mesh.castShadow = layer.castShadow3d && part.opacity > 0.001;
     mesh.receiveShadow = layer.castShadow3d;
     partGroup.add(mesh);

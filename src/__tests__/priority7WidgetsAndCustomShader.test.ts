@@ -8,6 +8,10 @@ import {
 import { decomposeWidgetToLayers } from '../stage/widgets/widgetDecompose';
 import { isRetiredAsset } from '../ops/creationPolicy';
 import { importProjectJson } from '../export/projectJson';
+import { createStudio3DMaterial } from '../stage/three/materials3d';
+import { patchFresnelGlassFragment } from '../stage/three/fresnelGlass';
+import { patchDeformVertex } from '../stage/three/deform3d';
+import { buildTubeGeometry } from '../stage/three/proceduralGeometry3d';
 import { motionDocSchema, normalizeMotionDoc, stageLayerSchema } from '../types/motionDoc';
 
 describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () => {
@@ -186,5 +190,61 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     expect(group.getObjectByName('group3d-part-leg-a')).toBeTruthy();
     expect(group.getObjectByName('group3d-part-leg-b')).toBeTruthy();
     expect(() => updateProceduralForegroundGroup(group, layer, 1.0, { filmTimeSec: 1.0, bpm: 120 })).not.toThrow();
+  });
+
+  it('supports fresnelGlass material, Tube3D tubeTaper, Group3D renderOrder, and deform3d radialPulse', () => {
+    const mat = createStudio3DMaterial({ preset: 'fresnelGlass', colorHex: '#00F5D4', opacity: 0.7 });
+    expect(mat.transparent).toBe(true);
+    expect(mat.depthWrite).toBe(false);
+    expect(mat.customProgramCacheKey()).toBe('fresnelGlass-v1');
+    const fragPatched = patchFresnelGlassFragment('#include <common>\nvoid main() {\n#include <opaque_fragment>\n}');
+    expect(fragPatched).toContain('uFresnelRimColor');
+
+    const vertPatched = patchDeformVertex('#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}');
+    expect(vertPatched).toContain('uDfRadial');
+
+    const tapered = buildTubeGeometry(
+      [{ x: 0, y: 0, z: 0 }, { x: 0, y: -0.5, z: 0 }, { x: 0, y: -1, z: 0 }],
+      0.1,
+      16,
+      (g) => g,
+      0.9,
+    );
+    const pos = tapered.getAttribute('position');
+    const firstRingRadius = Math.hypot(pos.getX(0), pos.getZ(0));
+    const lastRingIdx = pos.count - 1;
+    const lastRingRadius = Math.hypot(pos.getX(lastRingIdx), pos.getZ(lastRingIdx));
+    expect(lastRingRadius).toBeLessThan(firstRingRadius * 0.3);
+
+    const layer = stageLayerSchema.parse({
+      id: 'v3-upgrades',
+      kind: 'model3d',
+      assembly3d: 'Group3D',
+      parts3d: [
+        {
+          id: 'core',
+          kind: 'Primitive3D',
+          primitiveShape: 'sphere',
+          renderOrder: 1,
+        },
+        {
+          id: 'shell',
+          kind: 'Lathe3D',
+          latheProfile: [{ r: 0, y: 0.4 }, { r: 0.5, y: 0 }, { r: 0, y: 0.1 }],
+          material3d: 'fresnelGlass',
+          opacity: 0.65,
+          renderOrder: 3,
+          deform3d: { radialPulse: 0.8, windSpeed: 1.2, anchor: 'top' },
+        },
+      ],
+    });
+    const group = buildProceduralForegroundGroup(layer);
+    const corePart = group.getObjectByName('group3d-part-core');
+    const shellPart = group.getObjectByName('group3d-part-shell');
+    const coreMesh = corePart?.children[0] as THREE.Mesh;
+    const shellMesh = shellPart?.children[0] as THREE.Mesh;
+    expect(coreMesh.renderOrder).toBe(1);
+    expect(shellMesh.renderOrder).toBe(3);
+    expect(() => updateProceduralForegroundGroup(group, layer, 1.5, { filmTimeSec: 1.5, bpm: 120 })).not.toThrow();
   });
 });
