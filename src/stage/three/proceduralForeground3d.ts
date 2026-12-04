@@ -493,13 +493,22 @@ interface ResolvedGroup3DPart {
   spinSpeed?: [number, number, number];
 }
 
+function inferGroup3dPartKind(m: Partial<Group3DPart>): ResolvedGroup3DPart['kind'] {
+  if (m.kind) return m.kind;
+  if (m.latheProfile) return 'Lathe3D';
+  if (m.tubePoints) return 'Tube3D';
+  if (m.geometryPathData) return 'Extrude3D';
+  if (m.csgOperation) return 'CSG3D';
+  return 'Primitive3D';
+}
+
 function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTemplates3d']): ResolvedGroup3DPart {
   const tpl = raw.templateId && templates ? templates[raw.templateId] : undefined;
   const m = tpl ? { ...tpl, ...raw } : raw;
   return {
     id: raw.id,
     parentPartId: m.parentPartId,
-    kind: m.kind ?? 'Primitive3D',
+    kind: inferGroup3dPartKind(m),
     position: m.position ?? [0, 0, 0],
     rotation: m.rotation ?? [0, 0, 0],
     scale: m.scale ?? [1, 1, 1],

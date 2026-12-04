@@ -290,4 +290,27 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     expect(group.getObjectByName('group3d-part-tentacle-ring-15')).toBeTruthy();
     expect(() => updateProceduralForegroundGroup(group, layer, 2.0, { filmTimeSec: 2.0, bpm: 120 })).not.toThrow();
   });
+
+  it('infers Group3D part kind from geometry fields when kind is omitted', () => {
+    const layer = stageLayerSchema.parse({
+      id: 'inferred-group',
+      kind: 'model3d',
+      assembly3d: 'Group3D',
+      parts3d: [
+        {
+          id: 'dome',
+          latheProfile: [{ r: 0, y: 0.4 }, { r: 0.5, y: 0 }, { r: 0, y: 0.1 }],
+        },
+        {
+          id: 'stem',
+          tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0, y: -0.8, z: 0 }],
+        },
+      ],
+    });
+    const group = buildProceduralForegroundGroup(layer);
+    const domeMesh = group.getObjectByName('group3d-part-dome')?.children[0] as THREE.Mesh;
+    const stemMesh = group.getObjectByName('group3d-part-stem')?.children[0] as THREE.Mesh;
+    expect(domeMesh.geometry.type).toBe('LatheGeometry');
+    expect(stemMesh.geometry.type).toBe('TubeGeometry');
+  });
 });
