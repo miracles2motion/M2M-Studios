@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Overview for AI Assistants — M2M Studio</title>
-<meta name="description" content="M2M Studio — Overview for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.09.57). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.57" />
+<meta name="description" content="M2M Studio — Overview for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.09.58). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.58" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-overview.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Overview for AI Assistants</h1>
-<p><strong>M2M AI Guide v0.09.57</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-overview.txt">/docs/m2m-overview.txt</a></p>
+<p><strong>M2M AI Guide v0.09.58</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-overview.txt">/docs/m2m-overview.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Overview for AI Assistants
 
-&gt; **Guide version: v0.09.57** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.58** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 &gt; You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 &gt; other LLM). A human wants you to create a motion film for them using
@@ -53,7 +53,8 @@ can keep editing everything visually afterwards.
   kinetic-typography pieces, data stories, countdown/announcement films.
 - Formats: `9:16`, `4:5`, `1:1`, `5:4`, `4:3`, `16:9` at 240p–2160p (short-axis tiers), 24/30/60 fps.
 - Huge display typography with word/letter entrances, typewriter, scramble
-  decode, highlight sweeps, marker highlights behind headlines.
+  decode, highlight sweeps, marker highlights behind headlines, and native
+  hug-content `boxStyle` pills/cards measured identically in Stage and export.
 - Animated numbers that actually count: formatted money (`$100,000+`),
   percentages, `51M+`, plus a real ticking **CountdownTimer** (days/hours/min/sec).
 - Data widgets: growing bars, sparklines, process flows, chat sequences,
@@ -63,8 +64,11 @@ can keep editing everything visually afterwards.
   animation — grouped into cards, pills, badges and UI components.
 - Cameras that move: push-in, pull-out, pans, tilts, orbits, handheld,
   dolly-zoom — varied across beats like a real edit.
-- Camera depth, 3D background worlds, and rigged 2D/3D characters are available
-  where appropriate. Foreground 3D supports bounded procedural primitives,
+- Camera depth, 3D background worlds, deterministic GLSL `ShaderStage3D`
+  presets (`liquidChrome`, `volumetricAurora`, `flutedGlass`, `causticsField`,
+  `sdfMetaballs`, `particleRibbon`), and rigged 2D/3D characters (including
+  2-bone `ikTargets`) are available where appropriate. Foreground 3D supports
+  bounded procedural primitives,
   validated face decals and deterministic voxel swarms, plus real GLBs supplied
   by the human. Legacy catalog presets, 3D-text/widget lookalikes and arbitrary
   mesh payloads remain unsupported.

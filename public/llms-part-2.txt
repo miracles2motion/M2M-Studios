@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.09.57 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.09.58 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.09.57** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.58** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -233,7 +233,7 @@ PART 4 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.09.57** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.58** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -301,7 +301,7 @@ PART 5 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.09.57** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.58** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -773,7 +773,7 @@ PART 7 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.09.57** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.58** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -798,6 +798,9 @@ templates prove the quality bar; imitate their structure in your own JSON.
 | Create / duplicate / trash / restore projects | HUMAN (workspace ops) |
 | Import project JSON | HUMAN clicks; **your JSON is the input** |
 | Export project.json (+ flight recorder diagnostics) | HUMAN; you may receive one back for restyling — beats/layers inside `doc` are yours to edit |
+| Auto-layout containers (`autoLayout` with `sizing: "fixed" | "hug"`) & native text `boxStyle` pills | **JSON** (`row`, `column`, `stack`, `grid`, `hug`) |
+| GLSL `ShaderStage3D` (`liquidChrome`, `volumetricAurora`, `flutedGlass`, `causticsField`, `sdfMetaballs`, `particleRibbon`) | **JSON** (`model3d` with `assembly3d: "ShaderStage3D"`) + Studio Palette |
+| Shareable watch links (`/watch/:id`) & URL-to-brand extraction | HUMAN in Studio (`Share` / `From URL`) |
 | Starter templates | HUMAN claims them; you author originals instead |
 | Next-gen showcases `m2-next-gen-showcase-16x9` (2D) and `alien-3d-next-gen-swarm-16x9` (3D), and the four `alien-3d-*` fixtures | HUMAN claims them from the templates list. Fixtures are for testing and export, not finished films |
 
