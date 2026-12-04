@@ -419,7 +419,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.swarmTargetShape, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
-    layer.asset, layer.params, layer.scene, layer.parts3d, layer.deform3d,
+    layer.asset, layer.params, layer.scene, layer.partTemplates3d, layer.parts3d, layer.deform3d,
     layer.shaderPreset, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
   ]);
 }
@@ -454,7 +454,73 @@ export function sharedFrameForLayer(beatLayers: readonly StageLayer[], layer: St
   return sharedFrameFor(members);
 }
 
-function buildPartGeometry(part: Group3DPart): THREE.BufferGeometry {
+interface ResolvedGroup3DPart {
+  id: string;
+  parentPartId?: string;
+  kind: 'Primitive3D' | 'Extrude3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D';
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: [number, number, number];
+  primitiveShape: Primitive3DShape;
+  bevelRadius: number;
+  geometryPathData?: string;
+  extrudeDepth: number;
+  latheProfile?: Group3DPart['latheProfile'];
+  tubePoints?: Group3DPart['tubePoints'];
+  tubeRadius: number;
+  geometrySegments: number;
+  csgOperation?: Group3DPart['csgOperation'];
+  csgBaseShape: 'box' | 'sphere' | 'cylinder' | 'torus';
+  csgToolShape: 'box' | 'sphere' | 'cylinder' | 'torus';
+  csgToolOffset: [number, number, number];
+  csgToolScale: number;
+  material3d: StageLayer['material3d'];
+  primitiveColor: string;
+  emissiveColor: string;
+  emissiveIntensity: number;
+  transmission: number;
+  opacity: number;
+  doubleSided: boolean;
+  deform3d?: StageLayer['deform3d'];
+  spinSpeed?: [number, number, number];
+}
+
+function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTemplates3d']): ResolvedGroup3DPart {
+  const tpl = raw.templateId && templates ? templates[raw.templateId] : undefined;
+  const m = tpl ? { ...tpl, ...raw } : raw;
+  return {
+    id: raw.id,
+    parentPartId: m.parentPartId,
+    kind: m.kind ?? 'Primitive3D',
+    position: m.position ?? [0, 0, 0],
+    rotation: m.rotation ?? [0, 0, 0],
+    scale: m.scale ?? [1, 1, 1],
+    primitiveShape: m.primitiveShape ?? 'sphere',
+    bevelRadius: m.bevelRadius ?? 0.14,
+    geometryPathData: m.geometryPathData,
+    extrudeDepth: m.extrudeDepth ?? 0.25,
+    latheProfile: m.latheProfile,
+    tubePoints: m.tubePoints,
+    tubeRadius: m.tubeRadius ?? 0.04,
+    geometrySegments: m.geometrySegments ?? 32,
+    csgOperation: m.csgOperation,
+    csgBaseShape: m.csgBaseShape ?? 'box',
+    csgToolShape: m.csgToolShape ?? 'sphere',
+    csgToolOffset: m.csgToolOffset ?? [0.35, 0.2, 0],
+    csgToolScale: m.csgToolScale ?? 0.8,
+    material3d: m.material3d ?? 'pixarSoftClay',
+    primitiveColor: m.primitiveColor ?? '#2E86DE',
+    emissiveColor: m.emissiveColor ?? '#000000',
+    emissiveIntensity: m.emissiveIntensity ?? 0,
+    transmission: m.transmission ?? 0,
+    opacity: m.opacity ?? 1,
+    doubleSided: m.doubleSided ?? false,
+    deform3d: m.deform3d,
+    spinSpeed: m.spinSpeed,
+  };
+}
+
+function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry {
   if (part.kind === 'Primitive3D') return getPrimitiveGeometry(part.primitiveShape, part.bevelRadius);
   const spec: ProceduralGeometrySpec = {
     assembly3d: part.kind,
@@ -488,7 +554,8 @@ function buildGroup3dAssembly(
 ): { assemblyGroup: THREE.Group; updaters: Array<(timeSec: number) => void>; hasDeform: boolean } {
   const assemblyGroup = new THREE.Group();
   assemblyGroup.name = 'group3d-assembly';
-  const parts = layer.parts3d ?? [];
+  const rawParts = layer.parts3d ?? [];
+  const parts = rawParts.map((p) => resolveGroup3dPart(p, layer.partTemplates3d));
   const partGroups = new Map<string, THREE.Group>();
   const updaters: Array<(timeSec: number) => void> = [];
   let hasDeform = false;

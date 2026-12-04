@@ -646,35 +646,38 @@ export type Deform3D = z.infer<typeof deform3dSchema>;
 
 export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
+  templateId: z.string().min(1).max(60).optional(),
   parentPartId: z.string().min(1).max(60).optional(),
-  kind: z.enum(['Primitive3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D']).default('Primitive3D'),
-  position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).default([0, 0, 0]),
-  rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).default([0, 0, 0]),
-  scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).default([1, 1, 1]),
-  primitiveShape: primitive3dShapeSchema.default('sphere'),
-  bevelRadius: z.number().min(0).max(0.6).default(0.14),
+  kind: z.enum(['Primitive3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D']).optional(),
+  position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).optional(),
+  rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
+  scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).optional(),
+  primitiveShape: primitive3dShapeSchema.optional(),
+  bevelRadius: z.number().min(0).max(0.6).optional(),
   geometryPathData: vectorPathDataSchema.optional(),
-  extrudeDepth: z.number().min(0.02).max(2).default(0.25),
+  extrudeDepth: z.number().min(0.02).max(2).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
-  tubeRadius: z.number().min(0.005).max(0.3).default(0.04),
-  geometrySegments: z.number().int().min(8).max(96).default(32),
+  tubeRadius: z.number().min(0.005).max(0.3).optional(),
+  geometrySegments: z.number().int().min(8).max(96).optional(),
   csgOperation: z.enum(['union', 'subtract', 'intersect']).optional(),
-  csgBaseShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).default('box'),
-  csgToolShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).default('sphere'),
-  csgToolOffset: z.tuple([z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6)]).default([0.35, 0.2, 0]),
-  csgToolScale: z.number().min(0.2).max(1.2).default(0.8),
-  material3d: material3dPresetSchema.default('pixarSoftClay'),
-  primitiveColor: hexColorSchema.default(DEFAULT_PRIMITIVE_3D_COLOR),
-  emissiveColor: hexColorSchema.default('#000000'),
-  emissiveIntensity: z.number().min(0).max(2).default(0),
-  transmission: z.number().min(0).max(1).default(0),
-  opacity: z.number().min(0).max(1).default(1),
-  doubleSided: z.boolean().default(false),
+  csgBaseShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).optional(),
+  csgToolShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).optional(),
+  csgToolOffset: z.tuple([z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6)]).optional(),
+  csgToolScale: z.number().min(0.2).max(1.2).optional(),
+  material3d: material3dPresetSchema.optional(),
+  primitiveColor: hexColorSchema.optional(),
+  emissiveColor: hexColorSchema.optional(),
+  emissiveIntensity: z.number().min(0).max(2).optional(),
+  transmission: z.number().min(0).max(1).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  doubleSided: z.boolean().optional(),
   deform3d: deform3dSchema.optional(),
   spinSpeed: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
 });
 export type Group3DPart = z.infer<typeof group3dPartSchema>;
+export const group3dPartTemplateSchema = group3dPartSchema.omit({ id: true, templateId: true });
+export type Group3DPartTemplate = z.infer<typeof group3dPartTemplateSchema>;
 
 export const stageLayerSchema = z.object({
   layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
@@ -895,6 +898,7 @@ export const stageLayerSchema = z.object({
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
   assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D']).optional(),
+  partTemplates3d: z.record(z.string().min(1).max(60), group3dPartTemplateSchema).optional(),
   parts3d: z.array(group3dPartSchema).min(1).max(32).optional(),
   shaderPreset: z.enum(['liquidChrome', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon', 'custom']).optional(),
   customFragmentShader: z.string().max(4000).optional(),
@@ -1081,11 +1085,38 @@ export type VoiceStyle = z.infer<typeof voiceStyleSchema>;
 export const componentSlotSchema = z.object({
   id: z.string().min(1).max(40),
   layerId: z.string().min(1).max(120),
-  field: z.enum(['text', 'customColor']),
+  field: z.enum([
+    'text',
+    'customColor',
+    'primitiveColor',
+    'emissiveColor',
+    'emissiveIntensity',
+    'material3d',
+    'opacity',
+    'rotationDeg',
+    'z',
+    'widthPct',
+    'spinSpeed',
+    'deform3d',
+    'loopMotion',
+    'entranceDelaySec',
+  ]),
 });
 export const componentOverrideSchema = z.object({
   text: z.string().max(360).optional(),
   customColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  primitiveColor: hexColorSchema.optional(),
+  emissiveColor: hexColorSchema.optional(),
+  emissiveIntensity: z.number().min(0).max(2).optional(),
+  material3d: material3dPresetSchema.optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  rotationDeg: z.number().min(-360).max(360).optional(),
+  z: z.number().min(-240).max(240).optional(),
+  widthPct: z.number().min(2).max(96).optional(),
+  spinSpeed: z.number().min(-3).max(3).optional(),
+  deform3d: deform3dSchema.optional(),
+  loopMotion: layerLoopMotionSchema.optional(),
+  entranceDelaySec: z.number().min(0).max(12).optional(),
 });
 export const componentInstanceSchema = z.object({
   id: z.string().min(1).max(60),
@@ -1115,7 +1146,7 @@ export const beatNodeObjectSchema = z.object({
   // Freeform spatial layers (primary M2+ representation)
   layers: z.array(stageLayerSchema).default([]),
   // Blueprint R3: component instances, expanded into layers by normalizeMotionDoc.
-  componentInstances: z.array(componentInstanceSchema).max(8).optional(),
+  componentInstances: z.array(componentInstanceSchema).max(24).optional(),
   // Editor-only beat name; never rendered as Stage content.
   displayName: z.string().max(120).default(''),
   // Legacy M1 compatibility fields (auto-migrated if layers is absent)

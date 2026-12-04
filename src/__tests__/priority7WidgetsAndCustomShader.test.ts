@@ -157,4 +157,34 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     const imported = importProjectJson(JSON.stringify({ title: 'Group3D Test', beats: [{ id: 'b1', layers: [layer] }] }));
     expect(imported.doc.beats[0].layers[0].assembly3d).toBe('Group3D');
   });
+
+  it('resolves Group3D partTemplates3d with per-part position, color, and deform3d overrides', () => {
+    const layer = stageLayerSchema.parse({
+      id: 'jelly-templated',
+      kind: 'model3d',
+      name: 'Templated Creature',
+      assembly3d: 'Group3D',
+      partTemplates3d: {
+        leg: {
+          kind: 'Tube3D',
+          tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0.1, y: -0.5, z: 0 }, { x: 0, y: -1, z: 0 }],
+          tubeRadius: 0.02,
+          material3d: 'glossyVinylToy',
+          primitiveColor: '#00F5D4',
+          emissiveColor: '#00F5D4',
+          emissiveIntensity: 1.2,
+          deform3d: { windStrength: 0.9, windSpeed: 1.0, anchor: 'top' },
+        },
+      },
+      parts3d: [
+        { id: 'leg-a', templateId: 'leg', position: [0.4, 0, 0] },
+        { id: 'leg-b', templateId: 'leg', position: [-0.4, 0, 0], primitiveColor: '#FF4D8D', deform3d: { windStrength: 0.95, windSpeed: 1.5, anchor: 'top' } },
+      ],
+    });
+    const group = buildProceduralForegroundGroup(layer);
+    expect(group.userData.proceduralKind).toBe('Group3D');
+    expect(group.getObjectByName('group3d-part-leg-a')).toBeTruthy();
+    expect(group.getObjectByName('group3d-part-leg-b')).toBeTruthy();
+    expect(() => updateProceduralForegroundGroup(group, layer, 1.0, { filmTimeSec: 1.0, bpm: 120 })).not.toThrow();
+  });
 });

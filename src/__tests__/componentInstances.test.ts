@@ -134,4 +134,58 @@ describe('component instance lint', () => {
     const good = lintMotionDoc(docWith([badge], [{ id: 'x1', componentId: 'badge', x: 30, y: 30, scale: 1 }]));
     expect(good.checks.some((c) => c.id === 'component-instance')).toBe(false);
   });
+
+  it('supports rich 2D/3D component slot overrides and up to 24 instances per beat', () => {
+    const propDef = componentDefinitionSchema.parse({
+      id: 'tentacle-comp',
+      name: 'Tentacle Component',
+      layers: [
+        {
+          id: 'tube',
+          kind: 'model3d',
+          assembly3d: 'Tube3D',
+          tubePoints: [{ x: 0, y: 0.4, z: 0 }, { x: 0.1, y: -0.4, z: 0 }],
+          primitiveColor: '#00F5D4',
+          emissiveColor: '#00F5D4',
+          emissiveIntensity: 0.5,
+          material3d: 'pixarSoftClay',
+          opacity: 1,
+          rotationDeg: 0,
+        },
+      ],
+      slots: [
+        { id: 'color', layerId: 'tube', field: 'primitiveColor' },
+        { id: 'glow', layerId: 'tube', field: 'emissiveColor' },
+        { id: 'glowPower', layerId: 'tube', field: 'emissiveIntensity' },
+        { id: 'mat', layerId: 'tube', field: 'material3d' },
+        { id: 'rot', layerId: 'tube', field: 'rotationDeg' },
+        { id: 'delay', layerId: 'tube', field: 'entranceDelaySec' },
+        { id: 'deform', layerId: 'tube', field: 'deform3d' },
+      ],
+    });
+    const instances = Array.from({ length: 10 }, (_, i) => ({
+      id: `inst-${i}`,
+      componentId: 'tentacle-comp',
+      x: 10 + i * 8,
+      y: 50,
+      scale: 0.8,
+      overrides: {
+        color: { primitiveColor: i % 2 === 0 ? '#FF4D8D' : '#7B61FF' },
+        glow: { emissiveColor: '#FF4D8D' },
+        glowPower: { emissiveIntensity: 1.4 },
+        mat: { material3d: 'glossyVinylToy' },
+        rot: { rotationDeg: i * 15 },
+        delay: { entranceDelaySec: i * 0.1 },
+        deform: { deform3d: { windStrength: 0.8, windSpeed: 1.2, anchor: 'top' } },
+      },
+    }));
+    const doc = normalizeMotionDoc(docWith([propDef], instances));
+    const expanded = doc.beats[0].layers.filter((l) => l.layerRole === 'component');
+    expect(expanded).toHaveLength(10);
+    expect(expanded[0].primitiveColor).toBe('#FF4D8D');
+    expect(expanded[1].primitiveColor).toBe('#7B61FF');
+    expect(expanded[3].rotationDeg).toBe(45);
+    expect(expanded[2].material3d).toBe('glossyVinylToy');
+    expect(expanded[2].deform3d?.windStrength).toBe(0.8);
+  });
 });

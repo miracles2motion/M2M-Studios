@@ -18,8 +18,39 @@ import type { StageLayer } from './motionDoc';
 export const MAX_COMPONENT_DEPTH = 3;
 export const MAX_COMPONENT_LAYERS = 96;
 
-export interface ComponentSlotLike { id: string; layerId: string; field: 'text' | 'customColor' }
-export interface ComponentOverrideLike { text?: string; customColor?: string }
+export type ComponentSlotField =
+  | 'text'
+  | 'customColor'
+  | 'primitiveColor'
+  | 'emissiveColor'
+  | 'emissiveIntensity'
+  | 'material3d'
+  | 'opacity'
+  | 'rotationDeg'
+  | 'z'
+  | 'widthPct'
+  | 'spinSpeed'
+  | 'deform3d'
+  | 'loopMotion'
+  | 'entranceDelaySec';
+
+export interface ComponentSlotLike { id: string; layerId: string; field: ComponentSlotField }
+export interface ComponentOverrideLike {
+  text?: string;
+  customColor?: string;
+  primitiveColor?: string;
+  emissiveColor?: string;
+  emissiveIntensity?: number;
+  material3d?: StageLayer['material3d'];
+  opacity?: number;
+  rotationDeg?: number;
+  z?: number;
+  widthPct?: number;
+  spinSpeed?: number;
+  deform3d?: StageLayer['deform3d'];
+  loopMotion?: StageLayer['loopMotion'];
+  entranceDelaySec?: number;
+}
 export interface ComponentInstanceLike {
   id: string;
   componentId: string;
@@ -111,11 +142,14 @@ function expandOne(
       if (slot.layerId !== child.id) continue;
       const override = overrides[slot.id];
       if (!override) continue;
-      if (slot.field === 'text' && override.text !== undefined) next.text = override.text;
-      // A custom colour only renders when the layer's tone is 'custom' (the stage reads customColor only then).
       if (slot.field === 'customColor' && override.customColor !== undefined) {
         next.customColor = override.customColor;
         next.colorTone = 'custom';
+      } else if (slot.field !== 'customColor') {
+        const val = override[slot.field];
+        if (val !== undefined) {
+          (next as Record<string, unknown>)[slot.field] = val;
+        }
       }
     }
     out.push(next);
