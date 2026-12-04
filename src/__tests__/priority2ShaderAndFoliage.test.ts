@@ -9,6 +9,7 @@ import {
 import { buildAsset } from '../engine3d/buildAsset';
 import { buildOceanCalm } from '../engine3d/scenes/presets';
 import { solveTwoBoneIkDeg } from '../stage/three/rigStage3d';
+import { importProjectJson } from '../export/projectJson';
 import { importVectorSvg } from '../vector/svgIO';
 import { motionDocSchema, stageLayerSchema } from '../types/motionDoc';
 
@@ -86,5 +87,26 @@ describe('Priority 2 — GLSL ShaderStage3D & Organic 3D Foliage', () => {
     const ocean = buildOceanCalm({ seed: 1, density: 0.5 }, 'mid');
     const water = ocean.object.getObjectByName('ocean-water') as THREE.Mesh;
     expect((water.material as THREE.MeshPhysicalMaterial).clearcoat).toBe(1);
+
+    const importedProj = importProjectJson(
+      JSON.stringify({
+        title: 'Shader Import Test',
+        beats: [
+          {
+            id: 'b1',
+            layers: [
+              {
+                id: 'sh1',
+                kind: 'model3d',
+                name: 'Aurora',
+                assembly3d: 'ShaderStage3D',
+                shaderPreset: 'volumetricAurora',
+              },
+            ],
+          },
+        ],
+      })
+    );
+    expect(importedProj.doc.beats[0].layers[0].assembly3d).toBe('ShaderStage3D');
   });
 });
