@@ -13,7 +13,7 @@ import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomBackdropFilter, bloomPlan, grainAlpha, grainOffsetPx, grainTileRgba, resolvePostFx, vignetteGradient } from '../postFx2d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from './materials3d';
 import { ORBIT_RADIUS, filmProgressAt, resolveCameraPose, resolveLightingRig } from './sceneRig3d';
-import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, updateProceduralForegroundGroup } from './proceduralForeground3d';
+import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from './proceduralForeground3d';
 import { resolveAudioLevelAt } from '../../audio/audioReactiveLevels';
 import { attachSparkRenderer, createSplatBackground } from './splatBackground3d';
 import { renderForegroundPass } from './ssao3d';
@@ -298,7 +298,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     for (const rawLayer of active3DLayers) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelAt(doc)(timeSec));
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
-      const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState) : '';
+      const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
+      const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState, frame) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
       const sig = isProcedural ? silhouetteSignature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d].join('|');
 
@@ -309,7 +310,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
         }
         const built = isProcedural
-          ? buildProceduralForegroundGroup(layer, silState)
+          ? buildProceduralForegroundGroup(layer, silState, frame)
           : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
         layersGroup.add(built);
         entry = { sig, group: built };

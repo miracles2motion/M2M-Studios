@@ -32,28 +32,28 @@
           "assembly3d": "Lathe3D",
           "latheProfile": [
             {
-              "r": 0.0,
-              "y": 0.55
-            },
-            {
-              "r": 0.25,
-              "y": 0.52
-            },
-            {
-              "r": 0.42,
-              "y": 0.38
-            },
-            {
-              "r": 0.5,
-              "y": 0.15
+              "r": 0.44,
+              "y": -0.06
             },
             {
               "r": 0.5,
               "y": -0.02
             },
             {
-              "r": 0.44,
-              "y": -0.06
+              "r": 0.5,
+              "y": 0.15
+            },
+            {
+              "r": 0.42,
+              "y": 0.38
+            },
+            {
+              "r": 0.25,
+              "y": 0.52
+            },
+            {
+              "r": 0.0,
+              "y": 0.55
             }
           ],
           "material3d": "foliageSSS",
@@ -91,7 +91,362 @@
           "splinePath3dDurationSec": 4,
           "inSec": 0,
           "outSec": 4.2,
-          "groupId": "g-jelly"
+          "groupId": "g-jelly",
+          "frameId": "jelly"
+        },
+        {
+          "id": "b1-tentacle-1",
+          "kind": "model3d",
+          "assembly3d": "Tube3D",
+          "tubePoints": [
+            {
+              "x": 0.364,
+              "y": 0.0,
+              "z": 0.21
+            },
+            {
+              "x": 0.49,
+              "y": -0.35,
+              "z": 0.191
+            },
+            {
+              "x": 0.398,
+              "y": -0.7,
+              "z": 0.23
+            },
+            {
+              "x": 0.393,
+              "y": -0.95,
+              "z": 0.319
+            }
+          ],
+          "tubeRadius": 0.03,
+          "geometrySegments": 24,
+          "material3d": "foliageSSS",
+          "primitiveColor": "#7FD8E8",
+          "z": 2,
+          "x": 50,
+          "y": 40,
+          "widthPct": 46,
+          "heightScale": 1,
+          "spinSpeed": 0,
+          "splinePath3dPoints": [
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0.22,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          ],
+          "splinePath3dDurationSec": 4,
+          "inSec": 0,
+          "outSec": 4.2,
+          "groupId": "g-jelly",
+          "frameId": "jelly"
+        },
+        {
+          "id": "b1-tentacle-2",
+          "kind": "model3d",
+          "assembly3d": "Tube3D",
+          "tubePoints": [
+            {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.42
+            },
+            {
+              "x": -0.08,
+              "y": -0.35,
+              "z": 0.52
+            },
+            {
+              "x": 0.0,
+              "y": -0.7,
+              "z": 0.46
+            },
+            {
+              "x": 0.08,
+              "y": -0.95,
+              "z": 0.5
+            }
+          ],
+          "tubeRadius": 0.03,
+          "geometrySegments": 24,
+          "material3d": "foliageSSS",
+          "primitiveColor": "#7FD8E8",
+          "z": 2,
+          "x": 50,
+          "y": 40,
+          "widthPct": 46,
+          "heightScale": 1,
+          "spinSpeed": 0,
+          "splinePath3dPoints": [
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0.22,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          ],
+          "splinePath3dDurationSec": 4,
+          "inSec": 0,
+          "outSec": 4.2,
+          "groupId": "g-jelly",
+          "frameId": "jelly"
+        },
+        {
+          "id": "b1-tentacle-3",
+          "kind": "model3d",
+          "assembly3d": "Tube3D",
+          "tubePoints": [
+            {
+              "x": -0.364,
+              "y": 0.0,
+              "z": 0.21
+            },
+            {
+              "x": -0.41,
+              "y": -0.35,
+              "z": 0.329
+            },
+            {
+              "x": -0.398,
+              "y": -0.7,
+              "z": 0.23
+            },
+            {
+              "x": -0.473,
+              "y": -0.95,
+              "z": 0.181
+            }
+          ],
+          "tubeRadius": 0.03,
+          "geometrySegments": 24,
+          "material3d": "foliageSSS",
+          "primitiveColor": "#7FD8E8",
+          "z": 2,
+          "x": 50,
+          "y": 40,
+          "widthPct": 46,
+          "heightScale": 1,
+          "spinSpeed": 0,
+          "splinePath3dPoints": [
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0.22,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          ],
+          "splinePath3dDurationSec": 4,
+          "inSec": 0,
+          "outSec": 4.2,
+          "groupId": "g-jelly",
+          "frameId": "jelly"
+        },
+        {
+          "id": "b1-tentacle-4",
+          "kind": "model3d",
+          "assembly3d": "Tube3D",
+          "tubePoints": [
+            {
+              "x": -0.364,
+              "y": 0.0,
+              "z": -0.21
+            },
+            {
+              "x": -0.41,
+              "y": -0.35,
+              "z": -0.329
+            },
+            {
+              "x": -0.398,
+              "y": -0.7,
+              "z": -0.23
+            },
+            {
+              "x": -0.473,
+              "y": -0.95,
+              "z": -0.181
+            }
+          ],
+          "tubeRadius": 0.03,
+          "geometrySegments": 24,
+          "material3d": "foliageSSS",
+          "primitiveColor": "#7FD8E8",
+          "z": 2,
+          "x": 50,
+          "y": 40,
+          "widthPct": 46,
+          "heightScale": 1,
+          "spinSpeed": 0,
+          "splinePath3dPoints": [
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0.22,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          ],
+          "splinePath3dDurationSec": 4,
+          "inSec": 0,
+          "outSec": 4.2,
+          "groupId": "g-jelly",
+          "frameId": "jelly"
+        },
+        {
+          "id": "b1-tentacle-5",
+          "kind": "model3d",
+          "assembly3d": "Tube3D",
+          "tubePoints": [
+            {
+              "x": -0.0,
+              "y": 0.0,
+              "z": -0.42
+            },
+            {
+              "x": -0.08,
+              "y": -0.35,
+              "z": -0.52
+            },
+            {
+              "x": -0.0,
+              "y": -0.7,
+              "z": -0.46
+            },
+            {
+              "x": 0.08,
+              "y": -0.95,
+              "z": -0.5
+            }
+          ],
+          "tubeRadius": 0.03,
+          "geometrySegments": 24,
+          "material3d": "foliageSSS",
+          "primitiveColor": "#7FD8E8",
+          "z": 2,
+          "x": 50,
+          "y": 40,
+          "widthPct": 46,
+          "heightScale": 1,
+          "spinSpeed": 0,
+          "splinePath3dPoints": [
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0.22,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          ],
+          "splinePath3dDurationSec": 4,
+          "inSec": 0,
+          "outSec": 4.2,
+          "groupId": "g-jelly",
+          "frameId": "jelly"
+        },
+        {
+          "id": "b1-tentacle-6",
+          "kind": "model3d",
+          "assembly3d": "Tube3D",
+          "tubePoints": [
+            {
+              "x": 0.364,
+              "y": 0.0,
+              "z": -0.21
+            },
+            {
+              "x": 0.49,
+              "y": -0.35,
+              "z": -0.191
+            },
+            {
+              "x": 0.398,
+              "y": -0.7,
+              "z": -0.23
+            },
+            {
+              "x": 0.393,
+              "y": -0.95,
+              "z": -0.319
+            }
+          ],
+          "tubeRadius": 0.03,
+          "geometrySegments": 24,
+          "material3d": "foliageSSS",
+          "primitiveColor": "#7FD8E8",
+          "z": 2,
+          "x": 50,
+          "y": 40,
+          "widthPct": 46,
+          "heightScale": 1,
+          "spinSpeed": 0,
+          "splinePath3dPoints": [
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0.22,
+              "z": 0
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          ],
+          "splinePath3dDurationSec": 4,
+          "inSec": 0,
+          "outSec": 4.2,
+          "groupId": "g-jelly",
+          "frameId": "jelly"
         },
         {
           "id": "b1-cap",

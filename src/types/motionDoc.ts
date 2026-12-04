@@ -871,6 +871,8 @@ export const stageLayerSchema = z.object({
   latheProfile: z.array(z.object({ r: z.number().min(0).max(1), y: z.number().min(-1).max(1) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-1).max(1), y: z.number().min(-1).max(1), z: z.number().min(-1).max(1) })).min(2).max(32).optional(),
   tubeRadius: z.number().min(0.01).max(0.3).default(0.06),
+  // World engine H: layers in the same beat with the same frameId share one centre and scale (tentacles around a bell).
+  frameId: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/).optional(),
   // CSG3D (alien-3D roadmap): boolean of two fixed primitives. Only read when assembly3d is CSG3D.
   csgOperation: z.enum(['union', 'subtract', 'intersect']).optional(),
   csgBaseShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).default('box'),

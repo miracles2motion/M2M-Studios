@@ -74,6 +74,9 @@ export function fitGeometryToUnitBox(geometry: THREE.BufferGeometry): THREE.Buff
   return geometry;
 }
 
+/** Places a built geometry. Default: centre on its own box and fit. A shared frame replaces it (World engine H). */
+export type GeometryFinish = (geometry: THREE.BufferGeometry) => THREE.BufferGeometry;
+
 function assertBudget(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const count = geometryVertexCount(geometry);
   if (count > PROCEDURAL_GEOMETRY_BUDGET.maxVertices) {
@@ -87,7 +90,7 @@ function assertBudget(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
  * Extrude a closed, filled SVG path. SVG's downward y-axis is flipped so the artwork reads upright
  * in 3D. Bevel is proportional to depth and only applied when the depth is large enough to show it.
  */
-export function buildExtrudeGeometry(pathData: string, depth: number, segments: number): THREE.BufferGeometry {
+export function buildExtrudeGeometry(pathData: string, depth: number, segments: number, finish: GeometryFinish = fitGeometryToUnitBox): THREE.BufferGeometry {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg"><path d="${pathData.replace(/"/g, '')}"/></svg>`;
   const parsed = new SVGLoader().parse(svg);
   const shapes = parsed.paths.flatMap((path) => path.toShapes());
@@ -116,25 +119,25 @@ export function buildExtrudeGeometry(pathData: string, depth: number, segments: 
     }
     index.needsUpdate = true;
   }
-  return assertBudget(fitGeometryToUnitBox(geometry));
+  return assertBudget(finish(geometry));
 }
 
 /** Revolve a radius/height profile around the Y axis. Points run from bottom to top. */
-export function buildLatheGeometry(profile: readonly LatheProfilePoint[], segments: number): THREE.BufferGeometry {
+export function buildLatheGeometry(profile: readonly LatheProfilePoint[], segments: number, finish: GeometryFinish = fitGeometryToUnitBox): THREE.BufferGeometry {
   if (profile.length < 2) throw new Error('Lathe3D needs at least two profile points.');
   if (profile.some((p) => !Number.isFinite(p.r) || !Number.isFinite(p.y) || p.r < 0)) {
     throw new Error('Lathe3D profile radii must be non-negative finite numbers.');
   }
   const points = profile.map((p) => new THREE.Vector2(p.r, p.y));
   const lathe = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxLatheSegments, Math.max(8, Math.round(segments)));
-  return assertBudget(fitGeometryToUnitBox(new THREE.LatheGeometry(points, lathe)));
+  return assertBudget(finish(new THREE.LatheGeometry(points, lathe)));
 }
 
 /**
  * Tube along a centripetal Catmull-Rom spline through the control points. Adjacent control points
  * must be distinct, otherwise the tangent is undefined and the tube would fold.
  */
-export function buildTubeGeometry(points: readonly TubePoint[], radius: number, segments: number): THREE.BufferGeometry {
+export function buildTubeGeometry(points: readonly TubePoint[], radius: number, segments: number, finish: GeometryFinish = fitGeometryToUnitBox): THREE.BufferGeometry {
   if (points.length < 2) throw new Error('Tube3D needs at least two control points.');
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
@@ -152,25 +155,26 @@ export function buildTubeGeometry(points: readonly TubePoint[], radius: number, 
   const tubular = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxTubeSegments, Math.max(8, Math.round(segments * 4)));
   const radial = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxRadialSegments, Math.max(6, Math.round(segments / 2)));
   const clampedRadius = Math.min(0.3, Math.max(0.01, radius));
-  return assertBudget(fitGeometryToUnitBox(new THREE.TubeGeometry(curve, tubular, clampedRadius, radial, false)));
+  return assertBudget(finish(new THREE.TubeGeometry(curve, tubular, clampedRadius, radial, false)));
 }
 
 /** One entry point for every geometry spec. Throws with a human-readable reason on bad input. */
-export function buildProceduralGeometry(spec: ProceduralGeometrySpec): THREE.BufferGeometry {
+export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: { finish?: GeometryFinish } = {}): THREE.BufferGeometry {
+  const finish = options.finish ?? fitGeometryToUnitBox;
   const segments = Math.min(96, Math.max(8, Math.round(spec.geometrySegments ?? 32)));
   switch (spec.assembly3d) {
     case 'Extrude3D':
       if (!spec.geometryPathData) throw new Error('Extrude3D needs geometryPathData.');
-      return buildExtrudeGeometry(spec.geometryPathData, spec.extrudeDepth ?? 0.25, segments);
+      return buildExtrudeGeometry(spec.geometryPathData, spec.extrudeDepth ?? 0.25, segments, finish);
     case 'Lathe3D':
       if (!spec.latheProfile) throw new Error('Lathe3D needs latheProfile points.');
-      return buildLatheGeometry(spec.latheProfile, segments);
+      return buildLatheGeometry(spec.latheProfile, segments, finish);
     case 'Tube3D':
       if (!spec.tubePoints) throw new Error('Tube3D needs tubePoints control points.');
-      return buildTubeGeometry(spec.tubePoints, spec.tubeRadius ?? 0.06, segments);
+      return buildTubeGeometry(spec.tubePoints, spec.tubeRadius ?? 0.06, segments, finish);
     case 'CSG3D':
       if (!spec.csg) throw new Error('CSG3D needs csg operands.');
-      return buildCsgGeometry(spec.csg);
+      return buildCsgGeometry(spec.csg, finish);
   }
 }
 
@@ -194,7 +198,7 @@ function csgShapeGeometry(shape: CsgShape): THREE.BufferGeometry {
  * origin; the tool is offset and scaled from it. Deterministic: the same spec always gives the
  * same mesh. Operands are built from fixed primitive shapes only, never from user geometry.
  */
-export function buildCsgGeometry(spec: CsgSpec): THREE.BufferGeometry {
+export function buildCsgGeometry(spec: CsgSpec, finish: GeometryFinish = fitGeometryToUnitBox): THREE.BufferGeometry {
   const base = new Brush(csgShapeGeometry(spec.baseShape));
   const tool = new Brush(csgShapeGeometry(spec.toolShape));
   tool.scale.setScalar(Math.min(1.2, Math.max(0.2, spec.toolScale)));
@@ -214,5 +218,62 @@ export function buildCsgGeometry(spec: CsgSpec): THREE.BufferGeometry {
     geometry.dispose();
     throw new Error('CSG3D produced an empty result. Change the operation or move the tool so the shapes overlap.');
   }
-  return assertBudget(fitGeometryToUnitBox(geometry));
+  return assertBudget(finish(geometry));
+}
+
+/* ---------- World engine Phase H (2): shared frame ----------
+ * Layers that name the same `frameId` share one centre and one scale, taken from the union box of all members.
+ * Their relative positions are kept, so a bell and its tentacles line up. Stage and Export call the same code.
+ */
+
+export interface SharedFrame {
+  centre: [number, number, number];
+  scale: number;
+}
+
+export const IDENTITY_FRAME: SharedFrame = { centre: [0, 0, 0], scale: 1 };
+
+/** Union box of the members (built raw, unfitted). A member that fails to build is skipped; it shows its own error. */
+export function computeSharedFrame(specs: readonly ProceduralGeometrySpec[]): SharedFrame {
+  const box = new THREE.Box3();
+  for (const spec of specs) {
+    try {
+      const geometry = buildProceduralGeometry(spec, { finish: (g) => g });
+      geometry.computeBoundingBox();
+      if (geometry.boundingBox) box.union(geometry.boundingBox);
+      geometry.dispose();
+    } catch {
+      // skipped on purpose: the failing layer reports its own geometry error
+    }
+  }
+  if (box.isEmpty()) return IDENTITY_FRAME;
+  const size = box.getSize(new THREE.Vector3());
+  const longest = Math.max(size.x, size.y, size.z);
+  const centre = box.getCenter(new THREE.Vector3());
+  const scale = longest > 1e-9 ? PROCEDURAL_GEOMETRY_BUDGET.fitSize / longest : 1;
+  return { centre: [centre.x, centre.y, centre.z], scale };
+}
+
+const frameMemo = new Map<string, SharedFrame>();
+
+/** Memoised by member specs, so a per-frame render does not rebuild the frame. */
+export function sharedFrameFor(specs: readonly ProceduralGeometrySpec[]): SharedFrame {
+  const key = JSON.stringify(specs);
+  const hit = frameMemo.get(key);
+  if (hit) return hit;
+  if (frameMemo.size > 256) frameMemo.clear();
+  const frame = computeSharedFrame(specs);
+  frameMemo.set(key, frame);
+  return frame;
+}
+
+/** The finish step for a frame: the same translation and scale for every member. */
+export function applySharedFrame(frame: SharedFrame): GeometryFinish {
+  return (geometry) => {
+    geometry.translate(-frame.centre[0], -frame.centre[1], -frame.centre[2]);
+    geometry.scale(frame.scale, frame.scale, frame.scale);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return geometry;
+  };
 }

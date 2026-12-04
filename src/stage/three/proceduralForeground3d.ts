@@ -2,7 +2,14 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../types/motionDoc';
 import { createStudio3DMaterial } from './materials3d';
-import { buildProceduralGeometry, isProceduralGeometryAssembly } from './proceduralGeometry3d';
+import {
+  applySharedFrame,
+  buildProceduralGeometry,
+  isProceduralGeometryAssembly,
+  sharedFrameFor,
+  type ProceduralGeometrySpec,
+  type SharedFrame,
+} from './proceduralGeometry3d';
 import { applyMaterialGraphToGroup } from './materialGraph3d';
 import { buildAsset } from '../../engine3d/buildAsset';
 import { addToonOutlines } from './toon3d';
@@ -352,8 +359,8 @@ export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d'
   return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || isProceduralGeometryAssembly(assembly);
 }
 
-export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): string {
-  return JSON.stringify([
+export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): string {
+  return JSON.stringify([frame ?? null,
     layer.assembly3d, layer.primitiveShape, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.faceDecals,
     layer.particleCount, layer.particleShape3d, layer.particlePalette, layer.swarmFormation,
@@ -364,8 +371,38 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
   ]);
 }
 
+/** The geometry inputs of a procedural layer. Stage and Export build from this one shape. */
+export function geometrySpecFor(layer: StageLayer): ProceduralGeometrySpec {
+  // Callers pass only procedural geometry layers (see isProceduralGeometryAssembly).
+  return {
+    assembly3d: layer.assembly3d as ProceduralGeometrySpec['assembly3d'],
+    geometryPathData: layer.geometryPathData,
+    extrudeDepth: layer.extrudeDepth,
+    latheProfile: layer.latheProfile,
+    tubePoints: layer.tubePoints,
+    tubeRadius: layer.tubeRadius,
+    geometrySegments: layer.geometrySegments,
+    csg: layer.csgOperation ? {
+      operation: layer.csgOperation,
+      baseShape: layer.csgBaseShape,
+      toolShape: layer.csgToolShape,
+      toolOffset: layer.csgToolOffset,
+      toolScale: layer.csgToolScale,
+    } : undefined,
+  };
+}
+
+/** The shared frame for a layer's frameId, from the other geometry layers in the same beat. Undefined when none. */
+export function sharedFrameForLayer(beatLayers: readonly StageLayer[], layer: StageLayer): SharedFrame | undefined {
+  if (!layer.frameId || !isProceduralGeometryAssembly(layer.assembly3d)) return undefined;
+  const members = beatLayers
+    .filter((l) => l.frameId === layer.frameId && isProceduralGeometryAssembly(l.assembly3d))
+    .map(geometrySpecFor);
+  return sharedFrameFor(members);
+}
+
 /** Creates a stage/export-identical local group. The caller owns position, scale and camera transform. */
-export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): THREE.Group {
+export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): THREE.Group {
   const root = new THREE.Group();
   const pivot = new THREE.Group();
   pivot.name = 'procedural-foreground-pivot';
@@ -408,22 +445,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     // The schema rejects bad input at parse time; this guard covers direct API callers only.
     let geometry: THREE.BufferGeometry;
     try {
-      geometry = buildProceduralGeometry({
-      assembly3d: layer.assembly3d,
-      geometryPathData: layer.geometryPathData,
-      extrudeDepth: layer.extrudeDepth,
-      latheProfile: layer.latheProfile,
-      tubePoints: layer.tubePoints,
-      tubeRadius: layer.tubeRadius,
-      geometrySegments: layer.geometrySegments,
-      csg: layer.csgOperation ? {
-        operation: layer.csgOperation,
-        baseShape: layer.csgBaseShape,
-        toolShape: layer.csgToolShape,
-        toolOffset: layer.csgToolOffset,
-        toolScale: layer.csgToolScale,
-      } : undefined,
-      });
+      geometry = buildProceduralGeometry(geometrySpecFor(layer), { finish: frame ? applySharedFrame(frame) : undefined });
     } catch (error) {
       root.userData.geometryError = error instanceof Error ? error.message : String(error);
       return root;
