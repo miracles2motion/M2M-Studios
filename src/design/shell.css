@@ -796,9 +796,9 @@ button {
 }
 .m2m-agent-rail { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--m2m-bg-surface); }
 .m2m-agent-header, .m2m-agent-actions, .m2m-agent-status, .m2m-agent-input { display: flex; align-items: center; gap: 7px; padding: 10px 12px; border-bottom: 1px solid var(--m2m-border-subtle); flex-shrink: 0; }
-.m2m-agent-header { justify-content: space-between; min-width: 0; }
-.m2m-agent-header > span, .m2m-agent-message > small { display: flex; align-items: center; gap: 6px; }
-.m2m-agent-header .m2m-btn { min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; font-size: 10px; }
+.m2m-agent-header { justify-content: space-between; min-width: 0; flex-wrap: wrap; gap: 6px; }
+.m2m-agent-header > span, .m2m-agent-message > small { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.m2m-agent-header .m2m-btn { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 10px; }
 .m2m-agent-actions { flex-wrap: wrap; padding: 7px 10px; }
 .m2m-agent-actions .m2m-btn { font-size: 11px; padding: 5px 8px; min-height: 30px; }
 .m2m-agent-status { justify-content: space-between; background: var(--m2m-accent-soft); font-size: 11px; line-height: 1.5; }

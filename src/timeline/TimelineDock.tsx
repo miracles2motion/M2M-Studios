@@ -159,14 +159,13 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '8px',
-          flexWrap: 'nowrap',
+          gap: '6px',
+          flexWrap: 'wrap',
           flexShrink: 0,
           minHeight: '28px',
-          overflowX: 'auto',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'nowrap', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', minWidth: 0 }}>
           <span className="m2m-label" style={{ marginBottom: 0, whiteSpace: 'nowrap' }}>
             TIMELINE ({beats.length} {beats.length === 1 ? 'BEAT' : 'BEATS'})
           </span>
@@ -219,7 +218,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost m2m-mono"

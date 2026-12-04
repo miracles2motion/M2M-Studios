@@ -373,10 +373,11 @@ export const StudioEditor: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '5px',
-                  padding: '6px 4px',
-                  fontSize: '12px',
+                  gap: '4px',
+                  padding: '6px 3px',
+                  fontSize: '11px',
                   fontWeight: 700,
+                  whiteSpace: 'nowrap',
                   borderRadius: 'var(--m2m-radius-sm)',
                   border: `1px solid ${desktopLeftTab === 'add' ? 'var(--m2m-border-accent)' : 'transparent'}`,
                   background: desktopLeftTab === 'add' ? 'var(--m2m-accent-soft)' : 'transparent',
@@ -384,7 +385,7 @@ export const StudioEditor: React.FC = () => {
                   cursor: 'pointer',
                 }}
               >
-                <Plus size={13} /> Add Layers
+                <Plus size={12} /> Layers
               </button>
 
               <button
@@ -394,10 +395,11 @@ export const StudioEditor: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '5px',
-                  padding: '6px 4px',
-                  fontSize: '12px',
+                  gap: '4px',
+                  padding: '6px 3px',
+                  fontSize: '11px',
                   fontWeight: 700,
+                  whiteSpace: 'nowrap',
                   borderRadius: 'var(--m2m-radius-sm)',
                   border: `1px solid ${desktopLeftTab === 'director' ? 'var(--m2m-border-accent)' : 'transparent'}`,
                   background: desktopLeftTab === 'director' ? 'var(--m2m-accent-soft)' : 'transparent',
@@ -405,23 +407,29 @@ export const StudioEditor: React.FC = () => {
                   cursor: 'pointer',
                 }}
               >
-                <Bot size={13} /> AI Director
+                <Bot size={12} /> AI Director
               </button>
 
               <button
                 type="button"
                 onClick={() => setDesktopLeftTab('characters')}
                 style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
-                  padding: '6px 4px', fontSize: '12px', fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '4px',
+                  padding: '6px 3px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  whiteSpace: 'nowrap',
                   borderRadius: 'var(--m2m-radius-sm)',
                   border: `1px solid ${desktopLeftTab === 'characters' ? 'var(--m2m-border-accent)' : 'transparent'}`,
                   background: desktopLeftTab === 'characters' ? 'var(--m2m-accent-soft)' : 'transparent',
                   color: desktopLeftTab === 'characters' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
-                  cursor: 'pointer', gridColumn: '1 / -1',
+                  cursor: 'pointer',
                 }}
               >
-                <Bone size={13} /> Characters
+                <Bone size={12} /> Rigs
               </button>
             </div>
 
