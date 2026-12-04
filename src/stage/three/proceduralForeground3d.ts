@@ -101,6 +101,7 @@ interface SurfaceMaterialInput {
   emissiveColor: string;
   emissiveIntensity: number;
   transmission: number;
+  tipFade?: number;
   doubleSided?: boolean;
 }
 
@@ -109,6 +110,7 @@ function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'no
     preset: input.material3d,
     colorHex: input.primitiveColor,
     opacity: input.opacity,
+    tipFade: input.tipFade,
     silhouetteState,
   });
   if (material instanceof THREE.MeshPhysicalMaterial || material instanceof THREE.MeshToonMaterial) {
@@ -414,7 +416,7 @@ export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d'
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): string {
   return JSON.stringify([frame ?? null,
     layer.assembly3d, layer.primitiveShape, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
-    layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.faceDecals,
+    layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.tipFade, layer.faceDecals,
     layer.particleCount, layer.particleShape3d, layer.particlePalette, layer.swarmFormation,
     layer.swarmTargetShape, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
@@ -482,8 +484,11 @@ interface ResolvedGroup3DPart {
   emissiveIntensity: number;
   transmission: number;
   opacity: number;
+  tipFade: number;
   doubleSided: boolean;
   renderOrder: number;
+  radialArray?: Group3DPart['radialArray'];
+  oscillate?: Group3DPart['oscillate'];
   deform3d?: StageLayer['deform3d'];
   spinSpeed?: [number, number, number];
 }
@@ -518,8 +523,11 @@ function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTempla
     emissiveIntensity: m.emissiveIntensity ?? 0,
     transmission: m.transmission ?? 0,
     opacity: m.opacity ?? 1,
+    tipFade: m.tipFade ?? 0,
     doubleSided: m.doubleSided ?? false,
     renderOrder: m.renderOrder ?? 0,
+    radialArray: m.radialArray,
+    oscillate: m.oscillate,
     deform3d: m.deform3d,
     spinSpeed: m.spinSpeed,
   };
@@ -583,23 +591,64 @@ function buildGroup3dAssembly(
     } catch {
       continue;
     }
-    const material = createSurfaceMaterial(part, silhouetteState);
-    if (isDeformActive(part.deform3d)) {
-      const deform = attachDeform(material, geometryBox(geometry), part.deform3d!);
-      updaters.push((timeSec) => deform.update(timeSec));
-      hasDeform = true;
+    const attachPartInstance = (
+      targetGroup: THREE.Group,
+      instancePhaseOffset: number,
+      basePos: [number, number, number],
+      baseRot: [number, number, number],
+      baseScale: [number, number, number]
+    ) => {
+      const material = createSurfaceMaterial(part, silhouetteState);
+      if (isDeformActive(part.deform3d)) {
+        const deformCfg = instancePhaseOffset !== 0
+          ? { ...part.deform3d!, phaseOffset: (part.deform3d!.phaseOffset ?? 0) + instancePhaseOffset }
+          : part.deform3d!;
+        const deform = attachDeform(material, geometryBox(geometry), deformCfg);
+        updaters.push((timeSec) => deform.update(timeSec));
+        hasDeform = true;
+      }
+      if (part.spinSpeed) {
+        const [sx, sy, sz] = part.spinSpeed;
+        updaters.push((timeSec) => {
+          targetGroup.rotation.set(baseRot[0] + timeSec * sx, baseRot[1] + timeSec * sy, baseRot[2] + timeSec * sz);
+        });
+      }
+      if (part.oscillate && (part.oscillate.ampY !== 0 || part.oscillate.ampScale !== 0)) {
+        const { ampY, ampScale, speed, phaseOffset } = part.oscillate;
+        const totalPhase = phaseOffset + instancePhaseOffset;
+        updaters.push((timeSec) => {
+          const w = Math.sin(timeSec * speed + totalPhase);
+          targetGroup.position.y = basePos[1] + w * ampY;
+          const sMul = 1 + w * ampScale;
+          targetGroup.scale.set(baseScale[0] * sMul, baseScale[1] * sMul, baseScale[2] * sMul);
+        });
+      }
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.renderOrder = part.renderOrder;
+      mesh.castShadow = layer.castShadow3d && part.opacity > 0.001;
+      mesh.receiveShadow = layer.castShadow3d;
+      targetGroup.add(mesh);
+    };
+
+    if (part.radialArray) {
+      const { count, radius, phaseStep, yOffset, tiltOutDeg, jitterSeed } = part.radialArray;
+      for (let i = 0; i < count; i++) {
+        const instGroup = new THREE.Group();
+        instGroup.name = `group3d-part-${part.id}-${i}`;
+        const jitter = jitterSeed > 0 ? ((((jitterSeed * 9301 + i * 49297 + 233280) % 233280) / 233280) - 0.5) * 0.14 : 0;
+        const angle = (i / count) * Math.PI * 2 + jitter;
+        const ix = Math.cos(angle) * radius;
+        const iz = Math.sin(angle) * radius;
+        const iRotY = -angle;
+        const iRotZ = THREE.MathUtils.degToRad(-tiltOutDeg);
+        instGroup.position.set(ix, yOffset, iz);
+        instGroup.rotation.set(0, iRotY, iRotZ);
+        attachPartInstance(instGroup, i * phaseStep, [ix, yOffset, iz], [0, iRotY, iRotZ], [1, 1, 1]);
+        partGroup.add(instGroup);
+      }
+    } else {
+      attachPartInstance(partGroup, 0, part.position, [baseRx, baseRy, baseRz], part.scale);
     }
-    if (part.spinSpeed) {
-      const [sx, sy, sz] = part.spinSpeed;
-      updaters.push((timeSec) => {
-        partGroup.rotation.set(baseRx + timeSec * sx, baseRy + timeSec * sy, baseRz + timeSec * sz);
-      });
-    }
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.renderOrder = part.renderOrder;
-    mesh.castShadow = layer.castShadow3d && part.opacity > 0.001;
-    mesh.receiveShadow = layer.castShadow3d;
-    partGroup.add(mesh);
   }
 
   for (const part of parts) {

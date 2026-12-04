@@ -27,7 +27,7 @@ export interface DeformHandle {
 const ANCHOR_INDEX = { bottom: 0, top: 1, left: 2, right: 3 } as const;
 
 export function isDeformActive(d: Deform3D | undefined): boolean {
-  return !!d && (d.bend > 0 || d.cup > 0 || d.twist > 0 || d.windStrength > 0 || (d.radialPulse ?? 0) > 0);
+  return !!d && (d.bend > 0 || d.cup > 0 || d.twist > 0 || d.windStrength > 0 || (d.radialPulse ?? 0) > 0 || (d.travelingWave ?? 0) > 0);
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -59,6 +59,8 @@ uniform float uDfTwist;
 uniform float uDfWind;
 uniform float uDfSpeed;
 uniform float uDfRadial;
+uniform float uDfTravel;
+uniform float uDfPhase;
 uniform float uDfAnchor;
 uniform float uDfTime;
 uniform vec3 uDfMin;
@@ -79,24 +81,35 @@ float dfDz(vec3 p) {
   return uDfBend * A * 0.45 * h2
     + uDfCup * A * 0.35 * s * s * hv
     + uDfTwist * A * 0.35 * s * hv
-    + uDfWind * A * 0.12 * h2 * sin(uDfTime * uDfSpeed * 2.0 + hv * 3.0 + s * 2.0);
+    + uDfWind * A * 0.12 * h2 * sin(uDfTime * uDfSpeed * 2.0 + uDfPhase + hv * 3.0 + s * 2.0);
 }
 vec3 dfRadialOffset(vec3 p) {
-  if (uDfRadial <= 0.0001) return vec3(0.0);
+  if (uDfRadial <= 0.0001 && uDfTravel <= 0.0001) return vec3(0.0);
   vec3 q = p - uDfMin;
   float W = max(uDfSize.x, 1e-6);
   float H = max(uDfSize.y, 1e-6);
   float A = max(W, H);
   float hv = uDfAnchor < 0.5 ? q.y / H : (uDfAnchor < 1.5 ? (H - q.y) / H : (uDfAnchor < 2.5 ? q.x / W : (W - q.x) / W));
   hv = clamp(hv, 0.0, 1.0);
-  float rPhase = uDfTime * uDfSpeed * 2.4 - hv * 1.4;
-  float rWave = sin(rPhase) + 0.35 * sin(2.0 * rPhase - 0.5);
-  float rScale = -uDfRadial * 0.24 * pow(hv, 1.35) * rWave;
-  float cx = uDfMin.x + W * 0.5;
-  float cz = uDfMin.z + uDfSize.z * 0.5;
-  float dx = (p.x - cx) * rScale;
-  float dzRad = (p.z - cz) * rScale;
-  float dy = uDfRadial * A * (0.08 * (1.0 - hv) - 0.10 * pow(hv, 1.6)) * rWave;
+  float dx = 0.0;
+  float dy = 0.0;
+  float dzRad = 0.0;
+  if (uDfRadial > 0.0001) {
+    float rPhase = uDfTime * uDfSpeed * 2.4 + uDfPhase - hv * 1.4;
+    float rWave = sin(rPhase) + 0.35 * sin(2.0 * rPhase - 0.5);
+    float rScale = -uDfRadial * 0.24 * pow(hv, 1.35) * rWave;
+    float cx = uDfMin.x + W * 0.5;
+    float cz = uDfMin.z + uDfSize.z * 0.5;
+    dx += (p.x - cx) * rScale;
+    dzRad += (p.z - cz) * rScale;
+    dy += uDfRadial * A * (0.08 * (1.0 - hv) - 0.10 * pow(hv, 1.6)) * rWave;
+  }
+  if (uDfTravel > 0.0001) {
+    float tPhase = uDfTime * uDfSpeed * 2.4 + uDfPhase - hv * 3.4;
+    float amp = uDfTravel * A * 0.16 * hv * (0.35 + 0.65 * hv);
+    dx += amp * sin(tPhase);
+    dzRad += amp * 0.65 * cos(tPhase * 0.9 + 0.6);
+  }
   return vec3(dx, dy, dzRad);
 }
 vec3 dfNormal(vec3 p, vec3 n) {
@@ -130,6 +143,8 @@ export function attachDeform(material: THREE.Material, box: DeformBox, d: Deform
     uDfWind: { value: d.windStrength },
     uDfSpeed: { value: d.windSpeed },
     uDfRadial: { value: d.radialPulse ?? 0 },
+    uDfTravel: { value: d.travelingWave ?? 0 },
+    uDfPhase: { value: d.phaseOffset ?? 0 },
     uDfAnchor: { value: ANCHOR_INDEX[d.anchor] },
     uDfTime: { value: 0 },
     uDfMin: { value: new THREE.Vector3(...box.min) },

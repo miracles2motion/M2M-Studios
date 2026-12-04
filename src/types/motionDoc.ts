@@ -642,9 +642,29 @@ export const deform3dSchema = z.object({
   windStrength: z.number().min(0).max(1).default(0),
   windSpeed: z.number().min(0.2).max(3).default(1),
   radialPulse: z.number().min(0).max(1).optional(),
+  travelingWave: z.number().min(0).max(1).optional(),
+  phaseOffset: z.number().min(-6.2832).max(6.2832).optional(),
   anchor: z.enum(['bottom', 'top', 'left', 'right']).default('bottom'),
 });
 export type Deform3D = z.infer<typeof deform3dSchema>;
+
+export const group3dRadialArraySchema = z.object({
+  count: z.number().int().min(2).max(48),
+  radius: z.number().min(0).max(3).default(0.45),
+  phaseStep: z.number().min(-6.2832).max(6.2832).default(0.35),
+  yOffset: z.number().min(-2).max(2).default(0),
+  tiltOutDeg: z.number().min(-90).max(90).default(0),
+  jitterSeed: z.number().int().min(0).max(9999).default(0),
+});
+export type Group3DRadialArray = z.infer<typeof group3dRadialArraySchema>;
+
+export const group3dOscillateSchema = z.object({
+  ampY: z.number().min(-1).max(1).default(0),
+  ampScale: z.number().min(0).max(0.5).default(0),
+  speed: z.number().min(0.1).max(4).default(1.2),
+  phaseOffset: z.number().min(-6.2832).max(6.2832).default(0),
+});
+export type Group3DOscillate = z.infer<typeof group3dOscillateSchema>;
 
 export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
@@ -674,8 +694,11 @@ export const group3dPartSchema = z.object({
   emissiveIntensity: z.number().min(0).max(2).optional(),
   transmission: z.number().min(0).max(1).optional(),
   opacity: z.number().min(0).max(1).optional(),
+  tipFade: z.number().min(0).max(1).optional(),
   doubleSided: z.boolean().optional(),
   renderOrder: z.number().int().min(-10).max(50).optional(),
+  radialArray: group3dRadialArraySchema.optional(),
+  oscillate: group3dOscillateSchema.optional(),
   deform3d: deform3dSchema.optional(),
   spinSpeed: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
 });
@@ -926,6 +949,7 @@ export const stageLayerSchema = z.object({
   emissiveColor: hexColorSchema.default('#000000'),
   emissiveIntensity: z.number().min(0).max(2).default(0),
   transmission: z.number().min(0).max(1).default(0),
+  tipFade: z.number().min(0).max(1).default(0),
   deform3d: deform3dSchema.optional(),
   faceDecals: z.record(primitive3dFaceSchema, primitive3dFaceDecalSchema).refine((faces) => Object.keys(faces).length <= 6, 'At most six face decals are supported.').default({}),
   swarmFormation: z.enum(['wave', 'vortex', 'grid', 'sphere', 'explode', 'coalesceToTarget', 'physicsSettle', 'spiral', 'lissajous']).default('wave'),

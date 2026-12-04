@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { aspectRatioValue, type BeatNode, type MotionDoc } from '../../types/motionDoc';
 import { clamp, evaluateLayerEasingCurve, springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
@@ -34,6 +35,7 @@ interface ThreeVolumetricStageProps {
   camZoom: number;
   width: number;
   height: number;
+  freeOrbit?: boolean;
   onFrameSample?: (frameTimeMs: number, drawCalls: number, triangles: number) => void;
 }
 
@@ -57,9 +59,14 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   camZoom,
   width,
   height,
+  freeOrbit = false,
   onFrameSample,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const orbitControlsRef = useRef<OrbitControls | null>(null);
+  const freeOrbitRef = useRef(freeOrbit);
+  freeOrbitRef.current = freeOrbit;
+  const [orbitTick, setOrbitTick] = useState(0);
   const [assetRevision, setAssetRevision] = useState(0);
   const [engineRevision, setEngineRevision] = useState(0);
   const [contextLost, setContextLost] = useState(false);
@@ -165,6 +172,15 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
     const fgCamera = new THREE.PerspectiveCamera(38, Math.max(0.2, width / Math.max(1, height)), 0.1, 60);
     fgCamera.position.set(0, 0, 8.5);
+    const orbitControls = new OrbitControls(fgCamera, canvas);
+    orbitControls.enableDamping = true;
+    orbitControls.dampingFactor = 0.08;
+    orbitControls.enabled = freeOrbitRef.current;
+    orbitControls.target.set(0, 0, 0);
+    orbitControls.addEventListener('change', () => {
+      if (freeOrbitRef.current) setOrbitTick((t) => (t + 1) % 100000);
+    });
+    orbitControlsRef.current = orbitControls;
 
     const fillLight = new THREE.HemisphereLight('#FFFFFF', '#22263A', 0.95);
     fgScene.add(fillLight);
@@ -218,6 +234,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     };
 
     return () => {
+      orbitControls.dispose();
+      orbitControlsRef.current = null;
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       for (const entry of layerCache.values()) {
@@ -315,9 +333,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       filmProgress: filmProgressAt(doc.beats.map((b) => b.durationSec), timeSec),
     });
     const target = resolveCameraTarget(beat, fov, aspect, localSec);
-    fgCamera.position.set(pose.position[0], pose.position[1], pose.position[2]);
-    fgCamera.up.set(pose.up[0], pose.up[1], pose.up[2]);
-    fgCamera.lookAt(target[0], target[1], target[2]);
+    if (!freeOrbit) {
+      fgCamera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+      fgCamera.up.set(pose.up[0], pose.up[1], pose.up[2]);
+      fgCamera.lookAt(target[0], target[1], target[2]);
+    } else {
+      orbitControlsRef.current?.update();
+    }
 
     bgCamera.position.set(pose.backgroundPosition[0], pose.backgroundPosition[1], pose.backgroundPosition[2]);
     bgCamera.lookAt(0, 0, -2.5);
@@ -585,7 +607,19 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     contextLost,
     engineRevision,
     perfTick,
+    freeOrbit,
+    orbitTick,
   ]);
+
+  useEffect(() => {
+    const controls = orbitControlsRef.current;
+    if (!controls) return;
+    controls.enabled = freeOrbit;
+    if (freeOrbit) {
+      controls.target.set(0, 0, 0);
+      controls.update();
+    }
+  }, [freeOrbit]);
 
   return (
     <>
@@ -596,7 +630,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           inset: 0,
           width: '100%',
           height: '100%',
-          pointerEvents: 'none',
+          pointerEvents: freeOrbit ? 'auto' : 'none',
+          cursor: freeOrbit ? 'grab' : undefined,
         }}
       />
       {contextLost && (

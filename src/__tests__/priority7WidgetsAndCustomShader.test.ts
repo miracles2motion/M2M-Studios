@@ -9,7 +9,7 @@ import { decomposeWidgetToLayers } from '../stage/widgets/widgetDecompose';
 import { isRetiredAsset } from '../ops/creationPolicy';
 import { importProjectJson } from '../export/projectJson';
 import { createStudio3DMaterial } from '../stage/three/materials3d';
-import { patchFresnelGlassFragment } from '../stage/three/fresnelGlass';
+import { patchFresnelGlassFragment, patchFresnelGlassVertex } from '../stage/three/fresnelGlass';
 import { patchDeformVertex } from '../stage/three/deform3d';
 import { buildTubeGeometry } from '../stage/three/proceduralGeometry3d';
 import { motionDocSchema, normalizeMotionDoc, stageLayerSchema } from '../types/motionDoc';
@@ -196,7 +196,7 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     const mat = createStudio3DMaterial({ preset: 'fresnelGlass', colorHex: '#00F5D4', opacity: 0.7 });
     expect(mat.transparent).toBe(true);
     expect(mat.depthWrite).toBe(false);
-    expect(mat.customProgramCacheKey()).toBe('fresnelGlass-v1');
+    expect(mat.customProgramCacheKey()).toBe('fresnelGlass-v2');
     const fragPatched = patchFresnelGlassFragment('#include <common>\nvoid main() {\n#include <opaque_fragment>\n}');
     expect(fragPatched).toContain('uFresnelRimColor');
 
@@ -246,5 +246,48 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     expect(coreMesh.renderOrder).toBe(1);
     expect(shellMesh.renderOrder).toBe(3);
     expect(() => updateProceduralForegroundGroup(group, layer, 1.5, { filmTimeSec: 1.5, bpm: 120 })).not.toThrow();
+  });
+
+  it('supports Group3D radialArray, oscillate, fresnelGlass tipFade, and deform3d travelingWave + phaseOffset', () => {
+    const vertGlass = patchFresnelGlassVertex('#include <common>\nvoid main() {\n#include <begin_vertex>\n}');
+    expect(vertGlass).toContain('vFresnelUv = uv');
+    const fragGlass = patchFresnelGlassFragment('#include <common>\nvoid main() {\n#include <opaque_fragment>\n}');
+    expect(fragGlass).toContain('uFresnelTipFade');
+
+    const vertDeform = patchDeformVertex('#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}');
+    expect(vertDeform).toContain('uDfTravel');
+    expect(vertDeform).toContain('uDfPhase');
+
+    const layer = stageLayerSchema.parse({
+      id: 'radial-jelly',
+      kind: 'model3d',
+      assembly3d: 'Group3D',
+      parts3d: [
+        {
+          id: 'bell',
+          kind: 'Lathe3D',
+          latheProfile: [{ r: 0, y: 0.4 }, { r: 0.5, y: 0 }, { r: 0, y: 0.1 }],
+          material3d: 'fresnelGlass',
+          oscillate: { ampY: 0.08, ampScale: 0.04, speed: 1.4, phaseOffset: 0 },
+          deform3d: { radialPulse: 0.85, windSpeed: 1.4, anchor: 'top' },
+        },
+        {
+          id: 'tentacle-ring',
+          parentPartId: 'bell',
+          kind: 'Tube3D',
+          tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0.08, y: -0.5, z: 0 }, { x: 0, y: -1.1, z: 0 }],
+          tubeRadius: 0.02,
+          tubeTaper: 0.9,
+          material3d: 'fresnelGlass',
+          tipFade: 0.85,
+          radialArray: { count: 16, radius: 0.44, phaseStep: 0.25, yOffset: -0.02, tiltOutDeg: 10, jitterSeed: 42 },
+          deform3d: { travelingWave: 0.9, windSpeed: 1.4, anchor: 'top' },
+        },
+      ],
+    });
+    const group = buildProceduralForegroundGroup(layer);
+    expect(group.getObjectByName('group3d-part-tentacle-ring-0')).toBeTruthy();
+    expect(group.getObjectByName('group3d-part-tentacle-ring-15')).toBeTruthy();
+    expect(() => updateProceduralForegroundGroup(group, layer, 2.0, { filmTimeSec: 2.0, bpm: 120 })).not.toThrow();
   });
 });

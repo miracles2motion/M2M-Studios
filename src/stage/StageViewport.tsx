@@ -1779,6 +1779,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
     currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
+  const [freeOrbit3d, setFreeOrbit3d] = useState(false);
+
   const cameraPlaneActive = isMotionActive && !hasVolumetric3D && cameraWantsPlane;
 
   const beginHandleResize = (
@@ -2042,6 +2044,24 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         </div>
 
         <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+          {hasVolumetric3D && !compact && (
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{
+                height: '26px',
+                padding: '0 8px',
+                fontSize: '11px',
+                background: freeOrbit3d ? 'var(--m2m-accent-soft)' : 'transparent',
+                border: freeOrbit3d ? '1px solid var(--m2m-border-accent)' : undefined,
+              }}
+              onClick={() => setFreeOrbit3d((v) => !v)}
+              title="Free Orbit 3D — drag to orbit, scroll to zoom, right-drag to pan without altering the film camera"
+            >
+              <Compass size={12} />
+              <span>{freeOrbit3d ? 'Exit Free Orbit' : 'Free Orbit'}</span>
+            </button>
+          )}
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
@@ -2447,6 +2467,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 camZoom={camZoom * (38 / focalVerticalFovDeg(currentBeat.camera.focalLengthMm)) * camMoveFrame.scaleMul}
                 width={stageSize.w}
                 height={stageSize.h}
+                freeOrbit={freeOrbit3d}
                 onFrameSample={(frameTimeMs, drawCalls, triangles) => {
                   setGpuMs(frameTimeMs);
                   recordRenderDiagnostic({

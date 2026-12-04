@@ -119,6 +119,7 @@ export interface MaterialBuildOptions {
   metalnessOverride?: number;
   rimTintHex?: string;
   opacity?: number;
+  tipFade?: number;
   silhouetteState?: 'normal' | 'flashNegative' | 'flatSilhouette';
   isAccentSubpart?: boolean;
   tier?: 'low' | 'balanced' | 'cinema';
@@ -242,6 +243,7 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         colorHex: opts.colorHex,
         opacity,
         rimTintHex: opts.rimTintHex,
+        tipFade: opts.tipFade,
         envMap,
       });
 
