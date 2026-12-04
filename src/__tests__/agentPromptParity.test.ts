@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { buildMotionStageSystemPrompt } from '../openui/motionStageLibrary';
+import {
+  componentSlotSchema,
+  lightingRigSchema,
+  material3dPresetSchema,
+  primitive3dShapeSchema,
+} from '../types/motionDoc';
+
+describe('In-App Agent Prompt Parity with Engine Capabilities', () => {
+  const prompt = buildMotionStageSystemPrompt({
+    editMode: false,
+    currentOpenUiProgram: 'root = MotionVideo()',
+    lockedSummary: [],
+  });
+
+  it('exposes every material3dPreset, primitiveShape, lightingRig, and componentSlot field to the in-app agent', () => {
+    for (const preset of material3dPresetSchema.options) expect(prompt).toContain(preset);
+    for (const shape of primitive3dShapeSchema.options) expect(prompt).toContain(shape);
+    for (const rig of lightingRigSchema.options) expect(prompt).toContain(rig);
+    for (const field of componentSlotSchema.shape.field.options) expect(prompt).toContain(field);
+  });
+
+  it('exposes all V2/V3 3D assemblies, deform3d modes, Group3D modifiers, and widget/postFx features', () => {
+    const requiredFeatures = [
+      'Group3D',
+      'parts3d',
+      'partTemplates3d',
+      'radialArray',
+      'oscillate',
+      'renderOrder',
+      'Lathe3D',
+      'Tube3D',
+      'tubeTaper',
+      'Extrude3D',
+      'CSG3D',
+      'ShaderStage3D',
+      'customFragmentShader',
+      'VoxelSwarm3D',
+      'fresnelGlass',
+      'tipFade',
+      'deform3d',
+      'radialPulse',
+      'travelingWave',
+      'phaseOffset',
+      'splinePath3dPoints',
+      'materialGraph',
+      'postFx',
+      'cardChrome',
+      'widgetReveal',
+    ];
+    for (const token of requiredFeatures) {
+      expect(prompt).toContain(token);
+    }
+  });
+});

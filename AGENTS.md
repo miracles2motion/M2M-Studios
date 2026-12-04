@@ -35,4 +35,4 @@
 
 ## Standing Auto-Release Rule
 
-- Whenever authorized code/schema/engine changes are completed, automatically update `public/docs/m2m-project-json-spec.md`, run `npm run version:bump`, run `node scripts/build-llm-pack.mjs`, verify (`check:version`, `test:release`, `check:tokens`, `tsc --noEmit`, Vitest, `vite build`), commit, tag `vX.XX.XX`, and push `main` + tag to `origin` without requiring the user to repeat these steps.
+- Whenever authorized code/schema/engine changes are completed, automatically update `public/docs/m2m-project-json-spec.md` and keep the in-app AI agent (`src/openui/motionStageLibrary.ts` / `src/ai/`) in sync with all studio features/settings (verified by `src/__tests__/agentPromptParity.test.ts`), run `npm run version:bump`, run `node scripts/build-llm-pack.mjs`, verify (`check:version`, `test:release`, `check:tokens`, `tsc --noEmit`, Vitest, `vite build`), commit, tag `vX.XX.XX`, and push `main` + tag to `origin` without requiring the user to repeat these steps.
