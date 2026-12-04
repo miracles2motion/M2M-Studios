@@ -13,6 +13,7 @@ import { normalizeMotionDoc, type MotionDoc, type BeatNode } from '../types/moti
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from './lintMotionDoc';
 import { repairLayoutOverlaps } from './layoutGuard';
 import { fitDocToSafeZone } from './safeZoneEngine';
+import { fitThinHighlights } from './highlightFit';
 
 export type RepairKind = 'asset' | 'camera' | 'timing' | 'layout' | 'safe-zone';
 
@@ -134,6 +135,7 @@ export function repairMotionDoc(input: MotionDoc): RepairResult {
   doc = resolveAssets(doc, notes);
   if (flagged('camera-monotony')) doc = breakCameraRuns(doc, notes);
   if (flagged('read-')) doc = raiseReadTimeFloors(doc, notes);
+  if (flagged('highlight-')) doc = fitThinHighlights(doc, notes);
   if (flagged('overlap-')) doc = separateOverlaps(doc, notes);
   if (flagged('safe-')) doc = fitSafeZone(doc, notes);
   return { doc, notes };
