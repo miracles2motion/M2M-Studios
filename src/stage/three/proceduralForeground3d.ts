@@ -17,6 +17,7 @@ import { DEFORM_PANEL_SEGMENTS, attachDeform, geometryBox, isDeformActive } from
 import { buildScene } from '../../engine3d/buildScene';
 import { disposeObject3dResources } from './dispose3d';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
+import { buildShaderStageGroup3d, updateShaderStageGroup3d } from './shaderStage3d';
 
 interface PreviewTierContext {
   assetTier: 'low' | 'mid' | 'high';
@@ -385,7 +386,7 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
 
 /** Single source of truth for which assemblies are built procedurally (Stage and export both call this). */
 export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d']): boolean {
-  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || isProceduralGeometryAssembly(assembly);
+  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || assembly === 'ShaderStage3D' || isProceduralGeometryAssembly(assembly);
 }
 
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): string {
@@ -397,6 +398,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
     layer.asset, layer.params, layer.scene, layer.deform3d,
+    layer.shaderPreset, layer.shaderIntensity, layer.shaderSpeed,
   ]);
 }
 
@@ -496,6 +498,10 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     mesh.receiveShadow = layer.castShadow3d;
     pivot.add(mesh);
     root.userData.proceduralKind = layer.assembly3d;
+  } else if (layer.assembly3d === 'ShaderStage3D') {
+    const shaderGroup = buildShaderStageGroup3d(layer, activePreviewTier?.assetTier === 'low');
+    pivot.add(shaderGroup);
+    root.userData.proceduralKind = 'ShaderStage3D';
   }
   // Phase C: toonInk and anime add an ink outline to every toon-shaded mesh in the pivot (both Stage and Export).
   if ((layer.material3d === 'toonInk' || layer.material3d === 'anime') && !deformApplied) addToonOutlines(pivot);
@@ -538,6 +544,9 @@ export function updateProceduralForegroundGroup(
     pivot.position.set(0, 0, 0);
   }
   if (layer.assembly3d === 'VoxelSwarm3D') updateVoxelSwarm(group, layer, localTimeSec);
+  if (layer.assembly3d === 'ShaderStage3D') {
+    updateShaderStageGroup3d(group, localTimeSec, musical ? 0.35 : 0);
+  }
   // Material graph pulses follow film time on the musical grid, so they stay locked to the score.
   if (layer.materialGraph && musical) applyMaterialGraphToGroup(group, layer.materialGraph, musical.filmTimeSec, musical.bpm);
 }

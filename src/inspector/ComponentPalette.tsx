@@ -336,6 +336,42 @@ export const ComponentPalette: React.FC = () => {
           style={{ display: 'none' }}
           onChange={handleUploadGlbModel}
         />
+        <div style={{ marginTop: '8px' }} className="m2m-label">GLSL SHADER 3D</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px', marginBottom: '6px' }}>
+          {(
+            [
+              ['liquidChrome', 'Liquid Chrome'],
+              ['volumetricAurora', 'Aurora'],
+              ['flutedGlass', 'Fluted Glass'],
+              ['sdfMetaballs', 'Metaballs'],
+            ] as const
+          ).map(([preset, label]) => (
+            <button
+              key={preset}
+              type="button"
+              className="m2m-btn"
+              style={{ justifyContent: 'flex-start', fontSize: '11px' }}
+              onClick={() => {
+                addLayerToSelectedBeat({
+                  kind: 'model3d',
+                  name: label,
+                  assembly3d: 'ShaderStage3D',
+                  shaderPreset: preset,
+                  shaderIntensity: 1.0,
+                  shaderSpeed: 1.0,
+                  primitiveColor: activeProject.doc.brandKit.accent,
+                  emissiveColor: activeProject.doc.brandKit.secondary,
+                  widthPct: 50,
+                  entrance: 'focusPull',
+                });
+                setInspectorTab('properties');
+              }}
+            >
+              <Sparkles size={12} /> {label}
+            </button>
+          ))}
+        </div>
+
         <button
           type="button"
           className="m2m-btn"

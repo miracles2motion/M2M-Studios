@@ -2743,6 +2743,47 @@ export function renderMotionDocSubframeToCtx(params: {
           const totalTextH = lines.length * lineH;
           let startY = -totalTextH * 0.5 + lineH * 0.5;
 
+          if (effectiveLayer.boxStyle) {
+            const boxCfg = effectiveLayer.boxStyle;
+            const padX = (boxCfg.paddingXMu ?? 1.8) * mu;
+            const padY = (boxCfg.paddingYMu ?? 0.9) * mu;
+            const maxLineW = lines.reduce(
+              (mx, ln) => Math.max(mx, ln.reduce((s, tok) => s + ctx.measureText(tok.text).width, 0)),
+              fontPx * 0.6
+            );
+            const boxW = boxCfg.hugContent !== false ? Math.min(bw, maxLineW + padX * 2) : bw;
+            const boxH = totalTextH + padY * 2;
+            const boxX =
+              effectiveLayer.align === 'center'
+                ? -boxW * 0.5
+                : effectiveLayer.align === 'right'
+                ? bw * 0.5 - boxW
+                : -bw * 0.5;
+            const boxY = -boxH * 0.5;
+            const boxFill =
+              boxCfg.fill || (passPalette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.06)');
+            if ((boxCfg.backdropBlurPx ?? 0) > 0) {
+              paintBackdropBlurRegion(
+                ctx,
+                boxX,
+                boxY,
+                boxW,
+                boxH,
+                boxCfg.radiusPx ?? 12
+              );
+            }
+            ctx.save();
+            ctx.fillStyle = boxFill;
+            drawRoundedRect(ctx, boxX, boxY, boxW, boxH, boxCfg.radiusPx ?? 12);
+            ctx.fill();
+            if ((boxCfg.borderWidthPx ?? 1) > 0) {
+              ctx.strokeStyle = boxCfg.borderColor || passPalette.fgAccent;
+              ctx.lineWidth = boxCfg.borderWidthPx ?? 1;
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
           if (effectiveLayer.entrance === 'highlightSweep') {
             const sweep = easeOutQuint(clamp(tRelText / inDurText, 0, 1));
             const sweepW = Math.max(1, bw * 0.96 * sweep);

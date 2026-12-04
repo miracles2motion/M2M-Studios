@@ -957,6 +957,50 @@ export async function handleAiProxy(req, res) {
     return;
   }
 
+  // Priority 4: URL-to-Brand Extractor (`/api/ai/brand-extract`)
+  if (route === '/brand-extract' && req.method === 'POST') {
+    const body = await readBody(req);
+    const rawUrl = String(body.url || '').trim();
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      return sendJson(res, 400, { ok: false, detail: 'Provide a valid http:// or https:// URL.' });
+    }
+    const targetUrl = validateAllowedUrl(rawUrl);
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 6500);
+    try {
+      const pageRes = await fetch(targetUrl, {
+        method: 'GET',
+        headers: { 'User-Agent': 'M2M-Studio-BrandExtractor/1.0', Accept: 'text/html' },
+        signal: ac.signal,
+      });
+      if (!pageRes.ok) {
+        return sendJson(res, 502, { ok: false, status: pageRes.status, detail: `Upstream returned ${pageRes.status}` });
+      }
+      const html = (await pageRes.text()).slice(0, 120000);
+      const pickMeta = (prop) => {
+        const re = new RegExp(`<meta[^>]+(?:name|property)=["']${prop}["'][^>]+content=["']([^"']+)["']`, 'i');
+        const m = html.match(re);
+        return m ? m[1].trim() : '';
+      };
+      const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+      const h1Matches = [...html.matchAll(/<h[12][^>]*>([^<]{3,100})<\/h[12]>/gi)]
+        .map((m) => m[1].replace(/\s+/g, ' ').trim())
+        .slice(0, 4);
+      return sendJson(res, 200, {
+        ok: true,
+        brand: {
+          name: (pickMeta('og:site_name') || (titleMatch ? titleMatch[1].trim() : '')).slice(0, 80),
+          tagline: (pickMeta('og:description') || pickMeta('description')).slice(0, 200),
+          themeColor: pickMeta('theme-color'),
+          ogImage: pickMeta('og:image'),
+          headings: h1Matches,
+        },
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return sendJson(res, 404, { ok: false, error: 'not_found', route });
 }
 

@@ -31,6 +31,8 @@ export interface LayoutOptions {
   columns: number;
   /** Row only: stretch children so they fill the inner width. */
   fillWidth: boolean;
+  /** Optional sizing mode: 'fixed' (default) keeps container bounds; 'hug' expands to wrap children. */
+  sizing?: 'fixed' | 'hug';
 }
 
 export interface LayoutBox {
@@ -57,6 +59,8 @@ export interface LayoutResult {
   placements: Record<string, LayoutPlacement>;
   /** True when any child was shrunk to fit the container. */
   shrunk: boolean;
+  /** Hug-content computed container dimensions when `sizing === 'hug'`. */
+  computedBox?: { widthPct: number; heightPct: number };
 }
 
 const EPS = 1e-9;
@@ -67,15 +71,39 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
   if (items.length === 0) return { placements, shrunk: false };
 
   const pad = Math.max(0, options.paddingPct);
-  const innerW = Math.max(0, container.widthPct - 2 * pad);
-  const innerH = Math.max(0, container.heightPct - 2 * pad);
-  const left = container.x - container.widthPct / 2 + pad;
-  const top = container.y - container.heightPct / 2 + pad;
   const gap = Math.max(0, options.gapPct);
   const n = items.length;
   // Working copies: sizes may change (fill or shrink); the input is never mutated.
   const sized = items.map((item) => ({ id: item.id, w: Math.max(0, item.widthPct), h: Math.max(0, item.heightPct) }));
   let shrunk = false;
+
+  let containerW = container.widthPct;
+  let containerH = container.heightPct;
+  if (options.sizing === 'hug') {
+    if (options.mode === 'row') {
+      containerW = Math.min(96, sized.reduce((s, item) => s + item.w, 0) + gap * (n - 1) + 2 * pad);
+      containerH = Math.min(96, Math.max(...sized.map((item) => item.h), 0) + 2 * pad);
+    } else if (options.mode === 'column') {
+      containerW = Math.min(96, Math.max(...sized.map((item) => item.w), 0) + 2 * pad);
+      containerH = Math.min(96, sized.reduce((s, item) => s + item.h, 0) + gap * (n - 1) + 2 * pad);
+    } else if (options.mode === 'stack') {
+      containerW = Math.min(96, Math.max(...sized.map((item) => item.w), 0) + 2 * pad);
+      containerH = Math.min(96, Math.max(...sized.map((item) => item.h), 0) + 2 * pad);
+    } else {
+      const cols = Math.min(6, Math.max(1, Math.round(options.columns)));
+      const rows = Math.ceil(n / cols);
+      const maxW = Math.max(...sized.map((item) => item.w), 0);
+      const maxH = Math.max(...sized.map((item) => item.h), 0);
+      containerW = Math.min(96, cols * maxW + Math.max(0, cols - 1) * gap + 2 * pad);
+      containerH = Math.min(96, rows * maxH + Math.max(0, rows - 1) * gap + 2 * pad);
+    }
+  }
+  const computedBox = options.sizing === 'hug' ? { widthPct: containerW, heightPct: containerH } : undefined;
+
+  const innerW = Math.max(0, containerW - 2 * pad);
+  const innerH = Math.max(0, containerH - 2 * pad);
+  const left = container.x - containerW / 2 + pad;
+  const top = container.y - containerH / 2 + pad;
 
   const crossOffset = (align: LayoutAlign, space: number, size: number): number =>
     align === 'start' ? size / 2 : align === 'end' ? space - size / 2 : space / 2;
@@ -117,7 +145,7 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
         : { x: left + centreCross, y: top + centreMain, widthPct: item.w, heightPct: item.h };
       cursor += main + spacing;
     }
-    return { placements, shrunk };
+    return { placements, shrunk, computedBox };
   }
 
   if (options.mode === 'stack') {
@@ -126,7 +154,7 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
       const cy = top + crossOffset(options.justify === 'end' ? 'end' : options.justify === 'start' ? 'start' : 'center', innerH, item.h);
       placements[item.id] = { x: cx, y: cy, widthPct: item.w, heightPct: item.h };
     }
-    return { placements, shrunk };
+    return { placements, shrunk, computedBox };
   }
 
   // grid
@@ -147,7 +175,7 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
     const cy = cellTop + cellH / 2;
     placements[item.id] = { x: cx, y: cy, widthPct: w, heightPct: h };
   });
-  return { placements, shrunk };
+  return { placements, shrunk, computedBox };
 }
 
 /**

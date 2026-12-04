@@ -561,8 +561,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                       </button>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                      <div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ minWidth: 0 }}>
                         <label className="m2m-label">Apply Entrance to All</label>
                         <select
                           className="m2m-select"
@@ -597,7 +597,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                         </select>
                       </div>
 
-                      <div>
+                      <div style={{ minWidth: 0 }}>
                         <label className="m2m-label">Shared Child Exit</label>
                         <select
                           className="m2m-select"
@@ -1570,6 +1570,48 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                       }
                       style={{ width: '100%', height: '32px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
                     />
+                  </div>
+                )}
+
+                {selectedLayer.kind === 'text' && (
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 'var(--m2m-radius-sm)',
+                      background: 'var(--m2m-bg-inset)',
+                      border: '1px solid var(--m2m-border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="m2m-label" style={{ margin: 0 }}>NATIVE PILL / CARD BOX</span>
+                      <label className="m2m-check" style={{ fontSize: '11px' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedLayer.boxStyle)}
+                          onChange={(e) =>
+                            updateSelectedLayer('Toggled native text pill box', {
+                              boxStyle: e.target.checked
+                                ? { radiusPx: 14, paddingXMu: 1.8, paddingYMu: 0.9, borderWidthPx: 1, hugContent: true }
+                                : undefined,
+                            })
+                          }
+                        />
+                        Enable
+                      </label>
+                    </div>
+                    {selectedLayer.boxStyle && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                        <label className="m2m-label">Radius (px)
+                          <input className="m2m-input" type="number" min={0} max={999} value={selectedLayer.boxStyle.radiusPx ?? 12} onChange={(e) => updateSelectedLayer('Edited pill radius', { boxStyle: { ...selectedLayer.boxStyle, radiusPx: Math.max(0, Math.min(999, Number(e.target.value) || 0)) } })} />
+                        </label>
+                        <label className="m2m-label">Blur (px)
+                          <input className="m2m-input" type="number" min={0} max={32} value={selectedLayer.boxStyle.backdropBlurPx ?? 0} onChange={(e) => updateSelectedLayer('Edited pill blur', { boxStyle: { ...selectedLayer.boxStyle, backdropBlurPx: Math.max(0, Math.min(32, Number(e.target.value) || 0)) } })} />
+                        </label>
+                      </div>
+                    )}
                   </div>
                 )}
 

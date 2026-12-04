@@ -10,6 +10,7 @@
  * Units: pixels at the given frame size W x H. Callers convert to stage percent.
  */
 import type { StageLayer } from './motionDoc';
+import { measureTextBox } from '../stage/textMeasure';
 
 /**
  * Native height of a generic shape (highlightBlock and the other filled shapes), in mu (= min(W, H) / 100).
@@ -39,22 +40,22 @@ export function unscaledLayerBoxPx(layer: StageLayer, W: number, H: number): Uns
   if (layer.kind === 'text') {
     const fontPx = (layer.fontSizeMu || 4.8) * mu;
     const boxWidthPx = Math.max(100, widthPx);
-    const charsPerLine = Math.max(6, boxWidthPx / Math.max(5.5, fontPx * 0.53));
-    const segments = (layer.text || 'Text')
-      .replace(/[*~]/g, '')
-      .split('/')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const estLines =
-      segments.length === 0
-        ? 1
-        : segments.reduce(
-            (sum, seg) => sum + Math.max(1, Math.ceil(seg.length / charsPerLine)),
-            0
-          );
     const lineH =
-      layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 1.38 : 1.2;
-    heightPx = (estLines * fontPx * lineH + mu * 1.2) * hScale;
+      (layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 1.38 : 1.18) *
+      Math.max(0.75, Math.min(1.65, layer.heightScale || 1));
+    const measured = measureTextBox({
+      text: layer.text || 'Text',
+      fontSizePx: fontPx,
+      fontWeight: layer.fontWeight ?? 700,
+      lineHeight: lineH,
+      maxWidthPx: boxWidthPx,
+      paddingXMu: layer.boxStyle?.paddingXMu ?? 0,
+      paddingYMu: layer.boxStyle?.paddingYMu ?? 0,
+      mu,
+      hugContent: Boolean(layer.boxStyle && layer.boxStyle.hugContent !== false),
+    });
+    widthPx = measured.widthPx;
+    heightPx = measured.heightPx;
   } else if (layer.kind === 'metric') {
     const fontPx = (layer.fontSizeMu || 8) * mu;
     const labelPx = layer.metricLabel ? 4.6 * mu : 1.2 * mu;

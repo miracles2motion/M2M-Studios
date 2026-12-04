@@ -146,8 +146,25 @@ const gen: Generator<TreeParams> = {
     const leafCount = Math.round(cap.leaves * p.density);
     const palette = SEASON_PALETTE[p.season];
     if (leafCount > 0 && tips.length > 0) {
-      const blob = new THREE.IcosahedronGeometry(0.11 * p.height, 0);
-      const leaves = new THREE.InstancedMesh(blob, ctx.material('#ffffff'), leafCount);
+      // Curved botanical leaf blade (6 triangles, DoubleSide) replacing raw icosahedron polygons.
+      const sLeaf = 0.16 * p.height;
+      const leafGeo = new THREE.BufferGeometry();
+      const verts = new Float32Array([
+        0, 0, 0,
+        -sLeaf * 0.45, sLeaf * 0.42, sLeaf * 0.08,
+        0, sLeaf * 0.52, -sLeaf * 0.04,
+        sLeaf * 0.45, sLeaf * 0.42, sLeaf * 0.08,
+        -sLeaf * 0.32, sLeaf * 0.88, sLeaf * 0.14,
+        sLeaf * 0.32, sLeaf * 0.88, sLeaf * 0.14,
+        0, sLeaf * 1.25, sLeaf * 0.24,
+      ]);
+      const indices = [0, 1, 2, 0, 2, 3, 1, 4, 2, 2, 5, 3, 4, 6, 2, 2, 6, 5];
+      leafGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+      leafGeo.setIndex(indices);
+      leafGeo.computeVertexNormals();
+      const leafMat = ctx.material('#ffffff');
+      leafMat.side = THREE.DoubleSide;
+      const leaves = new THREE.InstancedMesh(leafGeo, leafMat, leafCount);
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pos = new THREE.Vector3();
       const colour = new THREE.Color();
       for (let i = 0; i < leafCount; i++) {

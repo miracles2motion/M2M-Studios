@@ -145,6 +145,9 @@ export const StudioEditor: React.FC = () => {
   const setExportModalOpen = useStudioStore((s) => s.setExportModalOpen);
   const isExportModalOpen = useStudioStore((s) => s.isExportModalOpen);
 
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+
   const desktopLeftTab = useStudioStore((s) => s.desktopLeftTab);
   const setDesktopLeftTab = useStudioStore((s) => s.setDesktopLeftTab);
   const mobileActiveTab = useStudioStore((s) => s.mobileActiveTab);
@@ -277,12 +280,30 @@ export const StudioEditor: React.FC = () => {
                   flexShrink: 0,
                 }}
               >
-                <ShieldCheck size={12} /> QA {qaReport.score}
+                <ShieldCheck size={12} /> Polish {qaReport.score}
               </span>
             )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexShrink: 0 }}>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ padding: '5px 8px', fontSize: '11px' }}
+              onClick={() => setLeftCollapsed((v) => !v)}
+              title={leftCollapsed ? 'Show Left Panel' : 'Hide Left Panel'}
+            >
+              {leftCollapsed ? 'Show Rail' : 'Hide Rail'}
+            </button>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ padding: '5px 8px', fontSize: '11px' }}
+              onClick={() => setRightCollapsed((v) => !v)}
+              title={rightCollapsed ? 'Show Inspector' : 'Hide Inspector'}
+            >
+              {rightCollapsed ? 'Show Props' : 'Hide Props'}
+            </button>
 
             <button
               type="button"
@@ -330,7 +351,7 @@ export const StudioEditor: React.FC = () => {
               onClick={() => setProviderModalOpen(true)}
             >
               <KeyRound size={13} style={{ color: hasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-muted)' }} />
-              <span>{hasKey ? `BYOK · ${byok.providerId}` : 'BYOK Vault'}</span>
+              <span>{hasKey ? `${byok.providerId}` : 'AI Key'}</span>
             </button>
 
             <button
@@ -354,7 +375,7 @@ export const StudioEditor: React.FC = () => {
           </div>
         </header>
 
-        <div className="m2m-desktop-body">
+        <div className="m2m-desktop-body" data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed}>
           {/* Zone 1: Left Component Palette (+ Add) & AI Co-Director Switcher */}
           <aside className="m2m-zone-rail" style={{ display: 'flex', flexDirection: 'column' }}>
             <div
@@ -436,7 +457,6 @@ export const StudioEditor: React.FC = () => {
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
               {desktopLeftTab === 'add' && <ComponentPalette />}
               {desktopLeftTab === 'add' && <ProjectAssetsPanel />}
-              {desktopLeftTab === 'characters' && <CharactersPanel />}
               {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
                 style={{

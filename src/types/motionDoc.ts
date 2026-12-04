@@ -673,6 +673,7 @@ export const stageLayerSchema = z.object({
     align: z.enum(['start', 'center', 'end']).default('center'),
     columns: z.number().int().min(1).max(6).default(2),
     fillWidth: z.boolean().default(false),
+    sizing: z.enum(['fixed', 'hug']).default('fixed').optional(),
   }).optional(),
   layoutParentId: z.string().min(1).max(120).optional(),
   /** Derived, not authored: set by normalisation on a container whose children were shrunk to fit. */
@@ -771,6 +772,16 @@ export const stageLayerSchema = z.object({
   fontWeight: z.number().min(300).max(900).default(700),
   colorTone: z.enum(['primary', 'secondary', 'accent', 'custom']).default('primary'),
   customColor: z.string().optional(),
+  boxStyle: z.object({
+    fill: z.string().max(40).optional(),
+    borderColor: z.string().max(40).optional(),
+    borderWidthPx: z.number().min(0).max(16).default(1).optional(),
+    radiusPx: z.number().min(0).max(999).default(12).optional(),
+    paddingXMu: z.number().min(0).max(10).default(1.8).optional(),
+    paddingYMu: z.number().min(0).max(10).default(0.9).optional(),
+    backdropBlurPx: z.number().min(0).max(32).default(0).optional(),
+    hugContent: z.boolean().default(true).optional(),
+  }).optional(),
 
   // Kind === 'metric'
   metricValue: z.string().max(32).optional(),
@@ -834,7 +845,10 @@ export const stageLayerSchema = z.object({
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
-  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D']).optional(),
+  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'ShaderStage3D']).optional(),
+  shaderPreset: z.enum(['liquidChrome', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon']).optional(),
+  shaderIntensity: z.number().min(0).max(2).default(1).optional(),
+  shaderSpeed: z.number().min(0).max(3).default(1).optional(),
   // World engine Phase B: scene preset name (e.g. "forest.dawn") for Scene3D. Bad values fall back, never fail import.
   scene: z.string().max(64).optional().catch(undefined),
   // World engine: semantic asset name (e.g. "fruit.apple") and its params (seed, color, scale, ... inside params).
@@ -1090,7 +1104,7 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
     if (layer.pathMotion && !ids.has(layer.pathMotion.pathLayerId)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'pathMotion'], message: `Path-motion layer ${layer.pathMotion.pathLayerId} does not exist in this beat.` });
     // Alien-3D Phase 3: each parametric geometry mode needs its own input.
     if (layer.assembly3d === 'Extrude3D' && !layer.geometryPathData) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'geometryPathData'], message: 'Extrude3D needs geometryPathData (a closed SVG path).' });
-    if (layer.splinePath3dPoints && !(layer.kind === 'model3d' && (layer.assembly3d === 'Primitive3D' || layer.assembly3d === 'VoxelSwarm3D' || layer.assembly3d === 'Extrude3D' || layer.assembly3d === 'Lathe3D' || layer.assembly3d === 'Tube3D' || layer.assembly3d === 'CSG3D'))) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'splinePath3dPoints'], message: 'splinePath3dPoints only applies to procedural 3D layers (model3d with Primitive3D, VoxelSwarm3D or a parametric geometry mode).' });
+    if (layer.splinePath3dPoints && !(layer.kind === 'model3d' && (layer.assembly3d === 'Primitive3D' || layer.assembly3d === 'VoxelSwarm3D' || layer.assembly3d === 'Extrude3D' || layer.assembly3d === 'Lathe3D' || layer.assembly3d === 'Tube3D' || layer.assembly3d === 'CSG3D' || layer.assembly3d === 'ShaderStage3D'))) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'splinePath3dPoints'], message: 'splinePath3dPoints only applies to procedural 3D layers (model3d with Primitive3D, VoxelSwarm3D or a parametric geometry mode).' });
     if (layer.assembly3d === 'Lathe3D' && !layer.latheProfile) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'latheProfile'], message: 'Lathe3D needs latheProfile points.' });
     if (layer.assembly3d === 'CSG3D' && !layer.csgOperation) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'csgOperation'], message: 'CSG3D needs csgOperation: union, subtract or intersect.' });
     if (layer.assembly3d === 'Tube3D') {
@@ -1583,8 +1597,19 @@ function resolveBeatAutoLayout(
       const live = out.get(child.id) as StageLayer;
       return { id: child.id, widthPct: live.widthPct, heightPct: estimateLayoutHeightPct(live, aspect) };
     });
-    const { placements, shrunk } = layoutItemsInBox(box, current.autoLayout as LayoutOptions, items);
-    out.set(container.id, { ...current, layoutShrunk: shrunk });
+    const { placements, shrunk, computedBox } = layoutItemsInBox(box, current.autoLayout as LayoutOptions, items);
+    const nextContainerW = computedBox ? Math.max(0.5, roundLayout(computedBox.widthPct)) : current.widthPct;
+    const prevContainerH = Math.max(0.5, box.heightPct);
+    const nextContainerHScale =
+      computedBox && computedBox.heightPct > 0
+        ? Math.max(0.1, Math.min(3.0, (current.heightScale ?? 1) * (computedBox.heightPct / prevContainerH)))
+        : current.heightScale;
+    out.set(container.id, {
+      ...current,
+      widthPct: nextContainerW,
+      heightScale: nextContainerHScale,
+      layoutShrunk: shrunk,
+    });
     for (const child of children) {
       const placed = placements[child.id];
       if (!placed) continue;

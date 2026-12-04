@@ -694,19 +694,49 @@ export function StageLayerVisual({
     const textWrapMode = (
       layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'pretty' : 'balance'
     ) as React.CSSProperties['textWrap'];
+    const boxCfg = layer.boxStyle;
+    const boxFill = boxCfg
+      ? boxCfg.fill || (palette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.06)')
+      : undefined;
+    const resolvedBoxTextColor = boxFill && /^#[0-9a-f]{6}$/i.test(boxFill)
+      ? ensureMinContrast(toneColor, boxFill, 4.5)
+      : toneColor;
     const baseTextStyle: React.CSSProperties = {
-      width: '100%',
+      width: boxCfg && boxCfg.hugContent !== false ? 'fit-content' : '100%',
+      maxWidth: '100%',
+      margin: boxCfg && boxCfg.hugContent !== false
+        ? layer.align === 'center'
+          ? '0 auto'
+          : layer.align === 'right'
+          ? '0 0 0 auto'
+          : undefined
+        : undefined,
       fontFamily: stack.fontFamily,
       fontSize: `${fontPx}px`,
       fontWeight: layer.fontWeight,
       letterSpacing: stack.letterSpacing,
       lineHeight: Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65),
       textAlign: layer.align,
-      color: toneColor,
+      color: resolvedBoxTextColor,
       textWrap: textWrapMode,
       overflowWrap: 'break-word',
       wordBreak: 'break-word',
       WebkitFontSmoothing: 'antialiased',
+      ...(boxCfg
+        ? {
+            background: boxFill,
+            borderRadius: `${boxCfg.radiusPx ?? 12}px`,
+            padding: `${(boxCfg.paddingYMu ?? 0.9) * mu}px ${(boxCfg.paddingXMu ?? 1.8) * mu}px`,
+            border:
+              (boxCfg.borderWidthPx ?? 1) > 0
+                ? `${boxCfg.borderWidthPx ?? 1}px solid ${boxCfg.borderColor || palette.fgAccent}`
+                : undefined,
+            backdropFilter:
+              (boxCfg.backdropBlurPx ?? 0) > 0 ? `blur(${boxCfg.backdropBlurPx}px)` : undefined,
+            WebkitBackdropFilter:
+              (boxCfg.backdropBlurPx ?? 0) > 0 ? `blur(${boxCfg.backdropBlurPx}px)` : undefined,
+          }
+        : {}),
     };
 
     const tRelText = Math.max(0, localTimeSec - layerStartSec(layer));

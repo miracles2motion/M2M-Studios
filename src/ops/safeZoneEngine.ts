@@ -1081,6 +1081,31 @@ export function transformBeatForAspectRatio(
     }
   }
 
+  // Priority 6: Smart autoLayout reflow across orientation flips (row <-> column)
+  const fromVertical = fromAspect === '9:16' || fromAspect === '4:5';
+  const toVertical = toAspect === '9:16' || toAspect === '4:5';
+  if (fromVertical !== toVertical) {
+    candidateBeat = {
+      ...candidateBeat,
+      layers: candidateBeat.layers.map((l) =>
+        l.autoLayout
+          ? {
+              ...l,
+              autoLayout: {
+                ...l.autoLayout,
+                mode:
+                  toVertical && l.autoLayout.mode === 'row'
+                    ? 'column'
+                    : !toVertical && l.autoLayout.mode === 'column'
+                    ? 'row'
+                    : l.autoLayout.mode,
+              },
+            }
+          : l
+      ),
+    };
+  }
+
   // Final Ironclad Guarantee: fit & resize every layer inside `toAspect`'s Safe Zone Envelope!
   return fitBeatToSafeZone(candidateBeat, toAspect, {
     allowResize: true,
