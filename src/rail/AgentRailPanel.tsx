@@ -462,6 +462,13 @@ export const AgentRailPanel: React.FC = () => {
           const textSystem = buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
           outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation');
         }
+        // A provider that sends nothing within the first-progress budget is retried once. Its first attempt is logged
+        // with the reason, so the flight log shows both requests. Silence is not a model error, so the retry is safe.
+        if (!outcome.ok && outcome.error?.code === 'first_progress_timeout' && outcome.streamChunks === 0 && !outcome.aborted && current(g)) {
+          log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'The provider sent nothing in time. Trying once more.' }, undefined, snapshot);
+          setStatusLabel('The provider is slow. Trying once more…');
+          outcome = await request(g, system, instruction, image, mode !== 'conversation');
+        }
         // F2 (export-failure fixes): a truncated stream is SALVAGED, not discarded.
         // Complete beats already emitted are compiled and committed, the build is
         // marked chunked, and the bounded auto-continue below finishes the film.
@@ -696,7 +703,13 @@ export const AgentRailPanel: React.FC = () => {
           ? `Revise the current Implementation Plan using the owner's notes. Return the COMPLETE revised StoryboardBlueprint. Change only what the notes ask for; preserve the intent of beats already built. Do not build anything — this turn only revises the plan.\n\nCURRENT PLAN:\n${formatPlanForPrompt(opts.basePlan!, 0)}\n\nOWNER NOTES: ${opts.revisionNotes}`
           : `Draft the Implementation Plan for this request: a StoryboardBlueprint whose beats each carry a headline, a narration line, and specific what-moves-and-camera direction (artwork construction, composition, choreography). Include the film's one-sentence promise and its sound plan. Do NOT build anything — this turn only plans.\n\nOwner request: ${text}`;
       setStatusLabel(opts?.basePlan ? 'Revising the plan…' : 'Drafting the plan…');
-      const outcome = await request(g, system, instruction, opts?.image, true);
+      let outcome = await request(g, system, instruction, opts?.image, true);
+      // A provider that sends nothing within the first-progress budget gets one more attempt. The first attempt is logged.
+      if (!outcome.ok && outcome.error?.code === 'first_progress_timeout' && outcome.streamChunks === 0 && !outcome.aborted && current(g)) {
+        log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The provider sent nothing in time. Trying the plan once more.' });
+        setStatusLabel('The provider is slow. Trying the plan once more…');
+        outcome = await request(g, system, instruction, opts?.image, true);
+      }
       if (!outcome.ok || !current(g)) {
         log(g, outcome, system, 'storyboard', { status: outcome.aborted ? 'cancelled' : 'failed', message: 'Plan drafting turn failed at the provider.' });
         fail(g, outcome.aborted || g.controller.signal.aborted ? 'Stopped while drafting the plan. Nothing was built.' : 'The provider did not return a plan. Nothing was built, and your provider/model was not changed. Press Retry to try again with the same model.', text);

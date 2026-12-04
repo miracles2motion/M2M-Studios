@@ -86,8 +86,12 @@ describe('Agent dialect regression (flight-log replay)', () => {
     expect(next.title).toBe('Wrapped still works');
   });
 
-  it('still rejects genuinely unsupported properties instead of silently dropping them', () => {
-    expect(() => applyStudioEdits(base(), [{ operation: 'patchProject', targetIds: [], options: { imaginarySetting: true } }])).toThrow(/Unsupported property/);
+  it('rejects prototype keys, and reports (never silently drops) unknown property names', () => {
+    expect(() => applyStudioEdits(base(), [{ operation: 'patchProject', targetIds: [], options: JSON.parse('{"__proto__":{"x":1}}') }])).toThrow(/Unsupported property: __proto__/);
+    const notes: string[] = [];
+    const next = applyStudioEdits(base(), [{ operation: 'patchProject', targetIds: [], options: { imaginarySetting: true, patch: { title: 'Kept' } } }], undefined, notes);
+    expect(next.title).toBe('Kept');
+    expect(notes.join(' ')).toMatch(/imaginarySetting.*was ignored/);
     expect(() => applyStudioEdits(base(), [{ operation: 'patchBeat', targetIds: ['missing-beat'], options: { durationSec: 5 } }])).toThrow(/does not exist\. Use createBeat/);
   });
 

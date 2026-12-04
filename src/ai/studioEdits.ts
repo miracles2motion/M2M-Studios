@@ -32,17 +32,23 @@ const projectPatchSchema = motionDocSchema.omit({ beats: true, locks: true });
 const beatPatchSchema = beatNodeObjectSchema.omit({ id: true, layers: true });
 
 /** Parse only supplied fields. Zod object defaults must not turn a nested patch into a reset. */
-function parsePatch(schema: z.AnyZodObject, value: unknown): Record<string, unknown> {
+function parsePatch(schema: z.AnyZodObject, value: unknown, notes?: string[], label = 'patch'): Record<string, unknown> {
   if (typeof value === 'string') {
     try { value = JSON.parse(value); } catch { /* handled below */ }
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Supply a property patch object, e.g. {"patch":{"audio":{"musicVolume":0.2}}}.');
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => {
-    if (!Object.hasOwn(schema.shape, key) || ['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error(`Unsupported property: ${key}`);
+  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
+    // Prototype keys are never data: reject them outright.
+    if (['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error(`Unsupported property: ${key}`);
+    // Any other unknown key (the model's "id" or "locks") is ignored and reported, so the rest of the batch still applies.
+    if (!Object.hasOwn(schema.shape, key)) {
+      notes?.push(`${label}: \"${key}\" is not a property and was ignored. To avoid this, leave it out.`);
+      return [];
+    }
     const field = schema.shape[key] as z.ZodTypeAny;
     let inner = field;
     while (inner instanceof z.ZodOptional || inner instanceof z.ZodNullable || inner instanceof z.ZodDefault || inner instanceof z.ZodCatch) inner = inner instanceof z.ZodDefault ? inner.removeDefault() : inner instanceof z.ZodCatch ? inner.removeCatch() : inner.unwrap();
-    return [key, inner instanceof z.ZodObject && item && typeof item === 'object' && !Array.isArray(item) ? parsePatch(inner, item) : item == null ? field.parse(item) : inner.parse(item)];
+    return [[key, inner instanceof z.ZodObject && item && typeof item === 'object' && !Array.isArray(item) ? parsePatch(inner, item, notes, `${label}.${key}`) : item == null ? field.parse(item) : inner.parse(item)]];
   }));
 }
 
@@ -57,6 +63,14 @@ const clampNumber = (value: number, min: number, max: number): number => Math.mi
  * No canonical project/beat/layer schema field is named `patch`, so this is unambiguous.
  * (Regression: v0.07.83 rejected every real provider patch with "Supply a property patch object.")
  */
+/** When `patch` is used, any sibling keys beside it are not applied. Report them rather than drop them silently. */
+function reportSiblingKeys(options: Record<string, any>, notes: string[] | undefined, label: string): void {
+  if (!isPlainObject(options) || !isPlainObject(options.patch)) return;
+  for (const key of Object.keys(options)) {
+    if (key !== 'patch') notes?.push(`${label}: "${key}" sits beside "patch" and was ignored. To avoid this, put every property inside "patch".`);
+  }
+}
+
 export function resolvePatchArgument(options: Record<string, any>): unknown {
   if (typeof options === 'string') {
     try { const parsed = JSON.parse(options); if (isPlainObject(parsed)) return resolvePatchArgument(parsed); } catch { /* fall through */ }
@@ -278,6 +292,26 @@ function parseOrDescribe<T>(label: string, parse: () => T): T {
   }
 }
 
+/**
+ * Layer IDs must be unique across a film. A repeated ID is kept as a second layer with a numeric suffix, and the
+ * rename is reported. Nothing is deleted, so the model's artwork survives.
+ */
+function dedupeLayerIds<T extends { id: string; layers: Array<{ id: string }> }>(beats: T[], notes?: string[]): T[] {
+  const seen = new Set<string>();
+  return beats.map((beat) => ({
+    ...beat,
+    layers: beat.layers.map((layer) => {
+      if (!seen.has(layer.id)) { seen.add(layer.id); return layer; }
+      let n = 2;
+      while (seen.has(`${layer.id}-${n}`)) n += 1;
+      const next = `${layer.id}-${n}`;
+      seen.add(next);
+      notes?.push(`[${beat.id} / ${layer.id}] layer ID "${layer.id}" was used twice. The second layer was renamed "${next}" and kept. To avoid this, give each layer its own ID.`);
+      return { ...layer, id: next };
+    }),
+  }));
+}
+
 export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[], expectedBeatCount?: number, notes?: string[]): MotionDoc {
   if (operations.length > 128) throw new Error('Apply at most 128 explicit operations in one transaction.');
   if (expectedBeatCount !== undefined && (!Number.isInteger(expectedBeatCount) || expectedBeatCount < 1 || expectedBeatCount > 128)) throw new Error('Expected beat count must be an integer within 1..128.');
@@ -298,12 +332,12 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     if (!Array.isArray(targetIds) || targetIds.length > 128 || new Set(targetIds).size !== targetIds.length) throw new Error('Use distinct persistent target IDs.');
     if (operation === 'createFilm') {
       if (!Array.isArray(options.beats) || !options.beats.length || options.beats.length > 128) throw new Error('Create a complete film with 1..128 beats.');
-      const beats = options.beats.map((beat: Record<string, any>) => parseOrDescribe(`Invalid beat ${String(beat?.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beat, notes) as Record<string, any>), layers: (beat.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) })));
-      doc = parseOrDescribe('Invalid film', () => motionDocSchema.parse({ ...mergeProperties(doc, parsePatch(projectPatchSchema, normalizeProjectPatchDialect(options.project ?? {}, notes))), beats }));
+      const beats = dedupeLayerIds(options.beats.map((beat: Record<string, any>) => parseOrDescribe(`Invalid beat ${String(beat?.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beat, notes) as Record<string, any>), layers: (beat.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) }))), notes);
+      doc = parseOrDescribe('Invalid film', () => motionDocSchema.parse({ ...mergeProperties(doc, parsePatch(projectPatchSchema, normalizeProjectPatchDialect(options.project ?? {}, notes), notes, 'project')), beats }));
     } else if (operation.startsWith('vector:')) {
       doc = applyVectorCommand(doc, { operation: operation.slice(7) as VectorCommand['operation'], layerIds: targetIds, options });
     } else if (operation === 'patchProject') {
-      doc = mergeProperties(doc, parsePatch(projectPatchSchema, normalizeProjectPatchDialect(resolvePatchArgument(options))));
+      doc = mergeProperties(doc, (reportSiblingKeys(options, notes, 'project'), parsePatch(projectPatchSchema, normalizeProjectPatchDialect(resolvePatchArgument(options), notes), notes, 'project')));
     } else if (operation === 'rejectCurrentAudio') {
       doc.audio.usageHistory = [...(doc.audio.usageHistory ?? []), { ...(doc.audio.openverseMusicUrl ? { url: doc.audio.openverseMusicUrl } : { preset: doc.audio.musicBed }), rejected: true }].slice(-80);
     } else if (operation === 'patchBeat') {
@@ -311,7 +345,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       if (!isPlainObject(resolved)) throw new Error('Supply a property patch object.');
       const { layers: inlineLayers, ...beatFields } = resolved;
       const upsertLayers = Array.isArray(inlineLayers) ? inlineLayers : resolved !== options && Array.isArray(options.layers) ? options.layers : undefined;
-      const patch = parsePatch(beatPatchSchema, normalizeBeatDialect(beatFields, notes));
+      const patch = parsePatch(beatPatchSchema, normalizeBeatDialect(beatFields, notes), notes, 'beat');
       for (const id of targetIds) {
         const beat = doc.beats.find((item) => item.id === id); if (!beat) throw new Error(`Beat ${id} does not exist. Use createBeat to add it.`);
         Object.assign(beat, mergeProperties(beat, patch));
@@ -354,7 +388,8 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         beat.layers = beat.layers.map((item) => (item.id === layer.id ? parsed : item));
       }
     } else if (operation === 'patchLayer') {
-      const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(resolvePatchArgument(options)));
+      reportSiblingKeys(options, notes, 'layer');
+      const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(resolvePatchArgument(options)), notes, 'layer');
       for (const id of targetIds) {
         const { beat, layer } = findLayer(id);
         beat.layers = beat.layers.map((item) => item.id === layer.id ? parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse(mergeProperties(layer, patch))) : item);
@@ -619,7 +654,35 @@ export function jsonBalancedPrefix(text: string): string | null {
   return null;
 }
 
-export function parseStudioEditOptions(raw: string): { options: Record<string, any>; healed: boolean } {
+/**
+ * A stray `}` or `]` before a sibling key: `"width":2}},"groupId":…` closes the layer one brace early, so
+ * `groupId` lands outside it. The parser reports the position of the key. The closer nearest that position is
+ * removed, and only when exactly `,"key"` sits between the closer and the colon. Bounded; the count is returned.
+ */
+export function repairStrayClosers(text: string, maxRemovals = 40): { text: string; removed: number } | null {
+  let current = text;
+  let removed = 0;
+  for (;;) {
+    try {
+      JSON.parse(current);
+      return removed ? { text: current, removed } : null;
+    } catch (error) {
+      if (removed >= maxRemovals) return null;
+      const match = (error instanceof Error ? error.message : '').match(/position (\d+)/);
+      if (!match) return null;
+      const pos = Number(match[1]);
+      if (current[pos] !== ':') return null;
+      let k = pos - 1;
+      while (k >= 0 && current[k] !== '}' && current[k] !== ']') k -= 1;
+      if (k < 0) return null;
+      if (!/^\s*,\s*"[^"]*"\s*$/.test(current.slice(k + 1, pos))) return null;
+      current = current.slice(0, k) + current.slice(k + 1);
+      removed += 1;
+    }
+  }
+}
+
+export function parseStudioEditOptions(raw: string): { options: Record<string, any>; healed: boolean; strayClosers?: number } {
   const text = String(raw ?? '').trim();
   if (!text) return { options: {}, healed: false };
   try {
@@ -631,6 +694,14 @@ export function parseStudioEditOptions(raw: string): { options: Record<string, a
     const parsed = JSON.parse(healedText);
     if (isPlainObject(parsed)) return { options: parsed as Record<string, any>, healed: true };
   } catch { /* fall through to prefix salvage */ }
+  for (const candidate of [text, healedText]) {
+    const stray = repairStrayClosers(candidate);
+    if (!stray) continue;
+    try {
+      const parsed = JSON.parse(stray.text);
+      if (isPlainObject(parsed)) return { options: parsed as Record<string, any>, healed: true, strayClosers: stray.removed };
+    } catch { /* not repairable this way */ }
+  }
   // Export (10), entry 3: the model stapled ',"expectedBeatCount":9' AFTER the
   // options object's closing brace ("Extra data"). The first balanced object
   // is the real payload — take it and drop the stapled tail.
