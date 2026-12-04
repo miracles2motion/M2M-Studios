@@ -44,6 +44,7 @@ import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { SHEET_PEEK_PX, clampSheetHeight, nearestSheetSnap, sheetSnapHeightPx } from './sheetSnap';
 import { triggerCommandPaletteOpen } from './CommandPaletteModal';
 import { BrandLogo } from './LlmGuideModal';
+import { encodeShareDoc } from './WatchPlayerPage';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 
 const ExportFlightModal = lazy(() =>
@@ -378,6 +379,22 @@ export const StudioEditor: React.FC = () => {
               {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
             </button>
 
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ padding: '5px 9px', fontSize: '11px' }}
+              onClick={() => {
+                const token = encodeShareDoc(activeProject.doc);
+                const url = token.length <= 12000
+                  ? `${window.location.origin}/watch/${activeProject.id}?doc=${token}`
+                  : `${window.location.origin}/watch/${activeProject.id}`;
+                void navigator.clipboard?.writeText(url).catch(() => undefined);
+                navigate(`/watch/${activeProject.id}${token.length <= 12000 ? `?doc=${token}` : ''}`);
+              }}
+              title="Open & copy shareable Watch Link"
+            >
+              Share
+            </button>
             <button
               type="button"
               className="m2m-btn m2m-btn-primary"
