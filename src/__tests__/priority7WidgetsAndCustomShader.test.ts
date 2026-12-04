@@ -8,6 +8,7 @@ import {
 import { decomposeWidgetToLayers } from '../stage/widgets/widgetDecompose';
 import { isRetiredAsset } from '../ops/creationPolicy';
 import { importProjectJson } from '../export/projectJson';
+import { normalizeLayerDialect } from '../ai/studioEdits';
 import { createStudio3DMaterial } from '../stage/three/materials3d';
 import { patchFresnelGlassFragment, patchFresnelGlassVertex } from '../stage/three/fresnelGlass';
 import { patchDeformVertex } from '../stage/three/deform3d';
@@ -312,5 +313,29 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     const stemMesh = group.getObjectByName('group3d-part-stem')?.children[0] as THREE.Mesh;
     expect(domeMesh.geometry.type).toBe('LatheGeometry');
     expect(stemMesh.geometry.type).toBe('TubeGeometry');
+  });
+
+  it('heals nested assembly3d objects, missing part ids, color alias, emissiveIntensity, and degree phaseStep in normalizeLayerDialect', () => {
+    const normalized = normalizeLayerDialect({
+      id: 'healed-group',
+      kind: 'model3d',
+      assembly3d: {
+        kind: 'Group3D',
+        parts3d: [
+          {
+            color: '#00F5D4',
+            emissiveIntensity: 2.5,
+            tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }],
+            radialArray: { count: 8, radius: 0.4, phaseStep: 45 },
+          },
+        ],
+      },
+    });
+    const parsed = stageLayerSchema.parse(normalized);
+    expect(parsed.assembly3d).toBe('Group3D');
+    expect(parsed.parts3d?.[0].id).toBe('part-1');
+    expect(parsed.parts3d?.[0].primitiveColor).toBe('#00F5D4');
+    expect(parsed.parts3d?.[0].emissiveIntensity).toBe(2);
+    expect(parsed.parts3d?.[0].radialArray?.phaseStep).toBeCloseTo(Math.PI / 4, 4);
   });
 });

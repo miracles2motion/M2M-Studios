@@ -113,6 +113,31 @@ export function normalizeLayerDialect(value: unknown): unknown {
   if (typeof layer.x === 'number' && Number.isFinite(layer.x)) layer.x = clampNumber(layer.x, -30, 130);
   if (typeof layer.y === 'number' && Number.isFinite(layer.y)) layer.y = clampNumber(layer.y, -30, 130);
   if (typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)) layer.opacity = clampNumber(layer.opacity, 0, 1);
+  // Models sometimes nest parts3d inside assembly3d: { kind: "Group3D", parts3d: [...] } or omit part id / use degrees for phaseStep.
+  if (isPlainObject(layer.assembly3d)) {
+    const wrapped = layer.assembly3d;
+    if (layer.parts3d === undefined && Array.isArray(wrapped.parts3d)) layer.parts3d = wrapped.parts3d;
+    if (layer.partTemplates3d === undefined && isPlainObject(wrapped.partTemplates3d)) layer.partTemplates3d = wrapped.partTemplates3d;
+    layer.assembly3d = typeof wrapped.kind === 'string' ? wrapped.kind : 'Group3D';
+  }
+  if (Array.isArray(layer.parts3d)) {
+    layer.parts3d = layer.parts3d.map((rawPart: unknown, idx: number) => {
+      if (!isPlainObject(rawPart)) return rawPart;
+      const p: Record<string, any> = { ...rawPart };
+      if (typeof p.id !== 'string' || !p.id.trim()) p.id = `part-${idx + 1}`;
+      if (p.primitiveColor === undefined && typeof p.color === 'string') p.primitiveColor = p.color;
+      delete p.color;
+      if (typeof p.emissiveIntensity === 'number' && Number.isFinite(p.emissiveIntensity)) {
+        p.emissiveIntensity = clampNumber(p.emissiveIntensity, 0, 2);
+      }
+      if (isPlainObject(p.radialArray) && typeof p.radialArray.phaseStep === 'number' && Number.isFinite(p.radialArray.phaseStep)) {
+        const ra = { ...p.radialArray };
+        if (Math.abs(ra.phaseStep) > 6.2832) ra.phaseStep = clampNumber((ra.phaseStep * Math.PI) / 180, -6.2832, 6.2832);
+        p.radialArray = ra;
+      }
+      return p;
+    });
+  }
   // Models wrap text colors as objects: customColor: {"color":"#hex"} or {"colorTone":"custom","color":"#hex"}.
   if (isPlainObject(layer.customColor) && typeof layer.customColor.colorTone === 'string' && ['primary', 'secondary', 'accent', 'custom'].includes(layer.customColor.colorTone) && layer.colorTone === undefined) layer.colorTone = layer.customColor.colorTone;
   if (layer.customColor !== undefined && typeof layer.customColor !== 'string' && layer.colorTone === undefined && unwrapColorString(layer.customColor) !== undefined) layer.colorTone = 'custom';
