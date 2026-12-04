@@ -173,10 +173,10 @@ describe('deform wiring and budget', () => {
     expect(a).not.toBe(b);
   });
 
-  it('deform on a non-plane shape is ignored by the renderer (no hook, no patch)', () => {
+  it('deform on non-plane shapes also attaches the deform update hook', () => {
     const sphere = stageLayerSchema.parse({ id: 's', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'sphere', deform3d: { bend: 0.9 } });
     const group = buildProceduralForegroundGroup(sphere);
-    expect(group.userData.update).toBeUndefined();
+    expect(typeof group.userData.update).toBe('function');
   });
 
   it('geometryBox reports the plane extent in local space', () => {

@@ -444,8 +444,8 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   if (layer.assembly3d === 'Primitive3D') {
     const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius);
     const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
-    // World engine Phase H: deform applies to plane panels only (the normal approximation holds for a plane).
-    const deform = layer.primitiveShape === 'plane' && isDeformActive(layer.deform3d)
+    // World engine Phase H + V2: deform3d applies across all Primitive3D shapes, Lathe3D, Tube3D, CSG3D, and Extrude3D.
+    const deform = isDeformActive(layer.deform3d)
       ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
       : null;
     if (deform) root.userData.update = (timeSec: number) => deform.update(timeSec);
@@ -487,8 +487,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
       return root;
     }
     const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
-    // World engine Phase H: deform on Extrude3D, after cap subdivision (see buildExtrudeGeometry).
-    const deform = layer.assembly3d === 'Extrude3D' && isDeformActive(layer.deform3d)
+    const deform = isDeformActive(layer.deform3d)
       ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
       : null;
     if (deform) root.userData.update = (timeSec: number) => deform.update(timeSec);

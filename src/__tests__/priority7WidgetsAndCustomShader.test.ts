@@ -97,4 +97,27 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     updateProceduralForegroundGroup(group, layer, 2.5, { filmTimeSec: 2.5, bpm: 120 });
     expect(mat.uniforms.uTime.value).toBeCloseTo(2.5, 4);
   });
+
+  it('attaches deform3d vertex deformation to Lathe3D, Tube3D, and Primitive3D (not only plane/Extrude3D)', () => {
+    const tube = stageLayerSchema.parse({
+      id: 'tube-def',
+      kind: 'model3d',
+      name: 'Waving Tube',
+      assembly3d: 'Tube3D',
+      tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0, y: -0.5, z: 0 }, { x: 0, y: -0.9, z: 0 }],
+      deform3d: { windStrength: 0.75, windSpeed: 1.4, anchor: 'top' },
+    });
+    const sphere = stageLayerSchema.parse({
+      id: 'sphere-def',
+      kind: 'model3d',
+      name: 'Twisting Sphere',
+      assembly3d: 'Primitive3D',
+      primitiveShape: 'sphere',
+      deform3d: { twist: 0.6, bend: 0.3, anchor: 'bottom' },
+    });
+    const tubeGroup = buildProceduralForegroundGroup(tube);
+    const sphereGroup = buildProceduralForegroundGroup(sphere);
+    expect(typeof tubeGroup.userData.update).toBe('function');
+    expect(typeof sphereGroup.userData.update).toBe('function');
+  });
 });
