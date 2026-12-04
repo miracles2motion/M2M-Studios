@@ -162,9 +162,10 @@ describe('small-model guide vocabulary matches the schema', () => {
   });
 
   it('its scene list is the engine scene list, and each shipped scene is named', () => {
-    const line = small.split('\n').find((l) => l.startsWith('SHIPPED SCENES')) ?? '';
-    const next = small.split('\n')[small.split('\n').indexOf(line) + 1];
-    expect(next.split(/\s+/).sort()).toEqual([...SCENES].sort());
+    const line = small.split(/\r?\n/).find((l) => l.startsWith('SHIPPED SCENES')) ?? '';
+    const lines = small.split(/\r?\n/);
+    const next = lines[lines.indexOf(line) + 1] ?? '';
+    expect(next.trim().split(/\s+/).sort()).toEqual([...SCENES].sort());
   });
 
   it('its safe band is at least as strict as the core guide (x 10-90, y 14-78)', () => {

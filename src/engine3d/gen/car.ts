@@ -103,7 +103,10 @@ function wheelParts(radius: number, seg: number): { tyre: THREE.BufferGeometry; 
     spoke.translate(0, 0, 0.02);
     parts.push(spoke);
   }
-  const rim = mergeGeometries(parts.map((g) => g.toNonIndexed()), false) ?? parts[0];
+  const nonIndexed = parts.map((g) => g.toNonIndexed());
+  const rim = mergeGeometries(nonIndexed, false) ?? nonIndexed[0];
+  for (const g of parts) g.dispose();
+  for (const g of nonIndexed) if (g !== rim) g.dispose();
   return { tyre, rim };
 }
 
@@ -147,11 +150,16 @@ export function buildCar(p: CarParams, tier: Tier, material: (hex: string) => TH
   const rimMesh = new THREE.InstancedMesh(rim, material('#CBD5E1'), 4);
   tyreMesh.name = 'car-tyres';
   rimMesh.name = 'car-rims';
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  const wheelPos = new THREE.Vector3();
+  const unitScale = new THREE.Vector3(1, 1, 1);
   const place = (angle: number) => {
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle);
+    q.setFromAxisAngle(zAxis, angle);
     for (let i = 0; i < 4; i++) {
-      m.compose(new THREE.Vector3(wheelX[i], rw, wheelZ[i]), q, new THREE.Vector3(1, 1, 1));
+      wheelPos.set(wheelX[i], rw, wheelZ[i]);
+      m.compose(wheelPos, q, unitScale);
       tyreMesh.setMatrixAt(i, m);
       rimMesh.setMatrixAt(i, m);
     }
@@ -234,6 +242,13 @@ export function carBudget(kind: CarKind, tier: Tier): { tris: number; instances:
     if ((m as THREE.InstancedMesh).isInstancedMesh) { tris += per * (m as THREE.InstancedMesh).count; instances += (m as THREE.InstancedMesh).count; } else tris += per;
   });
   const budget = { tris: Math.ceil(tris * 1.02), instances, drawCalls };
+  object.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.geometry.dispose();
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mat of mats) mat.dispose();
+  });
   budgetCache.set(key, budget);
   return budget;
 }

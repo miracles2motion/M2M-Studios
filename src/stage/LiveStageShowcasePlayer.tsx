@@ -1,21 +1,27 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { computeEffectivePlaybackDurationSec } from '../audio/eventsBus';
 import { useLiveStudioAudioSync } from '../audio/liveStudioAudioPlayer';
 import {
-  aspectRatioValue,
   normalizeMotionDoc,
   resolvePixelDimensions,
   type MotionDoc,
 } from '../types/motionDoc';
 import { posterizeTime } from './physics';
-import { evaluateMotionLayer } from './motionEvaluator';
-import { evaluateCameraMove, focalToPerspectivePx } from './cameraEvaluator';
+import { evaluateCameraMove, focalToPerspectivePx, evaluateFocusDistance, cameraFocusBlur } from './cameraEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from './stageContrast';
-import { computeLayerEntranceTransform, StageLayerVisual } from './StageViewport';
-import { ThreeVolumetricStage } from './three/ThreeVolumetricStage';
-import { computeBeatTransitionStyle } from './transitions';
+import { bakeLayerPoseForMorph, PassiveStageLayerView } from './StageViewport';
+import { globalLayersForBeat } from './globalLayers';
+import { interpolateMorphedLayer, resolveDualBeatComposition, transitionParamsToCss } from './transitions';
+import { PostFxOverlay } from './PostFxOverlay';
+import { resolvePostFx } from './postFx2d';
+import { getChromeTierProfile, resolveChromePerfTier } from './chromePerfTier';
+import { resolveAudioLevelAt } from '../audio/audioReactiveLevels';
+
+const ThreeVolumetricStage = lazy(() =>
+  import('./three/ThreeVolumetricStage').then((m) => ({ default: m.ThreeVolumetricStage }))
+);
 
 interface LiveStageShowcasePlayerProps {
   doc: MotionDoc;
@@ -120,11 +126,21 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
     }
   }
 
-  const currentBeat = doc.beats[beatIndex] ?? doc.beats[0];
-  const localSec = Math.max(0, evalTimeSec - (beatStarts[beatIndex] ?? 0));
-  const localProgress = Math.min(1, localSec / Math.max(0.1, currentBeat.durationSec));
+  const dualComp = resolveDualBeatComposition(doc, evalTimeSec);
+  const currentBeat = dualComp.activeBeat;
+  const localSec = dualComp.localSec;
+  const localProgress = dualComp.localProgress;
+  beatIndex = dualComp.activeBeatIndex;
+
   const effectiveBeatDoc = resolveBeatEffectiveDoc(doc, currentBeat);
   const palette = resolveAccessibleStagePalette(doc, currentBeat);
+  const globalOverlays = globalLayersForBeat(doc, beatIndex);
+  const belowGlobalLayers = [...globalOverlays.below].sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+  const aboveGlobalLayers = [...globalOverlays.above].sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+  const sortedBeatLayers = [...currentBeat.layers]
+    .filter((l) => !dualComp.suppressedIncomingIds.has(l.id))
+    .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+  const audioLevel = resolveAudioLevelAt(doc)(evalTimeSec);
 
   const dims = resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier);
   const aspect = dims.width / dims.height;
@@ -150,13 +166,12 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
     (effectiveBeatDoc.background.family === 'threeWorld' ||
       currentBeat.layers.some((l) => l.kind === 'model3d'));
 
-  const prevBeat = beatIndex > 0 ? doc.beats[beatIndex - 1] : null;
-  const transitionFrame = computeBeatTransitionStyle(
-    prevBeat ? prevBeat.transitionOut : null,
-    beatIndex < doc.beats.length - 1 ? currentBeat.transitionOut : null,
-    localSec,
-    currentBeat.durationSec
-  );
+  const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm, 900);
+  const transitionFrame = transitionParamsToCss(dualComp.incomingParams, camFocalPx);
+  const outgoingTransitionStyle = dualComp.outgoingParams
+    ? transitionParamsToCss(dualComp.outgoingParams, camFocalPx)
+    : null;
+  const chromeTierProfile = getChromeTierProfile(resolveChromePerfTier());
 
   const driftProgress = localProgress - 0.5;
   const camPitch = currentBeat.camera.pitchX + driftProgress * 1.4;
@@ -164,6 +179,10 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
   const camRoll = currentBeat.camera.rollZ;
   const camZoom = currentBeat.camera.zoom + localProgress * 0.018;
   const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
+  const camFocus = cameraFocusBlur({
+    ...currentBeat,
+    camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) },
+  });
 
   const jumpToBeat = (idx: number) => {
     const targetStart = beatStarts[idx] ?? 0;
@@ -296,31 +315,60 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
               transform: `scale(${scaleFactor.toFixed(4)})`,
             }}
           >
-            <StageBackgroundRenderer
-              doc={effectiveBeatDoc}
-              palette={palette}
-              timeSec={evalTimeSec}
-              beatIndex={beatIndex}
-              width={virtualW}
-              height={virtualH}
-            />
-
-            {hasVolumetric3D && (
-              <ThreeVolumetricStage
+            {!(hasVolumetric3D && effectiveBeatDoc.background.family === 'threeWorld') ? (
+              <StageBackgroundRenderer
                 doc={effectiveBeatDoc}
-                beat={currentBeat}
                 palette={palette}
                 timeSec={evalTimeSec}
-                localSec={localSec}
-                localProgress={localProgress}
-                isPlaying={isPlaying}
-                camPitchDeg={camPitch}
-                camYawDeg={camYaw}
-                camRollDeg={camRoll}
-                camZoom={camZoom}
+                beatIndex={beatIndex}
                 width={virtualW}
                 height={virtualH}
               />
+            ) : (
+              <div style={{ position: 'absolute', inset: 0, background: palette.bgGradient, pointerEvents: 'none' }} />
+            )}
+
+            {hasVolumetric3D && (
+              <Suspense fallback={null}>
+                <ThreeVolumetricStage
+                  doc={effectiveBeatDoc}
+                  beat={currentBeat}
+                  palette={palette}
+                  timeSec={evalTimeSec}
+                  localSec={localSec}
+                  localProgress={localProgress}
+                  isPlaying={isPlaying}
+                  camPitchDeg={camPitch}
+                  camYawDeg={camYaw}
+                  camRollDeg={camRoll}
+                  camZoom={camZoom}
+                  width={virtualW}
+                  height={virtualH}
+                />
+              </Suspense>
+            )}
+
+            {/* Persistent Below-Beat Global Overlays */}
+            {belowGlobalLayers.length > 0 && (
+              <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
+                {belowGlobalLayers.map((gLayer) => (
+                  <PassiveStageLayerView
+                    key={gLayer.id}
+                    layer={gLayer}
+                    beat={currentBeat}
+                    doc={effectiveBeatDoc}
+                    siblings={belowGlobalLayers}
+                    palette={palette}
+                    mu={mu}
+                    localTimeSec={localSec}
+                    localProgress={localProgress}
+                    isPlaying={isPlaying}
+                    audioLevel={audioLevel}
+                    webGlActive={hasVolumetric3D}
+                    zIndex={2}
+                  />
+                ))}
+              </div>
             )}
 
             {/* 2.5D Camera Perspective & Foreground Kinetic Scene Graph */}
@@ -328,68 +376,167 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
               style={{
                 position: 'absolute',
                 inset: 0,
-                perspective: '1100px',
+                perspective: `${focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, 900)}px`,
                 transformStyle: 'preserve-3d',
-                ...transitionFrame.containerStyle,
+                filter: camFocus.foregroundBlurPx > 0.4 ? `blur(${camFocus.foregroundBlurPx}px)` : undefined,
+                zIndex: 5,
               }}
             >
+              {dualComp.outgoingBeat && outgoingTransitionStyle && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    transformStyle: 'preserve-3d',
+                    pointerEvents: 'none',
+                    ...outgoingTransitionStyle.containerStyle,
+                  }}
+                >
+                  {[...dualComp.outgoingBeat.layers]
+                    .filter(
+                      (l) =>
+                        !dualComp.suppressedOutgoingIds.has(l.id) &&
+                        (l.kind !== 'model3d' || !hasVolumetric3D)
+                    )
+                    .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+                    .map((outLayer) => (
+                      <PassiveStageLayerView
+                        key={`out-${dualComp.outgoingBeat!.id}-${outLayer.id}`}
+                        layer={outLayer}
+                        beat={dualComp.outgoingBeat!}
+                        doc={resolveBeatEffectiveDoc(doc, dualComp.outgoingBeat!)}
+                        siblings={dualComp.outgoingBeat!.layers}
+                        palette={resolveAccessibleStagePalette(doc, dualComp.outgoingBeat!)}
+                        mu={mu}
+                        localTimeSec={dualComp.outgoingLocalSec}
+                        localProgress={1}
+                        isPlaying={isPlaying}
+                        audioLevel={audioLevel}
+                        webGlActive={hasVolumetric3D}
+                      />
+                    ))}
+                </div>
+              )}
+
               <div
                 style={{
                   position: 'absolute',
                   inset: 0,
                   transformStyle: 'preserve-3d',
-                  transform: `perspective(${focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, 900)}px) translate(${camMoveFrame.txPct.toFixed(2)}%, ${camMoveFrame.tyPct.toFixed(2)}%) scale(${(camZoom * camMoveFrame.scaleMul).toFixed(3)}) rotateX(${(camPitch * 0.28).toFixed(2)}deg) rotateY(${(camYaw * 0.28 + camMoveFrame.rotYAddDeg).toFixed(2)}deg) rotateZ(${camRoll.toFixed(2)}deg)`,
+                  ...transitionFrame.containerStyle,
                 }}
               >
-                {currentBeat.layers
-                  .filter((l) => l.kind !== 'model3d' || !hasVolumetric3D)
-                  .map((layer) => {
-                    const motionLayer = evaluateMotionLayer(layer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
-                    const ent = computeLayerEntranceTransform(
-                      motionLayer,
-                      localSec,
-                      isPlaying,
-                      currentBeat.durationSec
-                    );
-                    const mt = layer.motionTarget;
-                    const driftX = mt ? mt.dxPct * localProgress : 0;
-                    const driftY = mt ? mt.dyPct * localProgress : 0;
-                    const driftScale = mt ? 1 + mt.dScale * localProgress : 1;
-                    const driftRot = mt ? mt.dRotDeg * localProgress : 0;
-
-                    return (
-                      <div
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    transformStyle: 'preserve-3d',
+                    transform: `translate(${camMoveFrame.txPct.toFixed(2)}%, ${camMoveFrame.tyPct.toFixed(2)}%) scale(${(camZoom * camMoveFrame.scaleMul).toFixed(3)}) rotateX(${(camPitch * 0.28).toFixed(2)}deg) rotateY(${(camYaw * 0.28 + camMoveFrame.rotYAddDeg).toFixed(2)}deg) rotateZ(${camRoll.toFixed(2)}deg)`,
+                  }}
+                >
+                  {sortedBeatLayers
+                    .filter((l) => l.kind !== 'model3d' || !hasVolumetric3D)
+                    .map((layer) => (
+                      <PassiveStageLayerView
                         key={layer.id}
-                        style={{
-                          position: 'absolute',
-                          left: `${motionLayer.x + driftX}%`,
-                          top: `${motionLayer.y + driftY}%`,
-                          width: `${motionLayer.widthPct}%`,
-                          opacity: ent.opacity,
-                          filter: ent.blurPx > 0.15 ? `blur(${ent.blurPx.toFixed(1)}px)` : undefined,
-                          clipPath:
-                            ent.clipInsetPct > 0.2
-                              ? `inset(0 0 ${ent.clipInsetPct.toFixed(1)}% 0)`
-                              : undefined,
-                          transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${layer.z}px) scale(${(motionLayer.scale * ent.scaleMul * driftScale).toFixed(3)}) rotate(${(motionLayer.rotationDeg + ent.rotAddDeg + driftRot).toFixed(2)}deg)`,
-                          pointerEvents: 'none',
-                        }}
-                      >
-                        <StageLayerVisual
-                          layer={motionLayer}
-                          doc={effectiveBeatDoc}
-                          palette={palette}
-                          mu={mu}
-                          localTimeSec={localSec}
-                          localProgress={localProgress}
-                          isPlaying={isPlaying}
-                          isEditing={false}
-                        />
-                      </div>
+                        layer={layer}
+                        beat={currentBeat}
+                        doc={effectiveBeatDoc}
+                        siblings={currentBeat.layers}
+                        palette={palette}
+                        mu={mu}
+                        localTimeSec={localSec}
+                        localProgress={localProgress}
+                        isPlaying={isPlaying}
+                        audioLevel={audioLevel}
+                        webGlActive={hasVolumetric3D}
+                      />
+                    ))}
+                </div>
+              </div>
+
+              {dualComp.outgoingBeat && dualComp.morphPairs.length > 0 && (
+                <div style={{ position: 'absolute', inset: 0, transformStyle: 'preserve-3d', pointerEvents: 'none' }}>
+                  {dualComp.morphPairs.map((pair) => {
+                    const outDoc = resolveBeatEffectiveDoc(doc, dualComp.outgoingBeat!);
+                    const bakedOut = bakeLayerPoseForMorph(
+                      pair.outgoingLayer,
+                      dualComp.outgoingBeat!,
+                      outDoc,
+                      dualComp.outgoingLocalSec,
+                      audioLevel
+                    );
+                    const bakedIn = bakeLayerPoseForMorph(pair.incomingLayer, currentBeat, effectiveBeatDoc, localSec, audioLevel);
+                    const morphed = interpolateMorphedLayer(bakedOut, bakedIn, dualComp.transitionProgress);
+                    return (
+                      <PassiveStageLayerView
+                        key={`morph-${pair.morphKey}`}
+                        layer={morphed}
+                        beat={currentBeat}
+                        doc={effectiveBeatDoc}
+                        siblings={currentBeat.layers}
+                        palette={palette}
+                        mu={mu}
+                        localTimeSec={localSec}
+                        localProgress={localProgress}
+                        isPlaying={isPlaying}
+                        audioLevel={audioLevel}
+                        webGlActive={hasVolumetric3D}
+                        alreadyEvaluated
+                        zIndex={26}
+                      />
                     );
                   })}
-              </div>
+                </div>
+              )}
             </div>
+
+            {aboveGlobalLayers.length > 0 && (
+              <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 41 }}>
+                {aboveGlobalLayers.map((gLayer) => (
+                  <PassiveStageLayerView
+                    key={gLayer.id}
+                    layer={gLayer}
+                    beat={currentBeat}
+                    doc={effectiveBeatDoc}
+                    siblings={aboveGlobalLayers}
+                    palette={palette}
+                    mu={mu}
+                    localTimeSec={localSec}
+                    localProgress={localProgress}
+                    isPlaying={isPlaying}
+                    audioLevel={audioLevel}
+                    webGlActive={hasVolumetric3D}
+                    zIndex={41}
+                  />
+                ))}
+              </div>
+            )}
+
+            {dualComp.floodProgress > 0.01 && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  width: `${Math.hypot(virtualW, virtualH) * 1.15}px`,
+                  height: `${Math.hypot(virtualW, virtualH) * 1.15}px`,
+                  borderRadius: '50%',
+                  background: palette.fgAccent,
+                  transform: `translate(-50%, -50%) scale(${dualComp.floodProgress.toFixed(3)})`,
+                  opacity: 0.88,
+                  pointerEvents: 'none',
+                  zIndex: 41,
+                }}
+              />
+            )}
+
+            <PostFxOverlay
+              postFx={resolvePostFx(effectiveBeatDoc.background.postFx)}
+              timeSec={evalTimeSec}
+              disableBloom={!chromeTierProfile.cssBloom}
+              zIndexBase={43}
+            />
           </div>
         </div>
       </div>

@@ -22,6 +22,25 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
   const [boxW, setBoxW] = useState(320);
   const [hoverPlaying, setHoverPlaying] = useState(false);
   const [simTime, setSimTime] = useState(1.1);
+  const [hasEnteredView, setHasEnteredView] = useState(
+    () => typeof IntersectionObserver === 'undefined'
+  );
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || hasEnteredView || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setHasEnteredView(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '200px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasEnteredView]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -148,16 +167,18 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
             transform: `scale(${scaleFactor.toFixed(4)})`,
           }}
         >
-          <StageBackgroundRenderer
-            doc={effectiveDoc}
-            palette={palette}
-            timeSec={simTime}
-            beatIndex={beatIdx}
-            width={virtualW}
-            height={virtualH}
-          />
+          {hasEnteredView && (
+            <StageBackgroundRenderer
+              doc={effectiveDoc}
+              palette={palette}
+              timeSec={simTime}
+              beatIndex={beatIdx}
+              width={virtualW}
+              height={virtualH}
+            />
+          )}
 
-          {activeBeat.layers.length === 0 ? (
+          {hasEnteredView && (activeBeat.layers.length === 0 ? (
             <div
               style={{
                 position: 'absolute',
@@ -201,7 +222,7 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
               </div>
               );
             })
-          )}
+          ))}
         </div>
       </div>
 

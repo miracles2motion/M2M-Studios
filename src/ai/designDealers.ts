@@ -222,32 +222,53 @@ const STYLE_PAINT: Record<string, { fill: 'solid' | 'none'; strokeWidth: number 
 
 /**
  * Compound illustration dealer: a grouped, labeled multi-part illustration in
- * the brief's named style — never loose primitive soup. Deterministic per seed.
+ * the brief's named style using smooth Bezier paths + layered accents — never loose primitive soup.
  */
 export function dealIllustration(brief: CreativeBrief, beatId: string, label: string, beatIndex: number): Record<string, unknown>[] {
   const pack = packForBrief(brief);
   const style = STYLE_PAINT[brief.illustrationStyle] ?? STYLE_PAINT['flat-spot'];
   const rng = seededRng(hashSeed(`${brief.seed}:illustration:${beatIndex}`));
   const groupId = `deal-${beatId}`;
-  const primitives = ['circle', 'star', 'arc', 'wave', 'ring', 'triangle'];
-  const main = primitives[Math.floor(rng() * 3)];
-  const accentShape = primitives[3 + Math.floor(rng() * 3)];
-  const base = (id: string, name: string, vectorPrimitive: string, x: number, y: number, widthPct: number, color: string, z: number, stroke = false) => ({
+  const curveVariants = [
+    'M 12 72 C 28 24, 52 24, 88 52 C 70 78, 36 86, 12 72 Z',
+    'M 16 64 C 24 20, 68 18, 84 48 C 72 78, 34 82, 16 64 Z',
+    'M 18 52 C 30 16, 70 16, 82 52 C 70 86, 30 86, 18 52 Z',
+  ];
+  const sweepVariants = [
+    'M 10 68 Q 48 16 90 36',
+    'M 12 40 C 36 14, 64 82, 88 30',
+    'M 14 74 Q 52 24 86 58',
+  ];
+  const organicPath = curveVariants[Math.floor(rng() * curveVariants.length)];
+  const sweepPath = sweepVariants[Math.floor(rng() * sweepVariants.length)];
+  const base = (
+    id: string,
+    name: string,
+    vectorPrimitive: string,
+    x: number,
+    y: number,
+    widthPct: number,
+    color: string,
+    z: number,
+    stroke = false,
+    vectorPathData?: string
+  ) => ({
     id, kind: 'vector', name, vectorPrimitive, x, y, z, widthPct, groupId, entrance: 'none',
+    ...(vectorPathData ? { vectorPathData } : {}),
     vectorFill: { kind: stroke ? 'none' : style.fill, color: style.fill === 'none' && !stroke ? 'none' : color },
     vectorStroke: { kind: stroke || style.strokeWidth ? 'solid' : 'none', color: brief.palette.ink },
-    vectorStrokeWidth: stroke ? 2 : style.strokeWidth,
+    vectorStrokeWidth: stroke ? 2.4 : style.strokeWidth,
   });
   return [
-    base(`${beatId}-art-main`, `${label} motif`, main, 50, 46, 30, brief.palette.accent, 4),
-    base(`${beatId}-art-accent`, `${label} accent`, accentShape, 63, 34, 14, brief.palette.secondary, 5),
-    base(`${beatId}-art-ring`, `${label} ring`, 'ring', 38, 58, 16, brief.palette.secondary, 3, true),
+    base(`${beatId}-art-main`, `${label} organic form`, 'path', 50, 46, 32, brief.palette.accent, 4, false, organicPath),
+    base(`${beatId}-art-sweep`, `${label} motion arc`, 'path', 52, 44, 38, brief.palette.secondary, 5, true, sweepPath),
+    base(`${beatId}-art-ring`, `${label} orbit ring`, 'ring', 38, 56, 18, brief.palette.secondary, 3, true),
     {
-      id: `${beatId}-art-label`, kind: 'text', name: label, text: label.toUpperCase(), x: 50, y: 66, z: 6, widthPct: 40,
+      id: `${beatId}-art-label`, kind: 'text', name: label, text: label.toUpperCase(), x: 50, y: 68, z: 6, widthPct: 40,
       fontSizeMu: 2.2, fontWeight: 600, colorTone: 'secondary', align: 'center', entrance: 'none', groupId,
     },
     ...(pack.id === 'ceramics-handmade' || brief.illustrationStyle === 'halftone-line'
-      ? [0, 1, 2].map((i) => base(`${beatId}-art-dot-${i}`, `${label} tone dot`, 'circle', 34 + i * 6, 30 + (i % 2) * 4, 8, brief.palette.accent, 4))
+      ? [0, 1, 2].map((i) => base(`${beatId}-art-dot-${i}`, `${label} tone dot`, 'circle', 34 + i * 6, 30 + (i % 2) * 4, 7, brief.palette.accent, 4))
       : []),
   ];
 }
@@ -289,7 +310,7 @@ export function scoreDesign(doc: MotionDoc, brief?: CreativeBrief): DesignScore 
     const sizes = new Set(beat.layers.filter((layer) => layer.kind === 'text').map((layer) => Math.round((layer.fontSizeMu ?? 3) * 2) / 2));
     if (sizes.size >= 2) typeOk++;
     if (brief) shells.add(dealCompositionShell(brief, beat.role, index));
-    moods.add(doc.background.stageMood);
+    moods.add(beat.backgroundOverride?.enabled ? `${beat.backgroundOverride.stageMood}:${beat.backgroundOverride.preset}` : `${doc.background.stageMood}:${doc.background.preset}`);
     if (beat.layers.some((layer) => layer.motionKeyframes?.length || layer.motionModifiers?.length || layer.pathMotion || layer.pathMorph)) motionBeats++;
     copyIssues += lintCopy([beat.headline ?? '', ...(beat.layers.filter((l) => l.kind === 'text').map((l) => l.text ?? ''))]).length;
   }

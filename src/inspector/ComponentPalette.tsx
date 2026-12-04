@@ -53,6 +53,50 @@ export const ComponentPalette: React.FC = () => {
   if (!activeProject) return null;
   const currentBeat =
     activeProject.doc.beats.find((b) => b.id === selectedBeatId) ?? activeProject.doc.beats[0];
+  const componentDefs = activeProject.doc.componentDefinitions ?? [];
+  const selectedSingleLayer = currentBeat.layers.find((l) => l.id === selectedLayerId);
+
+  const handleSaveSelectedAsComponent = () => {
+    if (!selectedSingleLayer) return;
+    const defId = `cmp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    mutateDoc('component_save', `Saved component "${selectedSingleLayer.name}"`, (d) => ({
+      ...d,
+      componentDefinitions: [
+        ...(d.componentDefinitions ?? []),
+        {
+          id: defId,
+          name: selectedSingleLayer.name,
+          layers: [{ ...selectedSingleLayer, id: `${defId}-root` }],
+          updatedAt: Date.now(),
+        },
+      ],
+    }));
+  };
+
+  const handleInsertComponent = (defId: string) => {
+    const def = componentDefs.find((c) => c.id === defId);
+    if (!def) return;
+    mutateDoc('component_insert', `Inserted component "${def.name}"`, (d) => ({
+      ...d,
+      beats: d.beats.map((b) =>
+        b.id === currentBeat.id
+          ? {
+              ...b,
+              componentInstances: [
+                ...(b.componentInstances ?? []),
+                {
+                  id: `inst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+                  componentId: def.id,
+                  x: 50,
+                  y: 50,
+                  scale: 1,
+                },
+              ],
+            }
+          : b
+      ),
+    }));
+  };
 
   const handleAddText = (
     name: string,
@@ -445,6 +489,51 @@ export const ComponentPalette: React.FC = () => {
                     <AlignCenter size={11} /> Centralise
                   </button>
                 )}
+              </div>
+            )}
+          </div>
+
+          <div
+            style={{
+              marginBottom: '8px',
+              padding: '7px 8px',
+              borderRadius: 'var(--m2m-radius-sm)',
+              border: '1px solid var(--m2m-border-subtle)',
+              background: 'var(--m2m-bg-inset)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+              <span className="m2m-label" style={{ margin: 0 }}>
+                REUSABLE COMPONENTS ({componentDefs.length})
+              </span>
+              {selectedSingleLayer && (
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  style={{ height: '22px', padding: '0 7px', fontSize: '10.5px' }}
+                  onClick={handleSaveSelectedAsComponent}
+                >
+                  Save Selected
+                </button>
+              )}
+            </div>
+            {componentDefs.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                {componentDefs.map((def) => (
+                  <button
+                    key={def.id}
+                    type="button"
+                    className="m2m-btn"
+                    style={{ height: '24px', padding: '0 8px', fontSize: '10.5px' }}
+                    onClick={() => handleInsertComponent(def.id)}
+                    title={`Insert instance of ${def.name}`}
+                  >
+                    + {def.name}
+                  </button>
+                ))}
               </div>
             )}
           </div>

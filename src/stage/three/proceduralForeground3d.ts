@@ -15,7 +15,30 @@ import { buildAsset } from '../../engine3d/buildAsset';
 import { addToonOutlines } from './toon3d';
 import { DEFORM_PANEL_SEGMENTS, attachDeform, geometryBox, isDeformActive } from './deform3d';
 import { buildScene } from '../../engine3d/buildScene';
+import { disposeObject3dResources } from './dispose3d';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
+
+interface PreviewTierContext {
+  assetTier: 'low' | 'mid' | 'high';
+  maxSwarmParticles: number;
+  transmission: boolean;
+}
+
+let activePreviewTier: PreviewTierContext | null = null;
+
+/**
+ * Temporarily scopes procedural 3D builds inside live Stage preview to the active
+ * Chrome device tier so low-end laptops stay fast while Export remains untouched.
+ */
+export function withPreview3dTier<T>(ctx: PreviewTierContext, fn: () => T): T {
+  const prev = activePreviewTier;
+  activePreviewTier = ctx;
+  try {
+    return fn();
+  } finally {
+    activePreviewTier = prev;
+  }
+}
 
 const ICON_DRAWINGS: Record<string, { paths: string[]; fill?: boolean }> = {
   'lucide:send': { paths: ['M22 2 11 13', 'M22 2 15 22 11 13 2 9 22 2'] },
@@ -82,7 +105,8 @@ function createPrimitiveSurfaceMaterial(layer: StageLayer, silhouetteState: 'nor
   }
   // Transmission is a physical-material feature. Toon presets ignore it.
   if (material instanceof THREE.MeshPhysicalMaterial) {
-    if (layer.transmission > 0) {
+    const allowTransmission = activePreviewTier ? activePreviewTier.transmission : true;
+    if (layer.transmission > 0 && allowTransmission) {
       material.transmission = layer.transmission;
       material.transparent = true;
       material.opacity = Math.max(0, Math.min(1, layer.opacity));
@@ -293,7 +317,8 @@ function sourcePoint(formation: StageLayer['swarmFormation'], i: number, count: 
 }
 
 function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'): VoxelSwarmData {
-  const count = layer.particleCount;
+  const cap = activePreviewTier?.maxSwarmParticles ?? Infinity;
+  const count = Math.min(layer.particleCount, cap);
   const geometry = particleGeometry(layer.particleShape3d);
   const palette = layer.particlePalette.length ? layer.particlePalette : ['#84CC16', '#8B5CF6'];
   const seed = layer.vectorSeed || 1;
@@ -309,10 +334,11 @@ function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 
     }
     const mesh = new THREE.InstancedMesh(geometry, material, indices.length);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    // Massive swarms skip shadow casting so the frame cost stays predictable.
+    // Massive swarms skip shadow casting and per-frame bounding sphere rebuilds for predictable frame times.
     const massive = count > 300;
     mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001 && !massive;
     mesh.receiveShadow = layer.castShadow3d && !massive;
+    if (massive) mesh.frustumCulled = false;
     mesh.userData.swarmIndices = indices;
     meshes.push({ mesh, indices });
     pivot.add(mesh);
@@ -320,37 +346,40 @@ function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 
   return { count, meshes, shape: layer.particleShape3d, targetShape: layer.swarmTargetShape, formation: layer.swarmFormation, seed };
 }
 
+const _swarmMat = new THREE.Matrix4();
+const _swarmPos = new THREE.Vector3();
+const _swarmQuat = new THREE.Quaternion();
+const _swarmScale = new THREE.Vector3();
+const _swarmEuler = new THREE.Euler();
+
 function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number): void {
   const data = group.userData.voxelSwarm as VoxelSwarmData | undefined;
   if (!data) return;
   const progress = Math.max(0, Math.min(1, layer.formationProgress));
   const mixToTarget = layer.swarmFormation === 'coalesceToTarget';
   const sourceFormation = mixToTarget ? 'wave' : layer.swarmFormation;
-  const matrix = new THREE.Matrix4();
-  const position = new THREE.Vector3();
-  const quaternion = new THREE.Quaternion();
-  const scale = new THREE.Vector3();
-  const euler = new THREE.Euler();
   for (const set of data.meshes) {
-    set.indices.forEach((index, localIndex) => {
+    const indices = set.indices;
+    for (let localIndex = 0; localIndex < indices.length; localIndex++) {
+      const index = indices[localIndex];
       const source = sourcePoint(sourceFormation, index, data.count, timeSec, progress, data.seed);
       const target = targetPoint(data.targetShape, index, data.count, data.seed);
       const mix = mixToTarget ? progress : 0;
-      position.set(
+      _swarmPos.set(
         source[0] + (target[0] - source[0]) * mix,
         source[1] + (target[1] - source[1]) * mix,
         source[2] + (target[2] - source[2]) * mix,
       );
       const baseSize = 0.65 + seededUnit(data.seed, index, 5) * 0.72;
       const wobble = sourceFormation === 'wave' && !mixToTarget ? 0.84 + Math.sin(timeSec * 3.2 + index) * 0.16 : 1;
-      scale.setScalar(baseSize * wobble);
-      euler.set(timeSec * 0.7 + seededUnit(data.seed, index, 6) * Math.PI, timeSec * 0.5, seededUnit(data.seed, index, 7) * Math.PI);
-      quaternion.setFromEuler(euler);
-      matrix.compose(position, quaternion, scale);
-      set.mesh.setMatrixAt(localIndex, matrix);
-    });
+      _swarmScale.setScalar(baseSize * wobble);
+      _swarmEuler.set(timeSec * 0.7 + seededUnit(data.seed, index, 6) * Math.PI, timeSec * 0.5, seededUnit(data.seed, index, 7) * Math.PI);
+      _swarmQuat.setFromEuler(_swarmEuler);
+      _swarmMat.compose(_swarmPos, _swarmQuat, _swarmScale);
+      set.mesh.setMatrixAt(localIndex, _swarmMat);
+    }
     set.mesh.instanceMatrix.needsUpdate = true;
-    set.mesh.computeBoundingSphere();
+    if (data.count <= 300) set.mesh.computeBoundingSphere();
   }
 }
 
@@ -430,7 +459,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     root.userData.proceduralKind = 'VoxelSwarm3D';
   } else if (layer.assembly3d === 'Asset3D') {
     // World engine (Phase A). buildAsset never throws; its lints and budget ride on userData for QA.
-    const built = buildAsset({ asset: layer.asset, params: layer.params, material3d: layer.material3d });
+    const built = buildAsset({ asset: layer.asset, params: layer.params, material3d: layer.material3d, tier: activePreviewTier?.assetTier ?? 'mid' });
     pivot.add(built.object);
     root.userData.proceduralKind = 'Asset3D';
     root.userData.assetLints = built.lints;
@@ -438,7 +467,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     if (built.object.userData.update) root.userData.update = built.object.userData.update;
   } else if (layer.assembly3d === 'Scene3D') {
     // World engine Phase B: scene presets. The build is seeded; time drives wind through root.userData.update.
-    const built = buildScene({ scene: layer.scene, params: layer.params });
+    const built = buildScene({ scene: layer.scene, params: layer.params, tier: activePreviewTier?.assetTier ?? 'mid' });
     pivot.add(built.object);
     root.userData.proceduralKind = 'Scene3D';
     root.userData.assetLints = built.lints;
@@ -475,17 +504,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
 
 /** Dispose only resources owned by a procedural foreground group (never shared env maps). */
 export function disposeProceduralForegroundGroup(group: THREE.Group): void {
-  group.traverse((object) => {
-    const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.geometry.dispose();
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const material of materials) {
-      const map = (material as THREE.MeshBasicMaterial).map;
-      if (map instanceof THREE.CanvasTexture) map.dispose();
-      material.dispose();
-    }
-  });
+  disposeObject3dResources(group);
 }
 
 /**

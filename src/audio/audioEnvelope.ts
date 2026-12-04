@@ -89,6 +89,43 @@ export function audioReactiveScale(level: number, amount: number): number {
   return 1 + a * clamp01(level);
 }
 
+export interface AudioBandEnvelopes {
+  full: AudioEnvelope;
+  bass: AudioEnvelope;
+  transient: AudioEnvelope;
+}
+
+/**
+ * Computes deterministic 3-band envelopes (`full`, `bass` ~180Hz low-pass, `transient` onset energy)
+ * from a mono mix buffer so reactive layers can pulse with kick/bass or transient hits.
+ */
+export function computeAudioBandEnvelopes(samples: Float32Array, sampleRate: number): AudioBandEnvelopes {
+  const full = computeAudioEnvelope(samples, sampleRate);
+  if (samples.length === 0 || sampleRate <= 0) {
+    return { full, bass: full, transient: full };
+  }
+
+  const dt = 1 / sampleRate;
+  const rcBass = 1 / (2 * Math.PI * 180);
+  const alphaBass = dt / (rcBass + dt);
+  const bassSamples = new Float32Array(samples.length);
+  const transSamples = new Float32Array(samples.length);
+
+  let lp = 0;
+  let prev = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const s = Number.isFinite(samples[i]) ? samples[i] : 0;
+    lp += alphaBass * (s - lp);
+    bassSamples[i] = lp;
+    transSamples[i] = Math.abs(s - prev);
+    prev = s;
+  }
+
+  const bass = computeAudioEnvelope(bassSamples, sampleRate, { attack: 0.72, release: 0.2 });
+  const transient = computeAudioEnvelope(transSamples, sampleRate, { windowSec: 0.025, attack: 0.88, release: 0.38 });
+  return { full, bass, transient };
+}
+
 function clamp01(v: number): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
 }

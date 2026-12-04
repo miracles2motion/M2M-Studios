@@ -11,6 +11,7 @@ import {
 } from '../audio/eventsBus';
 import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
+import { expandRigAnchors } from '../export/projectJson';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
 import { repairMotionDoc } from '../ops/autoRepair';
 import { fitDocToSafeZone, transformDocAspectRatio } from '../ops/safeZoneEngine';
@@ -32,6 +33,7 @@ import { layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
   AI_PROVIDER_PRESETS,
+  autoLayoutShrinkReport,
   ensureIntentLedger,
   motionDocSchema,
   normalizeMotionDoc,
@@ -519,6 +521,8 @@ export interface StudioState {
     stepSec?: number
   ) => void;
   setSafeZoneOverlay: (mode: 'none' | 'reels' | 'grid') => void;
+  liveWaveformPeaks: number[];
+  setLiveWaveformPeaks: (peaks: number[]) => void;
 
   // Tabs & Modals
   setDesktopLeftTab: (tab: 'add' | 'director' | 'characters') => void;
@@ -625,6 +629,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   byokProfiles: initialByokState.byokProfiles,
   uiInteractionLog: [],
   renderDiagnostics: [],
+  liveWaveformPeaks: [],
+  setLiveWaveformPeaks: (peaks) => set({ liveWaveformPeaks: peaks }),
 
   setTheme: (mode) => {
     applyThemeVariables(mode);
@@ -818,7 +824,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     };
 
     const saved = await saveProject(record);
-    const list = await listProjects();
+    const prevList = get().projects;
+    const list =
+      prevList.length > 0
+        ? [saved, ...prevList.filter((p) => p.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt)
+        : await listProjects();
     const qa = lintMotionDoc(saved.doc);
     if (request !== navigationRequest) return saved;
     set({
@@ -911,7 +921,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           }).doc;
 
     const saved = await saveProject(record);
-    const list = await listProjects();
+    const prevList = get().projects;
+    const list =
+      prevList.length > 0
+        ? [saved, ...prevList.filter((p) => p.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt)
+        : await listProjects();
     const firstBeat = saved.doc.beats[0];
     const qa = lintMotionDoc(saved.doc);
     if (request !== navigationRequest) return saved;
@@ -1031,10 +1045,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().cancelAgentStageStream();
     const sanitizedRecord: ProjectRecord = {
       ...record,
-      doc: normalizeMotionDoc(motionDocSchema.parse(record.doc)),
+      doc: normalizeMotionDoc(expandRigAnchors(normalizeMotionDoc(motionDocSchema.parse(record.doc)))),
     };
     const saved = await saveProject(sanitizedRecord);
-    const list = await listProjects();
+    const prevList = get().projects;
+    const list =
+      prevList.length > 0
+        ? [saved, ...prevList.filter((p) => p.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt)
+        : await listProjects();
     const firstBeat = saved.doc.beats[0];
     const qa = lintMotionDoc(saved.doc);
     if (request !== navigationRequest) return saved;
@@ -1299,7 +1317,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     const prevSnapshot: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
     const draftClone: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
-    const nextDoc = synchronizeVectorSymbols(normalizeMotionDoc(motionDocSchema.parse(updater(draftClone))), proj.doc);
+    const parsedDraft = motionDocSchema.parse(updater(draftClone));
+    const shrinkWarnings = autoLayoutShrinkReport(parsedDraft);
+    const nextDoc = synchronizeVectorSymbols(normalizeMotionDoc(parsedDraft), proj.doc);
+    if (shrinkWarnings.length > 0) {
+      get().recordUIEvent('autolayout_shrink', { count: shrinkWarnings.length, containers: shrinkWarnings.map((s: { containerName: string }) => s.containerName) });
+    }
     validateNewAuthoring(nextDoc, proj.doc, source === 'user');
     if (source === 'user' && ['accent', 'secondary', 'name', 'customLogoDataUrl', 'customFontDataUrl'].some((key) => nextDoc.brandKit[key as keyof typeof nextDoc.brandKit] !== proj.doc.brandKit[key as keyof typeof proj.doc.brandKit])) nextDoc.brandKit.origin = 'user';
     if (source === 'user' && JSON.stringify(nextDoc.audio) !== JSON.stringify(proj.doc.audio)) {
@@ -1356,7 +1379,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       qaReport: qa,
     });
 
-    void saveProject(updatedProject).then(() => listProjects().then((list) => set({ projects: list })));
+    void saveProject(updatedProject).then((saved) => {
+      set((state) => ({
+        projects: [saved, ...state.projects.filter((p) => p.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt),
+      }));
+    });
     get().recordUIEvent(`doc_${actionName}`, { summary, qaScore: qa.score });
   },
 
@@ -1526,12 +1553,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (JSON.stringify(dragStartDocSnapshot) === JSON.stringify(activeProject.doc)) { set({ dragStartDocSnapshot: null }); return; }
     const validated = motionDocSchema.safeParse(activeProject.doc);
     if (!validated.success) { get().cancelLayerDrag(); set({ vectorError: 'Invalid geometry. The drag was rolled back.' }); return; }
-    const qa = lintMotionDoc(activeProject.doc);
+    const normalizedDoc = synchronizeVectorSymbols(normalizeMotionDoc(validated.data), dragStartDocSnapshot);
+    const qa = lintMotionDoc(normalizedDoc);
     const nextUndo = [...get().undoStack, dragStartDocSnapshot].slice(-MAX_UNDO_STEPS);
     const now = Date.now();
     const updated: ProjectRecord = {
       ...activeProject,
       updatedAt: now,
+      doc: normalizedDoc,
       opLog: [
         ...activeProject.opLog.slice(-99),
         {
@@ -1551,7 +1580,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       redoStack: [],
       qaReport: qa,
     });
-    void saveProject(updated).then(() => listProjects().then((list) => set({ projects: list })));
+    void saveProject(updated).then((saved) => {
+      set((state) => ({
+        projects: [saved, ...state.projects.filter((p) => p.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt),
+      }));
+    });
     get().recordUIEvent('drag_layer_commit', { summary });
   },
 
@@ -1799,7 +1832,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         },
       ],
     };
-    set({ activeProject: updated, undoStack: nextUndo, redoStack: nextRedo, qaReport: qa, editingLayerId: null });
+    const restoredBeat = previousDoc.beats.find((b) => b.id === get().selectedBeatId) ?? previousDoc.beats[0] ?? null;
+    const validLayerIds = new Set((restoredBeat?.layers ?? []).map((l) => l.id));
+    const nextLayerIds = get().selectedLayerIds.filter((id) => validLayerIds.has(id));
+    const nextLayerId = get().selectedLayerId && validLayerIds.has(get().selectedLayerId!) ? get().selectedLayerId : (nextLayerIds[0] ?? null);
+    set({
+      activeProject: updated,
+      undoStack: nextUndo,
+      redoStack: nextRedo,
+      qaReport: qa,
+      editingLayerId: null,
+      selectedBeatId: restoredBeat?.id ?? null,
+      selectedLayerId: nextLayerId,
+      selectedLayerIds: nextLayerIds,
+    });
     void saveProject(updated);
     get().recordUIEvent('undo', { remainingUndo: nextUndo.length });
   },
@@ -1830,7 +1876,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         },
       ],
     };
-    set({ activeProject: updated, undoStack: nextUndo, redoStack: nextRedo, qaReport: qa, editingLayerId: null });
+    const restoredBeat = restoredDoc.beats.find((b) => b.id === get().selectedBeatId) ?? restoredDoc.beats[0] ?? null;
+    const validLayerIds = new Set((restoredBeat?.layers ?? []).map((l) => l.id));
+    const nextLayerIds = get().selectedLayerIds.filter((id) => validLayerIds.has(id));
+    const nextLayerId = get().selectedLayerId && validLayerIds.has(get().selectedLayerId!) ? get().selectedLayerId : (nextLayerIds[0] ?? null);
+    set({
+      activeProject: updated,
+      undoStack: nextUndo,
+      redoStack: nextRedo,
+      qaReport: qa,
+      editingLayerId: null,
+      selectedBeatId: restoredBeat?.id ?? null,
+      selectedLayerId: nextLayerId,
+      selectedLayerIds: nextLayerIds,
+    });
     void saveProject(updated);
     get().recordUIEvent('redo', { remainingRedo: nextRedo.length });
   },
@@ -2514,7 +2573,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!proj) return;
     const updated = { ...proj, assetLibrary: library };
     set({ activeProject: updated });
-    void saveProject(updated).then(() => listProjects().then((list) => set({ projects: list })));
+    void saveProject(updated).then((saved) => {
+      set((state) => ({
+        projects: [saved, ...state.projects.filter((p) => p.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt),
+      }));
+    });
   },
 
   recordAIFlight: (entry, projectId) => {

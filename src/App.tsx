@@ -1,13 +1,14 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { applyThemeVariables } from './design/m2mTokens';
 import { CommandPaletteModal } from './shell/CommandPaletteModal';
 import { LandingPage } from './shell/LandingPage';
 import { LlmGuideModal } from './shell/LlmGuideModal';
-import { ProjectsHub } from './shell/ProjectsHub';
-import { SettingsScreen } from './shell/SettingsScreen';
-import { StudioEditor } from './shell/StudioEditor';
 import { useStudioStore } from './store/studioStore';
+
+const ProjectsHub = lazy(() => import('./shell/ProjectsHub').then((m) => ({ default: m.ProjectsHub })));
+const SettingsScreen = lazy(() => import('./shell/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
+const StudioEditor = lazy(() => import('./shell/StudioEditor').then((m) => ({ default: m.StudioEditor })));
 
 export const App: React.FC = () => {
   const theme = useStudioStore((s) => s.theme);
@@ -18,13 +19,15 @@ export const App: React.FC = () => {
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/projects" element={<ProjectsHub />} />
-        <Route path="/settings" element={<SettingsScreen />} />
-        <Route path="/studio/:id" element={<StudioEditor />} />
-        <Route path="*" element={<Navigate to="/projects" replace />} />
-      </Routes>
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/projects" element={<ProjectsHub />} />
+          <Route path="/settings" element={<SettingsScreen />} />
+          <Route path="/studio/:id" element={<StudioEditor />} />
+          <Route path="*" element={<Navigate to="/projects" replace />} />
+        </Routes>
+      </Suspense>
       <CommandPaletteModal />
       <LlmGuideModal />
     </BrowserRouter>

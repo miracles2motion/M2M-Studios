@@ -305,10 +305,21 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
     out.vectorPathData = morphPathData(layer.vectorPathData, layer.pathMorph.targetPathData, progress, layer.pathMorph.samplePoints);
     out.vectorPrimitive = 'path';
   }
-  // Blueprint Pillar 9: audio-reactive scale. Without audioReactive, or at zero loudness, the factor is exactly 1.
+  // Blueprint Pillar 9 + Milestone 4: audio-reactive modulation across targetChannel.
   const reactiveAmount = layer.audioReactive?.amount ?? 0;
   if (reactiveAmount > 0 && audioLevel > 0) {
-    out.scale = out.scale * audioReactiveScale(audioLevel, reactiveAmount);
+    const channel = layer.audioReactive?.targetChannel ?? 'scale';
+    if (channel === 'y') {
+      out.y = clamp(out.y - reactiveAmount * audioLevel * 12, -30, 130);
+    } else if (channel === 'opacity') {
+      out.opacity = clamp(out.opacity * (1 - reactiveAmount * 0.65 + reactiveAmount * 0.65 * audioLevel), 0, 1);
+    } else if (channel === 'rotationDeg') {
+      out.rotationDeg = clamp(out.rotationDeg + reactiveAmount * audioLevel * 28, -180, 180);
+    } else if (channel === 'vectorStrokeWidth') {
+      out.vectorStrokeWidth = clamp((out.vectorStrokeWidth ?? 2) * (1 + reactiveAmount * audioLevel * 1.5), 0, 24);
+    } else {
+      out.scale = out.scale * audioReactiveScale(audioLevel, reactiveAmount);
+    }
   }
   return out;
 }

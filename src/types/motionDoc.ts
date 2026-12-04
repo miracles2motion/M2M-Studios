@@ -373,6 +373,11 @@ export const rigInstanceSchema = z.object({
   poseId: z.string().max(60).optional(),
   clipId: z.string().max(60).optional(),
   jointAngles: z.record(z.number().min(-360).max(360)).default({}),
+  jointAngles3d: z.record(z.object({
+    x: z.number().min(-360).max(360).default(0),
+    y: z.number().min(-360).max(360).default(0),
+    z: z.number().min(-360).max(360).default(0),
+  })).optional(),
 });
 export type RigInstance = z.infer<typeof rigInstanceSchema>;
 
@@ -672,8 +677,12 @@ export const stageLayerSchema = z.object({
   layoutParentId: z.string().min(1).max(120).optional(),
   /** Derived, not authored: set by normalisation on a container whose children were shrunk to fit. */
   layoutShrunk: z.boolean().optional(),
-  // Blueprint Pillar 9: audio-reactive scale. The layer scales by 1 + amount × loudness of the generated score.
-  audioReactive: z.object({ amount: z.number().min(0).max(0.5) }).optional(),
+  // Blueprint Pillar 9 + Milestone 4: audio-reactive channel modulation (`scale | y | opacity | rotationDeg | vectorStrokeWidth`).
+  audioReactive: z.object({
+    amount: z.number().min(0).max(0.5),
+    band: z.enum(['full', 'bass', 'transient']).default('full').optional(),
+    targetChannel: z.enum(['scale', 'y', 'opacity', 'rotationDeg', 'vectorStrokeWidth']).default('scale').optional(),
+  }).optional(),
   locked: z.boolean().default(false),
   // Optional continuous motion drift / keyframe target across the beat
   motionTarget: z
@@ -937,6 +946,11 @@ export const cameraRigSchema = z.object({
     y: z.number().min(-12).max(12),
     z: z.number().min(-12).max(12),
   })).min(2).max(8).optional(),
+  lookAt: z.object({
+    x: z.number().min(-12).max(12),
+    y: z.number().min(-12).max(12),
+    z: z.number().min(-12).max(12),
+  }).optional(),
   pitchX: z.number().min(-85).max(85).default(0),
   yawY: z.number().min(-360).max(360).default(0),
   rollZ: z.number().min(-45).max(45).default(0),
@@ -1555,7 +1569,10 @@ function resolveBeatAutoLayout(
   for (const container of containers) {
     const current = out.get(container.id) as StageLayer;
     const children = layers.filter((layer) => layer.layoutParentId === container.id && layer.id !== container.id);
-    if (children.length === 0 || !current.autoLayout) continue;
+    if (children.length === 0 || !current.autoLayout) {
+      if (current.layoutShrunk) out.set(container.id, { ...current, layoutShrunk: false });
+      continue;
+    }
     const box = {
       x: current.x,
       y: current.y,
@@ -1573,7 +1590,18 @@ function resolveBeatAutoLayout(
       if (!placed) continue;
       const live = out.get(child.id) as StageLayer;
       // Never write a width below the schema minimum (0.5): an out-of-range layout must not reach the document.
-      out.set(child.id, { ...live, x: roundLayout(placed.x), y: roundLayout(placed.y), widthPct: Math.max(0.5, roundLayout(placed.widthPct)) });
+      const prevH = Math.max(0.5, estimateLayoutHeightPct(live, aspect));
+      const nextHeightScale =
+        placed.heightPct > 0 && Math.abs(placed.heightPct - prevH) > 0.25
+          ? Math.max(0.1, Math.min(3.0, (live.heightScale ?? 1) * (placed.heightPct / prevH)))
+          : live.heightScale;
+      out.set(child.id, {
+        ...live,
+        x: roundLayout(placed.x),
+        y: roundLayout(placed.y),
+        widthPct: Math.max(0.5, roundLayout(placed.widthPct)),
+        heightScale: nextHeightScale,
+      });
     }
   }
   return layers.map((layer) => out.get(layer.id) as StageLayer);
@@ -2026,6 +2054,7 @@ export const m2mProjectExportSchema = z.object({
   implementationPlan: implementationPlanSchema.optional(),
   buildMode: buildModeSchema.optional(),
   createdWith: createdWithSchema.optional(),
+  assetLibrary: z.unknown().optional(),
   projectCreatedAt: z.string().optional(),
   diagnostics: z
     .object({

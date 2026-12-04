@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -27,6 +27,7 @@ import {
   Square,
   Sun,
   Undo2,
+  Users,
   Volume2,
   Bone,
   X,
@@ -43,8 +44,11 @@ import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { SHEET_PEEK_PX, clampSheetHeight, nearestSheetSnap, sheetSnapHeightPx } from './sheetSnap';
 import { triggerCommandPaletteOpen } from './CommandPaletteModal';
 import { BrandLogo } from './LlmGuideModal';
-import { ExportFlightModal } from './ExportFlightModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
+
+const ExportFlightModal = lazy(() =>
+  import('./ExportFlightModal').then((m) => ({ default: m.ExportFlightModal }))
+);
 
 export type StudioViewportMode =
   | 'desktop'
@@ -139,6 +143,7 @@ export const StudioEditor: React.FC = () => {
   const byok = useStudioStore((s) => s.byok);
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const setExportModalOpen = useStudioStore((s) => s.setExportModalOpen);
+  const isExportModalOpen = useStudioStore((s) => s.isExportModalOpen);
 
   const desktopLeftTab = useStudioStore((s) => s.desktopLeftTab);
   const setDesktopLeftTab = useStudioStore((s) => s.setDesktopLeftTab);
@@ -355,7 +360,7 @@ export const StudioEditor: React.FC = () => {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
+                gridTemplateColumns: '1fr 1fr 1fr',
                 gap: '4px',
                 padding: '8px 10px',
                 borderBottom: '1px solid var(--m2m-border-subtle)',
@@ -424,6 +429,7 @@ export const StudioEditor: React.FC = () => {
               {desktopLeftTab === 'add' && <ComponentPalette />}
               {desktopLeftTab === 'add' && <ProjectAssetsPanel />}
               {desktopLeftTab === 'characters' && <CharactersPanel />}
+              {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
                 style={{
                   flex: 1,
@@ -460,7 +466,7 @@ export const StudioEditor: React.FC = () => {
       })()}
 
       <ProviderSettingsModal />
-        <ExportFlightModal />
+        {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
       </div>
     );
   }
@@ -588,7 +594,7 @@ export const StudioEditor: React.FC = () => {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
+                gridTemplateColumns: '1fr 1fr 1fr',
                 gap: '4px',
                 padding: '8px 10px',
                 borderBottom: '1px solid var(--m2m-border-subtle)',
@@ -634,10 +640,31 @@ export const StudioEditor: React.FC = () => {
               >
                 <Bot size={13} /> AI Director
               </button>
+              <button
+                type="button"
+                onClick={() => setDesktopLeftTab('characters')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '5px',
+                  padding: '6px 4px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  border: `1px solid ${desktopLeftTab === 'characters' ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                  background: desktopLeftTab === 'characters' ? 'var(--m2m-accent-soft)' : 'transparent',
+                  color: desktopLeftTab === 'characters' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <Users size={13} /> Characters
+              </button>
             </div>
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
               {desktopLeftTab === 'add' && <ComponentPalette />}
               {desktopLeftTab === 'add' && <ProjectAssetsPanel />}
+              {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
                 style={{
                   flex: 1,
@@ -657,7 +684,7 @@ export const StudioEditor: React.FC = () => {
         </div>
 
         <ProviderSettingsModal />
-        <ExportFlightModal />
+        {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
       </div>
     );
   }
@@ -770,7 +797,7 @@ export const StudioEditor: React.FC = () => {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+                gridTemplateColumns: 'repeat(8, minmax(0, 1fr))',
                 gap: '2px',
                 padding: '4px 6px',
                 borderBottom: '1px solid var(--m2m-border-subtle)',
@@ -841,7 +868,7 @@ export const StudioEditor: React.FC = () => {
         </div>
 
         <ProviderSettingsModal />
-        <ExportFlightModal />
+        {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
       </div>
     );
   }
@@ -1160,7 +1187,7 @@ export const StudioEditor: React.FC = () => {
       })()}
 
       <ProviderSettingsModal />
-      <ExportFlightModal />
+      {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
     </div>
   );
 };

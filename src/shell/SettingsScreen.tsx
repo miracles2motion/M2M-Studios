@@ -15,6 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { importProjectJson } from '../export/projectJson';
+import {
+  getChromePerfPreference,
+  resolveChromePerfTier,
+  setChromePerfPreference,
+  type ChromePerfPreference,
+} from '../stage/chromePerfTier';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { DEFAULT_M2_BRAND, useStudioStore } from '../store/studioStore';
 import {
@@ -356,6 +362,8 @@ export const SettingsScreen: React.FC = () => {
   const [draftLogo, setDraftLogo] = useState(globalBrand.customLogoDataUrl);
   const [brandSavedFlash, setBrandSavedFlash] = useState(false);
   const [importStatus, setImportStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [perfPref, setPerfPref] = useState<ChromePerfPreference>(() => getChromePerfPreference());
+  const resolvedPerfTier = resolveChromePerfTier(perfPref);
 
   useEffect(() => {
     void hydrateProjects();
@@ -636,6 +644,45 @@ export const SettingsScreen: React.FC = () => {
                   >
                     <Sun size={14} /> Light Studio
                   </button>
+                </div>
+              </div>
+
+              {/* Chrome Graphics & Performance Tier */}
+              <div
+                style={{
+                  padding: '14px',
+                  borderRadius: 'var(--m2m-radius-md)',
+                  background: 'var(--m2m-bg-inset)',
+                  border: '1px solid var(--m2m-border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <span className="m2m-label">CHROME GRAPHICS TIER</span>
+                  <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
+                    ACTIVE: {resolvedPerfTier.toUpperCase()}
+                  </span>
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--m2m-text-secondary)' }}>
+                  Auto-adapts live Stage DPR, 3D mesh detail, shadows, and bloom so low-end Chrome laptops stay responsive. MP4 export stays full-fidelity.
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px' }}>
+                  {(['auto', 'low', 'balanced', 'cinema'] as const).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      className={perfPref === opt ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'}
+                      style={{ fontSize: '11.5px', padding: '6px 4px', textTransform: 'capitalize' }}
+                      onClick={() => {
+                        setPerfPref(opt);
+                        setChromePerfPreference(opt);
+                      }}
+                    >
+                      {opt}
+                    </button>
+                  ))}
                 </div>
               </div>
 

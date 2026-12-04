@@ -1,6 +1,6 @@
 # Unified Roadmap — Remaining Work by Phase
 
-> **Current baseline:** app `0.8.39`, guide pack `v0.08.39` (showcase layout fit and component override fixes in v0.08.39; LLM doc completeness in v0.08.38; auto-layout sizing and showcase crash fix in v0.08.37; Blueprint increment shipped in v0.08.35, PR #49; release tags pending, see the Blueprint section); bounded 3D/timing implementation shipped in v0.08.33 (PR #47), roadmap cleanup in PR #48. This documentation-only roadmap update assigns the remaining proposal inventory to phases R0–R7; it does not bump the product or guide-pack version.
+> **Current baseline:** app `0.8.47`, guide pack `v0.08.47` (Milestone 1 Chrome low-end quality tiers, bundle splitting, GPU/IndexedDB leak fixes, `space.nebula` shader uniform fix, and assetLibrary export/import preservation; prior baseline `v0.08.46` AI brief/self-check). This documentation-only roadmap update assigns the remaining proposal inventory to phases R0–R7; it does not claim unstarted phases are active.
 >
 > **Owner direction:** every proposal that remains open, conditional, or deferred is assigned to R1–R7. Work already delivered is marked as shipped and removed from future implementation scope; historical phase labels are not new active phases. Phase assignments record ownership and priority only—not implementation approval or an instruction to ship everything in one release.
 

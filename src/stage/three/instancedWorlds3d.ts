@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BackgroundPreset } from '../../types/motionDoc';
 import type { AccessibleStagePalette } from '../stageContrast';
+import { disposeObject3dResources } from './dispose3d';
 
 const dummyObj = new THREE.Object3D();
 
@@ -22,6 +23,7 @@ export function buildAndUpdateInstancedWorld(
     while (container.children.length > 0) {
       const ch = container.children.pop()!;
       container.remove(ch);
+      disposeObject3dResources(ch);
     }
     container.userData.builtPreset = preset;
     container.userData.builtAccent = palette.fgAccent;

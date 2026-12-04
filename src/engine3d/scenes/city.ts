@@ -62,28 +62,41 @@ export function buildCityNight(params: unknown, tier: Tier): SceneBuild {
       litRatio: p.lit,
       seed: Math.floor(rng() * 999999),
     };
-    const b = buildBuilding(bp, tier, (hex) => new THREE.MeshBasicMaterial({ color: hex }));
+    const b = buildBuilding(
+      bp,
+      tier,
+      (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.72, metalness: 0.14 })
+    );
     b.position.set((i - (n - 1) / 2) * CELL, 0, (j - (n - 1) / 2) * CELL);
     group.add(b);
     buildingCount += 1;
   }
 
-  // Lamp posts along the streets: one instanced pole set and one instanced head set.
+  // Lamp posts along the streets: one instanced pole set, glowing heads, and warm street pools.
   const lampCount = LAMPS[tier];
   const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), new THREE.MeshBasicMaterial({ color: '#374151' }), lampCount);
   const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.014, 6, 4), new THREE.MeshBasicMaterial({ color: '#FFE8A3' }), lampCount);
+  const pools = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(0.09, 10),
+    new THREE.MeshBasicMaterial({ color: '#FFD27A', transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }),
+    lampCount
+  );
   poles.name = 'city-lamp-poles';
   heads.name = 'city-lamp-heads';
+  pools.name = 'city-lamp-pools';
   const m = new THREE.Matrix4();
+  const poolRot = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
   for (let k = 0; k < lampCount; k++) {
     const x = (k / Math.max(1, lampCount - 1) - 0.5) * span * 1.6;
     const z = (k % 2 === 0 ? -1 : 1) * CELL * 0.14;
     m.makeTranslation(x, 0.06, z); poles.setMatrixAt(k, m);
     m.makeTranslation(x, 0.125, z); heads.setMatrixAt(k, m);
+    m.makeTranslation(x, 0.003, z).multiply(poolRot); pools.setMatrixAt(k, m);
   }
   poles.instanceMatrix.needsUpdate = true;
   heads.instanceMatrix.needsUpdate = true;
-  group.add(poles, heads);
+  pools.instanceMatrix.needsUpdate = true;
+  group.add(poles, heads, pools);
 
   // Budget is the built count, so it can never undercount.
   let tris = 0, drawCalls = 0, instances = 0;

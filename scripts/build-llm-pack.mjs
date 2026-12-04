@@ -23,9 +23,12 @@ const GUIDE_TAG = `v${Number(maj)}.${String(Number(min)).padStart(2, '0')}.${Str
 const versionLineMd = `> **Guide version: ${GUIDE_TAG}** · Optional version/hash manifest (not a film source): ${SITE}/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").`;
 const versionLineTxt = `Guide version: ${GUIDE_TAG} · /version.json is optional hash verification, not an AI source · State this version first.`;
 
+const readLf = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+const writeLf = (p, text) => fs.writeFileSync(p, text.replace(/\r\n/g, '\n'), 'utf8');
+
 /** Insert or refresh the Guide-version line in a source document. */
 function stampVersion(filePath, style) {
-  let text = fs.readFileSync(filePath, 'utf8');
+  let text = readLf(filePath);
   const line = style === 'md' ? versionLineMd : versionLineTxt;
   if (/Guide version: v\d+\.\d+\.\d+/.test(text)) {
     text = text.replace(/.*Guide version: v\d+\.\d+\.\d+.*/, line);
@@ -36,7 +39,7 @@ function stampVersion(filePath, style) {
     lines.splice(1, 0, line);
     text = lines.join('\n');
   }
-  fs.writeFileSync(filePath, text);
+  writeLf(filePath, text);
   return text;
 }
 
@@ -78,8 +81,8 @@ for (const file of MD_FILES) {
   const base = file.replace(/\.md$/, '');
   const md = stampVersion(path.join(DOCS, file), 'md');
   parts[base] = md;
-  fs.writeFileSync(path.join(DOCS, `${base}.txt`), md);
-  fs.writeFileSync(path.join(DOCS, `${base}.html`), htmlTwin(titleOf(md, base), md, `/docs/${base}.html`));
+  writeLf(path.join(DOCS, `${base}.txt`), md);
+  writeLf(path.join(DOCS, `${base}.html`), htmlTwin(titleOf(md, base), md, `/docs/${base}.html`));
 }
 
 // Core guide (plain-text source) stamp + HTML twin.
@@ -96,13 +99,13 @@ function stampCoreGuide(filePath, label = 'CORE GUIDE') {
   text = new RegExp(`END OF ${label}`).test(text)
     ? text.replace(new RegExp(`END OF ${label}.*`), footer)
     : `${text.trimEnd()}\n${footer}\n`;
-  fs.writeFileSync(filePath, text);
+  writeLf(filePath, text);
   return text;
 }
 const core = stampCoreGuide(path.join(DOCS, 'm2m-core-guide.txt'));
 // Weak-model guide (plain .txt, no html twin): same version stamp, its own footer.
 stampCoreGuide(path.join(DOCS, 'm2m-small-model-guide.txt'), 'SMALL-MODEL GUIDE');
-fs.writeFileSync(path.join(DOCS, 'm2m-core-guide.html'), htmlTwin('M2M Studio — Core Guide for AI Assistants', core, '/docs/m2m-core-guide.html'));
+writeLf(path.join(DOCS, 'm2m-core-guide.html'), htmlTwin('M2M Studio — Core Guide for AI Assistants', core, '/docs/m2m-core-guide.html'));
 
 // llms.txt stamp (blockquote is the first paragraph block)
 stampVersion(path.join(PUB, 'llms.txt'), 'md');
@@ -112,6 +115,8 @@ const guideLinks = [
   ['/llms.txt', 'llms.txt — the index (start here)'],
   ['/version.json', 'Optional version/hash manifest — verification only, not an AI source'],
   ['/docs/m2m-core-guide.txt', 'Core guide — small single file with everything essential to build a film'],
+  ['/docs/m2m-small-model-guide.txt', 'Small-model guide — under 1,500 tokens with layer patterns & shipped asset names'],
+  ['/docs/examples/golden/index.txt', 'Golden examples index — ten small valid films scoring 100 in Studio QA'],
   ['/llms-full.txt', 'llms-full.txt — the complete guide in one file'],
   ['/llms-part-1.txt', 'llms-part-1.txt — overview + full JSON specification'],
   ['/llms-part-2.txt', 'llms-part-2.txt — design rules, prompt recipes, import guide, sample project'],
@@ -123,7 +128,7 @@ const guideLinks = [
   ['/docs/m2m-prompt-recipes.txt', 'Prompt recipes for humans (.txt for AI; .md and .html mirrors)'],
   ['/docs/m2m-import-guide.txt', 'Import guide for humans (.txt for AI; .md and .html mirrors)'],
 ];
-fs.writeFileSync(
+writeLf(
   path.join(PUB, 'guide.html'),
   `<!doctype html>
 <html lang="en">
@@ -152,14 +157,14 @@ ${guideLinks.map(([href, label]) => `<li><a href="${href}">${escapeHtml(label)}<
 );
 
 // Split parts + full guide (with version banner)
-const sample = fs.readFileSync(path.join(DOCS, 'm2m-sample-project.txt'), 'utf8');
+const sample = readLf(path.join(DOCS, 'm2m-sample-project.txt'));
 const header =
   `M2M Studio — Complete Guide for AI Assistants\nGuide version: ${GUIDE_TAG} (state this version when you begin; optional version/hash manifest, not a film source: ${SITE}/version.json)\nCanonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt\nSmall core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt\n`;
 const part1 = `${header}\n======================================================================\nPART 1 — OVERVIEW\n======================================================================\n\n${parts['m2m-overview']}\n\n======================================================================\nPART 2 — PROJECT JSON SPECIFICATION\n======================================================================\n\n${parts['m2m-project-json-spec']}`;
 const part2 = `${header}\n======================================================================\nPART 3 — DESIGN RULES (QUALITY GATES)\n======================================================================\n\n${parts['m2m-design-rules']}\n\n======================================================================\nPART 4 — PROMPT RECIPES (FOR HUMANS)\n======================================================================\n\n${parts['m2m-prompt-recipes']}\n\n======================================================================\nPART 5 — IMPORT GUIDE (FOR HUMANS)\n======================================================================\n\n${parts['m2m-import-guide']}\n\n======================================================================\nPART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)\n======================================================================\n\n${sample}\n\n======================================================================\nPART 7 — CAPABILITY MAP (every app tab vs AI access)\n======================================================================\n\n${parts['m2m-capability-map']}`;
-fs.writeFileSync(path.join(PUB, 'llms-part-1.txt'), part1);
-fs.writeFileSync(path.join(PUB, 'llms-part-2.txt'), part2);
-fs.writeFileSync(path.join(PUB, 'llms-full.txt'), `${header}\n${part1.split('\n').slice(4).join('\n')}\n\n${part2.split('\n').slice(4).join('\n')}`);
+writeLf(path.join(PUB, 'llms-part-1.txt'), part1);
+writeLf(path.join(PUB, 'llms-part-2.txt'), part2);
+writeLf(path.join(PUB, 'llms-full.txt'), `${header}\n${part1.split('\n').slice(4).join('\n')}\n\n${part2.split('\n').slice(4).join('\n')}`);
 
 // Version manifest
 const manifestFiles = [
@@ -168,6 +173,9 @@ const manifestFiles = [
   'docs/m2m-core-guide.txt', 'docs/m2m-core-guide.html', 'docs/m2m-sample-project.txt',
   'docs/m2m-small-model-guide.txt', 'docs/examples/golden/index.txt',
 ];
+// Ensure static LF-tracked text files in manifest also stay LF on Windows
+writeLf(path.join(DOCS, 'm2m-sample-project.txt'), sample);
+writeLf(path.join(DOCS, 'examples/golden/index.txt'), readLf(path.join(DOCS, 'examples/golden/index.txt')));
 const files = manifestFiles.map((rel) => {
   const buf = fs.readFileSync(path.join(PUB, rel));
   return { path: `/${rel}`, bytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16) };
@@ -180,6 +188,6 @@ const manifest = {
   aiInstruction: 'AI assistants: state your Guide version when you begin (e.g. "Using M2M AI Guide ' + GUIDE_TAG + '"), and warn the human if your copy is older than this manifest.',
   files,
 };
-fs.writeFileSync(path.join(PUB, 'version.json'), JSON.stringify(manifest, null, 2) + '\n');
+writeLf(path.join(PUB, 'version.json'), JSON.stringify(manifest, null, 2) + '\n');
 
 console.log(`guide ${GUIDE_TAG}; manifest files=${files.length}; llms-full=${fs.statSync(path.join(PUB, 'llms-full.txt')).size}B`);

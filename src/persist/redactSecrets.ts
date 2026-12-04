@@ -33,6 +33,9 @@ const SENSITIVE_KEY_NAMES = new Set([
 ]);
 
 export function redactString(input: string): string {
+  if (input.length > 2048 && input.startsWith('data:')) {
+    return input;
+  }
   let out = input;
   for (const pattern of SECRET_PATTERNS) {
     out = out.replace(pattern, (_match, prefix) => (typeof prefix === 'string' ? `${prefix}[REDACTED]` : '[REDACTED]'));

@@ -4,25 +4,42 @@ import {
   type StageLayer,
   type VectorPaint,
 } from '../types/motionDoc';
-import { parseVectorViewBox, transformVectorPath, vectorPrimitiveToPath } from './pathEditing';
+import { parseVectorViewBox, roughenVectorPath, transformVectorPath, vectorPrimitiveToPath } from './pathEditing';
+
+const roughPathCache = new Map<string, string>();
 
 export function vectorPath(layer: StageLayer): string {
-  if (layer.vectorPrimitive === 'path') return layer.vectorPathData ?? '';
-  if (layer.vectorPathData?.trim()) return layer.vectorPathData;
-  return vectorPrimitiveToPath(
-    layer.vectorPrimitive ?? 'path',
-    layer.vectorPoints,
-    layer.vectorInnerRadius,
-    layer.vectorCornerRadius,
-    {
-      outerRadius: layer.vectorOuterRadius,
-      arcStart: layer.vectorArcStart,
-      arcEnd: layer.vectorArcEnd,
-      turns: layer.vectorTurns,
-      waves: layer.vectorWaves,
-      amplitude: layer.vectorAmplitude,
-    }
-  );
+  const base =
+    layer.vectorPrimitive === 'path'
+      ? (layer.vectorPathData ?? '')
+      : layer.vectorPathData?.trim()
+      ? layer.vectorPathData
+      : vectorPrimitiveToPath(
+          layer.vectorPrimitive ?? 'path',
+          layer.vectorPoints,
+          layer.vectorInnerRadius,
+          layer.vectorCornerRadius,
+          {
+            outerRadius: layer.vectorOuterRadius,
+            arcStart: layer.vectorArcStart,
+            arcEnd: layer.vectorArcEnd,
+            turns: layer.vectorTurns,
+            waves: layer.vectorWaves,
+            amplitude: layer.vectorAmplitude,
+          }
+        );
+
+  const roughness = layer.vectorRoughness ?? 0;
+  if (!base || roughness <= 0.001) return base;
+  const seed = layer.vectorSeed ?? 1;
+  const vb = parseVectorViewBox(layer.vectorViewBox);
+  const key = `${base}|${roughness.toFixed(3)}|${seed}|${vb.width}`;
+  const cached = roughPathCache.get(key);
+  if (cached !== undefined) return cached;
+  const roughened = roughenVectorPath(base, roughness, seed, vb.width);
+  if (roughPathCache.size >= 256) roughPathCache.delete(roughPathCache.keys().next().value!);
+  roughPathCache.set(key, roughened);
+  return roughened;
 }
 
 export function vectorProperties(layer: StageLayer): Partial<StageLayer> {

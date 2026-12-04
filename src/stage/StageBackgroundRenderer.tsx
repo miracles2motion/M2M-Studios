@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import type { BackgroundFamily, BackgroundPreset, MotionDoc } from '../types/motionDoc';
+import { getChromeTierProfile, resolveChromePerfTier } from './chromePerfTier';
 import type { AccessibleStagePalette } from './stageContrast';
 
 export const BACKGROUND_PRESETS_BY_FAMILY: Record<BackgroundFamily, { id: BackgroundPreset; label: string }[]> = {
@@ -64,6 +65,57 @@ function hexWithAlpha(hex: string, alpha: number): string {
   const g = parseInt(clean.slice(2, 4), 16) || 90;
   const b = parseInt(clean.slice(4, 6), 16) || 210;
   return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+}
+
+let lightPaperTile: HTMLCanvasElement | null = null;
+let darkPaperTile: HTMLCanvasElement | null = null;
+
+/** Seeded 128x128 organic paper fiber & granulation tile (built once per polarity). */
+function getPaperNoisePattern(ctx: CanvasRenderingContext2D, isDark: boolean): CanvasPattern | null {
+  if (typeof document === 'undefined') return null;
+  let tile = isDark ? darkPaperTile : lightPaperTile;
+  if (!tile) {
+    tile = document.createElement('canvas');
+    tile.width = 128;
+    tile.height = 128;
+    const tCtx = tile.getContext('2d');
+    if (tCtx) {
+      let seed = isDark ? 9137 : 4219;
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      const img = tCtx.createImageData(128, 128);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const n = Math.round((rand() - 0.5) * 42);
+        const base = isDark ? 210 : 75;
+        img.data[i] = base;
+        img.data[i + 1] = isDark ? 205 : 62;
+        img.data[i + 2] = isDark ? 195 : 42;
+        img.data[i + 3] = Math.max(0, Math.min(24, Math.abs(n) * 0.48));
+      }
+      tCtx.putImageData(img, 0, 0);
+      tCtx.lineWidth = 0.7;
+      for (let f = 0; f < 44; f++) {
+        const fx = rand() * 128;
+        const fy = rand() * 128;
+        const ang = rand() * Math.PI * 2;
+        const len = 4 + rand() * 9;
+        tCtx.strokeStyle = isDark ? 'rgba(255,246,225,0.055)' : 'rgba(92,70,42,0.065)';
+        tCtx.beginPath();
+        tCtx.moveTo(fx, fy);
+        tCtx.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len);
+        tCtx.stroke();
+      }
+    }
+    if (isDark) darkPaperTile = tile;
+    else lightPaperTile = tile;
+  }
+  try {
+    return ctx.createPattern(tile, 'repeat');
+  } catch {
+    return null;
+  }
 }
 
 export function getStockBgOverride(
@@ -358,17 +410,30 @@ export function paintBackgroundPatternLayer(
     /* ---------------- FAMILY B: PHYSICAL MATERIAL STOCKS ---------------- */
     case 'warmPaperClassic':
     case 'japaneseWashiBacklit': {
-      const count = preset === 'japaneseWashiBacklit' ? 110 : 75;
-      ctx.lineWidth = 0.9;
+      const pattern = getPaperNoisePattern(ctx, palette.isDarkStage);
+      if (pattern) {
+        ctx.save();
+        ctx.translate(Math.sin(t * 0.25) * mu * 0.8, Math.cos(t * 0.2) * mu * 0.6);
+        ctx.fillStyle = pattern;
+        ctx.fillRect(-mu * 2, -mu * 2, width + mu * 4, height + mu * 4);
+        ctx.restore();
+      }
+      const count = preset === 'japaneseWashiBacklit' ? 95 : 65;
+      ctx.lineWidth = 0.85;
       for (let i = 0; i < count; i++) {
-        const sx = ((i * 73.13) % 1) * width;
-        const sy = ((i * 41.77) % 1) * height;
+        const sx = ((i * 73.13 + i * i * 0.07) % 1) * width;
+        const sy = ((i * 41.77 + i * 0.13) % 1) * height;
         const angle = (i * 1.91) % Math.PI;
-        const len = preset === 'japaneseWashiBacklit' ? mu * 5.5 : mu * 2.2;
-        ctx.strokeStyle = palette.isDarkStage ? 'rgba(255,248,230,0.06)' : 'rgba(95,75,45,0.085)';
+        const len = preset === 'japaneseWashiBacklit' ? mu * 5.8 : mu * 2.5;
+        ctx.strokeStyle = palette.isDarkStage ? 'rgba(255,248,230,0.06)' : 'rgba(95,75,45,0.08)';
         ctx.beginPath();
         ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + Math.cos(angle) * len, sy + Math.sin(angle) * len);
+        ctx.quadraticCurveTo(
+          sx + Math.cos(angle + 0.35) * len * 0.5,
+          sy + Math.sin(angle + 0.35) * len * 0.5,
+          sx + Math.cos(angle) * len,
+          sy + Math.sin(angle) * len
+        );
         ctx.stroke();
       }
       break;
@@ -388,30 +453,55 @@ export function paintBackgroundPatternLayer(
     }
 
     case 'cottonRagWatercolor': {
-      for (let i = 0; i < 3; i++) {
-        const cx = width * (0.22 + i * 0.3) + Math.sin(t * 0.4 + i) * mu * 3;
-        const cy = height * (0.28 + (i % 2) * 0.42);
-        const rad = minDim * 0.48;
-        const g = ctx.createRadialGradient(cx, cy, rad * 0.05, cx, cy, rad);
-        g.addColorStop(0, hexWithAlpha(i % 2 === 0 ? accentA : accentB, 0.2));
+      for (let i = 0; i < 4; i++) {
+        const cx = width * (0.18 + i * 0.24) + Math.sin(t * 0.38 + i * 1.4) * mu * 4;
+        const cy = height * (0.25 + ((i * 37) % 50) / 100) + Math.cos(t * 0.31 + i) * mu * 2.5;
+        const rad = minDim * (0.38 + (i % 2) * 0.14);
+        const col = i % 2 === 0 ? accentA : accentB;
+        const g = ctx.createRadialGradient(cx, cy, rad * 0.08, cx, cy, rad);
+        g.addColorStop(0, hexWithAlpha(col, 0.16));
+        g.addColorStop(0.72, hexWithAlpha(col, 0.11));
+        g.addColorStop(0.9, hexWithAlpha(col, 0.22)); // pigment wet-edge ring
         g.addColorStop(1, 'transparent');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, width, height);
+      }
+      const ragPattern = getPaperNoisePattern(ctx, palette.isDarkStage);
+      if (ragPattern) {
+        ctx.save();
+        ctx.globalAlpha *= 0.85;
+        ctx.fillStyle = ragPattern;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
       }
       break;
     }
 
     case 'risographPrint': {
-      const step = Math.max(8, mu * 2.5);
+      const step = Math.max(7, mu * 2.1);
+      const misX = Math.sin(t * 0.35) * mu * 0.45;
+      const misY = Math.cos(t * 0.35) * mu * 0.45;
       for (let x = step * 0.5; x < width; x += step) {
         for (let y = step * 0.5; y < height; y += step) {
           const d = Math.hypot(x - width * 0.25, y - height * 0.25) / Math.hypot(width, height);
-          const r = Math.max(0.7, (1 - d) * mu * 0.75);
-          ctx.fillStyle = hexWithAlpha(accentA, 0.16);
+          const r = Math.max(0.65, (1 - d) * mu * 0.72);
+          ctx.fillStyle = hexWithAlpha(accentA, 0.17);
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fill();
+          ctx.fillStyle = hexWithAlpha(accentB, 0.12);
+          ctx.beginPath();
+          ctx.arc(x + step * 0.34 + misX, y + step * 0.34 + misY, r * 0.82, 0, Math.PI * 2);
+          ctx.fill();
         }
+      }
+      const risoPattern = getPaperNoisePattern(ctx, palette.isDarkStage);
+      if (risoPattern) {
+        ctx.save();
+        ctx.globalAlpha *= 0.75;
+        ctx.fillStyle = risoPattern;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
       }
       break;
     }
@@ -518,22 +608,23 @@ export function paintBackgroundPatternLayer(
     case 'flutedGlassRefraction': {
       const orbX = width * (0.5 + 0.28 * Math.cos(t * 0.8));
       const orbY = height * (0.48 + 0.22 * Math.sin(t * 0.65));
-      const g = ctx.createRadialGradient(orbX, orbY, 4, orbX, orbY, minDim * 0.45);
-      g.addColorStop(0, hexWithAlpha(accentA, 0.36));
-      g.addColorStop(0.6, hexWithAlpha(accentB, 0.2));
+      const g = ctx.createRadialGradient(orbX, orbY, 4, orbX, orbY, minDim * 0.48);
+      g.addColorStop(0, hexWithAlpha(accentA, 0.42));
+      g.addColorStop(0.55, hexWithAlpha(accentB, 0.22));
       g.addColorStop(1, 'transparent');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, width, height);
 
-      const fluteW = Math.max(10, mu * 3.2);
+      const fluteW = Math.max(12, mu * 3.6);
       for (let x = 0; x < width; x += fluteW) {
-        ctx.fillStyle = 'rgba(255,255,255,0.045)';
-        ctx.fillRect(x, 0, fluteW * 0.45, height);
-        ctx.strokeStyle = strokeSoft;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
+        const refractShift = Math.sin((x - orbX) * 0.018 + t * 0.6) * 0.12;
+        const fluteGrad = ctx.createLinearGradient(x, 0, x + fluteW, 0);
+        fluteGrad.addColorStop(0, 'rgba(255,255,255,0.09)');
+        fluteGrad.addColorStop(0.35 + refractShift, 'rgba(255,255,255,0.015)');
+        fluteGrad.addColorStop(0.78, palette.isDarkStage ? 'rgba(0,0,0,0.16)' : 'rgba(15,23,42,0.06)');
+        fluteGrad.addColorStop(1, 'rgba(255,255,255,0.06)');
+        ctx.fillStyle = fluteGrad;
+        ctx.fillRect(x, 0, fluteW, height);
       }
       break;
     }
@@ -679,6 +770,63 @@ export function paintBackgroundPatternLayer(
       break;
     }
 
+    case 'orbitalRings3D': {
+      const cx = width * 0.5;
+      const cy = height * 0.5;
+      const maxR = minDim * 0.4;
+      for (let ring = 0; ring < 3; ring++) {
+        const rad = maxR * (0.55 + ring * 0.22);
+        const tilt = ring === 0 ? 0.34 : ring === 1 ? -0.42 : 0.72;
+        const spin = t * (0.45 + ring * 0.25) * (ring % 2 === 0 ? 1 : -1);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(tilt);
+        ctx.scale(1, 0.44 + ring * 0.14);
+        ctx.strokeStyle = hexWithAlpha(ring % 2 === 0 ? accentA : accentB, 0.34 - ring * 0.06);
+        ctx.lineWidth = Math.max(1.2, mu * 0.28);
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        const nx = Math.cos(spin) * rad;
+        const ny = Math.sin(spin) * rad;
+        ctx.fillStyle = ring % 2 === 0 ? accentA : accentB;
+        ctx.beginPath();
+        ctx.arc(nx, ny, Math.max(2.5, mu * 0.65), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      break;
+    }
+
+    case 'voxelSteps': {
+      const cols = 6;
+      const stepW = minDim * 0.075;
+      const isoX = stepW * 0.866;
+      const isoY = stepW * 0.5;
+      const originX = width * 0.5;
+      const originY = height * 0.74;
+      for (let row = 0; row < cols; row++) {
+        for (let col = 0; col < cols; col++) {
+          const elev = (1 + 0.55 * Math.sin(t * 1.4 - (row + col) * 0.65)) * mu * (2.6 + (cols - row) * 0.85);
+          const x = originX + (col - row) * isoX;
+          const y = originY - (col + row) * isoY - elev;
+          const fillTop = hexWithAlpha((row + col) % 2 === 0 ? accentA : accentB, 0.24);
+          ctx.fillStyle = fillTop;
+          ctx.strokeStyle = hexWithAlpha(accentA, 0.34);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + isoX, y + isoY);
+          ctx.lineTo(x, y + isoY * 2);
+          ctx.lineTo(x - isoX, y + isoY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      break;
+    }
+
     /* ---------------- FAMILY E: MORPHING HORIZONS & PHOTOS ---------------- */
     case 'morphStoryHorizon': {
       ctx.beginPath();
@@ -816,7 +964,8 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
     const canvas = canvasRef.current;
     if (!canvas || width < 16 || height < 16) return;
     if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) return;
-    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const maxDpr = getChromeTierProfile(resolveChromePerfTier()).maxDpr;
+    const dpr = Math.min(maxDpr, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     const cw = Math.max(32, Math.round(width * dpr));
     const ch = Math.max(32, Math.round(height * dpr));
     if (canvas.width !== cw || canvas.height !== ch) {

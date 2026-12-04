@@ -42,8 +42,9 @@ function buildBushGeometry(): THREE.BufferGeometry {
     g.translate(x, y, z);
     parts.push(g);
   }
-  const merged = mergeGeometries(parts);
-  return merged!;
+  const merged = mergeGeometries(parts)!;
+  for (const g of parts) if (g !== merged) g.dispose();
+  return merged;
 }
 
 /** Biome colour per vertex from height and slope (Nature spec section 4). No textures. */

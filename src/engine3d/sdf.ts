@@ -76,7 +76,8 @@ export function evalRecipeAt(ops: SdfOp[], x: number, y: number, z: number): num
     const o = ops[i];
     let v: number;
     if (o.op === 'sphere') {
-      v = Math.sqrt((x - o.c[0]) ** 2 + (y - o.c[1]) ** 2 + (z - o.c[2]) ** 2) - o.r;
+      const dx = x - o.c[0], dy = y - o.c[1], dz = z - o.c[2];
+      v = Math.sqrt(dx * dx + dy * dy + dz * dz) - o.r;
     } else if (o.op === 'capsule') {
       const ax = o.a[0], ay = o.a[1], az = o.a[2];
       const bax = o.b[0] - ax, bay = o.b[1] - ay, baz = o.b[2] - az;
@@ -86,12 +87,22 @@ export function evalRecipeAt(ops: SdfOp[], x: number, y: number, z: number): num
       const ex = pax - bax * h, ey = pay - bay * h, ez = paz - baz * h;
       v = Math.sqrt(ex * ex + ey * ey + ez * ez) - o.r;
     } else {
-      const qx = (x - o.c[0]) / o.r[0], qy = (y - o.c[1]) / o.r[1], qz = (z - o.c[2]) / o.r[2];
+      const rx = o.r[0], ry = o.r[1], rz = o.r[2];
+      const qx = (x - o.c[0]) / rx, qy = (y - o.c[1]) / ry, qz = (z - o.c[2]) / rz;
       const k0 = Math.sqrt(qx * qx + qy * qy + qz * qz);
-      const k1 = Math.sqrt((qx / o.r[0]) ** 2 + (qy / o.r[1]) ** 2 + (qz / o.r[2]) ** 2);
-      v = k1 === 0 ? -Math.min(o.r[0], o.r[1], o.r[2]) : (k0 * (k0 - 1)) / k1;
+      const sx = qx / rx, sy = qy / ry, sz = qz / rz;
+      const k1 = Math.sqrt(sx * sx + sy * sy + sz * sz);
+      v = k1 === 0 ? -Math.min(rx, ry, rz) : (k0 * (k0 - 1)) / k1;
     }
-    d = d === Infinity ? v : smin(d, v, o.blend ?? 0);
+    const blend = o.blend ?? 0;
+    if (d === Infinity) {
+      d = v;
+    } else if (blend <= 0) {
+      if (v < d) d = v;
+    } else {
+      const h = Math.max(blend - Math.abs(d - v), 0) / blend;
+      d = Math.min(d, v) - h * h * blend * 0.25;
+    }
   }
   return d === Infinity ? 1e3 : d;
 }

@@ -34,6 +34,20 @@ export function ssaoPlan(strength: number): SsaoPlan | null {
   };
 }
 
+export interface WebGlBloomPlan {
+  threshold: number;
+  intensity: number;
+}
+
+export function webglBloomPlan(strength: number): WebGlBloomPlan | null {
+  if (!Number.isFinite(strength) || strength <= 0) return null;
+  const s = Math.min(1, strength);
+  return {
+    threshold: 0.78 - 0.22 * s,
+    intensity: 0.28 + 0.65 * s,
+  };
+}
+
 /** Vogel disk: deterministic, evenly spread, inside the unit disk. Pure. */
 export function ssaoDiskSamples(count: number): Array<[number, number]> {
   const n = Math.max(1, Math.min(SSAO_MAX_SAMPLES, Math.floor(count)));
@@ -63,48 +77,93 @@ const SSAO_FRAG = /* glsl */ `
   uniform float uIntensity;
   uniform float uNear;
   uniform float uFar;
+  uniform vec2 uTexel;
   uniform int uCount;
   uniform vec2 uSamples[${SSAO_MAX_SAMPLES}];
   varying vec2 vUv;
   float linearDepth(float d) {
     return uNear * uFar / (uFar - d * (uFar - uNear));
   }
-  void main() {
-    float d0 = texture2D(tDepth, vUv).r;
-    if (d0 >= 0.99999) { gl_FragColor = vec4(0.0); return; }
+  float sampleOcc(vec2 uv) {
+    float d0 = texture2D(tDepth, uv).r;
+    if (d0 >= 0.99999) return 0.0;
     float z0 = linearDepth(d0);
+    // Approximate view-space normal gradient via central depth differences to reject grazing acne.
+    float zx = linearDepth(texture2D(tDepth, uv + vec2(uTexel.x, 0.0)).r) - z0;
+    float zy = linearDepth(texture2D(tDepth, uv + vec2(0.0, uTexel.y)).r) - z0;
+    float slopeBias = uBias + min(0.04, (abs(zx) + abs(zy)) * 0.5);
     float occ = 0.0;
     for (int i = 0; i < ${SSAO_MAX_SAMPLES}; i++) {
       if (i >= uCount) break;
-      float d = texture2D(tDepth, vUv + uSamples[i] * uRadiusUv).r;
+      float d = texture2D(tDepth, uv + uSamples[i] * uRadiusUv).r;
       float diff = z0 - linearDepth(d);
-      if (d < 0.99999 && diff > uBias) {
+      if (d < 0.99999 && diff > slopeBias) {
         occ += 1.0 - min(diff / uRangeWorld, 1.0);
       }
     }
-    float ao = clamp(occ / float(uCount) * uIntensity, 0.0, 1.0);
-    gl_FragColor = vec4(0.0, 0.0, 0.0, ao);
+    return clamp(occ / float(uCount) * uIntensity, 0.0, 1.0);
+  }
+  void main() {
+    // 5-tap edge-aware soft blur filter to remove high-frequency kernel stipple.
+    float c = sampleOcc(vUv) * 0.4;
+    c += sampleOcc(vUv + vec2(uTexel.x * 1.5, 0.0)) * 0.15;
+    c += sampleOcc(vUv - vec2(uTexel.x * 1.5, 0.0)) * 0.15;
+    c += sampleOcc(vUv + vec2(0.0, uTexel.y * 1.5)) * 0.15;
+    c += sampleOcc(vUv - vec2(0.0, uTexel.y * 1.5)) * 0.15;
+    gl_FragColor = vec4(0.0, 0.0, 0.0, clamp(c, 0.0, 1.0));
+  }
+`;
+
+const BLOOM_FRAG = /* glsl */ `
+  uniform sampler2D tColor;
+  uniform float uThreshold;
+  uniform float uIntensity;
+  uniform vec2 uTexel;
+  varying vec2 vUv;
+  vec3 brightPass(vec2 uv) {
+    vec4 col = texture2D(tColor, uv);
+    float lum = dot(col.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float w = smoothstep(uThreshold, uThreshold + 0.3, lum);
+    return col.rgb * w * col.a;
+  }
+  void main() {
+    vec3 sum = brightPass(vUv) * 0.24;
+    vec2 r1 = uTexel * 2.5;
+    vec2 r2 = uTexel * 5.0;
+    sum += brightPass(vUv + vec2(r1.x, 0.0)) * 0.12;
+    sum += brightPass(vUv - vec2(r1.x, 0.0)) * 0.12;
+    sum += brightPass(vUv + vec2(0.0, r1.y)) * 0.12;
+    sum += brightPass(vUv - vec2(0.0, r1.y)) * 0.12;
+    sum += brightPass(vUv + vec2(r2.x, r2.y)) * 0.07;
+    sum += brightPass(vUv - vec2(r2.x, r2.y)) * 0.07;
+    sum += brightPass(vUv + vec2(r2.x, -r2.y)) * 0.07;
+    sum += brightPass(vUv - vec2(r2.x, -r2.y)) * 0.07;
+    gl_FragColor = vec4(sum * uIntensity, 1.0);
   }
 `;
 
 interface SsaoState {
   target: THREE.WebGLRenderTarget;
+  bloomTarget: THREE.WebGLRenderTarget;
   depthMaterial: THREE.MeshDepthMaterial;
   quad: THREE.Mesh;
   quadScene: THREE.Scene;
   quadCamera: THREE.OrthographicCamera;
   material: THREE.ShaderMaterial;
+  bloomMaterial: THREE.ShaderMaterial;
   width: number;
   height: number;
 }
 
 const stateByRenderer = new WeakMap<THREE.WebGLRenderer, SsaoState>();
+const sharedViewportSize = new THREE.Vector2();
 
 function ensureState(renderer: THREE.WebGLRenderer, width: number, height: number): SsaoState {
   let state = stateByRenderer.get(renderer);
   if (!state) {
     const depthTexture = new THREE.DepthTexture(width, height);
     const target = new THREE.WebGLRenderTarget(width, height, { depthTexture });
+    const bloomTarget = new THREE.WebGLRenderTarget(Math.max(1, Math.round(width * 0.5)), Math.max(1, Math.round(height * 0.5)));
     const material = new THREE.ShaderMaterial({
       uniforms: {
         tDepth: { value: depthTexture },
@@ -114,6 +173,7 @@ function ensureState(renderer: THREE.WebGLRenderer, width: number, height: numbe
         uIntensity: { value: 0 },
         uNear: { value: 0.1 },
         uFar: { value: 60 },
+        uTexel: { value: new THREE.Vector2(1 / width, 1 / height) },
         uCount: { value: 0 },
         uSamples: { value: Array.from({ length: SSAO_MAX_SAMPLES }, () => new THREE.Vector2()) },
       },
@@ -124,16 +184,33 @@ function ensureState(renderer: THREE.WebGLRenderer, width: number, height: numbe
       depthWrite: false,
       toneMapped: false,
     });
+    const bloomMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        tColor: { value: bloomTarget.texture },
+        uThreshold: { value: 0.72 },
+        uIntensity: { value: 0.5 },
+        uTexel: { value: new THREE.Vector2(2 / width, 2 / height) },
+      },
+      vertexShader: QUAD_VERT,
+      fragmentShader: BLOOM_FRAG,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
     const quadScene = new THREE.Scene();
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
     quadScene.add(quad);
     state = {
       target,
+      bloomTarget,
       depthMaterial: new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking }),
       quad,
       quadScene,
       quadCamera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
       material,
+      bloomMaterial,
       width,
       height,
     };
@@ -141,6 +218,9 @@ function ensureState(renderer: THREE.WebGLRenderer, width: number, height: numbe
   }
   if (state.width !== width || state.height !== height) {
     state.target.setSize(width, height);
+    state.bloomTarget.setSize(Math.max(1, Math.round(width * 0.5)), Math.max(1, Math.round(height * 0.5)));
+    state.material.uniforms.uTexel.value.set(1 / width, 1 / height);
+    state.bloomMaterial.uniforms.uTexel.value.set(2 / width, 2 / height);
     state.width = width;
     state.height = height;
   }
@@ -148,56 +228,79 @@ function ensureState(renderer: THREE.WebGLRenderer, width: number, height: numbe
 }
 
 /**
- * Renders the foreground. With strength 0 this is exactly `renderer.render(fgScene, fgCamera)`.
- * Stage and export both call this, so they use the same passes and the same plan.
+ * Renders the foreground with normal-aware blurred SSAO and optional luminance-threshold HDR WebGL bloom.
+ * With both strengths 0 this is exactly `renderer.render(fgScene, fgCamera)`.
  */
 export function renderForegroundPass(
   renderer: THREE.WebGLRenderer,
   fgScene: THREE.Scene,
   fgCamera: THREE.PerspectiveCamera,
   strength: number,
+  bloomStrength = 0,
 ): void {
   renderer.render(fgScene, fgCamera);
   const plan = ssaoPlan(strength);
-  if (!plan || fgScene.children.length === 0) return;
+  const bloom = webglBloomPlan(bloomStrength);
+  if ((!plan && !bloom) || fgScene.children.length === 0) return;
 
-  const size = renderer.getSize(new THREE.Vector2());
+  const size = typeof renderer.getDrawingBufferSize === 'function'
+    ? renderer.getDrawingBufferSize(sharedViewportSize)
+    : renderer.getSize(sharedViewportSize);
   const state = ensureState(renderer, Math.max(1, Math.round(size.x)), Math.max(1, Math.round(size.y)));
-  const u = state.material.uniforms;
-  u.uRadiusUv.value = plan.radiusUv;
-  u.uRangeWorld.value = plan.rangeWorld;
-  u.uBias.value = plan.bias;
-  u.uIntensity.value = plan.intensity;
-  u.uNear.value = fgCamera.near;
-  u.uFar.value = fgCamera.far;
-  const samples = ssaoDiskSamples(plan.sampleCount);
-  u.uCount.value = samples.length;
-  (u.uSamples.value as THREE.Vector2[]).forEach((v, i) => {
-    const s = samples[i];
-    if (s) v.set(s[0], s[1]);
-  });
-
-  // 1. Depth-only pass.
   const prevTarget = renderer.getRenderTarget();
   const prevAutoClear = renderer.autoClear;
-  renderer.setRenderTarget(state.target);
-  renderer.clear(true, true, true);
-  fgScene.overrideMaterial = state.depthMaterial;
-  renderer.render(fgScene, fgCamera);
-  fgScene.overrideMaterial = null;
-  // 2. Occlusion quad over the already rendered frame.
-  renderer.setRenderTarget(prevTarget);
-  renderer.autoClear = false;
-  renderer.render(state.quadScene, state.quadCamera);
-  renderer.autoClear = prevAutoClear;
+
+  if (plan) {
+    const u = state.material.uniforms;
+    u.uRadiusUv.value = plan.radiusUv;
+    u.uRangeWorld.value = plan.rangeWorld;
+    u.uBias.value = plan.bias;
+    u.uIntensity.value = plan.intensity;
+    u.uNear.value = fgCamera.near;
+    u.uFar.value = fgCamera.far;
+    const samples = ssaoDiskSamples(plan.sampleCount);
+    u.uCount.value = samples.length;
+    (u.uSamples.value as THREE.Vector2[]).forEach((v, i) => {
+      const s = samples[i];
+      if (s) v.set(s[0], s[1]);
+    });
+
+    renderer.setRenderTarget(state.target);
+    renderer.clear(true, true, true);
+    fgScene.overrideMaterial = state.depthMaterial;
+    renderer.render(fgScene, fgCamera);
+    fgScene.overrideMaterial = null;
+
+    state.quad.material = state.material;
+    renderer.setRenderTarget(prevTarget);
+    renderer.autoClear = false;
+    renderer.render(state.quadScene, state.quadCamera);
+    renderer.autoClear = prevAutoClear;
+  }
+
+  if (bloom) {
+    state.bloomMaterial.uniforms.uThreshold.value = bloom.threshold;
+    state.bloomMaterial.uniforms.uIntensity.value = bloom.intensity;
+    renderer.setRenderTarget(state.bloomTarget);
+    renderer.clear(true, true, true);
+    renderer.render(fgScene, fgCamera);
+
+    state.quad.material = state.bloomMaterial;
+    renderer.setRenderTarget(prevTarget);
+    renderer.autoClear = false;
+    renderer.render(state.quadScene, state.quadCamera);
+    renderer.autoClear = prevAutoClear;
+  }
 }
 
 export function disposeSsao(renderer: THREE.WebGLRenderer): void {
   const state = stateByRenderer.get(renderer);
   if (!state) return;
   state.target.dispose();
+  state.bloomTarget.dispose();
   state.depthMaterial.dispose();
   state.material.dispose();
-  (state.quad.geometry as THREE.BufferGeometry).dispose();
+  state.bloomMaterial.dispose();
+  state.quad.geometry.dispose();
   stateByRenderer.delete(renderer);
 }

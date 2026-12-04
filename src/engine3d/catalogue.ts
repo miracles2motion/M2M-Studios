@@ -51,6 +51,7 @@ export function levenshtein(a: string, b: string): number {
 }
 
 const tokens = (s: string): string[] => s.toLowerCase().trim().split(/[\s._-]+/).filter(Boolean);
+const SORTED_ASSET_IDS = Object.keys(ASSETS).sort();
 
 /**
  * Resolution order: exact id, alias, same words in any order ("oak tree" -> tree.oak), then the closest name
@@ -58,25 +59,26 @@ const tokens = (s: string): string[] => s.toLowerCase().trim().split(/[\s._-]+/)
  */
 export function resolveAssetName(raw: string | undefined): { match: ResolvedAsset | null; suggestion: string | null } {
   const input = (raw ?? '').trim().toLowerCase();
-  const ids = Object.keys(ASSETS).sort();
   if (!input) return { match: null, suggestion: null };
 
-  const exact = ids.find((id) => id === input);
+  const exact = SORTED_ASSET_IDS.find((id) => id === input);
   if (exact) return { match: { id: exact, entry: ASSETS[exact] }, suggestion: null };
 
-  const alias = ids.find((id) => (ASSETS[id].aliases ?? []).some((a) => a.toLowerCase() === input));
+  const alias = SORTED_ASSET_IDS.find((id) => (ASSETS[id].aliases ?? []).some((a) => a.toLowerCase() === input));
   if (alias) return { match: { id: alias, entry: ASSETS[alias] }, suggestion: null };
 
   const inputWords = tokens(input).sort().join(' ');
-  const sameWords = ids.find((id) => tokens(id).sort().join(' ') === inputWords);
+  const sameWords = SORTED_ASSET_IDS.find((id) => tokens(id).sort().join(' ') === inputWords);
   if (sameWords) return { match: { id: sameWords, entry: ASSETS[sameWords] }, suggestion: null };
 
   // Fuzzy: edit distance 2 or less on the normalised name. Within that range the asset resolves.
   const normalised = input.replace(/[\s_-]+/g, '.');
+  if (normalised.length > 64) return { match: null, suggestion: SORTED_ASSET_IDS[0] ?? null };
   let best: string | null = null;
   let bestDistance = Infinity;
-  for (const id of ids) {
+  for (const id of SORTED_ASSET_IDS) {
     for (const name of [id, ...(ASSETS[id].aliases ?? [])]) {
+      if (Math.abs(normalised.length - name.length) >= bestDistance) continue;
       const d = levenshtein(normalised, name.toLowerCase());
       if (d < bestDistance) { bestDistance = d; best = id; }
     }

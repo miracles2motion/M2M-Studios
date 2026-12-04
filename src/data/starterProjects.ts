@@ -8,6 +8,7 @@ import { createCreativeLabFixture } from '../stage/creativeLabFixture';
 import { isRetiredAsset } from '../ops/creationPolicy';
 import { ALIEN_3D_TEMPLATES } from './alien3dTemplates';
 import { NEXT_GEN_SHOWCASE_TEMPLATES } from './nextGenShowcaseTemplates';
+import { createSingularityShowcaseTemplate } from './singularityShowcaseTemplate';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
   return fitDocToSafeZone(motionDocSchema.parse(raw), {
@@ -31,6 +32,7 @@ export interface StarterTemplate {
  *  - Varied freeform `StageLayer[]` spatial placements across all 6 Typography Archetypes & 5 Ground Families
  */
 const CURATED_STARTER_TEMPLATES: StarterTemplate[] = [
+  createSingularityShowcaseTemplate(),
   {
     id: 'longest-war-335-years',
     label: 'The Longest War in Human History',
@@ -2727,6 +2729,18 @@ export const AUTHORING_TEMPLATES = STARTER_TEMPLATES.filter((template) => !templ
  */
 const PRUNED_GALLERY_TEMPLATE_IDS = new Set(['phase4-workbench-lab', 'phase5-motion-systems-lab', 'phase55-continuity-lab', 'phase6-creative-lab', 'editorial-pacing-9x16']);
 export const GALLERY_TEMPLATES = AUTHORING_TEMPLATES.filter((template) => !PRUNED_GALLERY_TEMPLATE_IDS.has(template.id));
+
+const LAB_AND_VECTOR_SHOWCASE_IDS = new Set([
+  ...PRUNED_GALLERY_TEMPLATE_IDS,
+  ...ALIEN_3D_TEMPLATES.map((t) => t.id),
+  ...NEXT_GEN_SHOWCASE_TEMPLATES.map((t) => t.id),
+  'm2-vector-signal-story-16x9',
+  'm2-vector-written-alive-9x16',
+  'm2-vector-data-orbit-1x1',
+]);
+
+export const CURATED_GALLERY_TEMPLATES = AUTHORING_TEMPLATES.filter((template) => !LAB_AND_VECTOR_SHOWCASE_IDS.has(template.id));
+export const LABS_AND_FIXTURE_TEMPLATES = AUTHORING_TEMPLATES.filter((template) => LAB_AND_VECTOR_SHOWCASE_IDS.has(template.id));
 
 export function createBlankProjectRecord(): ProjectRecord {
   const now = Date.now();

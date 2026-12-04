@@ -1,7 +1,7 @@
 # M2M Studio — Next-Gen Upgrade Implementation Plan
 
 **Status:** The approved implementation slice—Phase 1.1 timing, fine geometry, 240p/480p export tiers, and bounded foreground 3D—shipped as v0.08.33 and merged in PR #47. The current documentation-only roadmap maps the remaining proposals to unified phases R0–R7 in [`REMAINING-WORK.md`](REMAINING-WORK.md). It does not claim future work is implemented or enabled in the current runtime and does not bump a product/guide release version.
-**Repository baseline:** app `0.8.39`, public guide pack `v0.08.39` (showcase layout fit and component override fixes in v0.08.39; LLM doc completeness in v0.08.38; auto-layout sizing and showcase crash fix in v0.08.37; Blueprint increment shipped in v0.08.35, PR #49; version follow-up PR #50; docs version correction v0.08.36). The supplied blueprint was written against guide pack `v0.08.30`.
+**Repository baseline:** app `0.8.47`, public guide pack `v0.08.47` (Milestone 1 Chrome performance, bundle splitting, GPU disposal & spec sync on top of `v0.08.46`).
 **Source:** user-supplied *M2M Studio Next-Gen Architecture & Upgrade Blueprint.md*; the current product scope is narrower than that source proposal.
 
 > This is the implementation plan, not a promise that every example in the source blueprint is already supported. It reconciles the proposal with the current MotionDoc schema, renderer, export path, tests, and product constraints. The MotionDoc schema remains the single source of truth.

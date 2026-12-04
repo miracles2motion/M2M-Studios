@@ -4,9 +4,50 @@ import type { Material3DPreset } from '../../types/motionDoc';
 import { createToonMaterial } from './toon3d';
 
 let cachedStudioEnvTexture: THREE.DataTexture | null = null;
+const microTextureCache = new Map<'clay' | 'metal' | 'paper', THREE.DataTexture>();
+
+function createMicroTexture(kind: 'clay' | 'metal' | 'paper'): THREE.DataTexture {
+  const cached = microTextureCache.get(kind);
+  if (cached) return cached;
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  let seed = kind === 'clay' ? 104729 : kind === 'metal' ? 224737 : 350377;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let y = 0; y < size; y++) {
+    const rowStreak = kind === 'metal' ? (rand() - 0.5) * 44 : 0;
+    for (let x = 0; x < size; x++) {
+      let v = 128;
+      if (kind === 'clay') {
+        const wave = Math.sin(x * 0.45) * Math.cos(y * 0.45) * 14;
+        v = 128 + wave + (rand() - 0.5) * 26;
+      } else if (kind === 'metal') {
+        v = 128 + rowStreak + Math.sin(x * 0.25) * 8 + (rand() - 0.5) * 18;
+      } else {
+        const fiber = Math.sin((x + y) * 0.6) * 10;
+        v = 128 + fiber + (rand() - 0.5) * 42;
+      }
+      const clamped = Math.max(0, Math.min(255, Math.round(v)));
+      const idx = (y * size + x) * 4;
+      data[idx] = clamped;
+      data[idx + 1] = clamped;
+      data[idx + 2] = clamped;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  tex.needsUpdate = true;
+  microTextureCache.set(kind, tex);
+  return tex;
+}
 
 /**
- * Generates an offline, zero-network procedural softbox studio reflection map
+ * Generates an offline, zero-network procedural HDR-range softbox studio reflection map
  * (warm key softbox + cool sky fill + crisp overhead highlight band) so metallic,
  * vinyl, and frosted-glass 3D materials gleam cleanly in browser & offline MP4 export.
  */
@@ -15,54 +56,56 @@ export function getProceduralStudioEnvMap(): THREE.DataTexture {
 
   const width = 128;
   const height = 64;
-  const data = new Uint8Array(width * height * 4);
+  const data = new Float32Array(width * height * 4);
 
   for (let y = 0; y < height; y++) {
     const v = 1 - y / (height - 1); // 1 = zenith, 0 = floor
     for (let x = 0; x < width; x++) {
       const u = x / (width - 1);
-      // Base studio gradient
-      let r = 24 + v * 46;
-      let g = 26 + v * 50;
-      let b = 36 + v * 68;
+      // Base HDR studio dome gradient + warm floor bounce
+      let r = 0.08 + v * 0.24 + (1 - v) * 0.06;
+      let g = 0.09 + v * 0.27 + (1 - v) * 0.05;
+      let b = 0.14 + v * 0.36 + (1 - v) * 0.04;
 
-      // Overhead softbox strip
+      // High-intensity overhead softbox strip (HDR > 1.0 specular kick)
       if (v > 0.72 && u > 0.18 && u < 0.82) {
         const soft = Math.sin(((u - 0.18) / 0.64) * Math.PI) * ((v - 0.72) / 0.28);
-        r += soft * 210;
-        g += soft * 206;
-        b += soft * 200;
+        r += soft * 3.4;
+        g += soft * 3.3;
+        b += soft * 3.15;
       }
 
       // Warm key window at u ~ 0.25
       const dKey = Math.hypot(u - 0.25, v - 0.54);
       if (dKey < 0.22) {
         const k = (1 - dKey / 0.22) ** 2;
-        r += k * 175;
-        g += k * 155;
-        b += k * 130;
+        r += k * 2.4;
+        g += k * 2.05;
+        b += k * 1.65;
       }
 
       // Cool cyan rim panel at u ~ 0.78
       const dRim = Math.hypot(u - 0.78, v - 0.5);
       if (dRim < 0.2) {
         const k = (1 - dRim / 0.2) ** 2;
-        r += k * 85;
-        g += k * 165;
-        b += k * 215;
+        r += k * 0.85;
+        g += k * 1.9;
+        b += k * 2.8;
       }
 
       const idx = (y * width + x) * 4;
-      data[idx] = Math.min(255, Math.round(r));
-      data[idx + 1] = Math.min(255, Math.round(g));
-      data[idx + 2] = Math.min(255, Math.round(b));
-      data[idx + 3] = 255;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = 1.0;
     }
   }
 
-  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);
   tex.mapping = THREE.EquirectangularReflectionMapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.colorSpace = THREE.LinearSRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   cachedStudioEnvTexture = tex;
   return tex;
@@ -77,6 +120,7 @@ export interface MaterialBuildOptions {
   opacity?: number;
   silhouetteState?: 'normal' | 'flashNegative' | 'flatSilhouette';
   isAccentSubpart?: boolean;
+  tier?: 'low' | 'balanced' | 'cinema';
 }
 
 /**
@@ -127,6 +171,7 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
   const sheenColor = new THREE.Color(opts.rimTintHex || '#FFFFFF');
   const envMap = getProceduralStudioEnvMap();
   const opacity = opts.opacity ?? 1;
+  const useMicro = (opts.tier ?? 'balanced') !== 'low';
 
   switch (opts.preset) {
     case 'pixarSoftClay':
@@ -138,8 +183,10 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         sheenRoughness: 0.55,
         sheenColor,
         clearcoat: 0.08,
+        bumpMap: useMicro ? createMicroTexture('clay') : null,
+        bumpScale: useMicro ? 0.006 : 0,
         envMap,
-        envMapIntensity: 0.55,
+        envMapIntensity: 0.65,
         transparent: opacity < 1,
         opacity,
       });
@@ -154,7 +201,7 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         sheen: 0.25,
         sheenColor,
         envMap,
-        envMapIntensity: 1.05,
+        envMapIntensity: 1.15,
         transparent: opacity < 1,
         opacity,
       });
@@ -166,8 +213,10 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         metalness: opts.metalnessOverride ?? 0.86,
         clearcoat: 0.3,
         clearcoatRoughness: 0.25,
+        bumpMap: useMicro ? createMicroTexture('metal') : null,
+        bumpScale: useMicro ? 0.011 : 0,
         envMap,
-        envMapIntensity: 1.35,
+        envMapIntensity: 1.45,
         transparent: opacity < 1,
         opacity,
       });
@@ -204,8 +253,10 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         metalness: 0.0,
         sheen: 0.2,
         sheenColor,
+        bumpMap: useMicro ? createMicroTexture('paper') : null,
+        bumpScale: useMicro ? 0.015 : 0,
         envMap,
-        envMapIntensity: 0.25,
+        envMapIntensity: 0.3,
         transparent: opacity < 1,
         opacity,
       });

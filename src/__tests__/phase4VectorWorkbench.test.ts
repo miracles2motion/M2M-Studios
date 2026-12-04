@@ -25,7 +25,7 @@ describe('Phase 4 — Vector Path Workbench foundation', () => {
     expect(vectorPrimitiveToPath('star', 5, 0.48)).toMatch(/^M/);
     expect(countVectorAnchors(vectorPrimitiveToPath('star', 5, 0.48))).toBeGreaterThanOrEqual(10);
     expect(vectorPrimitiveToPath('roundedRectangle')).toContain('Q');
-    expect(vectorPrimitiveToPath('spiral')).toContain(' L ');
+    expect(vectorPrimitiveToPath('spiral')).toContain(' C ');
   });
 
   it('defines vector corner radius in viewBox units and permits sleek 0.1 height stretches', () => {

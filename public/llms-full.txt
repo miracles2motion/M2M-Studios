@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.08.46 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.09.51 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -10,7 +10,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.08.46** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.51** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -65,7 +65,11 @@ can keep editing everything visually afterwards.
   by the human. Legacy catalog presets, 3D-text/widget lookalikes and arbitrary
   mesh payloads remain unsupported.
 - Sound design: music beds, per-layer sound cues (taps, whooshes, chimes),
+  3-band audio reactivity (`full` / `bass` / `transient` across `scale`, `y`, `opacity`, `rotationDeg`, `vectorStrokeWidth` on both synth and uploaded audio),
   and AI voiceover narration per beat with selectable voices and styles.
+- Performance & parity: 13 cross-beat transitions with `morphId` spatial continuity,
+  Stage↔Export 1:1 parity, and automatic Chrome Performance Tiers (`low`, `balanced`, `cinema`)
+  so low-end devices run smoothly.
 - Brand kits: custom accent colours, ink/paper colours, uploaded logos.
 
 ## 3. Your deliverable — the contract
@@ -115,7 +119,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.08.46** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.51** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -252,7 +256,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 - `preset`: `frontClean` `gentleDrift` `isometricLeft` `isometricRight` `heroTiltReveal` `dutchEditorial` `macroCursorZoom` `topDownTabletop` `orbitSweep`
 - **`move` (one per beat)**: `static` `pushIn` `pullOut` `panLeft` `panRight` `tiltUp` `tiltDown` `orbitLeft` `orbitRight` `handheld` `dollyZoom`
 - `moveAmount` 0–1 (0.35–0.6 reads well).
-- Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum).
+- Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target.
 - **Rack focus**: set `focusAnchorA` and `focusAnchorB` to two layer ids in the same beat plus `focusRackSec` (seconds) — focus travels from layer A's depth to layer B's across that window. Powerful on foreground/background pairs; use at most once per beat.
 
 ---
@@ -310,11 +314,12 @@ for choosing a color that contrasts with the actual surface.
 for a rounded brand-accent background pill with contrast-safe text. Use `/` as an
 explicit line break, e.g. `"Built for ==builders== / shipped in a weekend"`.
 Markup markers are not spoken if the line is ever narrated — prefer separate
-narration text anyway.
+narration text anyway. For `typewriter`, set `cursorStyle` (`bar` · `block` · `underscore`)
+and optional `cursorColor` hex.
 
 **`metric`** — a number that counts up: `metricValue` (≤32) **as displayed**,
 e.g. `"$100,000+"`, `"51M+"`, `"98%"`, `"3.2×"`; `metricLabel` (≤80);
-`countUp` bool [true]. Use `metric`, not plain text, for hero numbers.
+`countUp` bool [true]; `rollStyle`: `linear` [default] or `slotBlur`. Use `metric`, not plain text, for hero numbers.
 
 **`widget`** — `widgetKind` (below), `widgetTitle`, `widgetData`:
 `{ primaryText, secondaryText, items: string[≤12], values: number[≤16] }`.
@@ -368,8 +373,8 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   `emissiveColor` are `#RRGGBB`; `material3d` = `pixarSoftClay`
   `glossyVinylToy` `brushedMetal` `frostedGlass` `mattePaperCraft` `foliageSSS` (backlit leaves and petals; an approximation, not subsurface scattering);
   `bevelRadius` 0–0.6, `emissiveIntensity` 0–2, `transmission` 0–1.
-- `deform3d` (plane shape only, optional): `bend` `cup` `twist` `windStrength` 0–1, `windSpeed` 0.2–3,
-  `anchor` `bottom` `top` `left` `right`. The anchored edge stays still; other shapes ignore it.
+- `deform3d` (plane and `Extrude3D`, optional): `bend` `cup` `twist` `windStrength` 0–1, `windSpeed` 0.2–3,
+  `anchor` `bottom` `top` `left` `right`. The anchored edge stays still; deform turns toon ink off; other shapes ignore it.
 - `faceDecals` is an object with at most six keys from `front` `back` `left`
   `right` `top` `bottom`. Each decal has `kind`: `text` `icon` or `path`;
   text is non-empty and ≤40 characters, icon slugs are limited to
@@ -386,6 +391,7 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 - `assembly3d: "Lathe3D"`: `latheProfile` (required; 2–64 points `{ r: 0–1, y: -1…1 }`, bottom to top, radius must be non-negative), `geometrySegments` 8–96. Fit size as for Extrude3D.
 - `assembly3d: "Tube3D"`: `tubePoints` (required; 2–32 points `{ x, y, z }` in −1…1). Adjacent points must be distinct. `tubeRadius` 0.01–0.3 (default 0.06), `geometrySegments` 8–96. The tube follows a centripetal spline through the points.
 - `assembly3d: "CSG3D"`: a boolean of two fixed base and tool shapes (`box`, `sphere`, `cylinder`, `torus`). `csgOperation` is `union`, `subtract` or `intersect`. Base and tool shapes are `csgBaseShape` and `csgToolShape`. `csgToolOffset` is three values, each ±0.6, and `csgToolScale` is 0.2–1.2. An empty result is rejected at render time with `userData.geometryError`; it is never replaced by a fallback shape.
+- `frameId` (optional string on `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`): layers in the same beat sharing one `frameId` are centred and scaled together from their union bounds so multi-part 3D assemblies keep their relative placement.
 - Parametric geometry is bounded: at most 60,000 vertices, 24 extrude sub-shapes and 384 tube segments. Over-budget or invalid input is rejected when the document is parsed; it is never silently simplified. The surface uses `material3d`, `primitiveColor`, `emissive*`, `transmission` and `castShadow3d`. `bevelRadius` and `faceDecals` apply to `Primitive3D` only.
 - Auto-layout (optional): a container layer carries `autoLayout: { mode: row|column|stack|grid, gapPct 0–20 (default 2), paddingPct 0–20 (default 0), justify start|center|end|between (default start), align start|center|end (default center), columns 1–6 (grid, default 2), fillWidth bool (row, default false) }`. Each child names it with `layoutParentId` in the same beat. Normalization sets the children's `x`, `y` and (after a fill or shrink) `widthPct`; the container is the source of truth, so authored child positions are overwritten on load. Containers are fixed-size boxes. Children that do not fit shrink proportionally and never clip silently. Nesting works: a container can be a child of another. Rejected at parse: unknown or self parents, a parent without `autoLayout`, cycles, and more than 24 children.
 - `splinePath3dPoints` (optional, 2–8 points `{ x, y, z }` each −3…3) with `splinePath3dDurationSec` (0.5–30, default 4): the object rides a centripetal Catmull-Rom curve in its own 3D frame. Progress is layer-local time over the duration, then it holds at the last point. It works on procedural 3D layers only (`Primitive3D`, `VoxelSwarm3D` or a parametric geometry mode); on any other layer it is rejected. It is separate from `camera.splinePoints`, which moves the camera.
@@ -474,7 +480,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 
 - **Auto-layout (`autoLayout` on a container layer).** `{ mode: row | column | stack | grid, gapPct 0–20 (default 2), paddingPct 0–20 (default 0), justify: start | center | end | between, align: start | center | end, columns 1–6 (default 2, grid only), fillWidth (row only) }`. Children set `layoutParentId` to the container's `id`. The container is the source of truth: its `x`, `y` and `widthPct` place it, and the children's `x`, `y` and `widthPct` are derived when the doc is normalised. Do not hand-place a child that has `layoutParentId`. Overflow shrinks the children proportionally, along the main axis only: the cross axis keeps its width, and a child is never narrower than 0.5. Child heights use the same box model as the safe-zone check (text by line count, shapes by `shapeKind`, widgets by item count). Vector children are estimated as a generic box, so leave them room inside their container. Nesting works (containers resolve shallowest first). Rejections: a missing parent, a self-parent, a parent without `autoLayout`, a cycle, and more than 24 children.
 - **Component instances (nested components with override slots).** Save the layers once in `componentDefinitions` (the Phase 10 store) with two optional fields. `slots: [{ id, layerId, field: text | customColor }]` names the child layers that an instance may override. `instances: [{ id, componentId, x, y, scale, overrides }]` nests other definitions (at most 4 per definition). Place a definition on a beat with `componentInstances: [{ id, componentId, x 0–100, y 0–100, scale 0.2–3, overrides: { <slotId>: { text?, customColor? }, "<nestedId>/<slotId>": {…} } }]` (at most 8 per beat). Definition coordinates are local: the origin (0, 0) is the instance point, and the layers are in stage-percent units scaled by the instance `scale`. Expansion runs when the doc is normalised. Expanded children get `layerRole: "component"` and the id `<instanceId>.<childId>`, and they are regenerated on every normalisation. **Edit the definition or an override, not an expanded child.** Limits: nesting depth 3, 96 layers per instance tree, and cycles rejected. A bad instance is dropped and reported (lint shows the reason). An override key that matches no slot is reported too.
-- **Audio-reactive scale (`audioReactive: { amount 0–0.5 }`).** The layer scales by `1 + amount × loudness`, where loudness is a 0–1 envelope of the generated score (the same master mix in Stage and export). Limit: it analyses the generated score only. An uploaded track is not analysed. Opacity is not reactive yet.
+- **3-band Audio Reactivity (`audioReactive: { amount 0–0.5, band?: "full" | "bass" | "transient", targetChannel?: "scale" | "y" | "opacity" | "rotationDeg" | "vectorStrokeWidth" }`).** Analyses the full master mix (both the generated synth score and decoded custom music/sprites/voiceovers) into `full`, `bass` (≤180 Hz), and `transient` onset envelopes, driving `scale`, vertical lift (`y`), `opacity`, `rotationDeg`, or `vectorStrokeWidth` identically in Stage and export.
 - **Massive swarms (`particleTier: "massive"`).** Lifts the `VoxelSwarm3D` particle cap from 300 to 100,000 (instanced). Standard swarms still stop at 300. Massive swarms skip shadow casting for frame cost. `physicsSettle` is limited to 300 and cannot use the massive tier.
 - **Swarm formations.** `swarmFormation` also accepts `spiral` and `lissajous`. Both are deterministic by particle index and time.
 - **Bloom, SSAO and the splat background** are described under §1.2 (`postFx`, `splatBackground`).
@@ -483,7 +489,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 - **Export frame profile.** The MP4/WebM recording path records per-frame render milliseconds and adds a warning when frames exceed the 1000 ÷ fps budget. Reporting only; the output is unchanged.
 
 - **Rich-text highlights (`==word==`).** Wrap words in `==` to draw a highlight pill in the accent colour. The text on the pill is contrast-checked to 4.5:1. Stage and export use the same parser and draw the same pill. Visual confirmation of the rendered frame is still open.
-- **Starter showcases and fixtures.** `m2-next-gen-showcase-16x9` (2D: auto-layout, components with slots, highlights, bloom, musical timing, sphere3D duplicator, cursor, connector) and `alien-3d-next-gen-swarm-16x9` (3D: spiral, lissajous and sphere swarms, splat background, SSAO, bloom) open from the templates list. The four `alien-3d-*` fixtures are for testing and export, not finished films, so the film QA bar does not apply to them.
+- **Starter showcases and fixtures.** `singularity-cognitive-spike`, `longest-war-335-years`, `saas-launch-16x9`, `tactile-clay-1x1`, `sdf-hardware-3d-9x16`, and `swiss-metric-4x5` appear under **Curated Films** in the Templates hub; `m2-next-gen-showcase-16x9`, `alien-3d-next-gen-swarm-16x9`, the `m2-vector-*` showcases, and the `alien-3d-*` / phase labs are grouped under **Labs & Fixtures**.
 - **Project asset library (R7).** Uploaded GLB, image and font files are tracked per project. The library de-duplicates by content fingerprint, keeps version history, and supports archive, trash and restore. It is stored on the project record and shown in the Studio assets panel. Not built: cloud sync. Browser QA of the panel is still open, and uploads are a human action.
 
 ## 6. Rigs — characters & prop actors (one layer from you)
@@ -570,7 +576,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.08.46** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.51** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -794,7 +800,7 @@ PART 4 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.08.46** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.51** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -862,7 +868,7 @@ PART 5 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.08.46** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.51** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -1334,7 +1340,7 @@ PART 7 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.08.46** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.51** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:

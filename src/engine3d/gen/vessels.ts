@@ -68,7 +68,9 @@ export function vesselsGeometry(segs: Segment[]): THREE.BufferGeometry {
     g.translate(s.a.x, s.a.y, s.a.z);
     return g;
   });
-  return mergeGeometries(parts, false) ?? parts[0];
+  const merged = mergeGeometries(parts, false) ?? parts[0];
+  for (const g of parts) if (g !== merged) g.dispose();
+  return merged;
 }
 
 export function buildVessels(p: VesselsParams, tier: Tier, material: (hex: string) => THREE.Material): THREE.Group {

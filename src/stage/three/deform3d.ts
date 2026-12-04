@@ -121,7 +121,14 @@ export function attachDeform(material: THREE.Material, box: DeformBox, d: Deform
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = patchDeformVertex(shader.vertexShader);
   };
-  material.customProgramCacheKey = () => `deform3d-${material.type}`;
+  const prevCacheKey =
+    material.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey
+      ? material.customProgramCacheKey
+      : null;
+  material.customProgramCacheKey = () => {
+    const base = prevCacheKey ? prevCacheKey.call(material) : '';
+    return base ? `${base}+deform3d-${material.type}` : `deform3d-${material.type}`;
+  };
   return { uniforms, update: (timeSec: number) => { uniforms.uDfTime.value = timeSec; } };
 }
 

@@ -12,6 +12,7 @@ import { computeVoiceoverAutoSyncDoc } from './eventsBus';
 import { sanitizeNarrationDoc, sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { extractRealCueFromSprite, mapLayerSoundCueToSpriteSlice } from './foleySynth';
 import { computeWaveformPeaks, renderMasterMixBuffer } from './musicAndMixEngine';
+import { registerDecodedAudioMix } from './audioReactiveLevels';
 import {
   DEFAULT_CC0_CINEMA_WHOOSH,
   getDecodedClipFromMemory,
@@ -1275,6 +1276,7 @@ export function useLiveStudioAudioSync(
       buf.getChannelData(0).set(mix.left);
       buf.getChannelData(1).set(mix.right);
       audioBufferRef.current = buf;
+      registerDecodedAudioMix(doc, mix.left, mix.right, mix.sampleRate);
       setBufferReadyRev((r) => r + 1);
       onWaveformPeaksReady?.(mix.waveformPeaks);
     };

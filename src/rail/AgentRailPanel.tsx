@@ -26,7 +26,7 @@ import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
 import { buildSalvageBatchCode, countCompleteBeatStatements, decideDurationAction, extractCompleteEditStatements, humanizeRejection, rescaleDocToDuration, sanitizeOwnerText } from '../ai/buildSalvage';
 import { activityForStreamText } from './agentActivity';
-import { applyBackgroundFloor } from '../ai/designDealers';
+import { applyBackgroundFloor, scoreDesign } from '../ai/designDealers';
 import { ChatMarkdown } from './ChatMarkdown';
 
 export function enforceNonDestructivePatch(candidate: MotionDoc, base: MotionDoc, _prompt: string, confirmed = false): { doc: MotionDoc; rejected: boolean; reason: string } {
@@ -418,15 +418,46 @@ export const AgentRailPanel: React.FC = () => {
     let image: string;
     try {
       const { renderCanonicalBeatSnapshot } = await import('../export/videoExportEngine');
-      image = (await renderCanonicalBeatSnapshot(fresh.doc, beatId, 0.55)).dataUrl;
+      const [inSnap, midSnap, outSnap] = await Promise.all([
+        renderCanonicalBeatSnapshot(fresh.doc, beatId, 0.15),
+        renderCanonicalBeatSnapshot(fresh.doc, beatId, 0.55),
+        renderCanonicalBeatSnapshot(fresh.doc, beatId, 0.88),
+      ]);
+      image = midSnap.dataUrl;
+      if (typeof document !== 'undefined') {
+        const loadImg = (src: string) =>
+          new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = reject;
+            el.src = src;
+          });
+        try {
+          const imgs = await Promise.all([loadImg(inSnap.dataUrl), loadImg(midSnap.dataUrl), loadImg(outSnap.dataUrl)]);
+          const cellW = Math.max(160, Math.min(360, imgs[1].width || 320));
+          const cellH = Math.max(90, Math.round(cellW * ((imgs[1].height || 180) / Math.max(1, imgs[1].width || 320))));
+          const sheet = document.createElement('canvas');
+          sheet.width = cellW * 3;
+          sheet.height = cellH;
+          const sctx = sheet.getContext('2d');
+          if (sctx) {
+            imgs.forEach((im, idx) => sctx.drawImage(im, idx * cellW, 0, cellW, cellH));
+            image = sheet.toDataURL('image/jpeg', 0.86);
+          }
+        } catch {
+          // Fall back to mid frame in headless environments
+        }
+      }
     } catch {
       finish('failed', 'the beat could not be rendered, so it was not reviewed. The committed change stands.');
       return;
     }
     const brief = fresh.creativeBrief;
+    const designScore = scoreDesign(fresh.doc, brief);
     const reviewSystem = `${buildCoDirectorSystemPrompt({ project: fresh, selectedBeatId: beatId, selectedLayerId: null, userPrompt: text, hasVisionImageAttached: true })}\n\n${REVIEW_SYSTEM_PROMPT}`;
-    setStatusLabel('Reviewing the beat…');
-    const outcome = await request(g, reviewSystem, buildReviewInstruction({ request: text, subject: brief?.subject ?? '', visualPlan: brief?.visualThesis ?? '', beatId }), image, true);
+    setStatusLabel('Reviewing 3-frame contact sheet…');
+    const designNote = `Design audit score ${designScore.score}/100${designScore.notes.length ? ` (${designScore.notes.slice(0, 3).join('; ')})` : ''}. The attached image is a 3-frame contact sheet (in 15%, mid 55%, out 88%).`;
+    const outcome = await request(g, reviewSystem, `${buildReviewInstruction({ request: text, subject: brief?.subject ?? '', visualPlan: brief?.visualThesis ?? '', beatId })}\n\n${designNote}`, image, true);
     last = outcome;
     if (!outcome.ok) { finish('failed', 'the provider did not answer, so the committed change stands.'); return; }
     const parsed = parseCoDirectorStream(outcome.rawText);
@@ -930,6 +961,7 @@ export const AgentRailPanel: React.FC = () => {
         fail(g, `Beat ${n} came back empty, so the plan is paused rather than ticking off work that isn't there. Retry this beat, or revise the plan.`);
         return 'halted';
       }
+      if (vision()) await reviewCommitted(g, beat.title, result.changedLayerIds, 'build', outcome, system);
       return 'committed';
     }
     pausePlanForBeat(n, 'pending', `Beat ${n} exceeded its correction budget. Plan paused.`);

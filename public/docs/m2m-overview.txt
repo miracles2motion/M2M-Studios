@@ -1,6 +1,6 @@
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.08.46** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.51** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -55,7 +55,11 @@ can keep editing everything visually afterwards.
   by the human. Legacy catalog presets, 3D-text/widget lookalikes and arbitrary
   mesh payloads remain unsupported.
 - Sound design: music beds, per-layer sound cues (taps, whooshes, chimes),
+  3-band audio reactivity (`full` / `bass` / `transient` across `scale`, `y`, `opacity`, `rotationDeg`, `vectorStrokeWidth` on both synth and uploaded audio),
   and AI voiceover narration per beat with selectable voices and styles.
+- Performance & parity: 13 cross-beat transitions with `morphId` spatial continuity,
+  Stage↔Export 1:1 parity, and automatic Chrome Performance Tiers (`low`, `balanced`, `cinema`)
+  so low-end devices run smoothly.
 - Brand kits: custom accent colours, ink/paper colours, uploaded logos.
 
 ## 3. Your deliverable — the contract

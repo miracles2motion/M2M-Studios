@@ -21,13 +21,13 @@ import {
 } from '../audio/openverseAudioClient';
 import { computeVoiceClipSignature } from '../audio/voiceCatalog';
 import type { ByokConfig } from '../store/studioStore';
-import { resolveStageFontStack } from '../fonts/fontRegistry';
+import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import {
   clamp,
-  easeInOutCubic,
   easeOutQuint,
   evaluateLayerEasingCurve,
+  lerp,
   monotoneSpline,
   posterizeTime,
   springEval,
@@ -41,7 +41,20 @@ import {
 } from '../stage/stageContrast';
 import { sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines } from '../text/styledTextMarkup';
 import { globalLayersForBeat } from '../stage/globalLayers';
-import { candleRevealProgress, candlestickModel, donutSegments, tabIndicatorState } from '../stage/widgets/chartModel';
+import {
+  interpolateMorphedLayer,
+  resolveDualBeatComposition,
+  resolveEffectiveLayerMotionProps,
+  type TransitionFrameParams,
+} from '../stage/transitions';
+import {
+  buildCatmullRomSegments,
+  candleRevealProgress,
+  candlestickModel,
+  donutSegments,
+  sampleCatmullRomCurve,
+  tabIndicatorState,
+} from '../stage/widgets/chartModel';
 import { connectorPulsePhase, cursorClickProgress, duplicatorItemAt, duplicatorPoses, resolveIconSlug } from '../stage/primitives';
 import { canvasCompositeForBlend, hexToRgba, resolveLayerShadow } from '../stage/layerEffects';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
@@ -56,10 +69,10 @@ import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
-import { ORBIT_RADIUS, filmProgressAt, resolveCameraPose, resolveLightingRig } from '../stage/three/sceneRig3d';
+import { ORBIT_RADIUS, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, grainAlpha, grainOffsetPx, grainTileRgba, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
-import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
+import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
 import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
@@ -73,10 +86,12 @@ import {
   type ResolutionTier,
   type StageLayer,
 } from '../types/motionDoc';
-import { resolveAudioLevelAt } from '../audio/audioReactiveLevels';
-import { attachSparkRenderer, createSplatBackground } from '../stage/three/splatBackground3d';
+import { registerDecodedAudioMix, resolveAudioLevelForLayer } from '../audio/audioReactiveLevels';
 import { summarizeFrameTimes, type FrameProfileSummary } from './exportProfile';
-import { renderForegroundPass } from '../stage/three/ssao3d';
+import { disposeSsao, renderForegroundPass } from '../stage/three/ssao3d';
+import { disposeObject3dResources } from '../stage/three/dispose3d';
+
+type SplatModule = typeof import('../stage/three/splatBackground3d');
 
 export type VideoExportFormat = 'mp4' | 'webm' | 'wav' | 'png_zip';
 export type ShutterBlurSamples = 1 | 4 | 8 | 12;
@@ -322,6 +337,8 @@ class OffscreenThreeExportRig {
   private keyLight: THREE.DirectionalLight | null = null;
   private rimLight: THREE.DirectionalLight | null = null;
   private fillLight: THREE.HemisphereLight | null = null;
+  private envRT: THREE.WebGLRenderTarget | null = null;
+  private splatMod: SplatModule | null = null;
   private layerCache = new Map<string, { sig: string; group: THREE.Group }>();
 
   /** Blueprint R7 / Pillar 5: build the seeded splat background (same specs as Stage) and wait for Spark. */
@@ -329,8 +346,10 @@ class OffscreenThreeExportRig {
     const cfg = doc.background.splatBackground;
     this.ssaoStrength = doc.background.postFx?.ssao ?? 0;
     if (!cfg || !this.renderer || !this.bgScene || !this.splatBgGroup) return;
-    attachSparkRenderer(this.renderer, this.bgScene);
-    const mesh = createSplatBackground(cfg);
+    const mod = await import('../stage/three/splatBackground3d');
+    this.splatMod = mod;
+    mod.attachSparkRenderer(this.renderer, this.bgScene);
+    const mesh = mod.createSplatBackground(cfg);
     this.splatBgGroup.add(mesh);
     await mesh.initialized;
   }
@@ -378,6 +397,7 @@ class OffscreenThreeExportRig {
       const envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap());
       fgScene.environment = envRT.texture;
       bgScene.environment = envRT.texture;
+      this.envRT = envRT;
       pmrem.dispose();
 
       const fgCamera = new THREE.PerspectiveCamera(38, aspect, 0.1, 60);
@@ -393,7 +413,9 @@ class OffscreenThreeExportRig {
       keyLight.shadow.camera.near = 1;
       keyLight.shadow.camera.far = 24;
       keyLight.shadow.bias = -0.0006;
+      keyLight.shadow.normalBias = 0.025;
       fgScene.add(keyLight);
+      fgScene.add(keyLight.target);
 
       const rimLight = new THREE.DirectionalLight('#8FD7EF', 1.2);
       rimLight.position.set(-4.8, 2.8, -4.2);
@@ -481,9 +503,10 @@ class OffscreenThreeExportRig {
       filmSplinePoints: doc.camera3dPath?.points,
       filmProgress: filmProgressAt(doc.beats.map((b) => b.durationSec), timeSec),
     });
+    const target = resolveCameraTarget(beat, fov, aspect, localSec);
     this.fgCamera.position.set(pose.position[0], pose.position[1], pose.position[2]);
     this.fgCamera.up.set(pose.up[0], pose.up[1], pose.up[2]);
-    this.fgCamera.lookAt(0, 0, 0);
+    this.fgCamera.lookAt(target[0], target[1], target[2]);
 
     this.bgCamera.position.set(pose.backgroundPosition[0], pose.backgroundPosition[1], pose.backgroundPosition[2]);
     this.bgCamera.lookAt(0, 0, -2.5);
@@ -539,7 +562,7 @@ class OffscreenThreeExportRig {
     let shadowCount = 0;
 
     for (const rawLayer of model3dLayers) {
-      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelAt(doc)(timeSec));
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       activeIds.add(layer.id);
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
@@ -551,7 +574,7 @@ class OffscreenThreeExportRig {
       if (!entry || entry.sig !== sig) {
         if (entry) {
           this.layersGroup.remove(entry.group);
-          if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
+          disposeObject3dResources(entry.group);
         }
         const built = isProcedural
           ? buildProceduralForegroundGroup(layer, silState, frame)
@@ -668,14 +691,17 @@ class OffscreenThreeExportRig {
     }
 
     for (const rawLayer of rigLayers) {
-      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelAt(doc)(timeSec));
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
       if (!def) continue;
       const colored = withRigColors(def, { body: layer.customColor && layer.colorTone === 'custom' ? layer.customColor : undefined });
       const sig = rigLayerSignature(colored, layer);
       let entry = this.layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
-        if (entry) this.layersGroup.remove(entry.group);
+        if (entry) {
+          this.layersGroup.remove(entry.group);
+          disposeObject3dResources(entry.group);
+        }
         const built = buildRigGroup3d(colored, layer.material3d);
         this.layersGroup.add(built);
         entry = { sig, group: built };
@@ -709,7 +735,7 @@ class OffscreenThreeExportRig {
     for (const [id, entry] of this.layerCache.entries()) {
       if (!activeIds.has(id)) {
         this.layersGroup.remove(entry.group);
-        if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
+        disposeObject3dResources(entry.group);
         this.layerCache.delete(id);
       }
     }
@@ -719,19 +745,40 @@ class OffscreenThreeExportRig {
       this.renderer.render(this.bgScene, this.bgCamera);
       this.renderer.clearDepth();
     }
-    renderForegroundPass(this.renderer, this.fgScene, this.fgCamera, this.ssaoStrength);
+    fitDirectionalShadowFrustum(this.keyLight, this.layersGroup);
+    renderForegroundPass(
+      this.renderer,
+      this.fgScene,
+      this.fgCamera,
+      this.ssaoStrength,
+      doc.background.postFx?.bloom ?? 0
+    );
     return this.canvas;
   }
 
   dispose(): void {
+    for (const entry of this.layerCache.values()) {
+      disposeObject3dResources(entry.group);
+    }
+    this.layerCache.clear();
+    if (this.splatBgGroup) {
+      for (const child of [...this.splatBgGroup.children]) {
+        this.splatBgGroup.remove(child);
+        this.splatMod?.disposeSplatMesh(child);
+      }
+    }
+    if (this.worldBgGroup) disposeObject3dResources(this.worldBgGroup);
+    if (this.shadowFloor) disposeObject3dResources(this.shadowFloor);
+    if (this.envRT) {
+      this.envRT.dispose();
+      this.envRT = null;
+    }
     if (this.renderer) {
+      this.splatMod?.disposeSplatRenderer(this.renderer);
+      disposeSsao(this.renderer);
       this.renderer.dispose();
       this.renderer = null;
     }
-    for (const entry of this.layerCache.values()) {
-      if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
-    }
-    this.layerCache.clear();
   }
 }
 
@@ -1111,7 +1158,7 @@ function paintWidgetLayerCanvas(
               ctx.fill();
 
               ctx.font = `800 ${Math.max(8, Math.round(baseFontPx * 0.64))}px ${monoFont}`;
-              ctx.fillStyle = active ? '#FFFFFF' : palette.fgSecondary;
+              ctx.fillStyle = active ? ensureMinContrast(palette.fgPrimary, accent, 4.5) : palette.fgSecondary;
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
               ctx.fillText(String(idx + 1), bxCenter, byCenter + 0.5);
@@ -1158,7 +1205,7 @@ function paintWidgetLayerCanvas(
             ctx.fill();
 
             ctx.font = `800 ${Math.max(8, Math.round(baseFontPx * 0.66))}px ${monoFont}`;
-            ctx.fillStyle = active ? '#FFFFFF' : palette.fgSecondary;
+            ctx.fillStyle = active ? ensureMinContrast(palette.fgPrimary, accent, 4.5) : palette.fgSecondary;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(String(idx + 1), bxCenter, byCenter + 0.5);
@@ -1367,13 +1414,17 @@ function paintWidgetLayerCanvas(
         const gap = mu * 1.1 * hMul;
         let curH = 0;
 
+        const focusU = easeOutQuint(clamp(localProgress * 1.6, 0, 1));
         const secFontPx = Math.round(baseFontPx * 0.78);
         ctx.font = `500 ${secFontPx}px ${bodyFont}`;
         const secLines = secondaryText ? wrapPlainLines(ctx, secondaryText, innerW, 2) : [];
         if (secLines.length > 0) {
           if (paint) {
             ctx.save();
-            ctx.globalAlpha *= 0.5;
+            ctx.globalAlpha *= lerp(0.76, 0.38, focusU);
+            if (typeof ctx.filter === 'string') {
+              ctx.filter = `blur(${lerp(0.15, 1.35, focusU).toFixed(1)}px)`;
+            }
             ctx.fillStyle = palette.fgSecondary;
             ctx.textBaseline = 'top';
             ctx.textAlign = 'left';
@@ -1397,6 +1448,13 @@ function paintWidgetLayerCanvas(
         );
         const pillH = boxPadY * 2 + priLines.length * (priFontPx * 1.3);
         if (paint) {
+          ctx.save();
+          const fgBlur = (1 - focusU) * 2.8;
+          if (fgBlur > 0.2 && typeof ctx.filter === 'string') {
+            ctx.filter = `blur(${fgBlur.toFixed(1)}px)`;
+          }
+          ctx.shadowColor = `${accent}44`;
+          ctx.shadowBlur = mu * 2.2 * focusU;
           ctx.fillStyle = `${accent}1A`;
           ctx.strokeStyle = accent;
           ctx.lineWidth = Math.max(1.2, mu * 0.16);
@@ -1404,6 +1462,7 @@ function paintWidgetLayerCanvas(
           ctx.fill();
           ctx.stroke();
 
+          ctx.shadowBlur = 0;
           ctx.font = `700 ${priFontPx}px ${bodyFont}`;
           ctx.fillStyle = accent;
           ctx.textBaseline = 'top';
@@ -1411,6 +1470,7 @@ function paintWidgetLayerCanvas(
           priLines.forEach((ln, li) => {
             ctx.fillText(ln, startX + boxPadX, y + curH + boxPadY + li * (priFontPx * 1.3));
           });
+          ctx.restore();
         }
         curH += pillH;
 
@@ -1475,7 +1535,7 @@ function paintWidgetLayerCanvas(
             ctx.fill();
 
             ctx.font = `600 ${msgFontPx}px ${bodyFont}`;
-            ctx.fillStyle = isReply ? '#120E0B' : palette.fgPrimary;
+            ctx.fillStyle = isReply ? ensureMinContrast(palette.fgPrimary, accent, 4.5) : palette.fgPrimary;
             ctx.textBaseline = 'top';
             ctx.textAlign = 'left';
             lines.forEach((ln, li) => {
@@ -1593,7 +1653,7 @@ function paintWidgetLayerCanvas(
         const rowFontPx = Math.round(baseFontPx * 0.76);
         const rowH = Math.max(rowFontPx * 1.45, mu * 2.2 * hMul);
         const rowGap = mu * 1.15 * hMul;
-        const rows = items.slice(0, 5);
+        const rows = items.slice(0, 6);
         let curH = rows.length * rowH + Math.max(0, rows.length - 1) * rowGap;
         const hasFooter = Boolean(primaryText || secondaryText);
         const footFontPx = Math.round(baseFontPx * 0.72);
@@ -1705,8 +1765,8 @@ function paintWidgetLayerCanvas(
             x: startX + (idx / (pts.length - 1)) * innerW,
             y: y + chartH * 0.86 - ((maxV === minV ? 0.55 : (v - minV) / span) * (chartH * 0.72)),
           }));
-          const visCount = Math.max(2, Math.ceil(eased * coords.length));
-          const shown = coords.slice(0, visCount);
+          const allSegs = buildCatmullRomSegments(coords);
+          const { point: activePt, partialSegs } = sampleCatmullRomCurve(allSegs, eased);
 
           ctx.save();
           ctx.strokeStyle = trackBg;
@@ -1720,33 +1780,40 @@ function paintWidgetLayerCanvas(
           }
           ctx.setLineDash([]);
 
-          const grad = ctx.createLinearGradient(0, y, 0, y + chartH);
-          grad.addColorStop(0, `${accent}4D`);
-          grad.addColorStop(1, `${accent}00`);
-          ctx.beginPath();
-          shown.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-          ctx.lineTo(shown[shown.length - 1].x, y + chartH * 0.94);
-          ctx.lineTo(shown[0].x, y + chartH * 0.94);
-          ctx.closePath();
-          ctx.fillStyle = grad;
-          ctx.fill();
+          if (partialSegs.length > 0) {
+            const grad = ctx.createLinearGradient(0, y, 0, y + chartH);
+            grad.addColorStop(0, `${accent}4D`);
+            grad.addColorStop(1, `${accent}00`);
+            ctx.beginPath();
+            ctx.moveTo(partialSegs[0].p0.x, partialSegs[0].p0.y);
+            for (const s of partialSegs) {
+              ctx.bezierCurveTo(s.cp1.x, s.cp1.y, s.cp2.x, s.cp2.y, s.p1.x, s.p1.y);
+            }
+            ctx.lineTo(activePt.x, y + chartH * 0.94);
+            ctx.lineTo(partialSegs[0].p0.x, y + chartH * 0.94);
+            ctx.closePath();
+            ctx.fillStyle = grad;
+            ctx.fill();
 
-          ctx.beginPath();
-          shown.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-          ctx.strokeStyle = accent;
-          ctx.lineWidth = Math.max(2.2, mu * 0.44);
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(partialSegs[0].p0.x, partialSegs[0].p0.y);
+            for (const s of partialSegs) {
+              ctx.bezierCurveTo(s.cp1.x, s.cp1.y, s.cp2.x, s.cp2.y, s.p1.x, s.p1.y);
+            }
+            ctx.strokeStyle = accent;
+            ctx.lineWidth = Math.max(2.2, mu * 0.44);
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+          }
 
-          const tip = shown[shown.length - 1];
           ctx.fillStyle = `${accent2}3D`;
           ctx.beginPath();
-          ctx.arc(tip.x, tip.y, Math.max(6, mu * 1.15), 0, Math.PI * 2);
+          ctx.arc(activePt.x, activePt.y, Math.max(6, mu * 1.15), 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = accent2;
           ctx.beginPath();
-          ctx.arc(tip.x, tip.y, Math.max(3.5, mu * 0.65), 0, Math.PI * 2);
+          ctx.arc(activePt.x, activePt.y, Math.max(3.5, mu * 0.65), 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 
@@ -1969,7 +2036,9 @@ function paintWidgetLayerCanvas(
         const iconD = mu * 7.2;
         const rowH = iconD + mu * 1.0 * hMul;
         if (paint) {
-          const locked = localProgress > 0.22;
+          const checkP = clamp((localProgress - 0.16) * 3.4, 0, 1);
+          const checkEase = easeOutQuint(checkP);
+          const locked = checkP > 0.25;
           const iy = y + (rowH - iconD) * 0.5;
           ctx.fillStyle = `${accent}22`;
           ctx.strokeStyle = accent;
@@ -1978,12 +2047,27 @@ function paintWidgetLayerCanvas(
           ctx.fill();
           ctx.stroke();
 
-          ctx.font = `800 ${Math.round(baseFontPx * 1.05)}px ${bodyFont}`;
-          ctx.fillStyle = accent;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(locked ? '✓' : '•', startX + iconD * 0.5, iy + iconD * 0.52);
-          ctx.textAlign = 'left';
+          // Animated SVG-matched checkmark reveal inside badge
+          const sCheck = (iconD * 0.62) / 24;
+          ctx.save();
+          ctx.translate(startX + iconD * 0.19, iy + iconD * 0.19);
+          ctx.scale(sCheck, sCheck);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 2.8;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          const seg1T = clamp(checkEase * 2.4, 0, 1);
+          const seg2T = clamp((checkEase - 0.42) / 0.58, 0, 1);
+          if (seg1T > 0.01) {
+            ctx.moveTo(5, 12.5);
+            ctx.lineTo(lerp(5, 10, seg1T), lerp(12.5, 17.5, seg1T));
+          }
+          if (seg2T > 0.01) {
+            ctx.lineTo(lerp(10, 19, seg2T), lerp(17.5, 7.5, seg2T));
+          }
+          ctx.stroke();
+          ctx.restore();
 
           const tx = startX + iconD + mu * 2.0;
           const headPx = Math.round(baseFontPx * 0.92);
@@ -2006,11 +2090,12 @@ function paintWidgetLayerCanvas(
       }
 
       case 'ToggleChoice': {
-        const swW = mu * 8.6;
+        const swW = mu * 8.8;
         const swH = mu * 4.8;
         const rowH = Math.max(swH + mu * 1.0 * hMul, baseFontPx * 1.8);
         if (paint) {
-          const on = localProgress > 0.25;
+          const knobT = clamp(springEval(Math.max(0, localTimeSec - 0.35), { stiffness: 260, damping: 16 }), 0, 1);
+          const on = knobT > 0.5;
           const label = on ? primaryText || 'Enabled' : secondaryText || 'Disabled';
           const lblPx = Math.round(baseFontPx * 0.9);
           ctx.font = `600 ${lblPx}px ${bodyFont}`;
@@ -2032,8 +2117,9 @@ function paintWidgetLayerCanvas(
           drawRoundedRect(ctx, sx, sy, swW, swH, 999);
           ctx.fill();
 
-          const knobR = (swH - mu * 1.1) * 0.5;
-          const kx = on ? sx + swW - mu * 0.55 - knobR : sx + mu * 0.55 + knobR;
+          const padPx = mu * 0.55;
+          const knobR = (swH - padPx * 2) * 0.5;
+          const kx = lerp(sx + padPx + knobR, sx + swW - padPx - knobR, knobT);
           ctx.beginPath();
           ctx.arc(kx, sy + swH * 0.5, knobR, 0, Math.PI * 2);
           ctx.fillStyle = '#FFFFFF';
@@ -2044,35 +2130,75 @@ function paintWidgetLayerCanvas(
 
       case 'BentoRevealGrid':
       case 'JitterGrid': {
+        const isJitter = kind === 'JitterGrid';
         const cols = isWideCard && items.length >= 3 && items.length <= 4 ? items.length : 2;
-        const rowsCount = Math.ceil(items.length / cols);
         const gap = mu * 1.15;
         const tileW = (innerW - gap * (cols - 1)) / cols;
         const tileH = mu * 4.8 * hMul;
+        const spanHero = !isJitter && !isWideCard && cols === 2 && items.length % 2 === 1;
+        const effectiveCells = spanHero ? items.length + 1 : items.length;
+        const rowsCount = Math.ceil(effectiveCells / cols);
         if (paint) {
-          const tileFontPx = Math.round(baseFontPx * 0.84);
+          const tileFontPx = Math.round(baseFontPx * (isJitter ? 0.8 : 0.84));
           items.forEach((tLabel, idx) => {
-            const show = clamp((localProgress - idx * 0.1) * 3, 0, 1);
-            if (show <= 0.02) return;
-            const c = idx % cols;
-            const r = Math.floor(idx / cols);
+            const cellIdx = spanHero && idx > 0 ? idx + 1 : idx;
+            const c = cellIdx % cols;
+            const r = Math.floor(cellIdx / cols);
+            const isHeroSpan = spanHero && idx === 0;
+            const curTileW = isHeroSpan ? innerW : tileW;
             const tx = startX + c * (tileW + gap);
             const ty = y + r * (tileH + gap);
-            ctx.save();
-            ctx.globalAlpha *= show;
-            ctx.fillStyle = idx === 0 ? `${accent}24` : trackBg;
-            ctx.strokeStyle = idx === 0 ? accent : 'transparent';
-            ctx.lineWidth = 1;
-            drawRoundedRect(ctx, tx, ty, tileW, tileH, mu * 1.4);
-            ctx.fill();
-            if (idx === 0) ctx.stroke();
-            ctx.font = `700 ${tileFontPx}px ${bodyFont}`;
-            ctx.fillStyle = palette.fgPrimary;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(tLabel, tx + tileW * 0.5, ty + tileH * 0.52, tileW - mu * 1.4);
-            ctx.textAlign = 'left';
-            ctx.restore();
+
+            if (isJitter) {
+              const sp = clamp(springEval(Math.max(0, localTimeSec - idx * 0.09), { stiffness: 250, damping: 14 }), 0, 1.15);
+              const showAlpha = clamp(sp * 2.4, 0, 1);
+              if (showAlpha <= 0.02) return;
+              const rotDeg = Math.sin(idx * 2.1 + 0.6) * (1 - clamp(sp, 0, 1)) * 7;
+              const tileScale = 0.76 + 0.24 * sp;
+              ctx.save();
+              ctx.globalAlpha *= showAlpha;
+              ctx.translate(tx + curTileW * 0.5, ty + tileH * 0.5);
+              ctx.rotate((rotDeg * Math.PI) / 180);
+              ctx.scale(tileScale, tileScale);
+              ctx.fillStyle = idx % 2 === 0 ? `${accent}1E` : trackBg;
+              ctx.strokeStyle = idx === 0 ? accent : palette.cardBorder;
+              ctx.lineWidth = 1;
+              ctx.setLineDash([4, 3]);
+              drawRoundedRect(ctx, -curTileW * 0.5, -tileH * 0.5, curTileW, tileH, mu * 1.2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.font = `800 ${tileFontPx}px ${monoFont}`;
+              ctx.fillStyle = palette.fgPrimary;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(tLabel, 0, 0, curTileW - mu * 1.4);
+              ctx.textAlign = 'left';
+              ctx.restore();
+            } else {
+              const show = clamp((localProgress - idx * 0.1) * 3, 0, 1);
+              const e = easeOutQuint(show);
+              if (e <= 0.02) return;
+              const dy = (1 - e) * 6;
+              const sc = 0.92 + 0.08 * e;
+              ctx.save();
+              ctx.globalAlpha *= e;
+              ctx.translate(tx + curTileW * 0.5, ty + tileH * 0.5 + dy);
+              ctx.scale(sc, sc);
+              ctx.fillStyle = idx === 0 ? `${accent}24` : trackBg;
+              ctx.strokeStyle = idx === 0 ? accent : 'transparent';
+              ctx.lineWidth = 1;
+              drawRoundedRect(ctx, -curTileW * 0.5, -tileH * 0.5, curTileW, tileH, mu * 1.4);
+              ctx.fill();
+              if (idx === 0) ctx.stroke();
+              ctx.font = `700 ${tileFontPx}px ${bodyFont}`;
+              ctx.fillStyle = palette.fgPrimary;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(tLabel, 0, 0, curTileW - mu * 1.4);
+              ctx.textAlign = 'left';
+              ctx.restore();
+            }
           });
         }
         return rowsCount * tileH + Math.max(0, rowsCount - 1) * gap;
@@ -2085,6 +2211,7 @@ function paintWidgetLayerCanvas(
           const ch = boxH * 0.8;
           const centerX = startX + innerW * 0.5;
           const centerY = y + boxH * 0.5;
+          const topFg = ensureMinContrast(palette.fgPrimary, accent, 4.5);
           for (const offset of [-1, 1, 0]) {
             ctx.save();
             ctx.translate(centerX + offset * eased * cw * 0.18, centerY);
@@ -2097,7 +2224,7 @@ function paintWidgetLayerCanvas(
             ctx.stroke();
             if (offset === 0) {
               ctx.font = `700 ${Math.round(baseFontPx * 0.84)}px ${bodyFont}`;
-              ctx.fillStyle = '#FFFFFF';
+              ctx.fillStyle = topFg;
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
               ctx.fillText(
@@ -2266,6 +2393,68 @@ function applyPostFxToCtx(ctx: CanvasRenderingContext2D, width: number, height: 
   }
 }
 
+/** Helper applying shared TransitionFrameParams cleanly to Canvas2D export context. */
+function applyTransitionContainerToCtx(
+  ctx: CanvasRenderingContext2D,
+  p: TransitionFrameParams,
+  width: number,
+  height: number,
+  mu: number
+): void {
+  const scaleX = p.scale * Math.cos((p.rotYDeg * Math.PI) / 180);
+  const scaleY = p.scale * Math.cos((p.rotXDeg * Math.PI) / 180);
+  ctx.translate(width * 0.5 + (p.txPct / 100) * width, height * 0.5 + (p.tyPct / 100) * height);
+  ctx.scale(Math.max(0.01, scaleX), Math.max(0.01, scaleY));
+  ctx.translate(-width * 0.5, -height * 0.5);
+  ctx.globalAlpha *= clamp(p.opacity, 0, 1);
+  if (p.blurPx > 0.35 && typeof ctx.filter === 'string') {
+    ctx.filter = `blur(${(p.blurPx * (mu / 3.8)).toFixed(1)}px)`;
+  }
+  if (p.clipInset) {
+    const lx = (p.clipInset.left / 100) * width;
+    const ty = (p.clipInset.top / 100) * height;
+    const cw = Math.max(1, ((100 - p.clipInset.left - p.clipInset.right) / 100) * width);
+    const ch = Math.max(1, ((100 - p.clipInset.top - p.clipInset.bottom) / 100) * height);
+    ctx.beginPath();
+    ctx.rect(lx, ty, cw, ch);
+    ctx.clip();
+  }
+}
+
+/** Bake an evaluated beat layer + motionTarget drift at beat-local time for cross-beat morph interpolation. */
+function bakeExportLayerForMorph(
+  rawLayer: StageLayer,
+  beat: BeatNode,
+  doc: MotionDoc,
+  localSec: number,
+  audioLevel: number
+): StageLayer {
+  const effective = resolveEffectiveLayerMotionProps(rawLayer, beat, doc);
+  const evalLayer = evaluateMotionLayer(
+    effective,
+    localSec,
+    beat.layers,
+    new Set(),
+    aspectRatioValue(doc.format.aspectRatio),
+    audioLevel
+  );
+  const uProgress = clamp(localSec / Math.max(0.1, beat.durationSec), 0, 1);
+  const driftCurve =
+    rawLayer.easing && rawLayer.easing !== 'auto'
+      ? clamp(evaluateLayerEasingCurve(rawLayer.easing, localSec, Math.max(0.2, beat.durationSec), false), 0, 1.25)
+      : uProgress;
+  const mt = rawLayer.motionTarget;
+  const ent = computeLayerEntranceTransform(evalLayer, localSec, true, beat.durationSec);
+  return {
+    ...evalLayer,
+    x: evalLayer.x + (mt ? mt.dxPct * driftCurve : 0),
+    y: evalLayer.y + (mt ? mt.dyPct * driftCurve : 0),
+    scale: evalLayer.scale * ent.scaleMul * (mt ? 1 + mt.dScale * driftCurve : 1),
+    rotationDeg: evalLayer.rotationDeg + ent.rotAddDeg + (mt ? mt.dRotDeg * driftCurve : 0),
+    opacity: ent.opacity,
+  };
+}
+
 export function renderMotionDocSubframeToCtx(params: {
   ctx: CanvasRenderingContext2D;
   doc: MotionDoc;
@@ -2285,10 +2474,6 @@ export function renderMotionDocSubframeToCtx(params: {
   const zooms: number[] = [];
 
   let accT = 0;
-  let beatStart = 0;
-  let currentBeat: BeatNode = doc.beats[0];
-  let beatIndex = 0;
-
   for (let i = 0; i < doc.beats.length; i++) {
     const b = doc.beats[i];
     beatMidTimes.push(accT + b.durationSec * 0.5);
@@ -2296,18 +2481,14 @@ export function renderMotionDocSubframeToCtx(params: {
     yaws.push(b.camera.yawY);
     rolls.push(b.camera.rollZ);
     zooms.push(b.camera.zoom);
-
-    const isLast = i === doc.beats.length - 1;
-    if ((evalTimeSec >= accT && evalTimeSec < accT + b.durationSec) || (isLast && evalTimeSec >= accT)) {
-      currentBeat = b;
-      beatIndex = i;
-      beatStart = accT;
-    }
     accT += b.durationSec;
   }
 
-  const localSec = clamp(evalTimeSec - beatStart, 0, currentBeat.durationSec);
-  const localProgress = clamp(localSec / Math.max(0.1, currentBeat.durationSec), 0, 1);
+  const dualComp = resolveDualBeatComposition(doc, evalTimeSec);
+  const currentBeat = dualComp.activeBeat;
+  const beatIndex = dualComp.activeBeatIndex;
+  const localSec = dualComp.localSec;
+  const localProgress = dualComp.localProgress;
 
   const effectiveBeatDoc = resolveBeatEffectiveDoc(doc, currentBeat);
   const palette = resolveAccessibleStagePalette(doc, currentBeat);
@@ -2365,463 +2546,731 @@ export function renderMotionDocSubframeToCtx(params: {
     }
   }
 
-  // 3. Beat Transition Container Transform
-  const prevBeat = beatIndex > 0 ? doc.beats[beatIndex - 1] : null;
-  const isLastBeat = beatIndex === doc.beats.length - 1;
-  const incomingPreset = prevBeat ? prevBeat.transitionOut : null;
-  const outgoingPreset = !isLastBeat || doc.format.seamlessLoop ? currentBeat.transitionOut : null;
-  const win = Math.min(0.42, currentBeat.durationSec * 0.24);
-  const enterU = incomingPreset ? clamp(localSec / Math.max(0.08, win), 0, 1) : 1;
-  const exitU = outgoingPreset
-    ? clamp((localSec - (currentBeat.durationSec - win)) / Math.max(0.08, win), 0, 1)
-    : 0;
-
-  let beatTxPct = camMoveFrame.txPct;
-  let beatTyPct = camMoveFrame.tyPct;
-  let beatScale = (!hasVolumetric3D && doc.renderMode === '2.5dSpatial' ? camZoom : 1) * camMoveFrame.scaleMul;
-  let beatAlpha = 1;
-  let floodProgress = 0;
-
-  if (incomingPreset && enterU < 1) {
-    const inv = 1 - easeInOutCubic(enterU);
-    if (incomingPreset === 'whipPanDirectional') beatTxPct += inv * 55;
-    else if (incomingPreset === 'verticalEditorialPush') beatTyPct += inv * 45;
-    else if (incomingPreset === 'zPortalFlyThrough') beatScale *= 0.55 + 0.45 * (1 - inv);
-    else if (incomingPreset === 'floodShapeMorph') floodProgress = Math.max(floodProgress, inv * 0.85);
-    beatAlpha *= 1 - inv * 0.72;
-  }
-  if (outgoingPreset && exitU > 0) {
-    const e = easeInOutCubic(exitU);
-    if (outgoingPreset === 'whipPanDirectional') beatTxPct -= e * 55;
-    else if (outgoingPreset === 'verticalEditorialPush') beatTyPct -= e * 45;
-    else if (outgoingPreset === 'zPortalFlyThrough') beatScale *= 1 + e * 0.48;
-    else if (outgoingPreset === 'floodShapeMorph') floodProgress = Math.max(floodProgress, e * 0.88);
-    beatAlpha *= 1 - e * 0.78;
-  }
-
-  ctx.save();
-  ctx.translate(width * 0.5 + (beatTxPct / 100) * width, height * 0.5 + (beatTyPct / 100) * height);
-  ctx.scale(beatScale, beatScale);
-  ctx.translate(-width * 0.5, -height * 0.5);
-  ctx.globalAlpha *= clamp(beatAlpha, 0, 1);
-
-  // 4. Foreground 2D Layers in Z-Order
-  const particleBursts: Array<{ layer: StageLayer; cx: number; cy: number }> = [];
-  // Blueprint Pillar 1: global overlays draw under (belowBeat) or over (aboveBeat) the beat's layers.
+  // 3. Foreground 2D Layer Pass Renderer (reused across globals, outgoing/incoming transition beats, and morphId)
+  const particleBursts: Array<{ layer: StageLayer; cx: number; cy: number; localSec: number; palette: AccessibleStagePalette }> = [];
   const globalOverlays = globalLayersForBeat(doc, beatIndex);
-  const sortedLayers = [
-    ...globalOverlays.below,
-    ...[...currentBeat.layers]
-      .filter((l) => l.kind !== 'model3d')
-      .sort((a, b) => (a.z ?? 0) - (b.z ?? 0)),
-    ...globalOverlays.above,
-  ];
 
-  for (const rawLayer of sortedLayers) {
-    const childExitLayer: StageLayer =
-      (!rawLayer.exitAnimation || rawLayer.exitAnimation === 'none') &&
-      currentBeat.childExit &&
-      currentBeat.childExit !== 'none'
-        ? { ...rawLayer, exitAnimation: currentBeat.childExit }
-        : rawLayer;
-    const effectiveLayer: StageLayer = evaluateMotionLayer(childExitLayer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio));
+  const drawStageLayersPass = (
+    passBeat: BeatNode,
+    passDoc: MotionDoc,
+    passPalette: AccessibleStagePalette,
+    passLocalSec: number,
+    passLocalProgress: number,
+    passLayers: StageLayer[],
+    alreadyEvaluated = false
+  ): void => {
+    for (const rawLayer of passLayers) {
+      const effectiveLayer: StageLayer = alreadyEvaluated
+        ? rawLayer
+        : evaluateMotionLayer(
+            resolveEffectiveLayerMotionProps(rawLayer, passBeat, doc),
+            passLocalSec,
+            passBeat.layers,
+            new Set(),
+            aspectRatioValue(doc.format.aspectRatio),
+            resolveAudioLevelForLayer(doc, evalTimeSec, rawLayer)
+          );
 
-    const ent = computeLayerEntranceTransform(
-      effectiveLayer,
-      localSec,
-      true,
-      currentBeat.durationSec
-    );
-    if (ent.opacity <= 0.005) continue;
+      const ent = alreadyEvaluated
+        ? { opacity: effectiveLayer.opacity, dxPx: 0, dyPx: 0, scaleMul: 1, rotAddDeg: 0, blurPx: 0, clipInsetPct: 0 }
+        : computeLayerEntranceTransform(effectiveLayer, passLocalSec, true, passBeat.durationSec);
+      if (ent.opacity <= 0.005) continue;
 
-    const driftCurve =
-      effectiveLayer.easing && effectiveLayer.easing !== 'auto'
-        ? clamp(
-            evaluateLayerEasingCurve(
-              effectiveLayer.easing,
-              localSec,
-              Math.max(0.2, currentBeat.durationSec),
-              false
-            ),
-            0,
-            1.25
-          )
-        : localProgress;
+      const driftCurve =
+        !alreadyEvaluated && rawLayer.easing && rawLayer.easing !== 'auto'
+          ? clamp(
+              evaluateLayerEasingCurve(
+                rawLayer.easing,
+                passLocalSec,
+                Math.max(0.2, passBeat.durationSec),
+                false
+              ),
+              0,
+              1.25
+            )
+          : passLocalProgress;
 
-    const driftDxPct = effectiveLayer.motionTarget ? effectiveLayer.motionTarget.dxPct * driftCurve : 0;
-    const driftDyPct = effectiveLayer.motionTarget ? effectiveLayer.motionTarget.dyPct * driftCurve : 0;
-    const driftScale = effectiveLayer.motionTarget ? 1 + effectiveLayer.motionTarget.dScale * driftCurve : 1;
-    const driftRot = effectiveLayer.motionTarget ? effectiveLayer.motionTarget.dRotDeg * driftCurve : 0;
+      const mt = !alreadyEvaluated ? effectiveLayer.motionTarget : undefined;
+      const driftDxPct = mt ? mt.dxPct * driftCurve : 0;
+      const driftDyPct = mt ? mt.dyPct * driftCurve : 0;
+      const driftScale = mt ? 1 + mt.dScale * driftCurve : 1;
+      const driftRot = mt ? mt.dRotDeg * driftCurve : 0;
 
-    const finalScale = effectiveLayer.scale * ent.scaleMul * driftScale;
-    const finalRotDeg = effectiveLayer.rotationDeg + driftRot + ent.rotAddDeg;
+      const finalScale = effectiveLayer.scale * ent.scaleMul * driftScale;
+      const finalRotDeg = effectiveLayer.rotationDeg + driftRot + ent.rotAddDeg;
 
-    const box = estimateLayerBoxPct(effectiveLayer, doc.format.aspectRatio);
-    const cx = ((effectiveLayer.x + driftDxPct) / 100) * width + ent.dxPx * (mu / 3.4);
-    const cy = ((effectiveLayer.y + driftDyPct) / 100) * height + ent.dyPx * (mu / 3.4);
-    if (effectiveLayer.particleBurst) particleBursts.push({ layer: effectiveLayer, cx, cy });
-    const bw = Math.max(1, (effectiveLayer.widthPct / 100) * width);
-    const bh = Math.max(1, (box.heightPct / 100) * height);
-
-    ctx.save();
-    ctx.globalAlpha *= clamp(ent.opacity, 0, 1);
-    // Layer effects (blueprint Pillar 8): same px scale as the entrance blur (mu / 3.8).
-    const effectScale = mu / 3.8;
-    const totalBlurPx = ent.blurPx + effectiveLayer.blurPx;
-    if (totalBlurPx > 0.35 && typeof ctx.filter === 'string') {
-      ctx.filter = `blur(${(totalBlurPx * effectScale).toFixed(1)}px)`;
-    }
-    ctx.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
-    const layerShadow = resolveLayerShadow(effectiveLayer.shadow, palette.fgAccent);
-    if (layerShadow) {
-      ctx.shadowColor = hexToRgba(layerShadow.color, layerShadow.opacity);
-      ctx.shadowBlur = layerShadow.blur * effectScale;
-      ctx.shadowOffsetX = layerShadow.x * effectScale;
-      ctx.shadowOffsetY = layerShadow.y * effectScale;
-    }
-    if (effectiveLayer.backdropBlurPx > 0.2) {
-      paintBackdropBlurRegion(ctx, cx, cy, bw * finalScale, bh * finalScale, effectiveLayer.backdropBlurPx * effectScale);
-    }
-    ctx.translate(cx, cy);
-    if (Math.abs(finalRotDeg) > 0.05) {
-      ctx.rotate((finalRotDeg * Math.PI) / 180);
-    }
-    ctx.scale(finalScale, finalScale);
-
-    if (ent.clipInsetPct > 0 && ent.clipInsetPct < 100) {
-      const visRatio = 1 - ent.clipInsetPct / 100;
-      ctx.beginPath();
-      ctx.rect(-bw * 0.55, -bh * 0.55, bw * 1.1, bh * 1.1 * visRatio);
-      ctx.clip();
-    }
-
-    const toneColor = resolveTextLayerColor(effectiveLayer, palette);
-
-    if (effectiveLayer.kind === 'text') {
-      const roleKind =
-        effectiveLayer.textRole === 'monoLabel'
-          ? 'mono'
-          : effectiveLayer.textRole === 'subtitle' || effectiveLayer.textRole === 'caption'
-          ? 'body'
-          : 'display';
-      const stack = resolveStageFontStack(
-        effectiveBeatDoc.typography.archetype,
-        roleKind,
-        effectiveBeatDoc.brandKit.customFontName
-      );
-      const fontPx = Math.max(11, effectiveLayer.fontSizeMu * mu);
-      ctx.font = `${effectiveLayer.fontWeight} ${Math.round(fontPx)}px ${stack.fontFamily}`;
-      if ('letterSpacing' in ctx) {
-        (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = stack.letterSpacing;
+      const box = estimateLayerBoxPct(effectiveLayer, doc.format.aspectRatio);
+      const cx = ((effectiveLayer.x + driftDxPct) / 100) * width + ent.dxPx * (mu / 3.4);
+      const cy = ((effectiveLayer.y + driftDyPct) / 100) * height + ent.dyPx * (mu / 3.4);
+      if (effectiveLayer.particleBurst) {
+        particleBursts.push({ layer: effectiveLayer, cx, cy, localSec: passLocalSec, palette: passPalette });
       }
-      ctx.textBaseline = 'middle';
+      const bw = Math.max(1, (effectiveLayer.widthPct / 100) * width);
+      const bh = Math.max(1, (box.heightPct / 100) * height);
 
-      let displayRaw = effectiveLayer.text || '';
-      const tRelText = Math.max(0, localSec - layerStartSec(effectiveLayer));
-      const inDurText = Math.max(0.2, effectiveLayer.entranceDurationSec ?? 0.65);
+      ctx.save();
+      ctx.globalAlpha *= clamp(ent.opacity, 0, 1);
+      const effectScale = mu / 3.8;
+      // Backdrop blur MUST run before setting ctx.shadow* so drop shadows do not contaminate the frosted glass pass.
+      if (effectiveLayer.backdropBlurPx > 0.2) {
+        paintBackdropBlurRegion(ctx, cx, cy, bw * finalScale, bh * finalScale, effectiveLayer.backdropBlurPx * effectScale);
+      }
+      const totalBlurPx = ent.blurPx + effectiveLayer.blurPx;
+      if (totalBlurPx > 0.35 && typeof ctx.filter === 'string') {
+        ctx.filter = `blur(${(totalBlurPx * effectScale).toFixed(1)}px)`;
+      }
+      ctx.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
+      const layerShadow = resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent);
+      if (layerShadow) {
+        ctx.shadowColor = hexToRgba(layerShadow.color, layerShadow.opacity);
+        ctx.shadowBlur = layerShadow.blur * effectScale;
+        ctx.shadowOffsetX = layerShadow.x * effectScale;
+        ctx.shadowOffsetY = layerShadow.y * effectScale;
+      }
+      ctx.translate(cx, cy);
+      if (Math.abs(finalRotDeg) > 0.05) {
+        ctx.rotate((finalRotDeg * Math.PI) / 180);
+      }
+      ctx.scale(finalScale, finalScale);
 
-      if (effectiveLayer.entrance === 'typewriter') {
-        const normalizedClean = stripStyledTextMarkup(displayRaw)
-          .split('/')
-          .map((s) => s.trim())
-          .join('/');
-        const cp = clamp(tRelText / inDurText, 0, 1);
-        if (cp < 0.995) {
-          const shownChars = Math.floor(cp * normalizedClean.length);
-          const shown = sliceStyledTextMarkup(displayRaw, shownChars);
-          displayRaw = `${shown}*▍*`;
+      if (ent.clipInsetPct > 0 && ent.clipInsetPct < 100) {
+        const visRatio = 1 - ent.clipInsetPct / 100;
+        ctx.beginPath();
+        ctx.rect(-bw * 0.55, -bh * 0.55, bw * 1.1, bh * 1.1 * visRatio);
+        ctx.clip();
+      }
+
+      const toneColor = resolveTextLayerColor(effectiveLayer, passPalette);
+
+      if (effectiveLayer.kind === 'text') {
+        const roleKind =
+          effectiveLayer.textRole === 'monoLabel'
+            ? 'mono'
+            : effectiveLayer.textRole === 'subtitle' || effectiveLayer.textRole === 'caption'
+            ? 'body'
+            : 'display';
+        const stack = resolveStageFontStack(
+          passDoc.typography.archetype,
+          roleKind,
+          passDoc.brandKit.customFontName
+        );
+        const fontPx = Math.max(11, effectiveLayer.fontSizeMu * mu);
+        ctx.font = `${effectiveLayer.fontWeight} ${Math.round(fontPx)}px ${stack.fontFamily}`;
+        if ('letterSpacing' in ctx) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = stack.letterSpacing;
         }
-      } else if (effectiveLayer.entrance === 'scrambleDecode') {
-        // Shared with Stage: the decode keeps accent / underline / highlight markup on every glyph.
-        const dp = clamp(tRelText / inDurText, 0, 1);
-        const seed = Math.floor(localSec * 28);
-        displayRaw = encodeStyledCharLines(scrambleDecodeLines(styledCharLines(displayRaw), dp, seed));
-      }
+        ctx.textBaseline = 'middle';
 
-      const lines = wrapRichLines(ctx, displayRaw, bw);
-      const lineH = fontPx * Number(stack.lineHeight) * clamp(effectiveLayer.heightScale ?? 1, 0.75, 1.65);
-      const totalTextH = lines.length * lineH;
-      let startY = -totalTextH * 0.5 + lineH * 0.5;
+        const isMarquee =
+          effectiveLayer.entrance === 'marqueeScroll' ||
+          effectiveLayer.loopMotion === 'marqueeLeft' ||
+          effectiveLayer.loopMotion === 'marqueeRight';
 
-      // Highlight sweep marker backdrop (matches Stage): a translucent accent
-      // TINT via the shared resolveHighlightMarker rule — never a near-opaque
-      // ink bar, which read as a dark shadow under text in exported frames.
-      if (effectiveLayer.entrance === 'highlightSweep') {
-        const sweep = easeOutQuint(clamp(tRelText / inDurText, 0, 1));
-        ctx.fillStyle = resolveHighlightMarker(palette).canvasFill;
-        ctx.fillRect(-bw * 0.48, totalTextH * 0.06, bw * 0.96 * sweep, totalTextH * 0.4);
-      }
-
-      const allWordsCount = Math.max(1, lines.reduce((acc, ln) => acc + ln.length, 0));
-      let globalWordIdx = 0;
-
-      for (const ln of lines) {
-        const lineWidths = ln.map((tok) => ctx.measureText(tok.text).width);
-        const totalLineW = lineWidths.reduce((a, b) => a + b, 0);
-        let curX =
-          effectiveLayer.align === 'center'
-            ? -totalLineW * 0.5
-            : effectiveLayer.align === 'right'
-            ? bw * 0.5 - totalLineW
-            : -bw * 0.5;
-
-        ln.forEach((tok, ti) => {
-          const wIdx = globalWordIdx++;
-          let wordAlpha = 1;
-          let wordDy = 0;
-          if (effectiveLayer.entrance === 'wordStagger' || effectiveLayer.entrance === 'letterWave') {
-            const syncedStart = effectiveLayer.wordTimingsSec?.[wIdx];
-            const wStart = syncedStart !== undefined ? syncedStart : (wIdx / allWordsCount) * (inDurText * 0.68);
-            const wp = easeOutQuint(clamp((tRelText - wStart) / Math.max(0.16, inDurText * 0.42), 0, 1));
-            wordAlpha = wp;
-            wordDy = (1 - wp) * fontPx * 0.35;
-          }
+        if (isMarquee) {
+          const cleanStrip = (effectiveLayer.text || 'Tap Edit to change text').replace(/\s*\/\s*/g, '  ·  ');
+          const dirRight = effectiveLayer.loopMotion === 'marqueeRight';
+          const speed = effectiveLayer.loopSpeed ?? 1.0;
+          const tokens = tokenizeStyledTextLine(cleanStrip);
+          const padPx = Math.max(18, fontPx * 0.85);
+          const starW = ctx.measureText('✦').width;
+          const stripW = tokens.reduce((sum, tk) => sum + ctx.measureText(tk.text).width, 0);
+          const unitW = stripW + padPx * 2 + starW;
+          const halfW = Math.max(1, unitW * 3);
+          const cycleFrac = (((passLocalSec * 14 * speed) % 50) + 50) % 50 / 50;
+          const shiftPx = (dirRight ? -1 + cycleFrac : -cycleFrac) * halfW;
 
           ctx.save();
-          ctx.globalAlpha *= wordAlpha;
-          if (tok.highlight && tok.text.trim()) {
-            const padX = Math.max(1.5, fontPx * 0.12);
-            const pillH = fontPx * 1.08;
-            ctx.fillStyle = palette.fgAccent;
-            drawRoundedRect(
-              ctx,
-              curX - padX * 0.5,
-              startY + wordDy - pillH * 0.54,
-              Math.max(1, lineWidths[ti] + padX),
-              pillH,
-              pillH * 0.2
-            );
-            ctx.fill();
-          }
-          ctx.fillStyle = tok.highlight
-            ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5)
-            : tok.accent ? palette.fgAccent : toneColor;
-          ctx.fillText(tok.text, curX, startY + wordDy);
-          if (tok.underline) {
-            ctx.fillStyle = palette.fgAccent;
-            ctx.fillRect(curX, startY + wordDy + fontPx * 0.44, lineWidths[ti], Math.max(1.5, fontPx * 0.08));
+          ctx.beginPath();
+          ctx.rect(-bw * 0.5, -fontPx * 0.85, bw, fontPx * 1.7);
+          ctx.clip();
+          let runX = -bw * 0.5 + shiftPx;
+          for (let halfIdx = 0; halfIdx < 2; halfIdx++) {
+            for (let repIdx = 0; repIdx < 3; repIdx++) {
+              let xPos = runX;
+              for (const tok of tokens) {
+                const tw = ctx.measureText(tok.text).width;
+                if (xPos + tw >= -bw * 0.6 && xPos <= bw * 0.6) {
+                  if (tok.highlight && tok.text.trim()) {
+                    const padX = Math.max(1.5, fontPx * 0.12);
+                    const pillH = fontPx * 1.08;
+                    ctx.fillStyle = passPalette.fgAccent;
+                    drawRoundedRect(ctx, xPos - padX * 0.5, -pillH * 0.54, Math.max(1, tw + padX), pillH, pillH * 0.2);
+                    ctx.fill();
+                  }
+                  ctx.fillStyle = tok.highlight
+                    ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
+                    : tok.accent ? passPalette.fgAccent : toneColor;
+                  ctx.fillText(tok.text, xPos, 0);
+                }
+                xPos += tw;
+              }
+              ctx.save();
+              ctx.globalAlpha *= 0.45;
+              ctx.fillStyle = toneColor;
+              ctx.fillText('✦', xPos + padPx, 0);
+              ctx.restore();
+              runX += unitW;
+            }
           }
           ctx.restore();
-          curX += lineWidths[ti];
-        });
-        startY += lineH;
-      }
-      if ('letterSpacing' in ctx) {
-        (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
-      }
-    } else if (effectiveLayer.kind === 'metric') {
-      const valStr = effectiveLayer.metricValue || '94%';
-      const displayVal = effectiveLayer.countUp
-        ? formatAnimatedNumber(valStr, easeOutQuint(clamp(localProgress * 1.5, 0, 1)))
-        : valStr;
-      const statMonoFont = resolveStageFontStack(
-        effectiveBeatDoc.typography.archetype,
-        'mono',
-        effectiveBeatDoc.brandKit.customFontName
-      ).fontFamily;
-      const statBodyFont = resolveStageFontStack(
-        effectiveBeatDoc.typography.archetype,
-        'body',
-        effectiveBeatDoc.brandKit.customFontName
-      ).fontFamily;
-      const statPx = Math.max(16, effectiveLayer.fontSizeMu * mu);
-      ctx.font = `800 ${Math.round(statPx)}px ${statMonoFont}`;
-      ctx.fillStyle =
-        effectiveLayer.colorTone === 'custom' && effectiveLayer.customColor
-          ? effectiveLayer.customColor
-          : palette.fgAccent;
-      ctx.textAlign = effectiveLayer.align;
-      ctx.textBaseline = 'middle';
-      const anchorX =
-        effectiveLayer.align === 'center' ? 0 : effectiveLayer.align === 'right' ? bw * 0.5 : -bw * 0.5;
-      ctx.fillText(displayVal, anchorX, effectiveLayer.metricLabel ? -mu * 1.8 : 0);
+        } else {
+          let displayRaw = effectiveLayer.text || '';
+          const tRelText = Math.max(0, passLocalSec - layerStartSec(effectiveLayer));
+          const inDurText = Math.max(0.2, effectiveLayer.entranceDurationSec ?? 0.65);
 
-      if (effectiveLayer.metricLabel) {
-        ctx.font = `600 ${Math.max(10, Math.round(mu * 3.0))}px ${statBodyFont}`;
-        ctx.fillStyle = palette.fgSecondary;
-        ctx.fillText(effectiveLayer.metricLabel, anchorX, statPx * 0.52 + mu * 1.4);
-      }
-    } else if (effectiveLayer.kind === 'widget') {
-      paintWidgetLayerCanvas(
-        ctx,
-        effectiveLayer,
-        effectiveBeatDoc,
-        palette,
-        mu,
-        bw,
-        localProgress,
-        localSec
-      );
-    } else if (effectiveLayer.kind === 'vector' || effectiveLayer.kind === 'rig_part') {
-      const vectorLayer = resolveVectorSymbol(doc, effectiveLayer);
-      // The Stage SVG has width:100% and derives its intrinsic height from viewBox.
-      // Recreate that box here instead of using the generic safe-zone height estimate.
-      const vectorViewBox = (vectorLayer.vectorViewBox ?? '0 0 100 100')
-        .trim().split(/[ ,]+/).map(Number);
-      const vectorAspect = vectorViewBox.length === 4 && vectorViewBox.every(Number.isFinite) && vectorViewBox[2] > 0 && vectorViewBox[3] > 0
-        ? vectorViewBox[3] / vectorViewBox[2]
-        : 1;
-      paintVectorCanvas(ctx, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, localProgress, palette.fgAccent);
-    } else if (effectiveLayer.kind === 'logo') {
-      const url = effectiveLayer.logoDataUrl || effectiveBeatDoc.brandKit.customLogoDataUrl;
-      const img = url ? loadedImages.get(url) : undefined;
-      if (img && img.width > 0 && img.height > 0) {
-        const ratio = img.width / img.height;
-        const drawW = bw;
-        const drawH = drawW / ratio;
-        ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
-      }
-    } else if (effectiveLayer.kind === 'icon') {
-      const icon = resolveIconSlug(effectiveLayer.iconSlug);
-      if (icon.kind === 'glyph' && typeof Path2D !== 'undefined') {
-        const size = Math.min(bw, bh > 0 ? bh : bw);
-        ctx.save();
-        ctx.translate(-size / 2, -size / 2);
-        ctx.scale(size / 24, size / 24);
-        ctx.strokeStyle = toneColor;
-        ctx.lineWidth = 2;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.stroke(new Path2D(icon.d));
-        ctx.restore();
-      } else {
-        const label = icon.kind === 'badge' ? icon.text : '';
-        const padX = mu * 1.1;
-        const padY = mu * 0.6;
-        ctx.font = `800 ${Math.max(10, Math.round(mu * 2))}px ${resolveStageFontStack(effectiveBeatDoc.typography.archetype, 'mono', effectiveBeatDoc.brandKit.customFontName).fontFamily}`;
-        const textW = ctx.measureText(label).width;
-        const pillW = textW + padX * 2;
-        const pillH = mu * 2 + padY * 2;
-        ctx.strokeStyle = toneColor;
-        ctx.lineWidth = Math.max(1, mu * 0.2);
-        drawRoundedRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
-        ctx.stroke();
-        ctx.fillStyle = toneColor;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, 0, 0);
-        ctx.textAlign = 'left';
-      }
-    } else if (effectiveLayer.kind === 'duplicator') {
-      const poses = duplicatorPoses(effectiveLayer, localSec);
-      const side = bw;
-      const itemSide = side * (clamp(effectiveLayer.duplicatorItemSizePct ?? 7, 1, 20) / 100);
-      for (const pose of poses) {
-        const item = duplicatorItemAt(effectiveLayer, pose.index);
-        const icon = item?.icon ? resolveIconSlug(item.icon) : undefined;
-        const chipColor = item?.color ?? toneColor;
-        const px = pose.nx * side;
-        const py = pose.ny * side;
-        const s = itemSide * pose.scale;
-        ctx.save();
-        ctx.globalAlpha *= clamp(pose.opacity, 0, 1);
-        if (pose.blurFactor > 0.001 && typeof ctx.filter === 'string') {
-          ctx.filter = `blur(${(pose.blurFactor * side * 0.18).toFixed(2)}px)`;
+          let showCaret = false;
+          let caretAlpha = 1;
+          if (effectiveLayer.entrance === 'typewriter') {
+            const normalizedClean = stripStyledTextMarkup(displayRaw)
+              .split('/')
+              .map((s) => s.trim())
+              .join('/');
+            const cp = clamp(tRelText / inDurText, 0, 1);
+            if (cp < 0.995) {
+              const shownChars = Math.floor(cp * normalizedClean.length);
+              displayRaw = sliceStyledTextMarkup(displayRaw, shownChars);
+            }
+            showCaret = cp < 0.995 || Math.floor(passLocalSec * 3.2) % 2 === 0;
+            caretAlpha = cp < 0.995 ? 1 : 0.75;
+          } else if (effectiveLayer.entrance === 'scrambleDecode') {
+            const dp = clamp(tRelText / inDurText, 0, 1);
+            const seed = Math.floor(passLocalSec * 28);
+            displayRaw = encodeStyledCharLines(scrambleDecodeLines(styledCharLines(displayRaw), dp, seed));
+          }
+
+          const lines = wrapRichLines(ctx, displayRaw, bw);
+          const lineH = fontPx * Number(stack.lineHeight) * clamp(effectiveLayer.heightScale ?? 1, 0.75, 1.65);
+          const totalTextH = lines.length * lineH;
+          let startY = -totalTextH * 0.5 + lineH * 0.5;
+
+          if (effectiveLayer.entrance === 'highlightSweep') {
+            const sweep = easeOutQuint(clamp(tRelText / inDurText, 0, 1));
+            const sweepW = Math.max(1, bw * 0.96 * sweep);
+            const bandH = totalTextH * 0.36;
+            const bandY = totalTextH * 0.1;
+            const bandX = -bw * 0.48;
+            const markerFill = resolveHighlightMarker(passPalette).canvasFill;
+            const grad = ctx.createLinearGradient(bandX, bandY, bandX + sweepW, bandY + bandH * 0.27);
+            grad.addColorStop(0, 'transparent');
+            grad.addColorStop(0.06, markerFill);
+            grad.addColorStop(0.94, markerFill);
+            grad.addColorStop(1, 'transparent');
+            ctx.fillStyle = grad;
+            drawRoundedRect(ctx, bandX, bandY, sweepW, bandH, 4);
+            ctx.fill();
+          }
+
+          if (effectiveLayer.entrance === 'letterWave' && tRelText < inDurText) {
+            const charLines = lines.map((ln) =>
+              ln.flatMap((tok) =>
+                [...tok.text].map((ch) => ({
+                  ch,
+                  accent: tok.accent,
+                  underline: tok.underline,
+                  highlight: tok.highlight,
+                }))
+              )
+            );
+            const totalChars = Math.max(1, charLines.reduce((acc, ln) => acc + ln.length, 0));
+            let globalCharIdx = 0;
+
+            for (const cLine of charLines) {
+              const fullLineStr = cLine.map((c) => c.ch).join('');
+              const totalLineW = ctx.measureText(fullLineStr).width;
+              const baseLineX =
+                effectiveLayer.align === 'center'
+                  ? -totalLineW * 0.5
+                  : effectiveLayer.align === 'right'
+                  ? bw * 0.5 - totalLineW
+                  : -bw * 0.5;
+              let prevAdvW = 0;
+              for (let ci = 0; ci < cLine.length; ci++) {
+                const c = cLine[ci];
+                const idx = globalCharIdx++;
+                const charStart = (idx / totalChars) * (inDurText * 0.72);
+                const cp = clamp((tRelText - charStart) / Math.max(0.16, inDurText * 0.38), 0, 1);
+                const ce = easeOutQuint(cp);
+                const curAdvW = ctx.measureText(fullLineStr.slice(0, ci + 1)).width;
+                const chW = Math.max(0.5, curAdvW - prevAdvW);
+                const cxGlyph = baseLineX + prevAdvW;
+                prevAdvW = curAdvW;
+                const dyGlyph = c.ch === ' ' ? 0 : (1 - ce) * fontPx * 0.38;
+
+                ctx.save();
+                ctx.globalAlpha *= ce;
+                if (c.highlight && c.ch.trim()) {
+                  const pillH = fontPx * 1.08;
+                  ctx.fillStyle = passPalette.fgAccent;
+                  ctx.fillRect(cxGlyph, startY + dyGlyph - pillH * 0.54, chW + 0.5, pillH);
+                }
+                ctx.fillStyle = c.highlight
+                  ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
+                  : c.accent ? passPalette.fgAccent : toneColor;
+                ctx.fillText(c.ch, cxGlyph, startY + dyGlyph);
+                if (c.underline) {
+                  ctx.fillStyle = passPalette.fgAccent;
+                  ctx.fillRect(cxGlyph, startY + dyGlyph + fontPx * 0.44, chW, Math.max(1.5, fontPx * 0.08));
+                }
+                ctx.restore();
+              }
+              startY += lineH;
+            }
+          } else {
+            const allWordsCount = Math.max(1, lines.reduce((acc, ln) => acc + ln.length, 0));
+            let globalWordIdx = 0;
+            let lastLineEndX = 0;
+            let lastLineY = startY;
+
+            lines.forEach((ln, lIdx) => {
+              const lineWidths = ln.map((tok) => ctx.measureText(tok.text).width);
+              const totalLineW = lineWidths.reduce((a, b) => a + b, 0);
+              let curX =
+                effectiveLayer.align === 'center'
+                  ? -totalLineW * 0.5
+                  : effectiveLayer.align === 'right'
+                  ? bw * 0.5 - totalLineW
+                  : -bw * 0.5;
+
+              ln.forEach((tok, ti) => {
+                const wIdx = globalWordIdx++;
+                let wordAlpha = 1;
+                let wordDy = 0;
+                if (effectiveLayer.entrance === 'wordStagger') {
+                  const syncedStart = effectiveLayer.wordTimingsSec?.[wIdx];
+                  const wStart = syncedStart !== undefined ? syncedStart : (wIdx / allWordsCount) * (inDurText * 0.68);
+                  const wp = easeOutQuint(clamp((tRelText - wStart) / Math.max(0.16, inDurText * 0.42), 0, 1));
+                  wordAlpha = wp;
+                  wordDy = (1 - wp) * fontPx * 0.35;
+                }
+
+                ctx.save();
+                ctx.globalAlpha *= wordAlpha;
+                if (tok.highlight && tok.text.trim()) {
+                  const padX = Math.max(1.5, fontPx * 0.12);
+                  const pillH = fontPx * 1.08;
+                  ctx.fillStyle = passPalette.fgAccent;
+                  drawRoundedRect(
+                    ctx,
+                    curX - padX * 0.5,
+                    startY + wordDy - pillH * 0.54,
+                    Math.max(1, lineWidths[ti] + padX),
+                    pillH,
+                    pillH * 0.2
+                  );
+                  ctx.fill();
+                }
+                ctx.fillStyle = tok.highlight
+                  ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
+                  : tok.accent ? passPalette.fgAccent : toneColor;
+                ctx.fillText(tok.text, curX, startY + wordDy);
+                if (tok.underline) {
+                  ctx.fillStyle = passPalette.fgAccent;
+                  ctx.fillRect(curX, startY + wordDy + fontPx * 0.44, lineWidths[ti], Math.max(1.5, fontPx * 0.08));
+                }
+                ctx.restore();
+                curX += lineWidths[ti];
+              });
+              if (lIdx === lines.length - 1) {
+                lastLineEndX = curX;
+                lastLineY = startY;
+              }
+              startY += lineH;
+            });
+
+            if (showCaret) {
+              const caretGlyph =
+                effectiveLayer.cursorStyle === 'block'
+                  ? '█'
+                  : effectiveLayer.cursorStyle === 'underscore'
+                  ? '_'
+                  : '▍';
+              ctx.save();
+              ctx.globalAlpha *= caretAlpha;
+              ctx.fillStyle = effectiveLayer.cursorColor || passPalette.fgAccent;
+              ctx.fillText(caretGlyph, lastLineEndX + 2, lastLineY);
+              ctx.restore();
+            }
+          }
         }
-        ctx.fillStyle = item?.bg ?? palette.cardBg;
-        ctx.strokeStyle = palette.cardBorder;
-        ctx.lineWidth = 1;
-        drawRoundedRect(ctx, px - s / 2, py - s / 2, s, s, s * 0.24);
-        ctx.fill();
-        ctx.stroke();
-        if (icon && icon.kind === 'glyph' && typeof Path2D !== 'undefined') {
-          const g = s * 0.6;
+        if ('letterSpacing' in ctx) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
+        }
+      } else if (effectiveLayer.kind === 'metric') {
+        const valStr = effectiveLayer.metricValue || '94%';
+        const rollU = clamp(passLocalProgress * 1.5, 0, 1);
+        const displayVal = effectiveLayer.countUp
+          ? formatAnimatedNumber(valStr, easeOutQuint(rollU))
+          : valStr;
+        const statDisplayFont = resolveStageFontStack(
+          passDoc.typography.archetype,
+          'display',
+          passDoc.brandKit.customFontName
+        ).fontFamily;
+        const statBodyFont = resolveStageFontStack(
+          passDoc.typography.archetype,
+          'body',
+          passDoc.brandKit.customFontName
+        ).fontFamily;
+        const statPx = Math.max(16, effectiveLayer.fontSizeMu * mu);
+        ctx.font = `800 ${Math.round(statPx)}px ${statDisplayFont}`;
+        if ('letterSpacing' in ctx) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '-0.04em';
+        }
+        ctx.fillStyle =
+          effectiveLayer.colorTone === 'custom' && effectiveLayer.customColor
+            ? effectiveLayer.customColor
+            : passPalette.fgAccent;
+        ctx.textAlign = effectiveLayer.align;
+        ctx.textBaseline = 'middle';
+        const anchorX =
+          effectiveLayer.align === 'center' ? 0 : effectiveLayer.align === 'right' ? bw * 0.5 : -bw * 0.5;
+        const isSlotBlurring = effectiveLayer.countUp && effectiveLayer.rollStyle === 'slotBlur' && rollU < 0.96;
+        const slotBlurPx = isSlotBlurring ? (1 - rollU / 0.96) * 3.5 * effectScale : 0;
+        const slotJitterY = isSlotBlurring ? Math.sin(passLocalSec * 48) * (1 - rollU) * 3 * effectScale : 0;
+
+        ctx.save();
+        if (slotBlurPx > 0.25 && typeof ctx.filter === 'string') {
+          ctx.filter = `blur(${slotBlurPx.toFixed(1)}px)`;
+        }
+        ctx.fillText(displayVal, anchorX, (effectiveLayer.metricLabel ? -mu * 1.8 : 0) + slotJitterY);
+        ctx.restore();
+
+        if ('letterSpacing' in ctx) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
+        }
+        if (effectiveLayer.metricLabel) {
+          ctx.font = `500 ${Math.max(10, Math.round(mu * 3.1))}px ${statBodyFont}`;
+          ctx.fillStyle = passPalette.fgSecondary;
+          ctx.fillText(effectiveLayer.metricLabel, anchorX, statPx * 0.52 + mu * 1.4);
+        }
+      } else if (effectiveLayer.kind === 'widget') {
+        paintWidgetLayerCanvas(
+          ctx,
+          effectiveLayer,
+          passDoc,
+          passPalette,
+          mu,
+          bw,
+          passLocalProgress,
+          passLocalSec
+        );
+      } else if (effectiveLayer.kind === 'vector' || effectiveLayer.kind === 'rig_part') {
+        const vectorLayer = resolveVectorSymbol(doc, effectiveLayer);
+        const vectorViewBox = (vectorLayer.vectorViewBox ?? '0 0 100 100')
+          .trim().split(/[ ,]+/).map(Number);
+        const vectorAspect = vectorViewBox.length === 4 && vectorViewBox.every(Number.isFinite) && vectorViewBox[2] > 0 && vectorViewBox[3] > 0
+          ? vectorViewBox[3] / vectorViewBox[2]
+          : 1;
+        paintVectorCanvas(ctx, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, passLocalProgress, passPalette.fgAccent);
+      } else if (effectiveLayer.kind === 'logo') {
+        const url = effectiveLayer.logoDataUrl || passDoc.brandKit.customLogoDataUrl;
+        const img = url ? loadedImages.get(url) : undefined;
+        const hMul = clamp(effectiveLayer.heightScale ?? 1, 0.1, 2.8);
+        let bottomY = 0;
+        if (img && img.width > 0 && img.height > 0) {
+          const ratio = effectiveLayer.logoAspectRatio || img.width / img.height;
+          const drawW = bw;
+          const drawH = (drawW / Math.max(0.05, ratio)) * hMul;
+          ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+          bottomY = drawH * 0.5;
+        } else {
+          const boxW = bw;
+          const boxH = mu * 9 * hMul;
           ctx.save();
-          ctx.translate(px - g / 2, py - g / 2);
-          ctx.scale(g / 24, g / 24);
-          ctx.strokeStyle = chipColor;
+          ctx.strokeStyle = passPalette.fgAccent;
+          ctx.lineWidth = Math.max(1.2, mu * 0.2);
+          ctx.setLineDash([4, 3]);
+          drawRoundedRect(ctx, -boxW * 0.5, -boxH * 0.5, boxW, boxH, 10);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = passPalette.fgSecondary;
+          ctx.font = `500 ${Math.max(9, Math.round(mu * 2.6))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('Upload Your Logo in Style Tab', 0, 0, boxW * 0.9);
+          ctx.restore();
+          bottomY = boxH * 0.5;
+        }
+        if (effectiveLayer.logoCaption) {
+          ctx.save();
+          ctx.fillStyle = passPalette.fgPrimary;
+          ctx.font = `600 ${Math.max(10, Math.round(mu * 2.8))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillText(effectiveLayer.logoCaption, 0, bottomY + 6, bw);
+          ctx.restore();
+        }
+      } else if (effectiveLayer.kind === 'icon') {
+        const icon = resolveIconSlug(effectiveLayer.iconSlug);
+        if (icon.kind === 'glyph' && typeof Path2D !== 'undefined') {
+          const size = Math.min(bw, bh > 0 ? bh : bw);
+          ctx.save();
+          ctx.translate(-size / 2, -size / 2);
+          ctx.scale(size / 24, size / 24);
+          ctx.strokeStyle = toneColor;
           ctx.lineWidth = 2;
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.stroke(new Path2D(icon.d));
           ctx.restore();
         } else {
-          ctx.fillStyle = chipColor;
-          ctx.font = `700 ${Math.max(8, Math.round(mu * 1.5))}px ${resolveStageFontStack(effectiveBeatDoc.typography.archetype, 'mono', effectiveBeatDoc.brandKit.customFontName).fontFamily}`;
+          const label = icon.kind === 'badge' ? icon.text : '';
+          const padX = mu * 1.1;
+          const padY = mu * 0.6;
+          ctx.font = `800 ${Math.max(10, Math.round(mu * 2))}px ${resolveStageFontStack(passDoc.typography.archetype, 'mono', passDoc.brandKit.customFontName).fontFamily}`;
+          const textW = ctx.measureText(label).width;
+          const pillW = textW + padX * 2;
+          const pillH = mu * 2 + padY * 2;
+          ctx.strokeStyle = toneColor;
+          ctx.lineWidth = Math.max(1, mu * 0.2);
+          drawRoundedRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
+          ctx.stroke();
+          ctx.fillStyle = toneColor;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(icon?.kind === 'badge' ? icon.text : item?.label ?? '', px, py, s * 0.9);
+          ctx.fillText(label, 0, 0);
           ctx.textAlign = 'left';
         }
-        ctx.restore();
-      }
-    } else if (effectiveLayer.kind === 'cursor') {
-      const ripple = cursorClickProgress(effectiveLayer, localSec);
-      const size = mu * 4;
-      if (ripple > 0 && ripple < 1) {
-        ctx.save();
-        ctx.globalAlpha *= 1 - ripple;
-        ctx.strokeStyle = toneColor;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, (0.4 + ripple * 1.2) * size / 2, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-      ctx.save();
-      ctx.translate(-size / 2, -size / 2);
-      ctx.scale(size / 24, size / 24);
-      const tip = new Path2D('M3 2l16 8-7 2-3 7z');
-      ctx.fillStyle = toneColor;
-      ctx.strokeStyle = palette.isDarkStage ? '#000000' : '#FFFFFF';
-      ctx.lineWidth = 1.2;
-      ctx.lineJoin = 'round';
-      if (typeof Path2D !== 'undefined') {
-        ctx.fill(tip);
-        ctx.stroke(tip);
-      }
-      ctx.restore();
-    } else if (effectiveLayer.kind === 'connector') {
-      const h = clamp(effectiveLayer.connectorWidthPx ?? 3, 1, 12) * (mu / 8);
-      const phase = connectorPulsePhase(localSec);
-      ctx.save();
-      ctx.fillStyle = toneColor;
-      ctx.globalAlpha *= effectiveLayer.connectorPulse === false ? 1 : 0.45;
-      drawRoundedRect(ctx, -bw / 2, -h / 2, bw, h, h / 2);
-      ctx.fill();
-      if (effectiveLayer.connectorPulse !== false) {
-        const seg = bw * 0.22;
-        const x0 = -bw / 2 + (bw + seg) * phase - seg;
-        ctx.globalAlpha = 1;
-        ctx.beginPath();
-        ctx.rect(-bw / 2, -h / 2, bw, h);
-        ctx.clip();
-        ctx.fillStyle = toneColor;
-        drawRoundedRect(ctx, x0, -h / 2, seg, h, h / 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    } else if (effectiveLayer.kind === 'shape') {
-      const sk = effectiveLayer.shapeKind ?? 'pillLine';
-      ctx.strokeStyle = toneColor;
-      ctx.fillStyle = toneColor;
-      ctx.lineWidth = Math.max(2, mu * 0.35);
-      if (sk === 'pillLine') {
-        drawRoundedRect(ctx, -bw * 0.5, -mu * 0.35, bw, mu * 0.7, mu * 0.35);
-        ctx.fill();
-      } else if (sk === 'circleOrb') {
-        const r = Math.min(bw, bh) * 0.45;
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        if (effectiveLayer.fillMode === 'outline') ctx.stroke();
-        else ctx.fill();
-      } else {
-        drawRoundedRect(ctx, -bw * 0.5, -bh * 0.5, bw, bh, mu * 1.5);
-        if (effectiveLayer.fillMode === 'solid') {
-          ctx.globalAlpha *= 0.22;
+      } else if (effectiveLayer.kind === 'duplicator') {
+        const poses = duplicatorPoses(effectiveLayer, passLocalSec);
+        const side = bw;
+        const itemSide = side * (clamp(effectiveLayer.duplicatorItemSizePct ?? 7, 1, 20) / 100);
+        for (const pose of poses) {
+          const item = duplicatorItemAt(effectiveLayer, pose.index);
+          const icon = item?.icon ? resolveIconSlug(item.icon) : undefined;
+          const chipColor = item?.color ?? toneColor;
+          const px = pose.nx * side;
+          const py = pose.ny * side;
+          const s = itemSide * pose.scale;
+          ctx.save();
+          ctx.globalAlpha *= clamp(pose.opacity, 0, 1);
+          if (pose.blurFactor > 0.001 && typeof ctx.filter === 'string') {
+            ctx.filter = `blur(${(pose.blurFactor * side * 0.18).toFixed(2)}px)`;
+          }
+          ctx.fillStyle = item?.bg ?? passPalette.cardBg;
+          ctx.strokeStyle = passPalette.cardBorder;
+          ctx.lineWidth = 1;
+          drawRoundedRect(ctx, px - s / 2, py - s / 2, s, s, s * 0.24);
           ctx.fill();
-        } else {
           ctx.stroke();
+          if (icon && icon.kind === 'glyph' && typeof Path2D !== 'undefined') {
+            const g = s * 0.6;
+            ctx.save();
+            ctx.translate(px - g / 2, py - g / 2);
+            ctx.scale(g / 24, g / 24);
+            ctx.strokeStyle = chipColor;
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.stroke(new Path2D(icon.d));
+            ctx.restore();
+          } else {
+            ctx.fillStyle = chipColor;
+            ctx.font = `700 ${Math.max(8, Math.round(mu * 1.5))}px ${resolveStageFontStack(passDoc.typography.archetype, 'mono', passDoc.brandKit.customFontName).fontFamily}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(icon?.kind === 'badge' ? icon.text : item?.label ?? '', px, py, s * 0.9);
+            ctx.textAlign = 'left';
+          }
+          ctx.restore();
+        }
+      } else if (effectiveLayer.kind === 'cursor') {
+        const ripple = cursorClickProgress(effectiveLayer, passLocalSec);
+        const size = mu * 4;
+        if (ripple > 0 && ripple < 1) {
+          ctx.save();
+          ctx.globalAlpha *= 1 - ripple;
+          ctx.strokeStyle = toneColor;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, ((0.4 + ripple * 1.2) * size) / 2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.translate(-size / 2, -size / 2);
+        ctx.scale(size / 24, size / 24);
+        const tip = new Path2D('M3 2l16 8-7 2-3 7z');
+        ctx.fillStyle = toneColor;
+        ctx.strokeStyle = passPalette.isDarkStage ? '#000000' : '#FFFFFF';
+        ctx.lineWidth = 1.2;
+        ctx.lineJoin = 'round';
+        if (typeof Path2D !== 'undefined') {
+          ctx.fill(tip);
+          ctx.stroke(tip);
+        }
+        ctx.restore();
+      } else if (effectiveLayer.kind === 'connector') {
+        const h = clamp(effectiveLayer.connectorWidthPx ?? 3, 1, 12) * (mu / 8);
+        const phase = connectorPulsePhase(passLocalSec);
+        ctx.save();
+        ctx.fillStyle = toneColor;
+        ctx.globalAlpha *= effectiveLayer.connectorPulse === false ? 1 : 0.45;
+        drawRoundedRect(ctx, -bw / 2, -h / 2, bw, h, h / 2);
+        ctx.fill();
+        if (effectiveLayer.connectorPulse !== false) {
+          const seg = bw * 0.22;
+          const x0 = -bw / 2 + (bw + seg) * phase - seg;
+          ctx.globalAlpha = 1;
+          ctx.beginPath();
+          ctx.rect(-bw / 2, -h / 2, bw, h);
+          ctx.clip();
+          ctx.fillStyle = toneColor;
+          drawRoundedRect(ctx, x0, -h / 2, seg, h, h / 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (effectiveLayer.kind === 'shape') {
+        const sk = effectiveLayer.shapeKind ?? 'pillLine';
+        const hMul = clamp(effectiveLayer.heightScale ?? 1, 0.1, 2.8);
+        ctx.strokeStyle = toneColor;
+        ctx.fillStyle = toneColor;
+        ctx.lineWidth = Math.max(2, mu * 0.35);
+        if (sk === 'pillLine') {
+          const ph = mu * 1.15 * hMul;
+          drawRoundedRect(ctx, -bw * 0.5, -ph * 0.5, bw, ph, ph * 0.5);
+          ctx.fill();
+        } else if (sk === 'circleOrb') {
+          const r = mu * 8 * hMul;
+          const orbTone = effectiveLayer.colorTone === 'primary' ? passPalette.fgAccent : toneColor;
+          if (effectiveLayer.fillMode !== 'outline') {
+            const grad = ctx.createRadialGradient(-r * 0.36, -r * 0.44, r * 0.04, 0, 0, r);
+            grad.addColorStop(0, `${orbTone}55`);
+            grad.addColorStop(0.68, `${orbTone}14`);
+            grad.addColorStop(1, 'transparent');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.strokeStyle = `${orbTone}99`;
+          ctx.lineWidth = Math.max(1.5, mu * 0.25);
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (sk === 'arrowRight') {
+          const ah = mu * 6 * hMul;
+          ctx.save();
+          ctx.translate(-bw * 0.5, -ah * 0.5);
+          ctx.scale(bw / 120, ah / 36);
+          ctx.strokeStyle = toneColor;
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(4, 18);
+          ctx.lineTo(104, 18);
+          ctx.moveTo(90, 6);
+          ctx.lineTo(108, 18);
+          ctx.lineTo(90, 30);
+          ctx.stroke();
+          ctx.restore();
+        } else if (sk === 'crosshair') {
+          const sz = mu * 8 * hMul;
+          ctx.save();
+          ctx.translate(-sz * 0.5, -sz * 0.5);
+          ctx.scale(sz / 40, sz / 40);
+          ctx.strokeStyle = toneColor;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(20, 20, 14, 0, Math.PI * 2);
+          ctx.moveTo(20, 2);
+          ctx.lineTo(20, 38);
+          ctx.moveTo(2, 20);
+          ctx.lineTo(38, 20);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          drawRoundedRect(ctx, -bw * 0.5, -bh * 0.5, bw, bh, mu * 2.4);
+          if (effectiveLayer.fillMode === 'solid') {
+            ctx.save();
+            ctx.globalAlpha *= 0.22;
+            ctx.fill();
+            ctx.restore();
+            ctx.stroke();
+          } else {
+            ctx.stroke();
+          }
         }
       }
-    }
 
+      ctx.restore();
+    }
+  };
+
+  // Persistent Below-Beat Global Overlays (outside beat transitions & 2.5D camera)
+  if (globalOverlays.below.length > 0) {
+    drawStageLayersPass(
+      currentBeat,
+      effectiveBeatDoc,
+      palette,
+      localSec,
+      localProgress,
+      [...globalOverlays.below].sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+    );
+  }
+
+  // 2.5D Camera & Depth-of-Field Foreground Wrapper
+  ctx.save();
+  if (camFocus.foregroundBlurPx > 0.4 && typeof ctx.filter === 'string') {
+    ctx.filter = `blur(${(camFocus.foregroundBlurPx * (mu / 3.8)).toFixed(1)}px)`;
+  }
+  const hasCameraPlane =
+    !hasVolumetric3D &&
+    (doc.renderMode === '2.5dSpatial' ||
+      currentBeat.camera.move !== 'static' ||
+      Math.abs(currentBeat.camera.focalLengthMm - 35) > 0.5 ||
+      Math.abs(camPitch) > 0.5 ||
+      Math.abs(camYaw) > 0.5 ||
+      Math.abs(camRoll) > 0.2 ||
+      Math.abs(camZoom - 1) > 0.005);
+
+  if (hasCameraPlane) {
+    const pitchRad = (clamp(camPitch * (doc.renderMode === '2.5dSpatial' ? 0.6 : 0.3), -20, 20) * Math.PI) / 180;
+    const yawRad = (clamp(camYaw * 0.6 + camMoveFrame.rotYAddDeg, -26, 26) * Math.PI) / 180;
+    const rollRad = (clamp(camRoll * 0.5, -14, 14) * Math.PI) / 180;
+    ctx.translate(width * 0.5 + (camMoveFrame.txPct / 100) * width, height * 0.5 + (camMoveFrame.tyPct / 100) * height);
+    ctx.scale(camZoom * camMoveFrame.scaleMul * Math.cos(yawRad), camZoom * camMoveFrame.scaleMul * Math.cos(pitchRad));
+    ctx.rotate(rollRad);
+    ctx.translate(-width * 0.5, -height * 0.5);
+  }
+
+  // Outgoing Beat Pass during cross-beat transition window
+  if (dualComp.outgoingBeat && dualComp.outgoingParams) {
+    const outDoc = resolveBeatEffectiveDoc(doc, dualComp.outgoingBeat);
+    const outPalette = resolveAccessibleStagePalette(doc, dualComp.outgoingBeat);
+    const outLayers = [...dualComp.outgoingBeat.layers]
+      .filter((l) => l.kind !== 'model3d' && !dualComp.suppressedOutgoingIds.has(l.id))
+      .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+    ctx.save();
+    applyTransitionContainerToCtx(ctx, dualComp.outgoingParams, width, height, mu);
+    drawStageLayersPass(dualComp.outgoingBeat, outDoc, outPalette, dualComp.outgoingLocalSec, 1, outLayers);
     ctx.restore();
+  }
+
+  // Active Beat Pass
+  const activeBeatLayers = [...currentBeat.layers]
+    .filter((l) => l.kind !== 'model3d' && !dualComp.suppressedIncomingIds.has(l.id))
+    .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+  ctx.save();
+  applyTransitionContainerToCtx(ctx, dualComp.incomingParams, width, height, mu);
+  drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers);
+  ctx.restore();
+
+  // Matched `morphId` Cross-Beat Layers
+  if (dualComp.outgoingBeat && dualComp.morphPairs.length > 0) {
+    const outDoc = resolveBeatEffectiveDoc(doc, dualComp.outgoingBeat);
+    const morphedLayers = dualComp.morphPairs.map((pair) => {
+      const bakedOut = bakeExportLayerForMorph(pair.outgoingLayer, dualComp.outgoingBeat!, outDoc, dualComp.outgoingLocalSec, resolveAudioLevelForLayer(doc, evalTimeSec, pair.outgoingLayer));
+      const bakedIn = bakeExportLayerForMorph(pair.incomingLayer, currentBeat, effectiveBeatDoc, localSec, resolveAudioLevelForLayer(doc, evalTimeSec, pair.incomingLayer));
+      return interpolateMorphedLayer(bakedOut, bakedIn, dualComp.transitionProgress);
+    });
+    drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, morphedLayers, true);
   }
 
   // Particle bursts (Phase 7): same deterministic evaluator as the Stage.
   for (const burst of particleBursts) {
-    const parts = evaluateParticles(burst.layer, localSec, [palette.fgAccent, palette.fgAccent2, '#FFFFFF']);
+    const parts = evaluateParticles(burst.layer, burst.localSec, [burst.palette.fgAccent, burst.palette.fgAccent2, '#FFFFFF']);
     for (const part of parts) {
       ctx.save();
       ctx.globalAlpha *= part.opacity;
@@ -2842,6 +3291,20 @@ export function renderMotionDocSubframeToCtx(params: {
   }
 
   ctx.restore();
+
+  // Persistent Above-Beat Global Overlays (outside beat transitions & 2.5D camera)
+  if (globalOverlays.above.length > 0) {
+    drawStageLayersPass(
+      currentBeat,
+      effectiveBeatDoc,
+      palette,
+      localSec,
+      localProgress,
+      [...globalOverlays.above].sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+    );
+  }
+
+  const floodProgress = dualComp.floodProgress;
 
   // Flood Shape Morph transition overlay
   if (floodProgress > 0.01) {
@@ -3011,6 +3474,7 @@ export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string
   const relevant = { ...doc, beats: doc.beats.slice(Math.max(0, index - 1), index + 2) };
   await Promise.all(relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => preloadUserGlb(layer.glbDataUrl!)));
   await Promise.all(relevant.beats.flatMap((item) => item.layers).filter(isSettleSwarmLayer).map((layer) => prepareSettleBake(layer.particleCount, layer.vectorSeed || 1)));
+  await ensureCustomFontLoaded(doc.brandKit.customFontName, doc.brandKit.customFontDataUrl);
   if (document.fonts?.ready) await document.fonts.ready;
   const images = await preloadDocImages(relevant);
   const requiredImages = relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.kind === 'logo' && layer.logoDataUrl).map((layer) => layer.logoDataUrl!);
@@ -3252,6 +3716,9 @@ export async function exportStudioDeliverable(
       durationSec = masterMix.durationSec;
       totalFrames = Math.max(1, Math.round(durationSec * fps));
     }
+    if (includeAudio) {
+      registerDecodedAudioMix(doc, masterMix.left, masterMix.right, masterMix.sampleRate);
+    }
 
     if (options.signal?.aborted) {
       return buildAbortedOutcome(width, height, fps, totalFrames, durationSec, startedAt, warnings);
@@ -3293,6 +3760,7 @@ export async function exportStudioDeliverable(
       };
     }
 
+    await ensureCustomFontLoaded(doc.brandKit.customFontName, doc.brandKit.customFontDataUrl);
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       try {
         await Promise.race([
@@ -3351,14 +3819,51 @@ export async function exportStudioDeliverable(
               threeRig,
               loadedImages,
             });
-            const dataUrl = canvas.toDataURL('image/png');
-            const base64Idx = dataUrl.indexOf('base64,');
-            if (base64Idx >= 0) {
-              zip.file(
-                `frames/frame_${String(f).padStart(5, '0')}.png`,
-                dataUrl.slice(base64Idx + 7),
-                { base64: true }
-              );
+async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Uint8Array | null> {
+  if ('convertToBlob' in canvas && typeof canvas.convertToBlob === 'function') {
+    const blob = await canvas.convertToBlob({ type: 'image/png' });
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  const htmlCanvas = canvas as HTMLCanvasElement;
+  if (typeof htmlCanvas.toBlob === 'function') {
+    const blob = await new Promise<Blob | null>((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve(null);
+        }
+      }, 150);
+      try {
+        htmlCanvas.toBlob((b) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(b);
+          }
+        }, 'image/png');
+      } catch {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(null);
+        }
+      }
+    });
+    if (blob) return new Uint8Array(await blob.arrayBuffer());
+  }
+  const dataUrl = htmlCanvas.toDataURL('image/png');
+  const idx = dataUrl.indexOf('base64,');
+  if (idx < 0) return null;
+  const bin = atob(dataUrl.slice(idx + 7));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+            const pngBytes = await canvasToPngBytes(canvas);
+            if (pngBytes) {
+              zip.file(`frames/frame_${String(f).padStart(5, '0')}.png`, pngBytes);
             }
           }
           if (f % 4 === 0 || f === totalFrames - 1) {
@@ -3507,6 +4012,7 @@ export async function exportStudioDeliverable(
         const scratchCtx = scratchCanvas ? scratchCanvas.getContext('2d') : null;
 
         const frameDurationUs = Math.round(1_000_000 / fps);
+        const frameTimesMs: number[] = [];
 
         for (let f = 0; f < totalFrames; f++) {
           if (options.signal?.aborted) {
@@ -3519,6 +4025,7 @@ export async function exportStudioDeliverable(
           }
           if (encoderError) throw encoderError;
 
+          const frameT0 = performance.now();
           renderMotionDocFrameWithShutter({
             targetCtx: ctx,
             scratchCanvas,
@@ -3532,6 +4039,7 @@ export async function exportStudioDeliverable(
             threeRig,
             loadedImages,
           });
+          frameTimesMs.push(performance.now() - frameT0);
 
           const timestampUs = Math.round((f * 1_000_000) / fps);
           const vFrame = new VideoFrame(canvas, {
@@ -3590,6 +4098,14 @@ export async function exportStudioDeliverable(
           const chunkFrames = 1024;
           const totalAudioSamples = Math.min(masterMix.left.length, masterMix.right.length);
           for (let offset = 0; offset < totalAudioSamples; offset += chunkFrames) {
+            if (options.signal?.aborted) {
+              try {
+                audioEncoder.close();
+              } catch {
+                // ignore
+              }
+              return buildAbortedOutcome(width, height, fps, totalFrames, durationSec, startedAt, warnings);
+            }
             const count = Math.min(chunkFrames, totalAudioSamples - offset);
             const planar = new Float32Array(count * 2);
             planar.set(masterMix.left.subarray(offset, offset + count), 0);
@@ -3605,6 +4121,11 @@ export async function exportStudioDeliverable(
             });
             audioEncoder.encode(ad);
             ad.close();
+
+            while (audioEncoder.encodeQueueSize > 16) {
+              if (options.signal?.aborted) break;
+              await yieldToBrowser();
+            }
           }
 
           await audioEncoder.flush();
@@ -3622,6 +4143,10 @@ export async function exportStudioDeliverable(
         muxer.finalize();
         const mp4Blob = new Blob([target.buffer], { type: 'video/mp4' });
         const elapsedMs = Math.max(1, Date.now() - startedAt);
+        const frameProfile = summarizeFrameTimes(frameTimesMs, fps);
+        if (frameProfile.overBudgetFrames > 0) {
+          warnings.push(`Frame budget ${frameProfile.budgetMs} ms: ${frameProfile.overBudgetFrames} of ${frameProfile.frames} frames rendered slower (p95 ${frameProfile.p95Ms} ms).`);
+        }
 
         options.onProgress?.({
           phase: 'completed',
@@ -3642,6 +4167,7 @@ export async function exportStudioDeliverable(
           totalFrames,
           durationSec,
           elapsedMs,
+          frameProfile,
           encoderLabel: `WebCodecs ${selectedVideo.webCodecsCodec}${
             selectedAudio ? ` + ${selectedAudio.muxerCodec.toUpperCase()}` : ''
           } (mp4-muxer)`,
@@ -3827,56 +4353,58 @@ async function exportViaMediaRecorderFallback(params: {
 
   const recStart = performance.now();
   const frameTimesMs: number[] = [];
-  for (let f = 0; f < totalFrames; f++) {
-    if (signal?.aborted) {
-      recorder.stop();
-      audioSource?.stop();
-      void audioCtx?.close();
-      return buildAbortedOutcome(width, height, fps, totalFrames, durationSec, startedAt, warnings);
-    }
-
-    const frameT0 = performance.now();
-    renderMotionDocFrameWithShutter({
-      targetCtx: ctx,
-      scratchCanvas,
-      scratchCtx,
-      doc,
-      frameIndex: f,
-      fps,
-      width,
-      height,
-      shutterSamples: Math.min(shutterSamples, 4) as ShutterBlurSamples,
-      threeRig,
-      loadedImages,
-    });
-    frameTimesMs.push(performance.now() - frameT0);
-
-    onProgress?.({
-      phase: 'rendering_frames',
-      completedFrames: f + 1,
-      totalFrames,
-      percent: Math.round(10 + ((f + 1) / totalFrames) * 84),
-      message: `Recording .${ext} stream frame ${f + 1} / ${totalFrames}...`,
-    });
-
-    const targetWallMs = ((f + 1) / fps) * 1000;
-    const waitMs = Math.max(0, targetWallMs - (performance.now() - recStart));
-    if (waitMs > 1) {
-      await new Promise((r) => setTimeout(r, waitMs));
-    } else {
-      await yieldToBrowser();
-    }
-  }
-
-  recorder.stop();
+  let videoBlob: Blob;
   try {
-    audioSource?.stop();
-    await audioCtx?.close();
-  } catch {
-    // ignore
-  }
+    for (let f = 0; f < totalFrames; f++) {
+      if (signal?.aborted) {
+        recorder.stop();
+        return buildAbortedOutcome(width, height, fps, totalFrames, durationSec, startedAt, warnings);
+      }
 
-  const videoBlob = await stoppedPromise;
+      const frameT0 = performance.now();
+      renderMotionDocFrameWithShutter({
+        targetCtx: ctx,
+        scratchCanvas,
+        scratchCtx,
+        doc,
+        frameIndex: f,
+        fps,
+        width,
+        height,
+        shutterSamples: Math.min(shutterSamples, 4) as ShutterBlurSamples,
+        threeRig,
+        loadedImages,
+      });
+      frameTimesMs.push(performance.now() - frameT0);
+
+      onProgress?.({
+        phase: 'rendering_frames',
+        completedFrames: f + 1,
+        totalFrames,
+        percent: Math.round(10 + ((f + 1) / totalFrames) * 84),
+        message: `Recording .${ext} stream frame ${f + 1} / ${totalFrames}...`,
+      });
+
+      const targetWallMs = ((f + 1) / fps) * 1000;
+      const waitMs = Math.max(0, targetWallMs - (performance.now() - recStart));
+      if (waitMs > 1) {
+        await new Promise((r) => setTimeout(r, waitMs));
+      } else {
+        await yieldToBrowser();
+      }
+    }
+
+    recorder.stop();
+    videoBlob = await stoppedPromise;
+  } finally {
+    try {
+      audioSource?.stop();
+      await audioCtx?.close();
+    } catch {
+      // ignore
+    }
+    stream.getTracks().forEach((t) => t.stop());
+  }
   const elapsedMs = Math.max(1, Date.now() - startedAt);
   onProgress?.({
     phase: 'completed',

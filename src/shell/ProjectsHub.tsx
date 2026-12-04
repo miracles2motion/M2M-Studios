@@ -16,7 +16,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { GALLERY_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
+import { CURATED_GALLERY_TEMPLATES, LABS_AND_FIXTURE_TEMPLATES } from '../data/starterProjects';
 import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { useStudioStore } from '../store/studioStore';
@@ -38,6 +38,8 @@ export const ProjectsHub: React.FC = () => {
   const pagerViewportRef = useRef<HTMLDivElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<HubTabId>('projects');
+  const [templateSection, setTemplateSection] = useState<'curated' | 'labs'>('curated');
+  const visibleTemplates = templateSection === 'curated' ? CURATED_GALLERY_TEMPLATES : LABS_AND_FIXTURE_TEMPLATES;
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [isSwiping, setIsSwiping] = useState(false);
 
@@ -449,7 +451,7 @@ export const ProjectsHub: React.FC = () => {
           >
             <span>Templates</span>
             <span className="m2m-badge m2m-mono" style={{ fontSize: '10px', padding: '1px 6px' }}>
-              {STARTER_TEMPLATES.length}
+              {CURATED_GALLERY_TEMPLATES.length}
             </span>
           </button>
 
@@ -800,7 +802,9 @@ export const ProjectsHub: React.FC = () => {
                 }}
               >
                 <div>
-                  <span className="m2m-label">CURATED STUDIO TEMPLATES (WITH SOUND)</span>
+                  <span className="m2m-label">
+                    {templateSection === 'curated' ? 'CURATED STUDIO TEMPLATES (WITH SOUND)' : '3D, VECTOR & FEATURE LABS'}
+                  </span>
                   <h2
                     style={{
                       margin: 0,
@@ -809,8 +813,28 @@ export const ProjectsHub: React.FC = () => {
                       letterSpacing: '-0.02em',
                     }}
                   >
-                    Templates ({STARTER_TEMPLATES.length})
+                    {templateSection === 'curated'
+                      ? `Curated Films (${CURATED_GALLERY_TEMPLATES.length})`
+                      : `Labs & Fixtures (${LABS_AND_FIXTURE_TEMPLATES.length})`}
                   </h2>
+                </div>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    className={`m2m-btn ${templateSection === 'curated' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+                    style={{ height: '30px', padding: '0 12px', fontSize: '12px' }}
+                    onClick={() => setTemplateSection('curated')}
+                  >
+                    Curated ({CURATED_GALLERY_TEMPLATES.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`m2m-btn ${templateSection === 'labs' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+                    style={{ height: '30px', padding: '0 12px', fontSize: '12px' }}
+                    onClick={() => setTemplateSection('labs')}
+                  >
+                    Labs & Fixtures ({LABS_AND_FIXTURE_TEMPLATES.length})
+                  </button>
                 </div>
               </div>
 
@@ -821,7 +845,7 @@ export const ProjectsHub: React.FC = () => {
                   gap: '14px',
                 }}
               >
-                {STARTER_TEMPLATES.map((tpl) => {
+                {visibleTemplates.map((tpl) => {
                   const dims = resolvePixelDimensions(
                     tpl.doc.format.aspectRatio,
                     tpl.doc.format.resolutionTier

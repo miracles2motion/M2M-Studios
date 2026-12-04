@@ -126,13 +126,17 @@ export async function purgeExpiredTrashProjects(nowMs = Date.now()): Promise<num
 }
 
 export async function listProjects(nowMs = Date.now()): Promise<ProjectRecord[]> {
-  await purgeExpiredTrashProjects(nowMs);
   const db = await getDb();
   const all = await db.getAll(STORE_PROJECTS);
   const recovered: ProjectRecord[] = [];
   for (const item of all) {
     const rec = recoverProjectRecord(item);
-    if (rec) recovered.push(rec);
+    if (!rec) continue;
+    if (typeof rec.trashedAt === 'number' && rec.trashedAt > 0 && nowMs - rec.trashedAt >= PROJECT_TRASH_RETENTION_MS) {
+      await db.delete(STORE_PROJECTS, rec.id);
+      continue;
+    }
+    recovered.push(rec);
   }
   if (recovered.length === 0) {
     const alreadySeeded =
@@ -151,15 +155,17 @@ export async function listProjects(nowMs = Date.now()): Promise<ProjectRecord[]>
 }
 
 export async function listTrashedProjects(nowMs = Date.now()): Promise<ProjectRecord[]> {
-  await purgeExpiredTrashProjects(nowMs);
   const db = await getDb();
   const all = await db.getAll(STORE_PROJECTS);
   const trashed: ProjectRecord[] = [];
   for (const item of all) {
     const rec = recoverProjectRecord(item);
-    if (rec && typeof rec.trashedAt === 'number' && rec.trashedAt > 0) {
-      trashed.push(rec);
+    if (!rec || typeof rec.trashedAt !== 'number' || rec.trashedAt <= 0) continue;
+    if (nowMs - rec.trashedAt >= PROJECT_TRASH_RETENTION_MS) {
+      await db.delete(STORE_PROJECTS, rec.id);
+      continue;
     }
+    trashed.push(rec);
   }
   return trashed.sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
 }

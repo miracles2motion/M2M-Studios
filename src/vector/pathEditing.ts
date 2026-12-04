@@ -409,6 +409,90 @@ export interface PrimitiveParameters {
   waves?: number;
 }
 
+function mulberry32(seed: number): () => number {
+  let state = (seed | 0) + 0x6d2b79f5;
+  return () => {
+    state = Math.imul(state ^ (state >>> 15), state | 1);
+    state ^= state + Math.imul(state ^ (state >>> 7), state | 61);
+    return ((state ^ (state >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Convert sampled 2D points into C1-continuous Catmull-Rom cubic Bezier SVG path commands. */
+export function pointsToCubicSvgPath(pts: VectorPoint[], closed: boolean): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  const n = pts.length;
+  const pointAt = (idx: number): VectorPoint => {
+    if (closed) return pts[((idx % n) + n) % n];
+    if (idx < 0) return { x: 2 * pts[0].x - pts[1].x, y: 2 * pts[0].y - pts[1].y };
+    if (idx >= n) return { x: 2 * pts[n - 1].x - pts[n - 2].x, y: 2 * pts[n - 1].y - pts[n - 2].y };
+    return pts[idx];
+  };
+  const segCount = closed ? n : n - 1;
+  const cmds: string[] = [`M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`];
+  for (let i = 0; i < segCount; i++) {
+    const p0 = pointAt(i - 1);
+    const p1 = pointAt(i);
+    const p2 = pointAt(i + 1);
+    const p3 = pointAt(i + 2);
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    cmds.push(
+      `C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)} ${cp2x.toFixed(2)} ${cp2y.toFixed(2)} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`
+    );
+  }
+  if (closed) cmds.push('Z');
+  return cmds.join(' ');
+}
+
+/** Deterministically perturb vector contours along surface normals for hand-drawn organic feel. */
+export function roughenVectorPath(
+  data: string,
+  roughness: number,
+  seed = 1,
+  viewBoxWidth = 100
+): string {
+  const amount = Math.max(0, Math.min(1, roughness));
+  if (amount <= 0.001 || !data.trim()) return data;
+  try {
+    const geom = createVectorGeometry(data);
+    const rand = mulberry32(Math.round(seed) || 1);
+    const maxOffset = amount * viewBoxWidth * 0.022;
+    const outContours: string[] = [];
+
+    for (const path of paths(geom)) {
+      const totalLen = path.length;
+      if (!Number.isFinite(totalLen) || totalLen < 0.5) continue;
+      const stepCount = Math.max(12, Math.min(96, Math.round(totalLen / Math.max(1.5, viewBoxWidth * 0.04))));
+      const pts: VectorPoint[] = [];
+      for (let i = 0; i <= (path.closed ? stepCount - 1 : stepCount); i++) {
+        const u = i / stepCount;
+        const dist = Math.min(totalLen, u * totalLen);
+        const pt = path.getPointAt(dist);
+        const norm = path.getNormalAt(dist);
+        if (!pt) continue;
+        const edgeFade = path.closed ? 1 : Math.sin(u * Math.PI);
+        const jitter = (rand() * 2 - 1) * maxOffset * edgeFade;
+        pts.push({
+          x: pt.x + (norm?.x ?? 0) * jitter,
+          y: pt.y + (norm?.y ?? 1) * jitter,
+        });
+      }
+      if (pts.length >= 2) outContours.push(pointsToCubicSvgPath(pts, path.closed));
+    }
+
+    if (outContours.length === 0) return data;
+    const combined = outContours.join(' ');
+    assertVectorPath(combined);
+    return combined;
+  } catch {
+    return data;
+  }
+}
+
 export function vectorPrimitiveToPath(
   primitive: string,
   points = 5,
@@ -459,17 +543,35 @@ export function vectorPrimitiveToPath(
   };
   if (fixed[primitive]) return fixed[primitive];
   if (primitive === 'wave' || primitive === 'spiral' || primitive === 'superellipse') {
-    const count = 120;
-    const coordinates = Array.from({ length: count + 1 }, (_, i) => {
+    const count =
+      primitive === 'wave'
+        ? Math.max(18, Math.round((options.waves ?? 2) * 12))
+        : primitive === 'spiral'
+        ? Math.max(24, Math.round((options.turns ?? 3) * 14))
+        : 24;
+    const closed = primitive === 'superellipse';
+    const sampleCount = closed ? count : count + 1;
+    const pts: VectorPoint[] = Array.from({ length: sampleCount }, (_, i) => {
       const t = i / count;
       const angle = t * Math.PI * 2 * (primitive === 'spiral' ? (options.turns ?? 3) : 1);
-      if (primitive === 'wave')
-        return `${5 + t * 90} ${50 + Math.sin(t * Math.PI * 2 * (options.waves ?? 2)) * (options.amplitude ?? 25)}`;
-      if (primitive === 'spiral')
-        return `${50 + Math.cos(angle) * r * t} ${50 + Math.sin(angle) * r * t}`;
-      return `${50 + r * Math.sign(Math.cos(angle)) * Math.pow(Math.abs(Math.cos(angle)), 0.5)} ${50 + r * Math.sign(Math.sin(angle)) * Math.pow(Math.abs(Math.sin(angle)), 0.5)}`;
+      if (primitive === 'wave') {
+        return {
+          x: 5 + t * 90,
+          y: 50 + Math.sin(t * Math.PI * 2 * (options.waves ?? 2)) * (options.amplitude ?? 25),
+        };
+      }
+      if (primitive === 'spiral') {
+        return {
+          x: 50 + Math.cos(angle) * r * t,
+          y: 50 + Math.sin(angle) * r * t,
+        };
+      }
+      return {
+        x: 50 + r * Math.sign(Math.cos(angle)) * Math.pow(Math.abs(Math.cos(angle)), 0.5),
+        y: 50 + r * Math.sign(Math.sin(angle)) * Math.pow(Math.abs(Math.sin(angle)), 0.5),
+      };
     });
-    return `M ${coordinates.join(' L ')}${primitive === 'superellipse' ? ' Z' : ''}`;
+    return pointsToCubicSvgPath(pts, closed);
   }
   const count = primitive === 'star' ? n * 2 : n;
   const data = `M ${Array.from({ length: count }, (_, i) => {

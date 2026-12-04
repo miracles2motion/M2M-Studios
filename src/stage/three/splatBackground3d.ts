@@ -86,3 +86,21 @@ export function attachSparkRenderer(renderer: THREE.WebGLRenderer, scene: THREE.
   if (spark.parent !== scene) scene.add(spark);
   return spark;
 }
+
+export function disposeSplatMesh(obj: THREE.Object3D): void {
+  const disposable = obj as THREE.Object3D & { dispose?: () => void };
+  if (typeof disposable.dispose === 'function') {
+    try { disposable.dispose(); } catch { /* ignore */ }
+  }
+}
+
+export function disposeSplatRenderer(renderer: THREE.WebGLRenderer): void {
+  const spark = sparkByRenderer.get(renderer);
+  if (!spark) return;
+  spark.removeFromParent();
+  const disposable = spark as unknown as { dispose?: () => void };
+  if (typeof disposable.dispose === 'function') {
+    try { disposable.dispose(); } catch { /* ignore */ }
+  }
+  sparkByRenderer.delete(renderer);
+}

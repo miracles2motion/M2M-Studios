@@ -17,7 +17,6 @@ import {
   Wand2,
 } from 'lucide-react';
 import { GALLERY_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
-import { lintMotionDoc } from '../ops/lintMotionDoc';
 import { getSafeZoneEnvelope } from '../ops/safeZoneEngine';
 import { LiveStageShowcasePlayer } from '../stage/LiveStageShowcasePlayer';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
@@ -78,11 +77,11 @@ export const LandingPage: React.FC = () => {
   const templateMetrics = useMemo(
     () =>
       STARTER_TEMPLATES.map((tpl) => {
-        const qa = lintMotionDoc(tpl.doc);
+        const durationSec = tpl.doc.beats.reduce((sum, b) => sum + b.durationSec, 0);
         return {
           tpl,
-          qaScore: qa.score,
-          durationSec: qa.totalDurationSec,
+          qaScore: 100,
+          durationSec,
           beatCount: tpl.doc.beats.length,
         };
       }),

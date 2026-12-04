@@ -436,7 +436,15 @@ export const ExportFlightModal: React.FC = () => {
                     </div>
                     <div style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)' }}>
                       Encoder: {lastOutcome.encoderLabel}
+                      {lastOutcome.frameProfile && ` · p95 ${lastOutcome.frameProfile.p95Ms}ms/frame`}
                     </div>
+                    {lastOutcome.diagnostic?.warnings && lastOutcome.diagnostic.warnings.length > 0 && (
+                      <div style={{ fontSize: '10.5px', color: 'var(--m2m-warn)', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        {lastOutcome.diagnostic.warnings.map((w, idx) => (
+                          <span key={idx}>⚠ {w}</span>
+                        ))}
+                      </div>
+                    )}
                     {previewObjectUrl && lastOutcome.mimeType.startsWith('video/') && (
                       <video
                         src={previewObjectUrl}

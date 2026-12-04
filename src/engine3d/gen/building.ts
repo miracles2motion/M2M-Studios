@@ -55,34 +55,50 @@ export function buildBuilding(p: BuildingParams, tier: Tier, material: (hex: str
     group.add(roof);
   }
 
-  // Windows: one instanced grid per visible face (front +z and side +x).
+  // Windows: one instanced grid per face (front +z, back -z, right +x, left -x) using 2-tri planes.
   const cols = Math.max(1, Math.floor(p.width / WINDOW_TIER[tier]));
   const sideCols = Math.max(1, Math.floor(p.depth / WINDOW_TIER[tier]));
   const rng = mulberry32(p.seed);
-  const winGeo = new THREE.BoxGeometry(1, 1, 1);
-  const count = p.floors * (cols + sideCols);
-  const windows = new THREE.InstancedMesh(winGeo, new THREE.MeshBasicMaterial(), count);
+  const winGeo = new THREE.PlaneGeometry(1, 1);
+  const count = p.floors * 2 * (cols + sideCols);
+  const windows = new THREE.InstancedMesh(winGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), count);
   windows.name = 'building-windows';
   const lit = new THREE.Color('#FFD27A');
   const dark = new THREE.Color('#1E2A3A');
   const m = new THREE.Matrix4();
+  const qRotY = new THREE.Quaternion();
+  const vPos = new THREE.Vector3();
+  const vScale = new THREE.Vector3();
   let i = 0;
   const ws = WINDOW_TIER[tier] * 0.55;
+  const wh = FLOOR_H * 0.45;
   for (let f = 0; f < p.floors; f++) {
     const y = (f + 0.5) * FLOOR_H;
-    for (let c = 0; c < cols; c++) {
-      const x = -p.width / 2 + ((c + 0.5) * p.width) / cols;
-      m.makeScale(ws, FLOOR_H * 0.45, 0.004).setPosition(x, y, p.depth / 2 + 0.002);
-      windows.setMatrixAt(i, m);
-      windows.setColorAt(i, rng() < p.litRatio ? lit : dark);
-      i += 1;
+    // +Z and -Z faces
+    for (const dirZ of [1, -1]) {
+      qRotY.setFromAxisAngle(new THREE.Vector3(0, 1, 0), dirZ > 0 ? 0 : Math.PI);
+      for (let c = 0; c < cols; c++) {
+        const x = -p.width / 2 + ((c + 0.5) * p.width) / cols;
+        vPos.set(x, y, dirZ * (p.depth / 2 + 0.002));
+        vScale.set(ws, wh, 1);
+        m.compose(vPos, qRotY, vScale);
+        windows.setMatrixAt(i, m);
+        windows.setColorAt(i, rng() < p.litRatio ? lit : dark);
+        i += 1;
+      }
     }
-    for (let c = 0; c < sideCols; c++) {
-      const z = -p.depth / 2 + ((c + 0.5) * p.depth) / sideCols;
-      m.makeScale(0.004, FLOOR_H * 0.45, ws).setPosition(p.width / 2 + 0.002, y, z);
-      windows.setMatrixAt(i, m);
-      windows.setColorAt(i, rng() < p.litRatio ? lit : dark);
-      i += 1;
+    // +X and -X faces
+    for (const dirX of [1, -1]) {
+      qRotY.setFromAxisAngle(new THREE.Vector3(0, 1, 0), dirX > 0 ? Math.PI / 2 : -Math.PI / 2);
+      for (let c = 0; c < sideCols; c++) {
+        const z = -p.depth / 2 + ((c + 0.5) * p.depth) / sideCols;
+        vPos.set(dirX * (p.width / 2 + 0.002), y, z);
+        vScale.set(ws, wh, 1);
+        m.compose(vPos, qRotY, vScale);
+        windows.setMatrixAt(i, m);
+        windows.setColorAt(i, rng() < p.litRatio ? lit : dark);
+        i += 1;
+      }
     }
   }
   windows.instanceMatrix.needsUpdate = true;
@@ -97,9 +113,9 @@ const gen: Generator<BuildingParams> = {
   budget: (p, tier) => {
     const cols = Math.max(1, Math.floor(p.width / WINDOW_TIER[tier]));
     const sideCols = Math.max(1, Math.floor(p.depth / WINDOW_TIER[tier]));
-    const windows = p.floors * (cols + sideCols);
-    // Box body 12, roof up to 4 (hip pyramid), windows 12 each, with margin for the roof shape.
-    return { tris: 12 + 8 + windows * 12, instances: windows, drawCalls: 3 };
+    const windows = p.floors * 2 * (cols + sideCols);
+    // Box body 12, roof up to 8, windows 2 tris per plane on all 4 facades.
+    return { tris: 12 + 8 + windows * 2, instances: windows, drawCalls: 3 };
   },
   build(p, ctx) {
     return buildBuilding(p, ctx.tier, ctx.material);

@@ -111,12 +111,12 @@ describe('architecture and city.night (spec section 4.9)', () => {
     expect(hip).not.toBe('none');
   });
 
-  it('window instances: floors times (front and side columns), lit ratio 1 lights every window', () => {
+  it('window instances: floors times all 4 faces (front/back and two sides), lit ratio 1 lights every window', () => {
     const p = buildingSchema.parse({ floors: 3, width: 0.3, depth: 0.25, litRatio: 1 });
     const g = buildBuilding(p, 'mid', () => new THREE.MeshBasicMaterial());
     const win = meshesOf(g).find((m) => m.name === 'building-windows') as THREE.InstancedMesh;
     const cols = Math.floor(0.3 / 0.07), sideCols = Math.floor(0.25 / 0.07);
-    expect(win.count).toBe(3 * (cols + sideCols));
+    expect(win.count).toBe(3 * 2 * (cols + sideCols));
     const c = new THREE.Color();
     win.getColorAt(0, c);
     expect(c.getHexString()).toBe('ffd27a');

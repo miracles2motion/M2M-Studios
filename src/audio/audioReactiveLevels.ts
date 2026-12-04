@@ -1,35 +1,73 @@
-import type { MotionDoc } from '../types/motionDoc';
+import type { MotionDoc, StageLayer } from '../types/motionDoc';
 import { renderMasterMixBuffer } from './musicAndMixEngine';
-import { computeAudioEnvelope, sampleAudioEnvelope, type AudioEnvelope } from './audioEnvelope';
+import {
+  computeAudioBandEnvelopes,
+  sampleAudioEnvelope,
+  type AudioBandEnvelopes,
+} from './audioEnvelope';
 
 /**
- * Blueprint Pillar 9: film-time loudness for audio-reactive layers. Stage and export both call this
- * with the same document, so they analyse the same generated score with the same options.
- *
- * Limit: the analysis uses the generated score only (beds and effects, no decoded custom music or
- * sprite clips). A layer reacts to the score, not to an uploaded track.
- *
- * The score is rendered only when a layer actually sets `audioReactive`. Films without it never pay
- * for the render.
+ * Blueprint Pillar 9 + Milestone 4: film-time 3-band loudness (`full | bass | transient`)
+ * for audio-reactive layers. When live playback or export finishes decoding custom music,
+ * sprites, and voiceovers, `registerDecodedAudioMix` feeds the real mixed bus into this cache;
+ * otherwise it falls back deterministically to the synth master mix.
  */
 const SAMPLE_RATE = 48000;
-const cache = new WeakMap<MotionDoc, (filmTimeSec: number) => number>();
+const bandCache = new WeakMap<MotionDoc, AudioBandEnvelopes>();
+
+export type AudioReactiveBand = 'full' | 'bass' | 'transient';
 
 export function hasAudioReactiveLayers(doc: MotionDoc): boolean {
   return doc.beats.some((beat) => beat.layers.some((layer) => (layer.audioReactive?.amount ?? 0) > 0));
 }
 
-export function resolveAudioLevelAt(doc: MotionDoc): (filmTimeSec: number) => number {
-  const cached = cache.get(doc);
-  if (cached) return cached;
-  let level: (filmTimeSec: number) => number = () => 0;
-  if (hasAudioReactiveLayers(doc)) {
-    const mix = renderMasterMixBuffer(doc, { sampleRate: SAMPLE_RATE, includeMetronome: false });
-    const mono = new Float32Array(mix.left.length);
-    for (let i = 0; i < mono.length; i++) mono[i] = 0.5 * (mix.left[i] + (mix.right[i] ?? mix.left[i]));
-    const envelope: AudioEnvelope = computeAudioEnvelope(mono, mix.sampleRate);
-    level = (filmTimeSec: number) => sampleAudioEnvelope(envelope, filmTimeSec);
+function mixToMono(left: Float32Array, right?: Float32Array): Float32Array {
+  const mono = new Float32Array(left.length);
+  if (!right || right.length === 0) {
+    mono.set(left);
+    return mono;
   }
-  cache.set(doc, level);
-  return level;
+  for (let i = 0; i < mono.length; i++) {
+    mono[i] = 0.5 * (left[i] + (right[i] ?? left[i]));
+  }
+  return mono;
+}
+
+/** Feeds real decoded master mix (custom music + sprites + VO + beds) into the shared reactivity cache. */
+export function registerDecodedAudioMix(
+  doc: MotionDoc,
+  left: Float32Array,
+  right: Float32Array | undefined,
+  sampleRate: number
+): void {
+  if (!hasAudioReactiveLayers(doc) || left.length === 0) return;
+  const mono = mixToMono(left, right);
+  bandCache.set(doc, computeAudioBandEnvelopes(mono, sampleRate));
+}
+
+function ensureBandEnvelopes(doc: MotionDoc): AudioBandEnvelopes | null {
+  if (!hasAudioReactiveLayers(doc)) return null;
+  const cached = bandCache.get(doc);
+  if (cached) return cached;
+  const mix = renderMasterMixBuffer(doc, { sampleRate: SAMPLE_RATE, includeMetronome: false });
+  const bands = computeAudioBandEnvelopes(mixToMono(mix.left, mix.right), mix.sampleRate);
+  bandCache.set(doc, bands);
+  return bands;
+}
+
+export function resolveAudioBandAt(doc: MotionDoc, band: AudioReactiveBand = 'full'): (filmTimeSec: number) => number {
+  const bands = ensureBandEnvelopes(doc);
+  if (!bands) return () => 0;
+  const env = band === 'bass' ? bands.bass : band === 'transient' ? bands.transient : bands.full;
+  return (filmTimeSec: number) => sampleAudioEnvelope(env, filmTimeSec);
+}
+
+export function resolveAudioLevelAt(doc: MotionDoc): (filmTimeSec: number) => number {
+  return resolveAudioBandAt(doc, 'full');
+}
+
+export function resolveAudioLevelForLayer(doc: MotionDoc, filmTimeSec: number, layer: StageLayer): number {
+  if (!layer.audioReactive || (layer.audioReactive.amount ?? 0) <= 0) return 0;
+  const band: AudioReactiveBand = layer.audioReactive.band ?? 'full';
+  return resolveAudioBandAt(doc, band)(filmTimeSec);
 }

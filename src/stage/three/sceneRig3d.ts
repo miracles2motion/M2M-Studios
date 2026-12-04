@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { LightingRig } from '../../types/motionDoc';
+import type { BeatNode, LightingRig } from '../../types/motionDoc';
 
 /**
  * Shared 3D scene rig for Stage and MP4 export (alien-3D roadmap Phases 2 and 5).
@@ -94,4 +94,68 @@ export function resolveCameraPose(input: CameraPoseInput): CameraPose {
     up,
     backgroundPosition: [position[0] * 0.45, position[1] * 0.45, ORBIT_RADIUS],
   };
+}
+
+/**
+ * Resolves the 3D foreground camera lookAt target: explicit `camera.lookAt` if provided,
+ * else smooth tracking between `focusAnchorA` and `focusAnchorB` 3D layers when both exist,
+ * else `[0, 0, 0]`.
+ */
+export function resolveCameraTarget(
+  beat: BeatNode,
+  fovDeg: number,
+  aspect: number,
+  localSec: number
+): [number, number, number] {
+  if (beat.camera?.lookAt) {
+    return [beat.camera.lookAt.x, beat.camera.lookAt.y, beat.camera.lookAt.z];
+  }
+  const aId = beat.camera?.focusAnchorA;
+  const bId = beat.camera?.focusAnchorB;
+  if (aId && bId) {
+    const a = beat.layers.find((l) => l.id === aId);
+    const b = beat.layers.find((l) => l.id === bId);
+    if (a && b) {
+      const frustumH = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5)) * ORBIT_RADIUS;
+      const frustumW = frustumH * aspect;
+      const toWorld = (l: typeof a): [number, number, number] => [
+        ((l.x - 50) / 50) * frustumW * 0.72,
+        ((50 - l.y) / 50) * frustumH * 0.72,
+        (l.z ?? 0) / 100,
+      ];
+      const wa = toWorld(a);
+      const wb = toWorld(b);
+      const rackSec = Math.max(0.25, beat.camera.focusRackSec ?? beat.durationSec * 0.65);
+      const u = Math.min(1, Math.max(0, localSec / rackSec));
+      const e = u * u * (3 - 2 * u);
+      return [
+        wa[0] + (wb[0] - wa[0]) * e,
+        wa[1] + (wb[1] - wa[1]) * e,
+        wa[2] + (wb[2] - wa[2]) * e,
+      ];
+    }
+  }
+  return [0, 0, 0];
+}
+
+const shadowBoundsBox = new THREE.Box3();
+const shadowBoundsSize = new THREE.Vector3();
+const shadowBoundsCenter = new THREE.Vector3();
+
+/** Tightly fits the key directional light's shadow frustum around active 3D foreground geometry. */
+export function fitDirectionalShadowFrustum(keyLight: THREE.DirectionalLight, layersGroup: THREE.Group): void {
+  if (!keyLight.castShadow || layersGroup.children.length === 0) return;
+  shadowBoundsBox.setFromObject(layersGroup);
+  if (shadowBoundsBox.isEmpty()) return;
+  shadowBoundsBox.getSize(shadowBoundsSize);
+  shadowBoundsBox.getCenter(shadowBoundsCenter);
+  const half = Math.max(2.5, Math.min(10, Math.max(shadowBoundsSize.x, shadowBoundsSize.y, shadowBoundsSize.z) * 0.72));
+  const cam = keyLight.shadow.camera;
+  cam.left = -half;
+  cam.right = half;
+  cam.top = half;
+  cam.bottom = -half;
+  cam.updateProjectionMatrix();
+  keyLight.target.position.copy(shadowBoundsCenter);
+  keyLight.target.updateMatrixWorld();
 }

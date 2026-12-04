@@ -1,10 +1,19 @@
-import React from 'react';
-import type { AspectRatio, CardWidgetKind, WidgetData } from '../../types/motionDoc';
-import { clamp, easeOutQuint, springEval } from '../physics';
+import React, { useId } from 'react';
+import type { AspectRatio, CardWidgetKind, TypographyArchetype, WidgetData } from '../../types/motionDoc';
+import { clamp, easeOutQuint, lerp, springEval } from '../physics';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../numericMotion';
 import type { AccessibleStagePalette } from '../stageContrast';
 import { ensureMinContrast } from '../stageContrast';
-import { candleRevealProgress, candlestickModel, donutSegments, tabIndicatorState } from './chartModel';
+import { resolveStageFontStack } from '../../fonts/fontRegistry';
+import {
+  buildCatmullRomSegments,
+  candleRevealProgress,
+  candlestickModel,
+  cubicSegmentsToSvgPath,
+  donutSegments,
+  sampleCatmullRomCurve,
+  tabIndicatorState,
+} from './chartModel';
 
 export interface WidgetFieldDescriptor {
   primaryLabel?: string;
@@ -221,6 +230,8 @@ interface MotionWidgetProps {
   mu: number;
   aspectRatio?: AspectRatio;
   widthPct?: number;
+  typographyArchetype?: TypographyArchetype;
+  customFontName?: string;
 }
 
 export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
@@ -236,8 +247,13 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   mu,
   aspectRatio = '9:16',
   widthPct = 78,
+  typographyArchetype = 'geometricModern',
+  customFontName,
 }) => {
+  const sparkUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   if (kind === 'none') return null;
+  const bodyFontFamily = resolveStageFontStack(typographyArchetype, 'body', customFontName).fontFamily;
+  const monoFontFamily = resolveStageFontStack(typographyArchetype, 'mono', customFontName).fontFamily;
 
   const defaults = getDefaultWidgetData(kind);
   const primaryText = widgetData?.primaryText ?? defaults.primaryText;
@@ -277,6 +293,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
           padding: `${mu * 1.2 * hMul}px`,
           color: palette.fgPrimary,
           fontSize: `${baseFontPx}px`,
+          fontFamily: bodyFontFamily,
         }
       : {
           width: '100%',
@@ -299,6 +316,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
           backdropFilter: cardChrome === 'glass' ? 'blur(12px)' : undefined,
           color: palette.fgPrimary,
           fontSize: `${baseFontPx}px`,
+          fontFamily: bodyFontFamily,
         };
 
   const renderBody = () => {
@@ -549,21 +567,17 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         const minVal = Math.min(...pts);
         const maxVal = Math.max(...pts);
         const span = Math.max(maxVal - minVal, 1);
-        // Map higher numeric values cleanly toward top (y=12) and lower values toward bottom (y=68)
         const svgCoords = pts.map((v, idx) => {
-          const cx = (idx / (pts.length - 1)) * 200;
+          const x = (idx / (pts.length - 1)) * 200;
           const norm = maxVal === minVal ? 0.55 : (v - minVal) / span;
-          const cy = 68 - norm * 56;
-          return { cx, cy };
+          const y = 68 - norm * 56;
+          return { x, y };
         });
-        const pathD = svgCoords
-          .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.cx.toFixed(1)} ${pt.cy.toFixed(1)}`)
-          .join(' ');
+        const segs = buildCatmullRomSegments(svgCoords);
+        const pathD = cubicSegmentsToSvgPath(segs);
         const areaD = `${pathD} L 200 78 L 0 78 Z`;
-        const dashOffset = Math.round((1 - eased) * 320);
-        const activeIdx = Math.min(svgCoords.length - 1, Math.floor(eased * (svgCoords.length - 1)));
-        const activePt = svgCoords[activeIdx];
-        const gradId = `m2m-spark-${Math.abs(pts[0] ?? 1)}`;
+        const { point: activePt } = sampleCatmullRomCurve(segs, eased);
+        const gradId = `m2m-spark-${sparkUid}`;
         return (
           <div style={{ minWidth: 0 }}>
             <svg viewBox="-10 -4 220 92" style={{ width: '100%', height: `${Math.max(54, mu * 11.5 * hMul)}px`, overflow: 'hidden', display: 'block' }}>
@@ -583,11 +597,12 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 strokeWidth="3.8"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeDasharray="320"
-                strokeDashoffset={dashOffset}
+                pathLength={100}
+                strokeDasharray="100"
+                strokeDashoffset={Math.round((1 - eased) * 100)}
               />
-              <circle cx={activePt.cx} cy={activePt.cy} r="5.5" fill={accent2} />
-              <circle cx={activePt.cx} cy={activePt.cy} r="10" fill={accent2} opacity="0.24" />
+              <circle cx={activePt.x} cy={activePt.y} r="5.5" fill={accent2} />
+              <circle cx={activePt.x} cy={activePt.y} r="10" fill={accent2} opacity="0.24" />
             </svg>
             {(primaryText || secondaryText) && (
               <div
@@ -604,7 +619,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 }}
               >
                 <span style={{ fontWeight: 600, minWidth: 0 }}>{primaryText}</span>
-                <strong style={{ color: accent, fontFamily: 'var(--m2m-font-mono)', fontSize: '1.02em' }}>
+                <strong style={{ color: accent, fontFamily: monoFontFamily, fontSize: '1.02em' }}>
                   {secondaryText}
                 </strong>
               </div>
@@ -616,12 +631,14 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       case 'BarGrowth':
       case 'StaggerBars': {
         const heights = values.length > 0 ? values : [38, 56, 48, 78, 96];
+        const maxBar = Math.max(...heights);
         return (
           <div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '7%', height: `${mu * 12.5 * hMul}px`, paddingTop: `${mu * 1}px` }}>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6.5%', height: `${mu * 11.5 * hMul}px`, paddingTop: `${mu * 1}px` }}>
               {heights.map((hPct, i) => {
                 const norm = clamp(hPct, 5, 100) / 100;
                 const barP = clamp((localProgress - i * 0.08) * 2.2, 0, 1);
+                const isPeak = i === heights.length - 1 || hPct >= maxBar;
                 return (
                   <div
                     key={i}
@@ -629,16 +646,51 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                       flex: 1,
                       height: `${Math.max(10, Math.round(norm * easeOutQuint(barP) * 100))}%`,
                       borderRadius: `${mu * 1.1}px ${mu * 1.1}px ${mu * 0.5}px ${mu * 0.5}px`,
-                      background: i === heights.length - 1 ? accent : accent2,
-                      opacity: i === heights.length - 1 ? 1 : 0.68,
+                      background: isPeak ? accent : accent2,
+                      opacity: isPeak ? 1 : 0.7,
                     }}
                   />
                 );
               })}
             </div>
-            {primaryText && (
-              <div style={{ marginTop: `${mu * 1.1}px`, fontSize: '0.76em', color: palette.fgSecondary, textAlign: 'right' }}>
-                {primaryText}
+            {items.length > 0 && (
+              <div style={{ display: 'flex', gap: '6.5%', marginTop: `${mu * 0.55}px` }}>
+                {heights.map((_, i) => (
+                  <span
+                    key={i}
+                    style={{
+                      flex: 1,
+                      fontFamily: monoFontFamily,
+                      fontSize: '0.66em',
+                      color: palette.fgSecondary,
+                      textAlign: 'center',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {items[i] ?? ''}
+                  </span>
+                ))}
+              </div>
+            )}
+            {(primaryText || secondaryText) && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: primaryText && secondaryText ? 'space-between' : 'flex-end',
+                  alignItems: 'center',
+                  marginTop: `${mu * 0.8}px`,
+                  fontSize: '0.74em',
+                  color: palette.fgSecondary,
+                }}
+              >
+                {primaryText && (
+                  <span style={{ fontFamily: secondaryText ? monoFontFamily : undefined, fontWeight: secondaryText ? 700 : 500, color: secondaryText ? accent : palette.fgSecondary }}>
+                    {primaryText}
+                  </span>
+                )}
+                {secondaryText && <span>{secondaryText}</span>}
               </div>
             )}
           </div>
@@ -866,8 +918,8 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                           height: `${mu * 2.0}px`,
                           borderRadius: '50%',
                           background: active ? accent : trackBg,
-                          color: active ? '#FFF' : palette.fgSecondary,
-                          fontFamily: 'var(--m2m-font-mono)',
+                          color: active ? ensureMinContrast(palette.fgPrimary, accent, 4.5) : palette.fgSecondary,
+                          fontFamily: monoFontFamily,
                           fontSize: '0.66em',
                           fontWeight: 800,
                           display: 'flex',
@@ -942,8 +994,8 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                         height: `${mu * 2.2}px`,
                         borderRadius: '50%',
                         background: active ? accent : trackBg,
-                        color: active ? '#FFF' : palette.fgSecondary,
-                        fontFamily: 'var(--m2m-font-mono)',
+                        color: active ? ensureMinContrast(palette.fgPrimary, accent, 4.5) : palette.fgSecondary,
+                        fontFamily: monoFontFamily,
                         fontSize: '0.68em',
                         fontWeight: 800,
                         display: 'flex',
@@ -1017,7 +1069,8 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'LockSecurity': {
-        const locked = localProgress > 0.22;
+        const checkP = clamp((localProgress - 0.16) * 3.4, 0, 1);
+        const locked = checkP > 0.25;
         return (
           <div style={{ display: 'flex', alignItems: 'center', gap: `${mu * 2.2}px`, padding: `${mu * 0.6 * hMul}px 0` }}>
             <div
@@ -1030,19 +1083,30 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontWeight: 800,
                 color: accent,
                 flexShrink: 0,
               }}
             >
-              {locked ? '✓' : '•'}
+              <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: '62%', height: '62%' }}>
+                <path
+                  d="M 5 12.5 L 10 17.5 L 19 7.5"
+                  fill="none"
+                  stroke={accent}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  pathLength={100}
+                  strokeDasharray="100"
+                  strokeDashoffset={(1 - easeOutQuint(checkP)) * 100}
+                />
+              </svg>
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: '0.92em' }}>
                 {locked ? primaryText || 'Snapshot Verified' : 'Verifying...'}
               </div>
               {secondaryText && (
-                <div style={{ fontSize: '0.76em', color: palette.fgSecondary, fontFamily: 'var(--m2m-font-mono)' }}>
+                <div style={{ fontSize: '0.76em', color: palette.fgSecondary, fontFamily: monoFontFamily }}>
                   {secondaryText}
                 </div>
               )}
@@ -1052,29 +1116,45 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'ToggleChoice': {
-        const on = localProgress > 0.25;
+        const knobT = clamp(springEval(Math.max(0, localTimeSec - 0.35), { stiffness: 260, damping: 16 }), 0, 1);
+        const on = knobT > 0.5;
+        const swW = mu * 8.8;
+        const swH = mu * 4.8;
+        const padPx = mu * 0.55;
+        const knobD = swH - padPx * 2;
+        const knobLeft = lerp(padPx, swW - padPx - knobD, knobT);
         return (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 2}px`, padding: `${mu * 0.6 * hMul}px 0` }}>
             <span style={{ fontWeight: 600 }}>{on ? primaryText || 'Enabled' : secondaryText || 'Disabled'}</span>
             <div
               style={{
-                width: `${mu * 8.8}px`,
-                height: `${mu * 4.8}px`,
+                position: 'relative',
+                width: `${swW}px`,
+                height: `${swH}px`,
                 borderRadius: '999px',
                 background: on ? accent : trackBg,
-                padding: `${mu * 0.55}px`,
-                display: 'flex',
-                justifyContent: on ? 'flex-end' : 'flex-start',
                 flexShrink: 0,
               }}
             >
-              <div style={{ width: `${mu * 3.7}px`, height: `${mu * 3.7}px`, borderRadius: '50%', background: '#FFF' }} />
+              <div
+                style={{
+                  position: 'absolute',
+                  top: `${padPx}px`,
+                  left: `${knobLeft.toFixed(2)}px`,
+                  width: `${knobD}px`,
+                  height: `${knobD}px`,
+                  borderRadius: '50%',
+                  background: '#FFF',
+                  boxShadow: '0 1px 4px rgba(0,0,0,0.28)',
+                }}
+              />
             </div>
           </div>
         );
       }
 
       case 'ChatSequence': {
+        const replyFg = ensureMinContrast(palette.fgPrimary, accent, 4.5);
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.3 * hMul}px`, fontSize: '0.82em' }}>
             {items.map((msg, idx) => {
@@ -1091,7 +1171,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                       ? `${mu * 2}px ${mu * 2}px ${mu * 0.4}px ${mu * 2}px`
                       : `${mu * 2}px ${mu * 2}px ${mu * 2}px ${mu * 0.4}px`,
                     background: isReply ? accent : trackBg,
-                    color: isReply ? '#FFF' : palette.fgPrimary,
+                    color: isReply ? replyFg : palette.fgPrimary,
                     opacity: show,
                     transform: `translateY(${(1 - show) * 6}px)`,
                   }}
@@ -1104,17 +1184,19 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         );
       }
 
-      case 'BentoRevealGrid':
-      case 'JitterGrid': {
+      case 'BentoRevealGrid': {
         const cols = isWideCard && items.length >= 3 && items.length <= 4 ? items.length : 2;
         return (
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: `${mu * 1.2}px` }}>
             {items.map((tLabel, idx) => {
               const show = clamp((localProgress - idx * 0.1) * 3, 0, 1);
+              const e = easeOutQuint(show);
+              const spanFull = !isWideCard && cols === 2 && idx === 0 && items.length % 2 === 1;
               return (
                 <div
                   key={`${tLabel}-${idx}`}
                   style={{
+                    gridColumn: spanFull ? 'span 2' : undefined,
                     padding: `${mu * 1.7 * hMul}px ${mu * 1.4}px`,
                     borderRadius: `${mu * 1.5}px`,
                     background: idx === 0 ? `${accent}24` : trackBg,
@@ -1122,8 +1204,39 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                     fontWeight: 700,
                     fontSize: '0.84em',
                     textAlign: 'center',
-                    opacity: show,
-                    transform: `scale(${0.88 + 0.12 * show})`,
+                    opacity: e,
+                    transform: `translateY(${((1 - e) * 6).toFixed(1)}px) scale(${(0.92 + 0.08 * e).toFixed(3)})`,
+                  }}
+                >
+                  {tLabel}
+                </div>
+              );
+            })}
+          </div>
+        );
+      }
+
+      case 'JitterGrid': {
+        const cols = isWideCard && items.length >= 3 && items.length <= 4 ? items.length : 2;
+        return (
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: `${mu * 1.15}px` }}>
+            {items.map((tLabel, idx) => {
+              const sp = clamp(springEval(Math.max(0, localTimeSec - idx * 0.09), { stiffness: 250, damping: 14 }), 0, 1.15);
+              const rot = Math.sin(idx * 2.1 + 0.6) * (1 - clamp(sp, 0, 1)) * 7;
+              return (
+                <div
+                  key={`${tLabel}-${idx}`}
+                  style={{
+                    padding: `${mu * 1.6 * hMul}px ${mu * 1.3}px`,
+                    borderRadius: `${mu * 1.2}px`,
+                    background: idx % 2 === 0 ? `${accent}1E` : trackBg,
+                    border: `1px dashed ${idx === 0 ? accent : palette.cardBorder}`,
+                    fontFamily: monoFontFamily,
+                    fontWeight: 800,
+                    fontSize: '0.8em',
+                    textAlign: 'center',
+                    opacity: clamp(sp * 2.4, 0, 1),
+                    transform: `scale(${(0.76 + 0.24 * sp).toFixed(3)}) rotate(${rot.toFixed(2)}deg)`,
                   }}
                 >
                   {tLabel}
@@ -1135,6 +1248,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'LayeredStackFan': {
+        const topFg = ensureMinContrast(palette.fgPrimary, accent, 4.5);
         return (
           <div style={{ position: 'relative', height: `${mu * 14 * hMul}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {[-1, 0, 1].map((offset) => (
@@ -1146,7 +1260,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                   height: '80%',
                   borderRadius: `${mu * 1.8}px`,
                   background: offset === 0 ? accent : trackBg,
-                  color: offset === 0 ? '#FFF' : palette.fgPrimary,
+                  color: offset === 0 ? topFg : palette.fgPrimary,
                   border: `1px solid ${palette.cardBorder}`,
                   transform: `translateX(${offset * eased * 18}%) rotate(${offset * eased * 6}deg)`,
                   zIndex: offset === 0 ? 3 : 1,
@@ -1397,10 +1511,14 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         );
       }
       case 'FocusSpotlight': {
+        const focusU = easeOutQuint(clamp(localProgress * 1.6, 0, 1));
+        const bgBlurPx = lerp(0.15, 1.35, focusU);
+        const bgOpacity = lerp(0.76, 0.38, focusU);
+        const fgBlurPx = (1 - focusU) * 3.0;
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px`, minWidth: 0 }}>
             {secondaryText && (
-              <div style={{ opacity: 0.45, filter: 'blur(0.9px)', fontSize: '0.78em', lineHeight: 1.3 }}>
+              <div style={{ opacity: bgOpacity, filter: `blur(${bgBlurPx.toFixed(1)}px)`, fontSize: '0.78em', lineHeight: 1.3 }}>
                 {secondaryText}
               </div>
             )}
@@ -1409,7 +1527,9 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 padding: `${mu * 1.2 * hMul}px ${mu * 1.6}px`,
                 borderRadius: `${mu * 1.4}px`,
                 border: `1.5px solid ${accent}`,
-                background: `${accent}16`,
+                background: `${accent}1A`,
+                boxShadow: `0 0 ${(14 * focusU).toFixed(1)}px ${accent}33`,
+                filter: fgBlurPx > 0.15 ? `blur(${fgBlurPx.toFixed(1)}px)` : undefined,
                 fontWeight: 700,
                 color: accent,
                 fontSize: '0.88em',
@@ -1425,7 +1545,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                   <span
                     key={mi}
                     style={{
-                      fontFamily: 'var(--m2m-font-mono)',
+                      fontFamily: monoFontFamily,
                       fontSize: '0.7em',
                       padding: `${mu * 0.3}px ${mu * 0.75}px`,
                       borderRadius: '6px',

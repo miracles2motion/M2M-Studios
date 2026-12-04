@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { ArrowLeft, ArrowRight, Copy, Music, Plus, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Copy, Layers, Music, Plus, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { renderMasterMixBuffer } from '../audio/musicAndMixEngine';
+import { resolveLayerTimeWindow } from '../stage/layerTiming';
 import { computeBeatReadTimeFloorSec, lintMotionDoc } from '../ops/lintMotionDoc';
 import { countFixableIssues, fixPromptFor, lintLinesFromQa } from '../ops/autoRepair';
 import { useStudioStore } from '../store/studioStore';
@@ -29,9 +30,11 @@ function summarizeBeatPreview(beat: BeatNode): string {
 export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) => {
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
+  const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const selectBeat = useStudioStore((s) => s.selectBeat);
+  const selectLayer = useStudioStore((s) => s.selectLayer);
   const intentLedger = useStudioStore((s) => s.activeProject?.intentLedger);
   const setBeatProgress = useStudioStore((s) => s.setBeatProgress);
   const seekTo = useStudioStore((s) => s.seekTo);
@@ -42,15 +45,17 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
   const autoFixReadTimeFloors = useStudioStore((s) => s.autoFixReadTimeFloors);
   const fixQaIssues = useStudioStore((s) => s.fixQaIssues);
   const activeDoc = useStudioStore((s) => s.activeProject?.doc);
-  // Count of what "Fix N issues" will change. Recomputed only when the document changes.
+  const liveWaveformPeaks = useStudioStore((s) => s.liveWaveformPeaks);
   const fixableCount = useMemo(() => (activeDoc ? countFixableIssues(activeDoc) : 0), [activeDoc]);
   const qaLines = useMemo(() => (activeDoc ? lintLinesFromQa(lintMotionDoc(activeDoc)) : []), [activeDoc]);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const qaReport = useStudioStore((s) => s.qaReport);
 
-  const cardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [showLayerTracks, setShowLayerTracks] = useState(false);
+  const [trimPreview, setTrimPreview] = useState<{ beatId: string; durationSec: number } | null>(null);
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Fast 6kHz deterministic waveform & window.EVENTS preview (0.0ms drift on beat drag/resize!)
+  // Fast 6kHz deterministic fallback waveform & window.EVENTS preview; live decoded mix peaks override when ready.
   const audioPreview = useMemo(() => {
     if (!activeProject) return null;
     const mix = renderMasterMixBuffer(activeProject.doc, {
@@ -61,15 +66,16 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
       activeProject.doc.audio.customMusicPeaks &&
       activeProject.doc.audio.customMusicPeaks.length > 8
         ? activeProject.doc.audio.customMusicPeaks
+        : liveWaveformPeaks.length > 8
+        ? liveWaveformPeaks
         : mix.waveformPeaks;
     return {
       peaks,
       events: mix.events,
       worstSyncOffsetMs: mix.worstSyncOffsetMs,
     };
-  }, [activeProject?.doc]);
+  }, [activeProject?.doc, liveWaveformPeaks]);
 
-  // Smoothly auto-scroll the active beat card into center view whenever selectedBeatId advances!
   useEffect(() => {
     if (!selectedBeatId) return;
     const el = cardRefs.current[selectedBeatId];
@@ -84,10 +90,23 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
 
   if (!activeProject) return null;
   const { beats } = activeProject.doc;
-  const totalSec = beats.reduce((acc, b) => acc + b.durationSec, 0);
+  const effectiveDuration = (b: BeatNode) =>
+    trimPreview && trimPreview.beatId === b.id ? trimPreview.durationSec : b.durationSec;
+  const totalSec = beats.reduce((acc, b) => acc + effectiveDuration(b), 0);
   const playheadPct = totalSec > 0 ? Math.min(100, (currentTimeSec / totalSec) * 100) : 0;
   const rawSelectedIdx = beats.findIndex((b) => b.id === selectedBeatId);
   const activeSelectedIdx = rawSelectedIdx >= 0 ? rawSelectedIdx : 0;
+  const selectedBeat = beats[activeSelectedIdx] ?? beats[0];
+
+  const pxPerSec = compact ? 46 : 58;
+  const rulerTicks = useMemo(() => {
+    const out: number[] = [];
+    const step = totalSec > 24 ? 4 : totalSec > 12 ? 2 : 1;
+    for (let t = 0; t <= Math.ceil(totalSec); t += step) {
+      out.push(t);
+    }
+    return out;
+  }, [totalSec]);
 
   const hasExplicitLayerAudio =
     activeProject.doc.audio.sfxEnabled !== false &&
@@ -96,6 +115,33 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
       b.layers.some((l) => l.soundCue && l.soundCue !== 'auto' && l.soundCue !== 'none')
     );
 
+  const beginBeatTrim = (e: React.PointerEvent, beat: BeatNode) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startDur = beat.durationSec;
+    let latestDur = startDur;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      latestDur = Math.max(1.0, Math.min(30.0, Math.round((startDur + dx / pxPerSec) * 10) / 10));
+      setTrimPreview({ beatId: beat.id, durationSec: latestDur });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setTrimPreview(null);
+      if (Math.abs(latestDur - startDur) >= 0.05) {
+        mutateDoc('trim_beat_duration', `Trimmed beat duration to ${latestDur.toFixed(1)}s`, (d) => ({
+          ...d,
+          beats: d.beats.map((b) => (b.id === beat.id ? { ...b, durationSec: latestDur } : b)),
+        }));
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   return (
     <div
       style={{
@@ -103,11 +149,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         display: 'flex',
         flexDirection: 'column',
         padding: compact ? '8px 12px' : '9px 14px',
-        gap: '7px',
+        gap: '6px',
         background: 'var(--m2m-bg-surface)',
       }}
     >
-      {/* Top Timeline Header — single-line flex bar so header never wraps & crushes beat cards */}
+      {/* Top Timeline Header */}
       <div
         style={{
           display: 'flex',
@@ -127,6 +173,25 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-muted)', whiteSpace: 'nowrap' }}>
             {totalSec.toFixed(1)}s · {activeProject.doc.audio.bpm} BPM
           </span>
+          {!compact && selectedBeat && (
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost m2m-mono"
+              style={{
+                height: '24px',
+                padding: '0 7px',
+                fontSize: '10.5px',
+                color: showLayerTracks ? 'var(--m2m-text-brand)' : 'var(--m2m-text-secondary)',
+                borderColor: showLayerTracks ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)',
+              }}
+              onClick={() => setShowLayerTracks((v) => !v)}
+              title="Toggle per-layer timing tracks & keyframe markers for the selected beat"
+            >
+              {showLayerTracks ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+              <Layers size={11} />
+              <span>Tracks ({selectedBeat.layers.length})</span>
+            </button>
+          )}
           {!compact && audioPreview && (
             (activeProject.doc.audio.sfxEnabled === false ||
               (activeProject.doc.audio.soundPack === 'silent' && !hasExplicitLayerAudio)) &&
@@ -266,11 +331,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         </div>
       </div>
 
-      {/* Interactive Scrub + 4-Track Waveform & EVENTS Transient Lane */}
+      {/* Interactive Scrub + Time Ruler + Multi-Track Audio Waveform & EVENTS Transient Lane */}
       <div
         style={{
           position: 'relative',
-          height: compact ? '16px' : '22px',
+          height: compact ? '20px' : '28px',
           borderRadius: 'var(--m2m-radius-sm)',
           background: 'var(--m2m-bg-inset)',
           border: '1px solid var(--m2m-border-subtle)',
@@ -283,15 +348,37 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
           seekTo(ratio * totalSec);
         }}
-        title="4-Track Audio Waveform & window.EVENTS Foley Lane — click anywhere to scrub playhead"
+        title="Time Ruler, Audio Waveform & window.EVENTS Foley Lane — click anywhere to scrub playhead"
       >
-        {/*Synthesized / Uploaded Waveform Peak Bars*/}
+        {/* Time Ruler Markers */}
+        {!compact && totalSec > 0 && (
+          <div aria-hidden="true" style={{ position: 'absolute', inset: '0 4px', pointerEvents: 'none' }}>
+            {rulerTicks.map((t) => (
+              <span
+                key={t}
+                className="m2m-mono"
+                style={{
+                  position: 'absolute',
+                  left: `${Math.min(97, (t / totalSec) * 100)}%`,
+                  top: '1px',
+                  fontSize: '8.5px',
+                  color: 'var(--m2m-text-muted)',
+                  opacity: 0.72,
+                }}
+              >
+                {t}s
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Synthesized / Live-Decoded Waveform Peak Bars */}
         {audioPreview && (
           <div
             aria-hidden="true"
             style={{
               position: 'absolute',
-              inset: '2px 4px',
+              inset: compact ? '2px 4px' : '9px 4px 2px',
               display: 'flex',
               alignItems: 'center',
               gap: '2px',
@@ -368,123 +455,283 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         />
       </div>
 
-      {/* Auto-Scrolling Horizontal Beat Filmstrip */}
+      {/* Auto-Scrolling Proportional Horizontal Beat Filmstrip + Collapsible Per-Layer Track Bars */}
       <div
         className="m2m-scroll"
         style={{
           flex: 1,
           minHeight: compact ? '90px' : '102px',
           display: 'flex',
-          alignItems: 'stretch',
-          gap: '8px',
+          flexDirection: 'column',
+          gap: '6px',
           overflowX: 'auto',
-          overflowY: 'hidden',
+          overflowY: showLayerTracks ? 'auto' : 'hidden',
           paddingBottom: '4px',
           scrollBehavior: 'smooth',
         }}
       >
-        {beats.map((beat, idx) => {
-          const isSelected = idx === activeSelectedIdx;
-          const floor = computeBeatReadTimeFloorSec(beat);
-          const underFloor = beat.durationSec + 0.05 < floor;
-          const summary = summarizeBeatPreview(beat);
+        <div style={{ display: 'flex', alignItems: 'stretch', gap: '8px', flexShrink: 0 }}>
+          {beats.map((beat, idx) => {
+            const isSelected = idx === activeSelectedIdx;
+            const floor = computeBeatReadTimeFloorSec(beat);
+            const durSec = effectiveDuration(beat);
+            const underFloor = durSec + 0.05 < floor;
+            const summary = summarizeBeatPreview(beat);
+            const cardWidthPx = Math.max(compact ? 116 : 132, Math.round(durSec * pxPerSec));
 
-          return (
-            <button
-              key={`${beat.id}_${idx}`}
-              ref={(el) => {
-                cardRefs.current[beat.id] = el;
-              }}
-              type="button"
-              onClick={() => selectBeat(beat.id)}
-              style={{
-                flex: compact ? '0 0 194px' : '0 0 212px',
-                minHeight: compact ? '86px' : '98px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                textAlign: 'left',
-                padding: compact ? '8px 10px' : '9px 11px',
-                borderRadius: 'var(--m2m-radius-md)',
-                background: isSelected ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-elevated)',
-                border: `1.5px solid ${
-                  isSelected ? 'var(--m2m-border-accent)' : underFloor ? 'var(--m2m-warn)' : 'var(--m2m-border-subtle)'
-                }`,
-                color: 'var(--m2m-text-primary)',
-                cursor: 'pointer',
-                transition: 'border-color 140ms ease, background 140ms ease',
-              }}
-            >
+            return (
               <div
+                key={`${beat.id}_${idx}`}
+                ref={(el) => {
+                  cardRefs.current[beat.id] = el;
+                }}
                 style={{
+                  position: 'relative',
+                  flex: `0 0 ${cardWidthPx}px`,
+                  minHeight: compact ? '86px' : '96px',
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  width: '100%',
-                  gap: '6px',
-                  flexShrink: 0,
                 }}
               >
-                <span
-                  className="m2m-mono"
-                  style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--m2m-text-brand)', whiteSpace: 'nowrap' }}
-                >
-                  0{idx + 1} · {(beat.displayName || beat.role).toUpperCase()}
-                </span>
-                <span
-                  className="m2m-mono"
+                <button
+                  type="button"
+                  onClick={() => selectBeat(beat.id)}
                   style={{
-                    fontSize: '10.5px',
-                    color: underFloor ? 'var(--m2m-warn)' : 'var(--m2m-text-secondary)',
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    textAlign: 'left',
+                    padding: compact ? '8px 10px' : '9px 12px 9px 11px',
+                    borderRadius: 'var(--m2m-radius-md)',
+                    background: isSelected ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-elevated)',
+                    border: `1.5px solid ${
+                      isSelected ? 'var(--m2m-border-accent)' : underFloor ? 'var(--m2m-warn)' : 'var(--m2m-border-subtle)'
+                    }`,
+                    color: 'var(--m2m-text-primary)',
+                    cursor: 'pointer',
+                    transition: 'border-color 140ms ease, background 140ms ease',
+                    minWidth: 0,
+                    minHeight: compact ? '86px' : '98px',
                   }}
                 >
-                  {beat.durationSec.toFixed(1)}s
-                </span>
-                {(() => { const status = intentLedger?.beats.find((entry) => entry.beatId === beat.id)?.status ?? 'planned'; const next = status === 'planned' ? 'in-progress' : status === 'in-progress' ? 'done' : status === 'done' ? 'owner-approved' : 'planned'; const color = status === 'owner-approved' ? 'var(--m2m-accent)' : status === 'done' ? 'var(--m2m-success-text)' : status === 'in-progress' ? 'var(--m2m-warn)' : 'var(--m2m-text-muted)'; return (<span role="button" tabIndex={0} title={`Progress: ${status}. Click to mark ${next}.`} onClick={(event) => { event.stopPropagation(); setBeatProgress(beat.id, next as typeof status); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.stopPropagation(); setBeatProgress(beat.id, next as typeof status); } }} style={{ fontSize: '9px', fontWeight: 700, letterSpacing: '0.04em', color, border: `1px solid ${color}`, borderRadius: '999px', padding: '1px 6px', whiteSpace: 'nowrap', cursor: 'pointer', flexShrink: 0 }}>{status === 'owner-approved' ? '🔒 APPROVED' : status.toUpperCase()}</span>); })()}
-              </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      width: '100%',
+                      gap: '6px',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <span
+                      className="m2m-mono"
+                      style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--m2m-text-brand)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                    >
+                      0{idx + 1} · {(beat.displayName || beat.role).toUpperCase()}
+                    </span>
+                    <span
+                      className="m2m-mono"
+                      style={{
+                        fontSize: '10.5px',
+                        color: underFloor ? 'var(--m2m-warn)' : 'var(--m2m-text-secondary)',
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {durSec.toFixed(1)}s
+                    </span>
+                    {(() => {
+                      const status = intentLedger?.beats.find((entry) => entry.beatId === beat.id)?.status ?? 'planned';
+                      const next = status === 'planned' ? 'in-progress' : status === 'in-progress' ? 'done' : status === 'done' ? 'owner-approved' : 'planned';
+                      const color = status === 'owner-approved' ? 'var(--m2m-accent)' : status === 'done' ? 'var(--m2m-success-text)' : status === 'in-progress' ? 'var(--m2m-warn)' : 'var(--m2m-text-muted)';
+                      return (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          title={`Progress: ${status}. Click to mark ${next}.`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setBeatProgress(beat.id, next as typeof status);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.stopPropagation();
+                              setBeatProgress(beat.id, next as typeof status);
+                            }
+                          }}
+                          style={{
+                            fontSize: '9px',
+                            fontWeight: 700,
+                            letterSpacing: '0.04em',
+                            color,
+                            border: `1px solid ${color}`,
+                            borderRadius: '999px',
+                            padding: '1px 6px',
+                            whiteSpace: 'nowrap',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {status === 'owner-approved' ? '🔒 APPROVED' : status.toUpperCase()}
+                        </span>
+                      );
+                    })()}
+                  </div>
 
-              <div
-                style={{
-                  fontSize: '12px',
-                  lineHeight: 1.35,
-                  minHeight: '32px',
-                  maxHeight: '33px',
-                  color: beat.layers.length === 0 ? 'var(--m2m-text-muted)' : 'var(--m2m-text-primary)',
-                  overflow: 'hidden',
-                  display: '-webkit-box',
-                  WebkitLineClamp: 2,
-                  WebkitBoxOrient: 'vertical',
-                  margin: '3px 0',
-                }}
-              >
-                {summary}
-              </div>
+                  <div
+                    style={{
+                      fontSize: '12px',
+                      lineHeight: 1.35,
+                      minHeight: '32px',
+                      maxHeight: '33px',
+                      color: beat.layers.length === 0 ? 'var(--m2m-text-muted)' : 'var(--m2m-text-primary)',
+                      overflow: 'hidden',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      margin: '3px 0',
+                    }}
+                  >
+                    {summary}
+                  </div>
 
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  width: '100%',
-                  fontSize: '10px',
-                  color: 'var(--m2m-text-muted)',
-                  fontFamily: 'var(--m2m-font-mono)',
-                  flexShrink: 0,
-                }}
-              >
-                <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
-                  {beat.layers.length} {beat.layers.length === 1 ? 'layer' : 'layers'}
-                </span>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
-                  → {beat.transitionOut}
-                </span>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      width: '100%',
+                      fontSize: '10px',
+                      color: 'var(--m2m-text-muted)',
+                      fontFamily: 'var(--m2m-font-mono)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                      {beat.layers.length} {beat.layers.length === 1 ? 'layer' : 'layers'}
+                    </span>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                      → {beat.transitionOut}
+                    </span>
+                  </div>
+                </button>
+
+                {/* Right-edge Duration Trim Handle */}
+                {!compact && (
+                  <div
+                    role="slider"
+                    aria-label={`Trim Beat ${idx + 1} duration`}
+                    aria-valuemin={1}
+                    aria-valuemax={30}
+                    aria-valuenow={durSec}
+                    title="Drag right edge to trim beat duration"
+                    onPointerDown={(e) => beginBeatTrim(e, beat)}
+                    style={{
+                      position: 'absolute',
+                      right: 0,
+                      top: '10px',
+                      bottom: '10px',
+                      width: '7px',
+                      cursor: 'ew-resize',
+                      borderRadius: '0 4px 4px 0',
+                      background: isSelected ? 'var(--m2m-border-accent)' : 'transparent',
+                      opacity: 0.65,
+                    }}
+                  />
+                )}
               </div>
-            </button>
-          );
-        })}
+            );
+          })}
+        </div>
+
+        {/* Collapsible Selected-Beat Layer Timing & Keyframe Diamond Tracks */}
+        {showLayerTracks && !compact && selectedBeat && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4px',
+              padding: '6px 8px',
+              borderRadius: 'var(--m2m-radius-sm)',
+              background: 'var(--m2m-bg-inset)',
+              border: '1px solid var(--m2m-border-subtle)',
+            }}
+          >
+            {selectedBeat.layers.map((layer) => {
+              const win = resolveLayerTimeWindow(layer, selectedBeat.durationSec);
+              const leftPct = (win.startSec / Math.max(0.1, selectedBeat.durationSec)) * 100;
+              const widthPct = Math.max(4, ((win.endSec - win.startSec) / Math.max(0.1, selectedBeat.durationSec)) * 100);
+              const isLayerSel = layer.id === selectedLayerId;
+              return (
+                <div
+                  key={layer.id}
+                  onClick={() => selectLayer(layer.id)}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '120px 1fr',
+                    alignItems: 'center',
+                    gap: '8px',
+                    cursor: 'pointer',
+                    padding: '2px 4px',
+                    borderRadius: '4px',
+                    background: isLayerSel ? 'var(--m2m-accent-soft)' : 'transparent',
+                  }}
+                >
+                  <span
+                    className="m2m-mono"
+                    style={{
+                      fontSize: '10px',
+                      color: isLayerSel ? 'var(--m2m-text-brand)' : 'var(--m2m-text-secondary)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {layer.name || layer.kind}
+                  </span>
+                  <div
+                    style={{
+                      position: 'relative',
+                      height: '12px',
+                      borderRadius: '4px',
+                      background: 'var(--m2m-bg-surface)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: `${leftPct}%`,
+                        width: `${Math.min(100 - leftPct, widthPct)}%`,
+                        top: '2px',
+                        bottom: '2px',
+                        borderRadius: '3px',
+                        background: isLayerSel ? 'var(--m2m-brand)' : 'var(--m2m-border-strong)',
+                        opacity: 0.78,
+                      }}
+                    />
+                    {(layer.motionKeyframes ?? []).map((kf) => (
+                      <div
+                        key={kf.id}
+                        title={`${kf.channel} @ ${kf.timeSec.toFixed(2)}s`}
+                        style={{
+                          position: 'absolute',
+                          left: `${Math.min(99, (kf.timeSec / Math.max(0.1, selectedBeat.durationSec)) * 100)}%`,
+                          top: '2px',
+                          width: '7px',
+                          height: '7px',
+                          background: 'var(--m2m-accent)',
+                          transform: 'translateX(-50%) rotate(45deg)',
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

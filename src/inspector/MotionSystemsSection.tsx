@@ -226,13 +226,47 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
           <button type="button" className="m2m-btn" onClick={() => updateSelectedLayer('Added motion modifier', { motionModifiers: [...(layer.motionModifiers ?? []), { id: `mod-${(layer.motionModifiers ?? []).length + 1}-${layer.id.slice(0, 6)}`, kind: 'oscillate' as const, channel: 'y' as const, amplitude: 3, frequencyHz: 0.5, phaseDeg: 0, seed: 7 }] })}>+ Modifier</button>
         </div>
         {(layer.motionModifiers ?? []).map((mod) => (
-          <div key={mod.id} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: '5px', marginTop: '6px' }}>
-            <select className="m2m-select" value={mod.kind} onChange={(e) => updateSelectedLayer('Edited modifier', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, kind: e.target.value as typeof mod.kind } : m) })}>{MODIFIER_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</select>
-            <select className="m2m-select" value={mod.channel} onChange={(e) => updateSelectedLayer('Edited modifier', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, channel: e.target.value as typeof mod.channel } : m) })}>{MODIFIER_CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-            <input className="m2m-input" type="number" step="0.5" value={mod.amplitude} title="Amplitude" onChange={(e) => updateSelectedLayer('Edited modifier', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, amplitude: num(e.target.value, m.amplitude) } : m) })} />
-            <button type="button" className="m2m-icon-btn" onClick={() => updateSelectedLayer('Removed modifier', { motionModifiers: (layer.motionModifiers ?? []).filter((m) => m.id !== mod.id) })}>×</button>
+          <div key={mod.id} style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px', padding: '6px', borderRadius: '6px', background: 'var(--m2m-bg-panel)', border: '1px solid var(--m2m-border-subtle)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: '5px' }}>
+              <select className="m2m-select" value={mod.kind} onChange={(e) => updateSelectedLayer('Edited modifier', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, kind: e.target.value as typeof mod.kind } : m) })}>{MODIFIER_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</select>
+              <select className="m2m-select" value={mod.channel} onChange={(e) => updateSelectedLayer('Edited modifier', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, channel: e.target.value as typeof mod.channel } : m) })}>{MODIFIER_CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+              <input className="m2m-input" type="number" step="0.5" value={mod.amplitude} title="Amplitude" onChange={(e) => updateSelectedLayer('Edited modifier', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, amplitude: num(e.target.value, m.amplitude) } : m) })} />
+              <button type="button" className="m2m-icon-btn" onClick={() => updateSelectedLayer('Removed modifier', { motionModifiers: (layer.motionModifiers ?? []).filter((m) => m.id !== mod.id) })}>×</button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '5px' }}>
+              <label className="m2m-label">Freq (Hz)<input className="m2m-input" type="number" step="0.1" min={0.05} max={12} value={mod.frequencyHz} onChange={(e) => updateSelectedLayer('Edited modifier frequency', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, frequencyHz: Math.max(0.05, num(e.target.value, m.frequencyHz)) } : m) })} /></label>
+              <label className="m2m-label">Phase (°)<input className="m2m-input" type="number" step="15" min={-360} max={360} value={mod.phaseDeg} onChange={(e) => updateSelectedLayer('Edited modifier phase', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, phaseDeg: num(e.target.value, m.phaseDeg) } : m) })} /></label>
+              <label className="m2m-label">Seed<input className="m2m-input" type="number" step="1" min={0} max={9999} value={mod.seed} onChange={(e) => updateSelectedLayer('Edited modifier seed', { motionModifiers: (layer.motionModifiers ?? []).map((m) => m.id === mod.id ? { ...m, seed: Math.round(num(e.target.value, m.seed)) } : m) })} /></label>
+            </div>
           </div>
         ))}
+      </div>
+
+      {/* Audio reactivity */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+        <span style={{ ...titleStyle, gridColumn: '1 / -1' }}>Audio reactivity</span>
+        <label className="m2m-label">Amount
+          <input className="m2m-input" type="number" step="0.05" min={0} max={0.5} value={layer.audioReactive?.amount ?? 0} onChange={(e) => {
+            const amount = Math.max(0, Math.min(0.5, num(e.target.value, 0)));
+            updateSelectedLayer('Edited audio reactivity amount', { audioReactive: { amount, band: layer.audioReactive?.band ?? 'full', targetChannel: layer.audioReactive?.targetChannel ?? 'scale' } });
+          }} />
+        </label>
+        <label className="m2m-label">Band
+          <select className="m2m-select" value={layer.audioReactive?.band ?? 'full'} onChange={(e) => updateSelectedLayer('Edited audio reactivity band', { audioReactive: { amount: layer.audioReactive?.amount ?? 0.5, band: e.target.value as 'full' | 'bass' | 'transient', targetChannel: layer.audioReactive?.targetChannel ?? 'scale' } })}>
+            <option value="full">full</option>
+            <option value="bass">bass (≤180Hz)</option>
+            <option value="transient">transient</option>
+          </select>
+        </label>
+        <label className="m2m-label">Channel
+          <select className="m2m-select" value={layer.audioReactive?.targetChannel ?? 'scale'} onChange={(e) => updateSelectedLayer('Edited audio reactivity channel', { audioReactive: { amount: layer.audioReactive?.amount ?? 0.5, band: layer.audioReactive?.band ?? 'full', targetChannel: e.target.value as 'scale' | 'y' | 'opacity' | 'rotationDeg' | 'vectorStrokeWidth' } })}>
+            <option value="scale">scale</option>
+            <option value="y">y</option>
+            <option value="opacity">opacity</option>
+            <option value="rotationDeg">rotationDeg</option>
+            <option value="vectorStrokeWidth">vectorStrokeWidth</option>
+          </select>
+        </label>
       </div>
 
       {/* Morph + constraints */}
@@ -241,6 +275,19 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
           <span style={{ ...titleStyle, gridColumn: '1 / -1' }}>Path morph</span>
           <button type="button" className="m2m-btn" onClick={() => updateSelectedLayer('Set morph target to current path', { pathMorph: { targetPathData: layer.vectorPathData!, progress: layer.pathMorph?.progress ?? 0, samplePoints: layer.pathMorph?.samplePoints ?? 48 } })}>Capture path as target</button>
           <button type="button" className="m2m-btn" onClick={() => updateSelectedLayer('Cleared path morph', { pathMorph: undefined })}>Clear morph</button>
+          {pathCandidates.some((c) => Boolean(c.vectorPathData)) && (
+            <label className="m2m-label" style={{ gridColumn: '1 / -1' }}>Copy target from vector layer
+              <select className="m2m-select" value="" onChange={(e) => {
+                const target = pathCandidates.find((c) => c.id === e.target.value);
+                if (target?.vectorPathData) {
+                  updateSelectedLayer('Copied path morph target', { pathMorph: { targetPathData: target.vectorPathData, progress: layer.pathMorph?.progress ?? 0, samplePoints: layer.pathMorph?.samplePoints ?? 48 } });
+                }
+              }}>
+                <option value="">Choose sibling vector...</option>
+                {pathCandidates.filter((c) => Boolean(c.vectorPathData)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+          )}
           {layer.pathMorph && (<>
             <label className="m2m-label">Progress<input className="m2m-input" type="range" min={0} max={1} step={0.02} value={layer.pathMorph.progress} onChange={(e) => updateSelectedLayer('Edited morph progress', { pathMorph: { ...layer.pathMorph!, progress: num(e.target.value, 0) } })} /></label>
             <label className="m2m-label">Samples<input className="m2m-input" type="number" min={4} max={256} step={4} value={layer.pathMorph.samplePoints} onChange={(e) => updateSelectedLayer('Edited morph samples', { pathMorph: { ...layer.pathMorph!, samplePoints: Math.round(num(e.target.value, 48)) } })} /></label>

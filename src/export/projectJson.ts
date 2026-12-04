@@ -4,7 +4,12 @@ import { M2M_UI_TOKENS } from '../design/m2mTokens';
 import { redactSecrets } from '../persist/redactSecrets';
 import { M2M_ENGINE_VERSION, M2M_GIT_SHA, M2M_BUILD_ISO } from '../version';
 import {
+  buildModeSchema,
   createEmptyIntentLedger,
+  creativeBriefSchema,
+  createdWithSchema,
+  implementationPlanSchema,
+  intentLedgerSchema,
   m2mProjectExportSchema,
   motionDocSchema,
   normalizeMotionDoc,
@@ -14,6 +19,7 @@ import {
   type RenderDiagnosticEntry,
   type UIInteractionEvent,
 } from '../types/motionDoc';
+import { parseAssetLibrary } from '../assets/projectAssetLibrary';
 
 export interface BuildExportOptions {
   project: ProjectRecord;
@@ -73,6 +79,7 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
     implementationPlan: opts.project.implementationPlan,
     buildMode: opts.project.buildMode,
     createdWith: opts.project.createdWith,
+    ...(opts.project.assetLibrary !== undefined ? { assetLibrary: opts.project.assetLibrary } : {}),
     projectCreatedAt: new Date(opts.project.createdAt).toISOString(),
     diagnostics: opts.includeDiagnostics
       ? {
@@ -84,8 +91,12 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
       : undefined,
   };
 
-  // Hard recursive secret scrub so zero API keys, PATs, or Bearer tokens can EVER exit
-  const scrubbed = redactSecrets(rawPayload);
+  // Hard recursive secret scrub so zero API keys, PATs, or Bearer tokens can EVER exit; keep base64 assetLibrary untouched.
+  const { assetLibrary, ...restPayload } = rawPayload;
+  const scrubbed = {
+    ...redactSecrets(restPayload),
+    ...(assetLibrary !== undefined ? { assetLibrary: parseAssetLibrary(assetLibrary) } : {}),
+  };
   return m2mProjectExportSchema.parse(scrubbed);
 }
 
@@ -244,40 +255,44 @@ export function importProjectJson(jsonText: string): ProjectRecord {
 
   if (strict.success) {
     const data = strict.data;
-    const normalizedDoc = expandRigAnchors(normalizeMotionDoc(data.doc));
-    return redactSecrets({
-      id: newId,
-      createdAt: now,
-      updatedAt: now,
-      doc: normalizedDoc,
-      blueprint: data.blueprint,
-      rail: [
-        ...data.rail,
-        {
-          id: `rail_imp_${now}`,
-          at: now,
-          role: 'system',
-          text: `Imported "${data.name}" from project.json (${data.appMilestone}).`,
-        },
-      ],
-      opLog: [
-        ...data.opLog,
-        {
-          id: `op_imp_${now}`,
-          at: now,
-          source: 'user',
-          action: 'import_project_json',
-          summary: `Imported project.json (${data.projectId})`,
-          qaScoreAfter: 100,
-        },
-      ],
-      aiFlightLog: data.diagnostics?.aiFlightLog ?? [],
-      intentLedger: data.intentLedger ?? createEmptyIntentLedger(),
-      creativeBrief: data.creativeBrief,
-      implementationPlan: data.implementationPlan,
-      buildMode: data.buildMode,
-      createdWith: data.createdWith ?? { appVersion: 'unknown (source export predates creation versioning)' },
-    });
+    const normalizedDoc = normalizeMotionDoc(expandRigAnchors(normalizeMotionDoc(data.doc)));
+    const { assetLibrary, ...restData } = data;
+    return {
+      ...redactSecrets({
+        id: newId,
+        createdAt: now,
+        updatedAt: now,
+        doc: normalizedDoc,
+        blueprint: restData.blueprint,
+        rail: [
+          ...restData.rail,
+          {
+            id: `rail_imp_${now}`,
+            at: now,
+            role: 'system',
+            text: `Imported "${restData.name}" from project.json (${restData.appMilestone}).`,
+          },
+        ],
+        opLog: [
+          ...restData.opLog,
+          {
+            id: `op_imp_${now}`,
+            at: now,
+            source: 'user',
+            action: 'import_project_json',
+            summary: `Imported project.json (${restData.projectId})`,
+            qaScoreAfter: 100,
+          },
+        ],
+        aiFlightLog: restData.diagnostics?.aiFlightLog ?? [],
+        intentLedger: restData.intentLedger ?? createEmptyIntentLedger(),
+        creativeBrief: restData.creativeBrief,
+        implementationPlan: restData.implementationPlan,
+        buildMode: restData.buildMode,
+        createdWith: restData.createdWith ?? { appVersion: 'unknown (source export predates creation versioning)' },
+      }),
+      ...(assetLibrary !== undefined ? { assetLibrary: parseAssetLibrary(assetLibrary) } : {}),
+    };
   }
 
   // Fallback recovery if someone imports a raw MotionDoc JSON
@@ -288,33 +303,61 @@ export function importProjectJson(jsonText: string): ProjectRecord {
   } catch (error) {
     throw friendlyImportError(error);
   }
-  const doc = expandRigAnchors(normalizeMotionDoc(parsedDoc));
-  return redactSecrets({
-    id: newId,
-    createdAt: now,
-    updatedAt: now,
-    doc,
-    rail: [
-      {
-        id: `rail_imp_${now}`,
-        at: now,
-        role: 'system',
-        text: `Recovered MotionDoc "${doc.title}" from imported JSON.`,
-      },
-    ],
-    opLog: [
-      {
-        id: `op_imp_${now}`,
-        at: now,
-        source: 'user',
-        action: 'import_raw_doc',
-        summary: `Recovered raw MotionDoc "${doc.title}"`,
-        qaScoreAfter: 100,
-      },
-    ],
-    aiFlightLog: [],
-    intentLedger: createEmptyIntentLedger(),
-  });
+  const doc = normalizeMotionDoc(expandRigAnchors(normalizeMotionDoc(parsedDoc)));
+  const safeBlueprint =
+    parsed.blueprint &&
+    typeof parsed.blueprint === 'object' &&
+    typeof (parsed.blueprint as { shotsSummary?: unknown }).shotsSummary === 'string' &&
+    typeof (parsed.blueprint as { approved?: unknown }).approved === 'boolean' &&
+    typeof (parsed.blueprint as { updatedAt?: unknown }).updatedAt === 'number'
+      ? (parsed.blueprint as ProjectRecord['blueprint'])
+      : undefined;
+  return {
+    ...redactSecrets({
+      id: newId,
+      createdAt: now,
+      updatedAt: now,
+      doc,
+      blueprint: safeBlueprint,
+      rail: [
+        ...(Array.isArray(parsed.rail) ? (parsed.rail as ProjectRecord['rail']) : []),
+        {
+          id: `rail_imp_${now}`,
+          at: now,
+          role: 'system',
+          text: `Recovered MotionDoc "${doc.title}" from imported JSON.`,
+        },
+      ],
+      opLog: [
+        ...(Array.isArray(parsed.opLog) ? (parsed.opLog as ProjectRecord['opLog']) : []),
+        {
+          id: `op_imp_${now}`,
+          at: now,
+          source: 'user',
+          action: 'import_raw_doc',
+          summary: `Recovered raw MotionDoc "${doc.title}"`,
+          qaScoreAfter: 100,
+        },
+      ],
+      aiFlightLog: [],
+      intentLedger: intentLedgerSchema.safeParse(parsed.intentLedger).success
+        ? intentLedgerSchema.parse(parsed.intentLedger)
+        : createEmptyIntentLedger(),
+      creativeBrief: creativeBriefSchema.safeParse(parsed.creativeBrief).success
+        ? creativeBriefSchema.parse(parsed.creativeBrief)
+        : undefined,
+      implementationPlan: implementationPlanSchema.safeParse(parsed.implementationPlan).success
+        ? implementationPlanSchema.parse(parsed.implementationPlan)
+        : undefined,
+      buildMode: buildModeSchema.safeParse(parsed.buildMode).success
+        ? buildModeSchema.parse(parsed.buildMode)
+        : undefined,
+      createdWith: createdWithSchema.safeParse(parsed.createdWith).success
+        ? createdWithSchema.parse(parsed.createdWith)
+        : undefined,
+    }),
+    ...(parsed.assetLibrary !== undefined ? { assetLibrary: parseAssetLibrary(parsed.assetLibrary) } : {}),
+  };
 }
 
 export function triggerJsonDownload(filename: string, content: string): void {

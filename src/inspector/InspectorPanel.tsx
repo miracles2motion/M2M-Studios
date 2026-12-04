@@ -450,8 +450,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     </div>
                     <input
                       type="range"
-                      min={1.2}
-                      max={8.0}
+                      min={1.0}
+                      max={30.0}
                       step={0.1}
                       value={selectedBeat.durationSec}
                       onChange={(e) =>
@@ -1540,38 +1540,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     </select>
                   </div>
 
-                  {selectedLayer.colorTone === 'custom' ? (
-                    <div>
-                      <label className="m2m-label">Custom Picker</label>
-                      <input
-                        type="color"
-                        value={selectedLayer.customColor || doc.brandKit.accent}
-                        onChange={(e) =>
-                          updateSelectedLayer('Picked custom layer color', { customColor: e.target.value })
-                        }
-                        style={{ width: '100%', height: '32px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                      />
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>Opacity</span>
+                      <span className="m2m-mono">{Math.round(selectedLayer.opacity * 100)}%</span>
                     </div>
-                  ) : (
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                        <span style={{ color: 'var(--m2m-text-secondary)' }}>Opacity</span>
-                        <span className="m2m-mono">{Math.round(selectedLayer.opacity * 100)}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0.1}
-                        max={1}
-                        step={0.05}
-                        value={selectedLayer.opacity}
-                        onChange={(e) =>
-                          updateSelectedLayer('Adjusted opacity', { opacity: Number(e.target.value) })
-                        }
-                        style={{ width: '100%' }}
-                      />
-                    </div>
-                  )}
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={selectedLayer.opacity}
+                      onChange={(e) =>
+                        updateSelectedLayer('Adjusted opacity', { opacity: Number(e.target.value) })
+                      }
+                      style={{ width: '100%' }}
+                    />
+                  </div>
                 </div>
+
+                {selectedLayer.colorTone === 'custom' && (
+                  <div>
+                    <label className="m2m-label">Custom Picker</label>
+                    <input
+                      type="color"
+                      value={selectedLayer.customColor || doc.brandKit.accent}
+                      onChange={(e) =>
+                        updateSelectedLayer('Picked custom layer color', { customColor: e.target.value })
+                      }
+                      style={{ width: '100%', height: '32px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
+                    />
+                  </div>
+                )}
 
                 {/* C. 8-POINT SIZE, POSITION & QUICK STAGE ALIGNMENT */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
@@ -1614,7 +1614,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     { key: 'scale' as const, label: 'Corner Scale (×)', min: 0.35, max: 2.8, step: 0.05, val: selectedLayer.scale },
                     { key: 'widthPct' as const, label: 'Width (%)', min: 0.5, max: 96, step: 1, val: selectedLayer.widthPct },
                     { key: 'heightScale' as const, label: 'Height Stretch (×)', min: 0.1, max: 3, step: 0.05, val: selectedLayer.heightScale ?? 1 },
-                    { key: 'rotationDeg' as const, label: 'Rotate (°)', min: -90, max: 90, step: 1, val: selectedLayer.rotationDeg },
+                    { key: 'rotationDeg' as const, label: 'Rotate (°)', min: -360, max: 360, step: 1, val: selectedLayer.rotationDeg },
                     { key: 'x' as const, label: 'Pos X (%)', min: 0, max: 100, step: 1, val: selectedLayer.x },
                     { key: 'y' as const, label: 'Pos Y (%)', min: 0, max: 100, step: 1, val: selectedLayer.y },
                   ].map((ctrl) => (
@@ -2485,8 +2485,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 <label className="m2m-label">Duration ({selectedBeat.durationSec.toFixed(1)}s)</label>
                 <input
                   type="range"
-                  min={1.2}
-                  max={10.0}
+                  min={1.0}
+                  max={30.0}
                   step={0.2}
                   value={selectedBeat.durationSec}
                   onChange={(e) =>
@@ -2593,6 +2593,116 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 />
               </div>
             ))}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+              <div>
+                <label className="m2m-label">Move Easing</label>
+                <select
+                  className="m2m-select"
+                  value={selectedBeat.camera.moveEasing ?? 'easeInOut'}
+                  onChange={(e) =>
+                    updateSelectedBeat('Set camera move easing', {
+                      camera: { ...selectedBeat.camera, moveEasing: e.target.value as 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' },
+                    })
+                  }
+                >
+                  {(['linear', 'easeIn', 'easeOut', 'easeInOut'] as const).map((ease) => (
+                    <option key={ease} value={ease}>
+                      {ease}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: '4px' }}>
+                <label className="m2m-check" style={{ fontSize: '11.5px' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedBeat.camera.shutterBlur)}
+                    onChange={(e) =>
+                      updateSelectedBeat('Toggled camera shutter blur', {
+                        camera: { ...selectedBeat.camera, shutterBlur: e.target.checked },
+                      })
+                    }
+                  />
+                  Shutter Blur
+                </label>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+              <div>
+                <label className="m2m-label">Focus Anchor A</label>
+                <select
+                  className="m2m-select"
+                  value={selectedBeat.camera.focusAnchorA ?? ''}
+                  onChange={(e) =>
+                    updateSelectedBeat('Set camera focus anchor A', {
+                      camera: { ...selectedBeat.camera, focusAnchorA: e.target.value || undefined },
+                    })
+                  }
+                >
+                  <option value="">(none)</option>
+                  {selectedBeat.layers.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="m2m-label">Focus Anchor B</label>
+                <select
+                  className="m2m-select"
+                  value={selectedBeat.camera.focusAnchorB ?? ''}
+                  onChange={(e) =>
+                    updateSelectedBeat('Set camera focus anchor B', {
+                      camera: { ...selectedBeat.camera, focusAnchorB: e.target.value || undefined },
+                    })
+                  }
+                >
+                  <option value="">(none)</option>
+                  {selectedBeat.layers.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', alignItems: 'center', marginTop: '4px' }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                  <span style={{ color: 'var(--m2m-text-secondary)' }}>Focus Rack (s)</span>
+                  <span className="m2m-mono">{(selectedBeat.camera.focusRackSec ?? 1.2).toFixed(2)}s</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={6}
+                  step={0.1}
+                  value={selectedBeat.camera.focusRackSec ?? 1.2}
+                  onChange={(e) =>
+                    updateSelectedBeat('Adjusted focus rack duration', {
+                      camera: { ...selectedBeat.camera, focusRackSec: Number(e.target.value) },
+                    })
+                  }
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <label className="m2m-check" style={{ fontSize: '11.5px', paddingTop: '12px' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(selectedBeat.camera.locked)}
+                  onChange={(e) =>
+                    updateSelectedBeat('Toggled camera lock', {
+                      camera: { ...selectedBeat.camera, locked: e.target.checked },
+                    })
+                  }
+                />
+                Lock Camera
+              </label>
+            </div>
           </>
         )}
 

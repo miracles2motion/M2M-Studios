@@ -1,4 +1,4 @@
-import RAPIER from '@dimforge/rapier3d-compat';
+import type RAPIER_NS from '@dimforge/rapier3d-compat';
 
 /**
  * Rapier pre-bake (alien-3D roadmap, Phase 7 physics). A seeded voxel pile is simulated once with
@@ -29,7 +29,7 @@ export interface SettleBake {
 }
 
 const bakes = new Map<string, SettleBake>();
-let rapierReady: Promise<void> | null = null;
+let rapierReady: Promise<typeof RAPIER_NS> | null = null;
 
 export function settleBakeKey(particleCount: number, seed: number): string {
   return `${Math.round(particleCount)}:${Math.round(seed)}`;
@@ -47,8 +47,14 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-function ensureRapier(): Promise<void> {
-  rapierReady ??= RAPIER.init();
+async function ensureRapier(): Promise<typeof RAPIER_NS> {
+  if (!rapierReady) {
+    rapierReady = import('@dimforge/rapier3d-compat').then(async (mod) => {
+      const rapier = mod.default;
+      await rapier.init();
+      return rapier;
+    });
+  }
   return rapierReady;
 }
 
@@ -58,7 +64,7 @@ export async function bakeSettle(particleCount: number, seed: number): Promise<S
   if (!Number.isFinite(count) || count < SETTLE_LIMITS.minParticles || count > SETTLE_LIMITS.maxParticles) {
     throw new Error(`Physics settle needs between ${SETTLE_LIMITS.minParticles} and ${SETTLE_LIMITS.maxParticles} particles.`);
   }
-  await ensureRapier();
+  const RAPIER = await ensureRapier();
   const random = seededRandom(Math.round(seed) || 1);
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / SETTLE_LIMITS.stepHz;
@@ -72,7 +78,7 @@ export async function bakeSettle(particleCount: number, seed: number): Promise<S
   const spacing = SETTLE_LIMITS.ballRadius * 2 * 1.6;
   const perRow = 5;
   const perLayer = perRow * perRow;
-  const bodies: RAPIER.RigidBody[] = [];
+  const bodies: RAPIER_NS.RigidBody[] = [];
   for (let i = 0; i < count; i++) {
     const col = i % perRow;
     const row = Math.floor(i / perRow) % perRow;

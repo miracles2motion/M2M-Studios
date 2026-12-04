@@ -1,161 +1,509 @@
 import type React from 'react';
-import type { TransitionPreset } from '../types/motionDoc';
-import { clamp, easeInOutCubic } from './physics';
+import type { BeatNode, MotionDoc, StageLayer, TransitionPreset } from '../types/motionDoc';
+import { vectorPath } from '../vector/vectorScene';
+import { morphPathData } from './motionEvaluator';
+import { clamp, lerp } from './physics';
+
+export interface ClipInsetPct {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface TransitionFrameParams {
+  txPct: number;
+  tyPct: number;
+  scale: number;
+  rotXDeg: number;
+  rotYDeg: number;
+  opacity: number;
+  blurPx: number;
+  clipInset: ClipInsetPct | null;
+  floodProgress: number; // 0..1 when floodShapeMorph is active
+}
 
 export interface TransitionFrameStyle {
   containerStyle: React.CSSProperties;
   floodProgress: number; // 0..1 when floodShapeMorph is active
 }
 
-/**
- * Computes deterministic transition choreography for an active beat:
- *  - `enterProgress` in [0..1] over the opening 0.38s of a beat (from previous beat's transitionOut)
- *  - `exitProgress` in [0..1] over the closing 0.38s of a beat (using this beat's transitionOut)
- */
+export interface MorphedLayerPair {
+  morphKey: string;
+  outgoingLayer: StageLayer;
+  incomingLayer: StageLayer;
+}
+
+export interface DualBeatComposition {
+  activeBeat: BeatNode;
+  activeBeatIndex: number;
+  beatStartSec: number;
+  localSec: number;
+  localProgress: number;
+  outgoingBeat: BeatNode | null;
+  outgoingBeatIndex: number;
+  outgoingLocalSec: number;
+  transitionProgress: number; // 0 at cut -> 1 once transition finishes (1 when idle)
+  incomingParams: TransitionFrameParams;
+  outgoingParams: TransitionFrameParams | null;
+  floodProgress: number;
+  morphPairs: MorphedLayerPair[];
+  suppressedOutgoingIds: Set<string>;
+  suppressedIncomingIds: Set<string>;
+}
+
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+
+function identityParams(): TransitionFrameParams {
+  return {
+    txPct: 0,
+    tyPct: 0,
+    scale: 1,
+    rotXDeg: 0,
+    rotYDeg: 0,
+    opacity: 1,
+    blurPx: 0,
+    clipInset: null,
+    floodProgress: 0,
+  };
+}
+
+function easeTransition(t: number): number {
+  const u = clamp(t, 0, 1);
+  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+}
+
+function mergeClip(a: ClipInsetPct | null, b: ClipInsetPct): ClipInsetPct {
+  if (!a) return b;
+  return {
+    top: Math.max(a.top, b.top),
+    right: Math.max(a.right, b.right),
+    bottom: Math.max(a.bottom, b.bottom),
+    left: Math.max(a.left, b.left),
+  };
+}
+
+function applyIncomingPreset(p: TransitionFrameParams, preset: TransitionPreset, enterU: number): void {
+  const e = easeTransition(enterU);
+  const inv = 1 - e;
+  if (inv <= 0.0001) return;
+
+  switch (preset) {
+    case 'blurCrossfade':
+      p.opacity *= e;
+      p.blurPx += inv * 10;
+      p.scale *= 1 + inv * 0.03;
+      break;
+    case 'floodShapeMorph':
+      p.floodProgress = Math.max(p.floodProgress, inv * 0.85);
+      p.opacity *= clamp(e * 1.4, 0, 1);
+      break;
+    case 'magicMoveMorph':
+      p.opacity *= e;
+      p.scale *= 0.98 + 0.02 * e;
+      break;
+    case 'zPortalFlyThrough':
+      p.scale *= 0.68 + 0.32 * e;
+      p.opacity *= clamp(e * 1.45, 0, 1);
+      p.blurPx += inv * 11;
+      break;
+    case 'whipPanDirectional':
+      p.txPct += inv * 104;
+      p.blurPx += inv * 8;
+      p.opacity *= clamp(e * 1.6, 0, 1);
+      break;
+    case 'edgeOnOrbitSwap':
+      p.rotYDeg += inv * -84;
+      p.scale *= 0.86 + 0.14 * e;
+      p.opacity *= clamp(e * 1.5, 0, 1);
+      break;
+    case 'hingedDepthSwing':
+      p.rotXDeg += inv * -34;
+      p.rotYDeg += inv * 16;
+      p.tyPct += inv * 7;
+      p.opacity *= clamp(e * 1.4, 0, 1);
+      break;
+    case 'verticalEditorialPush':
+      p.tyPct += inv * 100;
+      p.opacity *= clamp(e * 1.85, 0, 1);
+      break;
+    case 'softScaleThrough':
+      p.scale *= 0.9 + 0.1 * e;
+      p.opacity *= e;
+      p.blurPx += inv * 5;
+      break;
+    case 'splitColumnShutter':
+      p.clipInset = mergeClip(p.clipInset, { top: 0, right: inv * 50, bottom: 0, left: inv * 50 });
+      p.opacity *= clamp(e * 1.8, 0, 1);
+      break;
+    case 'baselineMaskWipe':
+      p.clipInset = mergeClip(p.clipInset, { top: inv * 100, right: 0, bottom: 0, left: 0 });
+      p.tyPct += inv * 4;
+      p.opacity *= clamp(e * 1.8, 0, 1);
+      break;
+    case 'focusRackDissolve':
+      p.blurPx += inv * 16;
+      p.scale *= 1 + inv * 0.05;
+      p.opacity *= clamp(e * 1.35, 0, 1);
+      break;
+    case 'worldCameraContinuous':
+      p.opacity *= clamp(e * 2.4, 0, 1);
+      p.blurPx += inv * 1.5;
+      break;
+  }
+}
+
+function applyOutgoingPreset(p: TransitionFrameParams, preset: TransitionPreset, exitU: number): void {
+  const e = easeTransition(exitU);
+  if (e <= 0.0001) return;
+
+  switch (preset) {
+    case 'blurCrossfade':
+      p.opacity *= 1 - e;
+      p.blurPx += e * 10;
+      p.scale *= 1 - e * 0.03;
+      break;
+    case 'floodShapeMorph':
+      p.floodProgress = Math.max(p.floodProgress, e);
+      p.opacity *= 1 - e * 0.55;
+      break;
+    case 'magicMoveMorph':
+      p.opacity *= 1 - e;
+      p.scale *= 1 - e * 0.02;
+      break;
+    case 'zPortalFlyThrough':
+      p.scale *= 1 + e * 0.52;
+      p.opacity *= 1 - e;
+      p.blurPx += e * 13;
+      break;
+    case 'whipPanDirectional':
+      p.txPct -= e * 104;
+      p.blurPx += e * 8;
+      p.opacity *= 1 - e * 0.85;
+      break;
+    case 'edgeOnOrbitSwap':
+      p.rotYDeg += e * 84;
+      p.scale *= 1 - e * 0.14;
+      p.opacity *= clamp(1 - e * 1.15, 0, 1);
+      break;
+    case 'hingedDepthSwing':
+      p.rotXDeg += e * 30;
+      p.rotYDeg += e * -14;
+      p.tyPct -= e * 6;
+      p.opacity *= 1 - e;
+      break;
+    case 'verticalEditorialPush':
+      p.tyPct -= e * 100;
+      p.opacity *= 1 - e * 0.72;
+      break;
+    case 'softScaleThrough':
+      p.scale *= 1 + e * 0.14;
+      p.opacity *= 1 - e;
+      p.blurPx += e * 6;
+      break;
+    case 'splitColumnShutter':
+      p.clipInset = mergeClip(p.clipInset, { top: 0, right: e * 50, bottom: 0, left: e * 50 });
+      p.opacity *= 1 - e * 0.45;
+      break;
+    case 'baselineMaskWipe':
+      p.clipInset = mergeClip(p.clipInset, { top: 0, right: 0, bottom: e * 100, left: 0 });
+      p.tyPct -= e * 4;
+      break;
+    case 'focusRackDissolve':
+      p.blurPx += e * 16;
+      p.scale *= 1 - e * 0.04;
+      p.opacity *= clamp(1 - e * 1.05, 0, 1);
+      break;
+    case 'worldCameraContinuous':
+      p.opacity *= clamp(1 - e * 0.85, 0, 1);
+      p.blurPx += e * 1.5;
+      break;
+  }
+}
+
+export function transitionWindowSec(beatDurationSec: number): number {
+  return Math.min(0.42, beatDurationSec * 0.24);
+}
+
+/** Shared numeric transition math consumed identically by Stage React DOM and Canvas2D Export. */
+export function computeBeatTransitionParams(
+  incomingPreset: TransitionPreset | null,
+  outgoingPreset: TransitionPreset | null,
+  localTimeSec: number,
+  beatDurationSec: number
+): TransitionFrameParams {
+  const win = Math.max(0.08, transitionWindowSec(beatDurationSec));
+  const enterU = incomingPreset ? clamp(localTimeSec / win, 0, 1) : 1;
+  const exitU = outgoingPreset ? clamp((localTimeSec - (beatDurationSec - win)) / win, 0, 1) : 0;
+  const params = identityParams();
+  if (incomingPreset && enterU < 1) applyIncomingPreset(params, incomingPreset, enterU);
+  if (outgoingPreset && exitU > 0) applyOutgoingPreset(params, outgoingPreset, exitU);
+  params.opacity = clamp(params.opacity, 0, 1);
+  return params;
+}
+
+export function computeOutgoingBeatExitParams(
+  preset: TransitionPreset,
+  transitionProgress01: number
+): TransitionFrameParams {
+  const params = identityParams();
+  applyOutgoingPreset(params, preset, clamp(transitionProgress01, 0, 1));
+  params.opacity = clamp(params.opacity, 0, 1);
+  return params;
+}
+
+export function transitionParamsToCss(
+  params: TransitionFrameParams,
+  perspectivePx = 960
+): TransitionFrameStyle {
+  const transforms: string[] = [];
+  if (Math.abs(params.rotXDeg) > 0.05 || Math.abs(params.rotYDeg) > 0.05) {
+    transforms.push(`perspective(${perspectivePx}px)`);
+  }
+  if (Math.abs(params.txPct) > 0.02 || Math.abs(params.tyPct) > 0.02) {
+    transforms.push(`translate(${params.txPct.toFixed(2)}%, ${params.tyPct.toFixed(2)}%)`);
+  }
+  if (Math.abs(params.scale - 1) > 0.002) {
+    transforms.push(`scale(${clamp(params.scale, 0.05, 4).toFixed(4)})`);
+  }
+  if (Math.abs(params.rotXDeg) > 0.05) {
+    transforms.push(`rotateX(${params.rotXDeg.toFixed(2)}deg)`);
+  }
+  if (Math.abs(params.rotYDeg) > 0.05) {
+    transforms.push(`rotateY(${params.rotYDeg.toFixed(2)}deg)`);
+  }
+
+  return {
+    containerStyle: {
+      transform: transforms.length > 0 ? transforms.join(' ') : undefined,
+      opacity: params.opacity < 0.999 ? clamp(params.opacity, 0, 1) : undefined,
+      filter: params.blurPx > 0.12 ? `blur(${params.blurPx.toFixed(1)}px)` : undefined,
+      clipPath: params.clipInset
+        ? `inset(${params.clipInset.top.toFixed(1)}% ${params.clipInset.right.toFixed(1)}% ${params.clipInset.bottom.toFixed(1)}% ${params.clipInset.left.toFixed(1)}%)`
+        : undefined,
+    },
+    floodProgress: params.floodProgress,
+  };
+}
+
 export function computeBeatTransitionStyle(
   incomingPreset: TransitionPreset | null,
   outgoingPreset: TransitionPreset | null,
   localTimeSec: number,
   beatDurationSec: number
 ): TransitionFrameStyle {
-  const win = Math.min(0.42, beatDurationSec * 0.24);
-  const enterU = incomingPreset ? clamp(localTimeSec / Math.max(0.08, win), 0, 1) : 1;
-  const exitU = outgoingPreset ? clamp((localTimeSec - (beatDurationSec - win)) / Math.max(0.08, win), 0, 1) : 0;
+  return transitionParamsToCss(
+    computeBeatTransitionParams(incomingPreset, outgoingPreset, localTimeSec, beatDurationSec)
+  );
+}
 
-  let tx = 0;
-  let ty = 0;
-  let scale = 1;
-  let rotY = 0;
-  let rotX = 0;
-  let opacity = 1;
-  let blurPx = 0;
-  let clipPath: string | undefined;
-  let floodProgress = 0;
+function matchMorphPairs(outgoingBeat: BeatNode, activeBeat: BeatNode): {
+  pairs: MorphedLayerPair[];
+  suppressedOutgoingIds: Set<string>;
+  suppressedIncomingIds: Set<string>;
+} {
+  const pairs: MorphedLayerPair[] = [];
+  const suppressedOutgoingIds = new Set<string>();
+  const suppressedIncomingIds = new Set<string>();
 
-  // 1. Incoming transition settlement (enterU: 0 -> 1)
-  if (incomingPreset && enterU < 1) {
-    const e = easeInOutCubic(enterU);
-    const inv = 1 - e;
-    switch (incomingPreset) {
-      case 'blurCrossfade':
-      case 'focusRackDissolve':
-        opacity *= e;
-        blurPx += inv * (incomingPreset === 'focusRackDissolve' ? 14 : 7);
-        scale *= 1 - inv * 0.04;
-        break;
-      case 'floodShapeMorph':
-        floodProgress = Math.max(floodProgress, inv * 0.85);
-        scale *= 0.96 + 0.04 * e;
-        break;
-      case 'magicMoveMorph':
-        opacity *= 0.35 + 0.65 * e;
-        scale *= 0.97 + 0.03 * e;
-        break;
-      case 'zPortalFlyThrough':
-        opacity *= e;
-        scale *= 0.55 + 0.45 * e;
-        blurPx += inv * 6;
-        break;
-      case 'whipPanDirectional':
-        tx += inv * 55;
-        blurPx += inv * 10;
-        break;
-      case 'edgeOnOrbitSwap':
-        rotY += inv * -75;
-        opacity *= e;
-        break;
-      case 'hingedDepthSwing':
-        rotX += inv * 55;
-        opacity *= e;
-        break;
-      case 'verticalEditorialPush':
-        ty += inv * 45;
-        opacity *= 0.3 + 0.7 * e;
-        break;
-      case 'softScaleThrough':
-        scale *= 1.12 - 0.12 * e;
-        opacity *= e;
-        break;
-      case 'splitColumnShutter':
-        clipPath = `inset(0 ${Math.round(inv * 50)}% 0 ${Math.round(inv * 50)}%)`;
-        break;
-      case 'baselineMaskWipe':
-        clipPath = `inset(${Math.round(inv * 100)}% 0 0 0)`;
-        break;
-      case 'worldCameraContinuous':
-        tx += inv * 32;
-        ty += inv * -14;
-        scale *= 0.92 + 0.08 * e;
-        break;
+  const outByKey = new Map<string, StageLayer>();
+  for (const layer of outgoingBeat.layers) {
+    if (layer.kind === 'model3d') continue;
+    const key = layer.morphId?.trim();
+    if (key && !outByKey.has(key)) outByKey.set(key, layer);
+  }
+  for (const layer of activeBeat.layers) {
+    if (layer.kind === 'model3d') continue;
+    const key = layer.morphId?.trim();
+    if (!key) continue;
+    const prev = outByKey.get(key);
+    if (prev && !suppressedOutgoingIds.has(prev.id)) {
+      pairs.push({ morphKey: key, outgoingLayer: prev, incomingLayer: layer });
+      suppressedOutgoingIds.add(prev.id);
+      suppressedIncomingIds.add(layer.id);
     }
   }
 
-  // 2. Outgoing transition departure (exitU: 0 -> 1)
-  if (outgoingPreset && exitU > 0) {
-    const e = easeInOutCubic(exitU);
-    switch (outgoingPreset) {
-      case 'blurCrossfade':
-      case 'focusRackDissolve':
-        opacity *= 1 - e;
-        blurPx += e * (outgoingPreset === 'focusRackDissolve' ? 14 : 7);
-        scale *= 1 + e * 0.04;
-        break;
-      case 'floodShapeMorph':
-        floodProgress = Math.max(floodProgress, e);
-        scale *= 1 - e * 0.03;
-        break;
-      case 'magicMoveMorph':
-        opacity *= 1 - e * 0.65;
-        scale *= 1 + e * 0.03;
-        break;
-      case 'zPortalFlyThrough':
-        opacity *= 1 - e;
-        scale *= 1 + e * 0.85;
-        blurPx += e * 8;
-        break;
-      case 'whipPanDirectional':
-        tx -= e * 55;
-        blurPx += e * 10;
-        break;
-      case 'edgeOnOrbitSwap':
-        rotY += e * 75;
-        opacity *= 1 - e;
-        break;
-      case 'hingedDepthSwing':
-        rotX -= e * 55;
-        opacity *= 1 - e;
-        break;
-      case 'verticalEditorialPush':
-        ty -= e * 45;
-        opacity *= 1 - e * 0.7;
-        break;
-      case 'softScaleThrough':
-        scale *= 1 - e * 0.12;
-        opacity *= 1 - e;
-        break;
-      case 'splitColumnShutter':
-        clipPath = `inset(0 ${Math.round(e * 50)}% 0 ${Math.round(e * 50)}%)`;
-        break;
-      case 'baselineMaskWipe':
-        clipPath = `inset(0 0 ${Math.round(e * 100)}% 0)`;
-        break;
-      case 'worldCameraContinuous':
-        tx -= e * 32;
-        ty += e * 14;
-        scale *= 1 - e * 0.08;
-        break;
+  // Fallback for beat-level `beat.morphId` when layer-level morphIds are omitted
+  const beatKey = outgoingBeat.morphId?.trim();
+  if (pairs.length === 0 && beatKey && beatKey === activeBeat.morphId?.trim()) {
+    const firstOut = outgoingBeat.layers.find((l) => l.kind === 'vector' || l.kind === 'text' || l.kind === 'metric' || l.kind === 'shape');
+    const firstIn = firstOut ? activeBeat.layers.find((l) => l.kind === firstOut.kind) : undefined;
+    if (firstOut && firstIn) {
+      pairs.push({ morphKey: beatKey, outgoingLayer: firstOut, incomingLayer: firstIn });
+      suppressedOutgoingIds.add(firstOut.id);
+      suppressedIncomingIds.add(firstIn.id);
     }
   }
 
+  return { pairs, suppressedOutgoingIds, suppressedIncomingIds };
+}
+
+/**
+ * Dual-beat timeline & transition resolver shared across StageViewport, LiveStageShowcasePlayer,
+ * and Canvas2D Video Export. During `[0, win)` after a cut, both outgoing and incoming beats
+ * remain visible so transitions and `morphId` handoffs cross smoothly with zero empty-frame pops.
+ */
+export function resolveDualBeatComposition(doc: MotionDoc, evalTimeSec: number): DualBeatComposition {
+  const beats = doc.beats;
+  const totalDurationSec = beats.reduce((sum, b) => sum + b.durationSec, 0);
+  const clampedTime =
+    doc.format.seamlessLoop && totalDurationSec > 0
+      ? ((evalTimeSec % totalDurationSec) + totalDurationSec) % totalDurationSec
+      : clamp(evalTimeSec, 0, Math.max(0, totalDurationSec));
+
+  let activeBeatIndex = 0;
+  let beatStartSec = 0;
+  let acc = 0;
+  for (let i = 0; i < beats.length; i++) {
+    const end = acc + beats[i].durationSec;
+    if (clampedTime >= acc && clampedTime < end) {
+      activeBeatIndex = i;
+      beatStartSec = acc;
+      break;
+    }
+    if (i === beats.length - 1 && clampedTime >= acc) {
+      activeBeatIndex = i;
+      beatStartSec = acc;
+    }
+    acc = end;
+  }
+
+  const activeBeat = beats[activeBeatIndex] ?? beats[0];
+  const localSec = clamp(clampedTime - beatStartSec, 0, activeBeat?.durationSec ?? 0);
+  const localProgress = clamp(localSec / Math.max(0.1, activeBeat?.durationSec ?? 1), 0, 1);
+
+  const hasPrevious = beats.length > 1 && (activeBeatIndex > 0 || doc.format.seamlessLoop);
+  const win = activeBeat ? Math.max(0.08, transitionWindowSec(activeBeat.durationSec)) : 0.08;
+
+  if (hasPrevious && activeBeat && localSec < win) {
+    const outgoingBeatIndex = activeBeatIndex > 0 ? activeBeatIndex - 1 : beats.length - 1;
+    const outgoingBeat = beats[outgoingBeatIndex];
+    const transitionProgress = clamp(localSec / win, 0, 1);
+    const outgoingLocalSec = Math.max(0, outgoingBeat.durationSec - 0.001);
+    const preset = outgoingBeat.transitionOut;
+
+    const incomingParams = computeBeatTransitionParams(preset, null, localSec, activeBeat.durationSec);
+    const outgoingParams = computeOutgoingBeatExitParams(preset, transitionProgress);
+    const { pairs, suppressedOutgoingIds, suppressedIncomingIds } = matchMorphPairs(outgoingBeat, activeBeat);
+
+    return {
+      activeBeat,
+      activeBeatIndex,
+      beatStartSec,
+      localSec,
+      localProgress,
+      outgoingBeat,
+      outgoingBeatIndex,
+      outgoingLocalSec,
+      transitionProgress,
+      incomingParams,
+      outgoingParams,
+      floodProgress: Math.max(incomingParams.floodProgress, outgoingParams.floodProgress),
+      morphPairs: pairs,
+      suppressedOutgoingIds,
+      suppressedIncomingIds,
+    };
+  }
+
+  const incomingParams = identityParams();
   return {
-    containerStyle: {
-      opacity: Number(opacity.toFixed(3)),
-      transform: `translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}%, 0) scale(${scale.toFixed(3)}) rotateX(${rotX.toFixed(
-        1
-      )}deg) rotateY(${rotY.toFixed(1)}deg)`,
-      filter: blurPx > 0.2 ? `blur(${blurPx.toFixed(1)}px)` : undefined,
-      clipPath,
-    },
-    floodProgress,
+    activeBeat,
+    activeBeatIndex,
+    beatStartSec,
+    localSec,
+    localProgress,
+    outgoingBeat: null,
+    outgoingBeatIndex: -1,
+    outgoingLocalSec: 0,
+    transitionProgress: 1,
+    incomingParams,
+    outgoingParams: null,
+    floodProgress: 0,
+    morphPairs: [],
+    suppressedOutgoingIds: new Set(),
+    suppressedIncomingIds: new Set(),
   };
+}
+
+function lerpHexColor(a: string, b: string, u: number): string {
+  const mix = (offset: number) =>
+    Math.round(clamp(lerp(parseInt(a.slice(offset, offset + 2), 16), parseInt(b.slice(offset, offset + 2), 16), u), 0, 255));
+  return `#${[1, 3, 5].map((o) => mix(o).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
+/** Smoothly interpolate two evaluated StageLayers sharing a `morphId` across a beat boundary. */
+export function interpolateMorphedLayer(
+  outgoingLayer: StageLayer,
+  incomingLayer: StageLayer,
+  progress01: number
+): StageLayer {
+  const e = easeTransition(progress01);
+  const base = e >= 0.5 ? incomingLayer : outgoingLayer;
+  const out: StageLayer = {
+    ...base,
+    id: `morph:${incomingLayer.id}`,
+    x: lerp(outgoingLayer.x, incomingLayer.x, e),
+    y: lerp(outgoingLayer.y, incomingLayer.y, e),
+    z: Math.round(lerp(outgoingLayer.z, incomingLayer.z, e)),
+    widthPct: lerp(outgoingLayer.widthPct, incomingLayer.widthPct, e),
+    heightScale: lerp(outgoingLayer.heightScale ?? 1, incomingLayer.heightScale ?? 1, e),
+    scale: lerp(outgoingLayer.scale, incomingLayer.scale, e),
+    rotationDeg: lerp(outgoingLayer.rotationDeg, incomingLayer.rotationDeg, e),
+    opacity: clamp(lerp(outgoingLayer.opacity, incomingLayer.opacity, e), 0, 1),
+    fontSizeMu: lerp(outgoingLayer.fontSizeMu, incomingLayer.fontSizeMu, e),
+  };
+
+  if (
+    outgoingLayer.customColor &&
+    incomingLayer.customColor &&
+    HEX6.test(outgoingLayer.customColor) &&
+    HEX6.test(incomingLayer.customColor)
+  ) {
+    out.colorTone = 'custom';
+    out.customColor = lerpHexColor(outgoingLayer.customColor, incomingLayer.customColor, e);
+  }
+
+  if (outgoingLayer.kind === 'vector' && incomingLayer.kind === 'vector') {
+    const srcPath = vectorPath(outgoingLayer);
+    const dstPath = vectorPath(incomingLayer);
+    if (srcPath && dstPath) {
+      out.vectorPrimitive = 'path';
+      out.vectorPathData = morphPathData(srcPath, dstPath, e, 48);
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Resolve effective layer entrance & exit inheritance shared across Stage, Showcase, and Export:
+ * Beat `childEntrance` overrides default (`wordBlurRise`), else `doc.typography.entranceMode` applies
+ * to typography/metric/widget layers with default entrance. `childExit` applies when `exitAnimation === 'none'`.
+ */
+export function resolveEffectiveLayerMotionProps(
+  layer: StageLayer,
+  beat: BeatNode,
+  doc: MotionDoc
+): StageLayer {
+  let effectiveEntrance = layer.entrance;
+  if (!effectiveEntrance || effectiveEntrance === 'wordBlurRise') {
+    if (beat.childEntrance) {
+      effectiveEntrance = beat.childEntrance;
+    } else if (
+      doc.typography.entranceMode &&
+      doc.typography.entranceMode !== 'wordBlurRise' &&
+      (layer.kind === 'text' || layer.kind === 'metric' || layer.kind === 'widget')
+    ) {
+      effectiveEntrance = doc.typography.entranceMode;
+    }
+  }
+
+  const effectiveExit =
+    (!layer.exitAnimation || layer.exitAnimation === 'none') && beat.childExit && beat.childExit !== 'none'
+      ? beat.childExit
+      : layer.exitAnimation;
+
+  if (effectiveEntrance === layer.entrance && effectiveExit === layer.exitAnimation) return layer;
+  return { ...layer, entrance: effectiveEntrance, exitAnimation: effectiveExit };
 }

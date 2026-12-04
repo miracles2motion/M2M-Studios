@@ -65,18 +65,28 @@ export function buildRigGroup3d(def: RigDefinition, materialPreset: StageLayer['
   return root;
 }
 
-/** Pose the hierarchy at a beat-local time (pose → clip → overrides, limits clamped). */
+/** Pose the hierarchy at a beat-local time (pose → clip → overrides, supporting 3D X/Y/Z articulation). */
 export function poseRigGroup3d(group: THREE.Group, def: RigDefinition, layer: StageLayer, timeSec: number): void {
-  const angles = evaluateRigJointAngles(def, { poseId: layer.rig?.poseId, clipId: layer.rig?.clipId, jointAngles: layer.rig?.jointAngles ?? {} }, Math.max(0, timeSec - layerStartSec(layer)));
+  const angles = evaluateRigJointAngles(
+    def,
+    { poseId: layer.rig?.poseId, clipId: layer.rig?.clipId, jointAngles: layer.rig?.jointAngles ?? {} },
+    Math.max(0, timeSec - layerStartSec(layer))
+  );
+  const angles3d = layer.rig?.jointAngles3d;
   for (const joint of def.joints) {
     const object = group.getObjectByName(`joint:${joint.id}`);
-    if (object) object.rotation.z = THREE.MathUtils.degToRad(-((joint.restRotDeg ?? 0) + (angles[joint.id] ?? 0)));
+    if (!object) continue;
+    const j3 = angles3d?.[joint.id];
+    const rotX = j3 ? THREE.MathUtils.degToRad(j3.x) : 0;
+    const rotY = j3 ? THREE.MathUtils.degToRad(j3.y) : 0;
+    const rotZDeg = (joint.restRotDeg ?? 0) + (j3 && j3.z !== 0 ? j3.z : (angles[joint.id] ?? 0));
+    object.rotation.set(rotX, rotY, THREE.MathUtils.degToRad(-rotZDeg));
   }
 }
 
 /** Cache signature for a 3D rig layer (definition identity + paint + pose selectors). */
 export function rigLayerSignature(def: RigDefinition, layer: StageLayer): string {
-  return ['rig3d', def.id, def.body, def.belly, def.accent, def.ink, layer.material3d, layer.rig?.poseId ?? '', layer.rig?.clipId ?? '', JSON.stringify(layer.rig?.jointAngles ?? {}), layer.opacity.toFixed(2)].join('|');
+  return ['rig3d', def.id, def.body, def.belly, def.accent, def.ink, layer.material3d, layer.rig?.poseId ?? '', layer.rig?.clipId ?? '', JSON.stringify(layer.rig?.jointAngles ?? {}), JSON.stringify(layer.rig?.jointAngles3d ?? {}), layer.opacity.toFixed(2)].join('|');
 }
 
 export function isRig3dLayer(layer: StageLayer): boolean {

@@ -196,6 +196,9 @@ export function buildCoDirectorSystemPrompt(opts: { project: ProjectRecord; sele
     isContinueRequest(userPrompt) ? (() => { const target = resumeTarget(ensureIntentLedger(project.intentLedger), project.doc); return target ? `RESUME PROTOCOL: the owner said "continue". Resume beat "${target.beatName}" (${target.beatId}, status ${target.status}) — the first unfinished beat. Do not restart finished beats; if everything is done, say so and ask what to change.` : 'RESUME PROTOCOL: the owner said "continue" but every beat is done or owner-approved. Do not rebuild anything; summarize status and ask what to change.'; })() : '',
     buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: buildSceneAwarenessSnapshot(project.doc, selectedBeatId, selectedLayerId, userPrompt), lockedSummary: [] }),
     /\b(storyboard|plan|blueprint)\b/i.test(userPrompt) ? buildStoryboardSystemPrompt({ aspectRatio: project.doc.format.aspectRatio, renderMode: project.doc.renderMode }) : '',
+    /\b(style|direction|vibe|option|mood|clarify|choose)\b/i.test(userPrompt)
+      ? 'INTERACTIVE DIRECTION CARDS: when offering creative choices before building, you may return a ```directions block with DirectionPicker(DirectionOption(...)) or ClarifyChoice(...) so the owner can click an option directly.'
+      : '',
   ].filter(Boolean).join('\n\n');
 }
 

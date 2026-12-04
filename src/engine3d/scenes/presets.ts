@@ -138,7 +138,11 @@ export function buildOceanCalm(input: PresetParams, tier: Tier): SceneBuild {
   root.add(water);
   const base = Float32Array.from(geo.attributes.position.array as Float32Array);
   const pos = geo.attributes.position as THREE.BufferAttribute;
+  let lastT = -1;
   const update = (t: number) => {
+    if (tier === 'low' && lastT >= 0) return;
+    if (Math.abs(t - lastT) < 0.001 && lastT >= 0) return;
+    lastT = t;
     for (let i = 0; i < pos.count; i++) pos.setY(i, waveHeight(base[i * 3], base[i * 3 + 2], t));
     pos.needsUpdate = true;
     geo.computeVertexNormals();
@@ -149,16 +153,37 @@ export function buildOceanCalm(input: PresetParams, tier: Tier): SceneBuild {
   const buoyMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 10), createStudio3DMaterial({ preset: 'glossyVinylToy', colorHex: '#E4572E' }), Math.max(1, buoys.length));
   buoyMesh.count = buoys.length;
   const bm = placementMatrices(buoys, 0.6);
-  for (let i = 0; i < buoys.length; i++) buoyMesh.setMatrixAt(i, new THREE.Matrix4().fromArray(bm, i * 16));
-  buoyMesh.instanceMatrix.needsUpdate = true;
+  const buoyMat = new THREE.Matrix4();
+  const buoyPos = new THREE.Vector3();
+  const buoyQuat = new THREE.Quaternion();
+  const buoyEuler = new THREE.Euler();
+  const buoyScale = new THREE.Vector3();
+  const updateOcean = (t: number) => {
+    update(t);
+    for (let i = 0; i < buoys.length; i++) {
+      buoyMat.fromArray(bm, i * 16);
+      buoyMat.decompose(buoyPos, buoyQuat, buoyScale);
+      const wy = waveHeight(buoyPos.x, buoyPos.z, t);
+      const slopeX = (waveHeight(buoyPos.x + 0.05, buoyPos.z, t) - wy) * 6;
+      const slopeZ = (waveHeight(buoyPos.x, buoyPos.z + 0.05, t) - wy) * 6;
+      buoyEuler.set(slopeZ, 0, -slopeX);
+      buoyQuat.setFromEuler(buoyEuler);
+      buoyPos.y = wy + 0.025;
+      buoyMat.compose(buoyPos, buoyQuat, buoyScale);
+      buoyMesh.setMatrixAt(i, buoyMat);
+    }
+    buoyMesh.instanceMatrix.needsUpdate = true;
+  };
+  updateOcean(0);
   root.add(buoyMesh);
-  return finish('ocean-calm', root, lints, update);
+  return finish('ocean-calm', root, lints, updateOcean);
 }
 
 /* ---------- space.nebula: a starfield and a noise nebula on the sky dome ---------- */
 
 const NEBULA_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`;
 const NEBULA_FRAG = `
+  uniform float uTime;
   varying vec3 vDir;
   float h(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }
   float n(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
