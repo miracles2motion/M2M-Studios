@@ -105,6 +105,59 @@ function normalizePaintDialect(value: unknown): unknown {
  * StageLayer properties instead of rejecting the whole transaction on the first near-miss field.
  * Canonical input (e.g. from `docToOpenUILang`) passes through unchanged.
  */
+function clampField(obj: Record<string, any>, key: string, min: number, max: number, integer = false): void {
+  const v = obj[key];
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    const clamped = clampNumber(v, min, max);
+    obj[key] = integer ? Math.round(clamped) : clamped;
+  }
+}
+
+function normalizeDeform3dDialect(raw: unknown): unknown {
+  if (!isPlainObject(raw)) return raw;
+  const d: Record<string, any> = { ...raw };
+  for (const k of ['bend', 'cup', 'twist', 'windStrength', 'radialPulse', 'travelingWave']) clampField(d, k, 0, 1);
+  clampField(d, 'windSpeed', 0.2, 3);
+  clampField(d, 'phaseOffset', -6.2832, 6.2832);
+  return d;
+}
+
+function normalizeGroup3dPartDialect(rawPart: unknown, idx: number): unknown {
+  if (!isPlainObject(rawPart)) return rawPart;
+  const p: Record<string, any> = { ...rawPart };
+  if (typeof p.id !== 'string' || !p.id.trim()) p.id = `part-${idx + 1}`;
+  if (p.primitiveColor === undefined && typeof p.color === 'string') p.primitiveColor = p.color;
+  delete p.color;
+  clampField(p, 'emissiveIntensity', 0, 2);
+  for (const k of ['opacity', 'tipFade', 'tubeTaper', 'transmission']) clampField(p, k, 0, 1);
+  clampField(p, 'tubeRadius', 0.005, 0.3);
+  clampField(p, 'renderOrder', -10, 50, true);
+  clampField(p, 'geometrySegments', 8, 96, true);
+  if (isPlainObject(p.radialArray)) {
+    const ra: Record<string, any> = { ...p.radialArray };
+    clampField(ra, 'count', 2, 48, true);
+    clampField(ra, 'radius', 0, 3);
+    if (typeof ra.phaseStep === 'number' && Number.isFinite(ra.phaseStep)) {
+      if (Math.abs(ra.phaseStep) > 6.2832) ra.phaseStep = clampNumber((ra.phaseStep * Math.PI) / 180, -6.2832, 6.2832);
+      else ra.phaseStep = clampNumber(ra.phaseStep, -6.2832, 6.2832);
+    }
+    clampField(ra, 'yOffset', -2, 2);
+    clampField(ra, 'tiltOutDeg', -90, 90);
+    clampField(ra, 'jitterSeed', 0, 9999, true);
+    p.radialArray = ra;
+  }
+  if (isPlainObject(p.oscillate)) {
+    const osc: Record<string, any> = { ...p.oscillate };
+    clampField(osc, 'ampY', -1, 1);
+    clampField(osc, 'ampScale', 0, 0.5);
+    clampField(osc, 'speed', 0.1, 4);
+    clampField(osc, 'phaseOffset', -6.2832, 6.2832);
+    p.oscillate = osc;
+  }
+  if (p.deform3d !== undefined) p.deform3d = normalizeDeform3dDialect(p.deform3d);
+  return p;
+}
+
 export function normalizeLayerDialect(value: unknown): unknown {
   if (!isPlainObject(value)) return value;
   const layer: Record<string, any> = { ...value };
@@ -113,6 +166,10 @@ export function normalizeLayerDialect(value: unknown): unknown {
   if (typeof layer.x === 'number' && Number.isFinite(layer.x)) layer.x = clampNumber(layer.x, -30, 130);
   if (typeof layer.y === 'number' && Number.isFinite(layer.y)) layer.y = clampNumber(layer.y, -30, 130);
   if (typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)) layer.opacity = clampNumber(layer.opacity, 0, 1);
+  for (const k of ['tipFade', 'tubeTaper', 'transmission']) clampField(layer, k, 0, 1);
+  clampField(layer, 'emissiveIntensity', 0, 2);
+  clampField(layer, 'tubeRadius', 0.01, 0.3);
+  if (layer.deform3d !== undefined) layer.deform3d = normalizeDeform3dDialect(layer.deform3d);
   // Models sometimes nest parts3d inside assembly3d: { kind: "Group3D", parts3d: [...] } or omit part id / use degrees for phaseStep.
   if (isPlainObject(layer.assembly3d)) {
     const wrapped = layer.assembly3d;
@@ -121,22 +178,7 @@ export function normalizeLayerDialect(value: unknown): unknown {
     layer.assembly3d = typeof wrapped.kind === 'string' ? wrapped.kind : 'Group3D';
   }
   if (Array.isArray(layer.parts3d)) {
-    layer.parts3d = layer.parts3d.map((rawPart: unknown, idx: number) => {
-      if (!isPlainObject(rawPart)) return rawPart;
-      const p: Record<string, any> = { ...rawPart };
-      if (typeof p.id !== 'string' || !p.id.trim()) p.id = `part-${idx + 1}`;
-      if (p.primitiveColor === undefined && typeof p.color === 'string') p.primitiveColor = p.color;
-      delete p.color;
-      if (typeof p.emissiveIntensity === 'number' && Number.isFinite(p.emissiveIntensity)) {
-        p.emissiveIntensity = clampNumber(p.emissiveIntensity, 0, 2);
-      }
-      if (isPlainObject(p.radialArray) && typeof p.radialArray.phaseStep === 'number' && Number.isFinite(p.radialArray.phaseStep)) {
-        const ra = { ...p.radialArray };
-        if (Math.abs(ra.phaseStep) > 6.2832) ra.phaseStep = clampNumber((ra.phaseStep * Math.PI) / 180, -6.2832, 6.2832);
-        p.radialArray = ra;
-      }
-      return p;
-    });
+    layer.parts3d = layer.parts3d.map((rawPart: unknown, idx: number) => normalizeGroup3dPartDialect(rawPart, idx));
   }
   // Models wrap text colors as objects: customColor: {"color":"#hex"} or {"colorTone":"custom","color":"#hex"}.
   if (isPlainObject(layer.customColor) && typeof layer.customColor.colorTone === 'string' && ['primary', 'secondary', 'accent', 'custom'].includes(layer.customColor.colorTone) && layer.colorTone === undefined) layer.colorTone = layer.customColor.colorTone;

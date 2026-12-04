@@ -325,8 +325,15 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
           {
             color: '#00F5D4',
             emissiveIntensity: 2.5,
+            tubeRadius: 0.9,
+            tubeTaper: 1.5,
+            tipFade: 1.4,
+            opacity: 1.2,
+            renderOrder: 99,
             tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }],
-            radialArray: { count: 8, radius: 0.4, phaseStep: 45 },
+            radialArray: { count: 80, radius: 5, phaseStep: 45 },
+            oscillate: { ampY: 2, ampScale: 1, speed: 9 },
+            deform3d: { radialPulse: 2, travelingWave: 1.5, windSpeed: 5, anchor: 'top' },
           },
         ],
       },
@@ -336,6 +343,16 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     expect(parsed.parts3d?.[0].id).toBe('part-1');
     expect(parsed.parts3d?.[0].primitiveColor).toBe('#00F5D4');
     expect(parsed.parts3d?.[0].emissiveIntensity).toBe(2);
+    expect(parsed.parts3d?.[0].tubeRadius).toBe(0.3);
+    expect(parsed.parts3d?.[0].tubeTaper).toBe(1);
+    expect(parsed.parts3d?.[0].tipFade).toBe(1);
+    expect(parsed.parts3d?.[0].opacity).toBe(1);
+    expect(parsed.parts3d?.[0].renderOrder).toBe(50);
+    expect(parsed.parts3d?.[0].radialArray?.count).toBe(48);
+    expect(parsed.parts3d?.[0].radialArray?.radius).toBe(3);
     expect(parsed.parts3d?.[0].radialArray?.phaseStep).toBeCloseTo(Math.PI / 4, 4);
+    expect(parsed.parts3d?.[0].oscillate?.ampScale).toBe(0.5);
+    expect(parsed.parts3d?.[0].deform3d?.radialPulse).toBe(1);
+    expect(parsed.parts3d?.[0].deform3d?.windSpeed).toBe(3);
   });
 });
