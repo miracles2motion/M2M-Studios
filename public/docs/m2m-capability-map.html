@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Capability Map: every tab, and what an external AI can reach — M2M Studio</title>
-<meta name="description" content="M2M Studio — Capability Map: every tab, and what an external AI can reach — part of the M2M Studio guide for AI assistants (Guide v0.09.61). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.61" />
+<meta name="description" content="M2M Studio — Capability Map: every tab, and what an external AI can reach — part of the M2M Studio guide for AI assistants (Guide v0.09.62). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.62" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-capability-map.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Capability Map: every tab, and what an external AI can reach</h1>
-<p><strong>M2M AI Guide v0.09.61</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-capability-map.txt">/docs/m2m-capability-map.txt</a></p>
+<p><strong>M2M AI Guide v0.09.62</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-capability-map.txt">/docs/m2m-capability-map.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-&gt; **Guide version: v0.09.61** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.62** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -40,7 +40,8 @@ templates prove the quality bar; imitate their structure in your own JSON.
 | Import project JSON | HUMAN clicks; **your JSON is the input** |
 | Export project.json (+ flight recorder diagnostics) | HUMAN; you may receive one back for restyling — beats/layers inside `doc` are yours to edit |
 | Auto-layout containers (`autoLayout` with `sizing: &quot;fixed&quot; | &quot;hug&quot;`) &amp; native text `boxStyle` pills | **JSON** (`row`, `column`, `stack`, `grid`, `hug`) |
-| GLSL `ShaderStage3D` (`liquidChrome`, `volumetricAurora`, `flutedGlass`, `causticsField`, `sdfMetaballs`, `particleRibbon`) | **JSON** (`model3d` with `assembly3d: &quot;ShaderStage3D&quot;`) + Studio Palette |
+| GLSL `ShaderStage3D` (`liquidChrome`, `volumetricAurora`, `flutedGlass`, `causticsField`, `sdfMetaballs`, `particleRibbon`, or `custom` GLSL) | **JSON** (`model3d` with `assembly3d: &quot;ShaderStage3D&quot;` + `customFragmentShader`) + Studio Palette |
+| Dynamic widgets (`cardChrome: &quot;none&quot;`, `revealStartSec`/`revealDurationSec`/`itemColors`) &amp; Detach to Layers | **JSON** + Inspector (`Detach Widget to Editable Layers`) |
 | Shareable watch links (`/watch/:id`) &amp; URL-to-brand extraction | HUMAN in Studio (`Share` / `From URL`) |
 | Starter templates | HUMAN claims them; you author originals instead |
 | Next-gen showcases `m2-next-gen-showcase-16x9` (2D) and `alien-3d-next-gen-swarm-16x9` (3D), and the four `alien-3d-*` fixtures | HUMAN claims them from the templates list. Fixtures are for testing and export, not finished films |

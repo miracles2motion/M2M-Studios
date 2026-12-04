@@ -1,6 +1,6 @@
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.09.61** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.62** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -44,7 +44,9 @@ can keep editing everything visually afterwards.
 - Animated numbers that actually count: formatted money (`$100,000+`),
   percentages, `51M+`, plus a real ticking **CountdownTimer** (days/hours/min/sec).
 - Data widgets: growing bars, sparklines, process flows, chat sequences,
-  before/after wipes, code-diff windows, bento grids, device frames, odometers.
+  before/after wipes, code-diff windows, bento grids, device frames, odometers
+  — with `cardChrome: "none"` frameless mode, `revealStartSec`/`revealDurationSec`/`itemStaggerSec`,
+  `itemColors`, and one-click **Detach to Editable Layers**.
 - Vector artwork: 26 primitives (rounded rectangles, pills, stars, blobs,
   arrows, speech bubbles…) with solid/gradient fills, strokes, trim/dash
   animation — grouped into cards, pills, badges and UI components.
@@ -52,8 +54,8 @@ can keep editing everything visually afterwards.
   dolly-zoom — varied across beats like a real edit.
 - Camera depth, 3D background worlds, deterministic GLSL `ShaderStage3D`
   presets (`liquidChrome`, `volumetricAurora`, `flutedGlass`, `causticsField`,
-  `sdfMetaballs`, `particleRibbon`), and rigged 2D/3D characters (including
-  2-bone `ikTargets`) are available where appropriate. Foreground 3D supports
+  `sdfMetaballs`, `particleRibbon`, or `"custom"` with `customFragmentShader`),
+  and rigged 2D/3D characters (including 2-bone `ikTargets`) are available where appropriate. Foreground 3D supports
   bounded procedural primitives,
   validated face decals and deterministic voxel swarms, plus real GLBs supplied
   by the human. Legacy catalog presets, 3D-text/widget lookalikes and arbitrary
