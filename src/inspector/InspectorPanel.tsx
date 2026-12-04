@@ -31,6 +31,7 @@ import {
 } from '../ops/safeZoneEngine';
 import { BACKGROUND_PRESETS_BY_FAMILY } from '../stage/StageBackgroundRenderer';
 import { getDefaultWidgetData, WIDGET_FIELD_CONFIG } from '../stage/widgets/MotionWidgets';
+import { decomposeWidgetToLayers } from '../stage/widgets/widgetDecompose';
 import { useStudioStore } from '../store/studioStore';
 import { HexColorField } from '../shell/HexColorField';
 import {
@@ -1168,16 +1169,93 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                           value={selectedLayer.cardChrome ?? 'glass'}
                           onChange={(e) =>
                             updateSelectedLayer('Changed widget card chrome', {
-                              cardChrome: e.target.value as 'glass' | 'solid' | 'minimal',
+                              cardChrome: e.target.value as 'glass' | 'solid' | 'minimal' | 'none',
                             })
                           }
                         >
                           <option value="glass">Liquid Glass</option>
                           <option value="solid">Solid Card</option>
                           <option value="minimal">Borderless</option>
+                          <option value="none">Frameless (No Card)</option>
                         </select>
                       </div>
                     </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+                      <label className="m2m-label">Reveal Start (s)
+                        <input
+                          className="m2m-input"
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          max={30}
+                          value={selectedLayer.widgetData?.revealStartSec ?? 0}
+                          onChange={(e) =>
+                            updateSelectedLayer('Adjusted widget reveal start', {
+                              widgetData: { ...(selectedLayer.widgetData ?? {}), revealStartSec: Math.max(0, Number(e.target.value) || 0) },
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="m2m-label">Reveal Dur (s)
+                        <input
+                          className="m2m-input"
+                          type="number"
+                          step="0.1"
+                          min={0.1}
+                          max={15}
+                          placeholder="auto"
+                          value={selectedLayer.widgetData?.revealDurationSec ?? ''}
+                          onChange={(e) =>
+                            updateSelectedLayer('Adjusted widget reveal duration', {
+                              widgetData: {
+                                ...(selectedLayer.widgetData ?? {}),
+                                revealDurationSec: e.target.value === '' ? undefined : Math.max(0.1, Number(e.target.value) || 0.8),
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="m2m-label">Stagger (s)
+                        <input
+                          className="m2m-input"
+                          type="number"
+                          step="0.05"
+                          min={0}
+                          max={2}
+                          value={selectedLayer.widgetData?.itemStaggerSec ?? 0.14}
+                          onChange={(e) =>
+                            updateSelectedLayer('Adjusted widget item stagger', {
+                              widgetData: { ...(selectedLayer.widgetData ?? {}), itemStaggerSec: Math.max(0, Math.min(2, Number(e.target.value) || 0)) },
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      style={{ width: '100%', justifyContent: 'center', fontSize: '11.5px', fontWeight: 700 }}
+                      onClick={() => {
+                        const expanded = decomposeWidgetToLayers(selectedLayer);
+                        if (expanded.length <= 1) return;
+                        mutateDoc('detach_widget_layers', `Detached "${selectedLayer.name}" into ${expanded.length} editable layers`, (d) => ({
+                          ...d,
+                          beats: d.beats.map((b) =>
+                            b.id === selectedBeat.id
+                              ? {
+                                  ...b,
+                                  layers: b.layers.flatMap((l) => (l.id === selectedLayer.id ? expanded : [l])),
+                                }
+                              : b
+                          ),
+                        }));
+                        selectLayer(expanded[1]?.id ?? expanded[0].id);
+                      }}
+                    >
+                      Detach Widget to Editable Layers
+                    </button>
 
                     <div>
                       <label className="m2m-label">Card Header Title (Optional)</label>

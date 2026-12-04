@@ -989,12 +989,19 @@ function paintWidgetLayerCanvas(
   const accent = layer.colorTone === 'custom' && layer.customColor ? layer.customColor : palette.fgAccent;
   const accent2 = palette.fgAccent2;
   const trackBg = palette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(11,13,20,0.08)';
-  const eased = easeOutQuint(clamp(localProgress * 1.35, 0, 1));
+  const revStart = layer.widgetData?.revealStartSec ?? 0;
+  const revDur = layer.widgetData?.revealDurationSec;
+  const widgetProg =
+    revDur !== undefined
+      ? clamp((localTimeSec - revStart) / Math.max(0.1, revDur), 0, 1)
+      : clamp(Math.max(0, localProgress - (revStart > 0 ? revStart * 0.15 : 0)) * 1.35, 0, 1);
+  const eased = easeOutQuint(widgetProg);
   const spring = clamp(springEval(localTimeSec, { stiffness: 210, damping: 18 }), 0, 1.12);
 
-  const isMinimal = (layer.cardChrome ?? 'glass') === 'minimal';
-  const padX = isMinimal ? mu * 1.2 : mu * 2.8;
-  const padY = isMinimal ? mu * 1.2 * hMul : mu * 2.5 * hMul;
+  const isFrameless = (layer.cardChrome ?? 'glass') === 'none';
+  const isMinimal = (layer.cardChrome ?? 'glass') === 'minimal' || isFrameless;
+  const padX = isFrameless ? 0 : isMinimal ? mu * 1.2 : mu * 2.8;
+  const padY = isFrameless ? 0 : isMinimal ? mu * 1.2 * hMul : mu * 2.5 * hMul;
   const radius = mu * (isLandscapeCanvas ? 2.3 : 2.8);
   const innerW = Math.max(32, bw - padX * 2);
 

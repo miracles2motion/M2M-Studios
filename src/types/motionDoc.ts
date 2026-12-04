@@ -533,6 +533,10 @@ export const widgetDataSchema = z.object({
   secondaryText: z.string().max(180).optional(),
   items: z.array(z.string().max(160)).max(12).optional(),
   values: z.array(z.number()).max(64).optional(),
+  itemColors: z.array(z.string().max(40)).max(12).optional(),
+  revealStartSec: z.number().min(0).max(30).optional(),
+  revealDurationSec: z.number().min(0.1).max(15).optional(),
+  itemStaggerSec: z.number().min(0).max(2).optional(),
 });
 export type WidgetData = z.infer<typeof widgetDataSchema>;
 
@@ -654,7 +658,7 @@ export const stageLayerSchema = z.object({
   scale: z.number().min(0.25).max(3.5).default(1),
   rotationDeg: z.number().min(-180).max(180).default(0),
   opacity: z.number().min(0).max(1).default(1),
-  cardChrome: z.enum(['glass', 'solid', 'minimal']).default('glass'),
+  cardChrome: z.enum(['glass', 'solid', 'minimal', 'none']).default('glass'),
   entrance: layerEntranceSchema.default('wordBlurRise'),
   easing: layerEasingSchema.default('auto'),
   entranceDurationSec: z.number().min(0.1).max(3.5).default(0.55),

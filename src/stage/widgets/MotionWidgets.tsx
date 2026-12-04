@@ -114,7 +114,9 @@ export const WIDGET_FIELD_CONFIG: Record<Exclude<CardWidgetKind, 'none'>, Widget
   },
 };
 
-export function getDefaultWidgetData(kind: CardWidgetKind): Required<WidgetData> {
+export function getDefaultWidgetData(
+  kind: CardWidgetKind
+): Pick<Required<WidgetData>, 'primaryText' | 'secondaryText' | 'items' | 'values'> {
   switch (kind) {
     case 'DualRailEasing':
       return { primaryText: 'Spring Physics', secondaryText: 'Linear', items: [], values: [] };
@@ -221,7 +223,7 @@ interface MotionWidgetProps {
   kind: CardWidgetKind;
   title?: string;
   widgetData?: WidgetData;
-  cardChrome?: 'glass' | 'solid' | 'minimal';
+  cardChrome?: 'glass' | 'solid' | 'minimal' | 'none';
   heightScale?: number;
   customAccent?: string;
   localProgress: number; // 0..1 across beat
@@ -271,7 +273,12 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const isWideCard = isLandscapeCanvas && widthPct >= 34;
   const vDensity = isLandscapeCanvas ? 0.8 : 1.0;
 
-  const p = clamp(localProgress * 1.35, 0, 1);
+  const revStart = widgetData?.revealStartSec ?? 0;
+  const revDur = widgetData?.revealDurationSec;
+  const p =
+    revDur !== undefined
+      ? clamp((localTimeSec - revStart) / Math.max(0.1, revDur), 0, 1)
+      : clamp(Math.max(0, localProgress - (revStart > 0 ? revStart * 0.15 : 0)) * 1.35, 0, 1);
   const eased = easeOutQuint(p);
   const spring = clamp(springEval(localTimeSec, { stiffness: 210, damping: 18 }), 0, 1.12);
   const accent = customAccent || palette.fgAccent;
@@ -283,14 +290,14 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const baseFontPx = Math.max(10.5, mu * (isLandscapeCanvas ? 2.55 : 2.85));
 
   const shellStyle: React.CSSProperties =
-    cardChrome === 'minimal'
+    cardChrome === 'minimal' || cardChrome === 'none'
       ? {
           width: '100%',
           maxWidth: '100%',
           boxSizing: 'border-box',
           overflow: 'hidden',
           overflowWrap: 'break-word',
-          padding: `${mu * 1.2 * hMul}px`,
+          padding: cardChrome === 'none' ? '0px' : `${mu * 1.2 * hMul}px`,
           color: palette.fgPrimary,
           fontSize: `${baseFontPx}px`,
           fontFamily: bodyFontFamily,
