@@ -42,6 +42,14 @@ describe('highlight bar thinner than the text it sits on (reported: $100,000+ cr
     expect(repairMotionDoc(once.doc).notes).toEqual([]);
   });
 
+  it('an outlined highlight behind the text (the reported screenshot) is flagged and repaired the same way', () => {
+    const doc = docWith([headline(), bar({ fillMode: 'outline' })]);
+    expect(highlightFlags(doc)).toHaveLength(1);
+    const { doc: fixed } = repairMotionDoc(doc);
+    expect(fixed.beats[0].layers.find((l) => l.id === 'b3-prize-bg')!.heightScale).toBeGreaterThan(1);
+    expect(highlightFlags(fixed)).toHaveLength(0);
+  });
+
   it('an underline below the text is not a backing bar and is left alone', () => {
     const underline = bar({ id: 'underline', y: 50 + 9, heightScale: 0.2 });
     const doc = docWith([headline(), underline]);
