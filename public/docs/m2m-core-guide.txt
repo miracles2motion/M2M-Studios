@@ -1,5 +1,5 @@
-M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.41
-Guide version: v0.08.41 · /version.json is optional hash verification, not an AI source · State this version first.
+M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.08.42
+Guide version: v0.08.42 · /version.json is optional hash verification, not an AI source · State this version first.
 ========================================================================
 M2M Studio is a browser motion-graphics studio. A film is ONE MotionDoc JSON
 object: beats (scenes) holding layers on a 100x100 stage.
@@ -51,9 +51,8 @@ related parts. Kinds: text, metric, widget, shape, vector, logo, model3d, rig_an
   ocean.calm, space.nebula. Scene params go in params.
 - Primitive3D: primitiveShape (roundedCube, sphere, cylinder, coin, torus,
   capsule, plane, phone). Up to six decals.
-- deform3d (plane shape only): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3),
-  anchor (bottom, top, left, right). The anchored edge stays still; use for flags and banners.
-  Other shapes ignore it.
+- deform3d (plane and Extrude3D): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3),
+  anchor (bottom, top, left, right). The anchored edge stays still. Deform turns toon ink off. Other shapes ignore it.
 - VoxelSwarm3D: 1 to 300 particles (standard tier).
 - Extrude3D (closed SVG path), Lathe3D, Tube3D, CSG3D (one boolean of fixed shapes).
 - CustomGlb: only a real GLB the human uploaded. Never invent model bytes.
@@ -92,4 +91,4 @@ SELF-CHECK BEFORE RETURNING
 [ ] 3D stays within the modes above; no retired assemblies or invented model data.
 Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
 Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
-END OF CORE GUIDE · Guide version: v0.08.41 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.08.42 · Missing this line = stale copy, re-fetch.

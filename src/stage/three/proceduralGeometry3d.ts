@@ -87,10 +87,43 @@ function assertBudget(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /**
+ * Swaps the second and third corner of every triangle. Handles indexed and non-indexed geometry. (ExtrudeGeometry is
+ * non-indexed; the earlier code only handled the indexed case, so Extrude3D faces were inside out.)
+ */
+export function reverseTriangleWinding(geometry: THREE.BufferGeometry): void {
+  const index = geometry.getIndex();
+  if (index) {
+    const array = index.array;
+    for (let i = 0; i < array.length; i += 3) {
+      const tmp = array[i + 1];
+      array[i + 1] = array[i + 2];
+      array[i + 2] = tmp;
+    }
+    index.needsUpdate = true;
+    return;
+  }
+  for (const name of Object.keys(geometry.attributes)) {
+    const attr = geometry.getAttribute(name) as THREE.BufferAttribute;
+    const size = attr.itemSize;
+    const array = attr.array as Float32Array;
+    for (let t = 0; t + 2 < attr.count; t += 3) {
+      for (let k = 0; k < size; k++) {
+        const i1 = (t + 1) * size + k;
+        const i2 = (t + 2) * size + k;
+        const tmp = array[i1];
+        array[i1] = array[i2];
+        array[i2] = tmp;
+      }
+    }
+    attr.needsUpdate = true;
+  }
+}
+
+/**
  * Extrude a closed, filled SVG path. SVG's downward y-axis is flipped so the artwork reads upright
  * in 3D. Bevel is proportional to depth and only applied when the depth is large enough to show it.
  */
-export function buildExtrudeGeometry(pathData: string, depth: number, segments: number, finish: GeometryFinish = fitGeometryToUnitBox): THREE.BufferGeometry {
+export function buildExtrudeGeometry(pathData: string, depth: number, segments: number, finish: GeometryFinish = fitGeometryToUnitBox, capSubdivision = false): THREE.BufferGeometry {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg"><path d="${pathData.replace(/"/g, '')}"/></svg>`;
   const parsed = new SVGLoader().parse(svg);
   const shapes = parsed.paths.flatMap((path) => path.toShapes());
@@ -109,17 +142,72 @@ export function buildExtrudeGeometry(pathData: string, depth: number, segments: 
   });
   geometry.scale(1, -1, 1);
   // Flipping one axis reverses triangle winding; restore it so the front faces stay outward.
-  const index = geometry.getIndex();
-  if (index) {
-    const array = index.array;
-    for (let i = 0; i < array.length; i += 3) {
-      const tmp = array[i + 1];
-      array[i + 1] = array[i + 2];
-      array[i + 2] = tmp;
-    }
-    index.needsUpdate = true;
-  }
+  reverseTriangleWinding(geometry);
+  if (capSubdivision) subdivideCaps(geometry);
   return assertBudget(finish(geometry));
+}
+
+/* ---------- World engine Phase H (3): cap subdivision for Extrude3D deform ----------
+ * ExtrudeGeometry triangulates each flat cap from its outline only, so a bend has no interior vertices to move.
+ * Midpoint-splitting the cap triangles gives interior vertices. The split is uniform, so neighbouring cap triangles
+ * still share their edge points. The level is the largest 0..3 whose cap triangle count stays within the budget.
+ */
+export const CAP_SUBDIVISION = { maxLevel: 3, triBudget: 8000 } as const;
+
+interface Corner { p: number[]; n: number[]; uv: number[] }
+
+function midpoint(a: Corner, b: Corner): Corner {
+  const avg = (x: number[], y: number[]) => x.map((v, i) => (v + y[i]) / 2);
+  return { p: avg(a.p, b.p), n: a.n, uv: avg(a.uv, b.uv) };
+}
+
+/** Splits every flat cap triangle (all three normals on ±z) by midpoints. Non-indexed input, group 0 = caps. */
+export function subdivideCaps(geometry: THREE.BufferGeometry, triBudget: number = CAP_SUBDIVISION.triBudget): THREE.BufferGeometry {
+  const pos = geometry.getAttribute('position');
+  const nor = geometry.getAttribute('normal');
+  const uv = geometry.getAttribute('uv');
+  if (geometry.getIndex() || !pos || !nor || !uv) throw new Error('subdivideCaps expects non-indexed geometry with normals and uvs.');
+  const corner = (i: number): Corner => ({
+    p: [pos.getX(i), pos.getY(i), pos.getZ(i)],
+    n: [nor.getX(i), nor.getY(i), nor.getZ(i)],
+    uv: [uv.getX(i), uv.getY(i)],
+  });
+  const isCapCorner = (i: number) => Math.abs(Math.abs(nor.getZ(i)) - 1) < 1e-4;
+  const caps: Corner[][] = [];
+  const sides: Corner[][] = [];
+  for (let t = 0; t + 2 < pos.count; t += 3) {
+    const tri = [corner(t), corner(t + 1), corner(t + 2)];
+    (isCapCorner(t) && isCapCorner(t + 1) && isCapCorner(t + 2) ? caps : sides).push(tri);
+  }
+  let level = 0;
+  while (level < CAP_SUBDIVISION.maxLevel && caps.length * 4 ** (level + 1) <= triBudget) level++;
+  let split = caps;
+  for (let k = 0; k < level; k++) {
+    const next: Corner[][] = [];
+    for (const [a, b, c] of split) {
+      const ab = midpoint(a, b), bc = midpoint(b, c), ca = midpoint(c, a);
+      next.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+    }
+    split = next;
+  }
+  const flat = [...split, ...sides];
+  const count = flat.length * 3;
+  const P = new Float32Array(count * 3), N = new Float32Array(count * 3), U = new Float32Array(count * 2);
+  let v = 0;
+  for (const tri of flat) {
+    for (const c of tri) {
+      P.set(c.p, v * 3); N.set(c.n, v * 3); U.set(c.uv, v * 2); v++;
+    }
+  }
+  geometry.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  geometry.clearGroups();
+  const capVerts = split.length * 3;
+  geometry.addGroup(0, capVerts, 0);
+  geometry.addGroup(capVerts, count - capVerts, 1);
+  geometry.computeBoundingBox();
+  return geometry;
 }
 
 /** Revolve a radius/height profile around the Y axis. Points run from bottom to top. */
@@ -159,13 +247,13 @@ export function buildTubeGeometry(points: readonly TubePoint[], radius: number, 
 }
 
 /** One entry point for every geometry spec. Throws with a human-readable reason on bad input. */
-export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: { finish?: GeometryFinish } = {}): THREE.BufferGeometry {
+export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: { finish?: GeometryFinish; capSubdivision?: boolean } = {}): THREE.BufferGeometry {
   const finish = options.finish ?? fitGeometryToUnitBox;
   const segments = Math.min(96, Math.max(8, Math.round(spec.geometrySegments ?? 32)));
   switch (spec.assembly3d) {
     case 'Extrude3D':
       if (!spec.geometryPathData) throw new Error('Extrude3D needs geometryPathData.');
-      return buildExtrudeGeometry(spec.geometryPathData, spec.extrudeDepth ?? 0.25, segments, finish);
+      return buildExtrudeGeometry(spec.geometryPathData, spec.extrudeDepth ?? 0.25, segments, finish, options.capSubdivision === true);
     case 'Lathe3D':
       if (!spec.latheProfile) throw new Error('Lathe3D needs latheProfile points.');
       return buildLatheGeometry(spec.latheProfile, segments, finish);

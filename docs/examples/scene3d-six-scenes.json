@@ -1,0 +1,273 @@
+{
+  "title": "Six scenes, one film",
+  "format": {
+    "aspectRatio": "16:9"
+  },
+  "audio": {
+    "bpm": 120
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "durationSec": 3,
+      "layers": [
+        {
+          "id": "b1-scene",
+          "kind": "model3d",
+          "assembly3d": "Scene3D",
+          "scene": "forest.dawn",
+          "params": {
+            "seed": 1,
+            "pines": 160,
+            "bushes": 60,
+            "wind": 0.4,
+            "season": "autumn"
+          },
+          "layerRole": "background",
+          "x": 50,
+          "y": 50,
+          "widthPct": 96
+        },
+        {
+          "id": "b1-title",
+          "kind": "text",
+          "text": "forest.dawn",
+          "textRole": "title",
+          "x": 50,
+          "y": 16,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 4.6
+        },
+        {
+          "id": "b1-cap",
+          "kind": "text",
+          "text": "Forest at dawn, autumn light.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 84,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.6
+        }
+      ]
+    },
+    {
+      "id": "beat-2",
+      "role": "premise",
+      "durationSec": 3,
+      "layers": [
+        {
+          "id": "b2-scene",
+          "kind": "model3d",
+          "assembly3d": "Scene3D",
+          "scene": "city.night",
+          "params": {
+            "seed": 42,
+            "density": 0.5,
+            "lit": 0.4
+          },
+          "layerRole": "background",
+          "x": 50,
+          "y": 50,
+          "widthPct": 96
+        },
+        {
+          "id": "b2-title",
+          "kind": "text",
+          "text": "city.night",
+          "textRole": "title",
+          "x": 50,
+          "y": 16,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 4.6
+        },
+        {
+          "id": "b2-cap",
+          "kind": "text",
+          "text": "City at night, lit windows.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 84,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.6
+        }
+      ]
+    },
+    {
+      "id": "beat-3",
+      "role": "mechanism",
+      "durationSec": 3,
+      "layers": [
+        {
+          "id": "b3-scene",
+          "kind": "model3d",
+          "assembly3d": "Scene3D",
+          "scene": "desert.noon",
+          "params": {
+            "seed": 3,
+            "density": 0.6
+          },
+          "layerRole": "background",
+          "x": 50,
+          "y": 50,
+          "widthPct": 96
+        },
+        {
+          "id": "b3-title",
+          "kind": "text",
+          "text": "desert.noon",
+          "textRole": "title",
+          "x": 50,
+          "y": 16,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 4.6
+        },
+        {
+          "id": "b3-cap",
+          "kind": "text",
+          "text": "Desert at noon, hard light.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 84,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.6
+        }
+      ]
+    },
+    {
+      "id": "beat-4",
+      "role": "rule",
+      "durationSec": 3,
+      "layers": [
+        {
+          "id": "b4-scene",
+          "kind": "model3d",
+          "assembly3d": "Scene3D",
+          "scene": "alpine.dusk",
+          "params": {
+            "seed": 3,
+            "density": 0.6
+          },
+          "layerRole": "background",
+          "x": 50,
+          "y": 50,
+          "widthPct": 96
+        },
+        {
+          "id": "b4-title",
+          "kind": "text",
+          "text": "alpine.dusk",
+          "textRole": "title",
+          "x": 50,
+          "y": 16,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 4.6
+        },
+        {
+          "id": "b4-cap",
+          "kind": "text",
+          "text": "Alpine ridges at dusk.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 84,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.6
+        }
+      ]
+    },
+    {
+      "id": "beat-5",
+      "role": "consequence",
+      "durationSec": 3,
+      "layers": [
+        {
+          "id": "b5-scene",
+          "kind": "model3d",
+          "assembly3d": "Scene3D",
+          "scene": "ocean.calm",
+          "params": {
+            "seed": 3,
+            "density": 0.5
+          },
+          "layerRole": "background",
+          "x": 50,
+          "y": 50,
+          "widthPct": 96
+        },
+        {
+          "id": "b5-title",
+          "kind": "text",
+          "text": "ocean.calm",
+          "textRole": "title",
+          "x": 50,
+          "y": 16,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 4.6
+        },
+        {
+          "id": "b5-cap",
+          "kind": "text",
+          "text": "Ocean, calm water.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 84,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.6
+        }
+      ]
+    },
+    {
+      "id": "beat-6",
+      "role": "cta",
+      "durationSec": 3,
+      "layers": [
+        {
+          "id": "b6-scene",
+          "kind": "model3d",
+          "assembly3d": "Scene3D",
+          "scene": "space.nebula",
+          "params": {
+            "seed": 3,
+            "density": 0.6
+          },
+          "layerRole": "background",
+          "x": 50,
+          "y": 50,
+          "widthPct": 96
+        },
+        {
+          "id": "b6-title",
+          "kind": "text",
+          "text": "space.nebula",
+          "textRole": "title",
+          "x": 50,
+          "y": 16,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 4.6
+        },
+        {
+          "id": "b6-cap",
+          "kind": "text",
+          "text": "Space, a nebula and stars.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 84,
+          "widthPct": 80,
+          "align": "center",
+          "fontSizeMu": 2.6
+        }
+      ]
+    }
+  ]
+}

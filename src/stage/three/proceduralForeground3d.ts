@@ -407,6 +407,9 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   const pivot = new THREE.Group();
   pivot.name = 'procedural-foreground-pivot';
   root.add(pivot);
+  // Deform applies to plane panels and Extrude3D layers. When it is on, toon ink is skipped: the ink hull is a
+  // separate ShaderMaterial that the bend does not reach, so it would sit in the wrong place.
+  let deformApplied = false;
   if (layer.assembly3d === 'Primitive3D') {
     const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius);
     const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
@@ -415,6 +418,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
       ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
       : null;
     if (deform) root.userData.update = (timeSec: number) => deform.update(timeSec);
+    deformApplied = deform !== null;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
     mesh.receiveShadow = layer.castShadow3d;
@@ -445,19 +449,27 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     // The schema rejects bad input at parse time; this guard covers direct API callers only.
     let geometry: THREE.BufferGeometry;
     try {
-      geometry = buildProceduralGeometry(geometrySpecFor(layer), { finish: frame ? applySharedFrame(frame) : undefined });
+      const deformExtrude = layer.assembly3d === 'Extrude3D' && isDeformActive(layer.deform3d);
+      geometry = buildProceduralGeometry(geometrySpecFor(layer), { finish: frame ? applySharedFrame(frame) : undefined, capSubdivision: deformExtrude });
     } catch (error) {
       root.userData.geometryError = error instanceof Error ? error.message : String(error);
       return root;
     }
-    const mesh = new THREE.Mesh(geometry, createPrimitiveSurfaceMaterial(layer, silhouetteState));
+    const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
+    // World engine Phase H: deform on Extrude3D, after cap subdivision (see buildExtrudeGeometry).
+    const deform = layer.assembly3d === 'Extrude3D' && isDeformActive(layer.deform3d)
+      ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
+      : null;
+    if (deform) root.userData.update = (timeSec: number) => deform.update(timeSec);
+    deformApplied = deform !== null;
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
     mesh.receiveShadow = layer.castShadow3d;
     pivot.add(mesh);
     root.userData.proceduralKind = layer.assembly3d;
   }
   // Phase C: toonInk and anime add an ink outline to every toon-shaded mesh in the pivot (both Stage and Export).
-  if (layer.material3d === 'toonInk' || layer.material3d === 'anime') addToonOutlines(pivot);
+  if ((layer.material3d === 'toonInk' || layer.material3d === 'anime') && !deformApplied) addToonOutlines(pivot);
   return root;
 }
 

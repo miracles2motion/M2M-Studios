@@ -30,7 +30,7 @@ function anchoredEdge(anchor: (typeof ANCHORS)[number]): Array<[number, number]>
 describe('deform3d schema', () => {
   it('the core guide names the deform fields and their ranges', () => {
     const guide = fs.readFileSync(path.resolve(__dirname, '../../public/docs/m2m-core-guide.txt'), 'utf8');
-    expect(guide).toContain('deform3d (plane shape only)');
+    expect(guide).toContain('deform3d (plane and Extrude3D)');
     for (const f of ['bend', 'cup', 'twist', 'windStrength', 'windSpeed', 'anchor']) expect(guide).toContain(f);
     expect(guide).toContain('windSpeed (0.2 to 3)');
     expect(guide).toContain('bottom, top, left, right');
@@ -93,7 +93,7 @@ describe('deform shader patch', () => {
   it('adds the normal and vertex offset, and declares the uniforms', () => {
     const out = patchDeformVertex(chunks);
     expect(out).toContain('transformed.z += dfDz(position);');
-    expect(out).toContain('objectNormal = dfNormal(position);');
+    expect(out).toContain('objectNormal = dfNormal(position, objectNormal);');
     for (const u of ['uDfBend', 'uDfCup', 'uDfTwist', 'uDfWind', 'uDfSpeed', 'uDfAnchor', 'uDfTime', 'uDfMin', 'uDfSize']) {
       expect(out).toContain(`uniform`);
       expect(out).toContain(u);
