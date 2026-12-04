@@ -338,6 +338,9 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       doc = applyVectorCommand(doc, { operation: operation.slice(7) as VectorCommand['operation'], layerIds: targetIds, options });
     } else if (operation === 'patchProject') {
       doc = mergeProperties(doc, (reportSiblingKeys(options, notes, 'project'), parsePatch(projectPatchSchema, normalizeProjectPatchDialect(resolvePatchArgument(options), notes), notes, 'project')));
+    } else if (operation === 'setBrief') {
+      // The creative brief lives on the project, not the film. The rail applies the statement (modelBrief.ts); the film is unchanged here.
+      notes?.push('setBrief updates the creative brief, not the film. The brief is applied separately.');
     } else if (operation === 'rejectCurrentAudio') {
       doc.audio.usageHistory = [...(doc.audio.usageHistory ?? []), { ...(doc.audio.openverseMusicUrl ? { url: doc.audio.openverseMusicUrl } : { preset: doc.audio.musicBed }), rejected: true }].slice(-80);
     } else if (operation === 'patchBeat') {
@@ -515,7 +518,7 @@ export interface BeatScopeFilterResult {
 
 const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent']);
 const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose']);
-const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig']);
+const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig', 'setBrief']);
 
 /**
  * Plan-first enforcement (owner directive 2026-12-02): during an

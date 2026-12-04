@@ -1,40 +1,23 @@
 import { creativeBriefSchema, type CreativeBrief, type MotionDoc } from '../types/motionDoc';
-import { hashSeed, skillForKind } from './designDealers';
+import { CREATIVE_SKILLS, hashSeed, packForBrief, skillForKind, type CreativeSkillPack } from './designDealers';
 import { lintCopy } from './copyLint';
 
 /**
- * Phase 6 — Creative Brief artifact: subject classification, locked tokens
- * honoring brand origin, ban list + positive rules. The agent spends tokens;
- * the executor maps or rejects off-brief values with a readable reason.
+ * Creative brief artifact: palette, type, style, ban list and positive rules for one film.
+ *
+ * Nothing here reads the owner's words to choose a style. A new brief starts on the general
+ * pack. The model then states its own subject, skill pack and visual plan with a `setBrief`
+ * statement, which `applyModelBrief` applies (see modelBrief.ts). Authored brand kits are kept.
  */
-
-const KIND_KEYWORDS: [string, string[]][] = [
-  ['explainer', ['api', 'app ', 'software', 'code', 'coding', 'data', 'server', 'database', 'explain', 'what is', 'how does', 'newbie', 'beginner', 'guide', 'tutorial', 'intro to']],
-  ['healthcare', ['clinic', 'health', 'doctor', 'patient', 'dental', 'therapy', 'hospital', 'care home']],
-  ['craft', ['ceramic', 'pottery', 'handmade', 'hand-built', 'artisan', 'kiln', 'glaze', 'weaver', 'woodwork']],
-  ['agriculture', ['farm', 'agricultur', 'crop', 'soil', 'harvest', 'livestock', 'seed']],
-  ['memorial', ['memorial', 'remembrance', 'in memory', 'funeral', 'cemetery', 'tribute', 'war dead']],
-  ['finance', ['financ', 'bank', 'invest', 'budget', 'savings', 'loan', 'pension', 'money']],
-  ['music', ['music', 'concert', 'album', 'band', 'festival', 'song', 'choir', 'orchestra']],
-  ['education', ['school', 'learn', 'course', 'lesson', 'student', 'teach', 'tutorial']],
-];
-
-export function classifySubjectKind(text: string): string {
-  const haystack = text.toLowerCase();
-  let best = 'general'; let bestHits = 0;
-  for (const [kind, words] of KIND_KEYWORDS) {
-    const hits = words.filter((word) => haystack.includes(word)).length;
-    if (hits > bestHits) { bestHits = hits; best = kind; }
-  }
-  return best;
-}
 
 const DEFAULT_BAN_LIST = ['buckle up', "let's dive in", 'game-changer', "in today's fast-paced world", 'unlock the power', 'revolutionize', 'stay tuned', 'amazing new features'];
 
-/**
- * Draft a brief from project facts. Authored brand (user/template/imported)
- * is preserved exactly; only applicationDefault brands take the dealt palette.
- */
+export interface ModelBriefStatement { subject?: string; skillPack?: string; visualPlan?: string }
+
+function briefIsAuthored(doc: MotionDoc): boolean {
+  return doc.brandKit.origin === 'user' || doc.brandKit.origin === 'template' || doc.brandKit.origin === 'imported';
+}
+
 /** Dominant paints of an already-built doc (backdrops excluded) so a late-drafted brief never recolors existing work. */
 export function deriveDocPalette(doc: MotionDoc): { accent: string; secondary: string } | null {
   const counts = new Map<string, number>();
@@ -47,28 +30,24 @@ export function deriveDocPalette(doc: MotionDoc): { accent: string; secondary: s
   return ranked.length ? { accent: ranked[0], secondary: ranked[1] ?? ranked[0] } : null;
 }
 
-export function draftCreativeBrief(doc: MotionDoc, ownerText = '', entropy = ''): CreativeBrief {
-  const subjectText = `${doc.title} ${ownerText} ${doc.beats.map((beat) => beat.headline ?? '').join(' ')}`;
-  const kind = classifySubjectKind(subjectText);
-  const pack = skillForKind(kind);
-  const authored = doc.brandKit.origin === 'user' || doc.brandKit.origin === 'template' || doc.brandKit.origin === 'imported';
-  const docPalette = !authored && doc.beats.some((beat) => beat.layers.length) ? deriveDocPalette(doc) : null;
-  // Foundation audit §5: the seed used to be hash(title + kind) only, so every
-  // user asking the same question on an untitled canvas received the identical
-  // deal — same palette, shells, backgrounds, moments. Callers pass per-project
-  // entropy (the project ID) so identical prompts deal differently across
-  // projects while staying fully deterministic inside one project.
-  const seed = hashSeed(`${doc.title}:${kind}:${entropy}`) % 100000;
+/** Palette for a pack. An authored brand kit wins, then an existing film's dominant paints, then a seeded variant. */
+export function dealPalette(doc: MotionDoc, pack: CreativeSkillPack, seed: number): CreativeBrief['palette'] {
+  if (briefIsAuthored(doc)) {
+    return { accent: doc.brandKit.accent, secondary: doc.brandKit.secondary, ink: doc.brandKit.inkDark, paper: doc.brandKit.paperWarm, stage: doc.brandKit.stageDark };
+  }
+  const docPalette = doc.beats.some((beat) => beat.layers.length) ? deriveDocPalette(doc) : null;
+  if (docPalette) return { ...pack.palette, accent: docPalette.accent, secondary: docPalette.secondary, ink: doc.brandKit.inkDark, paper: doc.brandKit.paperWarm, stage: doc.brandKit.stageDark };
   const variants = pack.paletteVariants?.length ? pack.paletteVariants : [pack.palette];
-  const palette = authored
-    ? { accent: doc.brandKit.accent, secondary: doc.brandKit.secondary, ink: doc.brandKit.inkDark, paper: doc.brandKit.paperWarm, stage: doc.brandKit.stageDark }
-    : docPalette
-      ? { ...pack.palette, accent: docPalette.accent, secondary: docPalette.secondary, ink: doc.brandKit.inkDark, paper: doc.brandKit.paperWarm, stage: doc.brandKit.stageDark }
-      : variants[seed % variants.length];
+  return { ...variants[seed % variants.length] };
+}
+
+function buildBrief(doc: MotionDoc, pack: CreativeSkillPack, seed: number, stated: { subject: string; visualThesis: string }, subjectText: string): CreativeBrief {
+  const palette = dealPalette(doc, pack, seed);
   return creativeBriefSchema.parse({
-    subjectKind: kind,
+    subjectKind: pack.kinds[0] ?? 'general',
+    subject: stated.subject,
     audience: '',
-    visualThesis: `${pack.id} treatment for ${kind}: ${pack.positiveRules[0] ?? 'One idea per beat.'}`,
+    visualThesis: stated.visualThesis,
     skillPackId: pack.id,
     palette,
     backgroundFamily: pack.backgroundFamilies[0],
@@ -77,6 +56,43 @@ export function draftCreativeBrief(doc: MotionDoc, ownerText = '', entropy = '')
     seed,
     mascot: dealBriefMascot(subjectText, palette, doc.title),
     banList: DEFAULT_BAN_LIST,
+    positiveRules: pack.positiveRules,
+    updatedAt: Date.now(),
+  });
+}
+
+/** A new brief on the general pack. The subject and visual plan stay empty until the model states them. */
+export function draftCreativeBrief(doc: MotionDoc, ownerText = '', entropy = ''): CreativeBrief {
+  const subjectText = `${doc.title} ${ownerText} ${doc.beats.map((beat) => beat.headline ?? '').join(' ')}`;
+  const seed = hashSeed(`${doc.title}:general:${entropy}`) % 100000;
+  return buildBrief(doc, skillForKind('general'), seed, { subject: '', visualThesis: '' }, subjectText);
+}
+
+/**
+ * Apply the model's own brief statement. An unknown skill pack is reported and the current style kept,
+ * never silently replaced. A new pack re-deals the palette, type, background and rules from that pack.
+ */
+export function applyModelBrief(brief: CreativeBrief, doc: MotionDoc, statement: ModelBriefStatement, notes: string[]): CreativeBrief {
+  let pack = packForBrief(brief);
+  let packChanged = false;
+  if (statement.skillPack) {
+    const chosen = CREATIVE_SKILLS.find((candidate) => candidate.id === statement.skillPack);
+    if (!chosen) notes.push(`Skill pack "${statement.skillPack}" is not one of ${CREATIVE_SKILLS.map((candidate) => candidate.id).join(', ')}. Kept ${brief.skillPackId || 'the general style'}.`);
+    else if (chosen.id !== brief.skillPackId) { pack = chosen; packChanged = true; }
+  }
+  const subject = (statement.subject ?? brief.subject).slice(0, 160);
+  const visualThesis = (statement.visualPlan ?? brief.visualThesis).slice(0, 500);
+  if (!packChanged) return creativeBriefSchema.parse({ ...brief, subject, visualThesis, updatedAt: Date.now() });
+  return creativeBriefSchema.parse({
+    ...brief,
+    subjectKind: pack.kinds[0] ?? brief.subjectKind,
+    subject,
+    visualThesis,
+    skillPackId: pack.id,
+    palette: dealPalette(doc, pack, brief.seed),
+    backgroundFamily: pack.backgroundFamilies[0] ?? brief.backgroundFamily,
+    typePairing: pack.typePairing,
+    illustrationStyle: pack.illustrationStyle,
     positiveRules: pack.positiveRules,
     updatedAt: Date.now(),
   });
@@ -102,7 +118,9 @@ export function formatCreativeBrief(brief: CreativeBrief): string {
   return [
     `CREATIVE BRIEF (locked design system — spend these tokens, do not invent new ones): subject=${brief.subjectKind}, skill pack=${brief.skillPackId || 'general'}, illustration style=${brief.illustrationStyle}, background family=${brief.backgroundFamily}.`,
     `Palette tokens: accent ${brief.palette.accent}, secondary ${brief.palette.secondary}, ink ${brief.palette.ink}, paper ${brief.palette.paper}, stage ${brief.palette.stage}. Type: display — ${brief.typePairing.display}; body — ${brief.typePairing.body}.`,
-    `Visual thesis: ${brief.visualThesis}`,
+    ...(brief.subject
+      ? [`Film subject: ${brief.subject}. Visual plan: ${brief.visualThesis}.`]
+      : [`Brief first: StudioEdit("setBrief", [], "{\\"subject\\":\\"…\\",\\"visualPlan\\":\\"…\\",\\"skillPack\\":\\"<${CREATIVE_SKILLS.map((pack) => pack.id).join('|')}>\\"}"). Omit skillPack to keep the style.`]),
     `Positive rules: ${brief.positiveRules.join(' ')}`,
     `Copy ban list (never use): ${brief.banList.join('; ')}. One concrete idea per beat; name real actions, objects and numbers.`,
     ...(brief.mascot ? [`Mascot (cast by owner request): ${brief.mascot.name} (body ${brief.mascot.body}, belly ${brief.mascot.belly}, accent ${brief.mascot.accent}). Prefer a rig: StudioEdit setRig with rigId soft-character (dimension 2d or 3d) and VARY pose/clip per beat (poses idle|wave|celebrate|point|hold|lookUp; clips sway|wave-loop|nod); setRigPose re-poses in place. Legacy setMascot (2D blob compound) remains available. Never introduce a mascot the owner did not ask for.`] : []),
