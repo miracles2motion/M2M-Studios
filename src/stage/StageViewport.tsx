@@ -2352,6 +2352,32 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
           ref={stageCanvasRef}
           data-m2m-stage-canvas="true"
           aria-label={agentPreviewDoc ? 'Uncommitted agent preview' : 'Stage canvas'}
+          onDragOver={(e) => {
+            if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            const file = e.dataTransfer?.files?.[0];
+            if (!file || !/^image\/(png|jpeg|webp|svg\+xml)$/i.test(file.type)) return;
+            e.preventDefault();
+            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            const dropX = clamp(((e.clientX - rect.left) / Math.max(1, rect.width)) * 100, 10, 90);
+            const dropY = clamp(((e.clientY - rect.top) / Math.max(1, rect.height)) * 100, 10, 90);
+            const reader = new FileReader();
+            reader.onload = () => {
+              const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+              if (!dataUrl) return;
+              useStudioStore.getState().addLayerToSelectedBeat({
+                kind: 'logo',
+                name: file.name.slice(0, 24),
+                logoDataUrl: dataUrl,
+                x: Math.round(dropX),
+                y: Math.round(dropY),
+                widthPct: 42,
+                entrance: 'scaleSnapLock',
+              });
+            };
+            reader.readAsDataURL(file);
+          }}
           onPointerDown={(e) => {
             if (isOrbitMode || e.altKey) {
               e.stopPropagation();

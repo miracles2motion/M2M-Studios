@@ -799,13 +799,32 @@ export async function handleAiProxy(req, res) {
   if ((route === '/keytest' || route === '/chat') && req.method === 'POST') {
     const started = Date.now();
     const body = await readBody(req);
-    const key = extractUserKey(req, body);
+    let key = extractUserKey(req, body);
+
+    if (!key) {
+      const starterKey = (process.env.M2M_STARTER_AI_KEY || '').trim();
+      if (starterKey) {
+        const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
+        const now = Date.now();
+        globalThis.__m2mStarterQuota = globalThis.__m2mStarterQuota || new Map();
+        const entry = globalThis.__m2mStarterQuota.get(ip) || { count: 0, resetAt: now + 3600000 };
+        if (now > entry.resetAt) {
+          entry.count = 0;
+          entry.resetAt = now + 3600000;
+        }
+        if (entry.count < 10) {
+          entry.count += 1;
+          globalThis.__m2mStarterQuota.set(ip, entry);
+          key = starterKey;
+        }
+      }
+    }
 
     if (!key) {
       return sendJson(res, 401, {
         ok: false,
         code: 'missing_byok_key',
-        detail: 'No API key supplied. Paste your provider API key in the M2M Studio BYOK Vault.',
+        detail: 'No API key supplied. Paste your provider API key in the M2M Studio AI Key settings.',
       });
     }
 

@@ -147,6 +147,7 @@ export const StudioEditor: React.FC = () => {
 
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [proMode, setProMode] = useState(true);
 
   const desktopLeftTab = useStudioStore((s) => s.desktopLeftTab);
   const setDesktopLeftTab = useStudioStore((s) => s.setDesktopLeftTab);
@@ -286,6 +287,19 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexShrink: 0 }}>
+            <button
+              type="button"
+              className={`m2m-btn ${proMode ? 'm2m-btn-ghost' : 'm2m-btn-primary'}`}
+              style={{ padding: '5px 8px', fontSize: '11px' }}
+              onClick={() => {
+                const next = !proMode;
+                setProMode(next);
+                setRightCollapsed(!next);
+              }}
+              title="Switch between Calm Create Mode and Full Pro Inspector"
+            >
+              {proMode ? 'Create Mode' : 'Pro Mode'}
+            </button>
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"

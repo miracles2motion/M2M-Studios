@@ -336,7 +336,7 @@ export const LandingPage: React.FC = () => {
                 value={quickPrompt}
                 onChange={(e) => setQuickPrompt(e.target.value)}
                 rows={2}
-                placeholder="Describe the story, pacing, 3D metaphor, or product reveal you want to direct..."
+                placeholder="Describe a video, drop a screenshot, or paste a product URL (https://...)..."
                 style={{
                   width: '100%',
                   resize: 'vertical',

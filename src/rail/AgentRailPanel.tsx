@@ -1264,6 +1264,35 @@ export const AgentRailPanel: React.FC = () => {
   const planAwaiting = plan ? awaitingBeat(plan) : undefined;
   const planStuck = plan?.beats.find((beat) => beat.status === 'needs-change');
   const showPlanPanel = Boolean(plan && plan.status !== 'rejected' && plan.status !== 'superseded');
+  const fromUrl = async () => {
+    const rawUrl = window.prompt('Paste a product or brand URL (https://...) to extract colors & copy:');
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl.trim())) return;
+    setStatusLabel('Extracting brand from URL…');
+    try {
+      const res = await fetch('/api/ai/brand-extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: rawUrl.trim() }),
+      });
+      const data = await res.json();
+      if (data?.ok && data.brand) {
+        const b = data.brand as { name?: string; tagline?: string; themeColor?: string; headings?: string[] };
+        state().mutateDoc('url_brand_extract', `Imported brand context from ${rawUrl.trim()}`, (d) => ({
+          ...d,
+          title: b.name || d.title,
+          brandKit: {
+            ...d.brandKit,
+            name: b.name || d.brandKit.name,
+            accent: /^#[0-9a-f]{6}$/i.test(b.themeColor ?? '') ? b.themeColor! : d.brandKit.accent,
+          },
+        }));
+        const summaryPrompt = `Create a 4-beat launch film for ${b.name || rawUrl.trim()}. Tagline: ${b.tagline || ''}. Key points: ${(b.headings ?? []).join('; ')}`;
+        await draftPlan(summaryPrompt);
+      }
+    } catch {
+      setStatusLabel('');
+    }
+  };
 
   return <div className="m2m-agent-rail">
     <input ref={videoRef} type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={referenceUpload} />
@@ -1274,7 +1303,7 @@ export const AgentRailPanel: React.FC = () => {
       <button type="button" className={buildMode === 'auto' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'auto'} onClick={() => switchBuildMode('auto')}>Auto</button>
       <small>{buildMode === 'manual' ? 'Plan first — I stop after each beat for your approval.' : 'Plan first — then I build every beat back-to-back, one at a time.'}</small>
     </div>
-    <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void draftPlan(prompt.trim() || `Draft a film plan about ${activeProject.doc.title}`)}><Clapperboard size={12} />Plan Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Directions</button></div>
+    <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void draftPlan(prompt.trim() || `Draft a film plan about ${activeProject.doc.title}`)}><Clapperboard size={12} />Plan Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void fromUrl()}><Wand2 size={12} />From URL</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Style Ideas</button></div>
     {(isStreaming || statusLabel) && <div className="m2m-agent-status" role="status"><span>{statusLabel || 'Working…'}</span>{isStreaming && <button className="m2m-btn" type="button" onClick={() => stop()}><Square size={10} />Stop</button>}</div>}
     {showPlanPanel && plan && <section className="m2m-agent-plan" aria-label="Implementation plan">
       <button type="button" className="m2m-agent-plan-head" aria-expanded={planExpanded} onClick={() => setPlanExpanded((value) => !value)} title={planExpanded ? 'Minimise the plan' : 'Expand the plan'}>
