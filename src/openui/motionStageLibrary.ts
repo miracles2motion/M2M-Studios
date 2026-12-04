@@ -1001,7 +1001,7 @@ export interface OpenUICompileResult {
  * targetIds, options), and bare quotes inside that JSON payload are escaped.
  * Canonical code passes through byte-identical.
  */
-export function healEditBatchStringEscapes(input: string): string {
+export function healEditBatchStringEscapes(input: string, notes?: string[]): string {
   const starts = [...input.matchAll(/StudioEdit\s*\(/g)].map((match) => match.index ?? 0);
   if (!starts.length) return input;
   const escapeBareQuotes = (content: string): string => {
@@ -1050,7 +1050,19 @@ export function healEditBatchStringEscapes(input: string): string {
     const optionsEndQuote = beforeClose.lastIndexOf('"');
     if (optionsEndQuote <= optionsStart) { out += segment; continue; }
     const content = beforeClose.slice(optionsStart + 1, optionsEndQuote);
-    out += beforeClose.slice(0, optionsStart + 1) + escapeBareQuotes(content) + beforeClose.slice(optionsEndQuote) + close[0] + trailing;
+    // A fourth argument (the model put expectedBeatCount on the call) makes the parser fail the whole batch.
+    // Drop the excess argument, keep the StudioEdit call's own ")", and report the removal. The text after this
+    // call's ")" (a following root line, when this is the last statement) is kept.
+    const tail = beforeClose.slice(optionsEndQuote + 1);
+    const extra = tail.match(/^\s*,\s*([^),\]\n]*?)\s*(\)|$)/);
+    const callClose = extra?.[2] === ')';
+    if (extra) {
+      const op = core.match(/^\s*\S+\s*=\s*StudioEdit\s*\(\s*"([^"]*)"/)?.[1] ?? 'StudioEdit';
+      notes?.push(`${op}: extra argument ${extra[1] || '?'} was removed. To avoid this, pass three arguments: operation, targets, options JSON.`);
+    }
+    const rest = extra ? tail.slice(extra[0].length) : tail;
+    const optionsPart = beforeClose.slice(0, optionsStart + 1) + escapeBareQuotes(content) + beforeClose.slice(optionsEndQuote, optionsEndQuote + 1) + (callClose ? ')' : '') + (extra ? rest : tail);
+    out += optionsPart + close[0] + trailing;
   }
   return out;
 }
@@ -1079,7 +1091,8 @@ function compileOpenUILangToDocUnsafe(opts: {
 
   if (/(?:^|\n)\s*root\s*=\s*EditBatch\s*\(/.test(code)) {
     assertReferencesResolved(code);
-    const healedCode = healEditBatchStringEscapes(code);
+    const arityNotes: string[] = [];
+    const healedCode = healEditBatchStringEscapes(code, arityNotes);
     let parsed = createParser(motionStageJsonSchema, 'EditBatch').parse(healedCode);
     if ((!parsed.root || parsed.root.typeName !== 'EditBatch' || parsed.meta.errors.length) && healedCode !== code) {
       const original = createParser(motionStageJsonSchema, 'EditBatch').parse(code);
@@ -1088,13 +1101,13 @@ function compileOpenUILangToDocUnsafe(opts: {
     if (!parsed.root || parsed.root.typeName !== 'EditBatch' || parsed.meta.errors.length) throw new Error(parsed.meta.errors.map((error) => error.message).join('; ') || 'Incomplete edit batch.');
     const edits = Array.isArray(parsed.root.props.edits) ? parsed.root.props.edits : [];
     if (edits.some((edit) => !isElementNode(edit))) throw new Error('An edit operation reference is unresolved.');
-    const autoHealed: string[] = healedCode !== code ? ['EditBatch string escapes'] : [];
+    const autoHealed: string[] = healedCode !== code ? ['EditBatch string escapes', ...arityNotes] : [];
     const operations: StudioEditRequest[] = edits.filter(isElementNode).map((edit) => {
       // F4 (export 9, entry 0): heal model JSON syntax slips in options
       // (doubled quotes, trailing commas, truncated tails) instead of
       // discarding an otherwise valid batch for one stray character.
       const parsedOptions = edit.props.options ? parseStudioEditOptions(String(edit.props.options)) : { options: {}, healed: false };
-      if (parsedOptions.healed) autoHealed.push(String(edit.props.operation));
+      if (parsedOptions.healed) autoHealed.push(parsedOptions.strayClosers ? `${String(edit.props.operation)}: removed ${parsedOptions.strayClosers} stray closing brace(s) before a sibling key. To avoid this, close each object once.` : String(edit.props.operation));
       return { operation: edit.typeName === 'VectorEdit' ? `vector:${edit.props.operation}` : String(edit.props.operation), targetIds: (edit.typeName === 'VectorEdit' ? edit.props.layerIds : edit.props.targetIds) as string[], options: parsedOptions.options };
     });
     // Plan-first scope: filter ahead-of-plan operations in app code before
@@ -1109,7 +1122,9 @@ function compileOpenUILangToDocUnsafe(opts: {
       filteredAheadOps = scoped.filtered.map((item) => `${item.operation}: ${item.reason}`);
     }
     const expected = (opts.beatScope || opts.ignoreModelExpectedBeatCount) ? opts.expectedBeatCount : (opts.expectedBeatCount ?? (typeof parsed.root.props.expectedBeatCount === 'number' ? parsed.root.props.expectedBeatCount : undefined));
-    const doc = applyStudioEdits(opts.baseDoc, scopedOperations, expected);
+    const aliasNotes: string[] = [];
+    const doc = applyStudioEdits(opts.baseDoc, scopedOperations, expected, aliasNotes);
+    autoHealed.push(...aliasNotes);
     return { ok: true, mergedSource: docToOpenUILang(doc), doc, qa: lintMotionDoc(doc), parseResult: parsed, telemetry: { validStatements: parsed.meta.statementCount, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [], autoHealed, rejectedOps: [], reasoningCharsStripped, ...(filteredAheadOps ? { filteredAheadOps } : {}) } };
   }
 

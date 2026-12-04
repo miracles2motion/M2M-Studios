@@ -80,12 +80,12 @@ float dfDz(vec3 p) {
     + uDfTwist * A * 0.35 * s * hv
     + uDfWind * A * 0.12 * h2 * sin(uDfTime * uDfSpeed * 2.0 + hv * 3.0 + s * 2.0);
 }
-vec3 dfNormal(vec3 p) {
+vec3 dfNormal(vec3 p, vec3 n) {
   float e = max(uDfSize.x, uDfSize.y) * 0.01;
   float d0 = dfDz(p);
   float gx = (dfDz(p + vec3(e, 0.0, 0.0)) - d0) / e;
   float gy = (dfDz(p + vec3(0.0, e, 0.0)) - d0) / e;
-  return normalize(vec3(-gx, -gy, 1.0));
+  return normalize(n - vec3(gx * n.z, gy * n.z, 0.0));
 }
 `;
 
@@ -95,7 +95,7 @@ export function patchDeformVertex(src: string): string {
   for (const chunk of need) if (!src.includes(chunk)) throw new Error(`deform3d: shader chunk ${chunk} not found`);
   return src
     .replace('#include <common>', `#include <common>\n${DEFORM_GLSL}`)
-    .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  objectNormal = dfNormal(position);')
+    .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  objectNormal = dfNormal(position, objectNormal);')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed.z += dfDz(position);');
 }
 

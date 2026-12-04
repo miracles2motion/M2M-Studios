@@ -137,12 +137,14 @@ describe('Lossless canonical state and scoped property edits', () => {
     activate(project(before)); const id = state().beginAgentStageStream()!;
     expect(state().commitAgentStageStream('patch', 'Do not delete any artwork', after, id).status).toBe('pending-confirmation'); expect(state().activeProject!.doc).toEqual(before);
   });
-  it('rejects lock changes, locked layer reparenting and unknown patch fields', () => {
+  it('rejects lock changes and locked layer reparenting; reports unknown patch fields', () => {
     const before = document([layer('locked', { locked: true })]);
     expect(() => applyStudioEdits(before, [{ operation: 'patchLayer', targetIds: ['locked'], options: { patch: { x: 66 } } }])).toThrow(/locked/);
     const moved = { ...before, beats: [{ ...before.beats[0], layers: [] }, { ...before.beats[0], id: 'other', layers: before.beats[0].layers }] };
     expect(() => assertDocumentLocks(before, moved)).toThrow(/locked/);
-    expect(() => applyStudioEdits(before, [{ operation: 'patchProject', targetIds: [], options: { patch: { imaginarySetting: true } } }])).toThrow(/Unsupported/);
+    const reported: string[] = [];
+    expect(applyStudioEdits(before, [{ operation: 'patchProject', targetIds: [], options: { patch: { imaginarySetting: true } } }], undefined, reported).title).toBe(before.title);
+    expect(reported.join(' ')).toMatch(/imaginarySetting.*was ignored/);
     expect(applyStudioEdits(before, [{ operation: 'patchLayer', targetIds: ['locked'], options: { patch: { locked: false } } }]).beats[0].layers[0].locked).toBe(false);
   });
   it('rejects incomplete references, invalid required arguments and wrong final beat counts', () => {

@@ -1,7 +1,7 @@
 /**
  * World engine Phase H: the jellyfish example (docs/examples/jellyfish-foliage-bpm.json). A backlit Lathe3D bell
- * with a beat-locked emissive pulse and a film-time float. Tentacles are not in the example: each procedural layer
- * is centred and fit-scaled on its own, so separate tube layers cannot form a ring (engine limit, reported).
+ * with a beat-locked emissive pulse and a film-time float. Six Tube3D tentacles share the bell's frameId, so they hang
+ * as a ring around it (World engine Phase H, shared frame).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -36,8 +36,15 @@ describe('jellyfish example', () => {
     expect(bell?.spinSpeed).toBe(0);
   });
 
-  it('documents the tentacle limit in the example text is not needed; the limit is in the guide', () => {
+  it('puts the bell and six tentacles in one shared frame', () => {
+    const layers = importProjectJson(text).doc.beats[0].layers;
+    const tentacles = layers.filter((l) => l.assembly3d === 'Tube3D');
+    expect(tentacles).toHaveLength(6);
+    for (const l of [...tentacles, layers.find((l) => l.id === 'b1-bell')!]) expect(l.frameId).toBe('jelly');
+  });
+
+  it('the core guide documents frameId', () => {
     const guide = fs.readFileSync(path.resolve(__dirname, '../../public/docs/m2m-core-guide.txt'), 'utf8');
-    expect(guide).toContain('centred and scaled to fit on its own');
+    expect(guide).toContain('same `frameId` share one centre and scale');
   });
 });

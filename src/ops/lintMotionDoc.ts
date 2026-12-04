@@ -4,6 +4,7 @@ import { resolveAccessibleStagePalette } from '../stage/stageContrast';
 import { auditBeatSafeZone, measureLayerSafeBox } from './safeZoneEngine';
 import { normalizeMotionDoc, resolvePixelDimensions, validateComponentInstances, autoLayoutShrinkReport, type AspectRatio, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { sanitizeNarrationLine } from './narrationIntegrity';
+import { findThinHighlights } from './highlightFit';
 import { assertDocumentLocks } from '../ai/changeReceipt';
 
 export function estimateLayerBoxPct(layer: StageLayer, aspectRatio: AspectRatio): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
@@ -33,6 +34,19 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
   const dimensions = resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier);
   if (dimensions.width % 2 || dimensions.height % 2) { checks.push({ id: 'even-pixels', severity: 'error', category: 'format', message: 'H.264 export dimensions must be even integers.' }); penalty += 25; }
   else checks.push({ id: 'even-pixels', severity: 'pass', category: 'format', message: `${dimensions.width}x${dimensions.height} (${doc.format.aspectRatio}, ${doc.format.fps}fps) H.264 even-pixel verified.` });
+  // highlightBlock used as a backing bar, thinner than the text it covers (the reported "$100,000+ crossed by a line").
+  for (const hit of findThinHighlights(doc)) {
+    const fix = hit.reachable
+      ? `Set heightScale to ${hit.neededScale} or more, or let Fix N issues do it.`
+      : `Use a smaller fontSizeMu, or split the text over two beats.`;
+    checks.push({
+      id: `highlight-${hit.beatId}-${hit.barId}`,
+      severity: 'warn',
+      category: 'spatial',
+      beatId: hit.beatId,
+      message: `[${hit.beatId} / ${hit.barId}] highlight bar is ${hit.barPx} px tall, thinner than the text it sits on ("${hit.text}", ${hit.textPx} px). What was done: nothing yet. How to fix: ${fix}`,
+    });
+  }
   // Blueprint R1: a container that had to shrink its children to fit is reported, so the owner sees it.
   for (const shrink of autoLayoutShrinkReport(raw)) { checks.push({ id: 'auto-layout-shrink', severity: 'warn', category: 'spatial', message: `Auto-layout container \"${shrink.containerName}\" shrank its children to fit. Shorten their text or give the container more width or height.`, beatId: shrink.beatId }); penalty += 5; }
   // Blueprint R3: a component instance that cannot expand is dropped at normalisation; report why.

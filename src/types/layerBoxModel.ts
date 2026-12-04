@@ -11,6 +11,14 @@
  */
 import type { StageLayer } from './motionDoc';
 
+/**
+ * Native height of a generic shape (highlightBlock and the other filled shapes), in mu (= min(W, H) / 100).
+ * heightScale multiplies this. Stage and the box model both read it, so the preview and export agree.
+ */
+export const SHAPE_NATIVE_MU = 14.5;
+/** heightScale range used by the box model and by Stage for shapes. */
+export const HEIGHT_SCALE_RANGE = { min: 0.1, max: 3.0 } as const;
+
 export interface UnscaledBoxPx {
   widthPx: number;
   heightPx: number;
@@ -74,7 +82,7 @@ export function unscaledLayerBoxPx(layer: StageLayer, W: number, H: number): Uns
       widthPx = orbPx;
       heightPx = orbPx;
     } else {
-      heightPx = 14.5 * mu * hScale;
+      heightPx = SHAPE_NATIVE_MU * mu * hScale;
     }
   }
 

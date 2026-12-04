@@ -32,6 +32,7 @@ import {
 } from '../audio/liveStudioAudioPlayer';
 import { computeVoiceClipSignature } from '../audio/voiceCatalog';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
+import { HEIGHT_SCALE_RANGE, SHAPE_NATIVE_MU } from '../types/layerBoxModel';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import {
   auditBeatSafeZone,
@@ -1103,7 +1104,7 @@ export function StageLayerVisual({
 
   if (layer.kind === 'shape') {
     const sk = layer.shapeKind ?? 'pillLine';
-    const hMul = clamp(layer.heightScale ?? 1, 0.1, 2.8);
+    const hMul = clamp(layer.heightScale ?? 1, HEIGHT_SCALE_RANGE.min, HEIGHT_SCALE_RANGE.max);
     if (sk === 'pillLine') {
       return (
         <div
@@ -1166,7 +1167,7 @@ export function StageLayerVisual({
       <div
         style={{
           width: '100%',
-          minHeight: `${mu * 14 * hMul}px`,
+          minHeight: `${mu * SHAPE_NATIVE_MU * hMul}px`,
           borderRadius: `${mu * 2.4}px`,
           background:
             layer.fillMode === 'solid'

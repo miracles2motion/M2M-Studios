@@ -1,5 +1,6 @@
 import type { CreativeBrief, MotionDoc } from '../types/motionDoc';
 import { lintCopy } from './copyLint';
+import { healLayout } from './valueAliases';
 
 /**
  * Phase 6 — deterministic design dealers + Creative Skills.
@@ -249,7 +250,7 @@ export function formatDealtGuidance(brief: CreativeBrief, doc: MotionDoc): strin
     const shell = dealCompositionShell(brief, beat.role, index);
     const moment = dealMoment(brief, beat.role, index);
     const momentText = moment.modifier ? `${moment.kind} (modifier ${moment.modifier} on ${moment.channel})` : moment.kind === 'morph' ? 'path morph (morphProgress keys)' : `${moment.kind} (${moment.channel} keys, ${moment.easing})`;
-    return `- Beat ${index + 1} (${beat.role}): shell "${shell}"; illustration: grouped ${brief.illustrationStyle} compound (main motif + accent + bound label, one groupId); moment: ${momentText} via setMotionKeyframes/setMotionModifiers on the main art layer.`;
+    return `- Beat ${index + 1} (${beat.role}): shell "${shell}" (write layout ${healLayout(shell).value}); illustration: grouped ${brief.illustrationStyle} compound (main motif + accent + bound label, one groupId); moment: ${momentText} via setMotionKeyframes/setMotionModifiers on the main art layer.`;
   });
   return [
     'DEALT DESIGN (engine-dealt from the Creative Brief — use this system by default, not only when asked):',

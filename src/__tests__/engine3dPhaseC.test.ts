@@ -73,7 +73,7 @@ describe('Phase C: toon look', () => {
 
   it('Stage and Export build toon meshes from one shared builder (static check)', () => {
     for (const file of ['src/stage/three/ThreeVolumetricStage.tsx', 'src/export/videoExportEngine.ts']) {
-      expect(readFileSync(file, 'utf8')).toContain('buildProceduralForegroundGroup(layer, silState)');
+      expect(readFileSync(file, 'utf8')).toContain('buildProceduralForegroundGroup(layer, silState, frame)');
     }
   });
 

@@ -59,7 +59,7 @@ import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/thre
 import { ORBIT_RADIUS, filmProgressAt, resolveCameraPose, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, grainAlpha, grainOffsetPx, grainTileRgba, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
-import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
+import { buildProceduralForegroundGroup, disposeProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
 import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
@@ -542,7 +542,8 @@ class OffscreenThreeExportRig {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelAt(doc)(timeSec));
       activeIds.add(layer.id);
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
-      const signature = isProcedural ? proceduralForegroundSignature(layer, silState) : '';
+      const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
+      const signature = isProcedural ? proceduralForegroundSignature(layer, silState, frame) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
       const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d].join('|');
 
@@ -553,7 +554,7 @@ class OffscreenThreeExportRig {
           if (entry.group.userData.proceduralKind) disposeProceduralForegroundGroup(entry.group);
         }
         const built = isProcedural
-          ? buildProceduralForegroundGroup(layer, silState)
+          ? buildProceduralForegroundGroup(layer, silState, frame)
           : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
         this.layersGroup.add(built);
         entry = { sig, group: built };

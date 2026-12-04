@@ -207,7 +207,7 @@ describe('Phase A: Asset3D layer integration', () => {
   it('both render paths call buildProceduralForegroundGroup (one shared code path)', () => {
     for (const file of ['src/stage/three/ThreeVolumetricStage.tsx', 'src/export/videoExportEngine.ts']) {
       const src = readFileSync(file, 'utf8');
-      expect(src).toContain('buildProceduralForegroundGroup(layer, silState)');
+      expect(src).toContain('buildProceduralForegroundGroup(layer, silState, frame)');
     }
   });
 
