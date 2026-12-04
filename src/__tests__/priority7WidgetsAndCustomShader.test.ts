@@ -6,6 +6,8 @@ import {
   updateProceduralForegroundGroup,
 } from '../stage/three/proceduralForeground3d';
 import { decomposeWidgetToLayers } from '../stage/widgets/widgetDecompose';
+import { isRetiredAsset } from '../ops/creationPolicy';
+import { importProjectJson } from '../export/projectJson';
 import { motionDocSchema, normalizeMotionDoc, stageLayerSchema } from '../types/motionDoc';
 
 describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () => {
@@ -148,8 +150,11 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
       ],
     });
     const group = buildProceduralForegroundGroup(layer);
+    expect(isRetiredAsset(layer)).toBe(false);
     expect(group.userData.proceduralKind).toBe('Group3D');
     expect(typeof group.userData.update).toBe('function');
     expect(() => updateProceduralForegroundGroup(group, layer, 1.25, { filmTimeSec: 1.25, bpm: 120 })).not.toThrow();
+    const imported = importProjectJson(JSON.stringify({ title: 'Group3D Test', beats: [{ id: 'b1', layers: [layer] }] }));
+    expect(imported.doc.beats[0].layers[0].assembly3d).toBe('Group3D');
   });
 });

@@ -4,7 +4,7 @@ export const RETIRED_WIDGETS = new Set(['ClayDominoChain', 'ExpressiveClayOrb', 
 
 export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'>): boolean {
   return layer.kind === 'model3d'
-    ? !['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'ShaderStage3D'].includes(layer.assembly3d ?? '')
+    ? !['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D'].includes(layer.assembly3d ?? '')
     : layer.kind === 'widget' && RETIRED_WIDGETS.has(layer.widgetKind ?? '');
 }
 
