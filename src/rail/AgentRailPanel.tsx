@@ -18,7 +18,9 @@ import { traceLogoDataUrl } from '../vector/logoDnaEngine';
 import { AI_PROVIDER_PRESETS, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord, type RailEntry } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, isContinueRequest, buildHandoverPacket } from '../ai/continuity';
 import { advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, buildPlanStructureInstruction, formatPlanChecklist, formatPlanForPrompt, isBuildRequest, isCompletePlanRequest, markBeatBuilding, nextPendingBeat, planFromStoryboardCode, planSummaryText, reconcilePlanWithDoc, summarizePlanDiff, tickAwaitingBeat, withBeatStatus, withPlanStatus } from '../ai/implementationPlan';
-import { draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
+import { applyModelBrief, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
+import { extractModelBriefStatement } from '../ai/modelBrief';
+import { REVIEW_SYSTEM_PROMPT, buildReviewInstruction, reviewVerdict } from '../ai/beatReview';
 import { dealMusicBed, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
@@ -400,6 +402,49 @@ export const AgentRailPanel: React.FC = () => {
     return shots.length;
   };
 
+  // Self-check (generic): one render of the committed beat goes back to the model with the owner's request. It either
+  // confirms the beat or returns one revision batch. A revision must touch only that beat, or it is not applied.
+  // Every outcome is logged once, so the flight log shows what the review did.
+  const reviewCommitted = async (g: Generation, text: string, changedLayerIds: string[], mode: 'build' | 'patch', base: StreamOpenUIOutcome, system: string): Promise<void> => {
+    let last = base;
+    const finish = (status: NonNullable<AIFlightEntry['execution']>['status'], message: string, compiled?: OpenUICompileResult, receipt?: AgentChangeReceipt) => {
+      if (!current(g, false)) return;
+      log(g, { ...last, requestId: `${last.requestId}:review` }, system, mode, { status, message: `Review pass: ${message}`, changedFields: receipt?.changedFields, changedLayerIds: receipt?.changedLayerIds }, compiled);
+    };
+    const fresh = state().activeProject;
+    if (!fresh || fresh.id !== g.project.id) return;
+    const beatId = fresh.doc.beats.find((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id)))?.id ?? fresh.doc.beats[0]?.id;
+    if (!beatId) return;
+    let image: string;
+    try {
+      const { renderCanonicalBeatSnapshot } = await import('../export/videoExportEngine');
+      image = (await renderCanonicalBeatSnapshot(fresh.doc, beatId, 0.55)).dataUrl;
+    } catch {
+      finish('failed', 'the beat could not be rendered, so it was not reviewed. The committed change stands.');
+      return;
+    }
+    const brief = fresh.creativeBrief;
+    const reviewSystem = `${buildCoDirectorSystemPrompt({ project: fresh, selectedBeatId: beatId, selectedLayerId: null, userPrompt: text, hasVisionImageAttached: true })}\n\n${REVIEW_SYSTEM_PROMPT}`;
+    setStatusLabel('Reviewing the beat…');
+    const outcome = await request(g, reviewSystem, buildReviewInstruction({ request: text, subject: brief?.subject ?? '', visualPlan: brief?.visualThesis ?? '', beatId }), image, true);
+    last = outcome;
+    if (!outcome.ok) { finish('failed', 'the provider did not answer, so the committed change stands.'); return; }
+    const parsed = parseCoDirectorStream(outcome.rawText);
+    if (reviewVerdict(parsed.openUiCode) === 'ok') { finish('reply', 'the beat matches the request. No change.'); return; }
+    const latest = state().activeProject;
+    if (!latest || latest.id !== g.project.id || !current(g)) return;
+    const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true });
+    if (!compiled.ok || !compiled.doc) {
+      finish('rejected', `the revision was rejected (${compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable'}). The committed change stands.`, compiled);
+      return;
+    }
+    const touchesOther = compiled.doc.beats.length !== latest.doc.beats.length
+      || latest.doc.beats.some((b) => b.id !== beatId && JSON.stringify(b) !== JSON.stringify(compiled.doc!.beats.find((x) => x.id === b.id)));
+    if (touchesOther) { finish('rejected', 'the revision changed other beats, so it was not applied. The committed change stands.', compiled); return; }
+    const receipt = await apply(g, compiled.doc, `Review pass: ${text}`, false, `Review pass revised ${beatId}.`);
+    finish(receipt.status, `revised ${beatId}. ${receipt.message}`, compiled, receipt);
+  };
+
   const run = async (text: string, mode: 'conversation' | 'storyboard' | 'build' = 'conversation', blueprint?: { code: string; count: number }, referenceImage?: string) => {
     // Structural conversation gate (plan §8): enforced here, at the runner's
     // entry, so no UI surface can route a greeting into a provider turn.
@@ -468,6 +513,19 @@ export const AgentRailPanel: React.FC = () => {
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'The provider sent nothing in time. Trying once more.' }, undefined, snapshot);
           setStatusLabel('The provider is slow. Trying once more…');
           outcome = await request(g, system, instruction, image, mode !== 'conversation');
+        }
+        // Creative brief: the model's own setBrief statement changes the brief, never the film.
+        if (outcome.ok && current(g) && /setBrief/.test(outcome.rawText)) {
+          const extracted = extractModelBriefStatement(outcome.rawText);
+          const briefNotes = [...extracted.notes];
+          const before = state().activeProject?.creativeBrief ?? g.project.creativeBrief;
+          if (extracted.statement && before) {
+            const next = applyModelBrief(before, g.project.doc, extracted.statement, briefNotes);
+            state().setCreativeBrief(next);
+            log(g, { ...outcome, requestId: `${outcome.requestId}:brief` }, system, mode === 'build' ? 'build' : 'patch', { status: 'reply', message: `Creative brief set: ${next.subject || 'no subject'}. Style: ${next.skillPackId || 'general'}.${briefNotes.length ? ` ${briefNotes.join(' ')}` : ''}` }, undefined, snapshot);
+          } else if (briefNotes.length) {
+            log(g, { ...outcome, requestId: `${outcome.requestId}:brief` }, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: `Creative brief not changed. ${briefNotes.join(' ')}` }, undefined, snapshot);
+          }
         }
         // F2 (export-failure fixes): a truncated stream is SALVAGED, not discarded.
         // Complete beats already emitted are compiled and committed, the build is
@@ -644,6 +702,11 @@ export const AgentRailPanel: React.FC = () => {
           const totalSecBefore = g.project.doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0);
           const result = await apply(g, finalDoc, text, true, designNote);
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled, snapshot);
+          // Self-check: one review of a committed change (not chunked builds, which continue themselves). A model that cannot take images says so in the log.
+          if (result.status === 'committed' && result.changedLayerIds.length && !g.chunkedRebuild && !chunkCommit) {
+            if (vision()) await reviewCommitted(g, text, result.changedLayerIds, mode === 'build' ? 'build' : 'patch', outcome, system);
+            else log(g, { ...outcome, requestId: `${outcome.requestId}:review` }, system, mode === 'build' ? 'build' : 'patch', { status: 'reply', message: 'Review pass skipped: the selected model does not accept images.' }, undefined, snapshot);
+          }
           // Chunked builds continue themselves: the owner asked for a film, not a first beat.
           const freshProject = state().activeProject;
           const targetBeats = Math.max(expected ?? 0, statedBeats ?? 0, plannedBeatTotal ?? 0, 5);

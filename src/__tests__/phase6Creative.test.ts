@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { briefCopyIssues, classifySubjectKind, draftCreativeBrief, enforceBriefTokens, formatCreativeBrief } from '../ai/creativeBrief';
-import { CREATIVE_SKILLS, dealBackground, dealCompositionShell, dealIllustration, dealMoment, scoreDesign, skillForKind, tokenConformance } from '../ai/designDealers';
+import { applyModelBrief, briefCopyIssues, draftCreativeBrief, enforceBriefTokens, formatCreativeBrief } from '../ai/creativeBrief';
+import { CREATIVE_SKILLS, dealBackground, dealCompositionShell, dealIllustration, dealMoment, scoreDesign, tokenConformance } from '../ai/designDealers';
 import { buildBlindJudgeRequest, judgeFixPolicy, parseJudgeVerdict, runBlindJudge } from '../ai/designJudge';
 import { lintCopy } from '../ai/copyLint';
 import { createCreativeLabFixture } from '../stage/creativeLabFixture';
@@ -18,13 +18,15 @@ const docFor = (title: string) => motionDocSchema.parse({
 });
 
 describe('Phase 6 — Creative Brief & skills', () => {
-  it('classifies the six audit briefs into distinct skill packs with distinct palettes and backgrounds', () => {
+  it('a draft brief never picks a skill pack from the owner words; the model states its pack', () => {
     const briefs = ['accessible community clinic', 'hand-built ceramics', 'agricultural education for farmers', 'quiet memorial tribute', 'financial explainer about savings', 'expressive music announcement concert'];
-    const packs = briefs.map((text) => skillForKind(classifySubjectKind(text)).id);
-    expect(new Set(packs).size).toBe(6);
-    const palettes = new Set(briefs.map((text) => draftCreativeBrief(docFor(text), text).palette.accent));
-    const backgrounds = new Set(briefs.map((text) => draftCreativeBrief(docFor(text), text).backgroundFamily));
-    expect(palettes.size).toBe(6);
+    for (const text of briefs) expect(draftCreativeBrief(docFor(text), text).skillPackId).toBe('general-craft');
+    const packs = CREATIVE_SKILLS.map((pack) => pack.id);
+    const stated = packs.map((id) => applyModelBrief(draftCreativeBrief(docFor('Film')), docFor('Film'), { subject: 'Film', skillPack: id, visualPlan: 'x' }, []));
+    expect(new Set(stated.map((brief) => brief.skillPackId)).size).toBe(packs.length);
+    const palettes = new Set(stated.map((brief) => brief.palette.accent));
+    const backgrounds = new Set(stated.map((brief) => brief.backgroundFamily));
+    expect(palettes.size).toBeGreaterThanOrEqual(6);
     expect(backgrounds.size).toBeGreaterThanOrEqual(3);
     expect(CREATIVE_SKILLS.length).toBeGreaterThanOrEqual(6);
   });
@@ -35,7 +37,7 @@ describe('Phase 6 — Creative Brief & skills', () => {
     const brief = draftCreativeBrief(doc);
     expect(brief.palette.accent).toBe('#123456');
     expect(brief.palette.secondary).toBe('#654321');
-    const dealt = draftCreativeBrief(docFor('community clinic'), 'clinic');
+    const dealt = applyModelBrief(draftCreativeBrief(docFor('community clinic'), 'clinic'), docFor('community clinic'), { skillPack: 'clinic-calm' }, []);
     expect(dealt.skillPackId).toBe('clinic-calm');
     expect(formatCreativeBrief(dealt)).toContain('CREATIVE BRIEF');
   });
@@ -98,11 +100,19 @@ describe('Phase 6 — Token enforcement & Design Verification 2.0', () => {
 });
 
 describe('Phase 6 — Engagement fixes (owner export diagnosis, v0.07.92)', () => {
-  it('classifies tech explainers to the diagram pack, not general', () => {
-    expect(classifySubjectKind("Explain what an API is to a newbie")).toBe('explainer');
+  it('uses the diagram pack only when the model states it, and reports an unknown pack', () => {
     const brief = draftCreativeBrief(docFor("What's an API? A Newbie's Guide"), 'Explain what an API is to a newbie');
-    expect(brief.skillPackId).toBe('explainer-diagram');
-    expect(brief.illustrationStyle).toBe('flat-spot');
+    expect(brief.skillPackId).toBe('general-craft');
+    const notes: string[] = [];
+    const stated = applyModelBrief(brief, docFor('API'), { subject: 'What an API is', skillPack: 'explainer-diagram', visualPlan: 'Boxes and arrows.' }, notes);
+    expect(stated.skillPackId).toBe('explainer-diagram');
+    expect(stated.subjectKind).toBe('explainer');
+    expect(stated.subject).toBe('What an API is');
+    expect(stated.visualThesis).toBe('Boxes and arrows.');
+    expect(notes).toEqual([]);
+    const kept = applyModelBrief(stated, docFor('API'), { skillPack: 'hologram-pack' }, notes);
+    expect(kept.skillPackId).toBe('explainer-diagram');
+    expect(notes.join(' ')).toMatch(/hologram-pack.*is not one of/);
   });
 
   it('a late-drafted brief preserves an existing film palette instead of recoloring it', () => {

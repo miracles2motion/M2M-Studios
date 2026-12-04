@@ -142,6 +142,14 @@ export const CREATIVE_SKILLS: CreativeSkillPack[] = [
   },
 ];
 
+/**
+ * The pack a brief uses. The brief stores the pack the model chose (`skillPackId`);
+ * an unknown or empty id falls back to the general pack. No subject keywords are read here.
+ */
+export function packForBrief(brief: { skillPackId?: string; subjectKind?: string }): CreativeSkillPack {
+  return CREATIVE_SKILLS.find((pack) => pack.id === brief.skillPackId) ?? skillForKind(brief.subjectKind ?? 'general');
+}
+
 export function skillForKind(kind: string): CreativeSkillPack {
   return CREATIVE_SKILLS.find((pack) => pack.kinds.includes(kind)) ?? {
     id: 'general-craft', kinds: ['general'],
@@ -176,7 +184,7 @@ export function dealCompositionShell(brief: CreativeBrief, role: string, beatInd
 
 /** Background dealer: family variation without identity loss (never 3 identical moods in a row). */
 export function dealBackground(brief: CreativeBrief, beatIndex: number, previous: string[] = []): string {
-  const pack = skillForKind(brief.subjectKind);
+  const pack = packForBrief(brief);
   const families = pack.backgroundFamilies.length ? pack.backgroundFamilies : [brief.backgroundFamily];
   const rng = seededRng(hashSeed(`${brief.seed}:bg:${beatIndex}`));
   let pick = families[Math.floor(rng() * families.length)];
@@ -190,7 +198,7 @@ export interface DealtMoment { kind: string; channel?: string; easing?: string; 
 
 /** Moment dealer: one crafted highlight per beat from the Phase 5 motion vocabulary. */
 export function dealMoment(brief: CreativeBrief, role: string, beatIndex: number): DealtMoment {
-  const pack = skillForKind(brief.subjectKind);
+  const pack = packForBrief(brief);
   const rng = seededRng(hashSeed(`${brief.seed}:moment:${role}:${beatIndex}`));
   const kind = pack.moments[Math.floor(rng() * pack.moments.length)] ?? 'pathReveal';
   switch (kind) {
@@ -217,7 +225,7 @@ const STYLE_PAINT: Record<string, { fill: 'solid' | 'none'; strokeWidth: number 
  * the brief's named style — never loose primitive soup. Deterministic per seed.
  */
 export function dealIllustration(brief: CreativeBrief, beatId: string, label: string, beatIndex: number): Record<string, unknown>[] {
-  const pack = skillForKind(brief.subjectKind);
+  const pack = packForBrief(brief);
   const style = STYLE_PAINT[brief.illustrationStyle] ?? STYLE_PAINT['flat-spot'];
   const rng = seededRng(hashSeed(`${brief.seed}:illustration:${beatIndex}`));
   const groupId = `deal-${beatId}`;
@@ -352,7 +360,7 @@ export function applyBackgroundFloor(candidate: MotionDoc, base: MotionDoc, brie
   if (!brief) return { doc: candidate, dealt: null };
   if (!base.beats.every((beat) => !beat.layers.length)) return { doc: candidate, dealt: null };
   if (candidate.background.stageMood !== base.background.stageMood || candidate.background.preset !== base.background.preset) return { doc: candidate, dealt: null };
-  const pack = skillForKind(brief.subjectKind);
+  const pack = packForBrief(brief);
   const families = pack.backgroundFamilies.length ? pack.backgroundFamilies : [brief.backgroundFamily];
   let mood = dealBackground(brief, 0);
   if (mood === candidate.background.stageMood && families.length > 1) mood = families.find((family) => family !== mood) ?? mood;

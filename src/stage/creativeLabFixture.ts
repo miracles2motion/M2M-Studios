@@ -1,4 +1,4 @@
-import { draftCreativeBrief } from '../ai/creativeBrief';
+import { applyModelBrief, draftCreativeBrief } from '../ai/creativeBrief';
 import { dealIllustration, dealMoment } from '../ai/designDealers';
 import { motionDocSchema, type CreativeBrief, type MotionDoc } from '../types/motionDoc';
 
@@ -26,7 +26,8 @@ export function createCreativeLabFixture(): { doc: MotionDoc; brief: CreativeBri
     renderMode: '2dMinimal',
     beats: BEATS.map((beat) => ({ id: beat.id, role: beat.role, displayName: beat.name, durationSec: 5, voiceoverLine: beat.voice, layers: [] })),
   });
-  const brief = draftCreativeBrief(skeleton, 'hand-built ceramics studio film, pottery, kiln, glaze');
+  // The fixture states its brief the way the model does (setBrief), instead of relying on keyword routing.
+  const brief = applyModelBrief(draftCreativeBrief(skeleton), skeleton, { subject: 'Hand-built ceramics studio film: pottery, kiln, glaze', skillPack: 'ceramics-handmade', visualPlan: 'Warm studio light, tactile clay, one idea per beat.' }, []);
   const doc = motionDocSchema.parse({
     ...skeleton,
     brandKit: { ...skeleton.brandKit, origin: 'agent', accent: brief.palette.accent, secondary: brief.palette.secondary },

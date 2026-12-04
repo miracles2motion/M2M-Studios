@@ -1882,6 +1882,8 @@ export const ensureIntentLedger = (ledger: IntentLedger | null | undefined): Int
 /** Phase 6 Creative Brief: the dealt design system the agent spends. Persisted per project. */
 export const creativeBriefSchema = z.object({
   subjectKind: z.string().min(1).max(60).default('general'),
+  // Stated by the model with a setBrief statement (never inferred from keywords).
+  subject: z.string().max(160).default(''),
   audience: z.string().max(200).default(''),
   visualThesis: z.string().max(500).default(''),
   skillPackId: z.string().max(60).default(''),
