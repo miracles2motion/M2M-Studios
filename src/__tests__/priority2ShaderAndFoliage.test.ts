@@ -7,7 +7,10 @@ import {
   updateProceduralForegroundGroup,
 } from '../stage/three/proceduralForeground3d';
 import { buildAsset } from '../engine3d/buildAsset';
-import { stageLayerSchema } from '../types/motionDoc';
+import { buildOceanCalm } from '../engine3d/scenes/presets';
+import { solveTwoBoneIkDeg } from '../stage/three/rigStage3d';
+import { importVectorSvg } from '../vector/svgIO';
+import { motionDocSchema, stageLayerSchema } from '../types/motionDoc';
 
 describe('Priority 2 — GLSL ShaderStage3D & Organic 3D Foliage', () => {
   it('builds and deterministically updates all 6 ShaderStage3D GLSL presets', () => {
@@ -64,5 +67,24 @@ describe('Priority 2 — GLSL ShaderStage3D & Organic 3D Foliage', () => {
     expect(instanced).not.toBeNull();
     // 6-tri curved leaf blade (7 vertices, 18 indices) instead of 20-tri icosahedron
     expect(instanced!.geometry.getIndex()?.count).toBe(18);
+  });
+
+  it('preserves <g> hierarchy as shared groupId in importVectorSvg, solves 2-bone IK, and uses physical water on mid+ tiers', () => {
+    const doc = motionDocSchema.parse({ title: 'SVG Group Test', beats: [{ id: 'b1' }] });
+    const imported = importVectorSvg(
+      '<svg viewBox="0 0 100 100"><g id="badge"><rect x="10" y="10" width="80" height="40" fill="#111"/><circle cx="50" cy="30" r="10" fill="#0ff"/></g></svg>',
+      doc
+    );
+    expect(imported).toHaveLength(2);
+    expect(imported[0].groupId).toBeTruthy();
+    expect(imported[0].groupId).toBe(imported[1].groupId);
+
+    const ik = solveTwoBoneIkDeg(0, 0, 10, 10, 10, 10, 1);
+    expect(Number.isFinite(ik.rootDeg)).toBe(true);
+    expect(Number.isFinite(ik.midDeg)).toBe(true);
+
+    const ocean = buildOceanCalm({ seed: 1, density: 0.5 }, 'mid');
+    const water = ocean.object.getObjectByName('ocean-water') as THREE.Mesh;
+    expect((water.material as THREE.MeshPhysicalMaterial).clearcoat).toBe(1);
   });
 });

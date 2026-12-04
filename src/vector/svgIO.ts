@@ -248,12 +248,14 @@ export function importVectorSvg(source: string, doc: MotionDoc): StageLayer[] {
     });
   };
   const layers: StageLayer[] = [];
+  let groupSeq = 0;
   const walk = (
     node: Element,
     inherited: Record<string, string>,
     parentTransform: string,
     opacity: number,
-    depth: number
+    depth: number,
+    currentGroupId?: string
   ) => {
     if (depth > 16) throw new Error('SVG nesting exceeds the 16-level limit.');
     if (['defs', 'metadata', 'title', 'desc'].includes(node.localName)) return;
@@ -262,7 +264,11 @@ export function importVectorSvg(source: string, doc: MotionDoc): StageLayer[] {
     const transform = `${parentTransform} ${node.getAttribute('transform') ?? ''}`.trim();
     const alpha = opacity * number(node, 'opacity', 1);
     if (node.localName === 'svg' || node.localName === 'g') {
-      for (const child of node.children) walk(child, style, transform, alpha, depth + 1);
+      const nextGroupId =
+        node.localName === 'g'
+          ? currentGroupId ?? `${prefix}-g-${++groupSeq}`
+          : currentGroupId;
+      for (const child of node.children) walk(child, style, transform, alpha, depth + 1, nextGroupId);
       return;
     }
     if (layers.length >= 200) throw new Error('Import at most 200 vector layers at once.');
@@ -327,11 +333,12 @@ export function importVectorSvg(source: string, doc: MotionDoc): StageLayer[] {
         widthPct: 64,
         opacity: alpha,
         entrance: 'none',
+        ...(currentGroupId ? { groupId: currentGroupId } : {}),
         ...init,
       })
     );
   };
-  walk(root, {}, '', 1, 0);
+  walk(root, {}, '', 1, 0, undefined);
   if (!layers.length) throw new Error('No editable vector geometry was found.');
   void doc;
   return layers;

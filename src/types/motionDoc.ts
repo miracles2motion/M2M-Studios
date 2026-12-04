@@ -378,6 +378,14 @@ export const rigInstanceSchema = z.object({
     y: z.number().min(-360).max(360).default(0),
     z: z.number().min(-360).max(360).default(0),
   })).optional(),
+  ikTargets: z.array(z.object({
+    rootJointId: z.string().min(1).max(60),
+    midJointId: z.string().min(1).max(60),
+    endJointId: z.string().min(1).max(60),
+    targetX: z.number().min(-100).max(100),
+    targetY: z.number().min(-100).max(100),
+    poleDir: z.union([z.literal(1), z.literal(-1)]).default(1).optional(),
+  })).max(8).optional(),
 });
 export type RigInstance = z.infer<typeof rigInstanceSchema>;
 

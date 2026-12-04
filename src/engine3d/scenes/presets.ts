@@ -133,7 +133,19 @@ export function buildOceanCalm(input: PresetParams, tier: Tier): SceneBuild {
   const res = PRESET_LIMITS[tier].waterRes;
   const geo = new THREE.PlaneGeometry(AREA * 1.6, AREA * 1.6, res, res);
   geo.rotateX(-Math.PI / 2);
-  const water = new THREE.Mesh(geo, createStudio3DMaterial({ preset: 'glossyVinylToy', colorHex: '#2A8FC7' }));
+  const waterMat =
+    tier === 'low'
+      ? createStudio3DMaterial({ preset: 'glossyVinylToy', colorHex: '#2A8FC7' })
+      : new THREE.MeshPhysicalMaterial({
+          color: '#2A8FC7',
+          roughness: 0.14,
+          metalness: 0.08,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.08,
+          ior: 1.333,
+          reflectivity: 0.9,
+        });
+  const water = new THREE.Mesh(geo, waterMat);
   water.name = 'ocean-water';
   root.add(water);
   const base = Float32Array.from(geo.attributes.position.array as Float32Array);

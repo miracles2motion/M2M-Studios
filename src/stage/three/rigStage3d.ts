@@ -65,13 +65,54 @@ export function buildRigGroup3d(def: RigDefinition, materialPreset: StageLayer['
   return root;
 }
 
-/** Pose the hierarchy at a beat-local time (pose → clip → overrides, supporting 3D X/Y/Z articulation). */
+/** Analytic 2-bone planar IK solver returning world-relative root & mid bend angles (degrees). */
+export function solveTwoBoneIkDeg(
+  rootX: number,
+  rootY: number,
+  l1: number,
+  l2: number,
+  targetX: number,
+  targetY: number,
+  poleDir: 1 | -1 = 1
+): { rootDeg: number; midDeg: number } {
+  const dx = targetX - rootX;
+  const dy = targetY - rootY;
+  const rawDist = Math.hypot(dx, dy);
+  const len1 = Math.max(0.01, l1);
+  const len2 = Math.max(0.01, l2);
+  const dist = Math.max(Math.abs(len1 - len2) + 0.001, Math.min(len1 + len2 - 0.001, rawDist));
+  const cosShoulder = Math.max(-1, Math.min(1, (len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist)));
+  const cosElbow = Math.max(-1, Math.min(1, (len1 * len1 + len2 * len2 - dist * dist) / (2 * len1 * len2)));
+  const baseAngle = Math.atan2(dy, dx);
+  const shoulderOffset = Math.acos(cosShoulder) * poleDir;
+  const elbowBend = (Math.PI - Math.acos(cosElbow)) * poleDir;
+  return {
+    rootDeg: THREE.MathUtils.radToDeg(baseAngle + shoulderOffset),
+    midDeg: THREE.MathUtils.radToDeg(elbowBend),
+  };
+}
+
+/** Pose the hierarchy at a beat-local time (pose → clip → 2-bone IK → overrides, supporting 3D X/Y/Z articulation). */
 export function poseRigGroup3d(group: THREE.Group, def: RigDefinition, layer: StageLayer, timeSec: number): void {
-  const angles = evaluateRigJointAngles(
-    def,
-    { poseId: layer.rig?.poseId, clipId: layer.rig?.clipId, jointAngles: layer.rig?.jointAngles ?? {} },
-    Math.max(0, timeSec - layerStartSec(layer))
-  );
+  const angles = {
+    ...evaluateRigJointAngles(
+      def,
+      { poseId: layer.rig?.poseId, clipId: layer.rig?.clipId, jointAngles: layer.rig?.jointAngles ?? {} },
+      Math.max(0, timeSec - layerStartSec(layer))
+    ),
+  };
+  const jointById = new Map(def.joints.map((j) => [j.id, j]));
+  for (const ik of layer.rig?.ikTargets ?? []) {
+    const rj = jointById.get(ik.rootJointId);
+    const mj = jointById.get(ik.midJointId);
+    const ej = jointById.get(ik.endJointId);
+    if (!rj || !mj || !ej) continue;
+    const l1 = Math.hypot(mj.restX - rj.restX, mj.restY - rj.restY);
+    const l2 = Math.hypot(ej.restX - mj.restX, ej.restY - mj.restY);
+    const solved = solveTwoBoneIkDeg(rj.restX, rj.restY, l1, l2, ik.targetX, ik.targetY, ik.poleDir ?? 1);
+    angles[ik.rootJointId] = solved.rootDeg - (rj.restRotDeg ?? 0);
+    angles[ik.midJointId] = solved.midDeg - (mj.restRotDeg ?? 0);
+  }
   const angles3d = layer.rig?.jointAngles3d;
   for (const joint of def.joints) {
     const object = group.getObjectByName(`joint:${joint.id}`);
