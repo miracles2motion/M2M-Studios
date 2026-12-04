@@ -14,6 +14,28 @@ import { connectorPoseFor, cursorPoseAt } from './primitives';
  * procedural modifiers, path-following motion, parent/child rigs, constraints and path morphs.
  */
 
+export function solveCubicBezierY(x1: number, y1: number, x2: number, y2: number, xTarget: number): number {
+  const x = clamp(xTarget, 0, 1);
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+  const sampleX = (t: number) => ((ax * t + bx) * t + cx) * t;
+  const sampleDX = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+  let t = x;
+  for (let i = 0; i < 6; i++) {
+    const err = sampleX(t) - x;
+    const d = sampleDX(t);
+    if (Math.abs(err) < 1e-5) break;
+    if (Math.abs(d) > 1e-5) t = clamp(t - err / d, 0, 1);
+  }
+  return ((ay * t + by) * t + cy) * t;
+}
+
 export function applyMotionEasing(easing: MotionEasing, u: number, segmentSec = 1): number {
   const t = clamp(u, 0, 1);
   if (easing === 'hold') return t >= 1 ? 1 : 0;
@@ -33,7 +55,10 @@ export function sampleMotionChannel(layer: StageLayer, channel: MotionChannel, t
     const b = keys[i + 1];
     if (timeSec >= a.timeSec && timeSec <= b.timeSec) {
       const span = Math.max(1e-6, b.timeSec - a.timeSec);
-      const eased = applyMotionEasing(a.easing, (timeSec - a.timeSec) / span, span);
+      const u = (timeSec - a.timeSec) / span;
+      const eased = a.bezier
+        ? solveCubicBezierY(a.bezier[0], a.bezier[1], a.bezier[2], a.bezier[3], u)
+        : applyMotionEasing(a.easing, u, span);
       return lerp(a.value, b.value, eased);
     }
   }
@@ -269,7 +294,8 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
   if (layer.parentLayerId && !seen.has(layer.parentLayerId)) {
     const parentBase = siblings.find((candidate) => candidate.id === layer.parentLayerId);
     if (parentBase) {
-      const parent = evaluateMotionLayer(parentBase, time, siblings, nextSeen, stageAspectRatio);
+      const parentTime = Math.max(0, time - (layer.parentFollow?.lagSec ?? 0));
+      const parent = evaluateMotionLayer(parentBase, parentTime, siblings, nextSeen, stageAspectRatio);
       const offsetX = layer.x - parentBase.x;
       const offsetY = layer.y - parentBase.y;
       const scaleRatio = layer.parentFollow?.scale === false ? 1 : parent.scale / Math.max(0.0001, parentBase.scale);

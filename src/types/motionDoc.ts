@@ -565,6 +565,7 @@ export const motionKeyframeSchema = z.object({
   channel: motionChannelSchema,
   value: z.number().min(-10000).max(10000),
   easing: motionEasingSchema.default('easeInOut'),
+  bezier: z.tuple([z.number().min(0).max(1), z.number().min(-1).max(2), z.number().min(0).max(1), z.number().min(-1).max(2)]).optional(),
 });
 export type MotionKeyframe = z.infer<typeof motionKeyframeSchema>;
 
@@ -710,7 +711,11 @@ export const stageLayerSchema = z.object({
     .default([]),
   parentLayerId: z.string().min(1).max(120).optional(),
   parentFollow: z
-    .object({ rotation: z.boolean().default(true), scale: z.boolean().default(true) })
+    .object({
+      rotation: z.boolean().default(true),
+      scale: z.boolean().default(true),
+      lagSec: z.number().min(0).max(0.6).default(0).optional(),
+    })
     .optional(),
   motionConstraints: z
     .object({

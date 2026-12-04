@@ -167,28 +167,83 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
         <div style={{ fontSize: '10px', color: 'var(--m2m-text-secondary)' }}>Drag diamonds to retime (frame-snapped). Click lane to seek.</div>
       </div>
 
-      {/* Selected key editor + easing graph */}
-      {selectedKey && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 108px', gap: '8px', alignItems: 'start' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-            <label className="m2m-label">Time (s)
-              <input className="m2m-input" type="number" step="0.05" min={0} max={beat.durationSec} value={selectedKey.timeSec} onChange={(e) => patchKey(selectedKey.id, { timeSec: num(e.target.value, selectedKey.timeSec) })} />
-            </label>
-            <label className="m2m-label">Value
-              <input className="m2m-input" type="number" step="0.1" value={selectedKey.value} onChange={(e) => patchKey(selectedKey.id, { value: num(e.target.value, selectedKey.value) })} />
-            </label>
-            <label className="m2m-label" style={{ gridColumn: '1 / -1' }}>Easing (to next key)
-              <select className="m2m-select" value={selectedKey.easing} onChange={(e) => patchKey(selectedKey.id, { easing: e.target.value as MotionEasing })}>
-                {EASINGS.map((ez) => <option key={ez} value={ez}>{ez}</option>)}
-              </select>
-            </label>
-            <button type="button" className="m2m-btn" style={{ gridColumn: '1 / -1' }} onClick={() => { writeKeys('Deleted keyframe', keys.filter((k) => k.id !== selectedKey.id)); setSelectedKeyId(null); }}>Delete key</button>
+      {/* Selected key editor + interactive Bezier Speed-Graph */}
+      {selectedKey && (() => {
+        const bez = selectedKey.bezier ?? [0.22, 1, 0.36, 1];
+        const w = 136;
+        const h = 86;
+        const pad = 12;
+        const toSvgX = (x: number) => pad + x * (w - pad * 2);
+        const toSvgY = (y: number) => h - pad - y * (h - pad * 2) * 0.72 - 8;
+        const p0x = toSvgX(0), p0y = toSvgY(0);
+        const p1x = toSvgX(bez[0]), p1y = toSvgY(bez[1]);
+        const p2x = toSvgX(bez[2]), p2y = toSvgY(bez[3]);
+        const p3x = toSvgX(1), p3y = toSvgY(1);
+        const dragHandle = (handleIdx: 1 | 2, ev: React.PointerEvent<SVGCircleElement>) => {
+          ev.stopPropagation();
+          const svgEl = ev.currentTarget.ownerSVGElement;
+          if (!svgEl) return;
+          const rect = svgEl.getBoundingClientRect();
+          const onMove = (m: PointerEvent) => {
+            const nx = Math.max(0, Math.min(1, Number(((m.clientX - rect.left - pad) / Math.max(1, w - pad * 2)).toFixed(2))));
+            const ny = Math.max(-0.5, Math.min(1.5, Number(((h - pad - 8 - (m.clientY - rect.top)) / Math.max(1, (h - pad * 2) * 0.72)).toFixed(2))));
+            const nextBez: [number, number, number, number] = handleIdx === 1 ? [nx, ny, bez[2], bez[3]] : [bez[0], bez[1], nx, ny];
+            patchKey(selectedKey.id, { bezier: nextBez });
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: '8px', alignItems: 'start' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                <label className="m2m-label">Time (s)
+                  <input className="m2m-input" type="number" step="0.05" min={0} max={beat.durationSec} value={selectedKey.timeSec} onChange={(e) => patchKey(selectedKey.id, { timeSec: num(e.target.value, selectedKey.timeSec) })} />
+                </label>
+                <label className="m2m-label">Value
+                  <input className="m2m-input" type="number" step="0.1" value={selectedKey.value} onChange={(e) => patchKey(selectedKey.id, { value: num(e.target.value, selectedKey.value) })} />
+                </label>
+                <label className="m2m-label" style={{ gridColumn: '1 / -1' }}>Easing (to next key)
+                  <select className="m2m-select" value={selectedKey.easing} onChange={(e) => patchKey(selectedKey.id, { easing: e.target.value as MotionEasing, bezier: undefined })}>
+                    {EASINGS.map((ez) => <option key={ez} value={ez}>{ez}</option>)}
+                  </select>
+                </label>
+                <button type="button" className="m2m-btn" style={{ gridColumn: '1 / -1' }} onClick={() => { writeKeys('Deleted keyframe', keys.filter((k) => k.id !== selectedKey.id)); setSelectedKeyId(null); }}>Delete key</button>
+              </div>
+              <svg width={w} height={h} style={{ background: 'var(--m2m-bg-panel)', borderRadius: '6px', border: '1px solid var(--m2m-border-subtle)', touchAction: 'none' }} aria-label="Easing curve">
+                <line x1={p0x} y1={p0y} x2={p3x} y2={p3y} stroke="var(--m2m-border-subtle)" strokeDasharray="2 2" strokeWidth="1" />
+                <line x1={p0x} y1={p0y} x2={p1x} y2={p1y} stroke="var(--m2m-text-muted)" strokeWidth="1" />
+                <line x1={p3x} y1={p3y} x2={p2x} y2={p2y} stroke="var(--m2m-text-muted)" strokeWidth="1" />
+                {selectedKey.bezier ? (
+                  <path d={`M ${p0x} ${p0y} C ${p1x} ${p1y}, ${p2x} ${p2y}, ${p3x} ${p3y}`} fill="none" stroke="var(--m2m-accent)" strokeWidth="2" />
+                ) : (
+                  <polyline points={curvePoints} fill="none" stroke="var(--m2m-accent)" strokeWidth="1.8" />
+                )}
+                <circle cx={p1x} cy={p1y} r={4.5} fill="var(--m2m-accent)" style={{ cursor: 'grab' }} onPointerDown={(e) => dragHandle(1, e)} />
+                <circle cx={p2x} cy={p2y} r={4.5} fill="var(--m2m-secondary, var(--m2m-accent))" style={{ cursor: 'grab' }} onPointerDown={(e) => dragHandle(2, e)} />
+              </svg>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
+              {(
+                [
+                  ['Snap', [0.16, 1, 0.3, 1]],
+                  ['Overshoot', [0.34, 1.45, 0.64, 1]],
+                  ['Whip', [0.85, 0, 0.15, 1]],
+                  ['Smooth', [0.4, 0, 0.2, 1]],
+                ] as const
+              ).map(([label, tuple]) => (
+                <button key={label} type="button" className="m2m-btn" style={{ height: '22px', fontSize: '10px', padding: '0 4px', justifyContent: 'center' }} onClick={() => patchKey(selectedKey.id, { bezier: [...tuple] })}>
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-          <svg width="100" height="38" style={{ background: 'var(--m2m-bg-panel)', borderRadius: '6px' }} aria-label="Easing curve">
-            <polyline points={curvePoints} fill="none" stroke="var(--m2m-accent)" strokeWidth="1.6" />
-          </svg>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Parent rig */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
@@ -198,8 +253,13 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
             {siblings.map((l) => <option key={l.id} value={l.id}>{l.name} · {l.kind}</option>)}
           </select>
         </label>
-        <label className="m2m-check"><input type="checkbox" checked={layer.parentFollow?.rotation !== false} onChange={(e) => updateSelectedLayer('Toggled parent rotation follow', { parentFollow: { rotation: e.target.checked, scale: layer.parentFollow?.scale !== false } })} /> Follow rotation</label>
-        <label className="m2m-check"><input type="checkbox" checked={layer.parentFollow?.scale !== false} onChange={(e) => updateSelectedLayer('Toggled parent scale follow', { parentFollow: { rotation: layer.parentFollow?.rotation !== false, scale: e.target.checked } })} /> Follow scale</label>
+        <label className="m2m-check"><input type="checkbox" checked={layer.parentFollow?.rotation !== false} onChange={(e) => updateSelectedLayer('Toggled parent rotation follow', { parentFollow: { rotation: e.target.checked, scale: layer.parentFollow?.scale !== false, lagSec: layer.parentFollow?.lagSec ?? 0 } })} /> Follow rotation</label>
+        <label className="m2m-check"><input type="checkbox" checked={layer.parentFollow?.scale !== false} onChange={(e) => updateSelectedLayer('Toggled parent scale follow', { parentFollow: { rotation: layer.parentFollow?.rotation !== false, scale: e.target.checked, lagSec: layer.parentFollow?.lagSec ?? 0 } })} /> Follow scale</label>
+        {layer.parentLayerId && (
+          <label className="m2m-label" style={{ gridColumn: '1 / -1' }}>Follow-through lag (s)
+            <input className="m2m-input" type="number" step="0.02" min={0} max={0.6} value={layer.parentFollow?.lagSec ?? 0} onChange={(e) => updateSelectedLayer('Edited follow-through lag', { parentFollow: { rotation: layer.parentFollow?.rotation !== false, scale: layer.parentFollow?.scale !== false, lagSec: Math.max(0, Math.min(0.6, num(e.target.value, 0))) } })} />
+          </label>
+        )}
       </div>
 
       {/* Path motion */}
