@@ -7,7 +7,8 @@ export type ShaderPreset3D =
   | 'flutedGlass'
   | 'causticsField'
   | 'sdfMetaballs'
-  | 'particleRibbon';
+  | 'particleRibbon'
+  | 'custom';
 
 const BASE_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -170,7 +171,7 @@ const PARTICLE_RIBBON_FRAG = /* glsl */ `
   }
 `;
 
-const FRAG_BY_PRESET: Record<ShaderPreset3D, { frag: string; transparent: boolean; displaceAmp: number }> = {
+const FRAG_BY_PRESET: Record<Exclude<ShaderPreset3D, 'custom'>, { frag: string; transparent: boolean; displaceAmp: number }> = {
   liquidChrome: { frag: LIQUID_CHROME_FRAG, transparent: false, displaceAmp: 0.14 },
   volumetricAurora: { frag: VOLUMETRIC_AURORA_FRAG, transparent: true, displaceAmp: 0.08 },
   flutedGlass: { frag: FLUTED_GLASS_FRAG, transparent: true, displaceAmp: 0.0 },
@@ -179,9 +180,36 @@ const FRAG_BY_PRESET: Record<ShaderPreset3D, { frag: string; transparent: boolea
   particleRibbon: { frag: PARTICLE_RIBBON_FRAG, transparent: false, displaceAmp: 0.0 },
 };
 
+const CUSTOM_SHADER_HEADER = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vViewPos;
+  uniform float uTime;
+  uniform float uAudio;
+  uniform float uIntensity;
+  uniform vec3 uAccent;
+  uniform vec3 uSecondary;
+`;
+
+export function sanitizeCustomFragmentShader(rawGlsl?: string): string {
+  const src = (rawGlsl ?? '').trim().slice(0, 4000);
+  if (!src || !/\bvoid\s+main\s*\(/.test(src) || /#version\b|#extension\b/i.test(src)) {
+    return VOLUMETRIC_AURORA_FRAG;
+  }
+  const hasUniforms = /\buTime\b/.test(src) && /\bvarying\s+vec2\s+vUv\b/.test(src);
+  return hasUniforms ? src : `${CUSTOM_SHADER_HEADER}\n${src}`;
+}
+
 export function buildShaderStageGroup3d(layer: StageLayer, isLowTier = false): THREE.Group {
   const preset = ((layer as { shaderPreset?: ShaderPreset3D }).shaderPreset ?? 'liquidChrome') as ShaderPreset3D;
-  const spec = FRAG_BY_PRESET[preset] ?? FRAG_BY_PRESET.liquidChrome;
+  const spec =
+    preset === 'custom'
+      ? {
+          frag: sanitizeCustomFragmentShader((layer as { customFragmentShader?: string }).customFragmentShader),
+          transparent: true,
+          displaceAmp: 0.0,
+        }
+      : FRAG_BY_PRESET[preset] ?? FRAG_BY_PRESET.liquidChrome;
   const accent = new THREE.Color(layer.primitiveColor || '#00F5D4');
   const secondary = new THREE.Color(layer.emissiveColor || '#FF4D8D');
 

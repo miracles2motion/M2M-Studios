@@ -863,7 +863,8 @@ export const stageLayerSchema = z.object({
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
   assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'ShaderStage3D']).optional(),
-  shaderPreset: z.enum(['liquidChrome', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon']).optional(),
+  shaderPreset: z.enum(['liquidChrome', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon', 'custom']).optional(),
+  customFragmentShader: z.string().max(4000).optional(),
   shaderIntensity: z.number().min(0).max(2).default(1).optional(),
   shaderSpeed: z.number().min(0).max(3).default(1).optional(),
   // World engine Phase B: scene preset name (e.g. "forest.dawn") for Scene3D. Bad values fall back, never fail import.

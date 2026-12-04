@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import {
+  buildProceduralForegroundGroup,
+  proceduralForegroundSignature,
+  updateProceduralForegroundGroup,
+} from '../stage/three/proceduralForeground3d';
 import { decomposeWidgetToLayers } from '../stage/widgets/widgetDecompose';
 import { motionDocSchema, normalizeMotionDoc, stageLayerSchema } from '../types/motionDoc';
 
@@ -62,5 +68,33 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
       beats: [{ id: 'b1', layers: decomposedFlow }],
     }));
     expect(doc.beats[0].layers).toHaveLength(4);
+  });
+
+  it('compiles and updates open custom GLSL fragmentShader layers on ShaderStage3D', () => {
+    const customGlsl = `
+      void main() {
+        float pulse = 0.5 + 0.5 * sin(vUv.x * 12.0 + uTime);
+        gl_FragColor = vec4(mix(uAccent, uSecondary, pulse), 1.0);
+      }
+    `;
+    const layer = stageLayerSchema.parse({
+      id: 'sh-custom',
+      kind: 'model3d',
+      name: 'Custom GLSL',
+      assembly3d: 'ShaderStage3D',
+      shaderPreset: 'custom',
+      customFragmentShader: customGlsl,
+      primitiveColor: '#00F5D4',
+      emissiveColor: '#FF4D8D',
+    });
+
+    expect(proceduralForegroundSignature(layer)).toContain('sin(vUv.x');
+    const group = buildProceduralForegroundGroup(layer);
+    const mesh = group.getObjectByName('shader-stage-mesh') as THREE.Mesh;
+    const mat = mesh.material as THREE.ShaderMaterial;
+    expect(mat.isShaderMaterial).toBe(true);
+    expect(mat.fragmentShader).toContain('uniform float uTime');
+    updateProceduralForegroundGroup(group, layer, 2.5, { filmTimeSec: 2.5, bpm: 120 });
+    expect(mat.uniforms.uTime.value).toBeCloseTo(2.5, 4);
   });
 });

@@ -398,7 +398,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
     layer.asset, layer.params, layer.scene, layer.deform3d,
-    layer.shaderPreset, layer.shaderIntensity, layer.shaderSpeed,
+    layer.shaderPreset, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
   ]);
 }
 
