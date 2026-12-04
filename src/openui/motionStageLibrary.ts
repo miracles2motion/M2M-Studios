@@ -1109,7 +1109,9 @@ function compileOpenUILangToDocUnsafe(opts: {
       filteredAheadOps = scoped.filtered.map((item) => `${item.operation}: ${item.reason}`);
     }
     const expected = (opts.beatScope || opts.ignoreModelExpectedBeatCount) ? opts.expectedBeatCount : (opts.expectedBeatCount ?? (typeof parsed.root.props.expectedBeatCount === 'number' ? parsed.root.props.expectedBeatCount : undefined));
-    const doc = applyStudioEdits(opts.baseDoc, scopedOperations, expected);
+    const aliasNotes: string[] = [];
+    const doc = applyStudioEdits(opts.baseDoc, scopedOperations, expected, aliasNotes);
+    autoHealed.push(...aliasNotes);
     return { ok: true, mergedSource: docToOpenUILang(doc), doc, qa: lintMotionDoc(doc), parseResult: parsed, telemetry: { validStatements: parsed.meta.statementCount, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [], autoHealed, rejectedOps: [], reasoningCharsStripped, ...(filteredAheadOps ? { filteredAheadOps } : {}) } };
   }
 

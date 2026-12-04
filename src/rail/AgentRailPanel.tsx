@@ -237,7 +237,7 @@ export const AgentRailPanel: React.FC = () => {
     if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: safeMessage, openUiCode: '', cardState: 'notes_requested' });
     if (originalPrompt && generationRef.current?.id === g.id) setRetryPrompt(originalPrompt);
   };
-  const log = (g: Generation, outcome: StreamOpenUIOutcome, system: string, phase: AIFlightEntry['phase'], execution: NonNullable<AIFlightEntry['execution']>, compiled?: OpenUICompileResult, snapshot?: AIFlightEntry['snapshot']) => {
+  const log = (g: Generation, outcome: StreamOpenUIOutcome, system: string, phase: AIFlightEntry['phase'], execution: NonNullable<AIFlightEntry['execution']>, compiled?: OpenUICompileResult, snapshot?: AIFlightEntry['snapshot'], retried = false) => {
     if (g.loggedRequests.has(outcome.requestId)) return;
     g.loggedRequests.add(outcome.requestId);
     if (g.lastAttempt?.outcome.requestId === outcome.requestId) system = g.lastAttempt.system;
@@ -249,7 +249,7 @@ export const AgentRailPanel: React.FC = () => {
       timing: { ttftMs: outcome.ttftMs, totalMs: outcome.totalMs, streamChunks: outcome.streamChunks, aborted: outcome.aborted }, usage: { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, reasoningCharsStripped: outcome.reasoningCharsStripped },
       promptDigest: { systemPromptHash: digest(system), aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, beatCount: g.project.doc.beats.length, lockedPaths: Object.keys(g.project.doc.locks).filter((key) => g.project.doc.locks[key]) }, rawModelOutput: outcome.rawText,
       openUiParse: { validStatements: compiled?.telemetry.validStatements ?? 0, recoveredStatements: compiled?.telemetry.recoveredStatements ?? 0, syntaxWarnings: compiled?.telemetry.syntaxWarnings ?? [], unknownComponents: compiled?.telemetry.unknownComponents ?? [] },
-      linterReactions: { autoHealed: compiled?.telemetry.autoHealed ?? [], rejectedOps: compiled?.telemetry.rejectedOps ?? [], autoRetryTriggered: false }, error: outcome.error, execution }, g.project.id);
+      linterReactions: { autoHealed: compiled?.telemetry.autoHealed ?? [], rejectedOps: compiled?.telemetry.rejectedOps ?? [], autoRetryTriggered: retried }, error: outcome.error, execution }, g.project.id);
   };
   const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }) => {
     const activeByok = override?.byok ?? byok;
@@ -565,8 +565,9 @@ export const AgentRailPanel: React.FC = () => {
           if (!compiled.ok || !compiled.doc) {
             const reason = compiled.telemetry.rejectedOps.join('; ') || compiled.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
             const message = `Edit rejected: ${humanizeRejection(reason)}`;
-            log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'rejected', message }, compiled, snapshot);
-            if (corrections < 2 && current(g)) {
+            const willRetry = corrections < 2 && current(g);
+            log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'rejected', message }, compiled, snapshot, willRetry);
+            if (willRetry) {
               // Self-correction: return the exact validation error to the model and let it re-emit
               // the complete transaction in canonical form instead of dead-ending the turn.
               corrections++;

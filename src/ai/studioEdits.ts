@@ -6,6 +6,7 @@ import { buildDeviceSceneLayers, buildMascotLayers } from './compounds';
 import { buildRigLayers, resolveRigDefinition, validateRigDefinition } from './rigLibrary';
 import { defineComponentFromGroup, replaceComponentEverywhere, stampComponent } from './components';
 import { validateNewAuthoring } from '../ops/creationPolicy';
+import { healLayout, healMusicBed, layoutNote, musicBedNote } from './valueAliases';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch as T;
@@ -216,13 +217,18 @@ function normalizeCameraDialect(value: unknown): unknown {
 }
 
 /** Map model beat dialect (`name`, free-form roles such as "material"/"close", over-long durations) to canonical BeatNode fields. */
-export function normalizeBeatDialect(value: unknown): unknown {
+export function normalizeBeatDialect(value: unknown, notes?: string[]): unknown {
   if (!isPlainObject(value)) return value;
   const beat: Record<string, any> = { ...value };
   if (typeof beat.name === 'string' && beat.displayName === undefined) beat.displayName = beat.name.slice(0, 120);
   delete beat.name;
   if (typeof beat.role === 'string' && !(beatRoleSchema.options as readonly string[]).includes(beat.role)) beat.role = BEAT_ROLE_ALIASES[beat.role.trim().toLowerCase()] ?? 'premise';
   if (typeof beat.durationSec === 'number' && Number.isFinite(beat.durationSec)) beat.durationSec = clampNumber(beat.durationSec, 1, 30);
+  if (typeof beat.layout === 'string') {
+    const healed = healLayout(beat.layout);
+    if (!healed.known) notes?.push(layoutNote(String(beat.id ?? 'beat'), beat.layout, healed.value));
+    beat.layout = healed.value;
+  }
   // Export (9), entry 3: models put camera intent in flat keys
   // ("cameraPreset":"frontClean","cameraMove":"pushIn","focalLengthMm":35).
   // Fold them into the canonical camera object instead of rejecting.
@@ -244,12 +250,17 @@ export function normalizeBeatDialect(value: unknown): unknown {
 const BPM_CHOICES = [97, 110, 120, 128];
 
 /** Snap a free-form BPM (e.g. 92 for a calm film) to the nearest supported tempo instead of rejecting the patch. */
-export function normalizeProjectPatchDialect(value: unknown): unknown {
+export function normalizeProjectPatchDialect(value: unknown, notes?: string[]): unknown {
   if (!isPlainObject(value)) return value;
   const patch: Record<string, any> = { ...value };
   if (isPlainObject(patch.audio) && typeof patch.audio.bpm === 'number' && Number.isFinite(patch.audio.bpm) && !BPM_CHOICES.includes(patch.audio.bpm)) {
     const requested = patch.audio.bpm;
     patch.audio = { ...patch.audio, bpm: BPM_CHOICES.reduce((best, candidate) => (Math.abs(candidate - requested) < Math.abs(best - requested) ? candidate : best), BPM_CHOICES[0]) };
+  }
+  if (isPlainObject(patch.audio) && typeof patch.audio.musicBed === 'string') {
+    const healed = healMusicBed(patch.audio.musicBed);
+    if (!healed.known) notes?.push(musicBedNote(patch.audio.musicBed, healed.value));
+    patch.audio = { ...patch.audio, musicBed: healed.value };
   }
   return patch;
 }
@@ -267,7 +278,7 @@ function parseOrDescribe<T>(label: string, parse: () => T): T {
   }
 }
 
-export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[], expectedBeatCount?: number): MotionDoc {
+export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[], expectedBeatCount?: number, notes?: string[]): MotionDoc {
   if (operations.length > 128) throw new Error('Apply at most 128 explicit operations in one transaction.');
   if (expectedBeatCount !== undefined && (!Number.isInteger(expectedBeatCount) || expectedBeatCount < 1 || expectedBeatCount > 128)) throw new Error('Expected beat count must be an integer within 1..128.');
   let doc: MotionDoc = structuredClone(base);
@@ -287,8 +298,8 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     if (!Array.isArray(targetIds) || targetIds.length > 128 || new Set(targetIds).size !== targetIds.length) throw new Error('Use distinct persistent target IDs.');
     if (operation === 'createFilm') {
       if (!Array.isArray(options.beats) || !options.beats.length || options.beats.length > 128) throw new Error('Create a complete film with 1..128 beats.');
-      const beats = options.beats.map((beat: Record<string, any>) => parseOrDescribe(`Invalid beat ${String(beat?.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beat) as Record<string, any>), layers: (beat.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) })));
-      doc = parseOrDescribe('Invalid film', () => motionDocSchema.parse({ ...mergeProperties(doc, parsePatch(projectPatchSchema, normalizeProjectPatchDialect(options.project ?? {}))), beats }));
+      const beats = options.beats.map((beat: Record<string, any>) => parseOrDescribe(`Invalid beat ${String(beat?.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beat, notes) as Record<string, any>), layers: (beat.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) })));
+      doc = parseOrDescribe('Invalid film', () => motionDocSchema.parse({ ...mergeProperties(doc, parsePatch(projectPatchSchema, normalizeProjectPatchDialect(options.project ?? {}, notes))), beats }));
     } else if (operation.startsWith('vector:')) {
       doc = applyVectorCommand(doc, { operation: operation.slice(7) as VectorCommand['operation'], layerIds: targetIds, options });
     } else if (operation === 'patchProject') {
@@ -300,7 +311,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       if (!isPlainObject(resolved)) throw new Error('Supply a property patch object.');
       const { layers: inlineLayers, ...beatFields } = resolved;
       const upsertLayers = Array.isArray(inlineLayers) ? inlineLayers : resolved !== options && Array.isArray(options.layers) ? options.layers : undefined;
-      const patch = parsePatch(beatPatchSchema, normalizeBeatDialect(beatFields));
+      const patch = parsePatch(beatPatchSchema, normalizeBeatDialect(beatFields, notes));
       for (const id of targetIds) {
         const beat = doc.beats.find((item) => item.id === id); if (!beat) throw new Error(`Beat ${id} does not exist. Use createBeat to add it.`);
         Object.assign(beat, mergeProperties(beat, patch));
@@ -314,7 +325,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     } else if (operation === 'createBeat') {
       const beatInput = isPlainObject(options.beat) ? options.beat : isPlainObject(options) && typeof options.id === 'string' ? options : undefined;
       if (!beatInput) throw new Error('Supply the new beat object as {beat: {...}, afterId?}.');
-      const beat = parseOrDescribe(`Invalid beat ${String(beatInput.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beatInput) as Record<string, any>), layers: (beatInput.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) }));
+      const beat = parseOrDescribe(`Invalid beat ${String(beatInput.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beatInput, notes) as Record<string, any>), layers: (beatInput.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) }));
       if (doc.beats.some((item) => item.id === beat.id)) throw new Error(`Beat ${beat.id} already exists. Use patchBeat.`);
       const after = options.afterId ? doc.beats.findIndex((item) => item.id === options.afterId) : doc.beats.length - 1;
       if (options.afterId && after < 0) throw new Error('The insertion beat no longer exists.');
