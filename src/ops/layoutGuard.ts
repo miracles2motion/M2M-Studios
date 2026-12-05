@@ -493,12 +493,13 @@ export function analyzeDesignRichness(doc: MotionDoc): DesignRichnessFacts {
   let beatsWithArtwork = 0;
   const titlePositions = new Map<string, number>();
   for (const beat of doc.beats) {
-    const art = beat.layers.filter((layer) => !isTextual(layer) && layer.layerRole !== 'background' && layer.kind !== 'model3d');
+    const art = beat.layers.filter((layer) => !isTextual(layer) && layer.layerRole !== 'background');
     if (art.length) beatsWithArtwork++;
     for (const layer of art) {
       if (layer.kind === 'vector') primitives.add(layer.vectorPrimitive ?? 'path');
       else if (layer.kind === 'shape') primitives.add(layer.shapeKind ?? 'shape');
       else if (layer.kind === 'widget') primitives.add(layer.widgetKind ?? 'widget');
+      else if (layer.kind === 'model3d') primitives.add(layer.assembly3d ?? 'model3d');
       else primitives.add(layer.kind);
       const stroke = layer.vectorStroke;
       if (stroke?.kind === 'solid' && (layer.vectorStrokeWidth ?? 0) >= 1.5) {

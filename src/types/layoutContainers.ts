@@ -5,9 +5,8 @@
  * call it during normalization without a runtime import cycle. All units are stage percent (0–100). `x`/`y` are layer centres, as everywhere else in
  * the engine; a box spans `x ± widthPct/2` and `y ± heightPct/2`.
  *
- * Scope of this increment: containers are fixed-size boxes (their own `widthPct` and `heightScale`).
- * Hug-content sizing is not implemented. When children do not fit, they shrink proportionally and
- * the result says so; they are never silently clipped.
+ * Supports both `'fixed'` (children shrink proportionally if they overflow) and `'hug'`
+ * (container expands up to 96% stage bounds to wrap children cleanly).
  */
 
 import type { StageLayer } from './motionDoc';
@@ -68,7 +67,16 @@ const EPS = 1e-9;
 /** Places children inside a container box. Deterministic: the same inputs always give the same output. */
 export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, items: LayoutItem[]): LayoutResult {
   const placements: Record<string, LayoutPlacement> = {};
-  if (items.length === 0) return { placements, shrunk: false };
+  if (items.length === 0) {
+    const pad0 = Math.max(0, options.paddingPct);
+    return {
+      placements,
+      shrunk: false,
+      computedBox: options.sizing === 'hug'
+        ? { widthPct: Math.min(96, 2 * pad0), heightPct: Math.min(96, 2 * pad0) }
+        : undefined,
+    };
+  }
 
   const pad = Math.max(0, options.paddingPct);
   const gap = Math.max(0, options.gapPct);

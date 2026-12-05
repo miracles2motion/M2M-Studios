@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.74). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.74" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.75). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.75" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.09.74</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.09.75</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.09.74** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.75** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -469,6 +469,16 @@ Reach for definitions when an identical card or badge recurs across 3+ beats. Mo
 
 Full worked example (4 beats, grouped pills, counting metric, countdown):
 https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+
+---
+
+## 9. V4 Global Engine Capabilities
+
+- **Flat Solid Studio Grounds (`background.stageMood`):** `studioCycloramaWhite` (`#FFFFFF`) and `studioCycloramaDark` (`#0B0D12`) provide pure texture-free flat studio grounds in both Stage and MP4 Export.
+- **Uniform Point-Cloud Surface Sampling (`VoxelSwarm3D`):** `pointSamplingMode` (`&quot;auto&quot; | &quot;lattice&quot; | &quot;poisson&quot; | &quot;random&quot;`), `pointOpacity` (`0..1`), `pointFresnelBoost` (`0..2`), and `earthSilhouetteDots` (`boolean`). `depthFade` normalizes automatically against each object's view-space bounding depth.
+- **Surface Detail &amp; Mesh-Attachable Custom Shaders (`model3d` / `Group3D` parts):** `alphaMaskSvgPath`, `surfaceRelief` (`{ kind: &quot;noise&quot; | &quot;ribbed&quot; | &quot;stipple&quot;, strength, scale }`), `surfaceGradient` (`{ stops, axis: &quot;x&quot; | &quot;y&quot; | &quot;z&quot; | &quot;radial&quot; }`), `customVertexShader`, and `customFragmentShader`.
+- **Synchronized Multi-Part Deformation &amp; 3-Axis Parametric Rigs:** `attachToDeformedParent: true` on `Group3D` child parts tracks the parent's live deform boundary. `rigDefinitions` support `restRot3dDeg`, `jointAngles3d`, `jointScales3d`, `deg3d`, `scale3d`, and parametric `lathe` / `tube` / `extrude` `primitive3d` parts.
+- **Full-Document `globalLayers` Editing (`StudioEdit`):** `createLayer` (`targetIds: [&quot;__global__&quot;]` or `options.scope: &quot;global&quot;`), `patchLayer`, `replaceLayer`, and `deleteLayer` operate on `doc.globalLayers` as well as beat layers.
 </pre>
 </main>
 </body>

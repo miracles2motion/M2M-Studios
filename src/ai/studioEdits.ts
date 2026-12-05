@@ -384,11 +384,21 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
   if (operations.length > 128) throw new Error('Apply at most 128 explicit operations in one transaction.');
   if (expectedBeatCount !== undefined && (!Number.isInteger(expectedBeatCount) || expectedBeatCount < 1 || expectedBeatCount > 128)) throw new Error('Expected beat count must be an integer within 1..128.');
   let doc: MotionDoc = structuredClone(base);
-  const findLayer = (id: string) => {
+  type GlobalLayer = MotionDoc['globalLayers'][number];
+  const toGlobalLayer = (baseLayer: StageLayer, raw: Record<string, unknown>, prev?: GlobalLayer): GlobalLayer => ({
+    ...baseLayer,
+    placement: raw.placement === 'belowBeat' || raw.placement === 'aboveBeat' ? raw.placement : (prev?.placement ?? 'aboveBeat'),
+    ...(Array.isArray(raw.beatRange) && raw.beatRange.length === 2
+      ? { beatRange: [Number(raw.beatRange[0]), Number(raw.beatRange[1])] as [number, number] }
+      : prev?.beatRange ? { beatRange: prev.beatRange } : {}),
+  });
+  const findLayer = (id: string): { beat?: MotionDoc['beats'][number]; layer: StageLayer; globalLayer?: GlobalLayer; isGlobal: boolean } => {
     const beat = doc.beats.find((item) => item.layers.some((layer) => layer.id === id));
-    const layer = beat?.layers.find((item) => item.id === id);
-    if (!beat || !layer) throw new Error(`Layer ${id} does not exist.`);
-    return { beat, layer };
+    const beatLayer = beat?.layers.find((item) => item.id === id);
+    if (beat && beatLayer) return { beat, layer: beatLayer, isGlobal: false };
+    const globalLayer = (doc.globalLayers ?? []).find((item) => item.id === id);
+    if (globalLayer) return { layer: globalLayer, globalLayer, isGlobal: true };
+    throw new Error(`Layer ${id} does not exist.`);
   };
   for (const rawOperation of operations) {
     const { operation, targetIds } = rawOperation;
@@ -444,7 +454,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     } else if (operation === 'setMotionKeyframes' || operation === 'setMotionParent' || operation === 'setPathMotion' || operation === 'setMotionModifiers' || operation === 'setPathMorph') {
       // Phase 5 explicit motion operations: stable layer IDs, validated fields, unrelated properties preserved.
       for (const id of targetIds) {
-        const { beat, layer } = findLayer(id);
+        const { beat, layer, globalLayer, isGlobal } = findLayer(id);
         let next: Record<string, unknown> = { ...layer };
         if (operation === 'setMotionKeyframes') {
           if (!Array.isArray(options.keyframes)) throw new Error('Supply a keyframes array.');
@@ -456,18 +466,23 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
           next = { ...next, motionModifiers: options.modifiers };
         } else next = { ...next, pathMorph: options.pathMorph ?? undefined };
         const parsed = parseOrDescribe(`Invalid motion edit for layer ${layer.id}`, () => stageLayerSchema.parse(next));
-        beat.layers = beat.layers.map((item) => (item.id === layer.id ? parsed : item));
+        if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(parsed, next, globalLayer) : item));
+        else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? parsed : item));
       }
     } else if (operation === 'patchLayer') {
       reportSiblingKeys(options, notes, 'layer');
-      const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(resolvePatchArgument(options)), notes, 'layer');
+      const rawPatch = resolvePatchArgument(options);
+      const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(rawPatch), notes, 'layer');
       for (const id of targetIds) {
-        const { beat, layer } = findLayer(id);
-        beat.layers = beat.layers.map((item) => item.id === layer.id ? parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse(mergeProperties(layer, patch))) : item);
+        const { beat, layer, globalLayer, isGlobal } = findLayer(id);
+        const updated = parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse(mergeProperties(layer, patch)));
+        if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(updated, isPlainObject(rawPatch) ? rawPatch : {}, globalLayer) : item));
+        else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? updated : item));
       }
     } else if (operation === 'createLayer' || operation === 'useUploadedModel') {
-      const beat = doc.beats.find((item) => item.id === targetIds[0]);
-      if (!beat) throw new Error('Select an existing destination beat.');
+      const targetGlobal = targetIds[0] === '__global__' || options.scope === 'global';
+      const beat = targetGlobal ? undefined : doc.beats.find((item) => item.id === targetIds[0]);
+      if (!targetGlobal && !beat) throw new Error('Select an existing destination beat.');
       let properties = isPlainObject(options.layer) ? options.layer : isPlainObject(options) && typeof options.id === 'string' ? options : undefined;
       if (operation === 'useUploadedModel') {
         const asset = base.beats.flatMap((item) => item.layers).find((layer) => layer.id === options.assetLayerId && layer.assembly3d === 'CustomGlb' && layer.glbDataUrl);
@@ -476,15 +491,21 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       }
       if (!isPlainObject(properties)) throw new Error('Supply the new layer object as {layer: {...}}.');
       const layer = operation === 'useUploadedModel' ? parseOrDescribe('Invalid uploaded-model layer', () => stageLayerSchema.parse(properties)) : decodeCanonicalLayer(properties, base);
-      if (doc.beats.some((item) => item.layers.some((candidate) => candidate.id === layer.id))) throw new Error(`Layer ${layer.id} already exists. Use patchLayer.`);
-      beat.layers.push(layer);
+      if (doc.beats.some((item) => item.layers.some((candidate) => candidate.id === layer.id)) || (doc.globalLayers ?? []).some((candidate) => candidate.id === layer.id)) {
+        throw new Error(`Layer ${layer.id} already exists. Use patchLayer.`);
+      }
+      if (targetGlobal || properties.placement !== undefined) doc.globalLayers = [...(doc.globalLayers ?? []), toGlobalLayer(layer, properties)];
+      else beat!.layers.push(layer);
     } else if (operation === 'replaceLayer') {
-      const { beat, layer } = findLayer(targetIds[0]);
-      const replacement = decodeCanonicalLayer({ ...(isPlainObject(options.layer) ? options.layer : options), id: layer.id }, base);
-      beat.layers = beat.layers.map((item) => item.id === layer.id ? replacement : item);
+      const { beat, layer, globalLayer, isGlobal } = findLayer(targetIds[0]);
+      const rawRep = isPlainObject(options.layer) ? options.layer : options;
+      const replacement = decodeCanonicalLayer({ ...rawRep, id: layer.id }, base);
+      if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(replacement, rawRep, globalLayer) : item));
+      else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? replacement : item));
     } else if (operation === 'deleteLayer') {
       for (const id of targetIds) findLayer(id);
       doc.beats.forEach((beat) => { beat.layers = beat.layers.filter((layer) => !targetIds.includes(layer.id)); });
+      if (doc.globalLayers?.length) doc.globalLayers = doc.globalLayers.filter((layer) => !targetIds.includes(layer.id));
     } else if (operation === 'defineComponent') {
       // Phase 10: save a beat's layer group as a reusable component definition.
       const compOpts = isPlainObject(options.component) ? options.component : options;

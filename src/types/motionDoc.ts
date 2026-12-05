@@ -1024,10 +1024,10 @@ export const stageLayerSchema = z.object({
   splinePath3dDurationSec: z.number().min(0.5).max(30).default(4),
   // Parametric geometry inputs (only the ones matching `assembly3d` are read).
   geometryPathData: vectorPathDataSchema.optional(),
-  extrudeDepth: z.number().min(0.02).max(1).default(0.25),
-  latheProfile: z.array(z.object({ r: z.number().min(0).max(1), y: z.number().min(-1).max(1) })).min(2).max(64).optional(),
-  tubePoints: z.array(z.object({ x: z.number().min(-1).max(1), y: z.number().min(-1).max(1), z: z.number().min(-1).max(1) })).min(2).max(32).optional(),
-  tubeRadius: z.number().min(0.01).max(0.3).default(0.06),
+  extrudeDepth: z.number().min(0.02).max(2).default(0.25),
+  latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
+  tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
+  tubeRadius: z.number().min(0.005).max(0.3).default(0.06),
   tubeTaper: z.number().min(0).max(1).default(0),
   // World engine H: layers in the same beat with the same frameId share one centre and scale (tentacles around a bell).
   frameId: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/).optional(),
