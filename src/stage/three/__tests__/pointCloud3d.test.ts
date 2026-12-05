@@ -1,0 +1,87 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  createPointCloudDotMaterial,
+  isEarthLandMask,
+  sampleAnalyticalLattice,
+  sampleEarthContinents,
+  sampleObjectSurface,
+  updatePointCloudObjectDepthUniforms,
+} from '../pointCloud3d';
+
+describe('Phase B: Point-Cloud Surface Sampling & Object-Local Depth/Fresnel', () => {
+  it('samples exact counts with unit normals across poisson, lattice, and random modes', () => {
+    const geo = new THREE.SphereGeometry(0.8, 24, 16);
+    for (const mode of ['poisson', 'lattice', 'random'] as const) {
+      const a = sampleObjectSurface(geo, 180, 42, mode);
+      const b = sampleObjectSurface(geo, 180, 42, mode);
+      expect(a.positions.length).toBe(180 * 3);
+      expect(a.normals.length).toBe(180 * 3);
+      expect(Array.from(a.positions)).toEqual(Array.from(b.positions));
+      for (let i = 0; i < 180; i++) {
+        const o = i * 3;
+        const len = Math.hypot(a.normals[o], a.normals[o + 1], a.normals[o + 2]);
+        expect(len).toBeCloseTo(1, 3);
+      }
+    }
+    geo.dispose();
+  });
+
+  it('produces structured analytical lattices for primitives', () => {
+    const cube = sampleAnalyticalLattice('roundedCube', 96, 1);
+    const torus = sampleAnalyticalLattice('torus', 120, 1);
+    expect(cube.positions.length).toBe(96 * 3);
+    expect(torus.positions.length).toBe(120 * 3);
+  });
+
+  it('keeps earthContinents strictly on land by default and adds low-alpha silhouette dots when requested', () => {
+    const landOnly = sampleEarthContinents(1500, 3);
+    expect(landOnly.positions.length).toBe(1500 * 3);
+    let oceanCount = 0;
+    for (let i = 0; i < 1500; i++) {
+      const o = i * 3;
+      const nx = landOnly.normals[o];
+      const ny = landOnly.normals[o + 1];
+      const nz = landOnly.normals[o + 2];
+      const latDeg = Math.asin(Math.max(-1, Math.min(1, ny))) * (180 / Math.PI);
+      const lonDeg = Math.atan2(nz, nx) * (180 / Math.PI);
+      if (!isEarthLandMask(latDeg, lonDeg)) oceanCount++;
+    }
+    expect(oceanCount).toBe(0);
+
+    const withSil = sampleEarthContinents(200, 3, { silhouetteDots: true });
+    expect(withSil.alphaScales).toBeDefined();
+    expect(Array.from(withSil.alphaScales!).some((v) => v < 0.5)).toBe(true);
+    expect(Array.from(withSil.alphaScales!).some((v) => v === 1)).toBe(true);
+  });
+
+  it('computes object-local view-space depth bounds and exposes pointOpacity/fresnel uniforms', () => {
+    const geo = new THREE.SphereGeometry(0.5, 8, 8);
+    const mat = createPointCloudDotMaterial({
+      particleSize: 0.03,
+      opacity: 0.9,
+      pointOpacity: 0.75,
+      depthFade: 0.8,
+      backfaceOpacity: 0.2,
+      fresnelBoost: 0.6,
+    });
+    expect(mat.uniforms.uPointOpacity.value).toBeCloseTo(0.75, 5);
+    expect(mat.uniforms.uFresnelBoost.value).toBeCloseTo(0.6, 5);
+
+    const points = new THREE.Points(geo, mat);
+    points.position.set(0, 0, 2);
+    points.updateMatrixWorld(true);
+
+    const cam = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 100);
+    cam.position.set(0, 0, 14);
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrixWorld(true);
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+
+    updatePointCloudObjectDepthUniforms(points, cam);
+    expect(mat.uniforms.uObjectViewNear.value).toBeCloseTo(11.5, 1);
+    expect(mat.uniforms.uObjectViewFar.value).toBeCloseTo(12.5, 1);
+    geo.dispose();
+    mat.dispose();
+  });
+});
