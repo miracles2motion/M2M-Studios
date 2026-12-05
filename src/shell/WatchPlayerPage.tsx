@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Sparkles } from 'lucide-react';
 import { STARTER_TEMPLATES } from '../data/starterProjects';
 import { getProject } from '../persist/db';
+import { decodeCompressedShareToken, fetchSharedDocByShortId } from '../persist/shareService';
 import { LiveStageShowcasePlayer } from '../stage/LiveStageShowcasePlayer';
 import { motionDocSchema, normalizeMotionDoc, type MotionDoc } from '../types/motionDoc';
 import { BrandLogo } from './LlmGuideModal';
@@ -45,6 +46,33 @@ export const WatchPlayerPage: React.FC = () => {
         setStatus('ready');
         return;
       }
+    }
+    const hash = typeof window !== 'undefined' ? window.location.hash : '';
+    if (hash.startsWith('#z=')) {
+      const token = decodeURIComponent(hash.slice(3));
+      void decodeCompressedShareToken(token).then((parsed) => {
+        if (cancelled) return;
+        if (parsed) {
+          setDoc(parsed);
+          setStatus('ready');
+        } else {
+          setStatus('missing');
+        }
+      });
+      return () => { cancelled = true; };
+    }
+    if (id && id.startsWith('s-')) {
+      const shortId = id.slice(2);
+      void fetchSharedDocByShortId(shortId).then((parsed) => {
+        if (cancelled) return;
+        if (parsed) {
+          setDoc(parsed);
+          setStatus('ready');
+        } else {
+          setStatus('missing');
+        }
+      });
+      return () => { cancelled = true; };
     }
     const tpl = STARTER_TEMPLATES.find((t) => t.id === id);
     if (tpl) {

@@ -1,0 +1,10 @@
+name = "m2m-share-worker"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Create the free KV namespace with:
+#   npx wrangler kv namespace create M2M_SHARES
+# Then paste the returned id below before running `npx wrangler deploy`:
+[[kv_namespaces]]
+binding = "M2M_SHARES"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

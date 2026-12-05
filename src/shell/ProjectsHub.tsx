@@ -10,6 +10,7 @@ import {
   Plus,
   RotateCcw,
   Settings,
+  Share2,
   Sparkles,
   Sun,
   Trash2,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { CURATED_GALLERY_TEMPLATES, LABS_AND_FIXTURE_TEMPLATES } from '../data/starterProjects';
 import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
+import { createShareLink } from '../persist/shareService';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { useStudioStore } from '../store/studioStore';
 import {
@@ -42,6 +44,7 @@ export const ProjectsHub: React.FC = () => {
   const visibleTemplates = templateSection === 'curated' ? CURATED_GALLERY_TEMPLATES : LABS_AND_FIXTURE_TEMPLATES;
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [isSwiping, setIsSwiping] = useState(false);
+  const [sharedFeedbackId, setSharedFeedbackId] = useState<string | null>(null);
 
   const [isFabOpen, setIsFabOpen] = useState(false);
   const [showInlineTrash, setShowInlineTrash] = useState(false);
@@ -168,6 +171,19 @@ export const ProjectsHub: React.FC = () => {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
     triggerJsonDownload(`${slug || 'm2m-film'}.project.json`, content);
+  };
+
+  const handleShareDoc = async (key: string, doc: ProjectRecord['doc'], templateId?: string) => {
+    const res = await createShareLink(doc, { templateId });
+    try {
+      await navigator.clipboard.writeText(res.url);
+    } catch {
+      // Clipboard fallback skipped in non-secure contexts
+    }
+    setSharedFeedbackId(key);
+    window.setTimeout(() => {
+      setSharedFeedbackId((prev) => (prev === key ? null : prev));
+    }, 2200);
   };
 
   const handleConfirmMoveToTrash = async () => {
@@ -731,6 +747,17 @@ export const ProjectsHub: React.FC = () => {
                         <button
                           type="button"
                           className="m2m-btn"
+                          onClick={() => void handleShareDoc(proj.id, proj.doc)}
+                          title="Copy Share Link (Cloudflare short link when configured, else compressed URL)"
+                          aria-label={`Share ${proj.doc.title}`}
+                        >
+                          <Share2 size={14} />
+                          {sharedFeedbackId === proj.id ? ' Copied' : ''}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="m2m-btn"
                           onClick={() => handleQuickExportJson(proj)}
                           title="Export project.json with Flight Recorder"
                           aria-label={`Export ${proj.doc.title} JSON`}
@@ -881,7 +908,17 @@ export const ProjectsHub: React.FC = () => {
                             {tpl.doc.format.aspectRatio} · {dims.width}×{dims.height}
                           </span>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            {isAlreadyClaimed && (
+                            <button
+                          type="button"
+                          className="m2m-btn"
+                          onClick={() => void handleShareDoc(`tpl:${tpl.id}`, tpl.doc, tpl.id)}
+                          title="Copy Template Share Link"
+                          aria-label={`Share ${tpl.doc.title}`}
+                        >
+                          <Share2 size={14} />
+                          {sharedFeedbackId === `tpl:${tpl.id}` ? ' Copied' : ''}
+                        </button>
+                        {isAlreadyClaimed && (
                               <span
                                 className="m2m-badge m2m-mono"
                                 style={{
@@ -925,6 +962,16 @@ export const ProjectsHub: React.FC = () => {
                         >
                           <Sparkles size={13} />{' '}
                           {isAlreadyClaimed ? 'Open in Studio' : 'Use Template'}
+                        </button>
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          onClick={() => void handleShareDoc(`tpl:${tpl.id}`, tpl.doc, tpl.id)}
+                          title="Copy Template Share Link"
+                          aria-label={`Share ${tpl.doc.title}`}
+                        >
+                          <Share2 size={14} />
+                          {sharedFeedbackId === `tpl:${tpl.id}` ? ' Copied' : ''}
                         </button>
                         {isAlreadyClaimed && (
                           <button
