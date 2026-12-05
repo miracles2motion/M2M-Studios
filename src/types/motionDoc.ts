@@ -675,6 +675,19 @@ export const group3dOscillateSchema = z.object({
 });
 export type Group3DOscillate = z.infer<typeof group3dOscillateSchema>;
 
+export const surfaceReliefSchema = z.object({
+  kind: z.enum(['noise', 'ribbed', 'stipple']),
+  strength: z.number().min(0).max(2).default(0.35),
+  scale: z.number().min(1).max(64).default(12),
+});
+export type SurfaceRelief = z.infer<typeof surfaceReliefSchema>;
+
+export const surfaceGradientSchema = z.object({
+  stops: z.array(hexColorSchema).min(2).max(5),
+  axis: z.enum(['x', 'y', 'z', 'radial']).default('y'),
+});
+export type SurfaceGradient = z.infer<typeof surfaceGradientSchema>;
+
 export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
   templateId: z.string().min(1).max(60).optional(),
@@ -710,6 +723,11 @@ export const group3dPartSchema = z.object({
   oscillate: group3dOscillateSchema.optional(),
   deform3d: deform3dSchema.optional(),
   spinSpeed: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
+  alphaMaskSvgPath: z.string().max(4000).optional(),
+  surfaceRelief: surfaceReliefSchema.optional(),
+  surfaceGradient: surfaceGradientSchema.optional(),
+  customVertexShader: z.string().max(4000).optional(),
+  customFragmentShader: z.string().max(4000).optional(),
 });
 export type Group3DPart = z.infer<typeof group3dPartSchema>;
 export const group3dPartTemplateSchema = group3dPartSchema.omit({ id: true, templateId: true });
@@ -937,6 +955,7 @@ export const stageLayerSchema = z.object({
   partTemplates3d: z.record(z.string().min(1).max(60), group3dPartTemplateSchema).optional(),
   parts3d: z.array(group3dPartSchema).min(1).max(32).optional(),
   shaderPreset: z.enum(['liquidChrome', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon', 'custom']).optional(),
+  customVertexShader: z.string().max(4000).optional(),
   customFragmentShader: z.string().max(4000).optional(),
   shaderIntensity: z.number().min(0).max(2).default(1).optional(),
   shaderSpeed: z.number().min(0).max(3).default(1).optional(),
@@ -959,6 +978,9 @@ export const stageLayerSchema = z.object({
   emissiveIntensity: z.number().min(0).max(2).default(0),
   transmission: z.number().min(0).max(1).default(0),
   tipFade: z.number().min(0).max(1).default(0),
+  alphaMaskSvgPath: z.string().max(4000).optional(),
+  surfaceRelief: surfaceReliefSchema.optional(),
+  surfaceGradient: surfaceGradientSchema.optional(),
   deform3d: deform3dSchema.optional(),
   faceDecals: z.record(primitive3dFaceSchema, primitive3dFaceDecalSchema).refine((faces) => Object.keys(faces).length <= 6, 'At most six face decals are supported.').default({}),
   swarmFormation: z.enum(['wave', 'vortex', 'grid', 'sphere', 'explode', 'coalesceToTarget', 'physicsSettle', 'spiral', 'lissajous']).default('wave'),

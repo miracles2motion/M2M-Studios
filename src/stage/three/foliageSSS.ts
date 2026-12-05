@@ -26,9 +26,12 @@ const FRAG_BACKLIGHT = `#include <emissivemap_fragment>
   {
     vec3 L = normalize(uBackDir);
     vec3 V = normalize(vViewPosition);   // three.js: vViewPosition already points from the surface to the camera
-    float looking = pow(saturate(dot(V, -L)), 3.0);
-    float facingAway = saturate(-dot(normal, L));
-    totalEmissiveRadiance += diffuseColor.rgb * uBackTint * uBackStrength * looking * facingAway;
+    float looking = pow(saturate(dot(V, -L)), 2.4);
+    float wrap = 0.45;
+    float wrapAway = saturate((-dot(normal, L) + wrap) / (1.0 + wrap));
+    float rim = pow(1.0 - saturate(abs(dot(normal, V))), 2.1);
+    float sssTerm = wrapAway * (0.35 + 0.65 * looking) + rim * 0.42;
+    totalEmissiveRadiance += diffuseColor.rgb * uBackTint * uBackStrength * sssTerm;
   }`;
 
 /** Patches a fragment shader with the backlight term. Throws if a chunk is missing (checked in tests). */

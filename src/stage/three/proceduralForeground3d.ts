@@ -29,6 +29,12 @@ import {
   type PointSamplingMode,
   type SampledSurfaceCloud,
 } from './pointCloud3d';
+import {
+  applySurfaceGradientToGeometry,
+  attachCustomMeshShader,
+  createAlphaMaskTexture,
+  createProceduralReliefTexture,
+} from './surfaceDetail3d';
 
 interface PreviewTierContext {
   assetTier: 'low' | 'mid' | 'high';
@@ -115,6 +121,9 @@ interface SurfaceMaterialInput {
   transmission: number;
   tipFade?: number;
   doubleSided?: boolean;
+  alphaMaskSvgPath?: string;
+  surfaceRelief?: StageLayer['surfaceRelief'];
+  surfaceGradient?: StageLayer['surfaceGradient'];
 }
 
 function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): THREE.Material {
@@ -128,6 +137,22 @@ function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'no
   if (material instanceof THREE.MeshPhysicalMaterial || material instanceof THREE.MeshToonMaterial) {
     material.emissive.set(input.emissiveColor);
     material.emissiveIntensity = input.emissiveIntensity;
+    if (input.surfaceGradient) {
+      material.vertexColors = true;
+    }
+    if (input.alphaMaskSvgPath) {
+      const alphaTex = createAlphaMaskTexture(input.alphaMaskSvgPath);
+      if (alphaTex) {
+        material.alphaMap = alphaTex;
+        material.alphaTest = 0.35;
+        material.transparent = true;
+      }
+    }
+    if (input.surfaceRelief && input.surfaceRelief.strength > 0) {
+      const bumpTex = createProceduralReliefTexture(input.surfaceRelief);
+      material.bumpMap = bumpTex;
+      material.bumpScale = input.surfaceRelief.strength * 0.08;
+    }
   }
   const clampedOpacity = Math.max(0, Math.min(1, input.opacity));
   if (clampedOpacity < 0.99) {
@@ -552,7 +577,8 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
     layer.asset, layer.params, layer.scene, layer.partTemplates3d, layer.parts3d, layer.deform3d,
-    layer.shaderPreset, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
+    layer.alphaMaskSvgPath, layer.surfaceRelief, layer.surfaceGradient,
+    layer.shaderPreset, layer.customVertexShader, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
   ]);
 }
 
@@ -621,6 +647,11 @@ interface ResolvedGroup3DPart {
   oscillate?: Group3DPart['oscillate'];
   deform3d?: StageLayer['deform3d'];
   spinSpeed?: [number, number, number];
+  alphaMaskSvgPath?: string;
+  surfaceRelief?: StageLayer['surfaceRelief'];
+  surfaceGradient?: StageLayer['surfaceGradient'];
+  customVertexShader?: string;
+  customFragmentShader?: string;
 }
 
 function inferGroup3dPartKind(m: Partial<Group3DPart>): ResolvedGroup3DPart['kind'] {
@@ -669,6 +700,11 @@ function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTempla
     oscillate: m.oscillate,
     deform3d: m.deform3d ?? layerDefaults?.deform3d,
     spinSpeed: m.spinSpeed,
+    alphaMaskSvgPath: m.alphaMaskSvgPath,
+    surfaceRelief: m.surfaceRelief,
+    surfaceGradient: m.surfaceGradient,
+    customVertexShader: m.customVertexShader,
+    customFragmentShader: m.customFragmentShader,
   };
 }
 
@@ -730,6 +766,9 @@ function buildGroup3dAssembly(
     } catch {
       continue;
     }
+    if (part.surfaceGradient) {
+      applySurfaceGradientToGeometry(geometry, part.surfaceGradient);
+    }
     const attachPartInstance = (
       targetGroup: THREE.Group,
       instancePhaseOffset: number,
@@ -745,6 +784,13 @@ function buildGroup3dAssembly(
         const deform = attachDeform(material, geometryBox(geometry), deformCfg);
         updaters.push((timeSec) => deform.update(timeSec));
         hasDeform = true;
+      }
+      const customShader = attachCustomMeshShader(material, {
+        customVertexShader: part.customVertexShader,
+        customFragmentShader: part.customFragmentShader,
+      });
+      if (customShader) {
+        updaters.push((timeSec) => customShader.update(timeSec));
       }
       if (part.spinSpeed) {
         const [sx, sy, sz] = part.spinSpeed;
@@ -834,12 +880,22 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   let deformApplied = false;
   if (layer.assembly3d === 'Primitive3D') {
     const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius);
+    if (layer.surfaceGradient) applySurfaceGradientToGeometry(geometry, layer.surfaceGradient);
     const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
     // World engine Phase H + V2: deform3d applies across all Primitive3D shapes, Lathe3D, Tube3D, CSG3D, and Extrude3D.
     const deform = isDeformActive(layer.deform3d)
       ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
       : null;
-    if (deform) root.userData.update = (timeSec: number) => deform.update(timeSec);
+    const customShader = attachCustomMeshShader(material, {
+      customVertexShader: layer.customVertexShader,
+      customFragmentShader: layer.customFragmentShader,
+    });
+    if (deform || customShader) {
+      root.userData.update = (timeSec: number) => {
+        deform?.update(timeSec);
+        customShader?.update(timeSec);
+      };
+    }
     deformApplied = deform !== null;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
@@ -877,11 +933,21 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
       root.userData.geometryError = error instanceof Error ? error.message : String(error);
       return root;
     }
+    if (layer.surfaceGradient) applySurfaceGradientToGeometry(geometry, layer.surfaceGradient);
     const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
     const deform = isDeformActive(layer.deform3d)
       ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
       : null;
-    if (deform) root.userData.update = (timeSec: number) => deform.update(timeSec);
+    const customShader = attachCustomMeshShader(material, {
+      customVertexShader: layer.customVertexShader,
+      customFragmentShader: layer.customFragmentShader,
+    });
+    if (deform || customShader) {
+      root.userData.update = (timeSec: number) => {
+        deform?.update(timeSec);
+        customShader?.update(timeSec);
+      };
+    }
     deformApplied = deform !== null;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
