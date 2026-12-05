@@ -173,8 +173,8 @@ export const ProjectsHub: React.FC = () => {
     triggerJsonDownload(`${slug || 'm2m-film'}.project.json`, content);
   };
 
-  const handleShareDoc = async (key: string, doc: ProjectRecord['doc'], templateId?: string) => {
-    const res = await createShareLink(doc, { templateId });
+  const handleShareDoc = async (key: string, doc: ProjectRecord['doc'], templateId?: string, projectId?: string) => {
+    const res = await createShareLink(doc, { templateId, projectId });
     try {
       await navigator.clipboard.writeText(res.url);
     } catch {
@@ -747,7 +747,7 @@ export const ProjectsHub: React.FC = () => {
                         <button
                           type="button"
                           className="m2m-btn"
-                          onClick={() => void handleShareDoc(proj.id, proj.doc)}
+                          onClick={() => void handleShareDoc(proj.id, proj.doc, undefined, proj.id)}
                           title="Copy Share Link (Cloudflare short link when configured, else compressed URL)"
                           aria-label={`Share ${proj.doc.title}`}
                         >

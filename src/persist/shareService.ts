@@ -74,18 +74,71 @@ export async function decodeCompressedShareToken(token: string): Promise<MotionD
 export interface ShareLinkResult {
   url: string;
   mode: 'template' | 'cloudflare-short' | 'compressed-hash';
+  cached?: boolean;
+}
+
+const SHARE_CACHE_KEY = 'm2m_share_cache_v1';
+const SHARE_CACHE_MAX_AGE_MS = 85 * 24 * 60 * 60 * 1000;
+
+function hashDocQuick(doc: MotionDoc): string {
+  const json = JSON.stringify(doc);
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < json.length; i++) {
+    h ^= json.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return `${h.toString(36)}-${json.length}`;
+}
+
+interface CachedShareEntry {
+  docHash: string;
+  url: string;
+  api: string;
+  createdAt: number;
+}
+
+function readShareCache(): Record<string, CachedShareEntry> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(SHARE_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, CachedShareEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeShareCacheEntry(key: string, entry: CachedShareEntry): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const cache = readShareCache();
+    cache[key] = entry;
+    window.localStorage.setItem(SHARE_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 export async function createShareLink(
   doc: MotionDoc,
-  opts: { templateId?: string; origin?: string } = {},
+  opts: { templateId?: string; projectId?: string; origin?: string } = {},
 ): Promise<ShareLinkResult> {
   const origin = opts.origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
   if (opts.templateId) {
     return { url: `${origin}/watch/${encodeURIComponent(opts.templateId)}`, mode: 'template' };
   }
   const api = getShareApiUrl();
+  const docHash = hashDocQuick(doc);
+  const cacheKey = opts.projectId ? `proj:${opts.projectId}` : `hash:${docHash}`;
   if (api) {
+    const cached = readShareCache()[cacheKey];
+    if (
+      cached &&
+      cached.docHash === docHash &&
+      cached.api === api &&
+      Date.now() - cached.createdAt < SHARE_CACHE_MAX_AGE_MS
+    ) {
+      return { url: cached.url, mode: 'cloudflare-short', cached: true };
+    }
     try {
       const res = await fetch(`${api}/share`, {
         method: 'POST',
@@ -95,7 +148,9 @@ export async function createShareLink(
       if (res.ok) {
         const data = (await res.json()) as { id?: string };
         if (data?.id) {
-          return { url: `${origin}/watch/s-${encodeURIComponent(data.id)}`, mode: 'cloudflare-short' };
+          const url = `${origin}/watch/s-${encodeURIComponent(data.id)}`;
+          writeShareCacheEntry(cacheKey, { docHash, url, api, createdAt: Date.now() });
+          return { url, mode: 'cloudflare-short' };
         }
       }
     } catch {

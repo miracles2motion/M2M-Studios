@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Sparkles } from 'lucide-react';
 import { STARTER_TEMPLATES } from '../data/starterProjects';
-import { getProject } from '../persist/db';
+import { getProject, saveProject } from '../persist/db';
 import { decodeCompressedShareToken, fetchSharedDocByShortId } from '../persist/shareService';
 import { LiveStageShowcasePlayer } from '../stage/LiveStageShowcasePlayer';
-import { motionDocSchema, normalizeMotionDoc, type MotionDoc } from '../types/motionDoc';
+import { motionDocSchema, normalizeMotionDoc, projectRecordSchema, type MotionDoc } from '../types/motionDoc';
 import { BrandLogo } from './LlmGuideModal';
 
 export function encodeShareDoc(doc: MotionDoc): string {
@@ -127,8 +127,30 @@ export const WatchPlayerPage: React.FC = () => {
           <button type="button" className="m2m-btn m2m-btn-ghost" onClick={() => navigate('/projects')}>
             <ArrowLeft size={14} /> Gallery
           </button>
-          {id && (
-            <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => navigate(`/studio/${id}`)}>
+          {doc && (
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-primary"
+              onClick={async () => {
+                if (id && !id.startsWith('s-') && id !== 'shared' && !STARTER_TEMPLATES.some((t) => t.id === id)) {
+                  const existing = await getProject(id);
+                  if (existing) {
+                    navigate(`/studio/${id}`);
+                    return;
+                  }
+                }
+                const newId = `remix-${Date.now().toString(36)}`;
+                await saveProject(
+                  projectRecordSchema.parse({
+                    id: newId,
+                    doc,
+                    createdAt: Date.now(),
+                    updatedAt: Date.now(),
+                  }),
+                );
+                navigate(`/studio/${newId}`);
+              }}
+            >
               <Sparkles size={14} /> Open in Studio
             </button>
           )}
