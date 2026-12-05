@@ -306,6 +306,7 @@ export const rigJointSchema = z.object({
   restX: z.number().min(-100).max(100).default(0),
   restY: z.number().min(-100).max(100).default(0),
   restRotDeg: z.number().min(-360).max(360).default(0),
+  restRot3dDeg: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
   minDeg: z.number().min(-360).max(360).optional(),
   maxDeg: z.number().min(-360).max(360).optional(),
 });
@@ -316,7 +317,12 @@ export const rigPartSchema = z.object({
   jointId: z.string().min(1).max(60),
   shape2d: z.enum(['ellipse', 'circle', 'blob', 'roundedRectangle', 'capsule', 'path', 'heart', 'triangle', 'cloud']).default('ellipse'),
   pathData2d: z.string().max(1600).optional(),
-  primitive3d: z.enum(['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus', 'none']).default('sphere'),
+  primitive3d: z.enum(['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus', 'lathe', 'tube', 'extrude', 'none']).default('sphere'),
+  geometryPathData: z.string().max(16000).optional(),
+  extrudeDepth: z.number().min(0.02).max(2).optional(),
+  latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
+  tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
+  tubeRadius: z.number().min(0.005).max(0.3).optional(),
   colorSlot: z.enum(['body', 'belly', 'accent', 'ink', 'paper', 'metal']).default('body'),
   offsetX: z.number().min(-100).max(100).default(0),
   offsetY: z.number().min(-100).max(100).default(0),
@@ -331,6 +337,8 @@ export const rigPoseSchema = z.object({
   id: z.string().min(1).max(60),
   name: z.string().min(1).max(60),
   jointAngles: z.record(z.number().min(-360).max(360)).default({}),
+  jointAngles3d: z.record(z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)])).optional(),
+  jointScales3d: z.record(z.tuple([z.number().min(0.1).max(4), z.number().min(0.1).max(4), z.number().min(0.1).max(4)])).optional(),
 });
 export type RigPose = z.infer<typeof rigPoseSchema>;
 
@@ -339,6 +347,8 @@ export const rigClipTrackSchema = z.object({
   keys: z.array(z.object({
     timeSec: z.number().min(0).max(30),
     deg: z.number().min(-360).max(360),
+    deg3d: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
+    scale3d: z.tuple([z.number().min(0.1).max(4), z.number().min(0.1).max(4), z.number().min(0.1).max(4)]).optional(),
     easing: z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold']).default('easeInOut'),
   })).min(1).max(64),
 });
@@ -692,6 +702,7 @@ export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
   templateId: z.string().min(1).max(60).optional(),
   parentPartId: z.string().min(1).max(60).optional(),
+  attachToDeformedParent: z.boolean().optional(),
   kind: z.enum(['Primitive3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D']).optional(),
   position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).optional(),
   rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),

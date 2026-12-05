@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { RigDefinition, StageLayer } from '../../types/motionDoc';
-import { evaluateRigJointAngles } from '../../ai/rigLibrary';
+import type { RigDefinition, RigPart, StageLayer } from '../../types/motionDoc';
+import { evaluateRigJointTransforms3d } from '../../ai/rigLibrary';
 import { createStudio3DMaterial } from './materials3d';
+import { buildProceduralGeometry } from './proceduralGeometry3d';
 import { layerStartSec } from '../layerTiming';
 
 /**
@@ -14,9 +15,26 @@ import { layerStartSec } from '../layerTiming';
 
 const slotColor = (def: RigDefinition, slot: string): string => slot === 'belly' ? def.belly : slot === 'accent' ? def.accent : slot === 'ink' ? def.ink : slot === 'paper' ? '#FFFFFF' : def.body;
 
-function partGeometry(primitive: string, size: number, heightScale: number): THREE.BufferGeometry {
+function partGeometry(part: RigPart, size: number, heightScale: number): THREE.BufferGeometry {
   const s = Math.max(0.02, size);
-  switch (primitive) {
+  if (part.primitive3d === 'lathe' || part.primitive3d === 'tube' || part.primitive3d === 'extrude') {
+    const assembly3d = part.primitive3d === 'lathe' ? 'Lathe3D' : part.primitive3d === 'tube' ? 'Tube3D' : 'Extrude3D';
+    try {
+      const geo = buildProceduralGeometry({
+        assembly3d,
+        geometryPathData: part.geometryPathData,
+        extrudeDepth: part.extrudeDepth ?? 0.25,
+        latheProfile: part.latheProfile,
+        tubePoints: part.tubePoints,
+        tubeRadius: part.tubeRadius ?? 0.06,
+      });
+      geo.scale(s * 0.65, s * 0.65 * heightScale, s * 0.65);
+      return geo;
+    } catch {
+      return new THREE.SphereGeometry(s * 0.5, 24, 18);
+    }
+  }
+  switch (part.primitive3d) {
     case 'box': return new THREE.BoxGeometry(s, s * heightScale, s * 0.7);
     case 'capsule': return new THREE.CapsuleGeometry(s * 0.32, s * 0.7 * heightScale, 6, 14);
     case 'cylinder': return new THREE.CylinderGeometry(s * 0.5, s * 0.56, s * 0.4 * heightScale, 28);
@@ -43,7 +61,15 @@ export function buildRigGroup3d(def: RigDefinition, materialPreset: StageLayer['
     if (!joint || guard.has(jointId)) { root.add(group); return group; }
     guard.add(jointId);
     group.position.set(joint.restX / 28, -joint.restY / 28, 0);
-    group.rotation.z = THREE.MathUtils.degToRad(-(joint.restRotDeg ?? 0));
+    if (joint.restRot3dDeg) {
+      group.rotation.set(
+        THREE.MathUtils.degToRad(joint.restRot3dDeg[0]),
+        THREE.MathUtils.degToRad(joint.restRot3dDeg[1]),
+        THREE.MathUtils.degToRad(-joint.restRot3dDeg[2]),
+      );
+    } else {
+      group.rotation.z = THREE.MathUtils.degToRad(-(joint.restRotDeg ?? 0));
+    }
     if (joint.parentId && jointById.has(joint.parentId)) makeJoint(joint.parentId, guard).add(group);
     else root.add(group);
     return group;
@@ -54,7 +80,7 @@ export function buildRigGroup3d(def: RigDefinition, materialPreset: StageLayer['
     if (part.primitive3d === 'none' || part.id === 'shadow') continue;
     const parent = jointObjects.get(part.jointId) ?? root;
     const material = createStudio3DMaterial({ preset: materialPreset, colorHex: slotColor(def, part.colorSlot), opacity: 1, silhouetteState: 'normal', isAccentSubpart: part.colorSlot === 'accent' });
-    const mesh = new THREE.Mesh(partGeometry(part.primitive3d, (part.sizePct / 100) * 1.9, part.heightScale), material);
+    const mesh = new THREE.Mesh(partGeometry(part, (part.sizePct / 100) * 1.9, part.heightScale), material);
     mesh.name = `part:${part.id}`;
     mesh.position.set(part.offsetX / 28, -part.offsetY / 28, (part.offsetZ ?? 0) / 28);
     mesh.rotation.z = THREE.MathUtils.degToRad(-(part.restRotDeg ?? 0));
@@ -92,15 +118,13 @@ export function solveTwoBoneIkDeg(
   };
 }
 
-/** Pose the hierarchy at a beat-local time (pose → clip → 2-bone IK → overrides, supporting 3D X/Y/Z articulation). */
+/** Pose the hierarchy at a beat-local time (pose → clip → 2-bone IK → overrides, supporting 3D X/Y/Z articulation & squash/stretch). */
 export function poseRigGroup3d(group: THREE.Group, def: RigDefinition, layer: StageLayer, timeSec: number): void {
-  const angles = {
-    ...evaluateRigJointAngles(
-      def,
-      { poseId: layer.rig?.poseId, clipId: layer.rig?.clipId, jointAngles: layer.rig?.jointAngles ?? {} },
-      Math.max(0, timeSec - layerStartSec(layer))
-    ),
-  };
+  const transforms = evaluateRigJointTransforms3d(
+    def,
+    { poseId: layer.rig?.poseId, clipId: layer.rig?.clipId, jointAngles: layer.rig?.jointAngles ?? {} },
+    Math.max(0, timeSec - layerStartSec(layer))
+  );
   const jointById = new Map(def.joints.map((j) => [j.id, j]));
   for (const ik of layer.rig?.ikTargets ?? []) {
     const rj = jointById.get(ik.rootJointId);
@@ -110,18 +134,21 @@ export function poseRigGroup3d(group: THREE.Group, def: RigDefinition, layer: St
     const l1 = Math.hypot(mj.restX - rj.restX, mj.restY - rj.restY);
     const l2 = Math.hypot(ej.restX - mj.restX, ej.restY - mj.restY);
     const solved = solveTwoBoneIkDeg(rj.restX, rj.restY, l1, l2, ik.targetX, ik.targetY, ik.poleDir ?? 1);
-    angles[ik.rootJointId] = solved.rootDeg - (rj.restRotDeg ?? 0);
-    angles[ik.midJointId] = solved.midDeg - (mj.restRotDeg ?? 0);
+    if (transforms[ik.rootJointId]) transforms[ik.rootJointId].rotDeg[2] = solved.rootDeg - (rj.restRotDeg ?? 0);
+    if (transforms[ik.midJointId]) transforms[ik.midJointId].rotDeg[2] = solved.midDeg - (mj.restRotDeg ?? 0);
   }
   const angles3d = layer.rig?.jointAngles3d;
   for (const joint of def.joints) {
     const object = group.getObjectByName(`joint:${joint.id}`);
     if (!object) continue;
+    const tr = transforms[joint.id] ?? { rotDeg: [0, 0, 0], scale: [1, 1, 1] };
+    const rest3d = joint.restRot3dDeg ?? [0, 0, joint.restRotDeg ?? 0];
     const j3 = angles3d?.[joint.id];
-    const rotX = j3 ? THREE.MathUtils.degToRad(j3.x) : 0;
-    const rotY = j3 ? THREE.MathUtils.degToRad(j3.y) : 0;
-    const rotZDeg = (joint.restRotDeg ?? 0) + (j3 && j3.z !== 0 ? j3.z : (angles[joint.id] ?? 0));
+    const rotX = THREE.MathUtils.degToRad(rest3d[0] + (j3 && j3.x !== 0 ? j3.x : tr.rotDeg[0]));
+    const rotY = THREE.MathUtils.degToRad(rest3d[1] + (j3 && j3.y !== 0 ? j3.y : tr.rotDeg[1]));
+    const rotZDeg = rest3d[2] + (j3 && j3.z !== 0 ? j3.z : tr.rotDeg[2]);
     object.rotation.set(rotX, rotY, THREE.MathUtils.degToRad(-rotZDeg));
+    object.scale.set(tr.scale[0], tr.scale[1], tr.scale[2]);
   }
 }
 

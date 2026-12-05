@@ -394,6 +394,73 @@ export function evaluateRigJointAngles(def: RigDefinition, opts: { poseId?: stri
   return out;
 }
 
+export interface RigJointTransform3d {
+  rotDeg: [number, number, number];
+  scale: [number, number, number];
+}
+
+function sampleClipTransform3d(
+  def: RigDefinition,
+  clipId: string | undefined,
+  jointId: string,
+  timeSec: number,
+  fallbackRot: [number, number, number],
+  fallbackScale: [number, number, number],
+): RigJointTransform3d {
+  if (!clipId) return { rotDeg: fallbackRot, scale: fallbackScale };
+  const clip = def.clips.find((c) => c.id === clipId);
+  const track = clip?.tracks.find((t) => t.jointId === jointId);
+  if (!clip || !track?.keys.length) return { rotDeg: fallbackRot, scale: fallbackScale };
+  let t = Math.max(0, timeSec);
+  if (clip.loop && clip.durationSec > 0) t = t % clip.durationSec;
+  const keys = [...track.keys].sort((a, b) => a.timeSec - b.timeSec);
+  const rotOf = (k: typeof keys[number]): [number, number, number] => k.deg3d ?? [0, 0, k.deg];
+  const scaleOf = (k: typeof keys[number]): [number, number, number] => k.scale3d ?? [1, 1, 1];
+  if (t <= keys[0].timeSec) return { rotDeg: rotOf(keys[0]), scale: scaleOf(keys[0]) };
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i];
+    const b = keys[i + 1];
+    if (t >= a.timeSec && t <= b.timeSec) {
+      const span = Math.max(0.0001, b.timeSec - a.timeSec);
+      const u = applyMotionEasing(a.easing, (t - a.timeSec) / span, span);
+      const ra = rotOf(a); const rb = rotOf(b);
+      const sa = scaleOf(a); const sb = scaleOf(b);
+      return {
+        rotDeg: [ra[0] + (rb[0] - ra[0]) * u, ra[1] + (rb[1] - ra[1]) * u, ra[2] + (rb[2] - ra[2]) * u],
+        scale: [sa[0] + (sb[0] - sa[0]) * u, sa[1] + (sb[1] - sa[1]) * u, sa[2] + (sb[2] - sa[2]) * u],
+      };
+    }
+  }
+  const last = keys[keys.length - 1];
+  return { rotDeg: rotOf(last), scale: scaleOf(last) };
+}
+
+/** Evaluates 3-axis joint rotations `[rx, ry, rz]` and squash/stretch scales `[sx, sy, sz]`. */
+export function evaluateRigJointTransforms3d(
+  def: RigDefinition,
+  opts: { poseId?: string; clipId?: string; jointAngles?: Record<string, number> },
+  timeSec = 0,
+): Record<string, RigJointTransform3d> {
+  const out: Record<string, RigJointTransform3d> = {};
+  const pose = def.poses.find((p) => p.id === opts.poseId);
+  const clip = def.clips.find((c) => c.id === opts.clipId);
+  for (const joint of def.joints) {
+    const tracked = Boolean(clip?.tracks.some((t) => t.jointId === joint.id));
+    const poseRot: [number, number, number] = pose?.jointAngles3d?.[joint.id] ?? [0, 0, pose?.jointAngles[joint.id] ?? 0];
+    const poseScale: [number, number, number] = pose?.jointScales3d?.[joint.id] ?? [1, 1, 1];
+    const sampled = tracked
+      ? sampleClipTransform3d(def, opts.clipId, joint.id, timeSec, poseRot, poseScale)
+      : { rotDeg: [...poseRot] as [number, number, number], scale: [...poseScale] as [number, number, number] };
+    if (opts.jointAngles && joint.id in opts.jointAngles) {
+      sampled.rotDeg[2] = opts.jointAngles[joint.id];
+    }
+    if (joint.minDeg !== undefined) sampled.rotDeg[2] = Math.max(joint.minDeg, sampled.rotDeg[2]);
+    if (joint.maxDeg !== undefined) sampled.rotDeg[2] = Math.min(joint.maxDeg, sampled.rotDeg[2]);
+    out[joint.id] = sampled;
+  }
+  return out;
+}
+
 interface FkNode { x: number; y: number; rot: number }
 /** Forward kinematics in rig space for a resolved angle set. */
 export function rigForwardKinematics(def: RigDefinition, angles: Record<string, number>): Record<string, FkNode> {

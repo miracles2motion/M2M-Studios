@@ -46,10 +46,57 @@ export function deformDeltaZ(x: number, y: number, box: DeformBox, d: Deform3D, 
   const h = clamp01(idx === 0 ? qy / H : idx === 1 ? (H - qy) / H : idx === 2 ? qx / W : (W - qx) / W);
   const s = (idx < 2 ? qx / W : qy / H) - 0.5;
   const h2 = h * h;
+  const phase = d.phaseOffset ?? 0;
   return d.bend * A * 0.45 * h2
     + d.cup * A * 0.35 * s * s * h
     + d.twist * A * 0.35 * s * h
-    + d.windStrength * A * 0.12 * h2 * Math.sin(timeSec * d.windSpeed * 2 + h * 3 + s * 2);
+    + d.windStrength * A * 0.12 * h2 * Math.sin(timeSec * d.windSpeed * 2 + phase + h * 3 + s * 2);
+}
+
+/**
+ * Full 3D displacement vector (matching `dfDz` + `dfRadialOffset` in GLSL) for attaching
+ * Group3D child parts onto a parent mesh's live deformed boundary.
+ */
+export function deformDisplacementAt(
+  p: readonly [number, number, number],
+  box: DeformBox,
+  d: Deform3D,
+  timeSec: number,
+): [number, number, number] {
+  const dzBase = deformDeltaZ(p[0], p[1], box, d, timeSec);
+  const radial = d.radialPulse ?? 0;
+  const travel = d.travelingWave ?? 0;
+  if (radial <= 0.0001 && travel <= 0.0001) {
+    return [0, 0, dzBase];
+  }
+  const W = Math.max(box.size[0], 1e-6);
+  const H = Math.max(box.size[1], 1e-6);
+  const A = Math.max(W, H);
+  const qx = p[0] - box.min[0];
+  const qy = p[1] - box.min[1];
+  const idx = ANCHOR_INDEX[d.anchor];
+  const hv = clamp01(idx === 0 ? qy / H : idx === 1 ? (H - qy) / H : idx === 2 ? qx / W : (W - qx) / W);
+  const phase = d.phaseOffset ?? 0;
+  let dx = 0;
+  let dy = 0;
+  let dzRad = 0;
+  if (radial > 0.0001) {
+    const rPhase = timeSec * d.windSpeed * 2.4 + phase - hv * 1.4;
+    const rWave = Math.sin(rPhase) + 0.35 * Math.sin(2.0 * rPhase - 0.5);
+    const rScale = -radial * 0.24 * Math.pow(hv, 1.35) * rWave;
+    const cx = box.min[0] + W * 0.5;
+    const cz = box.min[2] + box.size[2] * 0.5;
+    dx += (p[0] - cx) * rScale;
+    dzRad += (p[2] - cz) * rScale;
+    dy += radial * A * (0.08 * (1 - hv) - 0.10 * Math.pow(hv, 1.6)) * rWave;
+  }
+  if (travel > 0.0001) {
+    const tPhase = timeSec * d.windSpeed * 2.4 + phase - hv * 3.4;
+    const amp = travel * A * 0.16 * hv * (0.35 + 0.65 * hv);
+    dx += amp * Math.sin(tPhase);
+    dzRad += amp * 0.65 * Math.cos(tPhase * 0.9 + 0.6);
+  }
+  return [dx, dy, dzBase + dzRad];
 }
 
 const DEFORM_GLSL = `

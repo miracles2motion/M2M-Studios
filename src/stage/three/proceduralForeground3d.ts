@@ -14,7 +14,7 @@ import {
 import { applyMaterialGraphToGroup } from './materialGraph3d';
 import { buildAsset } from '../../engine3d/buildAsset';
 import { addToonOutlines } from './toon3d';
-import { DEFORM_PANEL_SEGMENTS, attachDeform, geometryBox, isDeformActive } from './deform3d';
+import { DEFORM_PANEL_SEGMENTS, attachDeform, deformDisplacementAt, geometryBox, isDeformActive, type DeformBox } from './deform3d';
 import { buildScene } from '../../engine3d/buildScene';
 import { disposeObject3dResources } from './dispose3d';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
@@ -616,6 +616,7 @@ export function sharedFrameForLayer(beatLayers: readonly StageLayer[], layer: St
 interface ResolvedGroup3DPart {
   id: string;
   parentPartId?: string;
+  attachToDeformedParent?: boolean;
   kind: 'Primitive3D' | 'Extrude3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D';
   position: [number, number, number];
   rotation: [number, number, number];
@@ -669,6 +670,7 @@ function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTempla
   return {
     id: raw.id,
     parentPartId: m.parentPartId,
+    attachToDeformedParent: m.attachToDeformedParent,
     kind: inferGroup3dPartKind(m),
     position: m.position ?? [0, 0, 0],
     rotation: m.rotation ?? [0, 0, 0],
@@ -746,10 +748,13 @@ function buildGroup3dAssembly(
   const rawParts = layer.parts3d ?? [];
   const parts = rawParts.map((p) => resolveGroup3dPart(p, layer.partTemplates3d, layer));
   const partGroups = new Map<string, THREE.Group>();
+  const partDeforms = new Map<string, { box: DeformBox; deform: NonNullable<StageLayer['deform3d']> }>();
+  const resolvedById = new Map<string, ResolvedGroup3DPart>();
   const updaters: Array<(timeSec: number) => void> = [];
   let hasDeform = false;
 
   for (const part of parts) {
+    resolvedById.set(part.id, part);
     const partGroup = new THREE.Group();
     partGroup.name = `group3d-part-${part.id}`;
     partGroup.position.set(part.position[0], part.position[1], part.position[2]);
@@ -781,8 +786,10 @@ function buildGroup3dAssembly(
         const deformCfg = instancePhaseOffset !== 0
           ? { ...part.deform3d!, phaseOffset: (part.deform3d!.phaseOffset ?? 0) + instancePhaseOffset }
           : part.deform3d!;
-        const deform = attachDeform(material, geometryBox(geometry), deformCfg);
+        const box = geometryBox(geometry);
+        const deform = attachDeform(material, box, deformCfg);
         updaters.push((timeSec) => deform.update(timeSec));
+        if (instancePhaseOffset === 0) partDeforms.set(part.id, { box, deform: deformCfg });
         hasDeform = true;
       }
       const customShader = attachCustomMeshShader(material, {
@@ -850,6 +857,17 @@ function buildGroup3dAssembly(
       cursor = cursor.parent instanceof THREE.Group ? cursor.parent : undefined;
     }
     (safeParent ?? assemblyGroup).add(child);
+    if (safeParent && part.attachToDeformedParent && part.parentPartId) {
+      const parentDef = partDeforms.get(part.parentPartId);
+      const childSpec = resolvedById.get(part.id);
+      if (parentDef && childSpec) {
+        const base = childSpec.position;
+        updaters.push((timeSec) => {
+          const disp = deformDisplacementAt(base, parentDef.box, parentDef.deform, timeSec);
+          child.position.set(base[0] + disp[0], base[1] + disp[1], base[2] + disp[2]);
+        });
+      }
+    }
   }
 
   assemblyGroup.updateMatrixWorld(true);
