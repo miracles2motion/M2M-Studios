@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useStudioStore } from '../store/studioStore';
+import { inferMediaKindFromUrl, isValidMediaUrl } from '../media/mediaUrlLoader';
 import {
   auditDocAssets,
   parseAssetLibrary,
@@ -16,6 +17,8 @@ import {
 export function ProjectAssetsPanel() {
   const activeProject = useStudioStore((s) => s.activeProject);
   const setProjectAssetLibrary = useStudioStore((s) => s.setProjectAssetLibrary);
+  const addLayerToSelectedBeat = useStudioStore((s) => s.addLayerToSelectedBeat);
+  const [mediaUrlInput, setMediaUrlInput] = useState('');
   const library = useMemo<ProjectAssetLibrary>(() => parseAssetLibrary(activeProject?.assetLibrary), [activeProject]);
   const audit = useMemo(
     () => (activeProject ? auditDocAssets(activeProject.doc, library) : null),
@@ -34,6 +37,41 @@ export function ProjectAssetsPanel() {
         <strong>Project assets</strong>
         <span className="m2m-muted"> · {library.assets.length} stored</span>
       </header>
+      <div style={{ display: 'flex', gap: '6px', margin: '8px 0' }}>
+        <input
+          type="url"
+          className="m2m-input"
+          placeholder="Load image/GIF/video URL onto stage..."
+          value={mediaUrlInput}
+          onChange={(e) => setMediaUrlInput(e.target.value)}
+          style={{ flex: 1, fontSize: '11px', padding: '5px 8px' }}
+        />
+        <button
+          type="button"
+          className="m2m-btn m2m-btn-primary"
+          style={{ fontSize: '11px', padding: '5px 8px' }}
+          disabled={!isValidMediaUrl(mediaUrlInput)}
+          onClick={() => {
+            const clean = mediaUrlInput.trim();
+            if (!isValidMediaUrl(clean)) return;
+            addLayerToSelectedBeat({
+              kind: 'media',
+              name: clean.split('/').pop()?.split('?')[0]?.slice(0, 28) || 'URL Media',
+              mediaKind: inferMediaKindFromUrl(clean),
+              mediaUrl: clean,
+              mediaShape: 'rounded',
+              mediaCornerRadius: 16,
+              mediaFit: 'contain',
+              x: 50,
+              y: 50,
+              widthPct: 36,
+            });
+            setMediaUrlInput('');
+          }}
+        >
+          Load URL
+        </button>
+      </div>
       {library.assets.length === 0 && (
         <p className="m2m-muted">No uploaded assets are recorded for this project yet. Uploads from the brand setup are listed here once they are recorded.</p>
       )}

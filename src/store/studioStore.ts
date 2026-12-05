@@ -416,9 +416,9 @@ export interface StudioState {
   isOrbitMode: boolean;
 
   // Desktop rails + Mobile pocket studio sheet state
-  desktopLeftTab: 'add' | 'director' | 'characters';
+  desktopLeftTab: 'add' | 'placeholders' | 'assets' | 'director' | 'characters';
   inspectorTab: 'properties' | 'look' | 'camera' | 'format';
-  mobileActiveTab: 'add' | 'properties' | 'beats' | 'director' | 'characters' | 'look' | 'camera' | 'format';
+  mobileActiveTab: 'add' | 'placeholders' | 'properties' | 'beats' | 'director' | 'characters' | 'look' | 'camera' | 'format';
   mobileSheetSnap: 'peek' | 'half' | 'full';
 
   // Modals & Global Brand Profile
@@ -525,7 +525,7 @@ export interface StudioState {
   setLiveWaveformPeaks: (peaks: number[]) => void;
 
   // Tabs & Modals
-  setDesktopLeftTab: (tab: 'add' | 'director' | 'characters') => void;
+  setDesktopLeftTab: (tab: 'add' | 'placeholders' | 'assets' | 'director' | 'characters') => void;
   setInspectorTab: (tab: StudioState['inspectorTab']) => void;
   setMobileTab: (tab: StudioState['mobileActiveTab']) => void;
   setMobileSheetSnap: (snap: StudioState['mobileSheetSnap']) => void;

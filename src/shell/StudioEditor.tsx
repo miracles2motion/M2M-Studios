@@ -7,6 +7,8 @@ import {
   Command,
   Download,
   Film,
+  FolderOpen,
+  Image as ImageIcon,
   KeyRound,
   Layers,
   GripVertical,
@@ -33,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { ComponentPalette } from '../inspector/ComponentPalette';
+import { PlaceholdersPanel } from '../inspector/PlaceholdersPanel';
 import { ProjectAssetsPanel } from '../inspector/ProjectAssetsPanel';
 import { CharactersPanel } from '../inspector/CharactersPanel';
 import { InspectorPanel } from '../inspector/InspectorPanel';
@@ -412,9 +415,9 @@ export const StudioEditor: React.FC = () => {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '1fr 1fr 1fr',
-                gap: '4px',
-                padding: '8px 10px',
+                gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+                gap: '3px',
+                padding: '8px 6px',
                 borderBottom: '1px solid var(--m2m-border-subtle)',
               }}
             >
@@ -425,9 +428,9 @@ export const StudioEditor: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '4px',
-                  padding: '6px 3px',
-                  fontSize: '11px',
+                  gap: '3px',
+                  padding: '6px 2px',
+                  fontSize: '10.5px',
                   fontWeight: 700,
                   whiteSpace: 'nowrap',
                   borderRadius: 'var(--m2m-radius-sm)',
@@ -437,7 +440,51 @@ export const StudioEditor: React.FC = () => {
                   cursor: 'pointer',
                 }}
               >
-                <Plus size={12} /> Layers
+                <Plus size={11} /> Layers
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDesktopLeftTab('placeholders')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '3px',
+                  padding: '6px 2px',
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  whiteSpace: 'nowrap',
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  border: `1px solid ${desktopLeftTab === 'placeholders' ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                  background: desktopLeftTab === 'placeholders' ? 'var(--m2m-accent-soft)' : 'transparent',
+                  color: desktopLeftTab === 'placeholders' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <ImageIcon size={11} /> Slots
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDesktopLeftTab('assets')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '3px',
+                  padding: '6px 2px',
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  whiteSpace: 'nowrap',
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  border: `1px solid ${desktopLeftTab === 'assets' ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                  background: desktopLeftTab === 'assets' ? 'var(--m2m-accent-soft)' : 'transparent',
+                  color: desktopLeftTab === 'assets' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <FolderOpen size={11} /> Assets
               </button>
 
               <button
@@ -447,9 +494,9 @@ export const StudioEditor: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '4px',
-                  padding: '6px 3px',
-                  fontSize: '11px',
+                  gap: '3px',
+                  padding: '6px 2px',
+                  fontSize: '10.5px',
                   fontWeight: 700,
                   whiteSpace: 'nowrap',
                   borderRadius: 'var(--m2m-radius-sm)',
@@ -459,7 +506,7 @@ export const StudioEditor: React.FC = () => {
                   cursor: 'pointer',
                 }}
               >
-                <Bot size={12} /> AI Director
+                <Bot size={11} /> AI
               </button>
 
               <button
@@ -469,9 +516,9 @@ export const StudioEditor: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '4px',
-                  padding: '6px 3px',
-                  fontSize: '11px',
+                  gap: '3px',
+                  padding: '6px 2px',
+                  fontSize: '10.5px',
                   fontWeight: 700,
                   whiteSpace: 'nowrap',
                   borderRadius: 'var(--m2m-radius-sm)',
@@ -481,13 +528,14 @@ export const StudioEditor: React.FC = () => {
                   cursor: 'pointer',
                 }}
               >
-                <Bone size={12} /> Rigs
+                <Bone size={11} /> Rigs
               </button>
             </div>
 
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
               {desktopLeftTab === 'add' && <ComponentPalette />}
-              {desktopLeftTab === 'add' && <ProjectAssetsPanel />}
+              {desktopLeftTab === 'placeholders' && <PlaceholdersPanel />}
+              {desktopLeftTab === 'assets' && <div style={{ padding: '10px', overflowY: 'auto', flex: 1 }}><ProjectAssetsPanel /></div>}
               {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
                 style={{
@@ -722,7 +770,8 @@ export const StudioEditor: React.FC = () => {
             </div>
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
               {desktopLeftTab === 'add' && <ComponentPalette />}
-              {desktopLeftTab === 'add' && <ProjectAssetsPanel />}
+              {desktopLeftTab === 'placeholders' && <PlaceholdersPanel />}
+              {desktopLeftTab === 'assets' && <div style={{ padding: '10px', overflowY: 'auto', flex: 1 }}><ProjectAssetsPanel /></div>}
               {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
                 style={{
@@ -1171,6 +1220,7 @@ export const StudioEditor: React.FC = () => {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '2px' }}>
             {[
               { id: 'add' as const, label: '+ Add', icon: <Plus size={13} /> },
+              { id: 'placeholders' as const, label: 'Slots', icon: <ImageIcon size={13} /> },
               { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={13} /> },
               { id: 'beats' as const, label: 'Beats', icon: <Film size={13} /> },
               { id: 'director' as const, label: 'Director', icon: <Bot size={13} /> },
@@ -1216,6 +1266,7 @@ export const StudioEditor: React.FC = () => {
 
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: sheetContentVisible ? 'flex' : 'none', flexDirection: 'column' }}>
           {mobileActiveTab === 'add' && <ComponentPalette />}
+          {mobileActiveTab === 'placeholders' && <PlaceholdersPanel />}
           {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" />}
           {mobileActiveTab === 'beats' && <TimelineDock compact />}
           <div
