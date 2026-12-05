@@ -502,7 +502,7 @@ function inferGroup3dPartKind(m: Partial<Group3DPart>): ResolvedGroup3DPart['kin
   return 'Primitive3D';
 }
 
-function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTemplates3d']): ResolvedGroup3DPart {
+function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTemplates3d'], layerDefaults?: Pick<StageLayer, 'material3d' | 'tipFade' | 'deform3d'>): ResolvedGroup3DPart {
   const tpl = raw.templateId && templates ? templates[raw.templateId] : undefined;
   const m = tpl ? { ...tpl, ...raw } : raw;
   return {
@@ -526,18 +526,18 @@ function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTempla
     csgToolShape: m.csgToolShape ?? 'sphere',
     csgToolOffset: m.csgToolOffset ?? [0.35, 0.2, 0],
     csgToolScale: m.csgToolScale ?? 0.8,
-    material3d: m.material3d ?? 'pixarSoftClay',
+    material3d: m.material3d ?? layerDefaults?.material3d ?? 'pixarSoftClay',
     primitiveColor: m.primitiveColor ?? '#2E86DE',
     emissiveColor: m.emissiveColor ?? '#000000',
     emissiveIntensity: m.emissiveIntensity ?? 0,
     transmission: m.transmission ?? 0,
     opacity: m.opacity ?? 1,
-    tipFade: m.tipFade ?? 0,
+    tipFade: m.tipFade ?? layerDefaults?.tipFade ?? 0,
     doubleSided: m.doubleSided ?? false,
     renderOrder: m.renderOrder ?? 0,
     radialArray: m.radialArray,
     oscillate: m.oscillate,
-    deform3d: m.deform3d,
+    deform3d: m.deform3d ?? layerDefaults?.deform3d,
     spinSpeed: m.spinSpeed,
   };
 }
@@ -578,7 +578,7 @@ function buildGroup3dAssembly(
   const assemblyGroup = new THREE.Group();
   assemblyGroup.name = 'group3d-assembly';
   const rawParts = layer.parts3d ?? [];
-  const parts = rawParts.map((p) => resolveGroup3dPart(p, layer.partTemplates3d));
+  const parts = rawParts.map((p) => resolveGroup3dPart(p, layer.partTemplates3d, layer));
   const partGroups = new Map<string, THREE.Group>();
   const updaters: Array<(timeSec: number) => void> = [];
   let hasDeform = false;

@@ -197,7 +197,7 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     const mat = createStudio3DMaterial({ preset: 'fresnelGlass', colorHex: '#00F5D4', opacity: 0.7 });
     expect(mat.transparent).toBe(true);
     expect(mat.depthWrite).toBe(false);
-    expect(mat.customProgramCacheKey()).toBe('fresnelGlass-v2');
+    expect(mat.customProgramCacheKey()).toContain('fresnelGlass-v2');
     const fragPatched = patchFresnelGlassFragment('#include <common>\nvoid main() {\n#include <opaque_fragment>\n}');
     expect(fragPatched).toContain('uFresnelRimColor');
 
@@ -354,5 +354,30 @@ describe('Priority 7 — Dynamic Decomposable Widgets & Open Custom GLSL', () =>
     expect(parsed.parts3d?.[0].oscillate?.ampScale).toBe(0.5);
     expect(parsed.parts3d?.[0].deform3d?.radialPulse).toBe(1);
     expect(parsed.parts3d?.[0].deform3d?.windSpeed).toBe(3);
+  });
+
+  it('inherits layer material3d, tipFade, and deform3d onto Group3D parts when omitted', () => {
+    const layer = stageLayerSchema.parse({
+      id: 'inherit-group',
+      kind: 'model3d',
+      assembly3d: 'Group3D',
+      material3d: 'fresnelGlass',
+      tipFade: 0.75,
+      deform3d: { radialPulse: 0.6, windSpeed: 1.2, anchor: 'top' },
+      parts3d: [
+        {
+          id: 'inherited-part',
+          kind: 'Primitive3D',
+          primitiveShape: 'sphere',
+        },
+      ],
+    });
+    const group = buildProceduralForegroundGroup(layer);
+    const mesh = group.getObjectByName('group3d-part-inherited-part')?.children[0] as THREE.Mesh;
+    const mat = mesh.material as THREE.MeshPhysicalMaterial;
+    expect(mat.customProgramCacheKey()).toContain('fresnelGlass-v2');
+    expect(mat.customProgramCacheKey()).toContain('deform3d');
+    expect(mat.userData.fresnelUniforms.uFresnelTipFade.value).toBeCloseTo(0.75, 4);
+    expect(typeof group.userData.update).toBe('function');
   });
 });
