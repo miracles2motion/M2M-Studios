@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "title": "Pinterest Discovery Showcase (Du4OstTzpwNBUZmf)",
+  "format": { "aspectRatio": "1:1", "fps": 30, "resolutionTier": "1080p" },
+  "renderMode": "2.5dSpatial",
+  "background": { "stageMood": "studioCycloramaWhite", "family": "grid", "preset": "swissHairlineGrid" },
+  "brandKit": { "name": "Pinterest", "accent": "#E60023", "secondary": "#111111" },
+  "beats": [
+    {
+      "id": "b1-brand-search",
+      "role": "hook",
+      "durationSec": 3.5,
+      "layers": [
+        { "id": "b1-icon", "kind": "icon", "iconSlug": "sparkles", "x": 50, "y": 32, "widthPct": 16, "entrance": "popSpring" },
+        { "id": "b1-search", "kind": "widget", "widgetKind": "PromptSearchBar", "widgetPrimaryText": "Search", "widgetSecondaryText": "Go", "x": 50, "y": 54, "widthPct": 72, "entrance": "scaleSnapLock" }
+      ]
+    },
+    {
+      "id": "b2-masonry",
+      "role": "mechanism",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b2-title", "kind": "text", "text": "Keep the inspiration", "textRole": "hero", "x": 50, "y": 14, "widthPct": 80, "fontSizeMu": 5.2, "entrance": "wordBlurRise" },
+        {
+          "id": "b2-grid",
+          "kind": "duplicator",
+          "duplicatorDistribution": "masonryGrid",
+          "duplicatorColumns": 3,
+          "duplicatorItemSizePct": 18,
+          "duplicatorItems": [
+            { "label": "Avocado Bowl" },
+            { "label": "Desk Setup" },
+            { "label": "Dream Car" },
+            { "label": "Mountain" },
+            { "label": "Cat" },
+            { "label": "Kermit" }
+          ],
+          "x": 50,
+          "y": 54,
+          "widthPct": 84
+        },
+        { "id": "b2-slot-1", "kind": "media", "mediaKind": "placeholder", "placeholderLabel": "Featured Pin Photo", "mediaShape": "rounded", "mediaCornerRadius": 18, "x": 76, "y": 64, "widthPct": 28, "entrance": "popSpring" }
+      ]
+    },
+    {
+      "id": "b3-messages",
+      "role": "cta",
+      "durationSec": 3.5,
+      "layers": [
+        { "id": "b3-chat", "kind": "widget", "widgetKind": "ChatSequence", "widgetPrimaryText": "Messages", "widgetItems": ["New message", "Invite your friends"], "x": 50, "y": 50, "widthPct": 72, "entrance": "slideUp" }
+      ]
+    }
+  ]
+}

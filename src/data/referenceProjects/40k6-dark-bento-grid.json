@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "title": "Dark Bento Grid Features (40K6uQon0DkfiQ)",
+  "format": { "aspectRatio": "4:5", "fps": 30, "resolutionTier": "1080p" },
+  "renderMode": "2.5dSpatial",
+  "background": { "stageMood": "studioCycloramaDark", "family": "grid", "preset": "dotMatrixMargin" },
+  "brandKit": { "name": "DevStudio", "accent": "#6366F1", "secondary": "#EC4899" },
+  "beats": [
+    {
+      "id": "b1-bento",
+      "role": "hook",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b1-head", "kind": "text", "text": "Everything you need to build.", "textRole": "hero", "x": 50, "y": 14, "widthPct": 86, "fontSizeMu": 5.4, "entrance": "wordBlurRise" },
+        { "id": "b1-ai", "kind": "widget", "widgetKind": "PromptSearchBar", "widgetPrimaryText": "How can we help you today?", "widgetSecondaryText": "Run", "x": 28, "y": 38, "widthPct": 42, "glassmorphic": { "enabled": true, "blurPx": 14, "tintOpacity": 0.12, "borderOpacity": 0.25, "cornerRadius": 16 } },
+        { "id": "b1-collab", "kind": "widget", "widgetKind": "CodeCollabWindow", "widgetPrimaryText": "projectStructure.tsx", "widgetSecondaryText": "Chanchal, Davo, Tejas", "widgetItems": ["import { React } from 'react';", "const structure = { live: true };"], "x": 72, "y": 38, "widthPct": 42, "glassmorphic": { "enabled": true, "blurPx": 14, "tintOpacity": 0.12, "borderOpacity": 0.25, "cornerRadius": 16 } },
+        { "id": "b1-orbit", "kind": "duplicator", "duplicatorDistribution": "orbitRing", "duplicatorRadiusPct": 34, "duplicatorItemSizePct": 14, "duplicatorItems": [{ "label": "GH" }, { "label": "FG" }, { "label": "SL" }, { "label": "VC" }, { "label": "NT" }, { "label": "NX" }], "x": 28, "y": 72, "widthPct": 40 },
+        { "id": "b1-shield", "kind": "icon", "iconSlug": "shield", "x": 72, "y": 72, "widthPct": 22, "entrance": "popSpring" }
+      ]
+    }
+  ]
+}

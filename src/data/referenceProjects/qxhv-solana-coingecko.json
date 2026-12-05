@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "title": "Long Tail Solana x CoinGecko Hackathon (qxhvqIxt8XErag)",
+  "format": { "aspectRatio": "1:1", "fps": 30, "resolutionTier": "1080p" },
+  "renderMode": "hybridCinema",
+  "background": { "stageMood": "studioCycloramaWhite", "family": "grid", "preset": "swissHairlineGrid" },
+  "brandKit": { "name": "Solana x CoinGecko", "accent": "#84CC16", "secondary": "#8B5CF6" },
+  "beats": [
+    {
+      "id": "b1-cubes",
+      "role": "hook",
+      "durationSec": 4,
+      "layers": [
+        { "id": "b1-head", "kind": "text", "text": "Solana builders, you're invited to Long Tail", "textRole": "hero", "x": 50, "y": 18, "widthPct": 86, "fontSizeMu": 5.4, "entrance": "typewriterCursor" },
+        { "id": "b1-swarm", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "particleShape3d": "cube", "swarmFormation": "coalesceToTarget", "swarmTargetShape": "roundedCube", "formationProgress": 0.9, "particleCount": 240, "particlePalette": ["#84CC16", "#8B5CF6"], "x": 50, "y": 56, "widthPct": 62 }
+      ]
+    },
+    {
+      "id": "b2-trading",
+      "role": "mechanism",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b2-prize", "kind": "text", "text": "Compete for ==$100,000+==", "textRole": "hero", "x": 50, "y": 18, "widthPct": 80, "fontSizeMu": 5.4, "entrance": "highlightSweep" },
+        { "id": "b2-candle", "kind": "widget", "widgetKind": "CandlestickChart", "widgetPrimaryText": "ORBLY/SOL", "widgetSecondaryText": "BUY", "widgetValues": [40, 48, 44, 58, 52, 74, 88], "x": 50, "y": 56, "widthPct": 78 }
+      ]
+    },
+    {
+      "id": "b3-tokens-orbit",
+      "role": "cta",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b3-head", "kind": "text", "text": "51M+ tokens. All on Coingecko.", "textRole": "hero", "x": 50, "y": 16, "widthPct": 84, "fontSizeMu": 5.0, "entrance": "wordBlurRise" },
+        {
+          "id": "b3-orbit",
+          "kind": "duplicator",
+          "duplicatorDistribution": "orbitRing",
+          "duplicatorRadiusPct": 34,
+          "duplicatorItemSizePct": 11,
+          "duplicatorItems": [
+            { "label": "BTC", "imageUrl": "https://assets.coingecko.com/coins/images/1/small/bitcoin.png" },
+            { "label": "ETH", "imageUrl": "https://assets.coingecko.com/coins/images/279/small/ethereum.png" },
+            { "label": "SOL", "imageUrl": "https://assets.coingecko.com/coins/images/4128/small/solana.png" },
+            { "label": "USDC", "imageUrl": "https://assets.coingecko.com/coins/images/6319/small/usdc.png" },
+            { "label": "USDT", "imageUrl": "https://assets.coingecko.com/coins/images/325/small/Tether.png" },
+            { "label": "XRP", "imageUrl": "https://assets.coingecko.com/coins/images/44/small/xrp-symbol-white-128.png" },
+            { "label": "DOGE", "imageUrl": "https://assets.coingecko.com/coins/images/5/small/dogecoin.png" },
+            { "label": "ADA", "imageUrl": "https://assets.coingecko.com/coins/images/975/small/cardano.png" }
+          ],
+          "x": 50,
+          "y": 56,
+          "widthPct": 74
+        }
+      ]
+    }
+  ]
+}

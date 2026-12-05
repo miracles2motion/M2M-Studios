@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "title": "Studio Bento & Brand Matrix (Wha1vXh2S4aKlahr)",
+  "format": { "aspectRatio": "16:9", "fps": 30, "resolutionTier": "1080p" },
+  "renderMode": "2.5dSpatial",
+  "background": { "stageMood": "studioCycloramaWhite", "family": "grid", "preset": "swissHairlineGrid" },
+  "brandKit": { "name": "Kogui Studio", "accent": "#3B37FF", "secondary": "#111827" },
+  "beats": [
+    {
+      "id": "b1-bento-trio",
+      "role": "hook",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b1-card-1", "kind": "media", "mediaKind": "placeholder", "placeholderLabel": "3D Glass Mark Card", "mediaShape": "rounded", "mediaCornerRadius": 20, "x": 19, "y": 36, "widthPct": 28 },
+        { "id": "b1-card-2", "kind": "widget", "widgetKind": "NotificationToast", "widgetPrimaryText": "Kogui Studio", "widgetSecondaryText": "Your agreement is ready to sign.", "x": 50, "y": 36, "widthPct": 28 },
+        {
+          "id": "b1-matrix",
+          "kind": "duplicator",
+          "duplicatorDistribution": "grid",
+          "duplicatorColumns": 5,
+          "duplicatorItemSizePct": 15,
+          "duplicatorItems": [
+            { "label": "K" }, { "label": "K" }, { "label": "K" }, { "label": "K" }, { "label": "K" },
+            { "label": "K" }, { "label": "K" }, { "label": "K" }, { "label": "K" }, { "label": "K" },
+            { "label": "K" }, { "label": "K" }, { "label": "K" }, { "label": "K" }, { "label": "K" }
+          ],
+          "x": 81,
+          "y": 36,
+          "widthPct": 28
+        },
+        { "id": "b1-cap-1", "kind": "text", "text": "Underlay takes care of the links.", "textRole": "caption", "x": 19, "y": 64, "widthPct": 26, "fontSizeMu": 3.2 },
+        { "id": "b1-cap-2", "kind": "text", "text": "Working with your agency.", "textRole": "caption", "x": 50, "y": 64, "widthPct": 26, "fontSizeMu": 3.2 },
+        { "id": "b1-cap-3", "kind": "text", "text": "Clients see your logo & color.", "textRole": "caption", "x": 81, "y": 64, "widthPct": 26, "fontSizeMu": 3.2 }
+      ]
+    }
+  ]
+}

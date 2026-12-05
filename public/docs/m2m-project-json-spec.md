@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.75** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.76** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -465,3 +465,12 @@ https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 - **Surface Detail & Mesh-Attachable Custom Shaders (`model3d` / `Group3D` parts):** `alphaMaskSvgPath`, `surfaceRelief` (`{ kind: "noise" | "ribbed" | "stipple", strength, scale }`), `surfaceGradient` (`{ stops, axis: "x" | "y" | "z" | "radial" }`), `customVertexShader`, and `customFragmentShader`.
 - **Synchronized Multi-Part Deformation & 3-Axis Parametric Rigs:** `attachToDeformedParent: true` on `Group3D` child parts tracks the parent's live deform boundary. `rigDefinitions` support `restRot3dDeg`, `jointAngles3d`, `jointScales3d`, `deg3d`, `scale3d`, and parametric `lathe` / `tube` / `extrude` `primitive3d` parts.
 - **Full-Document `globalLayers` Editing (`StudioEdit`):** `createLayer` (`targetIds: ["__global__"]` or `options.scope: "global"`), `patchLayer`, `replaceLayer`, and `deleteLayer` operate on `doc.globalLayers` as well as beat layers.
+
+---
+
+## 10. Media Placeholders, URL Loading, Glassmorphism & Widgets
+
+- **`kind: "media"` Layers:** Supports `mediaKind` (`"placeholder" | "image" | "gif" | "video"`), `mediaUrl` (`https://`, `data:`, or `blob:`), `placeholderLabel`, `mediaShape` (`"rect" | "rounded" | "circle" | "pill" | "squircle" | "customPath"`), `mediaCornerRadius`, `mediaFit` (`"cover" | "contain" | "fill"`), `mediaLoop`, `mediaMuted`, `mediaTrimStartSec`, and `mediaPlaybackRate`. Empty placeholders appear in the Studio **Slots (Placeholders)** tab for 1-click upload or URL replacement.
+- **Glassmorphic Card Surface (`glassmorphic`):** `{ enabled, blurPx, tintOpacity, borderOpacity, cornerRadius }` on any layer renders frosted `backdrop-filter` blur + specular border in Stage and Export.
+- **Background Preset (`background.preset`):** Added `"softAuroraEdge"` (`family: "shader"`) for clean studio stages with soft multi-color edge washes.
+- **Kinetic Entrances & Widgets:** Added `"wordFocusDim"` and `"typewriterCursor"` entrances; `"PromptSearchBar"`, `"CodeCollabWindow"`, and `"BrowserFrame"` widgets; and `"orbitRing"` and `"masonryGrid"` `duplicatorDistribution` modes (with optional `imageUrl` on `duplicatorItems`).

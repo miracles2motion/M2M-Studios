@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "Refractive Glass 3D Analytics (7MUN9sx7pt-Ozw)",
+  "format": { "aspectRatio": "16:9", "fps": 30, "resolutionTier": "1080p" },
+  "renderMode": "hybridCinema",
+  "background": { "stageMood": "studioCycloramaDark", "family": "threeWorld", "preset": "orbitalRings3D", "lightingRig": "neonEdge" },
+  "brandKit": { "name": "GlassFin", "accent": "#8B5CF6", "secondary": "#EC4899" },
+  "beats": [
+    {
+      "id": "b1-spend",
+      "role": "hook",
+      "durationSec": 4,
+      "layers": [
+        { "id": "b1-3d-bg", "kind": "model3d", "assembly3d": "Lathe3D", "latheProfile": [{ "r": 0.1, "y": 0.6 }, { "r": 0.55, "y": 0.1 }, { "r": 0.35, "y": -0.5 }], "material3d": "fresnelGlass", "primitiveColor": "#EC4899", "x": 50, "y": 50, "widthPct": 68, "rot3dY": 24, "spinSpeed": 0.6 },
+        { "id": "b1-spend-card", "kind": "metric", "text": "$105,500", "metricLabel": "Spend", "x": 50, "y": 50, "widthPct": 48, "glassmorphic": { "enabled": true, "blurPx": 18, "tintOpacity": 0.2, "borderOpacity": 0.42, "cornerRadius": 22 }, "entrance": "scaleSnapLock" }
+      ]
+    },
+    {
+      "id": "b2-charts",
+      "role": "mechanism",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b2-3d-torus", "kind": "model3d", "assembly3d": "Primitive3D", "primitiveShape": "torus", "material3d": "glossyVinylToy", "primitiveColor": "#6366F1", "x": 30, "y": 50, "widthPct": 46, "spinSpeed": 0.8 },
+        { "id": "b2-donut", "kind": "widget", "widgetKind": "DonutRingChart", "widgetPrimaryText": "Pie Chart", "widgetSecondaryText": "85%", "widgetValues": [85, 15], "x": 36, "y": 50, "widthPct": 38, "glassmorphic": { "enabled": true, "blurPx": 18, "tintOpacity": 0.2, "borderOpacity": 0.4, "cornerRadius": 20 } },
+        { "id": "b2-bars", "kind": "widget", "widgetKind": "BarGrowth", "widgetPrimaryText": "Bar Chart", "widgetValues": [42, 68, 54, 88, 76], "x": 70, "y": 50, "widthPct": 38, "glassmorphic": { "enabled": true, "blurPx": 18, "tintOpacity": 0.2, "borderOpacity": 0.4, "cornerRadius": 20 } }
+      ]
+    },
+    {
+      "id": "b3-rating",
+      "role": "cta",
+      "durationSec": 3.5,
+      "layers": [
+        { "id": "b3-3d-sphere", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "particleShape3d": "dot", "swarmFormation": "coalesceToTarget", "swarmTargetShape": "sphere", "formationProgress": 1, "particleCount": 1200, "particleTier": "massive", "colorGradient": { "stops": ["#6366F1", "#EC4899", "#FB923C"], "axis": "diagonal" }, "depthFade": 0.75, "x": 50, "y": 50, "widthPct": 58 },
+        { "id": "b3-rating", "kind": "metric", "text": "4.9", "metricSuffix": "★", "metricLabel": "Payment & Rating", "x": 50, "y": 50, "widthPct": 42, "glassmorphic": { "enabled": true, "blurPx": 20, "tintOpacity": 0.22, "borderOpacity": 0.45, "cornerRadius": 22 } }
+      ]
+    }
+  ]
+}

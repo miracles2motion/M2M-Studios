@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "title": "Meet Muse Personal Agent (m8cGB0a7873A5w)",
+  "format": { "aspectRatio": "16:9", "fps": 30, "resolutionTier": "1080p" },
+  "renderMode": "hybridCinema",
+  "background": { "stageMood": "studioCycloramaWhite", "family": "shader", "preset": "softAuroraEdge" },
+  "brandKit": { "name": "Muse", "accent": "#0064E0", "secondary": "#10B981" },
+  "beats": [
+    {
+      "id": "b1-inbox",
+      "role": "hook",
+      "durationSec": 4,
+      "layers": [
+        { "id": "b1-head", "kind": "text", "text": "Your inbox is full, dinner isn't booked.", "textRole": "hero", "x": 50, "y": 48, "widthPct": 76, "fontSizeMu": 5.6, "entrance": "wordFocusDim" },
+        { "id": "b1-toast-1", "kind": "widget", "widgetKind": "NotificationToast", "widgetPrimaryText": "Inbox", "widgetSecondaryText": "38 new emails", "x": 22, "y": 20, "widthPct": 30, "rotationDeg": -6 },
+        { "id": "b1-toast-2", "kind": "widget", "widgetKind": "NotificationToast", "widgetPrimaryText": "Calendar", "widgetSecondaryText": "Team sync moved", "x": 78, "y": 22, "widthPct": 30, "rotationDeg": 5 }
+      ]
+    },
+    {
+      "id": "b2-muse-character",
+      "role": "mechanism",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b2-head", "kind": "text", "text": "Meet Muse, your personal agent.", "textRole": "hero", "x": 34, "y": 48, "widthPct": 44, "fontSizeMu": 5.4, "entrance": "wordFocusDim" },
+        { "id": "b2-mascot", "kind": "media", "mediaKind": "placeholder", "placeholderLabel": "Muse 3D Character Video/PNG", "mediaShape": "squircle", "mediaCornerRadius": 28, "mediaFit": "contain", "x": 72, "y": 50, "widthPct": 36 }
+      ]
+    },
+    {
+      "id": "b3-browser-work",
+      "role": "cta",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b3-head", "kind": "text", "text": "Jolly books the table and sorts your inbox.", "textRole": "hero", "x": 50, "y": 16, "widthPct": 80, "fontSizeMu": 4.8, "entrance": "wordFocusDim" },
+        { "id": "b3-browser", "kind": "widget", "widgetKind": "BrowserFrame", "widgetPrimaryText": "opentable.com", "widgetSecondaryText": "Booked", "widgetItems": ["Trattoria Nonna · 7:30 PM", "2 tickets found", "Inbox sorted", "Shopping list ready"], "x": 62, "y": 56, "widthPct": 54 },
+        { "id": "b3-cam", "kind": "media", "mediaKind": "placeholder", "placeholderLabel": "Jolly Working Clip", "mediaShape": "rounded", "mediaCornerRadius": 18, "x": 20, "y": 56, "widthPct": 24 }
+      ]
+    }
+  ]
+}

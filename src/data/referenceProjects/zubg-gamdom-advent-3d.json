@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "title": "35 Days of Gamdom 3D Advent (-zUbGwwgchKNhg)",
+  "format": { "aspectRatio": "16:9", "fps": 30, "resolutionTier": "1080p" },
+  "renderMode": "hybridCinema",
+  "background": { "stageMood": "midnightNavy", "family": "shader", "preset": "silkFolds", "lightingRig": "softboxCyclorama" },
+  "brandKit": { "name": "Gamdom", "accent": "#10B981", "secondary": "#8B5CF6" },
+  "beats": [
+    {
+      "id": "b1-presents",
+      "role": "hook",
+      "durationSec": 3.5,
+      "layers": [
+        { "id": "b1-title", "kind": "text", "text": "35 days of Gamdom", "textRole": "hero", "x": 50, "y": 46, "widthPct": 72, "fontSizeMu": 6.8, "entrance": "scaleSnapLock" }
+      ]
+    },
+    {
+      "id": "b2-phone-doors",
+      "role": "mechanism",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b2-phone", "kind": "model3d", "assembly3d": "Primitive3D", "primitiveShape": "phone", "material3d": "glossyVinylToy", "primitiveColor": "#111827", "x": 50, "y": 50, "widthPct": 42, "rot3dY": -16, "spinSpeed": 0.35 },
+        { "id": "b2-ui", "kind": "widget", "widgetKind": "DeviceFrameCard", "widgetPrimaryText": "Day 5 of 35", "widgetSecondaryText": "Open today's door", "x": 50, "y": 50, "widthPct": 30 }
+      ]
+    },
+    {
+      "id": "b3-3d-tiles",
+      "role": "cta",
+      "durationSec": 4.5,
+      "layers": [
+        { "id": "b3-tile", "kind": "model3d", "assembly3d": "Primitive3D", "primitiveShape": "roundedCube", "material3d": "glossyVinylToy", "primitiveColor": "#7C3AED", "bevelRadius": 0.22, "x": 50, "y": 48, "widthPct": 48, "rot3dX": 12, "rot3dY": -22, "spinSpeed": 0.5 },
+        { "id": "b3-icon", "kind": "media", "mediaKind": "placeholder", "placeholderLabel": "Advent Door 24 Art", "mediaShape": "squircle", "mediaCornerRadius": 24, "x": 50, "y": 48, "widthPct": 24 }
+      ]
+    }
+  ]
+}

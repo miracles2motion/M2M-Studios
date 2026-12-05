@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "title": "3D Stippled Point-Cloud Studio (ssBZk5Zq81n49I1Y)",
+  "format": { "aspectRatio": "4:3", "fps": 30, "resolutionTier": "1080p" },
+  "renderMode": "3dTactileClay",
+  "background": { "stageMood": "studioCycloramaWhite", "family": "grid", "preset": "swissHairlineGrid", "lightingRig": "flatCatalog" },
+  "brandKit": { "name": "Stipple3D", "accent": "#6366F1", "secondary": "#EC4899" },
+  "beats": [
+    {
+      "id": "b1-globe",
+      "role": "hook",
+      "durationSec": 4,
+      "layers": [
+        {
+          "id": "b1-earth",
+          "kind": "model3d",
+          "assembly3d": "VoxelSwarm3D",
+          "swarmSource": "earthContinents",
+          "earthSilhouetteDots": true,
+          "particleShape3d": "dot",
+          "particleSize": 0.022,
+          "particleCount": 4200,
+          "particleTier": "massive",
+          "swarmFormation": "coalesceToTarget",
+          "formationProgress": 1,
+          "colorGradient": { "stops": ["#6366F1", "#EC4899", "#FB923C"], "axis": "diagonal" },
+          "depthFade": 0.85,
+          "backfaceOpacity": 0.18,
+          "pointFresnelBoost": 0.55,
+          "x": 50,
+          "y": 50,
+          "widthPct": 68,
+          "spinSpeed": 0.4
+        }
+      ]
+    },
+    {
+      "id": "b2-cube-lattice",
+      "role": "mechanism",
+      "durationSec": 4,
+      "layers": [
+        {
+          "id": "b2-cube",
+          "kind": "model3d",
+          "assembly3d": "VoxelSwarm3D",
+          "swarmSource": "primitive",
+          "pointSamplingMode": "lattice",
+          "swarmTargetShape": "roundedCube",
+          "particleShape3d": "dot",
+          "particleSize": 0.024,
+          "particleCount": 3200,
+          "particleTier": "massive",
+          "swarmFormation": "coalesceToTarget",
+          "formationProgress": 1,
+          "colorGradient": { "stops": ["#6366F1", "#EC4899", "#FB923C"], "axis": "y" },
+          "depthFade": 0.82,
+          "backfaceOpacity": 0.2,
+          "x": 50,
+          "y": 50,
+          "widthPct": 64,
+          "rot3dX": 18,
+          "rot3dY": -28,
+          "spinSpeed": 0.45
+        }
+      ]
+    },
+    {
+      "id": "b3-bolt-extrude",
+      "role": "cta",
+      "durationSec": 4,
+      "layers": [
+        {
+          "id": "b3-bolt",
+          "kind": "model3d",
+          "assembly3d": "VoxelSwarm3D",
+          "swarmSource": "Extrude3D",
+          "pointSamplingMode": "poisson",
+          "geometryPathData": "M 55 10 L 20 55 L 48 55 L 42 90 L 80 42 L 52 42 Z",
+          "extrudeDepth": 0.22,
+          "particleShape3d": "dot",
+          "particleSize": 0.022,
+          "particleCount": 3600,
+          "particleTier": "massive",
+          "swarmFormation": "coalesceToTarget",
+          "formationProgress": 1,
+          "colorGradient": { "stops": ["#6366F1", "#EC4899", "#FB923C"], "axis": "diagonal" },
+          "depthFade": 0.82,
+          "backfaceOpacity": 0.2,
+          "x": 50,
+          "y": 50,
+          "widthPct": 62,
+          "spinSpeed": 0.5
+        }
+      ]
+    }
+  ]
+}

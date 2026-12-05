@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "title": "Gemini Omni 1.2 Flash Launch (okKlN5FVOeaTEg)",
+  "format": { "aspectRatio": "16:9", "fps": 30, "resolutionTier": "1080p" },
+  "renderMode": "2.5dSpatial",
+  "background": { "stageMood": "studioCycloramaWhite", "family": "shader", "preset": "softAuroraEdge" },
+  "brandKit": { "name": "Gemini", "accent": "#3B82F6", "secondary": "#F59E0B" },
+  "beats": [
+    {
+      "id": "b1-ten-seconds",
+      "role": "hook",
+      "durationSec": 4,
+      "layers": [
+        { "id": "b1-video", "kind": "media", "mediaKind": "placeholder", "placeholderLabel": "Subject Demo Video (10s)", "mediaShape": "rounded", "mediaCornerRadius": 20, "x": 50, "y": 38, "widthPct": 42, "entrance": "scaleSnapLock" },
+        { "id": "b1-head", "kind": "text", "text": "Ten seconds was the limit.", "textRole": "hero", "x": 50, "y": 76, "widthPct": 78, "fontSizeMu": 5.4, "entrance": "wordFocusDim" }
+      ]
+    },
+    {
+      "id": "b2-change-it",
+      "role": "mechanism",
+      "durationSec": 5,
+      "layers": [
+        { "id": "b2-head", "kind": "text", "text": "Same face. Every angle.", "textRole": "hero", "x": 50, "y": 16, "widthPct": 80, "fontSizeMu": 5.8, "entrance": "wordFocusDim" },
+        { "id": "b2-clip-1", "kind": "media", "mediaKind": "placeholder", "placeholderLabel": "Three Quarter Clip", "mediaShape": "rounded", "mediaCornerRadius": 16, "x": 24, "y": 50, "widthPct": 24, "rotationDeg": -4 },
+        { "id": "b2-clip-2", "kind": "media", "mediaKind": "placeholder", "placeholderLabel": "City Night Edit", "mediaShape": "rounded", "mediaCornerRadius": 16, "x": 50, "y": 48, "widthPct": 28 },
+        { "id": "b2-clip-3", "kind": "media", "mediaKind": "placeholder", "placeholderLabel": "Vertical 9:16 Clip", "mediaShape": "rounded", "mediaCornerRadius": 16, "x": 76, "y": 50, "widthPct": 18, "rotationDeg": 4 },
+        { "id": "b2-prompt", "kind": "widget", "widgetKind": "PromptSearchBar", "widgetPrimaryText": "make the background a city at night", "widgetSecondaryText": "Edit", "x": 50, "y": 82, "widthPct": 62, "glassmorphic": { "enabled": true, "blurPx": 16, "tintOpacity": 0.45, "borderOpacity": 0.5, "cornerRadius": 28 } }
+      ]
+    },
+    {
+      "id": "b3-metrics",
+      "role": "cta",
+      "durationSec": 3.5,
+      "layers": [
+        { "id": "b3-stat", "kind": "metric", "text": "62%", "metricLabel": "win rate for visual consistency", "x": 50, "y": 44, "widthPct": 58, "entrance": "popSpring" },
+        { "id": "b3-cta", "kind": "text", "text": "Generate. Edit. Extend. Upscale.", "textRole": "caption", "x": 50, "y": 76, "widthPct": 76, "fontSizeMu": 4.2, "entrance": "wordFocusDim" }
+      ]
+    }
+  ]
+}
