@@ -166,7 +166,8 @@ export function normalizeLayerDialect(value: unknown): unknown {
   if (typeof layer.x === 'number' && Number.isFinite(layer.x)) layer.x = clampNumber(layer.x, -30, 130);
   if (typeof layer.y === 'number' && Number.isFinite(layer.y)) layer.y = clampNumber(layer.y, -30, 130);
   if (typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)) layer.opacity = clampNumber(layer.opacity, 0, 1);
-  for (const k of ['tipFade', 'tubeTaper', 'transmission']) clampField(layer, k, 0, 1);
+  for (const k of ['tipFade', 'tubeTaper', 'transmission', 'depthFade', 'backfaceOpacity']) clampField(layer, k, 0, 1);
+  clampField(layer, 'particleSize', 0.004, 0.15);
   clampField(layer, 'emissiveIntensity', 0, 2);
   clampField(layer, 'tubeRadius', 0.01, 0.3);
   if (layer.deform3d !== undefined) layer.deform3d = normalizeDeform3dDialect(layer.deform3d);

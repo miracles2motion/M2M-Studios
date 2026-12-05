@@ -648,6 +648,12 @@ export const deform3dSchema = z.object({
 });
 export type Deform3D = z.infer<typeof deform3dSchema>;
 
+export const swarmColorGradientSchema = z.object({
+  stops: z.array(hexColorSchema).min(2).max(5),
+  axis: z.enum(['y', 'x', 'z', 'diagonal', 'normal']).default('diagonal'),
+});
+export type SwarmColorGradient = z.infer<typeof swarmColorGradientSchema>;
+
 export const group3dRadialArraySchema = z.object({
   count: z.number().int().min(2).max(48),
   radius: z.number().min(0).max(3).default(0.45),
@@ -958,8 +964,13 @@ export const stageLayerSchema = z.object({
   // CPU instancing, not GPU compute: per-frame cost grows with the count, and it disables shadow casting.
   // The physics bake stays at 300.
   particleTier: z.enum(['standard', 'massive']).default('standard'),
-  particleShape3d: z.enum(['cube', 'sphere', 'coin']).default('cube'),
+  particleShape3d: z.enum(['cube', 'sphere', 'coin', 'dot']).default('cube'),
+  particleSize: z.number().min(0.004).max(0.15).default(0.025),
   particlePalette: z.array(hexColorSchema).min(1).max(8).default([...DEFAULT_VOXEL_PARTICLE_PALETTE]),
+  swarmSource: z.enum(['primitive', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Group3D', 'earthContinents']).default('primitive'),
+  colorGradient: swarmColorGradientSchema.optional(),
+  depthFade: z.number().min(0).max(1).default(0),
+  backfaceOpacity: z.number().min(0).max(1).default(1),
   swarmTargetShape: primitive3dShapeSchema.default('roundedCube'),
   formationProgress: z.number().min(0).max(1).default(0),
   materialGraph: materialGraphSchema.optional(),

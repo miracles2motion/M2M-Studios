@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.73** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.74** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -264,10 +264,12 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   `lucide:arrow-right` `brand:solana` `brand:ethereum` `brand:usdc`, and path
   data must be a valid SVG path ≤24,000 characters. `color` and optional
   `backgroundColor` use six-digit hex; `scale` is 0.1–0.9.
-- `assembly3d: "VoxelSwarm3D"`: `particleCount` 1–300,
-  `particleShape3d`: `cube` `sphere` `coin`, `particlePalette`: 1–8 hex colors,
+- `assembly3d: "VoxelSwarm3D"`: `particleCount` 1–300 (`particleTier: "massive"` lifts to 100,000),
+  `particleShape3d`: `cube` `sphere` `coin` `dot` (`dot` renders crisp circular-SDF `THREE.Points` stippling), `particleSize` 0.004–0.15 (default 0.025), `particlePalette`: 1–8 hex colors,
+  `colorGradient` (optional `{ stops: [hex…2–5], axis: "y"|"x"|"z"|"diagonal"|"normal" }` for continuous 3D surface gradients),
+  `depthFade` 0–1 + `backfaceOpacity` 0–1 (soft view-depth misting for `dot` point clouds),
   `swarmFormation`: `wave` `vortex` `grid` `sphere` `explode`
-  `coalesceToTarget` `physicsSettle`, `swarmTargetShape` uses the `primitiveShape` enum, and
+  `coalesceToTarget` `physicsSettle` `spiral` `lissajous`, `swarmSource`: `primitive` `Extrude3D` `Lathe3D` `Tube3D` `CSG3D` `Group3D` `earthContinents` (samples surface points from the layer's geometry/parts or Earth land mask), `swarmTargetShape` uses the `primitiveShape` enum, and
   `formationProgress` is 0–1. `formationProgress` may be keyframed.
 - `assembly3d: "Extrude3D"`: `geometryPathData` (required; one closed, filled SVG path ≤24,000 characters, same validator as `vectorPathData`), `extrudeDepth` 0.02–1 (default 0.25), `geometrySegments` 8–96 (default 32). The SVG y-axis is flipped so the artwork reads upright. The result is centred on the origin and its longest side is scaled to the shared fit size of 1.6.
 - `assembly3d: "Lathe3D"`: `latheProfile` (required; 2–64 points `{ r: 0–1, y: -1…1 }`, bottom to top, radius must be non-negative), `geometrySegments` 8–96. Fit size as for Extrude3D.

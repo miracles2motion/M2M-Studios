@@ -19,6 +19,13 @@ import { buildScene } from '../../engine3d/buildScene';
 import { disposeObject3dResources } from './dispose3d';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
 import { buildShaderStageGroup3d, updateShaderStageGroup3d } from './shaderStage3d';
+import {
+  computePointCloudColors,
+  createPointCloudDotMaterial,
+  sampleEarthContinents,
+  sampleObjectSurface,
+  type SampledSurfaceCloud,
+} from './pointCloud3d';
 
 interface PreviewTierContext {
   assetTier: 'low' | 'mid' | 'high';
@@ -57,6 +64,8 @@ interface SwarmInstanceMesh { mesh: THREE.InstancedMesh; indices: number[] }
 interface VoxelSwarmData {
   count: number;
   meshes: SwarmInstanceMesh[];
+  points?: THREE.Points;
+  pointTargets?: SampledSurfaceCloud;
   shape: StageLayer['particleShape3d'];
   targetShape: Primitive3DShape;
   formation: StageLayer['swarmFormation'];
@@ -341,12 +350,79 @@ function sourcePoint(formation: StageLayer['swarmFormation'], i: number, count: 
   return [x, y, z];
 }
 
+function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): SampledSurfaceCloud | undefined {
+  if (layer.swarmSource === 'earthContinents') {
+    return sampleEarthContinents(count, seed);
+  }
+  if (layer.swarmSource === 'Group3D' && layer.parts3d?.length) {
+    const { assemblyGroup } = buildGroup3dAssembly(layer, 'normal');
+    const sampled = sampleObjectSurface(assemblyGroup, count, seed);
+    disposeObject3dResources(assemblyGroup);
+    return sampled;
+  }
+  if (
+    layer.swarmSource === 'Extrude3D' ||
+    layer.swarmSource === 'Lathe3D' ||
+    layer.swarmSource === 'Tube3D' ||
+    layer.swarmSource === 'CSG3D'
+  ) {
+    try {
+      const geo = buildProceduralGeometry({ ...geometrySpecFor(layer), assembly3d: layer.swarmSource });
+      const sampled = sampleObjectSurface(geo, count, seed);
+      geo.dispose();
+      return sampled;
+    } catch {
+      return undefined;
+    }
+  }
+  if (layer.particleShape3d === 'dot' || layer.colorGradient) {
+    const positions = new Float32Array(count * 3);
+    const normals = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const p = targetPoint(layer.swarmTargetShape, i, count, seed);
+      const o = i * 3;
+      positions[o] = p[0];
+      positions[o + 1] = p[1];
+      positions[o + 2] = p[2];
+      const len = Math.hypot(p[0], p[1], p[2]) || 1;
+      normals[o] = p[0] / len;
+      normals[o + 1] = p[1] / len;
+      normals[o + 2] = p[2] / len;
+    }
+    return { positions, normals };
+  }
+  return undefined;
+}
+
 function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'): VoxelSwarmData {
   const cap = activePreviewTier?.maxSwarmParticles ?? Infinity;
   const count = Math.min(layer.particleCount, cap);
-  const geometry = particleGeometry(layer.particleShape3d);
   const palette = layer.particlePalette.length ? layer.particlePalette : ['#84CC16', '#8B5CF6'];
   const seed = layer.vectorSeed || 1;
+  const pointTargets = sampleSwarmTargets(layer, count, seed);
+
+  if (layer.particleShape3d === 'dot' && pointTargets) {
+    const geo = new THREE.BufferGeometry();
+    const posAttr = new THREE.BufferAttribute(new Float32Array(pointTargets.positions), 3);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', posAttr);
+    geo.setAttribute('normal', new THREE.BufferAttribute(pointTargets.normals, 3));
+    const colors = computePointCloudColors(pointTargets.positions, pointTargets.normals, count, layer.colorGradient, palette);
+    geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+    const mat = createPointCloudDotMaterial({
+      particleSize: layer.particleSize ?? 0.025,
+      opacity: layer.opacity,
+      depthFade: layer.depthFade ?? 0,
+      backfaceOpacity: layer.backfaceOpacity ?? 1,
+    });
+    const points = new THREE.Points(geo, mat);
+    points.name = 'point-cloud-dots';
+    points.frustumCulled = false;
+    pivot.add(points);
+    return { count, meshes: [], points, pointTargets, shape: layer.particleShape3d, targetShape: layer.swarmTargetShape, formation: layer.swarmFormation, seed };
+  }
+
+  const geometry = particleGeometry(layer.particleShape3d === 'dot' ? 'sphere' : layer.particleShape3d);
   const meshes: SwarmInstanceMesh[] = [];
   for (let colorIndex = 0; colorIndex < palette.length; colorIndex++) {
     const indices = Array.from({ length: count }, (_, i) => i).filter((i) => i % palette.length === colorIndex);
@@ -368,7 +444,7 @@ function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 
     meshes.push({ mesh, indices });
     pivot.add(mesh);
   }
-  return { count, meshes, shape: layer.particleShape3d, targetShape: layer.swarmTargetShape, formation: layer.swarmFormation, seed };
+  return { count, meshes, pointTargets, shape: layer.particleShape3d, targetShape: layer.swarmTargetShape, formation: layer.swarmFormation, seed };
 }
 
 const _swarmMat = new THREE.Matrix4();
@@ -383,19 +459,55 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
   const progress = Math.max(0, Math.min(1, layer.formationProgress));
   const mixToTarget = layer.swarmFormation === 'coalesceToTarget';
   const sourceFormation = mixToTarget ? 'wave' : layer.swarmFormation;
+  const mix = mixToTarget ? progress : 0;
+
+  if (data.points && data.pointTargets) {
+    const posAttr = data.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+    const targets = data.pointTargets.positions;
+    if (mix >= 0.999) {
+      arr.set(targets);
+    } else {
+      for (let i = 0; i < data.count; i++) {
+        const source = sourcePoint(sourceFormation, i, data.count, timeSec, progress, data.seed);
+        const o = i * 3;
+        arr[o] = source[0] + (targets[o] - source[0]) * mix;
+        arr[o + 1] = source[1] + (targets[o + 1] - source[1]) * mix;
+        arr[o + 2] = source[2] + (targets[o + 2] - source[2]) * mix;
+      }
+    }
+    posAttr.needsUpdate = true;
+    const mat = data.points.material;
+    if (mat instanceof THREE.ShaderMaterial) {
+      mat.uniforms.uOpacity.value = layer.opacity;
+      mat.uniforms.uDepthFade.value = layer.depthFade ?? 0;
+      mat.uniforms.uBackfaceOpacity.value = layer.backfaceOpacity ?? 1;
+    }
+    return;
+  }
+
+  const sizeMul = layer.particleSize ? Math.max(0.2, layer.particleSize / 0.025) : 1;
   for (const set of data.meshes) {
     const indices = set.indices;
     for (let localIndex = 0; localIndex < indices.length; localIndex++) {
       const index = indices[localIndex];
       const source = sourcePoint(sourceFormation, index, data.count, timeSec, progress, data.seed);
-      const target = targetPoint(data.targetShape, index, data.count, data.seed);
-      const mix = mixToTarget ? progress : 0;
+      let tx: number, ty: number, tz: number;
+      if (data.pointTargets) {
+        const o = index * 3;
+        tx = data.pointTargets.positions[o];
+        ty = data.pointTargets.positions[o + 1];
+        tz = data.pointTargets.positions[o + 2];
+      } else {
+        const target = targetPoint(data.targetShape, index, data.count, data.seed);
+        tx = target[0]; ty = target[1]; tz = target[2];
+      }
       _swarmPos.set(
-        source[0] + (target[0] - source[0]) * mix,
-        source[1] + (target[1] - source[1]) * mix,
-        source[2] + (target[2] - source[2]) * mix,
+        source[0] + (tx - source[0]) * mix,
+        source[1] + (ty - source[1]) * mix,
+        source[2] + (tz - source[2]) * mix,
       );
-      const baseSize = 0.65 + seededUnit(data.seed, index, 5) * 0.72;
+      const baseSize = (0.65 + seededUnit(data.seed, index, 5) * 0.72) * sizeMul;
       const wobble = sourceFormation === 'wave' && !mixToTarget ? 0.84 + Math.sin(timeSec * 3.2 + index) * 0.16 : 1;
       _swarmScale.setScalar(baseSize * wobble);
       _swarmEuler.set(timeSec * 0.7 + seededUnit(data.seed, index, 6) * Math.PI, timeSec * 0.5, seededUnit(data.seed, index, 7) * Math.PI);
@@ -417,8 +529,8 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
   return JSON.stringify([frame ?? null,
     layer.assembly3d, layer.primitiveShape, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.tipFade, layer.faceDecals,
-    layer.particleCount, layer.particleShape3d, layer.particlePalette, layer.swarmFormation,
-    layer.swarmTargetShape, layer.vectorSeed,
+    layer.particleCount, layer.particleShape3d, layer.particleSize, layer.particlePalette, layer.swarmFormation,
+    layer.swarmTargetShape, layer.swarmSource, layer.colorGradient, layer.depthFade, layer.backfaceOpacity, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
     layer.asset, layer.params, layer.scene, layer.partTemplates3d, layer.parts3d, layer.deform3d,
