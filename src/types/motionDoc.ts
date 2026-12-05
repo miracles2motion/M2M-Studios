@@ -235,6 +235,9 @@ export const cardWidgetKindSchema = z.enum([
   'CandlestickChart',
   'TabIndicator',
   'NotificationToast',
+  'PromptSearchBar',
+  'CodeCollabWindow',
+  'BrowserFrame',
 ]);
 export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
 
@@ -415,10 +418,12 @@ export type RigInstance = z.infer<typeof rigInstanceSchema>;
 
 export const layerEntranceSchema = z.enum([
   'wordBlurRise',
+  'wordFocusDim',
   'editorialMaskSlide',
   'scaleSnapLock',
   'focusPull',
   'typewriter',
+  'typewriterCursor',
   'wordStagger',
   'letterWave',
   'scrambleDecode',
@@ -652,6 +657,7 @@ export type LayerState = z.infer<typeof layerStateSchema>;
 export const duplicatorItemSchema = z.object({
   label: z.string().max(24).default(''),
   icon: z.string().max(60).optional(),
+  imageUrl: z.string().max(4000).optional(),
   bg: hexColorSchema.optional(),
   color: hexColorSchema.optional(),
 });
@@ -1093,8 +1099,8 @@ export const stageLayerSchema = z.object({
   // Kind === 'icon' — registry slug, e.g. `lucide:send`, `brand:solana`, `ticker:SOL`.
   iconSlug: z.string().max(60).optional(),
 
-  // Kind === 'duplicator' — bounded item distribution (grid, radial, or projected 3D sphere/orbit).
-  duplicatorDistribution: z.enum(['grid', 'radial', 'sphere3D']).default('grid'),
+  // Kind === 'duplicator' — bounded item distribution (grid, radial, orbitRing, masonryGrid, or sphere3D).
+  duplicatorDistribution: z.enum(['grid', 'radial', 'sphere3D', 'orbitRing', 'masonryGrid']).default('grid'),
   duplicatorItems: z.array(duplicatorItemSchema).max(60).default([]),
   duplicatorColumns: z.number().int().min(1).max(12).default(5),
   duplicatorRadiusPct: z.number().min(2).max(48).default(28),

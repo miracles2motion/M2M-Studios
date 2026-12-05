@@ -153,6 +153,47 @@ export function duplicatorPoses(layer: StageLayer, timeSec: number): DuplicatorP
   if (count === 0) return [];
   const dist = layer.duplicatorDistribution ?? 'grid';
   if (dist === 'radial') return radialPoses(count, layer.duplicatorRadiusPct ?? 28, timeSec, 0);
+  if (dist === 'orbitRing') {
+    const rad = (layer.duplicatorRadiusPct ?? 28) / 100;
+    const speed = layer.duplicatorOrbitSpeed ?? 0.35;
+    const innerCount = Math.min(count, Math.max(4, Math.ceil(count * 0.4)));
+    const poses: DuplicatorPose[] = [];
+    for (let i = 0; i < count; i++) {
+      const isInner = i < innerCount;
+      const ringN = isInner ? innerCount : Math.max(1, count - innerCount);
+      const ringIdx = isInner ? i : i - innerCount;
+      const r = rad * (isInner ? 0.58 : 1.0);
+      const dir = isInner ? 1 : -0.75;
+      const angle = (ringIdx / ringN) * Math.PI * 2 + timeSec * speed * dir;
+      poses.push({
+        index: i,
+        nx: Math.cos(angle) * r,
+        ny: Math.sin(angle) * r,
+        depth: isInner ? 1 : 0.7,
+        scale: isInner ? 0.92 : 1,
+        opacity: 1,
+        blurFactor: 0,
+      });
+    }
+    return poses;
+  }
+  if (dist === 'masonryGrid') {
+    const cols = Math.min(6, Math.max(2, layer.duplicatorColumns ?? 3));
+    const colHeights = new Array<number>(cols).fill(0);
+    const poses: DuplicatorPose[] = [];
+    for (let i = 0; i < count; i++) {
+      let col = 0;
+      for (let c = 1; c < cols; c++) {
+        if (colHeights[c] < colHeights[col]) col = c;
+      }
+      const cardH = 0.22 + ((i * 37) % 3) * 0.08;
+      const nx = ((col + 0.5) / cols - 0.5) * 0.84;
+      const ny = colHeights[col] + cardH * 0.5 - 0.36;
+      colHeights[col] += cardH + 0.04;
+      poses.push({ index: i, nx, ny, depth: 0.5, scale: 1, opacity: 1, blurFactor: 0 });
+    }
+    return poses;
+  }
   if (dist === 'sphere3D') {
     return sphereDuplicatorPoses(
       count,

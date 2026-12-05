@@ -300,7 +300,9 @@ export function computeLayerEntranceTransform(
     case 'none':
     case 'marqueeScroll':
     case 'typewriter':
+    case 'typewriterCursor':
     case 'wordStagger':
+    case 'wordFocusDim':
     case 'letterWave':
     case 'scrambleDecode':
       break;
@@ -757,7 +759,7 @@ export function StageLayerVisual({
     const inDurText = Math.max(0.2, layer.entranceDurationSec ?? 0.65);
 
     // 1. Typewriter Kinetic Reveal (character-by-character typing + blinking styled caret)
-    if (isPlaying && layer.entrance === 'typewriter') {
+    if (isPlaying && (layer.entrance === 'typewriter' || layer.entrance === 'typewriterCursor')) {
       const fullFlat = stripStyledTextMarkup(rawText).split('/').map((s) => s.trim()).join('\n');
       const totalChars = Math.max(1, fullFlat.length);
       const charProgress = clamp(tRelText / inDurText, 0, 1);
@@ -787,8 +789,9 @@ export function StageLayerVisual({
       );
     }
 
-    // 2. Word-by-Word Staggered Pop / Rise (`wordStagger`)
-    if (isPlaying && layer.entrance === 'wordStagger') {
+    // 2. Word-by-Word Staggered Pop / Rise (`wordStagger`) & Focus-Dim (`wordFocusDim`)
+    if (isPlaying && (layer.entrance === 'wordStagger' || layer.entrance === 'wordFocusDim')) {
+      const isFocusDim = layer.entrance === 'wordFocusDim';
       const segments = rawText.split('/').map((s) => s.trim());
       const allWords = segments.flatMap((seg) => tokenizeStyledTextLine(seg).filter((token) => !/^\s+$/.test(token.text)));
       const wordCount = Math.max(1, allWords.length);
@@ -809,12 +812,13 @@ export function StageLayerVisual({
                 const wordDur = Math.max(0.18, inDurText * 0.45);
                 const wp = clamp((tRelText - wordStart) / wordDur, 0, 1);
                 const wEase = easeOutQuint(wp);
+                const focusOpacity = isFocusDim && wp >= 1 && tRelText > wordStart + wordDur * 1.3 && idx < wordCount - 1 ? 0.38 : wEase;
                 return (
                   <span
                     key={`${sIdx}-${tokenIdx}`}
                     style={{
                       display: 'inline-block',
-                      opacity: wEase,
+                      opacity: focusOpacity,
                       transform: `translateY(${((1 - wEase) * 14).toFixed(1)}px) scale(${(
                         0.9 +
                         0.1 * wEase
@@ -1233,6 +1237,12 @@ export function StageLayerVisual({
                 <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: '60%', height: '60%' }}>
                   <path d={icon.d} fill="none" stroke={chipColor} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
+              ) : item?.imageUrl ? (
+                <img
+                  src={item.imageUrl}
+                  alt={item.label || ''}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
               ) : (
                 <span style={{ padding: '0 4%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {icon?.kind === 'badge' ? icon.text : item?.label ?? ''}

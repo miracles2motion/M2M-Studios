@@ -1997,6 +1997,51 @@ function paintWidgetLayerCanvas(
         return topBarH + shownLines.length * rowH + Math.max(0, shownLines.length - 1) * gap;
       }
 
+      case 'PromptSearchBar': {
+        const barH = mu * 7.5 * hMul;
+        const typedLen = Math.floor(clamp(localProgress * 1.4, 0, 1) * primaryText.length);
+        const shown = primaryText.slice(0, typedLen);
+        if (paint) {
+          ctx.fillStyle = trackBg;
+          drawRoundedRect(ctx, startX, y, innerW, barH, barH * 0.5);
+          ctx.fill();
+          ctx.font = `500 ${Math.round(baseFontPx * 0.85)}px ${bodyFont}`;
+          ctx.fillStyle = palette.fgPrimary;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${shown}|`, startX + mu * 2, y + barH * 0.5, innerW * 0.68);
+          const pillW = Math.min(innerW * 0.26, mu * 13);
+          ctx.fillStyle = accent;
+          drawRoundedRect(ctx, startX + innerW - pillW - mu, y + mu * 0.9, pillW, barH - mu * 1.8, (barH - mu * 1.8) * 0.5);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${Math.round(baseFontPx * 0.72)}px ${bodyFont}`;
+          ctx.textAlign = 'center';
+          ctx.fillText(secondaryText || 'Run', startX + innerW - pillW * 0.5 - mu, y + barH * 0.5, pillW * 0.9);
+        }
+        return barH;
+      }
+
+      case 'CodeCollabWindow':
+      case 'BrowserFrame': {
+        const boxH = mu * 14 * hMul;
+        if (paint) {
+          ctx.fillStyle = trackBg;
+          drawRoundedRect(ctx, startX, y, innerW, boxH, mu * 1.8);
+          ctx.fill();
+          ctx.font = `600 ${Math.round(baseFontPx * 0.78)}px ${bodyFont}`;
+          ctx.fillStyle = palette.fgPrimary;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText(primaryText || (kind === 'CodeCollabWindow' ? 'scene.tsx' : 'app.m2m.studio'), startX + mu * 1.8, y + mu * 1.4, innerW - mu * 3.6);
+          items.slice(0, 3).forEach((line, idx) => {
+            ctx.fillStyle = palette.fgSecondary;
+            ctx.fillText(line, startX + mu * 1.8, y + mu * 5 + idx * mu * 2.8, innerW - mu * 3.6);
+          });
+        }
+        return boxH;
+      }
+
       case 'BeforeAfterWipe': {
         const boxH = mu * 11.5 * hMul;
         if (paint) {
@@ -2728,7 +2773,7 @@ export function renderMotionDocSubframeToCtx(params: {
 
           let showCaret = false;
           let caretAlpha = 1;
-          if (effectiveLayer.entrance === 'typewriter') {
+          if (effectiveLayer.entrance === 'typewriter' || effectiveLayer.entrance === 'typewriterCursor') {
             const normalizedClean = stripStyledTextMarkup(displayRaw)
               .split('/')
               .map((s) => s.trim())
@@ -2884,7 +2929,7 @@ export function renderMotionDocSubframeToCtx(params: {
                 const wIdx = globalWordIdx++;
                 let wordAlpha = 1;
                 let wordDy = 0;
-                if (effectiveLayer.entrance === 'wordStagger') {
+                if (effectiveLayer.entrance === 'wordStagger' || effectiveLayer.entrance === 'wordFocusDim') {
                   const syncedStart = effectiveLayer.wordTimingsSec?.[wIdx];
                   const wStart = syncedStart !== undefined ? syncedStart : (wIdx / allWordsCount) * (inDurText * 0.68);
                   const wp = easeOutQuint(clamp((tRelText - wStart) / Math.max(0.16, inDurText * 0.42), 0, 1));

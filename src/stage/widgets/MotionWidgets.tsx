@@ -33,6 +33,20 @@ export const WIDGET_FIELD_CONFIG: Record<Exclude<CardWidgetKind, 'none'>, Widget
   CodeDiffWindow: {
     itemsLabel: 'Code Lines (start with - or + per line)',
   },
+  PromptSearchBar: {
+    primaryLabel: 'Prompt / Search Query Text',
+    secondaryLabel: 'Action Button Label',
+  },
+  CodeCollabWindow: {
+    primaryLabel: 'File Name',
+    secondaryLabel: 'Collaborator Names (comma-separated)',
+    itemsLabel: 'Code Lines (one per line)',
+  },
+  BrowserFrame: {
+    primaryLabel: 'URL Bar Text',
+    secondaryLabel: 'Status Badge',
+    itemsLabel: 'Card Items (one per line)',
+  },
   SparklineTrend: {
     primaryLabel: 'Metric Caption (Left)',
     secondaryLabel: 'Target Readout (Right)',
@@ -136,6 +150,30 @@ export function getDefaultWidgetData(
           '+ edgeCanary.rollout({ zeroDowntime: true });',
           '+ verifyP99Latency("< 18ms");',
         ],
+        values: [],
+      };
+    case 'PromptSearchBar':
+      return {
+        primaryText: 'make the background a city at night',
+        secondaryText: 'Generate',
+        items: [],
+        values: [],
+      };
+    case 'CodeCollabWindow':
+      return {
+        primaryText: 'index.tsx',
+        secondaryText: 'Chanchal, Davo, Tejas',
+        items: [
+          'import { Stage } from "m2m";',
+          'export const Scene = () => <Stage />;',
+        ],
+        values: [],
+      };
+    case 'BrowserFrame':
+      return {
+        primaryText: 'app.m2m.studio',
+        secondaryText: 'Ready',
+        items: ['Tasks sorted', 'Tickets booked'],
         values: [],
       };
     case 'SparklineTrend':
@@ -565,6 +603,71 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 </div>
               );
             })}
+          </div>
+        );
+      }
+
+      case 'PromptSearchBar': {
+        const typedLen = Math.floor(clamp(localProgress * 1.4, 0, 1) * primaryText.length);
+        const shown = primaryText.slice(0, typedLen);
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.5}px`, padding: `${mu * 0.8}px ${mu * 1.2}px`, borderRadius: '999px', background: trackBg, border: `1px solid ${palette.cardBorder}` }}>
+            <span style={{ fontSize: '0.86em', color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {shown}
+              <span style={{ color: palette.fgAccent, fontWeight: 800 }}>|</span>
+            </span>
+            <span style={{ padding: `${mu * 0.7}px ${mu * 1.8}px`, borderRadius: '999px', background: palette.fgAccent, color: '#FFFFFF', fontSize: '0.74em', fontWeight: 700, flexShrink: 0 }}>
+              {secondaryText || 'Run'}
+            </span>
+          </div>
+        );
+      }
+
+      case 'CodeCollabWindow': {
+        const cursors = (secondaryText || 'Alex, Sam').split(',').map((s) => s.trim()).filter(Boolean);
+        const cursorColors = ['#EC4899', '#3B82F6', '#10B981'];
+        return (
+          <div style={{ fontFamily: 'var(--m2m-font-mono)', fontSize: '0.75em', display: 'flex', flexDirection: 'column', gap: `${mu * 0.9 * hMul}px`, position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: 0.75, fontSize: '0.88em' }}>
+              <span>{primaryText || 'scene.tsx'}</span>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                {cursors.slice(0, 3).map((name, i) => (
+                  <span key={name} style={{ padding: '1px 6px', borderRadius: '999px', background: cursorColors[i % 3], color: '#FFFFFF', fontSize: '0.85em', fontWeight: 700 }}>
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {items.map((line, i) => (
+              <div key={i} style={{ padding: `${mu * 0.6}px ${mu * 1}px`, borderRadius: `${mu * 0.8}px`, background: trackBg, color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {line}
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      case 'BrowserFrame': {
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px` }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.2}px`, paddingBottom: `${mu * 0.8}px`, borderBottom: `1px solid ${palette.cardBorder}` }}>
+              <div style={{ display: 'flex', gap: `${mu * 0.7}px` }}>
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F43F5E' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F59E0B' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#10B981' }} />
+              </div>
+              <span style={{ flex: 1, textAlign: 'center', fontSize: '0.72em', padding: '2px 8px', borderRadius: '999px', background: trackBg, color: palette.fgSecondary }}>
+                {primaryText || 'app.m2m.studio'}
+              </span>
+              <span style={{ fontSize: '0.7em', fontWeight: 700, color: '#10B981' }}>{secondaryText || 'Live'}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: `${mu * 1}px` }}>
+              {items.slice(0, 4).map((it, i) => (
+                <div key={i} style={{ padding: `${mu * 1.2}px`, borderRadius: `${mu * 1.2}px`, background: trackBg, fontSize: '0.78em', fontWeight: 600, color: palette.fgPrimary }}>
+                  {it}
+                </div>
+              ))}
+            </div>
           </div>
         );
       }
@@ -1075,6 +1178,71 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         );
       }
 
+      case 'PromptSearchBar': {
+        const typedLen = Math.floor(clamp(localProgress * 1.4, 0, 1) * primaryText.length);
+        const shown = primaryText.slice(0, typedLen);
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.5}px`, padding: `${mu * 0.8}px ${mu * 1.2}px`, borderRadius: '999px', background: trackBg, border: `1px solid ${palette.cardBorder}` }}>
+            <span style={{ fontSize: '0.86em', color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {shown}
+              <span style={{ color: palette.fgAccent, fontWeight: 800 }}>|</span>
+            </span>
+            <span style={{ padding: `${mu * 0.7}px ${mu * 1.8}px`, borderRadius: '999px', background: palette.fgAccent, color: '#FFFFFF', fontSize: '0.74em', fontWeight: 700, flexShrink: 0 }}>
+              {secondaryText || 'Run'}
+            </span>
+          </div>
+        );
+      }
+
+      case 'CodeCollabWindow': {
+        const cursors = (secondaryText || 'Alex, Sam').split(',').map((s) => s.trim()).filter(Boolean);
+        const cursorColors = ['#EC4899', '#3B82F6', '#10B981'];
+        return (
+          <div style={{ fontFamily: 'var(--m2m-font-mono)', fontSize: '0.75em', display: 'flex', flexDirection: 'column', gap: `${mu * 0.9 * hMul}px`, position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: 0.75, fontSize: '0.88em' }}>
+              <span>{primaryText || 'scene.tsx'}</span>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                {cursors.slice(0, 3).map((name, i) => (
+                  <span key={name} style={{ padding: '1px 6px', borderRadius: '999px', background: cursorColors[i % 3], color: '#FFFFFF', fontSize: '0.85em', fontWeight: 700 }}>
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {items.map((line, i) => (
+              <div key={i} style={{ padding: `${mu * 0.6}px ${mu * 1}px`, borderRadius: `${mu * 0.8}px`, background: trackBg, color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {line}
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      case 'BrowserFrame': {
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px` }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.2}px`, paddingBottom: `${mu * 0.8}px`, borderBottom: `1px solid ${palette.cardBorder}` }}>
+              <div style={{ display: 'flex', gap: `${mu * 0.7}px` }}>
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F43F5E' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F59E0B' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#10B981' }} />
+              </div>
+              <span style={{ flex: 1, textAlign: 'center', fontSize: '0.72em', padding: '2px 8px', borderRadius: '999px', background: trackBg, color: palette.fgSecondary }}>
+                {primaryText || 'app.m2m.studio'}
+              </span>
+              <span style={{ fontSize: '0.7em', fontWeight: 700, color: '#10B981' }}>{secondaryText || 'Live'}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: `${mu * 1}px` }}>
+              {items.slice(0, 4).map((it, i) => (
+                <div key={i} style={{ padding: `${mu * 1.2}px`, borderRadius: `${mu * 1.2}px`, background: trackBg, fontSize: '0.78em', fontWeight: 600, color: palette.fgPrimary }}>
+                  {it}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
       case 'LockSecurity': {
         const checkP = clamp((localProgress - 0.16) * 3.4, 0, 1);
         const locked = checkP > 0.25;
@@ -1191,6 +1359,71 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         );
       }
 
+      case 'PromptSearchBar': {
+        const typedLen = Math.floor(clamp(localProgress * 1.4, 0, 1) * primaryText.length);
+        const shown = primaryText.slice(0, typedLen);
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.5}px`, padding: `${mu * 0.8}px ${mu * 1.2}px`, borderRadius: '999px', background: trackBg, border: `1px solid ${palette.cardBorder}` }}>
+            <span style={{ fontSize: '0.86em', color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {shown}
+              <span style={{ color: palette.fgAccent, fontWeight: 800 }}>|</span>
+            </span>
+            <span style={{ padding: `${mu * 0.7}px ${mu * 1.8}px`, borderRadius: '999px', background: palette.fgAccent, color: '#FFFFFF', fontSize: '0.74em', fontWeight: 700, flexShrink: 0 }}>
+              {secondaryText || 'Run'}
+            </span>
+          </div>
+        );
+      }
+
+      case 'CodeCollabWindow': {
+        const cursors = (secondaryText || 'Alex, Sam').split(',').map((s) => s.trim()).filter(Boolean);
+        const cursorColors = ['#EC4899', '#3B82F6', '#10B981'];
+        return (
+          <div style={{ fontFamily: 'var(--m2m-font-mono)', fontSize: '0.75em', display: 'flex', flexDirection: 'column', gap: `${mu * 0.9 * hMul}px`, position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: 0.75, fontSize: '0.88em' }}>
+              <span>{primaryText || 'scene.tsx'}</span>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                {cursors.slice(0, 3).map((name, i) => (
+                  <span key={name} style={{ padding: '1px 6px', borderRadius: '999px', background: cursorColors[i % 3], color: '#FFFFFF', fontSize: '0.85em', fontWeight: 700 }}>
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {items.map((line, i) => (
+              <div key={i} style={{ padding: `${mu * 0.6}px ${mu * 1}px`, borderRadius: `${mu * 0.8}px`, background: trackBg, color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {line}
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      case 'BrowserFrame': {
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px` }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.2}px`, paddingBottom: `${mu * 0.8}px`, borderBottom: `1px solid ${palette.cardBorder}` }}>
+              <div style={{ display: 'flex', gap: `${mu * 0.7}px` }}>
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F43F5E' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F59E0B' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#10B981' }} />
+              </div>
+              <span style={{ flex: 1, textAlign: 'center', fontSize: '0.72em', padding: '2px 8px', borderRadius: '999px', background: trackBg, color: palette.fgSecondary }}>
+                {primaryText || 'app.m2m.studio'}
+              </span>
+              <span style={{ fontSize: '0.7em', fontWeight: 700, color: '#10B981' }}>{secondaryText || 'Live'}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: `${mu * 1}px` }}>
+              {items.slice(0, 4).map((it, i) => (
+                <div key={i} style={{ padding: `${mu * 1.2}px`, borderRadius: `${mu * 1.2}px`, background: trackBg, fontSize: '0.78em', fontWeight: 600, color: palette.fgPrimary }}>
+                  {it}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
       case 'BentoRevealGrid': {
         const cols = isWideCard && items.length >= 3 && items.length <= 4 ? items.length : 2;
         return (
@@ -1223,6 +1456,71 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         );
       }
 
+      case 'PromptSearchBar': {
+        const typedLen = Math.floor(clamp(localProgress * 1.4, 0, 1) * primaryText.length);
+        const shown = primaryText.slice(0, typedLen);
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.5}px`, padding: `${mu * 0.8}px ${mu * 1.2}px`, borderRadius: '999px', background: trackBg, border: `1px solid ${palette.cardBorder}` }}>
+            <span style={{ fontSize: '0.86em', color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {shown}
+              <span style={{ color: palette.fgAccent, fontWeight: 800 }}>|</span>
+            </span>
+            <span style={{ padding: `${mu * 0.7}px ${mu * 1.8}px`, borderRadius: '999px', background: palette.fgAccent, color: '#FFFFFF', fontSize: '0.74em', fontWeight: 700, flexShrink: 0 }}>
+              {secondaryText || 'Run'}
+            </span>
+          </div>
+        );
+      }
+
+      case 'CodeCollabWindow': {
+        const cursors = (secondaryText || 'Alex, Sam').split(',').map((s) => s.trim()).filter(Boolean);
+        const cursorColors = ['#EC4899', '#3B82F6', '#10B981'];
+        return (
+          <div style={{ fontFamily: 'var(--m2m-font-mono)', fontSize: '0.75em', display: 'flex', flexDirection: 'column', gap: `${mu * 0.9 * hMul}px`, position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: 0.75, fontSize: '0.88em' }}>
+              <span>{primaryText || 'scene.tsx'}</span>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                {cursors.slice(0, 3).map((name, i) => (
+                  <span key={name} style={{ padding: '1px 6px', borderRadius: '999px', background: cursorColors[i % 3], color: '#FFFFFF', fontSize: '0.85em', fontWeight: 700 }}>
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {items.map((line, i) => (
+              <div key={i} style={{ padding: `${mu * 0.6}px ${mu * 1}px`, borderRadius: `${mu * 0.8}px`, background: trackBg, color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {line}
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      case 'BrowserFrame': {
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px` }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.2}px`, paddingBottom: `${mu * 0.8}px`, borderBottom: `1px solid ${palette.cardBorder}` }}>
+              <div style={{ display: 'flex', gap: `${mu * 0.7}px` }}>
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F43F5E' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F59E0B' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#10B981' }} />
+              </div>
+              <span style={{ flex: 1, textAlign: 'center', fontSize: '0.72em', padding: '2px 8px', borderRadius: '999px', background: trackBg, color: palette.fgSecondary }}>
+                {primaryText || 'app.m2m.studio'}
+              </span>
+              <span style={{ fontSize: '0.7em', fontWeight: 700, color: '#10B981' }}>{secondaryText || 'Live'}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: `${mu * 1}px` }}>
+              {items.slice(0, 4).map((it, i) => (
+                <div key={i} style={{ padding: `${mu * 1.2}px`, borderRadius: `${mu * 1.2}px`, background: trackBg, fontSize: '0.78em', fontWeight: 600, color: palette.fgPrimary }}>
+                  {it}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
       case 'JitterGrid': {
         const cols = isWideCard && items.length >= 3 && items.length <= 4 ? items.length : 2;
         return (
@@ -1250,6 +1548,71 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                 </div>
               );
             })}
+          </div>
+        );
+      }
+
+      case 'PromptSearchBar': {
+        const typedLen = Math.floor(clamp(localProgress * 1.4, 0, 1) * primaryText.length);
+        const shown = primaryText.slice(0, typedLen);
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.5}px`, padding: `${mu * 0.8}px ${mu * 1.2}px`, borderRadius: '999px', background: trackBg, border: `1px solid ${palette.cardBorder}` }}>
+            <span style={{ fontSize: '0.86em', color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {shown}
+              <span style={{ color: palette.fgAccent, fontWeight: 800 }}>|</span>
+            </span>
+            <span style={{ padding: `${mu * 0.7}px ${mu * 1.8}px`, borderRadius: '999px', background: palette.fgAccent, color: '#FFFFFF', fontSize: '0.74em', fontWeight: 700, flexShrink: 0 }}>
+              {secondaryText || 'Run'}
+            </span>
+          </div>
+        );
+      }
+
+      case 'CodeCollabWindow': {
+        const cursors = (secondaryText || 'Alex, Sam').split(',').map((s) => s.trim()).filter(Boolean);
+        const cursorColors = ['#EC4899', '#3B82F6', '#10B981'];
+        return (
+          <div style={{ fontFamily: 'var(--m2m-font-mono)', fontSize: '0.75em', display: 'flex', flexDirection: 'column', gap: `${mu * 0.9 * hMul}px`, position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: 0.75, fontSize: '0.88em' }}>
+              <span>{primaryText || 'scene.tsx'}</span>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                {cursors.slice(0, 3).map((name, i) => (
+                  <span key={name} style={{ padding: '1px 6px', borderRadius: '999px', background: cursorColors[i % 3], color: '#FFFFFF', fontSize: '0.85em', fontWeight: 700 }}>
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {items.map((line, i) => (
+              <div key={i} style={{ padding: `${mu * 0.6}px ${mu * 1}px`, borderRadius: `${mu * 0.8}px`, background: trackBg, color: palette.fgPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {line}
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      case 'BrowserFrame': {
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px` }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.2}px`, paddingBottom: `${mu * 0.8}px`, borderBottom: `1px solid ${palette.cardBorder}` }}>
+              <div style={{ display: 'flex', gap: `${mu * 0.7}px` }}>
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F43F5E' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#F59E0B' }} />
+                <span style={{ width: `${mu * 1.2}px`, height: `${mu * 1.2}px`, borderRadius: '50%', background: '#10B981' }} />
+              </div>
+              <span style={{ flex: 1, textAlign: 'center', fontSize: '0.72em', padding: '2px 8px', borderRadius: '999px', background: trackBg, color: palette.fgSecondary }}>
+                {primaryText || 'app.m2m.studio'}
+              </span>
+              <span style={{ fontSize: '0.7em', fontWeight: 700, color: '#10B981' }}>{secondaryText || 'Live'}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: `${mu * 1}px` }}>
+              {items.slice(0, 4).map((it, i) => (
+                <div key={i} style={{ padding: `${mu * 1.2}px`, borderRadius: `${mu * 1.2}px`, background: trackBg, fontSize: '0.78em', fontWeight: 600, color: palette.fgPrimary }}>
+                  {it}
+                </div>
+              ))}
+            </div>
           </div>
         );
       }
