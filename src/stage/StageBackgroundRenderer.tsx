@@ -26,6 +26,7 @@ export const BACKGROUND_PRESETS_BY_FAMILY: Record<BackgroundFamily, { id: Backgr
   shader: [
     { id: 'silkFolds', label: 'Silk Ribbon Folds' },
     { id: 'auroraCurtains', label: 'Aurora Light Curtains' },
+    { id: 'softAuroraEdge', label: 'Soft Aurora Edge Wash' },
     { id: 'topographicSeismic', label: 'Topographic Isolines' },
     { id: 'flutedGlassRefraction', label: 'Fluted Glass Refraction' },
     { id: 'volumetricGodRays', label: 'Volumetric Sunbeams' },
@@ -589,6 +590,27 @@ export function paintBackgroundPatternLayer(
         g.addColorStop(1, 'transparent');
         ctx.fillStyle = g;
         ctx.fillRect(i * colW, 0, colW + 1, h);
+      }
+      break;
+    }
+
+    case 'softAuroraEdge': {
+      const blobs: Array<[number, number, number, string, number]> = [
+        [0.18 + Math.sin(t * 0.6) * 0.04, 0.96, 0.44, accentA, 0.34],
+        [0.52 + Math.cos(t * 0.45) * 0.05, 0.98, 0.48, accentB, 0.30],
+        [0.86 + Math.sin(t * 0.55) * 0.04, 0.92, 0.42, '#F59E0B', 0.24],
+        [0.10, 0.14, 0.32, accentB, 0.12],
+      ];
+      for (const [bx, by, radFactor, hex, alpha] of blobs) {
+        const cx = width * bx;
+        const cy = height * by;
+        const r = Math.max(width, height) * radFactor;
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        g.addColorStop(0, hexWithAlpha(hex, alpha));
+        g.addColorStop(0.55, hexWithAlpha(hex, alpha * 0.35));
+        g.addColorStop(1, 'transparent');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, width, height);
       }
       break;
     }

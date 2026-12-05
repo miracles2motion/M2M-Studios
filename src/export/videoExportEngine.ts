@@ -2618,8 +2618,10 @@ export function renderMotionDocSubframeToCtx(params: {
       ctx.globalAlpha *= clamp(ent.opacity, 0, 1);
       const effectScale = mu / 3.8;
       // Backdrop blur MUST run before setting ctx.shadow* so drop shadows do not contaminate the frosted glass pass.
-      if (effectiveLayer.backdropBlurPx > 0.2) {
-        paintBackdropBlurRegion(ctx, cx, cy, bw * finalScale, bh * finalScale, effectiveLayer.backdropBlurPx * effectScale);
+      const glassBlur = effectiveLayer.glassmorphic?.enabled ? effectiveLayer.glassmorphic.blurPx : 0;
+      const effectiveBackdropBlur = Math.max(effectiveLayer.backdropBlurPx, glassBlur);
+      if (effectiveBackdropBlur > 0.2) {
+        paintBackdropBlurRegion(ctx, cx, cy, bw * finalScale, bh * finalScale, effectiveBackdropBlur * effectScale);
       }
       const totalBlurPx = ent.blurPx + effectiveLayer.blurPx;
       if (totalBlurPx > 0.35 && typeof ctx.filter === 'string') {

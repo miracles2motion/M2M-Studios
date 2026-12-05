@@ -114,6 +114,7 @@ export const backgroundPresetSchema = z.enum([
   // Family C: Single-Pass Procedural / GLSL Shaders
   'silkFolds',
   'auroraCurtains',
+  'softAuroraEdge',
   'topographicSeismic',
   'flutedGlassRefraction',
   'volumetricGodRays',
@@ -753,6 +754,15 @@ export type Group3DPart = z.infer<typeof group3dPartSchema>;
 export const group3dPartTemplateSchema = group3dPartSchema.omit({ id: true, templateId: true });
 export type Group3DPartTemplate = z.infer<typeof group3dPartTemplateSchema>;
 
+export const glassmorphicSchema = z.object({
+  enabled: z.boolean().default(false),
+  blurPx: z.number().min(0).max(40).default(16),
+  tintOpacity: z.number().min(0).max(0.8).default(0.18),
+  borderOpacity: z.number().min(0).max(1).default(0.35),
+  cornerRadius: z.number().min(0).max(64).default(18),
+});
+export type GlassmorphicSurface = z.infer<typeof glassmorphicSchema>;
+
 export const stageLayerSchema = z.object({
   layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
   id: z.string().min(1),
@@ -1065,6 +1075,7 @@ export const stageLayerSchema = z.object({
   shadow: layerShadowSchema.optional(),
   blurPx: z.number().min(0).max(60).default(0),
   backdropBlurPx: z.number().min(0).max(40).default(0),
+  glassmorphic: glassmorphicSchema.optional(),
   blendMode: layerBlendModeSchema.default('normal'),
   // Optional cubic-bezier easing override [x1, y1, x2, y2] for entrances (CSS-style control points).
   easingBezier: z.tuple([z.number().min(0).max(1), z.number().min(-2).max(3), z.number().min(0).max(1), z.number().min(-2).max(3)]).optional(),
