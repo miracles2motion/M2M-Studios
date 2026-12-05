@@ -69,7 +69,7 @@ import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
-import { ORBIT_RADIUS, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveLightingRig } from '../stage/three/sceneRig3d';
+import { ORBIT_RADIUS, computeStage3dBaseScale, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, grainAlpha, grainOffsetPx, grainTileRgba, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
@@ -672,8 +672,7 @@ class OffscreenThreeExportRig {
       }
 
       entry.group.position.set(worldX, worldY, worldZ);
-      const clampedLayerScale = Math.min(1.65, Math.max(0.35, layer.scale));
-      const baseScale = Math.min(1.38, (layer.widthPct / 62) * clampedLayerScale * 0.86) * entranceScaleMul;
+      const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect) * entranceScaleMul;
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
@@ -714,7 +713,7 @@ class OffscreenThreeExportRig {
       const worldX = ((layer.x - 50) / 50) * frustumHalfW;
       const worldY = ((50 - layer.y) / 50) * frustumHalfH;
       entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
-      const baseScale = Math.min(1.38, (layer.widthPct / 62) * Math.min(1.65, Math.max(0.35, layer.scale)) * 0.86);
+      const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect);
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
       poseRigGroup3d(entry.group, colored, layer, localSec);
@@ -2528,30 +2527,28 @@ export function renderMotionDocSubframeToCtx(params: {
   );
   ctx.restore();
 
-  // 2. Volumetric Three.js 3D Pass
+  // 2. Volumetric Three.js 3D Pass (rendered to offscreen canvas, composited after belowGlobalLayers)
   const hasVolumetric3D =
     effectiveBeatDoc.renderMode === '3dTactileClay' ||
     effectiveBeatDoc.renderMode === 'hybridCinema' ||
     effectiveBeatDoc.background.family === 'threeWorld' ||
     currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
-  if (hasVolumetric3D && threeRig) {
-    const threeCanvas = threeRig.renderPass({
-      doc: effectiveBeatDoc,
-      beat: currentBeat,
-      palette,
-      timeSec: evalTimeSec,
-      localSec,
-      localProgress,
-      camPitchDeg: camPitch,
-      camYawDeg: camYaw,
-      camRollDeg: camRoll,
-      camZoom: camZoom * (38 / focalVerticalFovDeg(currentBeat.camera.focalLengthMm)) * camMoveFrame.scaleMul,
-    });
-    if (threeCanvas) {
-      ctx.drawImage(threeCanvas, 0, 0, width, height);
-    }
-  }
+  const renderedThreeCanvas =
+    hasVolumetric3D && threeRig
+      ? threeRig.renderPass({
+          doc: effectiveBeatDoc,
+          beat: currentBeat,
+          palette,
+          timeSec: evalTimeSec,
+          localSec,
+          localProgress,
+          camPitchDeg: camPitch,
+          camYawDeg: camYaw,
+          camRollDeg: camRoll,
+          camZoom: camZoom * (38 / focalVerticalFovDeg(currentBeat.camera.focalLengthMm)) * camMoveFrame.scaleMul,
+        })
+      : null;
 
   // 3. Foreground 2D Layer Pass Renderer (reused across globals, outgoing/incoming transition beats, and morphId)
   const particleBursts: Array<{ layer: StageLayer; cx: number; cy: number; localSec: number; palette: AccessibleStagePalette }> = [];
@@ -3246,7 +3243,7 @@ export function renderMotionDocSubframeToCtx(params: {
     }
   };
 
-  // Persistent Below-Beat Global Overlays (outside beat transitions & 2.5D camera)
+  // Persistent Below-Beat Global Overlays (outside beat transitions & 2.5D camera, strictly below 3D canvas)
   if (globalOverlays.below.length > 0) {
     drawStageLayersPass(
       currentBeat,
@@ -3256,6 +3253,10 @@ export function renderMotionDocSubframeToCtx(params: {
       localProgress,
       [...globalOverlays.below].sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
     );
+  }
+
+  if (renderedThreeCanvas) {
+    ctx.drawImage(renderedThreeCanvas, 0, 0, width, height);
   }
 
   // 2.5D Camera & Depth-of-Field Foreground Wrapper
@@ -3284,7 +3285,7 @@ export function renderMotionDocSubframeToCtx(params: {
   }
 
   // Outgoing Beat Pass during cross-beat transition window
-  if (dualComp.outgoingBeat && dualComp.outgoingParams) {
+  if (dualComp.outgoingBeat && dualComp.outgoingParams && dualComp.outgoingParams.opacity > 0.005) {
     const outDoc = resolveBeatEffectiveDoc(doc, dualComp.outgoingBeat);
     const outPalette = resolveAccessibleStagePalette(doc, dualComp.outgoingBeat);
     const outLayers = [...dualComp.outgoingBeat.layers]

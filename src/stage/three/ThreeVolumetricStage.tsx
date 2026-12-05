@@ -12,7 +12,7 @@ import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from './materials3d';
-import { ORBIT_RADIUS, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveLightingRig } from './sceneRig3d';
+import { ORBIT_RADIUS, computeStage3dBaseScale, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveLightingRig } from './sceneRig3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
 import { disposeSsao, renderForegroundPass } from './ssao3d';
@@ -494,8 +494,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
       entry.group.position.set(worldX, worldY, worldZ);
 
-      const clampedLayerScale = Math.min(1.65, Math.max(0.35, layer.scale));
-      const baseScale = Math.min(1.38, (layer.widthPct / 62) * clampedLayerScale * 0.86) * entranceScaleMul;
+      const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect) * entranceScaleMul;
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
@@ -537,7 +536,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const worldX = ((layer.x - 50) / 50) * frustumHalfW;
       const worldY = ((50 - layer.y) / 50) * frustumHalfH;
       entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
-      const baseScale = Math.min(1.38, (layer.widthPct / 62) * Math.min(1.65, Math.max(0.35, layer.scale)) * 0.86);
+      const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect);
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
       poseRigGroup3d(entry.group, colored, layer, isPlaying ? localSec : Math.max(0, localSec));
@@ -628,6 +627,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         style={{
           position: 'absolute',
           inset: 0,
+          zIndex: 2,
           width: '100%',
           height: '100%',
           pointerEvents: freeOrbit ? 'auto' : 'none',

@@ -215,7 +215,7 @@ function applyOutgoingPreset(p: TransitionFrameParams, preset: TransitionPreset,
       p.opacity *= clamp(1 - e * 1.05, 0, 1);
       break;
     case 'worldCameraContinuous':
-      p.opacity *= clamp(1 - e * 0.85, 0, 1);
+      p.opacity *= clamp(1 - e, 0, 1);
       p.blurPx += e * 1.5;
       break;
   }

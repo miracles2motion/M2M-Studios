@@ -173,6 +173,14 @@ export function resolveAccessibleStagePalette(
       bgBaseHex = '#E9EFF8';
       bgGradient = 'radial-gradient(circle at 50% 32%, #F8FAFE 0%, #D4DFEF 100%)';
       break;
+    case 'studioCycloramaWhite':
+      bgBaseHex = '#FFFFFF';
+      bgGradient = '#FFFFFF';
+      break;
+    case 'studioCycloramaDark':
+      bgBaseHex = '#0B0D12';
+      bgGradient = '#0B0D12';
+      break;
     case 'brandWash':
       bgBaseHex = '#ECEFFA';
       bgGradient = `linear-gradient(145deg, #F5F6FC 0%, ${brandKit.accent}24 55%, ${brandKit.secondary}20 100%)`;

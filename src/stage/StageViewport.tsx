@@ -2433,7 +2433,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             cursor: isOrbitMode ? 'move' : undefined,
           }}
         >
-          <div style={{ position: 'absolute', inset: 0, filter: isMotionActive && camFocus.backgroundBlurPx > 0.4 ? `blur(${camFocus.backgroundBlurPx}px)` : undefined }}>
+          <div style={{ position: 'absolute', inset: 0, zIndex: 0, filter: isMotionActive && camFocus.backgroundBlurPx > 0.4 ? `blur(${camFocus.backgroundBlurPx}px)` : undefined }}>
             {!(hasVolumetric3D && effectiveBeatDoc.background.family === 'threeWorld') ? (
               <StageBackgroundRenderer
                 doc={effectiveBeatDoc}
@@ -2547,9 +2547,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             </div>
           )}
 
-          {/* Persistent Below-Beat Global Overlays (unaffected by beat transition container) */}
+          {/* Persistent Below-Beat Global Overlays (unaffected by beat transition container, strictly below 3D canvas) */}
           {belowGlobalLayers.length > 0 && (
-            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 1 }}>
               {belowGlobalLayers.map((gLayer) => (
                 <PassiveStageLayerView
                   key={gLayer.id}
@@ -2564,7 +2564,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   isPlaying={isMotionActive}
                   audioLevel={resolveAudioLevelForLayer(doc, evalTimeSec, gLayer)}
                   webGlActive={hasVolumetric3D}
-                  zIndex={2}
+                  zIndex={1}
                 />
               ))}
             </div>
@@ -2585,7 +2585,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             }}
           >
             {/* Outgoing Beat Layer Pass during Cross-Beat Transition Window */}
-            {dualComp?.outgoingBeat && outgoingTransitionStyle && (
+            {dualComp?.outgoingBeat && outgoingTransitionStyle && dualComp.outgoingParams && dualComp.outgoingParams.opacity > 0.005 && (
               <div
                 style={{
                   position: 'absolute',

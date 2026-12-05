@@ -202,6 +202,14 @@ function paintMoodBaseGradient(
     case 'studioCyclorama':
       paintRadial(0.5, 0.32, '#F8FAFE', '#D4DFEF', 0.85);
       break;
+    case 'studioCycloramaWhite':
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      break;
+    case 'studioCycloramaDark':
+      ctx.fillStyle = '#0B0D12';
+      ctx.fillRect(0, 0, width, height);
+      break;
     case 'brandWash':
       paintLinear(0, 0, width, height, [
         [0, '#F5F6FC'],

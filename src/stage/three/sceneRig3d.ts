@@ -11,6 +11,19 @@ import type { BeatNode, LightingRig } from '../../types/motionDoc';
 export const ORBIT_RADIUS = 8.5;
 export const SPLINE_POINT_LIMIT = 8;
 
+/**
+ * Computes aspect-ratio-invariant 3D object base scale shared by Stage and Export.
+ * Calibrated so `aspect >= 1` (e.g. 16:9, 1:1) matches historical framing while
+ * portrait viewports (`aspect < 1`, e.g. 9:16) scale proportionally to `aspect`
+ * so wide 3D assemblies fit inside `frustumHalfW` without horizontal clipping.
+ */
+export function computeStage3dBaseScale(widthPct: number, layerScale: number, aspect: number): number {
+  const clampedLayerScale = Math.min(1.65, Math.max(0.35, Number.isFinite(layerScale) ? layerScale : 1));
+  const safeAspect = Number.isFinite(aspect) && aspect > 0.1 ? aspect : 16 / 9;
+  const aspectFit = Math.min(1, safeAspect);
+  return Math.min(1.38, (widthPct / 62) * clampedLayerScale * 0.86 * aspectFit);
+}
+
 export interface LightingRigParams {
   fillIntensity: number;
   keyIntensity: number;

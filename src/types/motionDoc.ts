@@ -144,6 +144,8 @@ export const stageMoodSchema = z.enum([
   'mineralSlate',
   'brandWash',
   'studioCyclorama',
+  'studioCycloramaWhite',
+  'studioCycloramaDark',
   'midnightNavy',
   'emeraldNocturne',
   'espressoVelvet',
@@ -156,6 +158,7 @@ export function isDarkStageMood(mood: StageMood): boolean {
   return (
     mood === 'obsidianInk' ||
     mood === 'mineralSlate' ||
+    mood === 'studioCycloramaDark' ||
     mood === 'midnightNavy' ||
     mood === 'emeraldNocturne' ||
     mood === 'espressoVelvet' ||
