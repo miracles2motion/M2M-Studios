@@ -58,6 +58,7 @@ import {
 import { connectorPulsePhase, cursorClickProgress, duplicatorItemAt, duplicatorPoses, resolveIconSlug } from '../stage/primitives';
 import { canvasCompositeForBlend, hexToRgba, resolveLayerShadow } from '../stage/layerEffects';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
+import { loadExportSafeImage, loadExportSafeVideo } from '../media/mediaUrlLoader';
 import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg } from '../stage/cameraEvaluator';
 import { evaluateParticles } from '../stage/particleEvaluator';
 import { resolveTextLayerColor } from '../stage/stageContrast';
@@ -2469,8 +2470,9 @@ export function renderMotionDocSubframeToCtx(params: {
   height: number;
   threeRig?: OffscreenThreeExportRig | null;
   loadedImages?: Map<string, HTMLImageElement>;
+  loadedVideos?: Map<string, HTMLVideoElement>;
 }): void {
-  const { ctx, doc, width, height, threeRig = null, loadedImages = new Map() } = params;
+  const { ctx, doc, width, height, threeRig = null, loadedImages = new Map(), loadedVideos = new Map() } = params;
   const evalTimeSec = posterizeTime(params.timeSec, doc.format.posterizeFps);
 
   const beatMidTimes: number[] = [];
@@ -3045,6 +3047,69 @@ export function renderMotionDocSubframeToCtx(params: {
           ctx.fillText(effectiveLayer.logoCaption, 0, bottomY + 6, bw);
           ctx.restore();
         }
+      } else if (effectiveLayer.kind === 'media') {
+        const hMul = clamp(effectiveLayer.heightScale ?? 1, 0.1, 3.0);
+        const shape = effectiveLayer.mediaShape ?? 'rounded';
+        const boxW = bw;
+        const boxH = shape === 'circle' ? bw : (bw / 1.5) * hMul;
+        const r =
+          shape === 'rect' ? 0
+          : shape === 'circle' || shape === 'pill' ? Math.min(boxW, boxH) * 0.5
+          : shape === 'squircle' ? Math.min(Math.min(boxW, boxH) * 0.35, Math.max(18, (effectiveLayer.mediaCornerRadius ?? 16) * 1.4))
+          : Math.min(Math.min(boxW, boxH) * 0.5, effectiveLayer.mediaCornerRadius ?? 16);
+
+        ctx.save();
+        if (shape === 'customPath' && effectiveLayer.mediaClipPathData && typeof Path2D !== 'undefined') {
+          ctx.clip(new Path2D(effectiveLayer.mediaClipPathData));
+        } else if (shape === 'circle') {
+          ctx.beginPath();
+          ctx.arc(0, 0, boxW * 0.5, 0, Math.PI * 2);
+          ctx.clip();
+        } else {
+          drawRoundedRect(ctx, -boxW * 0.5, -boxH * 0.5, boxW, boxH, r);
+          ctx.clip();
+        }
+
+        const mediaUrl = (effectiveLayer.mediaUrl ?? '').trim();
+        const kind = effectiveLayer.mediaKind ?? 'placeholder';
+        const drawFitted = (src: CanvasImageSource, sw: number, sh: number) => {
+          const fit = effectiveLayer.mediaFit ?? 'cover';
+          let dw = boxW;
+          let dh = boxH;
+          if (fit === 'cover') {
+            const sc = Math.max(boxW / Math.max(1, sw), boxH / Math.max(1, sh));
+            dw = sw * sc;
+            dh = sh * sc;
+          } else if (fit === 'contain') {
+            const sc = Math.min(boxW / Math.max(1, sw), boxH / Math.max(1, sh));
+            dw = sw * sc;
+            dh = sh * sc;
+          }
+          ctx.drawImage(src, -dw * 0.5, -dh * 0.5, dw, dh);
+        };
+
+        const img = mediaUrl && (kind === 'image' || kind === 'gif') ? loadedImages.get(mediaUrl) : undefined;
+        const vid = mediaUrl && kind === 'video' ? loadedVideos.get(mediaUrl) : undefined;
+        if (img && img.width > 0 && img.height > 0) {
+          drawFitted(img, img.width, img.height);
+        } else if (vid && vid.videoWidth > 0 && vid.videoHeight > 0) {
+          drawFitted(vid, vid.videoWidth, vid.videoHeight);
+        } else {
+          ctx.fillStyle = passPalette.isDarkStage ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.04)';
+          ctx.fillRect(-boxW * 0.5, -boxH * 0.5, boxW, boxH);
+          ctx.strokeStyle = passPalette.fgAccent;
+          ctx.lineWidth = Math.max(1.5, mu * 0.2);
+          ctx.setLineDash([5, 4]);
+          drawRoundedRect(ctx, -boxW * 0.5 + 1, -boxH * 0.5 + 1, boxW - 2, boxH - 2, r);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = passPalette.fgPrimary;
+          ctx.font = `700 ${Math.max(10, Math.round(mu * 2.5))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(effectiveLayer.placeholderLabel || 'Media Placeholder', 0, 0, boxW * 0.85);
+        }
+        ctx.restore();
       } else if (effectiveLayer.kind === 'icon') {
         const icon = resolveIconSlug(effectiveLayer.iconSlug);
         if (icon.kind === 'glyph' && typeof Path2D !== 'undefined') {
@@ -3416,6 +3481,7 @@ export function renderMotionDocFrameWithShutter(params: {
   shutterSamples: ShutterBlurSamples;
   threeRig?: OffscreenThreeExportRig | null;
   loadedImages?: Map<string, HTMLImageElement>;
+  loadedVideos?: Map<string, HTMLVideoElement>;
 }): void {
   const {
     targetCtx,
@@ -3429,6 +3495,7 @@ export function renderMotionDocFrameWithShutter(params: {
     shutterSamples,
     threeRig,
     loadedImages,
+    loadedVideos,
   } = params;
 
   const baseTimeSec = frameIndex / Math.max(1, fps);
@@ -3441,6 +3508,7 @@ export function renderMotionDocFrameWithShutter(params: {
       height,
       threeRig,
       loadedImages,
+      loadedVideos,
     });
     return;
   }
@@ -3459,6 +3527,7 @@ export function renderMotionDocFrameWithShutter(params: {
       height,
       threeRig,
       loadedImages,
+      loadedVideos,
     });
     targetCtx.save();
     targetCtx.globalAlpha = 1 / (s + 1);
@@ -3476,6 +3545,15 @@ async function preloadDocImages(doc: MotionDoc): Promise<Map<string, HTMLImageEl
   for (const beat of doc.beats) {
     for (const layer of beat.layers) {
       if (layer.logoDataUrl) urls.add(layer.logoDataUrl);
+      if (layer.kind === 'media' && (layer.mediaKind === 'image' || layer.mediaKind === 'gif') && layer.mediaUrl) {
+        urls.add(layer.mediaUrl);
+      }
+    }
+  }
+  for (const gLayer of doc.globalLayers ?? []) {
+    if (gLayer.logoDataUrl) urls.add(gLayer.logoDataUrl);
+    if (gLayer.kind === 'media' && (gLayer.mediaKind === 'image' || gLayer.mediaKind === 'gif') && gLayer.mediaUrl) {
+      urls.add(gLayer.mediaUrl);
     }
   }
 
@@ -3484,31 +3562,31 @@ async function preloadDocImages(doc: MotionDoc): Promise<Map<string, HTMLImageEl
   if (typeof Image === 'undefined' || urls.size === 0 || isJsdomEnv) return map;
 
   await Promise.all(
-    Array.from(urls).map(
-      (u) =>
-        new Promise<void>((resolve) => {
-          let settled = false;
-          const finish = () => {
-            if (!settled) {
-              settled = true;
-              resolve();
-            }
-          };
-          const timer = setTimeout(finish, 5000);
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => {
-            clearTimeout(timer);
-            map.set(u, img);
-            finish();
-          };
-          img.onerror = () => {
-            clearTimeout(timer);
-            finish();
-          };
-          img.src = u;
-        })
-    )
+    Array.from(urls).map(async (u) => {
+      const img = await loadExportSafeImage(u);
+      if (img) map.set(u, img);
+    })
+  );
+  return map;
+}
+
+async function preloadDocVideos(doc: MotionDoc): Promise<Map<string, HTMLVideoElement>> {
+  const urls = new Set<string>();
+  for (const beat of doc.beats) {
+    for (const layer of beat.layers) {
+      if (layer.kind === 'media' && layer.mediaKind === 'video' && layer.mediaUrl) urls.add(layer.mediaUrl);
+    }
+  }
+  for (const gLayer of doc.globalLayers ?? []) {
+    if (gLayer.kind === 'media' && gLayer.mediaKind === 'video' && gLayer.mediaUrl) urls.add(gLayer.mediaUrl);
+  }
+  const map = new Map<string, HTMLVideoElement>();
+  if (urls.size === 0) return map;
+  await Promise.all(
+    Array.from(urls).map(async (u) => {
+      const video = await loadExportSafeVideo(u);
+      if (video) map.set(u, video);
+    })
   );
   return map;
 }
@@ -3824,6 +3902,7 @@ export async function exportStudioDeliverable(
     await Promise.all([...new Set(doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl!))].map(preloadUserGlb));
     await Promise.all(doc.beats.flatMap((beat) => beat.layers).filter(isSettleSwarmLayer).map((layer) => prepareSettleBake(layer.particleCount, layer.vectorSeed || 1)));
     const loadedImages = await preloadDocImages(doc);
+    const loadedVideos = await preloadDocVideos(doc);
     const any3D =
       doc.renderMode === '3dTactileClay' ||
       doc.renderMode === 'hybridCinema' ||
@@ -3867,6 +3946,7 @@ export async function exportStudioDeliverable(
               shutterSamples,
               threeRig,
               loadedImages,
+              loadedVideos,
             });
 async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Uint8Array | null> {
   if ('convertToBlob' in canvas && typeof canvas.convertToBlob === 'function') {
@@ -4087,6 +4167,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
             shutterSamples,
             threeRig,
             loadedImages,
+            loadedVideos,
           });
           frameTimesMs.push(performance.now() - frameT0);
 
@@ -4251,6 +4332,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
         masterMix,
         threeRig,
         loadedImages,
+        loadedVideos,
         startedAt,
         warnings,
         signal: options.signal,
@@ -4300,6 +4382,7 @@ async function exportViaMediaRecorderFallback(params: {
   masterMix: MasterMixResult;
   threeRig: OffscreenThreeExportRig | null;
   loadedImages: Map<string, HTMLImageElement>;
+  loadedVideos?: Map<string, HTMLVideoElement>;
   startedAt: number;
   warnings: string[];
   signal?: AbortSignal;
@@ -4318,6 +4401,7 @@ async function exportViaMediaRecorderFallback(params: {
     masterMix,
     threeRig,
     loadedImages,
+    loadedVideos,
     startedAt,
     warnings,
     signal,
@@ -4423,6 +4507,7 @@ async function exportViaMediaRecorderFallback(params: {
         shutterSamples: Math.min(shutterSamples, 4) as ShutterBlurSamples,
         threeRig,
         loadedImages,
+        loadedVideos,
       });
       frameTimesMs.push(performance.now() - frameT0);
 

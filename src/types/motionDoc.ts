@@ -241,8 +241,17 @@ export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
    3. Freeform 2D / 2.5D Spatial Scene-Graph Layer Schema (StageLayer)
       100% Spatial Autonomy for BOTH Direct User Dragging & AI Co-Director
    ========================================================================== */
-export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'icon', 'duplicator', 'cursor', 'connector']);
+export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'media', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'icon', 'duplicator', 'cursor', 'connector']);
 export type LayerKind = z.infer<typeof layerKindSchema>;
+
+export const mediaKindSchema = z.enum(['placeholder', 'image', 'gif', 'video']);
+export type MediaKind = z.infer<typeof mediaKindSchema>;
+
+export const mediaShapeSchema = z.enum(['rect', 'rounded', 'circle', 'pill', 'squircle', 'customPath']);
+export type MediaShape = z.infer<typeof mediaShapeSchema>;
+
+export const mediaFitSchema = z.enum(['cover', 'contain', 'fill']);
+export type MediaFit = z.infer<typeof mediaFitSchema>;
 
 export const material3dPresetSchema = z.enum([
   'pixarSoftClay',
@@ -959,6 +968,19 @@ export const stageLayerSchema = z.object({
   logoDataUrl: z.string().optional(),
   logoAspectRatio: z.number().min(0.05).max(20).optional(),
   logoCaption: z.string().max(80).optional(),
+
+  // Kind === 'media' (placeholders, uploaded or URL-loaded pictures, GIFs & videos)
+  mediaKind: mediaKindSchema.default('placeholder'),
+  mediaUrl: z.string().max(12000000).optional(),
+  placeholderLabel: z.string().max(80).default('Media Slot'),
+  mediaShape: mediaShapeSchema.default('rounded'),
+  mediaCornerRadius: z.number().min(0).max(120).default(16),
+  mediaFit: mediaFitSchema.default('cover'),
+  mediaLoop: z.boolean().default(true),
+  mediaMuted: z.boolean().default(true),
+  mediaTrimStartSec: z.number().min(0).max(600).default(0),
+  mediaPlaybackRate: z.number().min(0.25).max(4).default(1),
+  mediaClipPathData: z.string().max(4000).optional(),
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).

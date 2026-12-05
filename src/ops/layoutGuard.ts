@@ -499,6 +499,7 @@ export function analyzeDesignRichness(doc: MotionDoc): DesignRichnessFacts {
       if (layer.kind === 'vector') primitives.add(layer.vectorPrimitive ?? 'path');
       else if (layer.kind === 'shape') primitives.add(layer.shapeKind ?? 'shape');
       else if (layer.kind === 'widget') primitives.add(layer.widgetKind ?? 'widget');
+      else if (layer.kind === 'media') primitives.add(layer.mediaKind ?? 'media');
       else if (layer.kind === 'model3d') primitives.add(layer.assembly3d ?? 'model3d');
       else primitives.add(layer.kind);
       const stroke = layer.vectorStroke;

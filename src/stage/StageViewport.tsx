@@ -1392,6 +1392,84 @@ export function StageLayerVisual({
     );
   }
 
+  if (layer.kind === 'media') {
+    const hMul = clamp(layer.heightScale ?? 1, 0.1, 3.0);
+    const shape = layer.mediaShape ?? 'rounded';
+    const radiusPx =
+      shape === 'rect' ? 0
+      : shape === 'circle' || shape === 'pill' ? 9999
+      : shape === 'squircle' ? Math.max(18, (layer.mediaCornerRadius ?? 16) * 1.4)
+      : (layer.mediaCornerRadius ?? 16);
+    const clipStyle: React.CSSProperties = {
+      width: '100%',
+      aspectRatio: shape === 'circle' ? '1 / 1' : String(1.5 / hMul),
+      borderRadius: shape === 'customPath' ? undefined : `${radiusPx}px`,
+      clipPath: shape === 'customPath' && layer.mediaClipPathData ? `path('${layer.mediaClipPathData.replace(/'/g, '')}')` : undefined,
+      overflow: 'hidden',
+      position: 'relative',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+    };
+    const mediaUrl = (layer.mediaUrl ?? '').trim();
+    const kind = layer.mediaKind ?? 'placeholder';
+    if (!mediaUrl || kind === 'placeholder') {
+      return (
+        <div
+          style={{
+            ...clipStyle,
+            border: `1.75px dashed ${palette.fgAccent}`,
+            background: palette.isDarkStage ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.04)',
+            color: palette.fgSecondary,
+            flexDirection: 'column',
+            gap: '6px',
+            padding: `${mu * 1.6}px`,
+            textAlign: 'center',
+          }}
+        >
+          <span style={{ fontSize: `${Math.max(10, mu * 2.5)}px`, fontWeight: 700, color: palette.fgPrimary }}>
+            {layer.placeholderLabel || 'Media Placeholder'}
+          </span>
+          <span style={{ fontSize: `${Math.max(9, mu * 2.0)}px`, opacity: 0.78 }}>
+            Drop image, GIF, video, or URL in Placeholders
+          </span>
+        </div>
+      );
+    }
+    const fit = layer.mediaFit ?? 'cover';
+    if (kind === 'video') {
+      const targetSec = Math.max(0, localTimeSec * (layer.mediaPlaybackRate ?? 1) + (layer.mediaTrimStartSec ?? 0));
+      return (
+        <div style={clipStyle}>
+          <video
+            src={mediaUrl}
+            muted={layer.mediaMuted ?? true}
+            loop={layer.mediaLoop ?? true}
+            playsInline
+            autoPlay={isPlaying}
+            ref={(el) => {
+              if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+              const desired = (layer.mediaLoop ?? true) ? targetSec % el.duration : Math.min(el.duration, targetSec);
+              if (Math.abs(el.currentTime - desired) > 0.12) {
+                try { el.currentTime = desired; } catch { /* ignore seek before metadata */ }
+              }
+            }}
+            style={{ width: '100%', height: '100%', objectFit: fit, display: 'block' }}
+          />
+        </div>
+      );
+    }
+    return (
+      <div style={clipStyle}>
+        <img
+          src={mediaUrl}
+          alt={layer.placeholderLabel || layer.name || 'Media'}
+          style={{ width: '100%', height: '100%', objectFit: fit, display: 'block' }}
+        />
+      </div>
+    );
+  }
+
   if (layer.kind === 'model3d') {
     const hMul = clamp(layer.heightScale ?? 1, 0.1, 2.8);
     if (webGlActive) {
