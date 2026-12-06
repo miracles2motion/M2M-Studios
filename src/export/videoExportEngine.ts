@@ -41,6 +41,7 @@ import {
 } from '../stage/stageContrast';
 import { sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines } from '../text/styledTextMarkup';
 import { globalLayersForBeat } from '../stage/globalLayers';
+import { clipMediaShapeCanvas, resolveMediaAspectRatio } from '../stage/mediaShapeUtils';
 import {
   interpolateMorphedLayer,
   resolveDualBeatComposition,
@@ -894,6 +895,7 @@ interface RichWordToken {
   accent: boolean;
   underline: boolean;
   highlight: boolean;
+  strikethrough: boolean;
 }
 
 function tokenizeStyledLine(line: string): RichWordToken[] {
@@ -936,7 +938,7 @@ function wrapRichLines(
     }
   }
 
-  return wrapped.length > 0 ? wrapped : [[{ text: rawText, accent: false, underline: false, highlight: false }]];
+  return wrapped.length > 0 ? wrapped : [[{ text: rawText, accent: false, underline: false, highlight: false, strikethrough: false }]];
 }
 
 /**
@@ -1000,9 +1002,9 @@ function paintWidgetLayerCanvas(
 
   const isFrameless = (layer.cardChrome ?? 'glass') === 'none';
   const isMinimal = (layer.cardChrome ?? 'glass') === 'minimal' || isFrameless;
-  const padX = isFrameless ? 0 : isMinimal ? mu * 1.2 : mu * 2.8;
-  const padY = isFrameless ? 0 : isMinimal ? mu * 1.2 * hMul : mu * 2.5 * hMul;
-  const radius = mu * (isLandscapeCanvas ? 2.3 : 2.8);
+  const padX = isFrameless ? 0 : layer.widgetPadding !== undefined ? layer.widgetPadding : isMinimal ? mu * 1.2 : mu * 2.8;
+  const padY = isFrameless ? 0 : layer.widgetPadding !== undefined ? layer.widgetPadding * hMul : isMinimal ? mu * 1.2 * hMul : mu * 2.5 * hMul;
+  const radius = layer.widgetCornerRadius !== undefined ? layer.widgetCornerRadius : mu * (isLandscapeCanvas ? 2.3 : 2.8);
   const innerW = Math.max(32, bw - padX * 2);
 
   const titleFontPx = Math.max(9.5, baseFontPx * 0.76);
@@ -1239,18 +1241,21 @@ function paintWidgetLayerCanvas(
           const cy = y + size / 2;
           const r = (size - stroke) / 2;
           const sweep = eased;
+          const spanFrac = clamp(layer.widgetArcSpanDeg ?? 360, 90, 360) / 360;
+          const startRad = ((-90 - ((spanFrac * 360) - 360) * 0.5) * Math.PI) / 180;
+          const totalRad = Math.PI * 2 * spanFrac;
           const colors = [accent, accent2, palette.fgSecondary, palette.fgPrimary];
           ctx.save();
           ctx.lineWidth = stroke;
-          ctx.lineCap = 'butt';
+          ctx.lineCap = spanFrac < 1 ? 'round' : 'butt';
           ctx.strokeStyle = trackBg;
           ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.arc(cx, cy, r, startRad, startRad + totalRad);
           ctx.stroke();
           let cumulative = 0;
           segments.forEach((seg, i) => {
-            const a0 = -Math.PI / 2 + cumulative * Math.PI * 2;
-            const a1 = a0 + seg.fraction * sweep * Math.PI * 2;
+            const a0 = startRad + cumulative * totalRad;
+            const a1 = a0 + seg.fraction * sweep * totalRad;
             cumulative += seg.fraction;
             ctx.strokeStyle = colors[i % colors.length];
             ctx.beginPath();
@@ -1788,19 +1793,21 @@ function paintWidgetLayerCanvas(
           ctx.setLineDash([]);
 
           if (partialSegs.length > 0) {
-            const grad = ctx.createLinearGradient(0, y, 0, y + chartH);
-            grad.addColorStop(0, `${accent}4D`);
-            grad.addColorStop(1, `${accent}00`);
-            ctx.beginPath();
-            ctx.moveTo(partialSegs[0].p0.x, partialSegs[0].p0.y);
-            for (const s of partialSegs) {
-              ctx.bezierCurveTo(s.cp1.x, s.cp1.y, s.cp2.x, s.cp2.y, s.p1.x, s.p1.y);
+            if (layer.widgetAreaFill ?? true) {
+              const grad = ctx.createLinearGradient(0, y, 0, y + chartH);
+              grad.addColorStop(0, `${accent}4D`);
+              grad.addColorStop(1, `${accent}00`);
+              ctx.beginPath();
+              ctx.moveTo(partialSegs[0].p0.x, partialSegs[0].p0.y);
+              for (const s of partialSegs) {
+                ctx.bezierCurveTo(s.cp1.x, s.cp1.y, s.cp2.x, s.cp2.y, s.p1.x, s.p1.y);
+              }
+              ctx.lineTo(activePt.x, y + chartH * 0.94);
+              ctx.lineTo(partialSegs[0].p0.x, y + chartH * 0.94);
+              ctx.closePath();
+              ctx.fillStyle = grad;
+              ctx.fill();
             }
-            ctx.lineTo(activePt.x, y + chartH * 0.94);
-            ctx.lineTo(partialSegs[0].p0.x, y + chartH * 0.94);
-            ctx.closePath();
-            ctx.fillStyle = grad;
-            ctx.fill();
 
             ctx.beginPath();
             ctx.moveTo(partialSegs[0].p0.x, partialSegs[0].p0.y);
@@ -2314,17 +2321,24 @@ function paintWidgetLayerCanvas(
     ctx.shadowBlur = mu * 3.8;
     ctx.shadowOffsetY = mu * 1.4;
     ctx.fillStyle =
-      layer.cardChrome === 'solid'
-        ? palette.isDarkStage
-          ? '#151926'
-          : '#FFFFFF'
-        : palette.cardBg;
+      layer.widgetBgColor
+        ? layer.widgetBgColor
+        : layer.cardChrome === 'solid'
+          ? palette.isDarkStage
+            ? '#151926'
+            : '#FFFFFF'
+          : palette.cardBg;
     drawRoundedRect(ctx, bx, by, bw, cardH, radius);
     ctx.fill();
     ctx.restore();
 
     ctx.save();
-    ctx.strokeStyle = palette.cardBorder;
+    ctx.strokeStyle =
+      layer.widgetBorderOpacity !== undefined
+        ? palette.isDarkStage
+          ? `rgba(255,255,255,${clamp(layer.widgetBorderOpacity, 0, 1).toFixed(2)})`
+          : `rgba(15,23,42,${clamp(layer.widgetBorderOpacity, 0, 1).toFixed(2)})`
+        : palette.cardBorder;
     ctx.lineWidth = Math.max(1, mu * 0.14);
     drawRoundedRect(ctx, bx, by, bw, cardH, radius);
     ctx.stroke();
@@ -2862,6 +2876,7 @@ export function renderMotionDocSubframeToCtx(params: {
                   accent: tok.accent,
                   underline: tok.underline,
                   highlight: tok.highlight,
+                  strikethrough: tok.strikethrough,
                 }))
               )
             );
@@ -2904,6 +2919,10 @@ export function renderMotionDocSubframeToCtx(params: {
                 if (c.underline) {
                   ctx.fillStyle = passPalette.fgAccent;
                   ctx.fillRect(cxGlyph, startY + dyGlyph + fontPx * 0.44, chW, Math.max(1.5, fontPx * 0.08));
+                }
+                if (c.strikethrough) {
+                  ctx.fillStyle = toneColor;
+                  ctx.fillRect(cxGlyph, startY + dyGlyph, chW, Math.max(1.5, fontPx * 0.08));
                 }
                 ctx.restore();
               }
@@ -2960,6 +2979,10 @@ export function renderMotionDocSubframeToCtx(params: {
                 if (tok.underline) {
                   ctx.fillStyle = passPalette.fgAccent;
                   ctx.fillRect(curX, startY + wordDy + fontPx * 0.44, lineWidths[ti], Math.max(1.5, fontPx * 0.08));
+                }
+                if (tok.strikethrough) {
+                  ctx.fillStyle = toneColor;
+                  ctx.fillRect(curX, startY + wordDy, lineWidths[ti], Math.max(1.5, fontPx * 0.08));
                 }
                 ctx.restore();
                 curX += lineWidths[ti];
@@ -3097,8 +3120,9 @@ export function renderMotionDocSubframeToCtx(params: {
       } else if (effectiveLayer.kind === 'media') {
         const hMul = clamp(effectiveLayer.heightScale ?? 1, 0.1, 3.0);
         const shape = effectiveLayer.mediaShape ?? 'rounded';
+        const aspect = resolveMediaAspectRatio(effectiveLayer.mediaAspectRatio, shape, hMul);
         const boxW = bw;
-        const boxH = shape === 'circle' ? bw : (bw / 1.5) * hMul;
+        const boxH = bw / Math.max(0.1, aspect);
         const r =
           shape === 'rect' ? 0
           : shape === 'circle' || shape === 'pill' ? Math.min(boxW, boxH) * 0.5
@@ -3106,19 +3130,21 @@ export function renderMotionDocSubframeToCtx(params: {
           : Math.min(Math.min(boxW, boxH) * 0.5, effectiveLayer.mediaCornerRadius ?? 16);
 
         ctx.save();
-        if (shape === 'customPath' && effectiveLayer.mediaClipPathData && typeof Path2D !== 'undefined') {
-          ctx.clip(new Path2D(effectiveLayer.mediaClipPathData));
-        } else if (shape === 'circle') {
-          ctx.beginPath();
-          ctx.arc(0, 0, boxW * 0.5, 0, Math.PI * 2);
-          ctx.clip();
-        } else {
-          drawRoundedRect(ctx, -boxW * 0.5, -boxH * 0.5, boxW, boxH, r);
-          ctx.clip();
-        }
+        clipMediaShapeCanvas(
+          ctx,
+          shape,
+          boxW,
+          boxH,
+          effectiveLayer.mediaCornerRadius ?? 16,
+          drawRoundedRect,
+          effectiveLayer.mediaClipPathData,
+        );
 
         const mediaUrl = (effectiveLayer.mediaUrl ?? '').trim();
         const kind = effectiveLayer.mediaKind ?? 'placeholder';
+        const zoom = clamp(effectiveLayer.mediaZoom ?? 1, 0.5, 3);
+        const ox = clamp(effectiveLayer.mediaOffsetX ?? 0, -50, 50) / 100;
+        const oy = clamp(effectiveLayer.mediaOffsetY ?? 0, -50, 50) / 100;
         const drawFitted = (src: CanvasImageSource, sw: number, sh: number) => {
           const fit = effectiveLayer.mediaFit ?? 'cover';
           let dw = boxW;
@@ -3132,7 +3158,11 @@ export function renderMotionDocSubframeToCtx(params: {
             dw = sw * sc;
             dh = sh * sc;
           }
-          ctx.drawImage(src, -dw * 0.5, -dh * 0.5, dw, dh);
+          dw *= zoom;
+          dh *= zoom;
+          const dx = -dw * 0.5 + (boxW - dw) * ox;
+          const dy = -dh * 0.5 + (boxH - dh) * oy;
+          ctx.drawImage(src, dx, dy, dw, dh);
         };
 
         const img = mediaUrl && (kind === 'image' || kind === 'gif') ? loadedImages.get(mediaUrl) : undefined;

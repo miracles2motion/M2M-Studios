@@ -3,21 +3,24 @@ export interface StyledTextRun {
   accent: boolean;
   underline: boolean;
   highlight: boolean;
+  strikethrough: boolean;
 }
 
-const STYLED_MARKUP = /(==[^=]+==|\*[^*]+\*|~[^~]+~)/g;
+const STYLED_MARKUP = /(==[^=]+==|\*[^*]+\*|~~[^~]+~~|~[^~]+~)/g;
 
 /** Parse one slash-delimited rich-text line while preserving ordinary text and whitespace. */
 export function parseStyledTextLine(line: string): StyledTextRun[] {
   return line.split(STYLED_MARKUP).filter(Boolean).map((part) => {
     const highlight = part.startsWith('==') && part.endsWith('==') && part.length > 4;
-    const accent = !highlight && part.startsWith('*') && part.endsWith('*') && part.length > 2;
-    const underline = !highlight && part.startsWith('~') && part.endsWith('~') && part.length > 2;
+    const strikethrough = !highlight && part.startsWith('~~') && part.endsWith('~~') && part.length > 4;
+    const accent = !highlight && !strikethrough && part.startsWith('*') && part.endsWith('*') && part.length > 2;
+    const underline = !highlight && !strikethrough && part.startsWith('~') && part.endsWith('~') && part.length > 2;
     return {
-      text: highlight ? part.slice(2, -2) : accent || underline ? part.slice(1, -1) : part,
+      text: highlight || strikethrough ? part.slice(2, -2) : accent || underline ? part.slice(1, -1) : part,
       accent,
       underline,
       highlight,
+      strikethrough,
     };
   });
 }
@@ -25,7 +28,7 @@ export function parseStyledTextLine(line: string): StyledTextRun[] {
 /** Remove rich-text delimiters without changing the authored text. */
 export function stripStyledTextMarkup(text: string): string {
   return text.replace(STYLED_MARKUP, (part) => {
-    if (part.startsWith('==')) return part.slice(2, -2);
+    if (part.startsWith('==') || part.startsWith('~~')) return part.slice(2, -2);
     return part.slice(1, -1);
   });
 }
@@ -43,7 +46,7 @@ export function sliceStyledTextMarkup(text: string, visibleCharacters: number): 
       const shown = run.text.slice(0, remaining);
       if (!shown) continue;
       remaining -= shown.length;
-      const delimiter = run.highlight ? '==' : run.accent ? '*' : run.underline ? '~' : '';
+      const delimiter = run.highlight ? '==' : run.strikethrough ? '~~' : run.accent ? '*' : run.underline ? '~' : '';
       renderedLine += delimiter ? `${delimiter}${shown}${delimiter}` : shown;
     }
     output.push(renderedLine);
@@ -60,7 +63,7 @@ export function tokenizeStyledTextLine(line: string): StyledTextRun[] {
   );
 }
 
-export type StyledCharKind = 'plain' | 'accent' | 'underline' | 'highlight';
+export type StyledCharKind = 'plain' | 'accent' | 'underline' | 'highlight' | 'strike';
 
 export interface StyledChar {
   ch: string;
@@ -75,13 +78,13 @@ export interface StyledChar {
 export function styledCharLines(text: string): StyledChar[][] {
   return text.split('/').map((line) =>
     parseStyledTextLine(line.trim()).flatMap((run) => {
-      const kind: StyledCharKind = run.highlight ? 'highlight' : run.accent ? 'accent' : run.underline ? 'underline' : 'plain';
+      const kind: StyledCharKind = run.highlight ? 'highlight' : run.strikethrough ? 'strike' : run.accent ? 'accent' : run.underline ? 'underline' : 'plain';
       return Array.from(run.text).map((ch) => ({ ch, kind }));
     })
   );
 }
 
-const MARKUP_DELIMITERS: Record<StyledCharKind, string> = { plain: '', accent: '*', underline: '~', highlight: '==' };
+const MARKUP_DELIMITERS: Record<StyledCharKind, string> = { plain: '', accent: '*', underline: '~', highlight: '==', strike: '~~' };
 
 /**
  * Re-encode per-character lines back into rich-text markup. Runs of one kind are wrapped once, so

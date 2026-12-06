@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { auditionLayerSoundCue } from '../audio/liveStudioAudioPlayer';
 import { MotionSystemsSection } from './MotionSystemsSection';
+import { MediaSlotControls } from './MediaSlotControls';
 import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES } from '../fonts/fontRegistry';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import {
@@ -1134,6 +1135,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   </>
                 )}
 
+                {selectedLayer.kind === 'media' && (
+                  <>
+                    <span className="m2m-label">MEDIA SLOT FIT, SCALE &amp; SHAPE</span>
+                    <MediaSlotControls
+                      layer={selectedLayer}
+                      onPatch={(patch) => updateSelectedLayer('Updated media slot fit/shape', patch)}
+                    />
+                  </>
+                )}
+
                 {selectedLayer.kind === 'widget' && (
                   <>
                     <span className="m2m-label">WIDGET CONTENT & EDITABLE DATA</span>
@@ -1231,6 +1242,107 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                           }
                         />
                       </label>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+                      <label className="m2m-label">Roundness
+                        <input
+                          className="m2m-input"
+                          type="number"
+                          min={0}
+                          max={48}
+                          placeholder="auto"
+                          value={selectedLayer.widgetCornerRadius ?? ''}
+                          onChange={(e) =>
+                            updateSelectedLayer('Adjusted widget roundness', {
+                              widgetCornerRadius: e.target.value === '' ? undefined : Math.max(0, Math.min(48, Number(e.target.value) || 0)),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="m2m-label">Padding
+                        <input
+                          className="m2m-input"
+                          type="number"
+                          min={4}
+                          max={32}
+                          placeholder="auto"
+                          value={selectedLayer.widgetPadding ?? ''}
+                          onChange={(e) =>
+                            updateSelectedLayer('Adjusted widget padding', {
+                              widgetPadding: e.target.value === '' ? undefined : Math.max(4, Math.min(32, Number(e.target.value) || 12)),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="m2m-label">Border α
+                        <input
+                          className="m2m-input"
+                          type="number"
+                          step="0.05"
+                          min={0}
+                          max={1}
+                          placeholder="auto"
+                          value={selectedLayer.widgetBorderOpacity ?? ''}
+                          onChange={(e) =>
+                            updateSelectedLayer('Adjusted widget border opacity', {
+                              widgetBorderOpacity: e.target.value === '' ? undefined : Math.max(0, Math.min(1, Number(e.target.value) || 0)),
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <label className="m2m-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+                        <span>Card Fill</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.widgetBgColor && /^#[0-9a-fA-F]{6}$/.test(selectedLayer.widgetBgColor) ? selectedLayer.widgetBgColor : doc.brandKit.secondary}
+                          onChange={(e) =>
+                            updateSelectedLayer('Changed widget background color', { widgetBgColor: e.target.value })
+                          }
+                        />
+                      </label>
+                      {selectedLayer.widgetBgColor && (
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          style={{ fontSize: '10px', padding: '2px 6px' }}
+                          onClick={() => updateSelectedLayer('Reset widget background color', { widgetBgColor: undefined })}
+                        >
+                          Auto
+                        </button>
+                      )}
+                      {activeWidgetKind === 'SparklineTrend' && (
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>
+                          <input
+                            type="checkbox"
+                            checked={selectedLayer.widgetAreaFill ?? true}
+                            onChange={(e) => updateSelectedLayer('Toggled sparkline area fill', { widgetAreaFill: e.target.checked })}
+                          />
+                          Area Fill
+                        </label>
+                      )}
+                      {activeWidgetKind === 'DonutRingChart' && (
+                        <label className="m2m-label" style={{ display: 'flex', alignItems: 'center', gap: '5px', margin: 0 }}>
+                          <span>Arc°</span>
+                          <input
+                            className="m2m-input"
+                            style={{ width: '62px' }}
+                            type="number"
+                            min={90}
+                            max={360}
+                            step={15}
+                            value={selectedLayer.widgetArcSpanDeg ?? 360}
+                            onChange={(e) =>
+                              updateSelectedLayer('Adjusted donut arc span', {
+                                widgetArcSpanDeg: Math.max(90, Math.min(360, Number(e.target.value) || 360)),
+                              })
+                            }
+                          />
+                        </label>
+                      )}
                     </div>
 
                     <button

@@ -272,6 +272,12 @@ interface MotionWidgetProps {
   widthPct?: number;
   typographyArchetype?: TypographyArchetype;
   customFontName?: string;
+  widgetCornerRadius?: number;
+  widgetPadding?: number;
+  widgetBgColor?: string;
+  widgetBorderOpacity?: number;
+  widgetAreaFill?: boolean;
+  widgetArcSpanDeg?: number;
 }
 
 export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
@@ -289,6 +295,12 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   widthPct = 78,
   typographyArchetype = 'geometricModern',
   customFontName,
+  widgetCornerRadius,
+  widgetPadding,
+  widgetBgColor,
+  widgetBorderOpacity,
+  widgetAreaFill = true,
+  widgetArcSpanDeg = 360,
 }) => {
   const sparkUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   if (kind === 'none') return null;
@@ -322,8 +334,16 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const accent = customAccent || palette.fgAccent;
   const accent2 = palette.fgAccent2;
   const trackBg = palette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(11,13,20,0.08)';
-  const radius = mu * (isLandscapeCanvas ? 2.3 : 2.8);
+  const radius = widgetCornerRadius !== undefined ? widgetCornerRadius : mu * (isLandscapeCanvas ? 2.3 : 2.8);
   const hMul = clamp(heightScale, 0.1, 2.8) * vDensity;
+  const padX = widgetPadding !== undefined ? widgetPadding : mu * 2.8;
+  const padY = widgetPadding !== undefined ? widgetPadding * hMul : mu * 2.5 * hMul;
+  const borderColor =
+    widgetBorderOpacity !== undefined
+      ? palette.isDarkStage
+        ? `rgba(255,255,255,${clamp(widgetBorderOpacity, 0, 1).toFixed(2)})`
+        : `rgba(15,23,42,${clamp(widgetBorderOpacity, 0, 1).toFixed(2)})`
+      : palette.cardBorder;
 
   const baseFontPx = Math.max(10.5, mu * (isLandscapeCanvas ? 2.55 : 2.85));
 
@@ -335,7 +355,8 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
           boxSizing: 'border-box',
           overflow: 'hidden',
           overflowWrap: 'break-word',
-          padding: cardChrome === 'none' ? '0px' : `${mu * 1.2 * hMul}px`,
+          padding: cardChrome === 'none' ? '0px' : `${widgetPadding !== undefined ? widgetPadding : mu * 1.2 * hMul}px`,
+          borderRadius: `${radius}px`,
           color: palette.fgPrimary,
           fontSize: `${baseFontPx}px`,
           fontFamily: bodyFontFamily,
@@ -347,14 +368,16 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
           overflow: 'hidden',
           overflowWrap: 'break-word',
           background:
-            cardChrome === 'solid'
-              ? palette.isDarkStage
-                ? '#151926'
-                : '#FFFFFF'
-              : palette.cardBg,
-          border: `1px solid ${palette.cardBorder}`,
+            widgetBgColor
+              ? widgetBgColor
+              : cardChrome === 'solid'
+                ? palette.isDarkStage
+                  ? '#151926'
+                  : '#FFFFFF'
+                : palette.cardBg,
+          border: `1px solid ${borderColor}`,
           borderRadius: `${radius}px`,
-          padding: `${mu * 2.5 * hMul}px ${mu * 2.8}px`,
+          padding: `${padY}px ${padX}px`,
           boxShadow: palette.isDarkStage
             ? '0 18px 42px rgba(0,0,0,0.48)'
             : '0 12px 30px rgba(12,16,28,0.09)',
@@ -699,7 +722,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
               </defs>
               <line x1="0" y1="24" x2="200" y2="24" stroke={trackBg} strokeWidth="1" strokeDasharray="3 3" />
               <line x1="0" y1="52" x2="200" y2="52" stroke={trackBg} strokeWidth="1" strokeDasharray="3 3" />
-              <path d={areaD} fill={`url(#${gradId})`} opacity={eased} />
+              {widgetAreaFill && <path d={areaD} fill={`url(#${gradId})`} opacity={eased} />}
               <path
                 d={pathD}
                 fill="none"
@@ -755,9 +778,9 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                     style={{
                       flex: 1,
                       height: `${Math.max(10, Math.round(norm * easeOutQuint(barP) * 100))}%`,
-                      borderRadius: `${mu * 1.1}px ${mu * 1.1}px ${mu * 0.5}px ${mu * 0.5}px`,
+                      borderRadius: `${mu * 1.4}px`,
                       background: isPeak ? accent : accent2,
-                      opacity: isPeak ? 1 : 0.7,
+                      opacity: isPeak ? 1 : 0.72,
                     }}
                   />
                 );
@@ -1735,16 +1758,29 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
         const stroke = Math.max(4, mu * 2.4);
         const r = (size - stroke) / 2;
         const circumference = 2 * Math.PI * r;
+        const spanFrac = clamp(widgetArcSpanDeg, 90, 360) / 360;
+        const arcLen = circumference * spanFrac;
+        const startDeg = -90 - ((spanFrac * 360) - 360) * 0.5;
         const colors = [accent, accent2, palette.fgSecondary, palette.fgPrimary];
         let cumulative = 0;
         return (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: `${mu * 1.1}px` }}>
             <div style={{ position: 'relative', width: `${size}px`, height: `${size}px` }}>
               <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" style={{ display: 'block' }}>
-                <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={trackBg} strokeWidth={stroke} />
+                <circle
+                  cx={size / 2}
+                  cy={size / 2}
+                  r={r}
+                  fill="none"
+                  stroke={trackBg}
+                  strokeWidth={stroke}
+                  strokeLinecap={spanFrac < 1 ? 'round' : 'butt'}
+                  strokeDasharray={spanFrac < 1 ? `${arcLen} ${circumference}` : undefined}
+                  transform={`rotate(${startDeg} ${size / 2} ${size / 2})`}
+                />
                 {segments.map((seg, i) => {
-                  const dash = seg.fraction * eased * circumference;
-                  const offset = -cumulative * circumference;
+                  const dash = seg.fraction * eased * arcLen;
+                  const offset = -cumulative * arcLen;
                   cumulative += seg.fraction;
                   return (
                     <circle
@@ -1755,9 +1791,10 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                       fill="none"
                       stroke={colors[i % colors.length]}
                       strokeWidth={stroke}
+                      strokeLinecap={spanFrac < 1 ? 'round' : 'butt'}
                       strokeDasharray={`${dash} ${circumference}`}
                       strokeDashoffset={offset}
-                      transform={`rotate(-90 ${size / 2} ${size / 2})`}
+                      transform={`rotate(${startDeg} ${size / 2} ${size / 2})`}
                     />
                   );
                 })}

@@ -40,6 +40,7 @@ import {
   getSafeZoneEnvelope,
 } from '../ops/safeZoneEngine';
 import { useStudioStore } from '../store/studioStore';
+import { resolveMediaAspectRatio, resolveMediaClipCss } from './mediaShapeUtils';
 import { VectorGraphic } from '../vector/VectorGraphic';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import { VectorDrawingOverlay, VectorNodeOverlay, VectorToolbar } from '../vector/VectorWorkbench';
@@ -116,6 +117,12 @@ export function styledCharStyle(kind: StyledCharKind, accent: string, foreground
         textDecorationColor: accent,
         textUnderlineOffset: '0.16em',
         textDecorationThickness: '0.09em',
+      };
+    case 'strike':
+      return {
+        textDecoration: 'line-through',
+        textDecorationThickness: '0.09em',
+        opacity: 0.72,
       };
     default:
       return {};
@@ -200,6 +207,19 @@ export function renderStyledTextMarkup(
       } else if (token.accent) {
         out.push(
           <span key={`${lineIdx}-${tokIdx}`} style={{ color: accentColor, fontWeight: 'inherit' }}>
+            {shownText}
+          </span>
+        );
+      } else if (token.strikethrough) {
+        out.push(
+          <span
+            key={`${lineIdx}-${tokIdx}`}
+            style={{
+              textDecoration: 'line-through',
+              textDecorationThickness: '0.09em',
+              opacity: 0.72,
+            }}
+          >
             {shownText}
           </span>
         );
@@ -825,8 +845,8 @@ export function StageLayerVisual({
                       ).toFixed(3)})`,
                       filter: wp < 0.98 ? `blur(${((1 - wEase) * 5).toFixed(1)}px)` : undefined,
                       color: token.highlight ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5) : token.accent ? palette.fgAccent : undefined,
-                      textDecoration: token.underline ? 'underline' : undefined,
-                      textDecorationColor: token.underline ? palette.fgAccent : undefined,
+                      textDecoration: token.strikethrough ? 'line-through' : token.underline ? 'underline' : undefined,
+                      textDecorationColor: token.underline && !token.strikethrough ? palette.fgAccent : undefined,
                       backgroundColor: token.highlight ? palette.fgAccent : undefined,
                       borderRadius: token.highlight ? '0.22em' : undefined,
                       padding: token.highlight ? '0.025em 0.14em' : undefined,
@@ -1160,6 +1180,12 @@ export function StageLayerVisual({
         widthPct={layer.widthPct}
         typographyArchetype={doc.typography.archetype}
         customFontName={doc.brandKit.customFontName}
+        widgetCornerRadius={layer.widgetCornerRadius}
+        widgetPadding={layer.widgetPadding}
+        widgetBgColor={layer.widgetBgColor}
+        widgetBorderOpacity={layer.widgetBorderOpacity}
+        widgetAreaFill={layer.widgetAreaFill}
+        widgetArcSpanDeg={layer.widgetArcSpanDeg}
       />
     );
   }
@@ -1419,16 +1445,13 @@ export function StageLayerVisual({
   if (layer.kind === 'media') {
     const hMul = clamp(layer.heightScale ?? 1, 0.1, 3.0);
     const shape = layer.mediaShape ?? 'rounded';
-    const radiusPx =
-      shape === 'rect' ? 0
-      : shape === 'circle' || shape === 'pill' ? 9999
-      : shape === 'squircle' ? Math.max(18, (layer.mediaCornerRadius ?? 16) * 1.4)
-      : (layer.mediaCornerRadius ?? 16);
+    const aspect = resolveMediaAspectRatio(layer.mediaAspectRatio, shape, hMul);
+    const clipCss = resolveMediaClipCss(shape, layer.mediaCornerRadius ?? 16, layer.mediaClipPathData);
     const clipStyle: React.CSSProperties = {
       width: '100%',
-      aspectRatio: shape === 'circle' ? '1 / 1' : String(1.5 / hMul),
-      borderRadius: shape === 'customPath' ? undefined : `${radiusPx}px`,
-      clipPath: shape === 'customPath' && layer.mediaClipPathData ? `path('${layer.mediaClipPathData.replace(/'/g, '')}')` : undefined,
+      aspectRatio: String(aspect),
+      borderRadius: clipCss.borderRadius,
+      clipPath: clipCss.clipPath,
       overflow: 'hidden',
       position: 'relative',
       display: 'flex',
@@ -1461,6 +1484,19 @@ export function StageLayerVisual({
       );
     }
     const fit = layer.mediaFit ?? 'cover';
+    const zoom = clamp(layer.mediaZoom ?? 1, 0.5, 3);
+    const ox = clamp(layer.mediaOffsetX ?? 0, -50, 50);
+    const oy = clamp(layer.mediaOffsetY ?? 0, -50, 50);
+    const mediaPos = `${50 + ox}% ${50 + oy}%`;
+    const mediaStyle: React.CSSProperties = {
+      width: '100%',
+      height: '100%',
+      objectFit: fit,
+      objectPosition: mediaPos,
+      transform: zoom !== 1 ? `scale(${zoom})` : undefined,
+      transformOrigin: mediaPos,
+      display: 'block',
+    };
     if (kind === 'video') {
       const targetSec = Math.max(0, localTimeSec * (layer.mediaPlaybackRate ?? 1) + (layer.mediaTrimStartSec ?? 0));
       return (
@@ -1478,7 +1514,7 @@ export function StageLayerVisual({
                 try { el.currentTime = desired; } catch { /* ignore seek before metadata */ }
               }
             }}
-            style={{ width: '100%', height: '100%', objectFit: fit, display: 'block' }}
+            style={mediaStyle}
           />
         </div>
       );
@@ -1488,7 +1524,7 @@ export function StageLayerVisual({
         <img
           src={mediaUrl}
           alt={layer.placeholderLabel || layer.name || 'Media'}
-          style={{ width: '100%', height: '100%', objectFit: fit, display: 'block' }}
+          style={mediaStyle}
         />
       </div>
     );

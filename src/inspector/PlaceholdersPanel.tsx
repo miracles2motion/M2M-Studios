@@ -3,6 +3,8 @@ import { Image as ImageIcon, Link2, RotateCcw, Upload, Video } from 'lucide-reac
 import { useStudioStore } from '../store/studioStore';
 import { inferMediaKindFromUrl, isValidMediaUrl, probeMediaUrlCors } from '../media/mediaUrlLoader';
 import { parseAssetLibrary } from '../assets/projectAssetLibrary';
+import { resolveMediaClipCss } from '../stage/mediaShapeUtils';
+import { MediaSlotControls } from './MediaSlotControls';
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
 
 export interface PlaceholderSlot {
@@ -174,7 +176,8 @@ export const PlaceholdersPanel: React.FC = () => {
               <div
                 style={{
                   height: '74px',
-                  borderRadius: '8px',
+                  borderRadius: resolveMediaClipCss(slot.layer.mediaShape ?? 'rounded', slot.layer.mediaCornerRadius ?? 16, slot.layer.mediaClipPathData).borderRadius ?? '8px',
+                  clipPath: resolveMediaClipCss(slot.layer.mediaShape ?? 'rounded', slot.layer.mediaCornerRadius ?? 16, slot.layer.mediaClipPathData).clipPath,
                   overflow: 'hidden',
                   border: slot.isFilled ? '1px solid var(--m2m-border-subtle)' : '1px dashed var(--m2m-border-accent)',
                   background: 'var(--m2m-bg-inset)',
@@ -189,13 +192,25 @@ export const PlaceholdersPanel: React.FC = () => {
                       src={slot.layer.mediaUrl}
                       muted
                       playsInline
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: slot.layer.mediaFit ?? 'cover',
+                        objectPosition: `${50 + (slot.layer.mediaOffsetX ?? 0)}% ${50 + (slot.layer.mediaOffsetY ?? 0)}%`,
+                        transform: (slot.layer.mediaZoom ?? 1) !== 1 ? `scale(${slot.layer.mediaZoom ?? 1})` : undefined,
+                      }}
                     />
                   ) : (
                     <img
                       src={slot.layer.mediaUrl}
                       alt={slot.label}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: slot.layer.mediaFit ?? 'cover',
+                        objectPosition: `${50 + (slot.layer.mediaOffsetX ?? 0)}% ${50 + (slot.layer.mediaOffsetY ?? 0)}%`,
+                        transform: (slot.layer.mediaZoom ?? 1) !== 1 ? `scale(${slot.layer.mediaZoom ?? 1})` : undefined,
+                      }}
                     />
                   )
                 ) : (
@@ -292,6 +307,12 @@ export const PlaceholdersPanel: React.FC = () => {
                   ))}
                 </select>
               )}
+
+              <MediaSlotControls
+                layer={slot.layer}
+                compact
+                onPatch={(patch) => patchSlot(slot, patch)}
+              />
             </div>
           );
         })

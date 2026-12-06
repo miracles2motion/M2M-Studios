@@ -251,8 +251,11 @@ export type LayerKind = z.infer<typeof layerKindSchema>;
 export const mediaKindSchema = z.enum(['placeholder', 'image', 'gif', 'video']);
 export type MediaKind = z.infer<typeof mediaKindSchema>;
 
-export const mediaShapeSchema = z.enum(['rect', 'rounded', 'circle', 'pill', 'squircle', 'customPath']);
+export const mediaShapeSchema = z.enum(['rect', 'rounded', 'circle', 'pill', 'squircle', 'hexagon', 'diamond', 'star', 'arch', 'customPath']);
 export type MediaShape = z.infer<typeof mediaShapeSchema>;
+
+export const mediaAspectRatioSchema = z.enum(['auto', '1:1', '16:9', '9:16', '4:3', '4:5']);
+export type MediaAspectRatio = z.infer<typeof mediaAspectRatioSchema>;
 
 export const mediaFitSchema = z.enum(['cover', 'contain', 'fill']);
 export type MediaFit = z.infer<typeof mediaFitSchema>;
@@ -934,6 +937,12 @@ export const stageLayerSchema = z.object({
   widgetKind: cardWidgetKindSchema.optional(),
   widgetTitle: z.string().max(80).optional(),
   widgetData: widgetDataSchema.optional(),
+  widgetCornerRadius: z.number().min(0).max(48).optional(),
+  widgetPadding: z.number().min(4).max(32).optional(),
+  widgetBgColor: z.string().max(40).optional(),
+  widgetBorderOpacity: z.number().min(0).max(1).optional(),
+  widgetAreaFill: z.boolean().optional(),
+  widgetArcSpanDeg: z.number().min(90).max(360).optional(),
 
   // Kind === 'shape'
   shapeKind: shapeKindSchema.optional(),
@@ -992,6 +1001,10 @@ export const stageLayerSchema = z.object({
   mediaShape: mediaShapeSchema.default('rounded'),
   mediaCornerRadius: z.number().min(0).max(120).default(16),
   mediaFit: mediaFitSchema.default('cover'),
+  mediaAspectRatio: mediaAspectRatioSchema.default('auto'),
+  mediaZoom: z.number().min(0.5).max(3).default(1),
+  mediaOffsetX: z.number().min(-50).max(50).default(0),
+  mediaOffsetY: z.number().min(-50).max(50).default(0),
   mediaLoop: z.boolean().default(true),
   mediaMuted: z.boolean().default(true),
   mediaTrimStartSec: z.number().min(0).max(600).default(0),
