@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.76). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.76" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.78). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.78" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.09.76</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.09.78</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.09.76** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.78** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -224,7 +224,7 @@ Kinds: `TimelineKeyframes` `DualRailEasing` `StaggerBars` `JitterGrid`
 `BarGrowth` (`items` labels + `values` 0–100) `SparklineTrend` (`values`)
 `CodeDiffWindow` `BentoRevealGrid` `LayeredStackFan` `DeviceFrameCard`
 `DonutRingChart` (`values` = non-negative segment sizes, normalized to shares; `items` = segment labels; `primaryText` = centre value) `CandlestickChart` (`values` = flat OHLC groups `[open,high,low,close,…]`, up to 16 candles; impossible candles are skipped) `TabIndicator` (`items` = tabs; optional `values` = start seconds per tab) `NotificationToast` (`primaryText` title, `secondaryText` delta, `items[0]` caption)
-`none`. Legacy 3D widget presets are retired and rejected by import; do not author them.
+`none`. Optional style props: `widgetCornerRadius` (`0–48`), `widgetPadding` (`4–32`), `widgetBgColor` (`#hex`), `widgetBorderOpacity` (`0–1`), `widgetAreaFill` (bool for `SparklineTrend`), `widgetArcSpanDeg` (`90–360` for `DonutRingChart`). Legacy 3D widget presets are retired and rejected by import; do not author them.
 Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 
 **`shape`** — `shapeKind`: `pillLine` `circleOrb` `frameBox` `arrowRight`
@@ -484,7 +484,8 @@ https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 
 ## 10. Media Placeholders, URL Loading, Glassmorphism &amp; Widgets
 
-- **`kind: &quot;media&quot;` Layers:** Supports `mediaKind` (`&quot;placeholder&quot; | &quot;image&quot; | &quot;gif&quot; | &quot;video&quot;`), `mediaUrl` (`https://`, `data:`, or `blob:`), `placeholderLabel`, `mediaShape` (`&quot;rect&quot; | &quot;rounded&quot; | &quot;circle&quot; | &quot;pill&quot; | &quot;squircle&quot; | &quot;customPath&quot;`), `mediaCornerRadius`, `mediaFit` (`&quot;cover&quot; | &quot;contain&quot; | &quot;fill&quot;`), `mediaLoop`, `mediaMuted`, `mediaTrimStartSec`, and `mediaPlaybackRate`. Empty placeholders appear in the Studio **Slots (Placeholders)** tab for 1-click upload or URL replacement.
+- **`kind: &quot;media&quot;` Layers:** Supports `mediaKind` (`&quot;placeholder&quot; | &quot;image&quot; | &quot;gif&quot; | &quot;video&quot;`), `mediaUrl` (`https://`, `data:`, or `blob:`), `placeholderLabel`, `mediaShape` (`&quot;rect&quot; | &quot;rounded&quot; | &quot;circle&quot; | &quot;pill&quot; | &quot;squircle&quot; | &quot;hexagon&quot; | &quot;diamond&quot; | &quot;star&quot; | &quot;arch&quot; | &quot;customPath&quot;`), `mediaCornerRadius`, `mediaFit` (`&quot;cover&quot; | &quot;contain&quot; | &quot;fill&quot;`), `mediaAspectRatio` (`&quot;auto&quot; | &quot;1:1&quot; | &quot;16:9&quot; | &quot;9:16&quot; | &quot;4:3&quot; | &quot;4:5&quot;`), `mediaZoom` (`0.5–3`), `mediaOffsetX`/`mediaOffsetY` (`-50..50`), `mediaLoop`, `mediaMuted`, `mediaTrimStartSec`, and `mediaPlaybackRate`. Empty placeholders appear in the Studio **Slots (Placeholders)** tab for 1-click upload, URL replacement, or fit/scale/shape adjustment.
+- **Rich Text Markup:** `*accent*`, `~underline~`, `==highlight==`, and `~~strikethrough~~` render identically in Stage and Export.
 - **Glassmorphic Card Surface (`glassmorphic`):** `{ enabled, blurPx, tintOpacity, borderOpacity, cornerRadius }` on any layer renders frosted `backdrop-filter` blur + specular border in Stage and Export.
 - **Background Preset (`background.preset`):** Added `&quot;softAuroraEdge&quot;` (`family: &quot;shader&quot;`) for clean studio stages with soft multi-color edge washes.
 - **Kinetic Entrances &amp; Widgets:** Added `&quot;wordFocusDim&quot;` and `&quot;typewriterCursor&quot;` entrances; `&quot;PromptSearchBar&quot;`, `&quot;CodeCollabWindow&quot;`, and `&quot;BrowserFrame&quot;` widgets; and `&quot;orbitRing&quot;` and `&quot;masonryGrid&quot;` `duplicatorDistribution` modes (with optional `imageUrl` on `duplicatorItems`).

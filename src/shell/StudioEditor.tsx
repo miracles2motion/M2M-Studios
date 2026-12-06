@@ -17,6 +17,8 @@ import {
   Copy,
   Trash2,
   ChevronDown,
+  PanelLeftClose,
+  PanelLeftOpen,
   Link2,
   Unlink2,
   Minus,
@@ -152,7 +154,6 @@ export const StudioEditor: React.FC = () => {
   const isExportModalOpen = useStudioStore((s) => s.isExportModalOpen);
 
   const [leftCollapsed, setLeftCollapsed] = useState(false);
-  const [rightCollapsed, setRightCollapsed] = useState(false);
   const [proMode, setProMode] = useState(true);
 
   const desktopLeftTab = useStudioStore((s) => s.desktopLeftTab);
@@ -300,7 +301,6 @@ export const StudioEditor: React.FC = () => {
               onClick={() => {
                 const next = !proMode;
                 setProMode(next);
-                setRightCollapsed(!next);
               }}
               title="Switch between Calm Create Mode and Full Pro Inspector"
             >
@@ -311,18 +311,10 @@ export const StudioEditor: React.FC = () => {
               className="m2m-btn m2m-btn-ghost"
               style={{ padding: '5px 8px', fontSize: '11px' }}
               onClick={() => setLeftCollapsed((v) => !v)}
-              title={leftCollapsed ? 'Show Left Panel' : 'Hide Left Panel'}
+              title={leftCollapsed ? 'Show Studio Drawer' : 'Minimize Studio Drawer'}
             >
-              {leftCollapsed ? 'Show Rail' : 'Hide Rail'}
-            </button>
-            <button
-              type="button"
-              className="m2m-btn m2m-btn-ghost"
-              style={{ padding: '5px 8px', fontSize: '11px' }}
-              onClick={() => setRightCollapsed((v) => !v)}
-              title={rightCollapsed ? 'Show Inspector' : 'Hide Inspector'}
-            >
-              {rightCollapsed ? 'Show Props' : 'Hide Props'}
+              {leftCollapsed ? <PanelLeftOpen size={13} /> : <PanelLeftClose size={13} />}
+              <span>{leftCollapsed ? 'Show Drawer' : 'Hide Drawer'}</span>
             </button>
 
             <button
@@ -410,126 +402,67 @@ export const StudioEditor: React.FC = () => {
           </div>
         </header>
 
-        <div className="m2m-desktop-body" data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed}>
-          {/* Zone 1: Left Component Palette (+ Add) & AI Co-Director Switcher */}
+        <div className="m2m-desktop-body" data-left-collapsed={leftCollapsed}>
+          {/* Zone 1: Unified Left Studio Drawer */}
           <aside className="m2m-zone-rail" style={{ display: 'flex', flexDirection: 'column' }}>
             <div
               style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-                gap: '3px',
-                padding: '8px 6px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '6px',
+                padding: '7px 8px',
                 borderBottom: '1px solid var(--m2m-border-subtle)',
               }}
             >
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', flex: 1, minWidth: 0 }}>
+                {([
+                  { id: 'add' as const, label: 'Layers', icon: <Plus size={11} /> },
+                  { id: 'placeholders' as const, label: 'Slots', icon: <ImageIcon size={11} /> },
+                  { id: 'assets' as const, label: 'Assets', icon: <FolderOpen size={11} /> },
+                  { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={11} /> },
+                  { id: 'look' as const, label: 'Style', icon: <Palette size={11} /> },
+                  { id: 'camera' as const, label: 'Camera', icon: <Camera size={11} /> },
+                  { id: 'format' as const, label: 'Audio', icon: <Film size={11} /> },
+                  { id: 'director' as const, label: 'AI', icon: <Bot size={11} /> },
+                  { id: 'characters' as const, label: 'Rigs', icon: <Bone size={11} /> },
+                ]).map((tab) => {
+                  const active = desktopLeftTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setDesktopLeftTab(tab.id)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '3px',
+                        padding: '5px 7px',
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        whiteSpace: 'nowrap',
+                        borderRadius: 'var(--m2m-radius-sm)',
+                        border: `1px solid ${active ? 'var(--m2m-border-accent)' : 'transparent'}`,
+                        background: active ? 'var(--m2m-accent-soft)' : 'transparent',
+                        color: active ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {tab.icon} {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
               <button
                 type="button"
-                onClick={() => setDesktopLeftTab('add')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '3px',
-                  padding: '6px 2px',
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                  borderRadius: 'var(--m2m-radius-sm)',
-                  border: `1px solid ${desktopLeftTab === 'add' ? 'var(--m2m-border-accent)' : 'transparent'}`,
-                  background: desktopLeftTab === 'add' ? 'var(--m2m-accent-soft)' : 'transparent',
-                  color: desktopLeftTab === 'add' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
-                  cursor: 'pointer',
-                }}
+                className="m2m-btn m2m-btn-ghost"
+                onClick={() => setLeftCollapsed(true)}
+                title="Minimize Drawer for Full Canvas"
+                aria-label="Minimize Drawer"
+                style={{ padding: '5px', flexShrink: 0 }}
               >
-                <Plus size={11} /> Layers
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDesktopLeftTab('placeholders')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '3px',
-                  padding: '6px 2px',
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                  borderRadius: 'var(--m2m-radius-sm)',
-                  border: `1px solid ${desktopLeftTab === 'placeholders' ? 'var(--m2m-border-accent)' : 'transparent'}`,
-                  background: desktopLeftTab === 'placeholders' ? 'var(--m2m-accent-soft)' : 'transparent',
-                  color: desktopLeftTab === 'placeholders' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
-                  cursor: 'pointer',
-                }}
-              >
-                <ImageIcon size={11} /> Slots
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDesktopLeftTab('assets')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '3px',
-                  padding: '6px 2px',
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                  borderRadius: 'var(--m2m-radius-sm)',
-                  border: `1px solid ${desktopLeftTab === 'assets' ? 'var(--m2m-border-accent)' : 'transparent'}`,
-                  background: desktopLeftTab === 'assets' ? 'var(--m2m-accent-soft)' : 'transparent',
-                  color: desktopLeftTab === 'assets' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
-                  cursor: 'pointer',
-                }}
-              >
-                <FolderOpen size={11} /> Assets
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDesktopLeftTab('director')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '3px',
-                  padding: '6px 2px',
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                  borderRadius: 'var(--m2m-radius-sm)',
-                  border: `1px solid ${desktopLeftTab === 'director' ? 'var(--m2m-border-accent)' : 'transparent'}`,
-                  background: desktopLeftTab === 'director' ? 'var(--m2m-accent-soft)' : 'transparent',
-                  color: desktopLeftTab === 'director' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
-                  cursor: 'pointer',
-                }}
-              >
-                <Bot size={11} /> AI
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDesktopLeftTab('characters')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '3px',
-                  padding: '6px 2px',
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                  borderRadius: 'var(--m2m-radius-sm)',
-                  border: `1px solid ${desktopLeftTab === 'characters' ? 'var(--m2m-border-accent)' : 'transparent'}`,
-                  background: desktopLeftTab === 'characters' ? 'var(--m2m-accent-soft)' : 'transparent',
-                  color: desktopLeftTab === 'characters' ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
-                  cursor: 'pointer',
-                }}
-              >
-                <Bone size={11} /> Rigs
+                <PanelLeftClose size={14} />
               </button>
             </div>
 
@@ -537,6 +470,9 @@ export const StudioEditor: React.FC = () => {
               {desktopLeftTab === 'add' && <ComponentPalette />}
               {desktopLeftTab === 'placeholders' && <PlaceholdersPanel />}
               {desktopLeftTab === 'assets' && <div style={{ padding: '10px', overflowY: 'auto', flex: 1 }}><ProjectAssetsPanel /></div>}
+              {(desktopLeftTab === 'properties' || desktopLeftTab === 'look' || desktopLeftTab === 'camera' || desktopLeftTab === 'format') && (
+                <InspectorPanel />
+              )}
               {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
                 style={{
@@ -551,8 +487,28 @@ export const StudioEditor: React.FC = () => {
             </div>
           </aside>
 
-          {/* Center Column: Interactive Stage + Auto-Scrolling Timeline Dock */}
-          <div className="m2m-desktop-center">
+          {/* Right Column: Full Unobstructed Stage + Auto-Scrolling Timeline Dock */}
+          <div className="m2m-desktop-center" style={{ position: 'relative' }}>
+            {leftCollapsed && (
+              <button
+                type="button"
+                className="m2m-btn"
+                onClick={() => setLeftCollapsed(false)}
+                title="Open Studio Drawer"
+                aria-label="Open Studio Drawer"
+                style={{
+                  position: 'absolute',
+                  top: '50px',
+                  left: '12px',
+                  zIndex: 30,
+                  padding: '6px 10px',
+                  fontSize: '11px',
+                  boxShadow: 'var(--m2m-shadow-lg)',
+                }}
+              >
+                <PanelLeftOpen size={13} /> Drawer
+              </button>
+            )}
             <main className="m2m-zone-stage">
               <StageViewport />
             </main>
@@ -561,11 +517,6 @@ export const StudioEditor: React.FC = () => {
               <TimelineDock />
             </section>
           </div>
-
-          {/* Zone 3: Right Context Inspector */}
-          <aside className="m2m-zone-inspector">
-            <InspectorPanel />
-          </aside>
         </div>
 
         {layersDrawerOpen && (() => {

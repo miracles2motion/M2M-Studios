@@ -501,19 +501,13 @@ button {
 }
 .m2m-desktop-body {
   display: grid;
-  grid-template-columns: var(--m2m-left-rail-w) minmax(0, 1fr) var(--m2m-right-rail-w);
+  grid-template-columns: clamp(300px, 24vw, 390px) minmax(0, 1fr);
   height: 100%;
   overflow: hidden;
   transition: grid-template-columns 180ms ease;
 }
-.m2m-desktop-body[data-left-collapsed='true'][data-right-collapsed='false'] {
-  grid-template-columns: 0px minmax(0, 1fr) var(--m2m-right-rail-w);
-}
-.m2m-desktop-body[data-left-collapsed='false'][data-right-collapsed='true'] {
-  grid-template-columns: var(--m2m-left-rail-w) minmax(0, 1fr) 0px;
-}
-.m2m-desktop-body[data-left-collapsed='true'][data-right-collapsed='true'] {
-  grid-template-columns: 0px minmax(0, 1fr) 0px;
+.m2m-desktop-body[data-left-collapsed='true'] {
+  grid-template-columns: 0px minmax(0, 1fr);
 }
 .m2m-desktop-center {
   display: grid;

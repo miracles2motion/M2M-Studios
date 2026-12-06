@@ -416,7 +416,7 @@ export interface StudioState {
   isOrbitMode: boolean;
 
   // Desktop rails + Mobile pocket studio sheet state
-  desktopLeftTab: 'add' | 'placeholders' | 'assets' | 'director' | 'characters';
+  desktopLeftTab: 'add' | 'placeholders' | 'assets' | 'properties' | 'look' | 'camera' | 'format' | 'director' | 'characters';
   inspectorTab: 'properties' | 'look' | 'camera' | 'format';
   mobileActiveTab: 'add' | 'placeholders' | 'properties' | 'beats' | 'director' | 'characters' | 'look' | 'camera' | 'format';
   mobileSheetSnap: 'peek' | 'half' | 'full';
@@ -525,7 +525,7 @@ export interface StudioState {
   setLiveWaveformPeaks: (peaks: number[]) => void;
 
   // Tabs & Modals
-  setDesktopLeftTab: (tab: 'add' | 'placeholders' | 'assets' | 'director' | 'characters') => void;
+  setDesktopLeftTab: (tab: StudioState['desktopLeftTab']) => void;
   setInspectorTab: (tab: StudioState['inspectorTab']) => void;
   setMobileTab: (tab: StudioState['mobileActiveTab']) => void;
   setMobileSheetSnap: (snap: StudioState['mobileSheetSnap']) => void;
@@ -2127,7 +2127,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   setDesktopLeftTab: (tab) => {
-    set({ desktopLeftTab: tab });
+    if (tab === 'properties' || tab === 'look' || tab === 'camera' || tab === 'format') {
+      set({ desktopLeftTab: tab, inspectorTab: tab });
+    } else {
+      set({ desktopLeftTab: tab });
+    }
     get().recordUIEvent('desktop_left_tab', { tab });
   },
 

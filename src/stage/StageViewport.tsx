@@ -2157,16 +2157,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       {/* Top Non-Overlapping Stage Selection & Guides Bar */}
       <div
         style={{
-          height: compact ? '36px' : '40px',
-          padding: compact ? '0 8px' : '0 16px',
+          minHeight: compact ? '36px' : '40px',
+          padding: compact ? '4px 8px' : '4px 16px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
           gap: '6px',
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', minWidth: 0 }}>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
           {!compact && <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px' }} aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))}><Layers size={14} /></button>}
 
           {!compact && (
@@ -2181,7 +2182,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
           {hasVolumetric3D && !compact && (
             <button
               type="button"
