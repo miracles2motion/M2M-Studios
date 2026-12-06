@@ -1035,6 +1035,7 @@ export const stageLayerSchema = z.object({
   mediaKind: mediaKindSchema.default('placeholder'),
   mediaUrl: z.string().max(12000000).optional(),
   placeholderLabel: z.string().max(80).default('Media Slot'),
+  description: z.string().max(400).optional(),
   mediaShape: mediaShapeSchema.default('rounded'),
   mediaCornerRadius: z.number().min(0).max(120).default(16),
   mediaFit: mediaFitSchema.default('cover'),

@@ -6,8 +6,9 @@ import { buildStoryboardSystemPrompt } from '../openui/chatRailLibrary';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import { getSafeZoneEnvelope } from '../ops/safeZoneEngine';
 import { compactProperties } from './studioEdits';
+import { parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { recommendStudioVoiceForDoc } from '../audio/voiceCatalog';
-import { ensureIntentLedger, stageLayerSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
+import { ensureIntentLedger, stageLayerSchema, type MotionDoc, type ProjectRecord, type StageLayer } from '../types/motionDoc';
 import { validValuesLine } from './valueAliases';
 
 export type CoDirectorActionKind = 'none' | 'stage' | 'storyboard' | 'directions' | 'inspect';
@@ -116,10 +117,77 @@ export function getBrandOrigin(doc: MotionDoc): 'applicationDefault' | 'user' | 
   return 'imported';
 }
 
-export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | null, layerId: string | null, userPrompt = ''): string {
+const WIDGET_DESCRIPTIONS: Record<string, string> = {
+  PromptSearchBar: 'Interactive AI prompt/search bar with animated typed query.',
+  AudioWaveform: 'Animated multi-bar audio spectrum / voice waveform.',
+  BarChartCard: 'Animated vertical bar chart card with labeled data bars.',
+  LineChartCard: 'Animated trend line chart card with plotted series.',
+  ProgressRing: 'Circular progress ring gauge with percentage readout.',
+  CountdownTimer: 'Live countdown timer card (days, hours, minutes, seconds).',
+  OdometerStat: 'Rolling numeric odometer / counter stat card.',
+  CodeCollabWindow: 'Code editor window with multi-cursor collaboration.',
+  BrowserFrame: 'Clean browser window frame showcasing UI or web content.',
+  NotificationToast: 'Floating notification / alert toast pill.',
+  ChatBubbleThread: 'Animated chat message thread.',
+  ChecklistCard: 'Interactive checklist / task progress card.',
+  PricingTierCard: 'Product pricing tier comparison card.',
+  TimelineStepRail: 'Multi-step horizontal or vertical timeline rail.',
+};
+
+export function describeLayerForAI(layer: StageLayer): string {
+  const customDesc = layer.description?.trim() ? ` (${layer.description.trim()})` : '';
+  if (layer.kind === 'media') {
+    const filled = Boolean(layer.mediaUrl && layer.mediaKind !== 'placeholder');
+    const srcLabel = !layer.mediaUrl
+      ? 'none'
+      : layer.mediaUrl.startsWith('data:')
+        ? '[uploaded file]'
+        : layer.mediaUrl;
+    return `Media slot "${layer.placeholderLabel || layer.name}"${customDesc}: ${
+      filled ? `FILLED (${layer.mediaKind}, src=${srcLabel})` : 'EMPTY placeholder awaiting image/GIF/video'
+    }, shape=${layer.mediaShape ?? 'rounded'}, fit=${layer.mediaFit ?? 'cover'}, aspect=${layer.mediaAspectRatio ?? 'auto'}.`;
+  }
+  if (layer.kind === 'widget') {
+    const wk = layer.widgetKind ?? 'Widget';
+    const baseDesc = WIDGET_DESCRIPTIONS[wk] ?? `2D Motion Widget (${wk})`;
+    const wd = layer.widgetData;
+    const parts = [
+      layer.widgetTitle ? `title="${layer.widgetTitle}"` : '',
+      wd?.primaryText ? `primaryText="${wd.primaryText}"` : '',
+      wd?.secondaryText ? `secondaryText="${wd.secondaryText}"` : '',
+      wd?.items?.length ? `items=${JSON.stringify(wd.items.slice(0, 6))}` : '',
+      wd?.values?.length ? `values=${JSON.stringify(wd.values.slice(0, 8))}` : '',
+    ].filter(Boolean);
+    return `${baseDesc}${customDesc}${parts.length ? ` Props: ${parts.join(', ')}` : ''}`;
+  }
+  if (layer.kind === 'model3d') {
+    const mode = layer.glbDataUrl
+      ? 'Custom uploaded GLB 3D model'
+      : layer.assembly3d
+        ? `3D Assembly (${layer.assembly3d})`
+        : layer.primitiveShape
+          ? `3D Primitive (${layer.primitiveShape})`
+          : '3D Object';
+    return `${mode} "${layer.name}"${customDesc}.`;
+  }
+  if (layer.kind === 'vector' || layer.kind === 'shape') {
+    const pathLen = layer.vectorPathData ? `${layer.vectorPathData.length} chars SVG path` : 'geometric shape';
+    return `${layer.kind === 'vector' ? 'Custom vector artwork' : 'Shape'} "${layer.name}"${customDesc} (${pathLen}, role=${layer.layerRole ?? 'foreground'}).`;
+  }
+  if (layer.kind === 'text') {
+    return `Text "${(layer.text ?? '').slice(0, 80)}"${customDesc} (${layer.fontSizeMu}mu).`;
+  }
+  if (layer.kind === 'metric') {
+    return `Metric stat "${layer.metricValue ?? ''}" (${layer.metricLabel ?? ''})${customDesc}.`;
+  }
+  return `${layer.kind} layer "${layer.name}"${customDesc}.`;
+}
+
+export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | null, layerId: string | null, userPrompt = '', assetLibrary?: unknown): string {
   const requested = [...userPrompt.matchAll(/\bbeat\s*(\d+)\b/gi)].map((match) => doc.beats[Number(match[1]) - 1]?.id).filter(Boolean);
   const detailed = new Set([beatId ?? doc.beats[0]?.id, ...requested]);
   const unbrandedBlank = getBrandOrigin(doc) === 'applicationDefault' && doc.beats.every((beat) => !beat.layers.length && !beat.headline);
+  const library = assetLibrary ? parseAssetLibrary(assetLibrary) : { assets: [] };
   const sanitize = (value: unknown): unknown => {
     if (typeof value === 'string') return value.startsWith('data:') ? '[uploaded asset; use its persistent reference]' : value.length > 4500 ? `[${value.length} characters; use VectorEdit or request inspection rather than copying this opaque value]` : value;
     if (Array.isArray(value)) return value.map(sanitize);
@@ -130,8 +198,9 @@ export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | nul
     project: { title: doc.title, format: doc.format, renderMode: doc.renderMode, safeZone: getSafeZoneEnvelope(doc.format.aspectRatio), brandOrigin: getBrandOrigin(doc), brand: unbrandedBlank ? { origin: 'applicationDefault', instruction: 'No owner brand has been supplied. Choose an intentional palette and typography for the brief.' } : sanitize(doc.brandKit), background: doc.background, typography: doc.typography, audio: sanitize(doc.audio), locks: doc.locks },
     selectedBeatId: beatId, selectedLayerId: layerId,
     geometryNotice: 'Bounds are measured SVG ink bounds where available and otherwise conservative layout estimates, not proof of visual quality. Intentional intra-object overlap is valid; keep artwork clear of reading areas.',
+    uploadedAssets: library.assets.filter((a) => a.status === 'active').map((a) => ({ assetId: a.id, name: a.name, kind: a.kind, status: a.status })),
     assets: doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.glbDataUrl || layer.logoDataUrl).map((layer) => ({ assetLayerId: layer.id, name: layer.name, kind: layer.kind, assembly: layer.assembly3d, instruction: 'Reference this uploaded asset; do not invent or copy its binary data.' })),
-    beats: doc.beats.map((beat, index) => ({ id: beat.id, number: index + 1, name: beat.displayName, role: beat.role, durationSec: beat.durationSec, locked: beat.locked, ...(detailed.has(beat.id) ? { transitionOut: beat.transitionOut, cameraPreset: beat.camera.preset, cameraMove: beat.camera.move, cameraMoveAmount: beat.camera.moveAmount, focalLengthMm: beat.camera.focalLengthMm, staggerMode: beat.staggerMode, staggerStepSec: beat.staggerStepSec, backgroundOverride: beat.backgroundOverride?.enabled ? beat.backgroundOverride : undefined, layout: beat.layout, voiceoverLine: beat.voiceoverLine } : {}), layers: beat.layers.map((layer) => detailed.has(beat.id) ? { ...sanitize(compactProperties(layer, stageLayerSchema.parse({ id: layer.id, kind: layer.kind }))) as object, id: layer.id, kind: layer.kind, bounds: estimateLayerBoxPct(layer, doc.format.aspectRatio), selected: layer.id === layerId } : { id: layer.id, kind: layer.kind, name: layer.name }) })),
+    beats: doc.beats.map((beat, index) => ({ id: beat.id, number: index + 1, name: beat.displayName, role: beat.role, durationSec: beat.durationSec, locked: beat.locked, ...(detailed.has(beat.id) ? { transitionOut: beat.transitionOut, cameraPreset: beat.camera.preset, cameraMove: beat.camera.move, cameraMoveAmount: beat.camera.moveAmount, focalLengthMm: beat.camera.focalLengthMm, staggerMode: beat.staggerMode, staggerStepSec: beat.staggerStepSec, backgroundOverride: beat.backgroundOverride?.enabled ? beat.backgroundOverride : undefined, layout: beat.layout, voiceoverLine: beat.voiceoverLine } : {}), layers: beat.layers.map((layer) => detailed.has(beat.id) ? { ...sanitize(compactProperties(layer, stageLayerSchema.parse({ id: layer.id, kind: layer.kind }))) as object, id: layer.id, kind: layer.kind, summary: describeLayerForAI(layer), bounds: estimateLayerBoxPct(layer, doc.format.aspectRatio), selected: layer.id === layerId } : { id: layer.id, kind: layer.kind, name: layer.name, summary: describeLayerForAI(layer) }) })),
   });
 }
 
@@ -182,7 +251,7 @@ export function buildCoDirectorSystemPrompt(opts: { project: ProjectRecord; sele
     'For a storyboard request, use one openui-storyboard fence. Return a complete, subject-specific construction/choreography plan; do not reduce it to unrelated nouns. Storyboards are proposals until approved. For aesthetic exploration, discuss original alternatives or return an openui-directions card; do not alter the stage before selection.',
     'To inspect a particular beat/frame, emit one openui-inspect fence containing JSON {"beatId":"persistent-id","frameProgress":0.55}. This is a read-only request. Do not claim inspection before receiving the result. An inspection may return structured facts without an image when vision is unavailable.',
     'Composition rules (the application measures boxes and will feed collisions back, then auto-repair by moving your artwork): NEVER let artwork, lines or text cover or cross a text reading area; plan on a grid (title band, artwork field, supporting text) inside x 8-92; a label belongs INSIDE and ABOVE the shape it names, sharing its groupId; build compound grouped illustrations (2-4 layers: semantic path icon + geometric primitives + connectors that stop before text) instead of loose primitive piles; vary geometry per beat (path, arc, star, wave, ring); avoid heavy near-black outlines — prefer soft fills, tints and shadows; use at least two text sizes per beat and vary title structure across beats. Voice honesty: script lines are not a finished voiceover until the application has synthesized clips; never claim the voice is complete, and design playback/export copy around that.',
-    'Safety: preserve persistent IDs, unrelated properties, uploaded media, locked content and approved intent. Scoped replacements are supported through explicit operations and owner confirmation, not magic deletion words. Use the exact target IDs. Do not emit arbitrary JavaScript or external resources.',
+    'Safety: preserve persistent IDs, unrelated properties, uploaded media, locked content and approved intent. Scoped replacements are supported through explicit operations and owner confirmation, not magic deletion words. Use the exact target IDs. Do not emit arbitrary JavaScript or invent fake external URLs. However, when the owner explicitly supplies an image, GIF, or video URL (or asks to load one into a media slot), you MAY patch that media layer with {"mediaKind":"image"|"gif"|"video","mediaUrl":"<owner-supplied-url>","mediaFit":"contain"|"cover"} via patchLayer. When asked what is on the canvas, what a widget/custom design is, or what props it has, answer from each layer\'s summary, description, and props in the scene snapshot (or request openui-inspect on that beatId).',
     'STRICT BATCH SYNTAX (export 9): StudioEdit options strings must be strict JSON — one quote per string delimiter, no doubled quotes (\\"\\"fontSizeMu\\"), no trailing commas, and exactly ONE object per options string (never staple extra keys after the closing brace; expectedBeatCount is the EditBatch second argument, not an options key). Camera intent goes INSIDE a nested camera object on patchBeat/createBeat ({camera:{preset, move, focalLengthMm}}) — never flat cameraPreset/cameraMove keys on the beat. RIG ANCHORS: after setRig with rigId R on beat B, the anchor layer id is B-rig-R-root (e.g. beat-1-rig-desk-lamp-root) — target setRigPose and rig hop keyframes at that exact id. If your previous batch was rejected for one specific field, fix exactly that field and re-emit the COMPLETE corrected batch; never shrink a full build into a one-beat patch to satisfy an error. Exception: in a beat-by-beat build, re-emit only the corrected current beat chunk — the app commits it and asks for the next beat. Long films are committed in parts and continued automatically — a first chunk near the target duration is welcomed, not an error.',
     buildDurationPacingContract(parseRequestedFilmDurationSec(userPrompt)) ?? '',
     parseRequestedBeatCount(userPrompt, project.doc.beats.length) ? `Expected final beat count: ${parseRequestedBeatCount(userPrompt, project.doc.beats.length)}. Complete every referenced beat; do not report partial content as fulfilled.` : '',
@@ -194,7 +263,7 @@ export function buildCoDirectorSystemPrompt(opts: { project: ProjectRecord; sele
     'MOTION WORKED EXAMPLE (use this vocabulary in builds, not only edits): StudioEdit("setMotionModifiers", ["art-layer-id"], "{\"modifiers\":[{\"id\":\"m1\",\"kind\":\"pulse\",\"channel\":\"scale\",\"amplitude\":0.16,\"frequencyHz\":0.4,\"phaseDeg\":0,\"seed\":7}]}") gives a living pulse; StudioEdit("setMotionKeyframes", ["art-layer-id"], "{\"keyframes\":[{\"id\":\"k1\",\"timeSec\":0.3,\"channel\":\"scale\",\"value\":0.82,\"easing\":\"springBouncy\"},{\"id\":\"k2\",\"timeSec\":1.8,\"channel\":\"scale\",\"value\":1,\"easing\":\"easeOut\"}]}") gives a spring entrance pose. Set per-layer entrance (never the uniform default on everything), use inSec/outSec for its visible lifetime (legacy delaySec still aliases the start), and use exitAnimation and beat transitionOut for joins. If you leave motion out, the engine deals a floor moment per beat and says so in the receipt.',
     buildFailureDigest(project.aiFlightLog),
     isContinueRequest(userPrompt) ? (() => { const target = resumeTarget(ensureIntentLedger(project.intentLedger), project.doc); return target ? `RESUME PROTOCOL: the owner said "continue". Resume beat "${target.beatName}" (${target.beatId}, status ${target.status}) — the first unfinished beat. Do not restart finished beats; if everything is done, say so and ask what to change.` : 'RESUME PROTOCOL: the owner said "continue" but every beat is done or owner-approved. Do not rebuild anything; summarize status and ask what to change.'; })() : '',
-    buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: buildSceneAwarenessSnapshot(project.doc, selectedBeatId, selectedLayerId, userPrompt), lockedSummary: [] }),
+    buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: buildSceneAwarenessSnapshot(project.doc, selectedBeatId, selectedLayerId, userPrompt, project.assetLibrary), lockedSummary: [] }),
     /\b(storyboard|plan|blueprint)\b/i.test(userPrompt) ? buildStoryboardSystemPrompt({ aspectRatio: project.doc.format.aspectRatio, renderMode: project.doc.renderMode }) : '',
     /\b(style|direction|vibe|option|mood|clarify|choose)\b/i.test(userPrompt)
       ? 'INTERACTIVE DIRECTION CARDS: when offering creative choices before building, you may return a ```directions block with DirectionPicker(DirectionOption(...)) or ClarifyChoice(...) so the owner can click an option directly.'

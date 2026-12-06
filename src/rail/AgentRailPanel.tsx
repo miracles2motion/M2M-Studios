@@ -626,6 +626,24 @@ export const AgentRailPanel: React.FC = () => {
           setStatusLabel('The provider is slow. Trying once more…');
           outcome = await request(g, system, instruction, image, mode !== 'conversation');
         }
+        // If a model returns an empty stream or spends all tokens in hidden <think> tags without visible text, retry once with a direct-answer nudge.
+        const initialParsed = outcome.ok ? parseCoDirectorStream(outcome.rawText) : null;
+        if (
+          current(g) &&
+          !outcome.aborted &&
+          (outcome.error?.code === 'empty_stream' ||
+            (outcome.ok && initialParsed && initialParsed.actionKind === 'none' && !initialParsed.replyText.trim() && !initialParsed.inCodeBlock))
+        ) {
+          log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider returned an empty visible reply; retrying once.' }, undefined, snapshot);
+          setStatusLabel('Retrying for a visible reply…');
+          outcome = await request(
+            g,
+            system,
+            `${instruction}\n\nIMPORTANT: Your previous response had no visible text. Answer the owner directly in plain text (or emit one complete action fence if an edit was requested).`,
+            image,
+            mode !== 'conversation',
+          );
+        }
         // Creative brief: the model's own setBrief statement changes the brief, never the film.
         if (outcome.ok && current(g) && /setBrief/.test(outcome.rawText)) {
           const extracted = extractModelBriefStatement(outcome.rawText);
@@ -703,7 +721,17 @@ export const AgentRailPanel: React.FC = () => {
           continue;
         }
         if (!outcome.ok || !current(g)) {
-          const message = outcome.aborted || g.controller.signal.aborted ? 'Generation cancelled. No partial changes were applied.' : outcome.error?.code === 'output_truncated' ? 'The provider hit its output limit twice, so no partial work was applied. Ask for a beat-by-beat rebuild (e.g. "rebuild beat 1"), then say "continue" for each next beat.' : outcome.error?.code === 'provider_rate_limited' ? 'The provider is rate-limited right now. No changes were applied — give it a moment, or switch provider or model and try again.' : outcome.error?.code === 'provider_upstream_5xx' ? 'The provider is temporarily unavailable. No changes were applied — try again in a moment, or switch provider or model.' : 'The provider request did not complete. No changes were applied — try again, or switch provider or model.';
+          const message = outcome.aborted || g.controller.signal.aborted
+            ? 'Generation cancelled. No partial changes were applied.'
+            : outcome.error?.code === 'empty_stream'
+              ? `The provider (${byok.model}) returned an empty response${outcome.reasoningCharsStripped ? ' after reasoning' : ''}. Try again or switch model.`
+              : outcome.error?.code === 'output_truncated'
+                ? 'The provider hit its output limit twice, so no partial work was applied. Ask for a beat-by-beat rebuild (e.g. "rebuild beat 1"), then say "continue" for each next beat.'
+                : outcome.error?.code === 'provider_rate_limited'
+                  ? 'The provider is rate-limited right now. No changes were applied — give it a moment, or switch provider or model and try again.'
+                  : outcome.error?.code === 'provider_upstream_5xx'
+                    ? 'The provider is temporarily unavailable. No changes were applied — try again in a moment, or switch provider or model.'
+                    : 'The provider request did not complete. No changes were applied — try again, or switch provider or model.';
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: outcome.aborted ? 'cancelled' : 'failed', message }, undefined, snapshot); fail(g, message, text); return;
         }
         const parsed = parseCoDirectorStream(outcome.rawText);
@@ -718,7 +746,7 @@ export const AgentRailPanel: React.FC = () => {
           const target = inspectSchema.parse(JSON.parse(parsed.openUiCode));
           if (!g.project.doc.beats.some((beat) => beat.id === target.beatId)) throw new Error('Inspection targeted an unknown beat ID.');
           log(g, outcome, system, 'patch', { status: 'reply', message: 'Read-only inspection requested.' }, undefined, snapshot);
-          inspection = `Inspection of ${target.beatId}:\n${buildSceneAwarenessSnapshot(g.project.doc, target.beatId, null)}`;
+          inspection = `Inspection of ${target.beatId}:\n${buildSceneAwarenessSnapshot(g.project.doc, target.beatId, null, '', g.project.assetLibrary)}`;
           image = undefined;
            snapshot = { beatId: target.beatId, frameProgress: target.frameProgress, source: 'none' };
            if (vision()) try { const { renderCanonicalBeatSnapshot } = await import('../export/videoExportEngine'); const result = await renderCanonicalBeatSnapshot(g.project.doc, target.beatId, target.frameProgress); image = result.dataUrl; snapshot = { beatId: result.beatId, frameProgress: result.frameProgress, hash: result.hash, source: 'canonical-renderer' }; } catch (error) { inspection += `\nNo image could be rendered: ${error instanceof Error ? error.message : 'unavailable'}. Do not claim visual observation.`; }
@@ -851,7 +879,14 @@ export const AgentRailPanel: React.FC = () => {
           return;
         }
         if (mode === 'build') { const message = 'The provider did not return a complete build action. The approved storyboard and document were preserved.'; log(g, outcome, system, 'build', { status: 'rejected', message }); fail(g, message, text); return; }
-        state().cancelAgentStageStream(g.transactionId); state().updateRailCard(g.replyId, { text: `${sanitizeOwnerText(parsed.replyText || 'The provider returned no actionable reply.')}\n\nNo document changes were applied.`, openUiCode: '' }); log(g, outcome, system, 'patch', { status: 'reply', message: 'Conversation only; document unchanged.' }, undefined, snapshot); return;
+        state().cancelAgentStageStream(g.transactionId);
+        const safeReply = sanitizeOwnerText(parsed.replyText).trim();
+        state().updateRailCard(g.replyId, {
+          text: `${safeReply || 'The provider returned no visible reply. Please try again or switch model.'}\n\nNo document changes were applied.`,
+          openUiCode: '',
+        });
+        log(g, outcome, system, 'patch', { status: 'reply', message: safeReply ? 'Conversation only; document unchanged.' : 'Empty visible reply from provider.' }, undefined, snapshot);
+        return;
       }
       if (committedChunks) { state().updateRailCard(g.replyId, { text: `Build paused after ${state().activeProject?.doc.beats.length ?? 0} beat(s) (request budget reached). Say "continue" to keep building — nothing is lost.`, openUiCode: '', cardState: 'pending' }); }
       else fail(g, 'The bounded inspection sequence ended without a complete action. No changes were applied.', text);
