@@ -33,17 +33,24 @@ function toCssPolygon(pts: ReadonlyArray<readonly [number, number]>): string {
   return `polygon(${pts.map(([x, y]) => `${(x * 100).toFixed(1)}% ${(y * 100).toFixed(1)}%`).join(', ')})`;
 }
 
+const SQUARE_SHAPES: ReadonlySet<MediaShape> = new Set(['circle', 'star', 'hexagon', 'diamond']);
+
 export function resolveMediaAspectRatio(
   ratio: MediaAspectRatio | undefined,
   shape: MediaShape | undefined,
   heightScale: number,
 ): number {
+  // A circle is geometrically 1:1; symmetric polygon shapes also default to 1:1 unless overridden.
+  if (shape === 'circle') return 1;
   if (ratio === '1:1') return 1;
   if (ratio === '16:9') return 16 / 9;
   if (ratio === '9:16') return 9 / 16;
   if (ratio === '4:3') return 4 / 3;
   if (ratio === '4:5') return 4 / 5;
-  return shape === 'circle' ? 1 : 1.5 / Math.max(0.1, heightScale);
+  if (shape && SQUARE_SHAPES.has(shape)) return 1 / Math.max(0.1, heightScale);
+  if (shape === 'arch') return 0.8 / Math.max(0.1, heightScale);
+  if (shape === 'squircle') return 1 / Math.max(0.1, heightScale);
+  return 1.5 / Math.max(0.1, heightScale);
 }
 
 export function resolveMediaClipCss(
@@ -118,8 +125,9 @@ export function clipMediaShapeCanvas(
     return;
   }
   if (shape === 'circle') {
+    const r = Math.min(boxW, boxH) * 0.5;
     ctx.beginPath();
-    ctx.ellipse(0, 0, boxW * 0.5, boxH * 0.5, 0, 0, Math.PI * 2);
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.clip();
     return;
   }

@@ -464,7 +464,7 @@ export interface StudioState {
   importProjectRecord: (record: ProjectRecord) => Promise<ProjectRecord>;
 
   selectBeat: (beatId: string) => void;
-  selectLayer: (layerId: string | null, opts?: { additive?: boolean }) => void;
+  selectLayer: (layerId: string | null, opts?: { additive?: boolean; preserveTab?: boolean }) => void;
   selectAllSceneLayers: () => void;
   centralizeSelectedLayers: () => void;
   groupSelectedLayers: () => void;
@@ -486,6 +486,7 @@ export interface StudioState {
   // Freeform Layer CRUD & Direct Stage Dragging
   addLayerToSelectedBeat: (layerInit: Partial<StageLayer> & { kind: StageLayer['kind'] }) => StageLayer | null;
   updateSelectedLayer: (summary: string, patch: Partial<StageLayer>) => void;
+  patchLayerById: (beatId: string | null, layerId: string, summary: string, patch: Partial<StageLayer>) => void;
   beginLayerDrag: () => void;
   updateLayerLive: (beatId: string, layerId: string, patch: Partial<StageLayer>) => void;
   updateLayersLive: (beatId: string, patchesById: Record<string, Partial<StageLayer>>) => void;
@@ -547,19 +548,21 @@ export interface StudioState {
   confirmAgentStageStream: (transactionId: string) => AgentChangeReceipt | null;
   appendRailMessage: (role: 'user' | 'agent' | 'system', text: string) => void;
   appendRailCard: (card: {
-    role?: 'user' | 'agent' | 'system';
+    role?: 'user' | 'agent' | 'system' | 'card';
     text: string;
     openUiCode?: string;
-    cardKind?: 'storyboard' | 'direction' | 'clarify' | 'qa_report' | 'info';
+    cardKind?: 'storyboard' | 'direction' | 'clarify' | 'qa_report' | 'info' | 'context_packet';
     cardState?: 'pending' | 'approved' | 'notes_requested' | 'completed';
+    contextPayload?: string;
   }) => string;
   updateRailCard: (
     entryId: string,
     patch: Partial<{
       text: string;
       openUiCode: string;
-      cardKind: 'storyboard' | 'direction' | 'clarify' | 'qa_report' | 'info';
+      cardKind: 'storyboard' | 'direction' | 'clarify' | 'qa_report' | 'info' | 'context_packet';
       cardState: 'pending' | 'approved' | 'notes_requested' | 'completed';
+      contextPayload: string;
     }>
   ) => void;
   setProjectBlueprint: (blueprint: { shotsSummary: string; approved: boolean }) => void;
@@ -1107,6 +1110,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
 
     const additive = Boolean(opts?.additive || get().isMultiSelectMode);
+    const preserveTab = Boolean(opts?.preserveTab);
     set((state) => {
       if (additive) {
         const exists = state.selectedLayerIds.includes(layerId);
@@ -1120,8 +1124,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           selectedLayerId: nextPrimary,
           selectedLayerIds: nextIds,
           editingLayerId: null,
-          inspectorTab: nextPrimary ? 'properties' : state.inspectorTab,
-          mobileActiveTab: nextPrimary ? 'properties' : state.mobileActiveTab,
+          inspectorTab: !preserveTab && nextPrimary ? 'properties' : state.inspectorTab,
+          mobileActiveTab: !preserveTab && nextPrimary ? 'properties' : state.mobileActiveTab,
         };
       }
 
@@ -1129,8 +1133,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         selectedLayerId: layerId,
         selectedLayerIds: [layerId],
         editingLayerId: state.selectedLayerId === layerId ? state.editingLayerId : null,
-        inspectorTab: 'properties',
-        mobileActiveTab: 'properties',
+        inspectorTab: preserveTab ? state.inspectorTab : 'properties',
+        mobileActiveTab: preserveTab ? state.mobileActiveTab : 'properties',
       };
     });
     get().recordUIEvent('select_layer', { layerId, additive });
@@ -1494,6 +1498,35 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     ) {
       get().triggerMotionPreview('layerEntrance', layerId);
     }
+  },
+
+  patchLayerById: (beatId, layerId, summary, patch) => {
+    const proj = get().activeProject;
+    if (!proj || !layerId) return;
+    get().mutateDoc('update_layer', summary, (draft) => ({
+      ...draft,
+      beats:
+        beatId === null
+          ? draft.beats
+          : draft.beats.map((b) =>
+              b.id === beatId
+                ? {
+                    ...b,
+                    layers: b.layers.map((l) =>
+                      l.id === layerId ? stageLayerSchema.parse({ ...l, ...patch }) : l
+                    ),
+                  }
+                : b
+            ),
+      globalLayers:
+        beatId === null && draft.globalLayers
+          ? draft.globalLayers.map((l) =>
+              l.id === layerId
+                ? { ...stageLayerSchema.parse({ ...l, ...patch }), placement: l.placement, beatRange: l.beatRange }
+                : l
+            )
+          : draft.globalLayers,
+    }));
   },
 
   beginLayerDrag: () => {
@@ -2407,6 +2440,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           openUiCode: card.openUiCode ? redactSecrets(card.openUiCode) : undefined,
           cardKind: card.cardKind,
           cardState: card.cardState,
+          contextPayload: card.contextPayload ? redactSecrets(card.contextPayload) : undefined,
         },
       ],
     };

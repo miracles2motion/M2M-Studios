@@ -2089,8 +2089,9 @@ export const railEntrySchema = z.object({
   role: z.enum(['user', 'agent', 'system', 'card']),
   text: z.string(),
   openUiCode: z.string().optional(),
-  cardKind: z.enum(['storyboard', 'direction', 'clarify', 'qa_report', 'info']).optional(),
+  cardKind: z.enum(['storyboard', 'direction', 'clarify', 'qa_report', 'info', 'context_packet']).optional(),
   cardState: z.enum(['pending', 'approved', 'notes_requested', 'completed']).optional(),
+  contextPayload: z.string().optional(),
 });
 export type RailEntry = z.infer<typeof railEntrySchema>;
 

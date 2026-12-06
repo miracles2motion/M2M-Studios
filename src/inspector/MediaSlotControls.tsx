@@ -91,7 +91,16 @@ export const MediaSlotControls: React.FC<MediaSlotControlsProps> = ({ layer, onP
             className="m2m-select"
             style={{ fontSize: '11px', padding: '3px 5px' }}
             value={shape}
-            onChange={(e) => onPatch({ mediaShape: e.target.value as MediaShape })}
+            onChange={(e) => {
+              const nextShape = e.target.value as MediaShape;
+              if (nextShape === 'circle' || nextShape === 'star' || nextShape === 'hexagon' || nextShape === 'diamond') {
+                onPatch({ mediaShape: nextShape, mediaAspectRatio: '1:1', heightScale: 1 });
+              } else if (nextShape === 'arch' || nextShape === 'squircle') {
+                onPatch({ mediaShape: nextShape, mediaAspectRatio: 'auto', heightScale: 1 });
+              } else {
+                onPatch({ mediaShape: nextShape });
+              }
+            }}
           >
             {SHAPE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>

@@ -117,8 +117,87 @@ type RailCardAction = { type: string; params: Record<string, unknown>; humanFrie
  * re-parses the markdown of) the whole history — a real phone freeze on
  * long builds (owner report).
  */
-const RailEntryView = React.memo(function RailEntryView({ entry, onAction }: { entry: RailEntry; onAction: (entryId: string, code: string, event: RailCardAction) => void }) {
-  return <article className={`m2m-agent-message ${entry.role === 'user' ? 'm2m-agent-user' : ''}`}>{entry.role !== 'user' && <small><Sparkles size={11} />{entry.role === 'agent' ? 'CO-DIRECTOR' : 'SYSTEM'}</small>}{entry.text && <ChatMarkdown text={entry.text} isUser={entry.role === 'user'} />}{entry.openUiCode && <OpenUIRailCardRenderer openUiCode={entry.openUiCode} isStreaming={false} cardState={entry.cardState} onAction={(event) => onAction(entry.id, entry.openUiCode!, event)} />}</article>;
+const RailEntryView = React.memo(function RailEntryView({
+  entry,
+  onAction,
+  onSendContext,
+}: {
+  entry: RailEntry;
+  onAction: (entryId: string, code: string, event: RailCardAction) => void;
+  onSendContext: (payload: string) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <article className={`m2m-agent-message ${entry.role === 'user' ? 'm2m-agent-user' : ''}`}>
+      {entry.role !== 'user' && (
+        <small>
+          <Sparkles size={11} />
+          {entry.role === 'agent' ? 'CO-DIRECTOR' : entry.role === 'card' ? 'CONTEXT' : 'SYSTEM'}
+        </small>
+      )}
+      {entry.text && <ChatMarkdown text={entry.text} isUser={entry.role === 'user'} />}
+      {entry.cardKind === 'context_packet' && entry.contextPayload && (
+        <div
+          style={{
+            marginTop: '6px',
+            padding: '8px',
+            borderRadius: 'var(--m2m-radius-sm)',
+            border: '1px solid var(--m2m-border-subtle)',
+            background: 'var(--m2m-bg-inset)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+          }}
+        >
+          <pre
+            className="m2m-mono"
+            style={{
+              margin: 0,
+              maxHeight: '130px',
+              overflow: 'auto',
+              fontSize: '10px',
+              lineHeight: 1.4,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              color: 'var(--m2m-text-secondary)',
+            }}
+          >
+            {entry.contextPayload}
+          </pre>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="m2m-btn"
+              style={{ fontSize: '11px', padding: '4px 9px' }}
+              onClick={() => {
+                void navigator.clipboard?.writeText(entry.contextPayload!).catch(() => undefined);
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1800);
+              }}
+            >
+              {copied ? 'Copied ✓' : 'Copy Context'}
+            </button>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-primary"
+              style={{ fontSize: '11px', padding: '4px 9px' }}
+              onClick={() => onSendContext(entry.contextPayload!)}
+            >
+              Send to Chat
+            </button>
+          </div>
+        </div>
+      )}
+      {entry.openUiCode && (
+        <OpenUIRailCardRenderer
+          openUiCode={entry.openUiCode}
+          isStreaming={false}
+          cardState={entry.cardState}
+          onAction={(event) => onAction(entry.id, entry.openUiCode!, event)}
+        />
+      )}
+    </article>
+  );
 });
 const inspectSchema = z.object({ beatId: z.string(), frameProgress: z.number().min(0).max(1).default(0.55) }).strict();
 const digest = (value: string) => { let hash = 2166136261; for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619); return `fnv1a_${(hash >>> 0).toString(16)}`; };
@@ -132,6 +211,8 @@ export const AgentRailPanel: React.FC = () => {
   // own plan text; 'revise' = next message is revision notes for the plan.
   const [planInputMode, setPlanInputMode] = useState<'paste' | 'revise' | null>(null);
   const [planRetryBeat, setPlanRetryBeat] = useState<number | null>(null);
+  const [urlBarOpen, setUrlBarOpen] = useState(false);
+  const [brandUrlDraft, setBrandUrlDraft] = useState('');
   // The plan panel rests MINIMISED so it can never block the chat (owner
   // directive) — with two choreographed exceptions: it auto-EXPANDS when a
   // plan is offered for a decision, and auto-MINIMISES when approved. It
@@ -1242,8 +1323,22 @@ export const AgentRailPanel: React.FC = () => {
     try {
       const analysis = await analyzeReferenceVideoFile(file); if (!current(g)) return;
       state().cancelAgentStageStream(g.transactionId);
-      if (canStream) { finish(g); await draftPlan(`Propose an original film plan informed by these measured reference cuts: ${analysis.detectedShots.map((shot) => shot.durationSec).join(', ')} seconds. Aspect ${analysis.inferredAspect}, total ${analysis.durationSec}s. Do not claim visual observation if no image was attached.`, { image: vision() ? analysis.contactSheetDataUrl : undefined, displayPrompt: `Analyze reference video: ${file.name}` }); }
-      else state().updateRailCard(g.replyId, { text: 'Measured reference cut plan (not AI-authored creative content). Connect a provider before building original artwork.', openUiCode: buildStoryboardFromReferenceAnalysis(analysis), cardKind: 'storyboard', cardState: 'pending' });
+      const shotSummary = analysis.detectedShots
+        .map((shot) => `Shot ${shot.shotNumber}: ${shot.startSec}s-${shot.endSec}s (${shot.durationSec}s)`)
+        .join(' · ');
+      state().updateRailCard(g.replyId, {
+        text: `Analyzed **${file.name}** (${analysis.durationSec}s · ${analysis.inferredAspect} · ${analysis.isDarkMood ? 'Dark' : 'Light'} stage · ${analysis.detectedShots.length} cuts).\n${shotSummary}`,
+        openUiCode: canStream ? '' : buildStoryboardFromReferenceAnalysis(analysis),
+        cardKind: canStream ? 'info' : 'storyboard',
+        cardState: canStream ? 'completed' : 'pending',
+      });
+      if (canStream) {
+        finish(g);
+        await draftPlan(
+          `Clone the pacing and shot structure of this reference video: ${analysis.detectedShots.length} beats with durations [${analysis.detectedShots.map((shot) => `${shot.durationSec}s`).join(', ')}], aspect ${analysis.inferredAspect}, ${analysis.isDarkMood ? 'dark' : 'light'} mood, total ${analysis.durationSec}s. Match each beat's energy and transitions.${vision() ? ' Use the attached 4x3 contact sheet to match layout, framing, and color.' : ' Do not claim visual observation beyond the measured cut timings.'}`,
+          { image: vision() ? analysis.contactSheetDataUrl : undefined, displayPrompt: `Clone pacing from ${file.name}` }
+        );
+      }
     } catch (error) { fail(g, error instanceof Error ? error.message : 'Reference analysis failed.'); } finally { finish(g); }
   };
 
@@ -1264,20 +1359,24 @@ export const AgentRailPanel: React.FC = () => {
   const planAwaiting = plan ? awaitingBeat(plan) : undefined;
   const planStuck = plan?.beats.find((beat) => beat.status === 'needs-change');
   const showPlanPanel = Boolean(plan && plan.status !== 'rejected' && plan.status !== 'superseded');
-  const fromUrl = async () => {
-    const rawUrl = window.prompt('Paste a product or brand URL (https://...) to extract colors & copy:');
-    if (!rawUrl || !/^https?:\/\//i.test(rawUrl.trim())) return;
+  const fromUrl = async (overrideUrl?: string) => {
+    const rawUrl = (overrideUrl ?? brandUrlDraft).trim();
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+      state().appendRailMessage('agent', 'Enter a valid https:// or http:// URL to extract brand context.');
+      return;
+    }
+    setUrlBarOpen(false);
     setStatusLabel('Extracting brand from URL…');
     try {
       const res = await fetch('/api/ai/brand-extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: rawUrl.trim() }),
+        body: JSON.stringify({ url: rawUrl }),
       });
-      const data = await res.json();
-      if (data?.ok && data.brand) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok && data.brand) {
         const b = data.brand as { name?: string; tagline?: string; themeColor?: string; headings?: string[] };
-        state().mutateDoc('url_brand_extract', `Imported brand context from ${rawUrl.trim()}`, (d) => ({
+        state().mutateDoc('url_brand_extract', `Imported brand context from ${rawUrl}`, (d) => ({
           ...d,
           title: b.name || d.title,
           brandKit: {
@@ -1286,24 +1385,43 @@ export const AgentRailPanel: React.FC = () => {
             accent: /^#[0-9a-f]{6}$/i.test(b.themeColor ?? '') ? b.themeColor! : d.brandKit.accent,
           },
         }));
-        const summaryPrompt = `Create a 4-beat launch film for ${b.name || rawUrl.trim()}. Tagline: ${b.tagline || ''}. Key points: ${(b.headings ?? []).join('; ')}`;
+        setBrandUrlDraft('');
+        const summaryPrompt = `Create a 4-beat launch film for ${b.name || rawUrl}. Tagline: ${b.tagline || ''}. Key points: ${(b.headings ?? []).join('; ')}`;
         await draftPlan(summaryPrompt);
+      } else {
+        state().appendRailMessage('agent', data?.detail || `Could not extract brand info from ${rawUrl} (HTTP ${res.status}).`);
       }
-    } catch {
+    } catch (err) {
+      state().appendRailMessage('agent', err instanceof Error ? err.message : `Failed to reach ${rawUrl}.`);
+    } finally {
       setStatusLabel('');
     }
   };
 
   return <div className="m2m-agent-rail">
     <input ref={videoRef} type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={referenceUpload} />
-    <header className="m2m-agent-header"><span><Bot size={15} /> Co-Director</span><span style={{ display: 'inline-flex', gap: '5px', minWidth: 0, maxWidth: '100%', flexWrap: 'wrap' }}><button type="button" className="m2m-btn" title="Copy a provider-agnostic handover packet (ledger, snapshot, history digest) — paste it into any provider to resume this project" onClick={() => { const project = state().activeProject; if (!project) return; const packet = buildHandoverPacket(project); void navigator.clipboard?.writeText(packet).catch(() => undefined); state().appendRailMessage('agent', 'Handover packet copied to your clipboard. Paste it into any provider session to resume this project with full continuity.'); }}>Share Context</button><button type="button" className="m2m-btn" style={{ maxWidth: '138px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} onClick={() => state().setProviderModalOpen(true)}><KeyRound size={12} />{canStream ? `${provider.id} - ${byok.model.split('/').pop()}` : 'AI Key'}</button></span></header>
+    <header className="m2m-agent-header"><span><Bot size={15} /> Co-Director</span><span style={{ display: 'inline-flex', gap: '5px', minWidth: 0, maxWidth: '100%', flexWrap: 'wrap' }}><button type="button" className="m2m-btn" title="Send a provider-agnostic handover context card to chat with Copy & Send buttons" onClick={() => { const project = state().activeProject; if (!project) return; const packet = buildHandoverPacket(project); state().appendRailCard({ role: 'card', text: 'Project Context Packet — copy to any provider or send straight into this chat:', openUiCode: '', cardKind: 'context_packet', cardState: 'pending', contextPayload: packet }); }}>Share Context</button><button type="button" className="m2m-btn" style={{ maxWidth: '138px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} onClick={() => state().setProviderModalOpen(true)}><KeyRound size={12} />{canStream ? `${provider.id} - ${byok.model.split('/').pop()}` : 'AI Key'}</button></span></header>
     <div className="m2m-agent-modebar" role="group" aria-label="Build mode">
       <span>Build mode</span>
       <button type="button" className={buildMode === 'manual' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'manual'} onClick={() => switchBuildMode('manual')}>Manual</button>
       <button type="button" className={buildMode === 'auto' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'auto'} onClick={() => switchBuildMode('auto')}>Auto</button>
       <small>{buildMode === 'manual' ? 'Plan first — I stop after each beat for your approval.' : 'Plan first — then I build every beat back-to-back, one at a time.'}</small>
     </div>
-    <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void draftPlan(prompt.trim() || `Draft a film plan about ${activeProject.doc.title}`)}><Clapperboard size={12} />Plan Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void fromUrl()}><Wand2 size={12} />From URL</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Style Ideas</button></div>
+    <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void draftPlan(prompt.trim() || `Draft a film plan about ${activeProject.doc.title}`)}><Clapperboard size={12} />Plan Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => setUrlBarOpen((v) => !v)}><Wand2 size={12} />From URL</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Style Ideas</button></div>
+    {urlBarOpen && (
+      <div style={{ display: 'flex', gap: '6px', padding: '6px 10px', borderBottom: '1px solid var(--m2m-border-subtle)', background: 'var(--m2m-bg-inset)' }}>
+        <input
+          type="url"
+          className="m2m-input"
+          placeholder="https://your-product.com"
+          value={brandUrlDraft}
+          onChange={(e) => setBrandUrlDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') void fromUrl(); }}
+          style={{ flex: 1, fontSize: '11.5px', padding: '5px 8px' }}
+        />
+        <button type="button" className="m2m-btn m2m-btn-primary" style={{ fontSize: '11px', padding: '5px 9px' }} onClick={() => void fromUrl()}>Import</button>
+      </div>
+    )}
     {(isStreaming || statusLabel) && <div className="m2m-agent-status" role="status"><span>{statusLabel || 'Working…'}</span>{isStreaming && <button className="m2m-btn" type="button" onClick={() => stop()}><Square size={10} />Stop</button>}</div>}
     {showPlanPanel && plan && <section className="m2m-agent-plan" aria-label="Implementation plan">
       <button type="button" className="m2m-agent-plan-head" aria-expanded={planExpanded} onClick={() => setPlanExpanded((value) => !value)} title={planExpanded ? 'Minimise the plan' : 'Expand the plan'}>
@@ -1344,7 +1462,7 @@ export const AgentRailPanel: React.FC = () => {
     </section>}
     {planInputMode && <div className="m2m-agent-planmode" role="status"><span>{planInputMode === 'paste' ? 'Paste your own plan below and send it — I\'ll structure it and show it back for your approval. Nothing builds yet.' : 'Type your revision notes below and send them — I\'ll update the plan only. Nothing builds until you approve.'}</span><button type="button" className="m2m-btn" onClick={() => setPlanInputMode(null)}>Cancel</button></div>}
     {transaction?.pending && <div className="m2m-agent-confirm" role="status"><strong>Replacement preview, not applied</strong><p>{receipt ? plainCommitMessage(receipt) : 'A preview is waiting for your decision.'}</p><button type="button" className="m2m-btn m2m-btn-primary" onClick={() => { const result = state().confirmAgentStageStream(transaction.id); state().appendRailMessage('agent', result ? plainCommitMessage(result) : 'The proposal expired.'); }}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => { state().cancelAgentStageStream(transaction.id); state().appendRailMessage('agent', 'Proposal discarded. Your original document is unchanged.'); }}>Keep Current</button></div>}
-    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <RailEntryView key={entry.id} entry={entry} onAction={stableCardAction} />)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span>{statusLabel || 'Working...'}</div>}{planRetryBeat !== null && !isStreaming && <button type="button" className="m2m-btn" onClick={() => retryPlanBeatNow(planRetryBeat)}>Retry beat {planRetryBeat} (same model)</button>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void run(retryPrompt)}>Retry Provider Request</button>}{planAwaiting && plan?.status === 'building' && !isStreaming && (() => { const upcoming = plan.beats.find((beat) => beat.status === 'pending'); return <div className="m2m-agent-nextcard" role="status"><strong>✓ Beat {planAwaiting.n} of {plan.beats.length} — "{planAwaiting.title}" is on the canvas.</strong><div className="m2m-agent-nextcard-actions"><button type="button" className="m2m-btn m2m-btn-primary" onClick={continuePlan}>{upcoming ? `Next: build beat ${upcoming.n}` : 'Finish the film ✓'}</button><button type="button" className="m2m-btn" onClick={() => setPlanInputMode('revise')}>Revise plan</button></div><small>Happy with this beat? Go next — or type a correction below and we stay on this beat until you're happy with it.</small></div>; })()}</div>
+    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <RailEntryView key={entry.id} entry={entry} onAction={stableCardAction} onSendContext={(payload) => void run(payload)} />)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span>{statusLabel || 'Working...'}</div>}{planRetryBeat !== null && !isStreaming && <button type="button" className="m2m-btn" onClick={() => retryPlanBeatNow(planRetryBeat)}>Retry beat {planRetryBeat} (same model)</button>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void run(retryPrompt)}>Retry Provider Request</button>}{planAwaiting && plan?.status === 'building' && !isStreaming && (() => { const upcoming = plan.beats.find((beat) => beat.status === 'pending'); return <div className="m2m-agent-nextcard" role="status"><strong>✓ Beat {planAwaiting.n} of {plan.beats.length} — "{planAwaiting.title}" is on the canvas.</strong><div className="m2m-agent-nextcard-actions"><button type="button" className="m2m-btn m2m-btn-primary" onClick={continuePlan}>{upcoming ? `Next: build beat ${upcoming.n}` : 'Finish the film ✓'}</button><button type="button" className="m2m-btn" onClick={() => setPlanInputMode('revise')}>Revise plan</button></div><small>Happy with this beat? Go next — or type a correction below and we stay on this beat until you're happy with it.</small></div>; })()}</div>
     <form className="m2m-agent-input" onSubmit={(event) => { event.preventDefault(); const text = prompt.trim(); if (!text || isStreaming) return; setPrompt(''); void runDirectorTurn(text); }}><input className="m2m-input" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={planInputMode === 'paste' ? 'Paste your plan here...' : planInputMode === 'revise' ? 'What should change in the plan?' : plan?.status === 'draft' ? 'Type changes to revise the plan, or approve it above...' : 'Describe an idea, inspect a beat, or request a precise edit...'} /><button type="submit" className="m2m-btn m2m-btn-primary" disabled={isStreaming} aria-label="Send direction"><Send size={14} /></button></form>
   </div>;
 };

@@ -2,8 +2,9 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Image as ImageIcon, Link2, RotateCcw, Upload, Video } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { inferMediaKindFromUrl, isValidMediaUrl, probeMediaUrlCors } from '../media/mediaUrlLoader';
-import { parseAssetLibrary } from '../assets/projectAssetLibrary';
-import { resolveMediaClipCss } from '../stage/mediaShapeUtils';
+import { loadMediaFileForStudio } from '../media/mediaFileLoader';
+import { parseAssetLibrary, registerAsset, type ProjectAssetRecord } from '../assets/projectAssetLibrary';
+import { resolveMediaAspectRatio, resolveMediaClipCss } from '../stage/mediaShapeUtils';
 import { MediaSlotControls } from './MediaSlotControls';
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
 
@@ -47,16 +48,26 @@ export function collectPlaceholderSlots(doc: MotionDoc): PlaceholderSlot[] {
   return slots;
 }
 
+export function getAssetPrimaryUrl(asset: ProjectAssetRecord): string {
+  const currentVer = asset.versions.find((v) => v.version === asset.currentVersion);
+  if (currentVer && asset.dataUrls[currentVer.fingerprint]) {
+    return asset.dataUrls[currentVer.fingerprint];
+  }
+  return Object.values(asset.dataUrls)[0] ?? '';
+}
+
 export const PlaceholdersPanel: React.FC = () => {
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const selectLayer = useStudioStore((s) => s.selectLayer);
   const selectBeat = useStudioStore((s) => s.selectBeat);
-  const updateSelectedLayer = useStudioStore((s) => s.updateSelectedLayer);
+  const patchLayerById = useStudioStore((s) => s.patchLayerById);
+  const setProjectAssetLibrary = useStudioStore((s) => s.setProjectAssetLibrary);
   const addLayerToSelectedBeat = useStudioStore((s) => s.addLayerToSelectedBeat);
 
   const [urlDrafts, setUrlDrafts] = useState<Record<string, string>>({});
   const [corsStatus, setCorsStatus] = useState<Record<string, 'ok' | 'cors-blocked' | 'error'>>({});
+  const [slotErrors, setSlotErrors] = useState<Record<string, string>>({});
   const fileInputsRef = useRef<Record<string, HTMLInputElement | null>>({});
 
   const slots = useMemo(() => (activeProject ? collectPlaceholderSlots(activeProject.doc) : []), [activeProject]);
@@ -65,7 +76,7 @@ export const PlaceholdersPanel: React.FC = () => {
     [activeProject],
   );
   const imageAssets = useMemo(
-    () => library.assets.filter((a) => a.kind === 'image' && a.status === 'active' && a.dataUrls?.length),
+    () => library.assets.filter((a) => a.kind === 'image' && a.status === 'active' && Boolean(getAssetPrimaryUrl(a))),
     [library],
   );
 
@@ -73,24 +84,38 @@ export const PlaceholdersPanel: React.FC = () => {
 
   const patchSlot = (slot: PlaceholderSlot, patch: Partial<StageLayer>) => {
     if (slot.beatId) selectBeat(slot.beatId);
-    selectLayer(slot.layerId);
-    updateSelectedLayer('Updated placeholder media', patch);
+    selectLayer(slot.layerId, { preserveTab: true });
+    patchLayerById(slot.beatId, slot.layerId, 'Updated placeholder media', patch);
   };
 
-  const handleFileUpload = (slot: PlaceholderSlot, file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) return;
-      const kind = inferMediaKindFromUrl(dataUrl);
+  const handleFileUpload = async (slot: PlaceholderSlot, file: File) => {
+    setSlotErrors((prev) => ({ ...prev, [slot.layerId]: '' }));
+    try {
+      const loaded = await loadMediaFileForStudio(file);
       patchSlot(slot, {
-        mediaKind: kind,
-        mediaUrl: dataUrl,
-        name: file.name.slice(0, 32),
+        mediaKind: loaded.kind,
+        mediaUrl: loaded.url,
+        name: loaded.name.slice(0, 32),
       });
+      if (!loaded.isObjectUrl && loaded.kind !== 'video') {
+        const latestProj = useStudioStore.getState().activeProject;
+        const latestLib = parseAssetLibrary(latestProj?.assetLibrary);
+        const reg = registerAsset(latestLib, {
+          kind: 'image',
+          name: loaded.name,
+          dataUrl: loaded.url,
+          at: new Date().toISOString(),
+          note: 'Uploaded from Slots',
+        });
+        setProjectAssetLibrary(reg.library);
+      }
       setCorsStatus((prev) => ({ ...prev, [slot.layerId]: 'ok' }));
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      setSlotErrors((prev) => ({
+        ...prev,
+        [slot.layerId]: err instanceof Error ? err.message : 'Failed to load media file on this device.',
+      }));
+    }
   };
 
   const handleApplyUrl = async (slot: PlaceholderSlot) => {
@@ -152,7 +177,7 @@ export const PlaceholdersPanel: React.FC = () => {
               className="m2m-card"
               onClick={() => {
                 if (slot.beatId) selectBeat(slot.beatId);
-                selectLayer(slot.layerId);
+                selectLayer(slot.layerId, { preserveTab: true });
               }}
               style={{
                 padding: '10px',
@@ -175,61 +200,83 @@ export const PlaceholdersPanel: React.FC = () => {
 
               <div
                 style={{
-                  height: '74px',
-                  borderRadius: resolveMediaClipCss(slot.layer.mediaShape ?? 'rounded', slot.layer.mediaCornerRadius ?? 16, slot.layer.mediaClipPathData).borderRadius ?? '8px',
-                  clipPath: resolveMediaClipCss(slot.layer.mediaShape ?? 'rounded', slot.layer.mediaCornerRadius ?? 16, slot.layer.mediaClipPathData).clipPath,
-                  overflow: 'hidden',
-                  border: slot.isFilled ? '1px solid var(--m2m-border-subtle)' : '1px dashed var(--m2m-border-accent)',
+                  minHeight: '88px',
+                  padding: '4px',
+                  borderRadius: '8px',
                   background: 'var(--m2m-bg-inset)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                {slot.isFilled && slot.layer.mediaUrl ? (
-                  slot.layer.mediaKind === 'video' ? (
-                    <video
-                      src={slot.layer.mediaUrl}
-                      muted
-                      playsInline
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        objectFit: slot.layer.mediaFit ?? 'cover',
-                        objectPosition: `${50 + (slot.layer.mediaOffsetX ?? 0)}% ${50 + (slot.layer.mediaOffsetY ?? 0)}%`,
-                        transform: (slot.layer.mediaZoom ?? 1) !== 1 ? `scale(${slot.layer.mediaZoom ?? 1})` : undefined,
-                      }}
-                    />
+                <div
+                  style={{
+                    height: '80px',
+                    maxWidth: '100%',
+                    aspectRatio: String(
+                      resolveMediaAspectRatio(
+                        slot.layer.mediaAspectRatio,
+                        slot.layer.mediaShape ?? 'rounded',
+                        slot.layer.heightScale ?? 1,
+                      ),
+                    ),
+                    borderRadius: resolveMediaClipCss(slot.layer.mediaShape ?? 'rounded', slot.layer.mediaCornerRadius ?? 16, slot.layer.mediaClipPathData).borderRadius ?? '8px',
+                    clipPath: resolveMediaClipCss(slot.layer.mediaShape ?? 'rounded', slot.layer.mediaCornerRadius ?? 16, slot.layer.mediaClipPathData).clipPath,
+                    overflow: 'hidden',
+                    border: slot.isFilled ? '1px solid var(--m2m-border-subtle)' : '1px dashed var(--m2m-border-accent)',
+                    background: 'var(--m2m-bg-panel)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {slot.isFilled && slot.layer.mediaUrl ? (
+                    slot.layer.mediaKind === 'video' ? (
+                      <video
+                        src={slot.layer.mediaUrl}
+                        muted
+                        playsInline
+                        draggable={false}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: slot.layer.mediaFit ?? 'cover',
+                          objectPosition: `${50 + (slot.layer.mediaOffsetX ?? 0)}% ${50 + (slot.layer.mediaOffsetY ?? 0)}%`,
+                          transform: (slot.layer.mediaZoom ?? 1) !== 1 ? `scale(${slot.layer.mediaZoom ?? 1})` : undefined,
+                        }}
+                      />
+                    ) : (
+                      <img
+                        src={slot.layer.mediaUrl}
+                        alt={slot.label}
+                        draggable={false}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: slot.layer.mediaFit ?? 'cover',
+                          objectPosition: `${50 + (slot.layer.mediaOffsetX ?? 0)}% ${50 + (slot.layer.mediaOffsetY ?? 0)}%`,
+                          transform: (slot.layer.mediaZoom ?? 1) !== 1 ? `scale(${slot.layer.mediaZoom ?? 1})` : undefined,
+                        }}
+                      />
+                    )
                   ) : (
-                    <img
-                      src={slot.layer.mediaUrl}
-                      alt={slot.label}
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        objectFit: slot.layer.mediaFit ?? 'cover',
-                        objectPosition: `${50 + (slot.layer.mediaOffsetX ?? 0)}% ${50 + (slot.layer.mediaOffsetY ?? 0)}%`,
-                        transform: (slot.layer.mediaZoom ?? 1) !== 1 ? `scale(${slot.layer.mediaZoom ?? 1})` : undefined,
-                      }}
-                    />
-                  )
-                ) : (
-                  <span style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                    {slot.layer.mediaKind === 'video' ? <Video size={13} /> : <ImageIcon size={13} />}
-                    Empty {slot.layer.mediaShape ?? 'rounded'} slot
-                  </span>
-                )}
+                    <span style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)', display: 'flex', alignItems: 'center', gap: '4px', padding: '0 6px', textAlign: 'center' }}>
+                      {slot.layer.mediaKind === 'video' ? <Video size={13} /> : <ImageIcon size={13} />}
+                      Empty {slot.layer.mediaShape ?? 'rounded'}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div style={{ display: 'flex', gap: '6px' }}>
                 <input
                   ref={(el) => { fileInputsRef.current[slot.layerId] = el; }}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,video/mp4,video/webm,video/quicktime"
+                  accept="image/*,video/*"
                   style={{ display: 'none' }}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) handleFileUpload(slot, file);
+                    if (file) void handleFileUpload(slot, file);
                     e.target.value = '';
                   }}
                 />
@@ -281,6 +328,12 @@ export const PlaceholdersPanel: React.FC = () => {
                 </button>
               </div>
 
+              {slotErrors[slot.layerId] && (
+                <div style={{ fontSize: '10.5px', color: 'var(--m2m-danger)' }}>
+                  {slotErrors[slot.layerId]}
+                </div>
+              )}
+
               {cors === 'cors-blocked' && (
                 <div style={{ fontSize: '10.5px', color: 'var(--m2m-warn)' }}>
                   CORS-blocked for MP4 export (preview works; configure Cloudflare proxy or upload file to export).
@@ -294,7 +347,7 @@ export const PlaceholdersPanel: React.FC = () => {
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => {
                     const asset = imageAssets.find((a) => a.id === e.target.value);
-                    const assetUrl = asset?.dataUrls?.[0];
+                    const assetUrl = asset ? getAssetPrimaryUrl(asset) : '';
                     if (assetUrl) {
                       patchSlot(slot, { mediaKind: inferMediaKindFromUrl(assetUrl), mediaUrl: assetUrl });
                     }

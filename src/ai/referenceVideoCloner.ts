@@ -165,10 +165,20 @@ export async function analyzeReferenceVideoFile(file: File): Promise<ReferenceVi
     for (let i = 0; i < totalSamples; i++) {
       const t = Number(((durationSec * (i + 0.4)) / totalSamples).toFixed(2));
       await new Promise<void>((resolve) => {
-        const done = () => resolve();
-        video.onseeked = done;
-        video.currentTime = Math.min(rawDuration - 0.05, Math.max(0, t));
-        window.setTimeout(done, 250);
+        let settled = false;
+        const finishSeek = () => {
+          if (settled) return;
+          settled = true;
+          video.removeEventListener('seeked', finishSeek);
+          resolve();
+        };
+        video.addEventListener('seeked', finishSeek, { once: true });
+        try {
+          video.currentTime = Math.min(Math.max(0, rawDuration - 0.05), Math.max(0, t));
+        } catch {
+          finishSeek();
+        }
+        window.setTimeout(finishSeek, 1200);
       });
 
       const col = i % cols;

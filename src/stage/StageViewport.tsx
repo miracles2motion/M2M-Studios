@@ -1567,6 +1567,7 @@ export function StageLayerVisual({
             muted={layer.mediaMuted ?? true}
             loop={layer.mediaLoop ?? true}
             playsInline
+            draggable={false}
             autoPlay={isPlaying}
             ref={(el) => {
               if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
@@ -1585,7 +1586,8 @@ export function StageLayerVisual({
         <img
           src={mediaUrl}
           alt={layer.placeholderLabel || layer.name || 'Media'}
-          style={mediaStyle}
+          draggable={false}
+          style={{ ...mediaStyle, userSelect: 'none' }}
         />
       </div>
     );
@@ -2903,6 +2905,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 return (
                   <div
                     key={layer.id}
+                    draggable={false}
+                    onDragStart={(e) => e.preventDefault()}
                     onPointerDown={(e) => {
                       if (isPlaying || isEditing || isOrbitMode || isGlobalOverlayLayerId(layer.id) || vectorMode && layer.id === selectedLayerId && layer.kind === 'vector' && (vectorTool === 'node' || vectorTool === 'gradient')) return;
                       e.stopPropagation();
