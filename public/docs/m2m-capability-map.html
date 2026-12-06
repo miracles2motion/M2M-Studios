@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Capability Map: every tab, and what an external AI can reach — M2M Studio</title>
-<meta name="description" content="M2M Studio — Capability Map: every tab, and what an external AI can reach — part of the M2M Studio guide for AI assistants (Guide v0.09.78). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.78" />
+<meta name="description" content="M2M Studio — Capability Map: every tab, and what an external AI can reach — part of the M2M Studio guide for AI assistants (Guide v0.09.79). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.79" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-capability-map.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Capability Map: every tab, and what an external AI can reach</h1>
-<p><strong>M2M AI Guide v0.09.78</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-capability-map.txt">/docs/m2m-capability-map.txt</a></p>
+<p><strong>M2M AI Guide v0.09.79</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-capability-map.txt">/docs/m2m-capability-map.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-&gt; **Guide version: v0.09.78** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.79** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -40,7 +40,7 @@ templates prove the quality bar; imitate their structure in your own JSON.
 | Import project JSON | HUMAN clicks; **your JSON is the input** |
 | Export project.json (+ flight recorder diagnostics) | HUMAN; you may receive one back for restyling — beats/layers inside `doc` are yours to edit |
 | Auto-layout containers (`autoLayout` with `sizing: &quot;fixed&quot; | &quot;hug&quot;`) &amp; native text `boxStyle` pills | **JSON** (`row`, `column`, `stack`, `grid`, `hug`) |
-| GLSL `ShaderStage3D` (`liquidChrome`, `volumetricAurora`, `flutedGlass`, `causticsField`, `sdfMetaballs`, `particleRibbon`, or `custom` GLSL) | **JSON** (`model3d` with `assembly3d: &quot;ShaderStage3D&quot;` + `customFragmentShader`) + Studio Palette |
+| GLSL `ShaderStage3D` (`liquidChrome`, `liquidGlass`, `volumetricAurora`, `flutedGlass`, `causticsField`, `sdfMetaballs`, `particleRibbon`, or `custom` GLSL) | **JSON** (`model3d` with `assembly3d: &quot;ShaderStage3D&quot;` + `customFragmentShader`) + Studio Palette |
 | Dynamic widgets (`cardChrome: &quot;none&quot;`, `revealStartSec`/`revealDurationSec`/`itemColors`) &amp; Detach to Layers | **JSON** + Inspector (`Detach Widget to Editable Layers`) |
 | Shareable watch links (`/watch/:id`) &amp; URL-to-brand extraction | HUMAN in Studio (`Share` / `From URL`) |
 | Starter templates | HUMAN claims them; you author originals instead |
@@ -75,7 +75,7 @@ editing incl. gradient stops, dash, trim, node editor (**JSON** vector
 fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &amp;
 position, colour &amp; opacity (**JSON**) · element sound FX (**JSON**
 `soundCue/volume/pitch`) · bounded `Primitive3D`, validated face decals and
-`VoxelSwarm3D` (**JSON + Inspector; live stage + export**) · parametric `Extrude3D` / `Lathe3D` / `Tube3D` (**JSON; live stage + export; bounded**) · `materialGraph` bpm-locked emissive/roughness pulse (**JSON; live stage + export**) · lighting rigs `neonEdge` / `flatCatalog` and `camera.splinePoints` spline camera (**JSON; shared Stage + export code path; not visually verified in CI**) · `CSG3D` boolean (`union` / `subtract` / `intersect` of fixed shapes; **JSON; bounded; empty results rejected**) · `swarmFormation: physicsSettle` Rapier pre-bake (**JSON; bake cached, playback reads only; 300 particle cap**) · auto-layout containers `autoLayout` / `layoutParentId` (**JSON; row, column, stack, grid; nested; fixed-size boxes, hug-content not built**) · `splinePath3dPoints` object spline (**JSON; procedural 3D only; progress from layer time**) · film-wide `camera3dPath` (**JSON; overrides beat splines and orbit**) · `background.postFx` vignette + grain (**JSON; same numbers in Stage and export**) · frame snapshot telemetry for agents (**code API only: geometry, no pixels**) · legacy catalog
+`VoxelSwarm3D` (**JSON + Inspector; live stage + export**) · parametric `Extrude3D` / `Lathe3D` / `Tube3D` (**JSON; live stage + export; bounded**) · `materialGraph` bpm-locked emissive/roughness pulse (**JSON; live stage + export**) · lighting rigs `neonEdge` / `flatCatalog` and `camera.splinePoints` spline camera (**JSON; shared Stage + export code path; not visually verified in CI**) · `CSG3D` boolean (`union` / `subtract` / `intersect` of fixed shapes; **JSON; bounded; empty results rejected**) · `swarmFormation: physicsSettle` Rapier pre-bake (**JSON; bake cached, playback reads only; 300 particle cap**) · auto-layout containers `autoLayout` / `layoutParentId` (**JSON; row, column, stack, grid; nested; `sizing: &quot;fixed&quot; | &quot;hug&quot;`**) · `splinePath3dPoints` object spline (**JSON; procedural 3D only; progress from layer time**) · film-wide `camera3dPath` (**JSON; overrides beat splines and orbit**) · `background.postFx` vignette + grain (**JSON; same numbers in Stage and export**) · frame snapshot telemetry for agents (**code API only: geometry, no pixels**) · legacy catalog
 assemblies/3D text/3D-widget presets — **RETIRED** (import rejects them) ·
 `CustomGlb` remains HUMAN-uploaded only · Logo DNA trace (photo→vector) —
 HUMAN (needs an image file);

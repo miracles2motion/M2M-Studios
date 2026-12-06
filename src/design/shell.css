@@ -501,13 +501,53 @@ button {
 }
 .m2m-desktop-body {
   display: grid;
-  grid-template-columns: clamp(300px, 24vw, 390px) minmax(0, 1fr);
+  grid-template-columns: minmax(420px, 1.38fr) minmax(260px, 0.84fr) minmax(320px, 1.02fr);
   height: 100%;
+  min-height: 0;
   overflow: hidden;
   transition: grid-template-columns 180ms ease;
 }
-.m2m-desktop-body[data-left-collapsed='true'] {
-  grid-template-columns: 0px minmax(0, 1fr);
+.m2m-desktop-body[data-aspect='1:1'] {
+  grid-template-columns: minmax(400px, 1.26fr) minmax(250px, 0.8fr) minmax(370px, 1.18fr);
+}
+.m2m-desktop-body[data-aspect='16:9'],
+.m2m-desktop-body[data-aspect='21:9'],
+.m2m-desktop-body[data-aspect='4:3'] {
+  grid-template-columns: minmax(380px, 1.12fr) minmax(240px, 0.72fr) minmax(430px, 1.46fr);
+}
+.m2m-desktop-body[data-col1-collapsed='true'] {
+  grid-template-columns: 0px minmax(260px, 0.85fr) minmax(0, 1.6fr);
+}
+.m2m-desktop-body[data-col2-collapsed='true'] {
+  grid-template-columns: minmax(420px, 1.25fr) 0px minmax(0, 1.35fr);
+}
+.m2m-desktop-body[data-aspect='16:9'][data-col2-collapsed='true'],
+.m2m-desktop-body[data-aspect='21:9'][data-col2-collapsed='true'],
+.m2m-desktop-body[data-aspect='4:3'][data-col2-collapsed='true'] {
+  grid-template-columns: minmax(380px, 1.05fr) 0px minmax(0, 1.6fr);
+}
+.m2m-desktop-body[data-col1-collapsed='true'][data-col2-collapsed='true'] {
+  grid-template-columns: 0px 0px minmax(0, 1fr);
+}
+.m2m-zone-timeline-col {
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--m2m-border-subtle);
+  background: var(--m2m-fg);
+}
+.m2m-desktop-tabs-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.m2m-desktop-tabs-strip::-webkit-scrollbar {
+  display: none;
 }
 .m2m-desktop-center {
   display: grid;
@@ -850,3 +890,7 @@ button {
 .m2m-agent-user { align-self: flex-end; max-width: 86%; background: var(--m2m-accent-soft); border-color: var(--m2m-border-accent); }
 .m2m-agent-input { border-top: 1px solid var(--m2m-border-subtle); border-bottom: 0; }
 .m2m-agent-input input { flex: 1; min-width: 0; }
+.m2m-desktop-studio .m2m-agent-feed { padding: 14px 16px; gap: 12px; }
+.m2m-desktop-studio .m2m-agent-message { padding: 12px 14px; font-size: 13px; line-height: 1.55; }
+.m2m-desktop-studio .m2m-agent-input { padding: 12px 14px; }
+.m2m-desktop-studio .m2m-agent-input input { min-height: 36px; font-size: 13px; }

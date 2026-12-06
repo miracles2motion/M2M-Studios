@@ -341,6 +341,7 @@ export const ComponentPalette: React.FC = () => {
           {(
             [
               ['liquidChrome', 'Liquid Chrome'],
+              ['liquidGlass', 'Liquid Glass'],
               ['volumetricAurora', 'Aurora'],
               ['flutedGlass', 'Fluted Glass'],
               ['sdfMetaballs', 'Metaballs'],

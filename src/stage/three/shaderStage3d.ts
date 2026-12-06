@@ -3,6 +3,7 @@ import type { StageLayer } from '../../types/motionDoc';
 
 export type ShaderPreset3D =
   | 'liquidChrome'
+  | 'liquidGlass'
   | 'volumetricAurora'
   | 'flutedGlass'
   | 'causticsField'
@@ -171,8 +172,62 @@ const PARTICLE_RIBBON_FRAG = /* glsl */ `
   }
 `;
 
+const LIQUID_GLASS_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vViewPos;
+  uniform float uTime;
+  uniform float uAudio;
+  uniform float uIntensity;
+  uniform vec3 uAccent;
+  uniform vec3 uSecondary;
+
+  float sdRoundedBox(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+  }
+
+  vec3 sampleGlassField(vec2 uv) {
+    float w1 = sin(uv.x * 5.2 + uTime * 0.75) * cos(uv.y * 4.4 - uTime * 0.55);
+    float w2 = sin((uv.x + uv.y) * 6.8 - uTime * 0.9 + uAudio * 1.4);
+    float mixFactor = clamp(0.5 + 0.35 * w1 + 0.25 * w2, 0.0, 1.0);
+    return mix(uAccent * 0.65, uSecondary * 0.82, mixFactor);
+  }
+
+  void main() {
+    vec2 p = vUv * 2.0 - 1.0;
+    float d = sdRoundedBox(p, vec2(0.86, 0.86), 0.28);
+    float mask = smoothstep(0.03, -0.02, d);
+    if (mask < 0.01) discard;
+
+    // Curved lens bevel normal from SDF distance
+    float bevel = smoothstep(-0.32, 0.0, d);
+    vec2 gradDir = normalize(p + vec2(0.0001));
+    vec3 n = normalize(mix(normalize(vNormal), vec3(gradDir * bevel * 1.25, 0.78), 0.72));
+    vec3 v = normalize(vViewPos);
+
+    // Snell-inspired refraction + RGB chromatic dispersion along the lens rim
+    vec2 refractVec = n.xy * (0.095 + 0.065 * uIntensity) * (0.35 + 0.65 * bevel);
+    float r = sampleGlassField(vUv - refractVec * 1.18).r;
+    float g = sampleGlassField(vUv - refractVec * 1.00).g;
+    float b = sampleGlassField(vUv - refractVec * 0.82).b;
+    vec3 refracted = vec3(r, g, b);
+
+    // Fresnel specular rim + animated diagonal caustic sheen
+    float fresnel = pow(1.0 - max(dot(n, v), 0.0), 2.6);
+    float sheen = smoothstep(0.22, 0.0, abs(fract((vUv.x * 0.75 + vUv.y * 0.45) - uTime * 0.18) - 0.5));
+    float rim = smoothstep(-0.11, -0.01, d) * mask;
+    vec3 col = refracted * 0.78
+             + vec3(1.0) * (fresnel * (0.68 + 0.3 * uIntensity) + sheen * 0.36 + rim * 0.42)
+             + mix(uAccent, uSecondary, 0.5) * (0.18 * uAudio);
+    float alpha = clamp((0.46 + 0.44 * fresnel + 0.22 * rim) * mask, 0.0, 0.96);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 const FRAG_BY_PRESET: Record<Exclude<ShaderPreset3D, 'custom'>, { frag: string; transparent: boolean; displaceAmp: number }> = {
   liquidChrome: { frag: LIQUID_CHROME_FRAG, transparent: false, displaceAmp: 0.14 },
+  liquidGlass: { frag: LIQUID_GLASS_FRAG, transparent: true, displaceAmp: 0.04 },
   volumetricAurora: { frag: VOLUMETRIC_AURORA_FRAG, transparent: true, displaceAmp: 0.08 },
   flutedGlass: { frag: FLUTED_GLASS_FRAG, transparent: true, displaceAmp: 0.0 },
   causticsField: { frag: CAUSTICS_FIELD_FRAG, transparent: true, displaceAmp: 0.03 },

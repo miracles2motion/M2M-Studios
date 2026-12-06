@@ -9,6 +9,7 @@ import type { BeatNode } from '../types/motionDoc';
 
 interface TimelineDockProps {
   compact?: boolean;
+  layout?: 'horizontal' | 'vertical';
 }
 
 function summarizeBeatPreview(beat: BeatNode): string {
@@ -27,7 +28,8 @@ function summarizeBeatPreview(beat: BeatNode): string {
   return 'Blank canvas — tap + Add';
 }
 
-export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) => {
+export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, layout = 'horizontal' }) => {
+  const isVertical = layout === 'vertical';
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
@@ -454,7 +456,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
         />
       </div>
 
-      {/* Auto-Scrolling Proportional Horizontal Beat Filmstrip + Collapsible Per-Layer Track Bars */}
+      {/* Auto-Scrolling Beat Filmstrip (Horizontal on Mobile/Compact, Vertical Storyboard on Desktop) */}
       <div
         className="m2m-scroll"
         style={{
@@ -462,14 +464,24 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
           minHeight: compact ? '90px' : '102px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '6px',
-          overflowX: 'auto',
-          overflowY: showLayerTracks ? 'auto' : 'hidden',
+          gap: '8px',
+          overflowX: isVertical ? 'hidden' : 'auto',
+          overflowY: isVertical || showLayerTracks ? 'auto' : 'hidden',
           paddingBottom: '4px',
+          paddingRight: isVertical ? '2px' : undefined,
           scrollBehavior: 'smooth',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'stretch', gap: '8px', flexShrink: 0 }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: isVertical ? 'column' : 'row',
+            alignItems: 'stretch',
+            gap: '8px',
+            flexShrink: 0,
+            width: isVertical ? '100%' : undefined,
+          }}
+        >
           {beats.map((beat, idx) => {
             const isSelected = idx === activeSelectedIdx;
             const floor = computeBeatReadTimeFloorSec(beat);
@@ -486,8 +498,9 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false }) =
                 }}
                 style={{
                   position: 'relative',
-                  flex: `0 0 ${cardWidthPx}px`,
-                  minHeight: compact ? '86px' : '96px',
+                  flex: isVertical ? '0 0 auto' : `0 0 ${cardWidthPx}px`,
+                  width: isVertical ? '100%' : undefined,
+                  minHeight: isVertical ? '78px' : compact ? '86px' : '96px',
                   display: 'flex',
                 }}
               >

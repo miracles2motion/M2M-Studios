@@ -154,6 +154,7 @@ export const StudioEditor: React.FC = () => {
   const isExportModalOpen = useStudioStore((s) => s.isExportModalOpen);
 
   const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [proMode, setProMode] = useState(true);
 
   const desktopLeftTab = useStudioStore((s) => s.desktopLeftTab);
@@ -311,10 +312,20 @@ export const StudioEditor: React.FC = () => {
               className="m2m-btn m2m-btn-ghost"
               style={{ padding: '5px 8px', fontSize: '11px' }}
               onClick={() => setLeftCollapsed((v) => !v)}
-              title={leftCollapsed ? 'Show Studio Drawer' : 'Minimize Studio Drawer'}
+              title={leftCollapsed ? 'Show Tools & AI Column' : 'Hide Tools & AI Column'}
             >
               {leftCollapsed ? <PanelLeftOpen size={13} /> : <PanelLeftClose size={13} />}
-              <span>{leftCollapsed ? 'Show Drawer' : 'Hide Drawer'}</span>
+              <span>{leftCollapsed ? 'Show Tools' : 'Hide Tools'}</span>
+            </button>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              style={{ padding: '5px 8px', fontSize: '11px' }}
+              onClick={() => setTimelineCollapsed((v) => !v)}
+              title={timelineCollapsed ? 'Show Timeline Column' : 'Hide Timeline Column'}
+            >
+              <Film size={13} />
+              <span>{timelineCollapsed ? 'Show Timeline' : 'Hide Timeline'}</span>
             </button>
 
             <button
@@ -402,30 +413,35 @@ export const StudioEditor: React.FC = () => {
           </div>
         </header>
 
-        <div className="m2m-desktop-body" data-left-collapsed={leftCollapsed}>
-          {/* Zone 1: Unified Left Studio Drawer */}
-          <aside className="m2m-zone-rail" style={{ display: 'flex', flexDirection: 'column' }}>
+        <div
+          className="m2m-desktop-body"
+          data-aspect={activeProject.doc.format.aspectRatio}
+          data-col1-collapsed={leftCollapsed}
+          data-col2-collapsed={timelineCollapsed}
+        >
+          {/* Column 1: Primary Workspace (Single-Line Tabs + AI / Inspector / Layers / Assets) */}
+          <aside className="m2m-zone-rail" style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: '6px',
-                padding: '7px 8px',
+                padding: '7px 10px',
                 borderBottom: '1px solid var(--m2m-border-subtle)',
               }}
             >
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', flex: 1, minWidth: 0 }}>
+              <div className="m2m-desktop-tabs-strip">
                 {([
-                  { id: 'add' as const, label: 'Layers', icon: <Plus size={11} /> },
-                  { id: 'placeholders' as const, label: 'Slots', icon: <ImageIcon size={11} /> },
-                  { id: 'assets' as const, label: 'Assets', icon: <FolderOpen size={11} /> },
-                  { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={11} /> },
-                  { id: 'look' as const, label: 'Style', icon: <Palette size={11} /> },
-                  { id: 'camera' as const, label: 'Camera', icon: <Camera size={11} /> },
-                  { id: 'format' as const, label: 'Audio', icon: <Film size={11} /> },
-                  { id: 'director' as const, label: 'AI', icon: <Bot size={11} /> },
-                  { id: 'characters' as const, label: 'Rigs', icon: <Bone size={11} /> },
+                  { id: 'add' as const, label: 'Layers', icon: <Plus size={12} /> },
+                  { id: 'placeholders' as const, label: 'Slots', icon: <ImageIcon size={12} /> },
+                  { id: 'assets' as const, label: 'Assets', icon: <FolderOpen size={12} /> },
+                  { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={12} /> },
+                  { id: 'look' as const, label: 'Style', icon: <Palette size={12} /> },
+                  { id: 'camera' as const, label: 'Camera', icon: <Camera size={12} /> },
+                  { id: 'format' as const, label: 'Audio', icon: <Film size={12} /> },
+                  { id: 'director' as const, label: 'AI', icon: <Bot size={12} /> },
+                  { id: 'characters' as const, label: 'Rigs', icon: <Bone size={12} /> },
                 ]).map((tab) => {
                   const active = desktopLeftTab === tab.id;
                   return (
@@ -437,11 +453,12 @@ export const StudioEditor: React.FC = () => {
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '3px',
-                        padding: '5px 7px',
-                        fontSize: '10.5px',
+                        gap: '4px',
+                        padding: '5px 8px',
+                        fontSize: '11px',
                         fontWeight: 700,
                         whiteSpace: 'nowrap',
+                        flexShrink: 0,
                         borderRadius: 'var(--m2m-radius-sm)',
                         border: `1px solid ${active ? 'var(--m2m-border-accent)' : 'transparent'}`,
                         background: active ? 'var(--m2m-accent-soft)' : 'transparent',
@@ -458,8 +475,8 @@ export const StudioEditor: React.FC = () => {
                 type="button"
                 className="m2m-btn m2m-btn-ghost"
                 onClick={() => setLeftCollapsed(true)}
-                title="Minimize Drawer for Full Canvas"
-                aria-label="Minimize Drawer"
+                title="Minimize Tools Column"
+                aria-label="Minimize Tools Column"
                 style={{ padding: '5px', flexShrink: 0 }}
               >
                 <PanelLeftClose size={14} />
@@ -471,7 +488,7 @@ export const StudioEditor: React.FC = () => {
               {desktopLeftTab === 'placeholders' && <PlaceholdersPanel />}
               {desktopLeftTab === 'assets' && <div style={{ padding: '10px', overflowY: 'auto', flex: 1 }}><ProjectAssetsPanel /></div>}
               {(desktopLeftTab === 'properties' || desktopLeftTab === 'look' || desktopLeftTab === 'camera' || desktopLeftTab === 'format') && (
-                <InspectorPanel />
+                <InspectorPanel forcedSection={desktopLeftTab} />
               )}
               {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
@@ -487,36 +504,60 @@ export const StudioEditor: React.FC = () => {
             </div>
           </aside>
 
-          {/* Right Column: Full Unobstructed Stage + Auto-Scrolling Timeline Dock */}
-          <div className="m2m-desktop-center" style={{ position: 'relative' }}>
-            {leftCollapsed && (
-              <button
-                type="button"
-                className="m2m-btn"
-                onClick={() => setLeftCollapsed(false)}
-                title="Open Studio Drawer"
-                aria-label="Open Studio Drawer"
+          {/* Column 2: Vertical Timeline & Beat Tools */}
+          <section className="m2m-zone-timeline-col" aria-label="Timeline Column">
+            <TimelineDock layout="vertical" />
+          </section>
+
+          {/* Column 3: Full-Height Dynamic Stage Canvas */}
+          <main className="m2m-zone-stage" style={{ position: 'relative' }}>
+            {(leftCollapsed || timelineCollapsed) && (
+              <div
                 style={{
                   position: 'absolute',
                   top: '50px',
                   left: '12px',
                   zIndex: 30,
-                  padding: '6px 10px',
-                  fontSize: '11px',
-                  boxShadow: 'var(--m2m-shadow-lg)',
+                  display: 'flex',
+                  gap: '6px',
                 }}
               >
-                <PanelLeftOpen size={13} /> Drawer
-              </button>
+                {leftCollapsed && (
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    onClick={() => setLeftCollapsed(false)}
+                    title="Open Tools & AI Column"
+                    aria-label="Open Tools & AI Column"
+                    style={{
+                      padding: '6px 10px',
+                      fontSize: '11px',
+                      boxShadow: 'var(--m2m-shadow-lg)',
+                    }}
+                  >
+                    <PanelLeftOpen size={13} /> Tools
+                  </button>
+                )}
+                {timelineCollapsed && (
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    onClick={() => setTimelineCollapsed(false)}
+                    title="Open Timeline Column"
+                    aria-label="Open Timeline Column"
+                    style={{
+                      padding: '6px 10px',
+                      fontSize: '11px',
+                      boxShadow: 'var(--m2m-shadow-lg)',
+                    }}
+                  >
+                    <Film size={13} /> Timeline
+                  </button>
+                )}
+              </div>
             )}
-            <main className="m2m-zone-stage">
-              <StageViewport />
-            </main>
-
-            <section className="m2m-zone-timeline">
-              <TimelineDock />
-            </section>
-          </div>
+            <StageViewport />
+          </main>
         </div>
 
         {layersDrawerOpen && (() => {

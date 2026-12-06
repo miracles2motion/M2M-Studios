@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.09.78 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.09.79 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.09.78** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.79** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -106,12 +106,12 @@ whatever you were given; never guess field names you have not seen.
 
 ## 5. What M2M is not
 
-- Not a video editor for footage: no video-file layers. Film = designed layers,
-  text, vectors, widgets, rigs, narration, music and bounded procedural 3D.
+- Not a general NLE timeline for raw multi-track video editing: designed motion graphics first. Structured `media` layers (`mediaKind: "placeholder" | "image" | "gif" | "video"`) are supported for curated embeds, product demos, and replaceable media slots, alongside text, vectors, widgets, rigs, narration, music, and bounded procedural 3D.
   Legacy foreground catalog presets are retired; arbitrary mesh bytes are not
   accepted, and `CustomGlb` requires a real human-uploaded model.
-- Not a place to embed external URLs as artwork: vector colours must be CSS
-  colours; path data must be real SVG path data within budget.
+- Vector artwork uses pure CSS colours and real SVG path data within budget (never
+  external URLs inside `vector` paths; external `https://` image/GIF/video URLs
+  belong strictly in `kind: "media"` layers' `mediaUrl` field).
 - Narration is spoken words only — never put stage directions ("Music only,
   no voiceover…") into a narration field; M2M will strip them and may switch
   the voice off. To request a music-only film, leave narration empty and set
@@ -124,7 +124,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.78** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.79** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -193,10 +193,10 @@ Companion files:
 - `preset` (must suit the family):
   - grid: `swissHairlineGrid` `crosshairLedger` `dotMatrixMargin` `isometricBlueprint` `perspectiveHorizonGrid` `gridPulseBeams` `concentricArcs`
   - materialStock: `warmPaperClassic` `corrugatedCardboard` `cottonRagWatercolor` `japaneseWashiBacklit` `risographPrint` `wovenBookcloth` `obsidianAnodized` `brushedTitanium`
-  - shader: `silkFolds` `auroraCurtains` `topographicSeismic` `flutedGlassRefraction` `volumetricGodRays` `waterCaustics` `bayerOrderedDither` `halftoneScreen` `lineEngraving`
+  - shader: `silkFolds` `auroraCurtains` `softAuroraEdge` `topographicSeismic` `flutedGlassRefraction` `volumetricGodRays` `waterCaustics` `bayerOrderedDither` `halftoneScreen` `lineEngraving`
   - threeWorld: `dotTerrainWave` `dottedGlobe3D` `architecturalSunlitBlinds` `painterlyRidgelines` `kineticMonoliths3D` `orbitalRings3D` `voxelSteps`
   - morphIllustration/photo: `morphStoryHorizon` `customPhoto` `aiGeneratedPhoto`
-- `stageMood`: `warmPaper` `alabasterGrid` `obsidianInk` `editorialIvory` `mineralSlate` `brandWash` `studioCyclorama` `midnightNavy` `emeraldNocturne` `espressoVelvet` `cyberViolet` `crimsonNoir`
+- `stageMood`: `warmPaper` `alabasterGrid` `obsidianInk` `editorialIvory` `mineralSlate` `brandWash` `studioCyclorama` `studioCycloramaWhite` `studioCycloramaDark` `midnightNavy` `emeraldNocturne` `espressoVelvet` `cyberViolet` `crimsonNoir`
 - `lightingRig`: `softboxCyclorama` (default) · `macroKeyLight` · `neonEdge` (strong accent rim on a dark stage, low fill) · `flatCatalog` (even fill, soft key, no rim). Stage and export use the same numbers.
 - Extras: `textZoneClearMask` bool (keep the reading zone clear of ground detail), `counterLightTone`: `sand` `sky` `sage` `brand` `none`, `floorReflection` bool, `flatSilhouetteMode` bool + `silhouetteFlashAtPct` 0–1 (a silhouette flash moment).
 - `postFx` (optional): `{ vignette 0–1, grain 0–1, bloom 0–1, ssao 0–1 }`, all default 0. `vignette` and `grain` are a radial vignette and seeded film grain over the finished frame. `bloom` is a soft glow over the frame (blurred copy, screen-blended, drawn under the vignette and grain). `ssao` is screen-space ambient occlusion on the 3D foreground only; it has no effect on 2D films. Stage and export read the same plan values.
@@ -273,7 +273,7 @@ Common fields (defaults in brackets):
 | Field | Type | Notes |
 |---|---|---|
 | `id` | string, required | Unique within beat. |
-| `kind` | enum, required | `text` `metric` `widget` `shape` `vector` `logo` `model3d` `rig_anchor` `rig_joint` `rig_part` |
+| `kind` | enum, required | `text` `metric` `widget` `shape` `vector` `logo` `media` `model3d` `icon` `duplicator` `cursor` `connector` `rig_anchor` `rig_joint` `rig_part` |
 | `name` | string ≤60 | Human label, e.g. `"Pill Code background"`. Used by repair tools — name component parts after their content. |
 | `layerRole` | enum | `content` (reads) · `background` · `decoration` · `component` (part of a grouped card/pill) |
 | `x`, `y` | −30…130 [50] | Centre position, stage %. |
@@ -488,7 +488,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 
 - **Auto-layout (`autoLayout` on a container layer).** `{ mode: row | column | stack | grid, gapPct 0–20 (default 2), paddingPct 0–20 (default 0), justify: start | center | end | between, align: start | center | end, columns 1–6 (default 2, grid only), fillWidth (row only), sizing: "fixed" | "hug" (default "fixed") }`. Children set `layoutParentId` to the container's `id`. The container is the source of truth: its `x`, `y` and `widthPct` place it, and the children's `x`, `y` and `widthPct` are derived when the doc is normalised. Do not hand-place a child that has `layoutParentId`. When `sizing: "hug"`, the container expands `widthPct` and `heightScale` to wrap its children without shrinking them; when `sizing: "fixed"`, overflow shrinks children proportionally along the main axis (minimum width 0.5). Child heights use `measureTextBox` (real wrapped line metrics) and the safe-zone box model. Nesting works (containers resolve shallowest first). Rejections: a missing parent, a self-parent, a parent without `autoLayout`, a cycle, and more than 24 children.
 - **Native Text Pill / Card Box (`boxStyle` on `text` layers).** `{ fill?, borderColor?, borderWidthPx?: 0–16, radiusPx?: 0–999, paddingXMu?: 0–10, paddingYMu?: 0–10, backdropBlurPx?: 0–32, hugContent?: boolean }` draws a hug-content card/pill directly around the measured text box identically in Stage and export, eliminating separate-layer shape/text drift.
-- **GLSL Shader 3D (`assembly3d: "ShaderStage3D"` on `model3d` layers).** `{ shaderPreset: "liquidChrome" | "volumetricAurora" | "flutedGlass" | "causticsField" | "sdfMetaballs" | "particleRibbon" | "custom", customFragmentShader?: string (<=4000 chars), shaderIntensity?: 0–2, shaderSpeed?: 0–3 }` runs deterministic WebGL `ShaderMaterial` presets or custom GLSL fragment shaders synced to `(uTime, uAudio, uIntensity, uAccent, uSecondary, vUv, vNormal, vViewPos)` identically in Stage and export.
+- **GLSL Shader 3D (`assembly3d: "ShaderStage3D"` on `model3d` layers).** `{ shaderPreset: "liquidChrome" | "liquidGlass" | "volumetricAurora" | "flutedGlass" | "causticsField" | "sdfMetaballs" | "particleRibbon" | "custom", customFragmentShader?: string (<=4000 chars), shaderIntensity?: 0–2, shaderSpeed?: 0–3 }` runs deterministic WebGL `ShaderMaterial` presets or custom GLSL fragment shaders synced to `(uTime, uAudio, uIntensity, uAccent, uSecondary, vUv, vNormal, vViewPos)` identically in Stage and export.
 - **Dynamic & Decomposable Widgets (`cardChrome: "glass" | "solid" | "minimal" | "none"`).** Set `cardChrome: "none"` for frameless floating charts/flows without SaaS boxes. `widgetData` accepts `{ primaryText, secondaryText, items, values, itemColors, revealStartSec, revealDurationSec, itemStaggerSec }` for per-item colors and explicit timing, and any widget can be detached into editable `autoLayout` + `text` + `shape` layers in the Inspector.
 - **2-Bone IK & Follow-Through Physics.** `rig.ikTargets` (`[{ rootJointId, midJointId, endJointId, targetX, targetY, poleDir?: 1 | -1 }]`) drives analytic 2-bone IK limbs on `rig_anchor` layers. Keyframes accept `bezier: [x1, y1, x2, y2]` for custom speed-graph curves, and `parentFollow.lagSec` (`0–0.6s`) adds deterministic secondary follow-through delay to child layers.
 - **Component instances (nested components with rich override slots).** Save the layers once in `componentDefinitions` (the Phase 10 store) with two optional fields. `slots: [{ id, layerId, field }]` names the child layers that an instance may override; supported fields are `text`, `customColor`, `primitiveColor`, `emissiveColor`, `emissiveIntensity`, `material3d`, `opacity`, `rotationDeg`, `z`, `widthPct`, `spinSpeed`, `deform3d`, `loopMotion`, and `entranceDelaySec`. `instances: [{ id, componentId, x, y, scale, overrides }]` nests other definitions (at most 4 per definition). Place a definition on a beat with `componentInstances: [{ id, componentId, x 0–100, y 0–100, scale 0.2–3, overrides: { <slotId>: { ... }, "<nestedId>/<slotId>": {…} } }]` (at most 24 per beat). Definition coordinates are local: the origin (0, 0) is the instance point, and the layers are in stage-percent units scaled by the instance `scale`. Expansion runs when the doc is normalised. Expanded children get `layerRole: "component"` and the id `<instanceId>.<childId>`, and they are regenerated on every normalisation. **Edit the definition or an override, not an expanded child.** Limits: nesting depth 3, 96 layers per instance tree, and cycles rejected. A bad instance is dropped and reported (lint shows the reason). An override key that matches no slot is reported too.

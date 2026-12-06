@@ -1,6 +1,6 @@
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.09.78** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.79** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -97,12 +97,12 @@ whatever you were given; never guess field names you have not seen.
 
 ## 5. What M2M is not
 
-- Not a video editor for footage: no video-file layers. Film = designed layers,
-  text, vectors, widgets, rigs, narration, music and bounded procedural 3D.
+- Not a general NLE timeline for raw multi-track video editing: designed motion graphics first. Structured `media` layers (`mediaKind: "placeholder" | "image" | "gif" | "video"`) are supported for curated embeds, product demos, and replaceable media slots, alongside text, vectors, widgets, rigs, narration, music, and bounded procedural 3D.
   Legacy foreground catalog presets are retired; arbitrary mesh bytes are not
   accepted, and `CustomGlb` requires a real human-uploaded model.
-- Not a place to embed external URLs as artwork: vector colours must be CSS
-  colours; path data must be real SVG path data within budget.
+- Vector artwork uses pure CSS colours and real SVG path data within budget (never
+  external URLs inside `vector` paths; external `https://` image/GIF/video URLs
+  belong strictly in `kind: "media"` layers' `mediaUrl` field).
 - Narration is spoken words only — never put stage directions ("Music only,
   no voiceover…") into a narration field; M2M will strip them and may switch
   the voice off. To request a music-only film, leave narration empty and set

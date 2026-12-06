@@ -1016,7 +1016,7 @@ export const stageLayerSchema = z.object({
   assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D']).optional(),
   partTemplates3d: z.record(z.string().min(1).max(60), group3dPartTemplateSchema).optional(),
   parts3d: z.array(group3dPartSchema).min(1).max(32).optional(),
-  shaderPreset: z.enum(['liquidChrome', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon', 'custom']).optional(),
+  shaderPreset: z.enum(['liquidChrome', 'liquidGlass', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon', 'custom']).optional(),
   customVertexShader: z.string().max(4000).optional(),
   customFragmentShader: z.string().max(4000).optional(),
   shaderIntensity: z.number().min(0).max(2).default(1).optional(),

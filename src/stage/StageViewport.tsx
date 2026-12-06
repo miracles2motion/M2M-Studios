@@ -538,10 +538,10 @@ export function PassiveStageLayerView({
         opacity: ent.opacity,
         filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx, resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
         backdropFilter: motionLayer.glassmorphic?.enabled
-          ? `blur(${motionLayer.glassmorphic.blurPx}px)`
+          ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
           : cssBackdropFilter(motionLayer.backdropBlurPx),
         WebkitBackdropFilter: motionLayer.glassmorphic?.enabled
-          ? `blur(${motionLayer.glassmorphic.blurPx}px)`
+          ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
           : cssBackdropFilter(motionLayer.backdropBlurPx),
         ...(motionLayer.glassmorphic?.enabled
           ? {
@@ -550,7 +550,7 @@ export function PassiveStageLayerView({
                 : `rgba(255,255,255,${motionLayer.glassmorphic.tintOpacity.toFixed(2)})`,
               border: `1px solid rgba(255,255,255,${motionLayer.glassmorphic.borderOpacity.toFixed(2)})`,
               borderRadius: `${motionLayer.glassmorphic.cornerRadius}px`,
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.45), 0 12px 32px rgba(15,23,42,0.12)',
+              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.58), inset 0 -1px 0 rgba(147,197,253,0.22), 0 12px 32px rgba(15,23,42,0.14)',
             }
           : {}),
         mixBlendMode: cssBlendMode(motionLayer.blendMode) as React.CSSProperties['mixBlendMode'],
@@ -2889,11 +2889,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       opacity: ent.opacity,
                       filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx, resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
                       backdropFilter: motionLayer.glassmorphic?.enabled
-                        ? `blur(${motionLayer.glassmorphic.blurPx}px)`
+                        ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
                         : cssBackdropFilter(motionLayer.backdropBlurPx),
                       WebkitBackdropFilter: motionLayer.glassmorphic?.enabled
-                        ? `blur(${motionLayer.glassmorphic.blurPx}px)`
+                        ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
                         : cssBackdropFilter(motionLayer.backdropBlurPx),
+                      borderRadius: '6px',
                       ...(motionLayer.glassmorphic?.enabled
                         ? {
                             background: palette.isDarkStage
@@ -2901,7 +2902,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                               : `rgba(255,255,255,${motionLayer.glassmorphic.tintOpacity.toFixed(2)})`,
                             border: `1px solid rgba(255,255,255,${motionLayer.glassmorphic.borderOpacity.toFixed(2)})`,
                             borderRadius: `${motionLayer.glassmorphic.cornerRadius}px`,
-                            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.45), 0 12px 32px rgba(15,23,42,0.12)',
+                            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.58), inset 0 -1px 0 rgba(147,197,253,0.22), 0 12px 32px rgba(15,23,42,0.14)',
                           }
                         : {}),
                       mixBlendMode: cssBlendMode(motionLayer.blendMode) as React.CSSProperties['mixBlendMode'],
@@ -2911,7 +2912,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                           ? `${2 * invScale}px ${layer.locked ? 'dashed' : 'solid'} ${palette.fgAccent}`
                           : undefined,
                       outlineOffset: `${5 * invScale}px`,
-                      borderRadius: '6px',
                       cursor: isPlaying || isOrbitMode ? 'default' : layer.locked ? 'not-allowed' : 'grab',
                       pointerEvents: isOrbitMode || isGlobalOverlayLayerId(layer.id) ? 'none' : 'auto',
                     }}
