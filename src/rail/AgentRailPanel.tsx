@@ -585,7 +585,12 @@ export const AgentRailPanel: React.FC = () => {
     // Export 12 safety net: even if a conversation-only prompt reaches the
     // provider path, a stage/storyboard/directions action from it is never
     // applied — chat must not become film content.
-    const conversationOnly = mode === 'conversation' && !blueprint && isConversationOnlyPrompt(text);
+    const isPureObservationQuestion =
+      mode === 'conversation' &&
+      !blueprint &&
+      /^(?:can you|could you|do you|what(?:'s| is)|why|how|is all)\b/i.test(text.trim()) &&
+      !/\b(?:create|make|build|add|change|edit|fix|delete|remove|set|update|load|put|place|generate|apply|mute|unmute|turn)\b/i.test(text);
+    const conversationOnly = (mode === 'conversation' && !blueprint && isConversationOnlyPrompt(text)) || isPureObservationQuestion;
     const statedBeats = blueprint?.count ?? parseRequestedBeatCount(text);
     const plannedChunks = !conversationOnly && mode !== 'storyboard' && ((statedBeats ?? 0) >= 3 || (targetDurationSec ?? 0) >= 12);
     const plannedBeatTotal = statedBeats ?? (targetDurationSec ? Math.max(3, Math.round(targetDurationSec / 3.5)) : undefined);

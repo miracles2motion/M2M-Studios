@@ -77,10 +77,13 @@ export function isConversationOnlyPrompt(prompt: string): boolean {
   if (pure.has(bare)) return true;
   // "Don't build / just talk" is an explicit stop order, even though it names building.
   if (/\b(?:don'?t|do not|never)\s+(?:build|make|change|edit)\b/.test(normalized) || /\bstop building\b/.test(normalized)) return true;
+  const sceneQuestion =
+    /\b(?:can you see|what(?:'s| is) (?:on|in)|currently on|on the beat|on the stage|on the canvas|my screen)\b/i.test(normalized);
+  if (sceneQuestion) return false;
   const metaConversation =
     /\bi (?:only|just) said\b/.test(normalized) ||
-    /\bi didn'?t ask\b/.test(normalized) ||
-    /\bi did not ask\b/.test(normalized) ||
+    /\bi didn'?t ask (?:for anything|you to build)\b/.test(normalized) ||
+    /\bi did not ask (?:for anything|you to build)\b/.test(normalized) ||
     /\bjust (?:wanted|want) to talk\b/.test(normalized) ||
     /\bhave a conversation\b/.test(normalized) ||
     /\bcan (?:we|you) (?:just )?(?:talk|chat)\b/.test(normalized) ||
@@ -94,8 +97,11 @@ export function isConversationOnlyPrompt(prompt: string): boolean {
 
 export function conversationOnlyReply(prompt: string): string {
   const normalized = prompt.trim().toLowerCase().replace(/[’]/g, "'");
-  if (/\bi (?:only|just) said\b/.test(normalized) || /\bi didn'?t ask\b/.test(normalized) || /\bi did not ask\b/.test(normalized) || /\bjust (?:wanted|want) to talk\b/.test(normalized)) {
+  if (/\bi (?:only|just) said\b/.test(normalized)) {
     return "You're right — you only said hey, and I shouldn't have built anything. I'm sorry. This reply doesn't change your film; we can just talk.";
+  }
+  if (/\bi didn'?t ask\b/.test(normalized) || /\bi did not ask\b/.test(normalized) || /\bjust (?:wanted|want) to talk\b/.test(normalized)) {
+    return "Understood — this reply doesn't change your film. Tell me what you'd like to discuss or check.";
   }
   if (/\byou (?:don'?t|do not) know how to\b/.test(normalized) || /\bhave a conversation\b/.test(normalized) || /\bcan (?:we|you) (?:just )?(?:talk|chat)\b/.test(normalized)) {
     return "Fair point — I handled that badly. Yes, we can have a conversation. I won't touch the canvas unless you clearly ask me to make or change something.";
