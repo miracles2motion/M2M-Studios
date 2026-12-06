@@ -110,6 +110,7 @@ export const StudioEditor: React.FC = () => {
   const viewportMode = useStudioViewportMode();
   const [layersDrawerOpen, setLayersDrawerOpen] = useState(false);
   const [studioShareState, setStudioShareState] = useState<{ title: string; url: string; modeLabel: string } | null>(null);
+  const [isCreatingShare, setIsCreatingShare] = useState(false);
   const [expandedLayerId, setExpandedLayerId] = useState<string | null>(null);
   const [draggedLayerId, setDraggedLayerId] = useState<string | null>(null);
   // Layout B overlay drawer: live drag height (px) while the owner drags the
@@ -393,16 +394,29 @@ export const StudioEditor: React.FC = () => {
               type="button"
               className="m2m-btn m2m-btn-ghost"
               style={{ padding: '5px 9px', fontSize: '11px' }}
+              disabled={isCreatingShare}
               onClick={async () => {
-                const res = await createShareLink(activeProject.doc, { projectId: activeProject.id });
-                const modeLabel =
-                  res.mode === 'cloudflare-short' ? (res.cached ? 'Short Link (Cached)' : 'Cloudflare Short Link')
-                  : 'Compressed Link';
-                setStudioShareState({ title: activeProject.doc.title, url: res.url, modeLabel });
+                if (isCreatingShare) return;
+                setIsCreatingShare(true);
+                try {
+                  const res = await createShareLink(activeProject.doc, { projectId: activeProject.id });
+                  const modeLabel =
+                    res.mode === 'cloudflare-short' ? (res.cached ? 'Short Link (Cached)' : 'Cloudflare Short Link')
+                    : 'Compressed Link';
+                  setStudioShareState({ title: activeProject.doc.title, url: res.url, modeLabel });
+                } catch (err) {
+                  setStudioShareState({
+                    title: activeProject.doc.title,
+                    url: `${window.location.origin}/watch/${encodeURIComponent(activeProject.id)}`,
+                    modeLabel: err instanceof Error ? `Local Link (${err.message})` : 'Local Watch Link',
+                  });
+                } finally {
+                  setIsCreatingShare(false);
+                }
               }}
               title="Share Watch Link"
             >
-              Share
+              {isCreatingShare ? 'Sharing…' : 'Share'}
             </button>
             <button
               type="button"

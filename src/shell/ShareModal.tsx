@@ -99,6 +99,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, title, 
           </span>
         )}
 
+        {url.length > 32000 && (
+          <div style={{ fontSize: '11px', color: 'var(--m2m-warn)', lineHeight: 1.4 }}>
+            This link embeds uploaded media ({Math.round(url.length / 1024)} KB). Some chat apps truncate very long URLs; use hosted HTTPS media URLs or configure Cloudflare Share in Settings for short links.
+          </div>
+        )}
+
         <div style={{ display: 'flex', gap: '6px' }}>
           <input
             type="text"

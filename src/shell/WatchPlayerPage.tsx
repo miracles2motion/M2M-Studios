@@ -98,6 +98,27 @@ export const WatchPlayerPage: React.FC = () => {
     };
   }, [id, searchParams]);
 
+  const handleOpenInStudio = async () => {
+    if (!doc) return;
+    if (id && !id.startsWith('s-') && id !== 'shared' && !STARTER_TEMPLATES.some((t) => t.id === id)) {
+      const existing = await getProject(id);
+      if (existing) {
+        navigate(`/studio/${id}`);
+        return;
+      }
+    }
+    const newId = `remix-${Date.now().toString(36)}`;
+    await saveProject(
+      projectRecordSchema.parse({
+        id: newId,
+        doc,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    navigate(`/studio/${newId}`);
+  };
+
   return (
     <div
       style={{
@@ -131,25 +152,7 @@ export const WatchPlayerPage: React.FC = () => {
             <button
               type="button"
               className="m2m-btn m2m-btn-primary"
-              onClick={async () => {
-                if (id && !id.startsWith('s-') && id !== 'shared' && !STARTER_TEMPLATES.some((t) => t.id === id)) {
-                  const existing = await getProject(id);
-                  if (existing) {
-                    navigate(`/studio/${id}`);
-                    return;
-                  }
-                }
-                const newId = `remix-${Date.now().toString(36)}`;
-                await saveProject(
-                  projectRecordSchema.parse({
-                    id: newId,
-                    doc,
-                    createdAt: Date.now(),
-                    updatedAt: Date.now(),
-                  }),
-                );
-                navigate(`/studio/${newId}`);
-              }}
+              onClick={() => void handleOpenInStudio()}
             >
               <Sparkles size={14} /> Open in Studio
             </button>
@@ -188,7 +191,7 @@ export const WatchPlayerPage: React.FC = () => {
               doc={doc}
               enableWebGl3D
               autoPlay
-              onOpenInStudio={id ? () => navigate(`/studio/${id}`) : undefined}
+              onOpenInStudio={() => void handleOpenInStudio()}
             />
           </div>
         )}

@@ -32,9 +32,12 @@ export function setShareApiUrl(url: string): void {
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const chunks: string[] = [];
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + step)));
+  }
+  return btoa(chunks.join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function base64UrlToBytes(token: string): Uint8Array {
@@ -140,10 +143,15 @@ export async function createShareLink(
       return { url: cached.url, mode: 'cloudflare-short', cached: true };
     }
     try {
+      const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ac ? window.setTimeout(() => ac.abort(), 6000) : null;
       const res = await fetch(`${api}/share`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(doc),
+        signal: ac?.signal,
+      }).finally(() => {
+        if (timer !== null) window.clearTimeout(timer);
       });
       if (res.ok) {
         const data = (await res.json()) as { id?: string };
