@@ -516,6 +516,7 @@ export const shapeKindSchema = z.enum([
   'arrowRight',
   'crosshair',
   'highlightBlock',
+  'particleBurst',
 ]);
 export type ShapeKind = z.infer<typeof shapeKindSchema>;
 
@@ -1095,6 +1096,15 @@ export const stageLayerSchema = z.object({
   blurPx: z.number().min(0).max(60).default(0),
   backdropBlurPx: z.number().min(0).max(40).default(0),
   glassmorphic: glassmorphicSchema.optional(),
+  // Deterministic 2D particle emitter config when kind === 'shape' && shapeKind === 'particleBurst'.
+  particleConfig: z.object({
+    preset: z.enum(['dustPuff', 'confettiPop', 'sparkRing', 'ambientMotes']).default('confettiPop'),
+    count: z.number().int().min(4).max(80).default(24),
+    seed: z.number().int().min(0).max(99999).default(7),
+    spread: z.number().min(0.2).max(2.5).default(1),
+    triggerAtPct: z.number().min(0).max(1).default(0.08),
+    gravity: z.number().min(-1).max(1).default(0.25),
+  }).optional(),
   blendMode: layerBlendModeSchema.default('normal'),
   // Optional cubic-bezier easing override [x1, y1, x2, y2] for entrances (CSS-style control points).
   easingBezier: z.tuple([z.number().min(0).max(1), z.number().min(-2).max(3), z.number().min(0).max(1), z.number().min(-2).max(3)]).optional(),
@@ -1172,6 +1182,15 @@ export const cameraRigSchema = z.object({
   focusAnchorB: z.string().max(120).optional(),
   focusRackSec: z.number().min(0).max(30).optional(),
   aperture: z.number().min(1.2).max(16).default(8),
+  // Camera 2.2 (video-shotcraft parity): optional multi-stop 2D/2.5D focus pan-zoom keyframes.
+  camera2dPath: z.array(z.object({
+    atPct: z.number().min(0).max(1),
+    zoom: z.number().min(0.6).max(3.2).default(1),
+    panXPct: z.number().min(-60).max(60).default(0),
+    panYPct: z.number().min(-60).max(60).default(0),
+    rotYDeg: z.number().min(-24).max(24).default(0),
+    easing: layerEasingSchema.default('easeInOut'),
+  })).min(2).max(8).optional(),
 });
 export type CameraRig = z.infer<typeof cameraRigSchema>;
 

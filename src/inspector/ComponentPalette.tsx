@@ -398,6 +398,7 @@ export const ComponentPalette: React.FC = () => {
             { id: 'circleOrb' as const, label: 'Glow Orb' },
             { id: 'crosshair' as const, label: 'Crosshair' },
             { id: 'highlightBlock' as const, label: 'Highlight Box' },
+            { id: 'particleBurst' as const, label: 'Particle Burst' },
           ].map((sh) => (
             <button
               key={sh.id}

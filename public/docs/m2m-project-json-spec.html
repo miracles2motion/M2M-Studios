@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.79). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.79" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.80). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.80" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.09.79</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.09.80</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.09.79** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.80** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -489,6 +489,8 @@ https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 - **Glassmorphic Card Surface (`glassmorphic`):** `{ enabled, blurPx, tintOpacity, borderOpacity, cornerRadius }` on any layer renders frosted `backdrop-filter` blur + specular border in Stage and Export.
 - **Background Preset (`background.preset`):** Added `&quot;softAuroraEdge&quot;` (`family: &quot;shader&quot;`) for clean studio stages with soft multi-color edge washes.
 - **Kinetic Entrances &amp; Widgets:** Added `&quot;wordFocusDim&quot;` and `&quot;typewriterCursor&quot;` entrances; `&quot;PromptSearchBar&quot;`, `&quot;CodeCollabWindow&quot;`, and `&quot;BrowserFrame&quot;` widgets; and `&quot;orbitRing&quot;` and `&quot;masonryGrid&quot;` `duplicatorDistribution` modes (with optional `imageUrl` on `duplicatorItems`).
+- **2D/2.5D Multi-Stop Camera Path (`camera.camera2dPath`):** Optional 2–8 stop array `[{ atPct: 0..1, zoom: 0.6..3.2, panXPct: -60..60, panYPct: -60..60, rotYDeg: -24..24, easing }]` on a beat's `camera` for choreographed pan-zoom UI demos in both Stage and Export.
+- **Deterministic 2D Particle Burst (`shapeKind: &quot;particleBurst&quot;`):** On `kind: &quot;shape&quot;` layers with optional `particleConfig: { preset: &quot;dustPuff&quot; | &quot;confettiPop&quot; | &quot;sparkRing&quot; | &quot;ambientMotes&quot;, count: 4..80, seed, spread: 0.2..2.5, triggerAtPct: 0..1, gravity: -1..1 }`, evaluated deterministically in Stage and Export.
 </pre>
 </main>
 </body>

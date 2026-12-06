@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.79** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.80** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -475,3 +475,5 @@ https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 - **Glassmorphic Card Surface (`glassmorphic`):** `{ enabled, blurPx, tintOpacity, borderOpacity, cornerRadius }` on any layer renders frosted `backdrop-filter` blur + specular border in Stage and Export.
 - **Background Preset (`background.preset`):** Added `"softAuroraEdge"` (`family: "shader"`) for clean studio stages with soft multi-color edge washes.
 - **Kinetic Entrances & Widgets:** Added `"wordFocusDim"` and `"typewriterCursor"` entrances; `"PromptSearchBar"`, `"CodeCollabWindow"`, and `"BrowserFrame"` widgets; and `"orbitRing"` and `"masonryGrid"` `duplicatorDistribution` modes (with optional `imageUrl` on `duplicatorItems`).
+- **2D/2.5D Multi-Stop Camera Path (`camera.camera2dPath`):** Optional 2–8 stop array `[{ atPct: 0..1, zoom: 0.6..3.2, panXPct: -60..60, panYPct: -60..60, rotYDeg: -24..24, easing }]` on a beat's `camera` for choreographed pan-zoom UI demos in both Stage and Export.
+- **Deterministic 2D Particle Burst (`shapeKind: "particleBurst"`):** On `kind: "shape"` layers with optional `particleConfig: { preset: "dustPuff" | "confettiPop" | "sparkRing" | "ambientMotes", count: 4..80, seed, spread: 0.2..2.5, triggerAtPct: 0..1, gravity: -1..1 }`, evaluated deterministically in Stage and Export.

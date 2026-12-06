@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { computeParticles2D } from '../stage/particle2dEngine';
 import { paintVectorCanvas, vectorPathLength } from '../vector/vectorRendering';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
@@ -3367,6 +3368,36 @@ export function renderMotionDocSubframeToCtx(params: {
           ctx.lineTo(38, 20);
           ctx.stroke();
           ctx.restore();
+        } else if (sk === 'particleBurst') {
+          const boxH = mu * 22 * hMul;
+          const particles = computeParticles2D(effectiveLayer, passLocalSec, currentBeat.durationSec, bw, boxH);
+          const accent = passPalette.fgAccent;
+          for (const p of particles) {
+            ctx.save();
+            ctx.globalAlpha *= p.opacity;
+            ctx.translate(p.x, p.y);
+            if (p.rotDeg !== 0) ctx.rotate((p.rotDeg * Math.PI) / 180);
+            const fill = p.useAccent ? accent : toneColor;
+            ctx.fillStyle = fill;
+            ctx.strokeStyle = fill;
+            if (p.glyph === 'rect') {
+              const s = p.r * 2.1;
+              drawRoundedRect(ctx, -s / 2, -s * 0.35, s, s * 0.7, s * 0.15);
+              ctx.fill();
+            } else if (p.glyph === 'streak') {
+              ctx.lineWidth = Math.max(1.5, p.r * 0.65);
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(-p.r * 1.8, 0);
+              ctx.lineTo(p.r * 1.8, 0);
+              ctx.stroke();
+            } else {
+              ctx.beginPath();
+              ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
         } else {
           drawRoundedRect(ctx, -bw * 0.5, -bh * 0.5, bw, bh, mu * 2.4);
           if (effectiveLayer.fillMode === 'solid') {

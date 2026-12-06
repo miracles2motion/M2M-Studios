@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.09.79** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.80** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -27,6 +27,7 @@ templates prove the quality bar; imitate their structure in your own JSON.
 | Export project.json (+ flight recorder diagnostics) | HUMAN; you may receive one back for restyling — beats/layers inside `doc` are yours to edit |
 | Auto-layout containers (`autoLayout` with `sizing: "fixed" | "hug"`) & native text `boxStyle` pills | **JSON** (`row`, `column`, `stack`, `grid`, `hug`) |
 | GLSL `ShaderStage3D` (`liquidChrome`, `liquidGlass`, `volumetricAurora`, `flutedGlass`, `causticsField`, `sdfMetaballs`, `particleRibbon`, or `custom` GLSL) | **JSON** (`model3d` with `assembly3d: "ShaderStage3D"` + `customFragmentShader`) + Studio Palette |
+| Multi-stop 2D/2.5D camera (`camera.camera2dPath`) & deterministic 2D particles (`shapeKind: "particleBurst"`) | **JSON** + Studio Palette (`Particle Burst`) |
 | Dynamic widgets (`cardChrome: "none"`, `revealStartSec`/`revealDurationSec`/`itemColors`) & Detach to Layers | **JSON** + Inspector (`Detach Widget to Editable Layers`) |
 | Shareable watch links (`/watch/:id`) & URL-to-brand extraction | HUMAN in Studio (`Share` / `From URL`) |
 | Starter templates | HUMAN claims them; you author originals instead |

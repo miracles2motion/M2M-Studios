@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { computeParticles2D } from './particle2dEngine';
 import {
   AlignCenter,
   Check,
@@ -1385,6 +1386,65 @@ export function StageLayerVisual({
           <circle cx="20" cy="20" r="14" fill="none" stroke={toneColor} strokeWidth="2" />
           <line x1="20" y1="2" x2="20" y2="38" stroke={toneColor} strokeWidth="2" />
           <line x1="2" y1="20" x2="38" y2="20" stroke={toneColor} strokeWidth="2" />
+        </svg>
+      );
+    }
+    if (sk === 'particleBurst') {
+      const boxW = mu * 22;
+      const boxH = mu * 22 * hMul;
+      const dur = localProgress > 0.001 ? localTimeSec / localProgress : 4;
+      const particles = computeParticles2D(layer, localTimeSec, dur, boxW, boxH);
+      const accent = palette.fgAccent;
+      return (
+        <svg
+          viewBox={`${-boxW / 2} ${-boxH / 2} ${boxW} ${boxH}`}
+          style={{ width: '100%', height: `${boxH}px`, overflow: 'visible', pointerEvents: 'none' }}
+        >
+          {particles.map((p, idx) => {
+            const fill = p.useAccent ? accent : toneColor;
+            if (p.glyph === 'rect') {
+              const s = p.r * 2.1;
+              return (
+                <rect
+                  key={idx}
+                  x={-s / 2}
+                  y={-s * 0.35}
+                  width={s}
+                  height={s * 0.7}
+                  rx={s * 0.15}
+                  fill={fill}
+                  opacity={p.opacity}
+                  transform={`translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) rotate(${p.rotDeg.toFixed(1)})`}
+                />
+              );
+            }
+            if (p.glyph === 'streak') {
+              return (
+                <line
+                  key={idx}
+                  x1={-p.r * 1.8}
+                  y1={0}
+                  x2={p.r * 1.8}
+                  y2={0}
+                  stroke={fill}
+                  strokeWidth={Math.max(1.5, p.r * 0.65)}
+                  strokeLinecap="round"
+                  opacity={p.opacity}
+                  transform={`translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) rotate(${p.rotDeg.toFixed(1)})`}
+                />
+              );
+            }
+            return (
+              <circle
+                key={idx}
+                cx={p.x.toFixed(1)}
+                cy={p.y.toFixed(1)}
+                r={p.r.toFixed(2)}
+                fill={fill}
+                opacity={p.opacity}
+              />
+            );
+          })}
         </svg>
       );
     }

@@ -28,9 +28,42 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMoveFrame {
   const camera = beat.camera;
   const frame: CameraMoveFrame = { scaleMul: 1, txPct: 0, tyPct: 0, rotYAddDeg: 0, focalMul: 1 };
-  if (!camera || camera.move === 'static') return frame;
+  if (!camera) return frame;
+
   const duration = Math.max(0.1, beat.durationSec);
   const raw = clamp01(localSec / duration);
+
+  // Multi-stop 2D/2.5D pan-zoom focus path takes precedence over single-move presets when present.
+  if (camera.camera2dPath && camera.camera2dPath.length >= 2) {
+    const stops = [...camera.camera2dPath].sort((a, b) => a.atPct - b.atPct);
+    if (raw <= stops[0].atPct) {
+      const s = stops[0];
+      return { scaleMul: s.zoom, txPct: s.panXPct, tyPct: s.panYPct, rotYAddDeg: s.rotYDeg ?? 0, focalMul: 1 };
+    }
+    const last = stops[stops.length - 1];
+    if (raw >= last.atPct) {
+      return { scaleMul: last.zoom, txPct: last.panXPct, tyPct: last.panYPct, rotYAddDeg: last.rotYDeg ?? 0, focalMul: 1 };
+    }
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i];
+      const b = stops[i + 1];
+      if (raw >= a.atPct && raw <= b.atPct) {
+        const span = Math.max(0.0001, b.atPct - a.atPct);
+        const segRaw = clamp01((raw - a.atPct) / span);
+        const segEase = b.easing === 'auto' ? 'easeInOut' : b.easing;
+        const t = applyMotionEasing(segEase as never, segRaw, span * duration);
+        return {
+          scaleMul: a.zoom + (b.zoom - a.zoom) * t,
+          txPct: a.panXPct + (b.panXPct - a.panXPct) * t,
+          tyPct: a.panYPct + (b.panYPct - a.panYPct) * t,
+          rotYAddDeg: (a.rotYDeg ?? 0) + ((b.rotYDeg ?? 0) - (a.rotYDeg ?? 0)) * t,
+          focalMul: 1,
+        };
+      }
+    }
+  }
+
+  if (camera.move === 'static') return frame;
   const easing = camera.moveEasing === 'auto' ? 'easeInOut' : camera.moveEasing;
   const u = applyMotionEasing(easing as never, raw, duration);
   const a = camera.moveAmount;
