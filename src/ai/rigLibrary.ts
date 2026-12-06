@@ -31,6 +31,7 @@ export interface RigBuildOptions {
   belly?: string;
   accent?: string;
   ink?: string;
+  squashStretch?: { enabled: boolean; intensity?: number; freqHz?: number };
   delaySec?: number;
   inSec?: number;
   outSec?: number;
@@ -346,7 +347,97 @@ function jellyStack(): RigDefinition {
   });
 }
 
-export const BUILTIN_RIGS: RigDefinition[] = [softCharacter(), deskLamp(), robotArm(), quadruped(), glossTile(), glossCoin(), glossCard(), phoneHero(), jellyStack()];
+function humanoidEditorial(): RigDefinition {
+  return rigDefinitionSchema.parse({
+    id: 'humanoid-editorial', name: 'Editorial Character', kind: 'character', defaultWidthPct: 24,
+    body: '#2563EB', belly: '#DBEAFE', accent: '#F59E0B', ink: '#0F172A',
+    joints: [
+      { id: 'root', restX: 0, restY: 0 },
+      { id: 'torso', parentId: 'root', restX: 0, restY: -4 },
+      { id: 'head', parentId: 'torso', restX: 0, restY: -32, minDeg: -35, maxDeg: 35 },
+      { id: 'upperArmL', parentId: 'torso', restX: -22, restY: -12, minDeg: -160, maxDeg: 160 },
+      { id: 'foreArmL', parentId: 'upperArmL', restX: -6, restY: 22, minDeg: -145, maxDeg: 145 },
+      { id: 'upperArmR', parentId: 'torso', restX: 22, restY: -12, minDeg: -160, maxDeg: 160 },
+      { id: 'foreArmR', parentId: 'upperArmR', restX: 6, restY: 22, minDeg: -145, maxDeg: 145 },
+      { id: 'legL', parentId: 'root', restX: -11, restY: 24, minDeg: -80, maxDeg: 80 },
+      { id: 'legR', parentId: 'root', restX: 11, restY: 24, minDeg: -80, maxDeg: 80 },
+    ],
+    parts: [
+      { id: 'shadow', jointId: 'root', shape2d: 'ellipse', primitive3d: 'none', colorSlot: 'ink', offsetY: 56, sizePct: 68, heightScale: 0.25 },
+      { id: 'legLPart', jointId: 'legL', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'ink', offsetY: 16, sizePct: 16, heightScale: 2.0 },
+      { id: 'legRPart', jointId: 'legR', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'ink', offsetY: 16, sizePct: 16, heightScale: 2.0 },
+      { id: 'torsoPart', jointId: 'torso', shape2d: 'roundedRectangle', primitive3d: 'capsule', colorSlot: 'body', sizePct: 44, heightScale: 1.25 },
+      { id: 'headPart', jointId: 'head', shape2d: 'circle', primitive3d: 'sphere', colorSlot: 'belly', sizePct: 34, heightScale: 1 },
+      { id: 'eyesPart', jointId: 'head', shape2d: 'path', pathData2d: EYE_PATH, primitive3d: 'sphere', colorSlot: 'ink', offsetY: -2, sizePct: 24, heightScale: 0.4 },
+      { id: 'mouthPart', jointId: 'head', shape2d: 'path', pathData2d: SMILE_PATH, primitive3d: 'none', colorSlot: 'ink', offsetY: 8, sizePct: 18, heightScale: 0.55 },
+      { id: 'upperArmLPart', jointId: 'upperArmL', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: 11, sizePct: 13, heightScale: 1.8 },
+      { id: 'foreArmLPart', jointId: 'foreArmL', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'accent', offsetY: 10, sizePct: 12, heightScale: 1.7 },
+      { id: 'upperArmRPart', jointId: 'upperArmR', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: 11, sizePct: 13, heightScale: 1.8 },
+      { id: 'foreArmRPart', jointId: 'foreArmR', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'accent', offsetY: 10, sizePct: 12, heightScale: 1.7 },
+    ],
+    poses: [
+      { id: 'idle', name: 'Idle', jointAngles: {} },
+      { id: 'present', name: 'Present', jointAngles: { upperArmR: -70, foreArmR: -45, head: -6 } },
+      { id: 'wave', name: 'Wave', jointAngles: { upperArmR: -130, foreArmR: -30 } },
+    ],
+    clips: [
+      { id: 'walk', name: 'Walk', durationSec: 1.2, loop: true, tracks: [
+        { jointId: 'legL', keys: [{ timeSec: 0, deg: -24, easing: 'easeInOut' }, { timeSec: 0.6, deg: 24, easing: 'easeInOut' }, { timeSec: 1.2, deg: -24, easing: 'easeInOut' }] },
+        { jointId: 'legR', keys: [{ timeSec: 0, deg: 24, easing: 'easeInOut' }, { timeSec: 0.6, deg: -24, easing: 'easeInOut' }, { timeSec: 1.2, deg: 24, easing: 'easeInOut' }] },
+        { jointId: 'upperArmL', keys: [{ timeSec: 0, deg: 18, easing: 'easeInOut' }, { timeSec: 0.6, deg: -18, easing: 'easeInOut' }, { timeSec: 1.2, deg: 18, easing: 'easeInOut' }] },
+        { jointId: 'upperArmR', keys: [{ timeSec: 0, deg: -18, easing: 'easeInOut' }, { timeSec: 0.6, deg: 18, easing: 'easeInOut' }, { timeSec: 1.2, deg: -18, easing: 'easeInOut' }] },
+      ] },
+      { id: 'wave', name: 'Wave', durationSec: 1.2, loop: true, tracks: [
+        { jointId: 'upperArmR', keys: [{ timeSec: 0, deg: -120, easing: 'easeInOut' }, { timeSec: 0.6, deg: -145, easing: 'easeInOut' }, { timeSec: 1.2, deg: -120, easing: 'easeInOut' }] },
+        { jointId: 'foreArmR', keys: [{ timeSec: 0, deg: -25, easing: 'easeInOut' }, { timeSec: 0.6, deg: 20, easing: 'easeInOut' }, { timeSec: 1.2, deg: -25, easing: 'easeInOut' }] },
+      ] },
+    ],
+    springBones: [{ jointId: 'head', stiffness: 0.5, damping: 0.35, gravity: 0.1, ampDeg: 7 }],
+    faceRig: { eyePartId: 'eyesPart', mouthPartId: 'mouthPart', blinkIntervalSec: 2.4, audioLipSync: true },
+    squashStretch: { enabled: true, intensity: 0.08, freqHz: 1.1 },
+  });
+}
+
+function mechaBot(): RigDefinition {
+  return rigDefinitionSchema.parse({
+    id: 'mecha-bot', name: 'Mecha Bot', kind: 'character', defaultWidthPct: 26,
+    body: '#1E293B', belly: '#38BDF8', accent: '#10B981', ink: '#0F172A',
+    joints: [
+      { id: 'root', restX: 0, restY: 0 },
+      { id: 'chassis', parentId: 'root', restX: 0, restY: 0 },
+      { id: 'visor', parentId: 'chassis', restX: 0, restY: -22, minDeg: -25, maxDeg: 25 },
+      { id: 'antenna', parentId: 'visor', restX: 0, restY: -22, minDeg: -45, maxDeg: 45 },
+      { id: 'armL', parentId: 'chassis', restX: -32, restY: -4, minDeg: -150, maxDeg: 150 },
+      { id: 'armR', parentId: 'chassis', restX: 32, restY: -4, minDeg: -150, maxDeg: 150 },
+    ],
+    parts: [
+      { id: 'shadow', jointId: 'root', shape2d: 'ellipse', primitive3d: 'none', colorSlot: 'ink', offsetY: 48, sizePct: 74, heightScale: 0.28 },
+      { id: 'chassisPart', jointId: 'chassis', shape2d: 'roundedRectangle', primitive3d: 'box', colorSlot: 'body', sizePct: 62, heightScale: 0.9 },
+      { id: 'corePart', jointId: 'chassis', shape2d: 'circle', primitive3d: 'sphere', colorSlot: 'accent', offsetY: 8, sizePct: 22, heightScale: 1 },
+      { id: 'visorPart', jointId: 'visor', shape2d: 'capsule', primitive3d: 'box', colorSlot: 'belly', sizePct: 48, heightScale: 0.45 },
+      { id: 'eyesPart', jointId: 'visor', shape2d: 'path', pathData2d: EYE_PATH, primitive3d: 'sphere', colorSlot: 'ink', sizePct: 30, heightScale: 0.42 },
+      { id: 'antennaPart', jointId: 'antenna', shape2d: 'capsule', primitive3d: 'cylinder', colorSlot: 'accent', offsetY: -8, sizePct: 8, heightScale: 2.2 },
+      { id: 'armLPart', jointId: 'armL', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: 14, sizePct: 16, heightScale: 1.7 },
+      { id: 'armRPart', jointId: 'armR', shape2d: 'capsule', primitive3d: 'capsule', colorSlot: 'body', offsetY: 14, sizePct: 16, heightScale: 1.7 },
+    ],
+    poses: [
+      { id: 'idle', name: 'Idle', jointAngles: {} },
+      { id: 'scan', name: 'Scan', jointAngles: { visor: 10, armR: -80 } },
+      { id: 'celebrate', name: 'Celebrate', jointAngles: { armL: -120, armR: 120 } },
+    ],
+    clips: [
+      { id: 'hover', name: 'Hover', durationSec: 1.6, loop: true, tracks: [
+        { jointId: 'armL', keys: [{ timeSec: 0, deg: 12, easing: 'easeInOut' }, { timeSec: 0.8, deg: -12, easing: 'easeInOut' }, { timeSec: 1.6, deg: 12, easing: 'easeInOut' }] },
+        { jointId: 'armR', keys: [{ timeSec: 0, deg: -12, easing: 'easeInOut' }, { timeSec: 0.8, deg: 12, easing: 'easeInOut' }, { timeSec: 1.6, deg: -12, easing: 'easeInOut' }] },
+      ] },
+    ],
+    springBones: [{ jointId: 'antenna', stiffness: 0.35, damping: 0.28, gravity: 0.15, ampDeg: 18 }],
+    faceRig: { eyePartId: 'eyesPart', blinkIntervalSec: 2.8, audioLipSync: false },
+    squashStretch: { enabled: true, intensity: 0.12, freqHz: 1.25 },
+  });
+}
+
+export const BUILTIN_RIGS: RigDefinition[] = [softCharacter(), humanoidEditorial(), mechaBot(), deskLamp(), robotArm(), quadruped(), glossTile(), glossCoin(), glossCard(), phoneHero(), jellyStack()];
 
 export function resolveRigDefinition(doc: MotionDoc | undefined, rigId: string): RigDefinition | undefined {
   return BUILTIN_RIGS.find((rig) => rig.id === rigId) ?? doc?.rigDefinitions?.find((rig) => rig.id === rigId);
@@ -500,6 +591,36 @@ const vec = (input: LayerInput): LayerInput => ({ kind: 'vector', vectorFill: { 
  * parentLayerId (group `rig:<id>`; re-stamping replaces the group). 3D: a
  * single anchor layer the Three stages expand procedurally.
  */
+/**
+ * Analytical 2-bone Inverse Kinematics solver in rig-space (y-down, clockwise +deg).
+ * Solves root and mid joint angles so the effector reaches (targetX, targetY).
+ */
+export function solveTwoBoneIkDeg(
+  rootPos: { x: number; y: number },
+  l1: number,
+  l2: number,
+  targetX: number,
+  targetY: number,
+  bendSign: 1 | -1 = 1
+): { rootDeg: number; midDeg: number } {
+  const dx = targetX - rootPos.x;
+  const dy = targetY - rootPos.y;
+  const len1 = Math.max(1, l1);
+  const len2 = Math.max(1, l2);
+  const dist = Math.min(len1 + len2 - 0.01, Math.max(Math.abs(len1 - len2) + 0.01, Math.hypot(dx, dy)));
+  const baseAngle = Math.atan2(dy, dx);
+  const cosA = Math.max(-1, Math.min(1, (len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist)));
+  const cosB = Math.max(-1, Math.min(1, (len1 * len1 + len2 * len2 - dist * dist) / (2 * len1 * len2)));
+  const a = Math.acos(cosA);
+  const b = Math.acos(cosB);
+  const rootRad = baseAngle - bendSign * a - Math.PI / 2;
+  const midRad = bendSign * (Math.PI - b);
+  return {
+    rootDeg: (rootRad * 180) / Math.PI,
+    midDeg: (midRad * 180) / Math.PI,
+  };
+}
+
 export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBuildOptions = {}): StageLayer[] {
   const def = withRigColors(defRaw, raw);
   const o = {
@@ -532,6 +653,22 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
   if (o.dimension === '3d') return [stageLayerSchema.parse(anchor)];
 
   const baseAngles = evaluateRigJointAngles(def, { poseId: o.poseId, jointAngles: o.jointAngles }, 0);
+  // Apply declarative 2-bone IK chains when present on the rig definition
+  if (def.ikChains && def.ikChains.length > 0) {
+    const preFk = rigForwardKinematics(def, baseAngles);
+    for (const chain of def.ikChains) {
+      const rootJoint = def.joints.find((j) => j.id === chain.rootJointId);
+      const midJoint = def.joints.find((j) => j.id === chain.midJointId);
+      const effJoint = chain.effectorJointId ? def.joints.find((j) => j.id === chain.effectorJointId) : undefined;
+      if (!rootJoint || !midJoint) continue;
+      const rootPos = preFk[rootJoint.id] ?? { x: rootJoint.restX, y: rootJoint.restY };
+      const l1 = Math.hypot(midJoint.restX, midJoint.restY);
+      const l2 = effJoint ? Math.hypot(effJoint.restX, effJoint.restY) : l1 * 0.9;
+      const solved = solveTwoBoneIkDeg(rootPos, l1, l2, chain.targetX, chain.targetY, chain.bendSign);
+      if (o.jointAngles[rootJoint.id] === undefined) baseAngles[rootJoint.id] = solved.rootDeg;
+      if (o.jointAngles[midJoint.id] === undefined) baseAngles[midJoint.id] = solved.midDeg;
+    }
+  }
   const fk = rigForwardKinematics(def, baseAngles);
   const stageAspect = raw.aspectRatio ? aspectRatioValue(raw.aspectRatio) : 1;
   // Rig units are square pixels anchored to the rig's width, not equal stage percentages.
@@ -542,6 +679,14 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
     return `${prefix}-j-${jointId}`;
   };
   const layers: LayerInput[] = [anchor];
+  const squashCfg = raw.squashStretch ?? def.squashStretch;
+  if (squashCfg?.enabled) {
+    const amp = squashCfg.intensity ?? 0.16;
+    const freq = squashCfg.freqHz ?? 1.2;
+    anchor.motionModifiers = [
+      { id: `${prefix}-squash-scale`, kind: 'pulse', channel: 'scale', amplitude: amp, frequencyHz: freq, phaseDeg: 0, seed: 19 },
+    ];
+  }
 
   for (const joint of def.joints) {
     if (!joint.parentId) continue;
@@ -549,11 +694,20 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
     const pos = toStage(node.x, node.y);
     const clip = def.clips.find((c) => c.id === o.clipId);
     const hasClipTrack = Boolean(clip?.tracks.some((t) => t.jointId === joint.id));
+    const springCfg = def.springBones?.find((s) => s.jointId === joint.id);
     const keyframes = hasClipTrack && clip
       ? Array.from({ length: Math.max(2, Math.round(clip.durationSec / 0.15) + 1) }, (_, i) => {
           const t = Math.min(clip.durationSec, i * 0.15);
           const deg = (joint.restRotDeg ?? 0) + evaluateRigJointAngles(def, { poseId: o.poseId, clipId: o.clipId, jointAngles: o.jointAngles }, t)[joint.id];
           return { id: `${prefix}-j-${joint.id}-k${i}`, timeSec: Number(t.toFixed(2)), channel: 'rotationDeg' as const, value: Number(deg.toFixed(2)), easing: 'easeInOut' as const };
+        })
+      : springCfg
+      ? Array.from({ length: 9 }, (_, i) => {
+          const t = Number((i * 0.25).toFixed(2));
+          const decay = Math.exp(-springCfg.damping * t * 1.4);
+          const osc = Math.sin(t * (2.5 + springCfg.stiffness * 6)) * springCfg.ampDeg * decay;
+          const deg = (joint.restRotDeg ?? 0) + (baseAngles[joint.id] ?? 0) + osc + springCfg.gravity * 4;
+          return { id: `${prefix}-j-${joint.id}-sp${i}`, timeSec: t, channel: 'rotationDeg' as const, value: Number(deg.toFixed(2)), easing: 'easeInOut' as const };
         })
       : undefined;
     layers.push(vec({
@@ -590,11 +744,14 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
       ...(part.id === 'shadow' ? { opacity: 0.16 } : {}),
       ...(part.id === 'shinePart' ? { opacity: 0.95 } : {}),
       ...(part.id === 'blushPart' ? { opacity: 0.55 } : {}),
-      ...(part.id === 'eyesPart' ? { motionKeyframes: [1.4, 3.9].flatMap((t, i) => ([
-        { id: `${prefix}-blink${i}a`, timeSec: t, channel: 'scale' as const, value: 1, easing: 'easeInOut' as const },
-        { id: `${prefix}-blink${i}b`, timeSec: t + 0.09, channel: 'scale' as const, value: 0.12, easing: 'easeInOut' as const },
-        { id: `${prefix}-blink${i}c`, timeSec: t + 0.18, channel: 'scale' as const, value: 1, easing: 'easeInOut' as const },
+      ...(part.id === (def.faceRig?.eyePartId ?? 'eyesPart') ? { motionKeyframes: [1.4, 1.4 + (def.faceRig?.blinkIntervalSec ?? 2.5)].flatMap((t, i) => ([
+        { id: `${prefix}-blink${i}a`, timeSec: Number(t.toFixed(2)), channel: 'scale' as const, value: 1, easing: 'easeInOut' as const },
+        { id: `${prefix}-blink${i}b`, timeSec: Number((t + 0.09).toFixed(2)), channel: 'scale' as const, value: 0.12, easing: 'easeInOut' as const },
+        { id: `${prefix}-blink${i}c`, timeSec: Number((t + 0.18).toFixed(2)), channel: 'scale' as const, value: 1, easing: 'easeInOut' as const },
       ])) } : {}),
+      ...(part.id === (def.faceRig?.mouthPartId ?? 'mouthPart') && def.faceRig?.audioLipSync ? { motionModifiers: [
+        { id: `${prefix}-lipsync`, kind: 'pulse', channel: 'scale', amplitude: 0.16, frequencyHz: 3.4, phaseDeg: 0, seed: 29 },
+      ] } : {}),
       ...(isBodyBlob ? { motionModifiers: [
         { id: `${prefix}-breathe`, kind: 'pulse', channel: 'scale', amplitude: 0.022, frequencyHz: 0.22, phaseDeg: 0, seed: 7 },
         { id: `${prefix}-bob`, kind: 'oscillate', channel: 'y', amplitude: 0.7, frequencyHz: 0.22, phaseDeg: 0, seed: 11 },

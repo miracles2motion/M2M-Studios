@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_RIGS, buildRigLayers, evaluateRigJointAngles, rigForwardKinematics, sampleClipDeg, validateRigDefinition } from '../ai/rigLibrary';
+import { BUILTIN_RIGS, buildRigLayers, evaluateRigJointAngles, rigForwardKinematics, sampleClipDeg, solveTwoBoneIkDeg, validateRigDefinition } from '../ai/rigLibrary';
 import { applyStudioEdits } from '../ai/studioEdits';
 import { dealBriefMascot, draftCreativeBrief } from '../ai/creativeBrief';
 import { scoreLaunchTraits } from '../ai/launchTraits';
@@ -216,5 +216,26 @@ describe('Desk lamp silhouette (export 11: the folded blob)', () => {
     const fk = rigForwardKinematics(arm, evaluateRigJointAngles(arm, { poseId: 'rest' }, 0));
     const xs = Object.values(fk).map((node) => node.x);
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(15); // not a straight pole
+  });
+
+  it('supports data-driven 2-bone IK, springBones, faceRig, squashStretch, and new archetypes', () => {
+    const ik = solveTwoBoneIkDeg({ x: 0, y: 0 }, 24, 22, 26, 20, 1);
+    expect(Number.isFinite(ik.rootDeg)).toBe(true);
+    expect(Number.isFinite(ik.midDeg)).toBe(true);
+
+    const mecha = BUILTIN_RIGS.find((r) => r.id === 'mecha-bot')!;
+    const humanoid = BUILTIN_RIGS.find((r) => r.id === 'humanoid-editorial')!;
+    expect(mecha).toBeDefined();
+    expect(humanoid).toBeDefined();
+
+    const mechaLayers = buildRigLayers('beat-1', mecha, { dimension: '2d' });
+    const anchor = mechaLayers.find((l) => l.kind === 'rig_anchor')!;
+    expect(anchor.motionModifiers.some((m) => m.id.endsWith('-squash-scale'))).toBe(true);
+    const antennaJoint = mechaLayers.find((l) => l.rigJointId === 'antenna')!;
+    expect(antennaJoint.motionKeyframes.length).toBeGreaterThan(4); // springBones generated keyframes
+
+    const humanoidLayers = buildRigLayers('beat-1', humanoid, { dimension: '2d', clipId: 'walk' });
+    const mouth = humanoidLayers.find((l) => l.rigPartId === 'mouthPart')!;
+    expect(mouth.motionModifiers.some((m) => m.id.endsWith('-lipsync'))).toBe(true);
   });
 });

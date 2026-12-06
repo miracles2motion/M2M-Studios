@@ -377,6 +377,37 @@ export const rigClipSchema = z.object({
 });
 export type RigClip = z.infer<typeof rigClipSchema>;
 
+export const rigIkChainSchema = z.object({
+  id: z.string().min(1).max(40),
+  rootJointId: z.string().min(1).max(40),
+  midJointId: z.string().min(1).max(40),
+  effectorJointId: z.string().min(1).max(40).optional(),
+  targetX: z.number().min(-200).max(200),
+  targetY: z.number().min(-200).max(200),
+  bendSign: z.union([z.literal(1), z.literal(-1)]).default(1),
+});
+
+export const rigSpringBoneSchema = z.object({
+  jointId: z.string().min(1).max(40),
+  stiffness: z.number().min(0.05).max(1).default(0.45),
+  damping: z.number().min(0.05).max(1).default(0.35),
+  gravity: z.number().min(-1).max(1).default(0.2),
+  ampDeg: z.number().min(1).max(45).default(14),
+});
+
+export const rigFaceSchema = z.object({
+  eyePartId: z.string().max(40).default('eyesPart'),
+  mouthPartId: z.string().max(40).default('mouthPart'),
+  blinkIntervalSec: z.number().min(1).max(10).default(2.6),
+  audioLipSync: z.boolean().default(true),
+});
+
+export const rigSquashStretchSchema = z.object({
+  enabled: z.boolean().default(false),
+  intensity: z.number().min(0).max(0.8).default(0.16),
+  freqHz: z.number().min(0.2).max(6).default(1.2),
+});
+
 export const rigDefinitionSchema = z.object({
   id: z.string().min(1).max(60),
   name: z.string().min(1).max(80),
@@ -385,6 +416,10 @@ export const rigDefinitionSchema = z.object({
   parts: z.array(rigPartSchema).min(1).max(64),
   poses: z.array(rigPoseSchema).max(32).default([]),
   clips: z.array(rigClipSchema).max(32).default([]),
+  ikChains: z.array(rigIkChainSchema).max(8).default([]),
+  springBones: z.array(rigSpringBoneSchema).max(12).default([]),
+  faceRig: rigFaceSchema.optional(),
+  squashStretch: rigSquashStretchSchema.optional(),
   body: z.string().max(16).default('#B7A6F5'),
   belly: z.string().max(16).default('#EFE9FF'),
   accent: z.string().max(16).default('#FF9FB2'),
@@ -403,6 +438,7 @@ export const rigInstanceSchema = z.object({
   poseId: z.string().max(60).optional(),
   clipId: z.string().max(60).optional(),
   jointAngles: z.record(z.number().min(-360).max(360)).default({}),
+  squashStretch: rigSquashStretchSchema.optional(),
   jointAngles3d: z.record(z.object({
     x: z.number().min(-360).max(360).default(0),
     y: z.number().min(-360).max(360).default(0),

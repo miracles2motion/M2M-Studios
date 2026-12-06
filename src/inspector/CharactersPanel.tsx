@@ -15,6 +15,8 @@ import type { MotionDoc, RigDefinition } from '../types/motionDoc';
 
 const FAMILY_ICONS: Record<string, React.ReactNode> = {
   'soft-character': <PersonStanding size={14} />,
+  'humanoid-editorial': <PersonStanding size={14} />,
+  'mecha-bot': <Bot size={14} />,
   'desk-lamp': <Lamp size={14} />,
   'robot-arm': <Bot size={14} />,
   quadruped: <Cat size={14} />,
@@ -33,6 +35,7 @@ export const CharactersPanel: React.FC = () => {
   const [clipId, setClipId] = useState<string>('');
   const [jointAngles, setJointAngles] = useState<Record<string, number>>({});
   const [colors, setColors] = useState({ body: '', belly: '', accent: '', ink: '' });
+  const [squashEnabled, setSquashEnabled] = useState(true);
   const [status, setStatus] = useState('');
 
   const doc = activeProject?.doc;
@@ -66,7 +69,7 @@ export const CharactersPanel: React.FC = () => {
     commit(`Stamped ${family.name} (${dimension.toUpperCase()}) on ${beat.displayName || beat.id}`, (current) => {
       const next = structuredClone(current);
       const target = next.beats.find((b) => b.id === beat.id)!;
-      const generated = buildRigLayers(beat.id, def, { dimension, poseId: poseId || undefined, clipId: clipId || undefined, jointAngles, aspectRatio: activeProject.doc.format.aspectRatio });
+      const generated = buildRigLayers(beat.id, def, { dimension, poseId: poseId || undefined, clipId: clipId || undefined, jointAngles, aspectRatio: activeProject.doc.format.aspectRatio, squashStretch: squashEnabled ? { enabled: true, intensity: def.squashStretch?.intensity ?? 0.12, freqHz: def.squashStretch?.freqHz ?? 1.2 } : { enabled: false } });
       target.layers = [...target.layers.filter((l) => l.groupId !== `rig:${family.id}`), ...generated];
       return next;
     }, `${beat.id}-rig-${family.id}-root`);
@@ -131,6 +134,12 @@ export const CharactersPanel: React.FC = () => {
               </label>
             ))}
           </div>
+        )}
+        {family && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', fontSize: '11px' }}>
+            <input type="checkbox" checked={squashEnabled} onChange={(e) => setSquashEnabled(e.target.checked)} />
+            <span>Squash &amp; Stretch + Spring Secondary Motion</span>
+          </label>
         )}
         <button type="button" className="m2m-btn m2m-btn-primary" onClick={stamp} style={{ marginTop: '10px', width: '100%' }}>
           <Stamp size={13} /> Stamp on “{beat.displayName || beat.id}”
