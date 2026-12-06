@@ -418,7 +418,7 @@ export interface StudioState {
   // Desktop rails + Mobile pocket studio sheet state
   desktopLeftTab: 'add' | 'placeholders' | 'assets' | 'properties' | 'look' | 'camera' | 'format' | 'director' | 'characters';
   inspectorTab: 'properties' | 'look' | 'camera' | 'format';
-  mobileActiveTab: 'add' | 'placeholders' | 'properties' | 'beats' | 'director' | 'characters' | 'look' | 'camera' | 'format';
+  mobileActiveTab: 'add' | 'placeholders' | 'assets' | 'properties' | 'beats' | 'director' | 'characters' | 'look' | 'camera' | 'format';
   mobileSheetSnap: 'peek' | 'half' | 'full';
 
   // Modals & Global Brand Profile

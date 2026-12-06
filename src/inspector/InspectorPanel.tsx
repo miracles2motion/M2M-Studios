@@ -1580,7 +1580,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                         ? (selectedLayer.glbDataUrl ? 'Using a human-uploaded GLB. Procedural primitives and swarms remain fully editable.' : 'Upload a self-contained GLB supplied by a human.')
                         : selectedLayer.assembly3d === 'VoxelSwarm3D'
                         ? 'A deterministic, instanced voxel swarm. Formation, count, palette, target and progress are editable and render in stage and export.'
-                        : 'A deterministic procedural 3D primitive. Shape, material, surface, decals and transforms are editable and render in stage and export.'}
+                        : selectedLayer.assembly3d === 'Group3D'
+                        ? `Multi-part 3D assembly (${selectedLayer.parts3d?.length ?? 0} procedural parts + radial/oscillate animation). Edit part colors, glow, and motion below.`
+                        : selectedLayer.assembly3d === 'ShaderStage3D'
+                        ? 'GLSL ShaderStage3D surface synced to stage time and audio.'
+                        : `Procedural ${selectedLayer.assembly3d ?? '3D'} object. Material, surface, and 3D transforms are editable and render in stage and export.`}
                     </p>
                     {selectedLayer.assembly3d === 'CustomGlb' && <>
                     <input
@@ -1669,6 +1673,77 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                         <div><label className="m2m-label">Formation Progress · {Math.round(selectedLayer.formationProgress * 100)}%</label><input aria-label="Formation progress" type="range" min={0} max={1} step={0.01} value={selectedLayer.formationProgress} onChange={(e) => updateSelectedLayer('Adjusted swarm formation progress', { formationProgress: Number(e.target.value) })} style={{ width: '100%' }} /></div>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>{[0, 1].map((index) => <div key={index}><label className="m2m-label">Palette {index + 1}</label><input aria-label={`Swarm palette ${index + 1}`} type="color" value={selectedLayer.particlePalette[index] ?? selectedLayer.particlePalette[0] ?? DEFAULT_VOXEL_PARTICLE_PALETTE[0]} onChange={(e) => { const particlePalette = [...selectedLayer.particlePalette]; particlePalette[index] = e.target.value; updateSelectedLayer('Changed swarm palette', { particlePalette }); }} style={{ width: '100%', height: '30px', border: 'none', borderRadius: '6px' }} /></div>)}</div>
                       </>}
+                      {selectedLayer.assembly3d === 'ShaderStage3D' && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}>
+                          <span className="m2m-label">GLSL SHADER STAGE</span>
+                          <div>
+                            <label className="m2m-label">Shader Preset</label>
+                            <select className="m2m-select" value={selectedLayer.shaderPreset ?? 'liquidChrome'} onChange={(e) => updateSelectedLayer('Changed 3D shader preset', { shaderPreset: e.target.value as typeof selectedLayer.shaderPreset })}>
+                              {(['liquidChrome', 'liquidGlass', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon', 'custom'] as const).map((p) => (
+                                <option key={p} value={p}>{p}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                            <div>
+                              <label className="m2m-label">Intensity · {(selectedLayer.shaderIntensity ?? 1).toFixed(2)}</label>
+                              <input type="range" min={0} max={2} step={0.05} value={selectedLayer.shaderIntensity ?? 1} onChange={(e) => updateSelectedLayer('Adjusted shader intensity', { shaderIntensity: Number(e.target.value) })} style={{ width: '100%' }} />
+                            </div>
+                            <div>
+                              <label className="m2m-label">Speed · {(selectedLayer.shaderSpeed ?? 1).toFixed(2)}</label>
+                              <input type="range" min={0} max={3} step={0.05} value={selectedLayer.shaderSpeed ?? 1} onChange={(e) => updateSelectedLayer('Adjusted shader speed', { shaderSpeed: Number(e.target.value) })} style={{ width: '100%' }} />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      {selectedLayer.assembly3d === 'Group3D' && selectedLayer.parts3d && selectedLayer.parts3d.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}>
+                          <span className="m2m-label">3D ASSEMBLY PARTS ({selectedLayer.parts3d.length})</span>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto' }}>
+                            {selectedLayer.parts3d.map((part, pIdx) => (
+                              <div key={part.id} style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '6px 8px', background: 'var(--m2m-bg-panel)', borderRadius: '6px', border: '1px solid var(--m2m-border-subtle)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                  <span style={{ fontSize: '11px', fontWeight: 600 }}>{part.id}</span>
+                                  <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
+                                    {part.kind}{part.primitiveShape ? ` · ${part.primitiveShape}` : ''}{part.radialArray ? ` ×${part.radialArray.count}` : ''}
+                                  </span>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '42px 1fr', gap: '8px', alignItems: 'center' }}>
+                                  <input
+                                    type="color"
+                                    aria-label={`Part ${part.id} color`}
+                                    value={part.primitiveColor ?? DEFAULT_FACE_DECAL_COLOR}
+                                    onChange={(e) => {
+                                      const nextParts = selectedLayer.parts3d!.map((p, i) => (i === pIdx ? { ...p, primitiveColor: e.target.value } : p));
+                                      updateSelectedLayer(`Changed ${part.id} color`, { parts3d: nextParts });
+                                    }}
+                                    style={{ width: '100%', height: '24px', border: 'none', borderRadius: '4px' }}
+                                  />
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                    <span style={{ fontSize: '10px', color: 'var(--m2m-text-secondary)' }}>
+                                      Glow {(part.emissiveIntensity ?? 0).toFixed(2)}
+                                      {part.oscillate ? ` · Oscillate ${part.oscillate.speed ?? 1}Hz` : ''}
+                                      {part.spinSpeed ? ' · Spin' : ''}
+                                    </span>
+                                    <input
+                                      type="range"
+                                      min={0}
+                                      max={2}
+                                      step={0.05}
+                                      value={part.emissiveIntensity ?? 0}
+                                      onChange={(e) => {
+                                        const nextParts = selectedLayer.parts3d!.map((p, i) => (i === pIdx ? { ...p, emissiveIntensity: Number(e.target.value) } : p));
+                                        updateSelectedLayer(`Adjusted ${part.id} glow`, { parts3d: nextParts });
+                                      }}
+                                      style={{ width: '100%' }}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </>}
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
@@ -1688,7 +1763,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                             max={control.max}
                             step={control.step}
                             value={control.val}
-                            onChange={(e) => updateSelectedLayer(`Adjusted uploaded GLB ${control.key}`, { [control.key]: Number(e.target.value) })}
+                            onChange={(e) => updateSelectedLayer(`Adjusted 3D ${control.key}`, { [control.key]: Number(e.target.value) })}
                             style={{ width: '100%' }}
                           />
                         </div>

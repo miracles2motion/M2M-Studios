@@ -11,6 +11,7 @@ import {
   Grid,
   Layers,
   Lock,
+  Maximize2,
   Minimize2,
   Pause,
   Play,
@@ -1668,7 +1669,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const stageWellRef = useRef<HTMLDivElement | null>(null);
   const stageCanvasRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 340, h: 604 });
+  const [fullscreenPreview, setFullscreenPreview] = useState(false);
   const [snapGuides, setSnapGuides] = useState<{ x50: boolean; y50: boolean }>({ x50: false, y50: false });
+
+  useEffect(() => {
+    if (!fullscreenPreview) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullscreenPreview(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fullscreenPreview]);
   const [gpuMs, setGpuMs] = useState<number | null>(null);
   const orbitDragRef = useRef<{
     startX: number;
@@ -2208,10 +2219,22 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
-        position: 'relative',
+        position: fullscreenPreview ? 'fixed' : 'relative',
+        ...(fullscreenPreview ? { inset: 0, zIndex: 120 } : {}),
         userSelect: 'none',
       }}
     >
+      {fullscreenPreview && (
+        <button
+          type="button"
+          className="m2m-btn m2m-btn-primary"
+          onClick={() => setFullscreenPreview(false)}
+          style={{ position: 'absolute', top: '12px', right: '14px', zIndex: 130, boxShadow: 'var(--m2m-shadow-lg)' }}
+          title="Exit Fullscreen Preview (Esc)"
+        >
+          <Minimize2 size={13} /> Exit Preview
+        </button>
+      )}
       {compact && <button type="button" className="m2m-btn" aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))} style={{ position: 'absolute', bottom: '44px', left: '8px', zIndex: 35, width: '42px', height: '42px', minWidth: '42px', padding: 0, borderRadius: '50%', background: 'var(--m2m-bg-panel)', border: '1px solid var(--m2m-border-strong)', boxShadow: 'var(--m2m-shadow-lg)' }}><Layers size={21} strokeWidth={2.3} /></button>}
 
       {/* Top Non-Overlapping Stage Selection & Guides Bar */}
@@ -2625,6 +2648,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             height: `${stageSize.h}px`,
             borderRadius: compact ? '10px' : '14px',
             boxShadow: 'var(--m2m-stage-frame-shadow)',
+            background: palette.bgGradient,
+            isolation: 'isolate',
             overflow: 'hidden',
             perspective: '1100px',
             touchAction: 'none',
@@ -3488,6 +3513,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               Beat {beatIndex + 1}/{doc.beats.length}
             </span>
           )}
+
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            style={{ height: '26px', padding: '0 7px' }}
+            onClick={() => setFullscreenPreview((v) => !v)}
+            title={fullscreenPreview ? 'Exit Fullscreen Preview (Esc)' : 'Fullscreen Canvas Preview'}
+            aria-label={fullscreenPreview ? 'Exit Fullscreen Preview' : 'Fullscreen Canvas Preview'}
+          >
+            {fullscreenPreview ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+          </button>
         </div>
       </div>
     </div>

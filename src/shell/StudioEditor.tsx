@@ -297,15 +297,17 @@ export const StudioEditor: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexShrink: 0 }}>
             <button
               type="button"
-              className={`m2m-btn ${proMode ? 'm2m-btn-ghost' : 'm2m-btn-primary'}`}
+              className={`m2m-btn ${proMode ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
               style={{ padding: '5px 8px', fontSize: '11px' }}
               onClick={() => {
                 const next = !proMode;
                 setProMode(next);
+                setTimelineCollapsed(!next);
+                if (!next) setDesktopLeftTab('add');
               }}
-              title="Switch between Calm Create Mode and Full Pro Inspector"
+              title={proMode ? 'Pro Mode (Full Timeline & Inspector) — click for Calm Create Mode' : 'Create Mode (Calm Canvas Focus) — click for Full Pro Mode'}
             >
-              {proMode ? 'Create Mode' : 'Pro Mode'}
+              {proMode ? 'Pro Mode' : 'Create Mode'}
             </button>
             <button
               type="button"
@@ -907,6 +909,8 @@ export const StudioEditor: React.FC = () => {
             >
               {[
                 { id: 'add' as const, label: '+ Add', icon: <Plus size={12} /> },
+                { id: 'placeholders' as const, label: 'Slots', icon: <ImageIcon size={12} /> },
+                { id: 'assets' as const, label: 'Assets', icon: <FolderOpen size={12} /> },
                 { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={12} /> },
                 { id: 'beats' as const, label: 'Beats', icon: <Film size={12} /> },
                 { id: 'director' as const, label: 'AI', icon: <Bot size={12} /> },
@@ -948,6 +952,8 @@ export const StudioEditor: React.FC = () => {
 
             <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
               {mobileActiveTab === 'add' && <ComponentPalette />}
+              {mobileActiveTab === 'placeholders' && <PlaceholdersPanel />}
+              {mobileActiveTab === 'assets' && <ProjectAssetsPanel />}
               {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" />}
               {mobileActiveTab === 'beats' && <TimelineDock compact />}
               <div
@@ -1210,14 +1216,15 @@ export const StudioEditor: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '2px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '2px' }}>
             {[
               { id: 'add' as const, label: '+ Add', icon: <Plus size={13} /> },
               { id: 'placeholders' as const, label: 'Slots', icon: <ImageIcon size={13} /> },
+              { id: 'assets' as const, label: 'Assets', icon: <FolderOpen size={13} /> },
               { id: 'properties' as const, label: 'Props', icon: <SlidersHorizontal size={13} /> },
               { id: 'beats' as const, label: 'Beats', icon: <Film size={13} /> },
               { id: 'director' as const, label: 'Director', icon: <Bot size={13} /> },
-              { id: 'characters' as const, label: 'Chars', icon: <Bone size={13} /> },
+              { id: 'characters' as const, label: 'Rigs', icon: <Bone size={13} /> },
               { id: 'look' as const, label: 'Style', icon: <Palette size={13} /> },
               { id: 'camera' as const, label: 'Camera', icon: <Camera size={13} /> },
               { id: 'format' as const, label: 'Audio', icon: <Volume2 size={13} /> },
@@ -1260,6 +1267,7 @@ export const StudioEditor: React.FC = () => {
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: sheetContentVisible ? 'flex' : 'none', flexDirection: 'column' }}>
           {mobileActiveTab === 'add' && <ComponentPalette />}
           {mobileActiveTab === 'placeholders' && <PlaceholdersPanel />}
+          {mobileActiveTab === 'assets' && <ProjectAssetsPanel />}
           {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" />}
           {mobileActiveTab === 'beats' && <TimelineDock compact />}
           <div
