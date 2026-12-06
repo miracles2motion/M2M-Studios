@@ -46,8 +46,9 @@ import { TimelineDock } from '../timeline/TimelineDock';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { SHEET_PEEK_PX, clampSheetHeight, nearestSheetSnap, sheetSnapHeightPx } from './sheetSnap';
 import { triggerCommandPaletteOpen } from './CommandPaletteModal';
+import { createShareLink } from '../persist/shareService';
+import { ShareModal } from './ShareModal';
 import { BrandLogo } from './LlmGuideModal';
-import { encodeShareDoc } from './WatchPlayerPage';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 
 const ExportFlightModal = lazy(() =>
@@ -106,6 +107,7 @@ export const StudioEditor: React.FC = () => {
   const navigate = useNavigate();
   const viewportMode = useStudioViewportMode();
   const [layersDrawerOpen, setLayersDrawerOpen] = useState(false);
+  const [studioShareState, setStudioShareState] = useState<{ title: string; url: string; modeLabel: string } | null>(null);
   const [expandedLayerId, setExpandedLayerId] = useState<string | null>(null);
   const [draggedLayerId, setDraggedLayerId] = useState<string | null>(null);
   // Layout B overlay drawer: live drag height (px) while the owner drags the
@@ -386,15 +388,14 @@ export const StudioEditor: React.FC = () => {
               type="button"
               className="m2m-btn m2m-btn-ghost"
               style={{ padding: '5px 9px', fontSize: '11px' }}
-              onClick={() => {
-                const token = encodeShareDoc(activeProject.doc);
-                const url = token.length <= 12000
-                  ? `${window.location.origin}/watch/${activeProject.id}?doc=${token}`
-                  : `${window.location.origin}/watch/${activeProject.id}`;
-                void navigator.clipboard?.writeText(url).catch(() => undefined);
-                navigate(`/watch/${activeProject.id}${token.length <= 12000 ? `?doc=${token}` : ''}`);
+              onClick={async () => {
+                const res = await createShareLink(activeProject.doc, { projectId: activeProject.id });
+                const modeLabel =
+                  res.mode === 'cloudflare-short' ? (res.cached ? 'Short Link (Cached)' : 'Cloudflare Short Link')
+                  : 'Compressed Link';
+                setStudioShareState({ title: activeProject.doc.title, url: res.url, modeLabel });
               }}
-              title="Open & copy shareable Watch Link"
+              title="Share Watch Link"
             >
               Share
             </button>
@@ -1297,6 +1298,15 @@ export const StudioEditor: React.FC = () => {
       })()}
 
       <ProviderSettingsModal />
+      {studioShareState && (
+        <ShareModal
+          isOpen={true}
+          onClose={() => setStudioShareState(null)}
+          title={studioShareState.title}
+          url={studioShareState.url}
+          modeLabel={studioShareState.modeLabel}
+        />
+      )}
       {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
     </div>
   );

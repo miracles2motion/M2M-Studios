@@ -30,6 +30,7 @@ import {
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { BrandSetupModal } from './BrandSetupModal';
 import { BrandLogo } from './LlmGuideModal';
+import { ShareModal } from './ShareModal';
 import { TrashBinSection } from './SettingsScreen';
 
 export type HubTabId = 'projects' | 'templates';
@@ -44,7 +45,7 @@ export const ProjectsHub: React.FC = () => {
   const visibleTemplates = templateSection === 'curated' ? CURATED_GALLERY_TEMPLATES : LABS_AND_FIXTURE_TEMPLATES;
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [isSwiping, setIsSwiping] = useState(false);
-  const [sharedFeedbackId, setSharedFeedbackId] = useState<string | null>(null);
+  const [shareModalState, setShareModalState] = useState<{ title: string; url: string; modeLabel: string } | null>(null);
 
   const [isFabOpen, setIsFabOpen] = useState(false);
   const [showInlineTrash, setShowInlineTrash] = useState(false);
@@ -173,17 +174,13 @@ export const ProjectsHub: React.FC = () => {
     triggerJsonDownload(`${slug || 'm2m-film'}.project.json`, content);
   };
 
-  const handleShareDoc = async (key: string, doc: ProjectRecord['doc'], templateId?: string, projectId?: string) => {
+  const handleShareDoc = async (_key: string, doc: ProjectRecord['doc'], templateId?: string, projectId?: string) => {
     const res = await createShareLink(doc, { templateId, projectId });
-    try {
-      await navigator.clipboard.writeText(res.url);
-    } catch {
-      // Clipboard fallback skipped in non-secure contexts
-    }
-    setSharedFeedbackId(key);
-    window.setTimeout(() => {
-      setSharedFeedbackId((prev) => (prev === key ? null : prev));
-    }, 2200);
+    const modeLabel =
+      res.mode === 'template' ? 'Template Link'
+      : res.mode === 'cloudflare-short' ? (res.cached ? 'Short Link (Cached)' : 'Cloudflare Short Link')
+      : 'Compressed Link';
+    setShareModalState({ title: doc.title, url: res.url, modeLabel });
   };
 
   const handleConfirmMoveToTrash = async () => {
@@ -748,11 +745,10 @@ export const ProjectsHub: React.FC = () => {
                           type="button"
                           className="m2m-btn"
                           onClick={() => void handleShareDoc(proj.id, proj.doc, undefined, proj.id)}
-                          title="Copy Share Link (Cloudflare short link when configured, else compressed URL)"
+                          title="Share Project"
                           aria-label={`Share ${proj.doc.title}`}
                         >
                           <Share2 size={14} />
-                          {sharedFeedbackId === proj.id ? ' Copied' : ''}
                         </button>
 
                         <button
@@ -912,11 +908,10 @@ export const ProjectsHub: React.FC = () => {
                           type="button"
                           className="m2m-btn"
                           onClick={() => void handleShareDoc(`tpl:${tpl.id}`, tpl.doc, tpl.id)}
-                          title="Copy Template Share Link"
+                          title="Share Template"
                           aria-label={`Share ${tpl.doc.title}`}
                         >
                           <Share2 size={14} />
-                          {sharedFeedbackId === `tpl:${tpl.id}` ? ' Copied' : ''}
                         </button>
                         {isAlreadyClaimed && (
                               <span
@@ -967,11 +962,10 @@ export const ProjectsHub: React.FC = () => {
                           type="button"
                           className="m2m-btn"
                           onClick={() => void handleShareDoc(`tpl:${tpl.id}`, tpl.doc, tpl.id)}
-                          title="Copy Template Share Link"
+                          title="Share Template"
                           aria-label={`Share ${tpl.doc.title}`}
                         >
                           <Share2 size={14} />
-                          {sharedFeedbackId === `tpl:${tpl.id}` ? ' Copied' : ''}
                         </button>
                         {isAlreadyClaimed && (
                           <button
@@ -1101,6 +1095,16 @@ export const ProjectsHub: React.FC = () => {
           <Plus size={26} />
         </button>
       </div>
+
+      {shareModalState && (
+        <ShareModal
+          isOpen={true}
+          onClose={() => setShareModalState(null)}
+          title={shareModalState.title}
+          url={shareModalState.url}
+          modeLabel={shareModalState.modeLabel}
+        />
+      )}
 
       {/* ================= DOUBLE-CONFIRMATION MOVE TO TRASH MODAL ================= */}
       {pendingDeleteState && (
