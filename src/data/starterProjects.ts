@@ -9,7 +9,6 @@ import { isRetiredAsset } from '../ops/creationPolicy';
 import { ALIEN_3D_TEMPLATES } from './alien3dTemplates';
 import { NEXT_GEN_SHOWCASE_TEMPLATES } from './nextGenShowcaseTemplates';
 import { createSingularityShowcaseTemplate } from './singularityShowcaseTemplate';
-import { FAMILY_SHOWCASE_IDS, FAMILY_SHOWCASE_TEMPLATES } from './familyShowcaseTemplates';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
   return fitDocToSafeZone(motionDocSchema.parse(raw), {
@@ -2604,7 +2603,7 @@ const CURATED_STARTER_TEMPLATES: StarterTemplate[] = [
  * Registry: curated films and labs, then the Alien-3D test fixtures and the next-gen showcase templates.
  * The gallery (GALLERY_TEMPLATES) filters this list, so every entry here is shown to owners.
  */
-export const STARTER_TEMPLATES: StarterTemplate[] = [...FAMILY_SHOWCASE_TEMPLATES, ...CURATED_STARTER_TEMPLATES, ...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES];
+export const STARTER_TEMPLATES: StarterTemplate[] = [...CURATED_STARTER_TEMPLATES, ...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES];
 
 /**
  * Test fixtures (Alien-3D and the next-gen showcase): they show capabilities, not finished six-beat films.
@@ -2740,7 +2739,7 @@ const LAB_AND_VECTOR_SHOWCASE_IDS = new Set([
   'm2-vector-data-orbit-1x1',
 ]);
 
-export const CURATED_GALLERY_TEMPLATES = AUTHORING_TEMPLATES.filter((template) => FAMILY_SHOWCASE_IDS.has(template.id));
+export const CURATED_GALLERY_TEMPLATES = AUTHORING_TEMPLATES.filter((template) => !LAB_AND_VECTOR_SHOWCASE_IDS.has(template.id));
 export const LABS_AND_FIXTURE_TEMPLATES = AUTHORING_TEMPLATES.filter((template) => LAB_AND_VECTOR_SHOWCASE_IDS.has(template.id));
 
 export function createBlankProjectRecord(): ProjectRecord {
