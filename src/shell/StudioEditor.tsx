@@ -515,8 +515,8 @@ export const StudioEditor: React.FC = () => {
               <div
                 style={{
                   position: 'absolute',
-                  top: '50px',
-                  left: '12px',
+                  bottom: '14px',
+                  left: '14px',
                   zIndex: 30,
                   display: 'flex',
                   gap: '6px',
