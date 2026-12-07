@@ -2970,7 +2970,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       position: 'absolute',
                       left: `${motionLayer.x + driftDx}%`,
                       top: `${motionLayer.y + driftDy}%`,
-                      width: `${isEditing && layer.kind === 'widget' ? Math.max(motionLayer.widthPct, 78) : motionLayer.widthPct}%`,
+                      width: `${
+                        layer.layerRole === 'background' && motionLayer.widthPct >= 95
+                          ? 102
+                          : isEditing && layer.kind === 'widget'
+                            ? Math.max(motionLayer.widthPct, 78)
+                            : motionLayer.widthPct
+                      }%`,
+                      minHeight: layer.layerRole === 'background' && motionLayer.widthPct >= 95 ? '102%' : undefined,
                       zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
                       transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(
                         1

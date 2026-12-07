@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createFoliageSSSMaterial } from './foliageSSS';
 import { createFresnelGlassMaterial } from './fresnelGlass';
-import type { Material3DPreset } from '../../types/motionDoc';
+import type { Material3DPreset, PbrOverrides } from '../../types/motionDoc';
 import { createToonMaterial } from './toon3d';
 
 let cachedStudioEnvTexture: THREE.DataTexture | null = null;
@@ -117,6 +117,7 @@ export interface MaterialBuildOptions {
   colorHex: string;
   roughnessOverride?: number;
   metalnessOverride?: number;
+  pbr?: PbrOverrides;
   rimTintHex?: string;
   opacity?: number;
   tipFade?: number;
@@ -152,6 +153,33 @@ function withOpacity<T extends THREE.Material>(material: T, opacity: number): T 
   return material;
 }
 
+function applyPbrOverridesAndDarkCalibration(
+  mat: THREE.MeshPhysicalMaterial,
+  baseColor: THREE.Color,
+  pbr?: PbrOverrides,
+): THREE.MeshPhysicalMaterial {
+  // Deep dark albedo contrast calibration: damp default white sheen & high ambient env lift on near-black colors (< 6% luma)
+  // so dark obsidian/chitin/anodized surfaces stay rich deep black instead of milky mid-grey plastic.
+  const luma = 0.2126 * baseColor.r + 0.7152 * baseColor.g + 0.0722 * baseColor.b;
+  if (luma < 0.06) {
+    if (pbr?.sheen === undefined) mat.sheen = Math.min(mat.sheen, 0.12);
+    if (pbr?.envMapIntensity === undefined) mat.envMapIntensity = Math.min(mat.envMapIntensity, 0.42);
+  }
+  if (!pbr) return mat;
+  if (pbr.roughness !== undefined) mat.roughness = pbr.roughness;
+  if (pbr.metalness !== undefined) mat.metalness = pbr.metalness;
+  if (pbr.clearcoat !== undefined) mat.clearcoat = pbr.clearcoat;
+  if (pbr.clearcoatRoughness !== undefined) mat.clearcoatRoughness = pbr.clearcoatRoughness;
+  if (pbr.sheen !== undefined) mat.sheen = pbr.sheen;
+  if (pbr.sheenColor !== undefined) mat.sheenColor.set(pbr.sheenColor);
+  if (pbr.sheenRoughness !== undefined) mat.sheenRoughness = pbr.sheenRoughness;
+  if (pbr.iridescence !== undefined) mat.iridescence = pbr.iridescence;
+  if (pbr.iridescenceIOR !== undefined) mat.iridescenceIOR = pbr.iridescenceIOR;
+  if (pbr.envMapIntensity !== undefined) mat.envMapIntensity = pbr.envMapIntensity;
+  if (pbr.specularIntensity !== undefined) mat.specularIntensity = pbr.specularIntensity;
+  return mat;
+}
+
 export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Material {
   const sil = opts.silhouetteState ?? 'normal';
   if (sil === 'flashNegative') {
@@ -175,9 +203,10 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
   const opacity = opts.opacity ?? 1;
   const useMicro = (opts.tier ?? 'balanced') !== 'low';
 
+  let built: THREE.Material;
   switch (opts.preset) {
     case 'pixarSoftClay':
-      return new THREE.MeshPhysicalMaterial({
+      built = new THREE.MeshPhysicalMaterial({
         color: baseColor,
         roughness: opts.roughnessOverride ?? 0.48,
         metalness: opts.metalnessOverride ?? 0.04,
@@ -192,9 +221,10 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         transparent: opacity < 1,
         opacity,
       });
+      break;
 
     case 'glossyVinylToy':
-      return new THREE.MeshPhysicalMaterial({
+      built = new THREE.MeshPhysicalMaterial({
         color: baseColor,
         roughness: opts.roughnessOverride ?? 0.16,
         metalness: opts.metalnessOverride ?? 0.06,
@@ -207,9 +237,10 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         transparent: opacity < 1,
         opacity,
       });
+      break;
 
     case 'brushedMetal':
-      return new THREE.MeshPhysicalMaterial({
+      built = new THREE.MeshPhysicalMaterial({
         color: baseColor,
         roughness: opts.roughnessOverride ?? 0.26,
         metalness: opts.metalnessOverride ?? 0.86,
@@ -222,10 +253,11 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         transparent: opacity < 1,
         opacity,
       });
+      break;
 
     case 'frostedGlass':
-      return new THREE.MeshPhysicalMaterial({
-        color: baseColor.lerp(new THREE.Color('#FFFFFF'), 0.45),
+      built = new THREE.MeshPhysicalMaterial({
+        color: baseColor.clone().lerp(new THREE.Color('#FFFFFF'), 0.45),
         roughness: opts.roughnessOverride ?? 0.18,
         metalness: 0.0,
         transmission: 0.72,
@@ -237,28 +269,33 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         transparent: true,
         opacity: Math.min(opacity, 0.86),
       });
+      break;
 
     case 'fresnelGlass':
-      return createFresnelGlassMaterial({
+      built = createFresnelGlassMaterial({
         colorHex: opts.colorHex,
         opacity,
         rimTintHex: opts.rimTintHex,
         tipFade: opts.tipFade,
         envMap,
       });
+      break;
 
     case 'foliageSSS':
-      return createFoliageSSSMaterial({ colorHex: opts.colorHex, opacity });
+      built = createFoliageSSSMaterial({ colorHex: opts.colorHex, opacity });
+      break;
 
     case 'toonCel':
     case 'toonInk':
-      return withOpacity(createToonMaterial(opts.colorHex), opacity);
+      built = withOpacity(createToonMaterial(opts.colorHex), opacity);
+      break;
 
     case 'anime':
-      return withOpacity(createToonMaterial(opts.colorHex, { rim: true, rimColor: opts.rimTintHex, rimStrength: 0.6 }), opacity);
+      built = withOpacity(createToonMaterial(opts.colorHex, { rim: true, rimColor: opts.rimTintHex, rimStrength: 0.6 }), opacity);
+      break;
 
     case 'mattePaperCraft':
-      return new THREE.MeshPhysicalMaterial({
+      built = new THREE.MeshPhysicalMaterial({
         color: baseColor,
         roughness: opts.roughnessOverride ?? 0.88,
         metalness: 0.0,
@@ -271,5 +308,9 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         transparent: opacity < 1,
         opacity,
       });
+      break;
   }
+  return built instanceof THREE.MeshPhysicalMaterial
+    ? applyPbrOverridesAndDarkCalibration(built, baseColor, opts.pbr)
+    : built;
 }

@@ -60,7 +60,7 @@ export function applyMaterialGraphToGroup(group: THREE.Object3D, graph: Material
   const values = evaluateMaterialGraph(graph, timeSec, bpm);
   group.traverse((object) => {
     const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh) return;
+    if (!mesh.isMesh || mesh.userData?.isolatedMaterial === true) return;
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const material of materials) {
       if (!(material instanceof THREE.MeshStandardMaterial)) continue;

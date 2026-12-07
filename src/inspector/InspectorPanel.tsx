@@ -2545,18 +2545,79 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
             <span className="m2m-label" style={{ marginTop: '4px' }}>
               STAGE MOOD & LIVE PROCEDURAL GROUND
             </span>
+            {Object.values(doc.locks ?? {}).some(Boolean) && (
+              <div style={{ padding: '8px 10px', borderRadius: 'var(--m2m-radius-sm)', background: 'var(--m2m-bg-inset)', border: '1px solid var(--m2m-border-accent)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
+                <span>This shared/imported project has locked style/stage properties.</span>
+                <button
+                  type="button"
+                  className="m2m-btn m2m-btn-primary"
+                  style={{ fontSize: '10.5px', padding: '3px 8px', whiteSpace: 'nowrap' }}
+                  onClick={() => mutateDoc('unlock_all', 'Unlocked all project locks', (d) => ({ ...d, locks: {} }))}
+                >
+                  Unlock All
+                </button>
+              </div>
+            )}
+            {doc.beats.some((b) => b.backgroundOverride?.enabled) && (
+              <div style={{ padding: '8px 10px', borderRadius: 'var(--m2m-radius-sm)', background: 'var(--m2m-bg-inset)', border: '1px solid var(--m2m-border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
+                <span style={{ color: 'var(--m2m-text-secondary)' }}>
+                  {doc.beats.filter((b) => b.backgroundOverride?.enabled).length} beat(s) have per-beat background overrides.
+                </span>
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  style={{ fontSize: '10.5px', padding: '3px 8px', whiteSpace: 'nowrap' }}
+                  onClick={() =>
+                    mutateDoc('clear_beat_bg_overrides', 'Synced all beats to global Stage background', (d) => ({
+                      ...d,
+                      beats: d.beats.map((b) =>
+                        b.backgroundOverride?.enabled
+                          ? { ...b, backgroundOverride: { ...b.backgroundOverride, enabled: false } }
+                          : b
+                      ),
+                    }))
+                  }
+                >
+                  Apply Global to All Beats
+                </button>
+              </div>
+            )}
+            {Boolean(doc.background.splatBackground) && (
+              <div style={{ padding: '8px 10px', borderRadius: 'var(--m2m-radius-sm)', background: 'var(--m2m-bg-inset)', border: '1px solid var(--m2m-border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
+                <span style={{ color: 'var(--m2m-text-secondary)' }}>3D Gaussian Splat background is active.</span>
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  style={{ fontSize: '10.5px', padding: '3px 8px', whiteSpace: 'nowrap' }}
+                  onClick={() =>
+                    mutateDoc('clear_splat_bg', 'Cleared 3D splat background', (d) => ({
+                      ...d,
+                      background: { ...d.background, splatBackground: undefined },
+                    }))
+                  }
+                >
+                  Clear 3D Splat
+                </button>
+              </div>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
               <div>
                 <label className="m2m-label">Stage Mood (WCAG AA)</label>
                 <select
                   className="m2m-select"
-                  value={doc.background.stageMood}
-                  onChange={(e) =>
-                    mutateDoc('change_stage_mood', `Changed stageMood to ${e.target.value}`, (d) => ({
+                  value={selectedBeat?.backgroundOverride?.enabled ? (selectedBeat.backgroundOverride.stageMood ?? doc.background.stageMood) : doc.background.stageMood}
+                  onChange={(e) => {
+                    const nextMood = e.target.value as StageMood;
+                    mutateDoc('change_stage_mood', `Changed stageMood to ${nextMood}`, (d) => ({
                       ...d,
-                      background: { ...d.background, stageMood: e.target.value as StageMood },
-                    }))
-                  }
+                      background: { ...d.background, stageMood: nextMood },
+                      beats: d.beats.map((b) =>
+                        b.id === selectedBeat?.id && b.backgroundOverride?.enabled
+                          ? { ...b, backgroundOverride: { ...b.backgroundOverride, stageMood: nextMood } }
+                          : b
+                      ),
+                    }));
+                  }}
                 >
                   {stageMoodSchema.options.map((m) => (
                     <option key={m} value={m}>
@@ -2570,7 +2631,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                 <label className="m2m-label">Ground Family</label>
                 <select
                   className="m2m-select"
-                  value={doc.background.family}
+                  value={selectedBeat?.backgroundOverride?.enabled ? (selectedBeat.backgroundOverride.family ?? doc.background.family) : doc.background.family}
                   onChange={(e) => {
                     const nextFamily = e.target.value as BackgroundFamily;
                     const firstPreset = BACKGROUND_PRESETS_BY_FAMILY[nextFamily]?.[0]?.id ?? 'swissHairlineGrid';
@@ -2579,7 +2640,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                       `Switched ground family to ${nextFamily} (${firstPreset})`,
                       (d) => ({
                         ...d,
-                        background: { ...d.background, family: nextFamily, preset: firstPreset },
+                        background: { ...d.background, family: nextFamily, preset: firstPreset, splatBackground: undefined },
+                        beats: d.beats.map((b) =>
+                          b.id === selectedBeat?.id && b.backgroundOverride?.enabled
+                            ? { ...b, backgroundOverride: { ...b.backgroundOverride, family: nextFamily, preset: firstPreset } }
+                            : b
+                        ),
                       })
                     );
                   }}
@@ -2597,7 +2663,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               <label className="m2m-label">Ground Preset ({familyPresets.length} in Family)</label>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                 {familyPresets.map((p) => {
-                  const active = doc.background.preset === p.id;
+                  const currentPreset = selectedBeat?.backgroundOverride?.enabled
+                    ? (selectedBeat.backgroundOverride.preset ?? doc.background.preset)
+                    : doc.background.preset;
+                  const active = currentPreset === p.id;
                   return (
                     <button
                       key={p.id}
@@ -2605,7 +2674,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                       onClick={() =>
                         mutateDoc('change_bg_preset', `Selected ground "${p.label}"`, (d) => ({
                           ...d,
-                          background: { ...d.background, preset: p.id as BackgroundPreset },
+                          background: { ...d.background, preset: p.id as BackgroundPreset, splatBackground: undefined },
+                          beats: d.beats.map((b) =>
+                            b.id === selectedBeat?.id && b.backgroundOverride?.enabled
+                              ? { ...b, backgroundOverride: { ...b.backgroundOverride, preset: p.id as BackgroundPreset } }
+                              : b
+                          ),
                         }))
                       }
                       style={{
@@ -2708,6 +2782,60 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               />
               iPod Flat Silhouette Mode (Pure White Hardware Hull on Obsidian Ground)
             </label>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+              <div>
+                <label className="m2m-label">3D Ground Floor Mode</label>
+                <select
+                  className="m2m-select"
+                  value={doc.background.floorMode ?? 'auto'}
+                  onChange={(e) => {
+                    const fm = e.target.value as 'auto' | 'none' | 'shadowCatcher' | 'reflectiveStudio';
+                    mutateDoc('change_floor_mode', `Set 3D floorMode to ${fm}`, (d) => ({
+                      ...d,
+                      background: {
+                        ...d.background,
+                        floorMode: fm,
+                        floorReflection: fm === 'reflectiveStudio' ? true : fm === 'none' || fm === 'shadowCatcher' ? false : d.background.floorReflection,
+                      },
+                    }));
+                  }}
+                >
+                  <option value="auto">Auto</option>
+                  <option value="shadowCatcher">Shadow Catcher (Seamless)</option>
+                  <option value="reflectiveStudio">Reflective Studio Horizon</option>
+                  <option value="none">None (No Floor Shadow)</option>
+                </select>
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                  <span style={{ color: 'var(--m2m-text-secondary)' }}>3D Bloom</span>
+                  <span className="m2m-mono">{Math.round((doc.background.postFx?.bloom ?? 0) * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={doc.background.postFx?.bloom ?? 0}
+                  onChange={(e) =>
+                    mutateDoc('change_postfx_bloom', 'Adjusted 3D bloom', (d) => ({
+                      ...d,
+                      background: {
+                        ...d.background,
+                        postFx: {
+                          vignette: d.background.postFx?.vignette ?? 0,
+                          grain: d.background.postFx?.grain ?? 0,
+                          ssao: d.background.postFx?.ssao ?? 0,
+                          bloom: Number(e.target.value),
+                        },
+                      },
+                    }))
+                  }
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
 
             <span className="m2m-label" style={{ marginTop: '4px' }}>
               YOUR BRAND PALETTE & WATERMARK

@@ -968,7 +968,8 @@ export function paintFullStageBackgroundToCanvas(
   }
 
   // 4. Optional Glossy Studio Floor Horizon Reflection
-  if (floorReflection) {
+  const showFloorSheen = floorReflection || doc.background.floorMode === 'reflectiveStudio';
+  if (showFloorSheen) {
     const floorTop = height * 0.76;
     const fg = ctx.createLinearGradient(0, height, 0, floorTop);
     fg.addColorStop(0, palette.isDarkStage ? 'rgba(255,255,255,0.065)' : 'rgba(11,13,20,0.055)');
@@ -1052,8 +1053,8 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
         }}
       />
 
-      {/* Subtle glossy studio floor horizon when floorReflection is toggled */}
-      {doc.background.floorReflection && (
+      {/* Subtle glossy studio floor horizon when floorReflection or reflectiveStudio floorMode is active */}
+      {(doc.background.floorReflection || doc.background.floorMode === 'reflectiveStudio') && (
         <div
           style={{
             position: 'absolute',

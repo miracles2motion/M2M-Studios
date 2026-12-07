@@ -72,7 +72,7 @@ import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
-import { ORBIT_RADIUS, computeStage3dBaseScale, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveLightingRig } from '../stage/three/sceneRig3d';
+import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, grainAlpha, grainOffsetPx, grainTileRgba, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
@@ -424,13 +424,7 @@ class OffscreenThreeExportRig {
       rimLight.position.set(-4.8, 2.8, -4.2);
       fgScene.add(rimLight);
 
-      const shadowFloor = new THREE.Mesh(
-        new THREE.PlaneGeometry(24, 24),
-        new THREE.ShadowMaterial({ opacity: 0.18 })
-      );
-      shadowFloor.rotation.x = -Math.PI / 2;
-      shadowFloor.position.y = -2.35;
-      shadowFloor.receiveShadow = true;
+      const shadowFloor = createShadowCatcherFloor(0.18);
       fgScene.add(shadowFloor);
 
       const layersGroup = new THREE.Group();
@@ -558,8 +552,13 @@ class OffscreenThreeExportRig {
     const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * ORBIT_RADIUS;
     const frustumHalfW = frustumHalfH * aspect;
 
-    this.shadowFloor.visible = [...model3dLayers, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) && silState === 'normal';
-    (this.shadowFloor.material as THREE.ShadowMaterial).opacity = palette.isDarkStage ? 0.16 : 0.13;
+    const floorMode = resolveEffectiveFloorMode(doc.background);
+    this.shadowFloor.visible =
+      floorMode !== 'none' &&
+      [...model3dLayers, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
+      silState === 'normal';
+    (this.shadowFloor.material as THREE.ShadowMaterial).opacity =
+      floorMode === 'reflectiveStudio' ? (palette.isDarkStage ? 0.22 : 0.18) : palette.isDarkStage ? 0.16 : 0.13;
     let minShadowBaseY = Infinity;
     let sumShadowX = 0;
     let shadowCount = 0;
@@ -726,7 +725,7 @@ class OffscreenThreeExportRig {
         shadowCount += 1;
       }
     }
-    if (rigLayers.length) this.shadowFloor.visible = shadowCount > 0;
+    if (rigLayers.length && floorMode !== 'none') this.shadowFloor.visible = shadowCount > 0;
 
     if (shadowCount > 0 && Number.isFinite(minShadowBaseY)) {
       this.shadowFloor.position.set(sumShadowX / shadowCount, minShadowBaseY, 0);

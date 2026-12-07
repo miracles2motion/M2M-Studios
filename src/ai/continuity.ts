@@ -65,6 +65,13 @@ export interface ContinuityGuard {
 /** Done/owner-approved beats are guarded against wholesale rebuild without explicit owner override words. */
 export function guardFinishedBeats(before: MotionDoc, after: MotionDoc, ledger: IntentLedger, userText: string): ContinuityGuard {
   if (REBUILD_OVERRIDE_PATTERN.test(userText)) return { blockedBeatIds: [], blockedBeatNames: [] };
+  // On a single-beat canvas where the owner explicitly commands a direct canvas edit (arrange, group, duplicate, swap, rotate, etc.),
+  // apply immediately rather than holding every edit behind a replacement confirmation dialog.
+  const explicitSingleBeatEdit =
+    before.beats.length === 1 &&
+    after.beats.length === 1 &&
+    /\b(arrange|duplicate|group|ungroup|swap|change|move|rotate|animate|fit|place|put|delete|remove|resize|scale|circle|color|colour|shape)\b/i.test(userText);
+  if (explicitSingleBeatEdit) return { blockedBeatIds: [], blockedBeatNames: [] };
   const blockedBeatIds: string[] = [];
   const blockedBeatNames: string[] = [];
   for (const entry of ledger.beats) {

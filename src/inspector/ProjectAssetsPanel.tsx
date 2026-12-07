@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Image as ImageIcon, Link2, Plus, Upload, Video } from 'lucide-react';
+import { Image as ImageIcon, Link2, Plus, Trash2, Upload, Video } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { inferMediaKindFromUrl, isValidMediaUrl } from '../media/mediaUrlLoader';
 import { loadMediaFileForStudio } from '../media/mediaFileLoader';
@@ -9,6 +9,7 @@ import {
   currentDataUrl,
   parseAssetLibrary,
   registerAsset,
+  removeAsset,
   setAssetStatus,
   type ProjectAssetLibrary,
   type ProjectAssetRecord,
@@ -34,6 +35,8 @@ export function ProjectAssetsPanel() {
   const [statusMessage, setStatusMessage] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [loadHealth, setLoadHealth] = useState<Record<string, 'ok' | 'broken'>>({});
+  const [showTrash, setShowTrash] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const library = useMemo<ProjectAssetLibrary>(() => parseAssetLibrary(activeProject?.assetLibrary), [activeProject]);
@@ -51,6 +54,12 @@ export function ProjectAssetsPanel() {
   const at = new Date().toISOString();
   const change = (asset: ProjectAssetRecord, status: ProjectAssetStatus) =>
     setProjectAssetLibrary(setAssetStatus(library, asset.id, status, at));
+  const deletePermanently = (asset: ProjectAssetRecord) => {
+    setProjectAssetLibrary(removeAsset(library, asset.id));
+    setStatusMessage(`Deleted "${asset.name}" from project assets.`);
+  };
+  const visibleAssets = library.assets.filter((a) => a.status !== 'trashed');
+  const trashedAssets = library.assets.filter((a) => a.status === 'trashed');
 
   const handleUploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -120,6 +129,7 @@ export function ProjectAssetsPanel() {
     if (asset.kind === 'glb') {
       addLayerToSelectedBeat({
         kind: 'model3d',
+        assembly3d: 'CustomGlb',
         name: asset.name.slice(0, 28),
         glbDataUrl: url,
         x: 50,
@@ -242,10 +252,11 @@ export function ProjectAssetsPanel() {
       )}
 
       <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {library.assets.map((asset) => {
+        {visibleAssets.map((asset) => {
           const inUse = audit ? !audit.unusedAssetIds.includes(asset.id) && !audit.trashedReferencedAssetIds.includes(asset.id) : false;
           const url = currentDataUrl(asset) ?? Object.values(asset.dataUrls)[0] ?? '';
           const mediaKind = url ? inferMediaKindFromUrl(url) : 'image';
+          const health = loadHealth[asset.id];
           return (
             <li
               key={asset.id}
@@ -257,7 +268,7 @@ export function ProjectAssetsPanel() {
                 flexDirection: 'column',
                 gap: '6px',
                 background: 'var(--m2m-bg-surface)',
-                border: '1px solid var(--m2m-border-subtle)',
+                border: `1px solid ${health === 'broken' ? 'var(--m2m-danger)' : 'var(--m2m-border-subtle)'}`,
               }}
             >
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -276,9 +287,23 @@ export function ProjectAssetsPanel() {
                     }}
                   >
                     {mediaKind === 'video' ? (
-                      <video src={url} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <video
+                        src={url}
+                        muted
+                        playsInline
+                        onLoadedData={() => setLoadHealth((prev) => ({ ...prev, [asset.id]: 'ok' }))}
+                        onError={() => setLoadHealth((prev) => ({ ...prev, [asset.id]: 'broken' }))}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
                     ) : (
-                      <img src={url} alt={asset.name} draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img
+                        src={url}
+                        alt={asset.name}
+                        draggable={false}
+                        onLoad={() => setLoadHealth((prev) => ({ ...prev, [asset.id]: 'ok' }))}
+                        onError={() => setLoadHealth((prev) => ({ ...prev, [asset.id]: 'broken' }))}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
                     )}
                   </div>
                 ) : (
@@ -328,7 +353,7 @@ export function ProjectAssetsPanel() {
                   <span className="m2m-muted" style={{ fontSize: '10.5px' }}>
                     {asset.kind} · v{asset.currentVersion} · {asset.status}
                     {inUse ? ' · used' : ' · not used'}
-                    {audit?.trashedReferencedAssetIds.includes(asset.id) ? ' · trashed but still used' : ''}
+                    {health === 'ok' ? ' · ✓ verified' : health === 'broken' ? ' · ⚠ failed to load' : ''}
                   </span>
                 </div>
               </div>
@@ -370,11 +395,51 @@ export function ProjectAssetsPanel() {
                 {asset.status !== 'active' && (
                   <button type="button" className="m2m-btn" style={{ fontSize: '10.5px', padding: '3px 7px' }} onClick={() => change(asset, 'active')}>Restore</button>
                 )}
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  title="Delete asset permanently"
+                  style={{ fontSize: '10.5px', padding: '3px 7px', color: 'var(--m2m-danger)' }}
+                  onClick={() => deletePermanently(asset)}
+                >
+                  <Trash2 size={11} /> Delete
+                </button>
               </div>
             </li>
           );
         })}
       </ul>
+      {trashedAssets.length > 0 && (
+        <div style={{ borderTop: '1px solid var(--m2m-border-subtle)', paddingTop: '8px' }}>
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            style={{ fontSize: '11px', padding: '3px 6px' }}
+            onClick={() => setShowTrash((v) => !v)}
+          >
+            {showTrash ? 'Hide' : 'Show'} Trash ({trashedAssets.length})
+          </button>
+          {showTrash && (
+            <ul style={{ listStyle: 'none', padding: 0, margin: '6px 0 0', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {trashedAssets.map((asset) => (
+                <li
+                  key={asset.id}
+                  data-testid={`asset-${asset.id}`}
+                  style={{ padding: '6px 8px', borderRadius: '6px', background: 'var(--m2m-bg-inset)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', fontSize: '11px' }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {asset.name} <span className="m2m-muted">(trashed{audit?.trashedReferencedAssetIds.includes(asset.id) ? ' · trashed but still used' : ''})</span>
+                  </span>
+                  <span style={{ display: 'inline-flex', gap: '4px', flexShrink: 0 }}>
+                    <button type="button" className="m2m-btn" style={{ fontSize: '10px', padding: '2px 6px' }} onClick={() => change(asset, 'active')}>Restore</button>
+                    <button type="button" className="m2m-btn" style={{ fontSize: '10px', padding: '2px 6px', color: 'var(--m2m-danger)' }} onClick={() => deletePermanently(asset)}>Delete</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {audit && audit.unknownReferences.length > 0 && (
         <p className="m2m-warn" style={{ fontSize: '11px' }}>
           {audit.unknownReferences.length} file reference(s) in this film are not in the library. Re-upload them so they are recorded.

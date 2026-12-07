@@ -7,7 +7,8 @@
  * gradients, and custom vertex/fragment GLSL without shader chunk conflicts.
  */
 import * as THREE from 'three';
-import type { SurfaceGradient, SurfaceRelief } from '../../types/motionDoc';
+import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
+import type { ProceduralSurfacePattern, SurfaceGradient, SurfaceMap, SurfaceRelief } from '../../types/motionDoc';
 
 export interface CustomMeshShaderOptions {
   customVertexShader?: string;
@@ -106,6 +107,261 @@ export function createProceduralReliefTexture(relief: SurfaceRelief): THREE.Data
   tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
   return tex;
+}
+
+const surfaceTextureCache = new Map<string, THREE.Texture>();
+
+function hexToRgbBytes(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
+  if (!Number.isFinite(n)) return [255, 255, 255];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * Deterministic procedural pattern texture (`veins`, `stripes`, `scales`, `cells`) — works identically
+ * in browser WebGL and headless Vitest without requiring DOM Canvas2D.
+ */
+export function createProceduralPatternTexture(pattern: ProceduralSurfacePattern, size = 256): THREE.DataTexture {
+  const key = `pat:${JSON.stringify(pattern)}:${size}`;
+  const hit = surfaceTextureCache.get(key);
+  if (hit instanceof THREE.DataTexture) return hit;
+  const data = new Uint8Array(size * size * 4);
+  const c1 = hexToRgbBytes(pattern.primaryColor);
+  const c2 = hexToRgbBytes(pattern.secondaryColor);
+  const sc = Math.max(1, pattern.scale ?? 6);
+  const seed = pattern.seed ?? 1;
+  const lineThr = Math.max(0.02, Math.min(0.45, (pattern.lineWidth ?? 2.5) * 0.025));
+
+  const hash2 = (ix: number, iy: number): [number, number] => {
+    let h1 = Math.imul(ix * 374761393 + iy * 668265263 + seed * 1442695041, 1274126177) >>> 0;
+    h1 ^= h1 >>> 13;
+    let h2 = Math.imul(ix * 2246822519 + iy * 3266489917 + seed * 97531, 668265263) >>> 0;
+    h2 ^= h2 >>> 15;
+    return [(h1 >>> 0) / 4294967296, (h2 >>> 0) / 4294967296];
+  };
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      let t = 0;
+      if (pattern.kind === 'stripes') {
+        const wave = Math.sin((u * sc + 0.08 * Math.sin(v * sc * 2 + seed)) * Math.PI * 2);
+        t = wave > 1 - lineThr * 2.2 ? 1 : 0;
+      } else if (pattern.kind === 'scales') {
+        const row = Math.floor(v * sc * 1.5);
+        const ux = fract(u * sc + (row % 2) * 0.5) - 0.5;
+        const vy = fract(v * sc * 1.5);
+        const d = Math.hypot(ux, vy * 0.85);
+        t = Math.abs(d - 0.48) < lineThr ? 1 : Math.max(0, 1 - d * 1.4) * 0.25;
+      } else if (pattern.kind === 'cells') {
+        const gx = u * sc;
+        const gy = v * sc;
+        const ix = Math.floor(gx);
+        const iy = Math.floor(gy);
+        let d1 = 9;
+        let d2 = 9;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const [jx, jy] = hash2(ix + dx, iy + dy);
+            const dist = Math.hypot(ix + dx + jx - gx, iy + dy + jy - gy);
+            if (dist < d1) { d2 = d1; d1 = dist; } else if (dist < d2) { d2 = dist; }
+          }
+        }
+        t = d2 - d1 < lineThr ? 1 : 0;
+      } else {
+        // Branching organic veins: central rib + arched lateral ribs + secondary capillary fBm
+        const spine = Math.abs(u - 0.5);
+        const lateral = Math.abs(Math.sin((v * sc - Math.pow(spine * 1.4, 0.85) * sc * 0.65) * Math.PI));
+        const fine = Math.abs(Math.sin((u * sc * 2.3 + Math.cos(v * sc * 2.7 + seed)) * Math.PI));
+        const ribMask = spine < lineThr * 0.65 || lateral < lineThr * 1.15 || (fine < lineThr * 0.45 && spine < 0.46);
+        t = ribMask ? 1 : 0;
+      }
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round(c1[0] + (c2[0] - c1[0]) * t);
+      data[idx + 1] = Math.round(c1[1] + (c2[1] - c1[1]) * t);
+      data[idx + 2] = Math.round(c1[2] + (c2[2] - c1[2]) * t);
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  if (surfaceTextureCache.size > 128) surfaceTextureCache.clear();
+  surfaceTextureCache.set(key, tex);
+  return tex;
+}
+
+function fract(v: number): number {
+  return v - Math.floor(v);
+}
+
+/**
+ * Synchronous, deterministic SVG-to-CanvasTexture rasterizer (`SVGLoader` + `Path2D`).
+ * Renders full `<svg viewBox="...">...</svg>` documents or bare SVG path strings synchronously
+ * on Frame 0 so Stage preview and WebCodecs MP4 Export match 1:1 with zero async image flicker.
+ */
+export function rasterizeSvgToCanvasTexture(
+  svgOrPath: string,
+  resolution = 512,
+  srgb = true,
+  bgFill = '#000000',
+  defaultFg = '#FFFFFF',
+): THREE.CanvasTexture | null {
+  if (!svgOrPath || typeof document === 'undefined' || typeof Path2D === 'undefined') return null;
+  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) return null;
+  const key = `svg:${resolution}:${srgb}:${bgFill}:${svgOrPath}`;
+  const hit = surfaceTextureCache.get(key);
+  if (hit instanceof THREE.CanvasTexture) return hit;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = resolution;
+  canvas.height = resolution;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const trimmed = svgOrPath.trim();
+  const isFullSvg = /^<svg[\s>]/i.test(trimmed);
+  const xml = isFullSvg
+    ? trimmed
+    : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="${trimmed.replace(/"/g, '')}" fill="${defaultFg}"/></svg>`;
+
+  let vbX = 0, vbY = 0, vbW = 100, vbH = 100;
+  const vbMatch = xml.match(/viewBox=["']\s*(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)\s*["']/i);
+  if (vbMatch) {
+    vbX = Number(vbMatch[1]);
+    vbY = Number(vbMatch[2]);
+    vbW = Math.max(1, Number(vbMatch[3]));
+    vbH = Math.max(1, Number(vbMatch[4]));
+  } else {
+    const wM = xml.match(/\bwidth=["'](\d+(?:\.\d+)?)/i);
+    const hM = xml.match(/\bheight=["'](\d+(?:\.\d+)?)/i);
+    if (wM && hM) {
+      vbW = Math.max(1, Number(wM[1]));
+      vbH = Math.max(1, Number(hM[1]));
+    }
+  }
+
+  if (bgFill !== 'transparent') {
+    ctx.fillStyle = bgFill;
+    ctx.fillRect(0, 0, resolution, resolution);
+  } else {
+    ctx.clearRect(0, 0, resolution, resolution);
+  }
+
+  try {
+    const parsed = new SVGLoader().parse(xml);
+    ctx.save();
+    // Flip Y so UV v=1 (top of normalized 3D planar/lathe mesh) aligns with SVG top y=0
+    ctx.translate(0, resolution);
+    ctx.scale(resolution / vbW, -resolution / vbH);
+    ctx.translate(-vbX, -vbY);
+
+    for (const shapePath of parsed.paths) {
+      const style = (shapePath.userData?.style ?? {}) as Record<string, any>;
+      const fill = style.fill;
+      const fillOpacity = style.fillOpacity !== undefined ? Number(style.fillOpacity) : 1;
+      const stroke = style.stroke;
+      const strokeOpacity = style.strokeOpacity !== undefined ? Number(style.strokeOpacity) : 1;
+      const opacity = style.opacity !== undefined ? Number(style.opacity) : 1;
+
+      // Reconstruct Canvas2D path from subPaths curves so holes, strokes, and open curves render cleanly
+      ctx.beginPath();
+      for (const sub of shapePath.subPaths) {
+        const pts = sub.getPoints(32);
+        pts.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        if (sub.autoClose) ctx.closePath();
+      }
+      if (fill && fill !== 'none') {
+        ctx.globalAlpha = Math.max(0, Math.min(1, opacity * fillOpacity));
+        ctx.fillStyle = typeof fill === 'string' ? fill : `#${shapePath.color.getHexString()}`;
+        ctx.fill(style.fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+      }
+      if (stroke && stroke !== 'none') {
+        ctx.globalAlpha = Math.max(0, Math.min(1, opacity * strokeOpacity));
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = Number(style.strokeWidth ?? 1);
+        ctx.lineCap = style.strokeLinecap ?? 'round';
+        ctx.lineJoin = style.strokeLinejoin ?? 'round';
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  } catch {
+    return null;
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.flipY = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  if (surfaceTextureCache.size > 128) surfaceTextureCache.clear();
+  surfaceTextureCache.set(key, tex);
+  return tex;
+}
+
+export function applySurfaceMapToMaterial(
+  material: THREE.MeshStandardMaterial | THREE.MeshToonMaterial,
+  surfaceMap: SurfaceMap,
+  fallbackBaseHex: string,
+): void {
+  const res = surfaceMap.resolution ?? 512;
+  if (surfaceMap.albedoSvg) {
+    const mapTex = rasterizeSvgToCanvasTexture(surfaceMap.albedoSvg, res, true, fallbackBaseHex, '#FFFFFF');
+    if (mapTex) {
+      material.map = mapTex;
+      material.color.set('#FFFFFF');
+    }
+  } else if (surfaceMap.proceduralPattern) {
+    material.map = createProceduralPatternTexture(surfaceMap.proceduralPattern, Math.min(512, res));
+    material.color.set('#FFFFFF');
+  }
+  if (surfaceMap.alphaSvg) {
+    const alphaTex = rasterizeSvgToCanvasTexture(surfaceMap.alphaSvg, res, false, '#000000', '#FFFFFF');
+    if (alphaTex) {
+      material.alphaMap = alphaTex;
+      material.alphaTest = 0.25;
+      material.transparent = true;
+    }
+  }
+  if (surfaceMap.bumpSvg) {
+    const bumpTex = rasterizeSvgToCanvasTexture(surfaceMap.bumpSvg, res, false, '#808080', '#FFFFFF');
+    if (bumpTex) {
+      material.bumpMap = bumpTex;
+      material.bumpScale = surfaceMap.bumpScale ?? 0.04;
+    }
+  }
+  if (surfaceMap.emissiveSvg) {
+    const emTex = rasterizeSvgToCanvasTexture(surfaceMap.emissiveSvg, res, true, '#000000', '#FFFFFF');
+    if (emTex) {
+      material.emissiveMap = emTex;
+      if (material.emissive.getHex() === 0) material.emissive.set('#FFFFFF');
+      if (material.emissiveIntensity <= 0) material.emissiveIntensity = 1;
+    }
+  }
+  if (material instanceof THREE.MeshStandardMaterial) {
+    if (surfaceMap.roughnessSvg) {
+      const rTex = rasterizeSvgToCanvasTexture(surfaceMap.roughnessSvg, res, false, '#808080', '#FFFFFF');
+      if (rTex) material.roughnessMap = rTex;
+    }
+    if (surfaceMap.metalnessSvg) {
+      const mTex = rasterizeSvgToCanvasTexture(surfaceMap.metalnessSvg, res, false, '#000000', '#FFFFFF');
+      if (mTex) material.metalnessMap = mTex;
+    }
+  }
+  material.needsUpdate = true;
 }
 
 /** Applies a smooth multi-stop vertex color gradient to any BufferGeometry. */

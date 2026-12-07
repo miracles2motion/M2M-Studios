@@ -31,6 +31,7 @@ import {
 } from './pointCloud3d';
 import {
   applySurfaceGradientToGeometry,
+  applySurfaceMapToMaterial,
   attachCustomMeshShader,
   createAlphaMaskTexture,
   createProceduralReliefTexture,
@@ -124,6 +125,8 @@ interface SurfaceMaterialInput {
   alphaMaskSvgPath?: string;
   surfaceRelief?: StageLayer['surfaceRelief'];
   surfaceGradient?: StageLayer['surfaceGradient'];
+  surfaceMap?: StageLayer['surfaceMap'];
+  pbr?: StageLayer['pbr'];
 }
 
 function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): THREE.Material {
@@ -132,6 +135,7 @@ function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'no
     colorHex: input.primitiveColor,
     opacity: input.opacity,
     tipFade: input.tipFade,
+    pbr: input.pbr,
     silhouetteState,
   });
   if (material instanceof THREE.MeshPhysicalMaterial || material instanceof THREE.MeshToonMaterial) {
@@ -139,6 +143,9 @@ function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'no
     material.emissiveIntensity = input.emissiveIntensity;
     if (input.surfaceGradient) {
       material.vertexColors = true;
+    }
+    if (input.surfaceMap) {
+      applySurfaceMapToMaterial(material, input.surfaceMap, input.primitiveColor);
     }
     if (input.alphaMaskSvgPath) {
       const alphaTex = createAlphaMaskTexture(input.alphaMaskSvgPath);
@@ -574,10 +581,11 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.tipFade, layer.faceDecals,
     layer.particleCount, layer.particleShape3d, layer.particleSize, layer.particlePalette, layer.swarmFormation,
     layer.swarmTargetShape, layer.swarmSource, layer.pointSamplingMode, layer.pointOpacity, layer.pointFresnelBoost, layer.earthSilhouetteDots, layer.colorGradient, layer.depthFade, layer.backfaceOpacity, layer.vectorSeed,
-    layer.geometryPathData, layer.extrudeDepth, layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
+    layer.geometryPathData, layer.extrudeDepth, layer.bevelSize, layer.bevelThickness, layer.bevelSegments, layer.subdivisions,
+    layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
-    layer.asset, layer.params, layer.scene, layer.partTemplates3d, layer.parts3d, layer.deform3d,
-    layer.alphaMaskSvgPath, layer.surfaceRelief, layer.surfaceGradient,
+    layer.asset, layer.params, layer.scene, layer.thingInstance, layer.partTemplates3d, layer.parts3d, layer.deform3d,
+    layer.alphaMaskSvgPath, layer.surfaceRelief, layer.surfaceGradient, layer.surfaceMap, layer.pbr,
     layer.shaderPreset, layer.customVertexShader, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
   ]);
 }
@@ -589,6 +597,10 @@ export function geometrySpecFor(layer: StageLayer): ProceduralGeometrySpec {
     assembly3d: layer.assembly3d as ProceduralGeometrySpec['assembly3d'],
     geometryPathData: layer.geometryPathData,
     extrudeDepth: layer.extrudeDepth,
+    bevelSize: layer.bevelSize,
+    bevelThickness: layer.bevelThickness,
+    bevelSegments: layer.bevelSegments,
+    subdivisions: layer.subdivisions,
     latheProfile: layer.latheProfile,
     tubePoints: layer.tubePoints,
     tubeRadius: layer.tubeRadius,
@@ -613,11 +625,29 @@ export function sharedFrameForLayer(beatLayers: readonly StageLayer[], layer: St
   return sharedFrameFor(members);
 }
 
+export function evaluateOscillateWave(
+  phase: number,
+  waveShape: 'sine' | 'easeInOut' | 'asymmetricStroke' | 'bounce' = 'sine',
+  powerRatio = 0.35,
+): number {
+  if (waveShape === 'sine') return Math.sin(phase);
+  if (waveShape === 'bounce') return Math.abs(Math.sin(phase)) * 2 - 1;
+  const u = (((phase / (Math.PI * 2)) % 1) + 1) % 1;
+  if (waveShape === 'easeInOut') {
+    const h = u < 0.5 ? u * 2 : (1 - u) * 2;
+    return (3 * h * h - 2 * h * h * h) * 2 - 1;
+  }
+  const p = Math.min(0.85, Math.max(0.15, powerRatio));
+  const h = u < p ? u / p : 1 - (u - p) / (1 - p);
+  return (3 * h * h - 2 * h * h * h) * 2 - 1;
+}
+
 interface ResolvedGroup3DPart {
   id: string;
   parentPartId?: string;
   attachToDeformedParent?: boolean;
-  kind: 'Primitive3D' | 'Extrude3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D';
+  kind: 'Primitive3D' | 'Extrude3D' | 'Sheet3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D' | 'Pivot3D';
+  pivot?: [number, number, number];
   position: [number, number, number];
   rotation: [number, number, number];
   scale: [number, number, number];
@@ -625,6 +655,10 @@ interface ResolvedGroup3DPart {
   bevelRadius: number;
   geometryPathData?: string;
   extrudeDepth: number;
+  bevelSize?: number;
+  bevelThickness?: number;
+  bevelSegments?: number;
+  subdivisions?: number;
   latheProfile?: Group3DPart['latheProfile'];
   tubePoints?: Group3DPart['tubePoints'];
   tubeRadius: number;
@@ -637,6 +671,7 @@ interface ResolvedGroup3DPart {
   csgToolScale: number;
   material3d: StageLayer['material3d'];
   primitiveColor: string;
+  hasExplicitMaterial: boolean;
   emissiveColor: string;
   emissiveIntensity: number;
   transmission: number;
@@ -651,6 +686,8 @@ interface ResolvedGroup3DPart {
   alphaMaskSvgPath?: string;
   surfaceRelief?: StageLayer['surfaceRelief'];
   surfaceGradient?: StageLayer['surfaceGradient'];
+  surfaceMap?: StageLayer['surfaceMap'];
+  pbr?: StageLayer['pbr'];
   customVertexShader?: string;
   customFragmentShader?: string;
 }
@@ -659,19 +696,31 @@ function inferGroup3dPartKind(m: Partial<Group3DPart>): ResolvedGroup3DPart['kin
   if (m.kind) return m.kind;
   if (m.latheProfile) return 'Lathe3D';
   if (m.tubePoints) return 'Tube3D';
-  if (m.geometryPathData) return 'Extrude3D';
+  if (m.geometryPathData) return m.extrudeDepth === 0 ? 'Sheet3D' : 'Extrude3D';
   if (m.csgOperation) return 'CSG3D';
   return 'Primitive3D';
 }
 
-function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTemplates3d'], layerDefaults?: Pick<StageLayer, 'material3d' | 'tipFade' | 'deform3d'>): ResolvedGroup3DPart {
+function resolveGroup3dPart(
+  raw: Group3DPart,
+  templates?: StageLayer['partTemplates3d'],
+  layerDefaults?: Pick<StageLayer, 'material3d' | 'primitiveColor' | 'tipFade' | 'deform3d' | 'pbr'>,
+): ResolvedGroup3DPart {
   const tpl = raw.templateId && templates ? templates[raw.templateId] : undefined;
   const m = tpl ? { ...tpl, ...raw } : raw;
+  const hasExplicitMaterial = Boolean(
+    m.material3d !== undefined ||
+    m.primitiveColor !== undefined ||
+    m.pbr !== undefined ||
+    m.surfaceMap !== undefined ||
+    m.emissiveColor !== undefined
+  );
   return {
     id: raw.id,
     parentPartId: m.parentPartId,
     attachToDeformedParent: m.attachToDeformedParent,
     kind: inferGroup3dPartKind(m),
+    pivot: m.pivot,
     position: m.position ?? [0, 0, 0],
     rotation: m.rotation ?? [0, 0, 0],
     scale: m.scale ?? [1, 1, 1],
@@ -679,6 +728,10 @@ function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTempla
     bevelRadius: m.bevelRadius ?? 0.14,
     geometryPathData: m.geometryPathData,
     extrudeDepth: m.extrudeDepth ?? 0.25,
+    bevelSize: m.bevelSize,
+    bevelThickness: m.bevelThickness,
+    bevelSegments: m.bevelSegments,
+    subdivisions: m.subdivisions,
     latheProfile: m.latheProfile,
     tubePoints: m.tubePoints,
     tubeRadius: m.tubeRadius ?? 0.04,
@@ -690,13 +743,14 @@ function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTempla
     csgToolOffset: m.csgToolOffset ?? [0.35, 0.2, 0],
     csgToolScale: m.csgToolScale ?? 0.8,
     material3d: m.material3d ?? layerDefaults?.material3d ?? 'pixarSoftClay',
-    primitiveColor: m.primitiveColor ?? '#2E86DE',
+    primitiveColor: m.primitiveColor ?? layerDefaults?.primitiveColor ?? '#2E86DE',
+    hasExplicitMaterial,
     emissiveColor: m.emissiveColor ?? '#000000',
     emissiveIntensity: m.emissiveIntensity ?? 0,
     transmission: m.transmission ?? 0,
     opacity: m.opacity ?? 1,
     tipFade: m.tipFade ?? layerDefaults?.tipFade ?? 0,
-    doubleSided: m.doubleSided ?? false,
+    doubleSided: m.doubleSided ?? (m.kind === 'Sheet3D' || m.extrudeDepth === 0),
     renderOrder: m.renderOrder ?? 0,
     radialArray: m.radialArray,
     oscillate: m.oscillate,
@@ -705,17 +759,24 @@ function resolveGroup3dPart(raw: Group3DPart, templates?: StageLayer['partTempla
     alphaMaskSvgPath: m.alphaMaskSvgPath,
     surfaceRelief: m.surfaceRelief,
     surfaceGradient: m.surfaceGradient,
+    surfaceMap: m.surfaceMap,
+    pbr: m.pbr ?? (hasExplicitMaterial ? undefined : layerDefaults?.pbr),
     customVertexShader: m.customVertexShader,
     customFragmentShader: m.customFragmentShader,
   };
 }
 
-function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry {
+function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry | null {
+  if (part.kind === 'Pivot3D') return null;
   if (part.kind === 'Primitive3D') return getPrimitiveGeometry(part.primitiveShape, part.bevelRadius);
   const spec: ProceduralGeometrySpec = {
     assembly3d: part.kind,
     geometryPathData: part.geometryPathData,
     extrudeDepth: part.extrudeDepth,
+    bevelSize: part.bevelSize,
+    bevelThickness: part.bevelThickness,
+    bevelSegments: part.bevelSegments,
+    subdivisions: part.subdivisions,
     latheProfile: part.latheProfile,
     tubePoints: part.tubePoints,
     tubeRadius: part.tubeRadius,
@@ -735,7 +796,7 @@ function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry {
       geo.computeBoundingSphere();
       return geo;
     },
-    capSubdivision: part.kind === 'Extrude3D' && isDeformActive(part.deform3d),
+    capSubdivision: (part.kind === 'Extrude3D' || part.kind === 'Sheet3D') && isDeformActive(part.deform3d),
   });
 }
 
@@ -753,43 +814,123 @@ function buildGroup3dAssembly(
   const updaters: Array<(timeSec: number) => void> = [];
   let hasDeform = false;
 
-  for (const part of parts) {
+  // Order parts so parents resolve their DeformBox before children using deformSpace: 'parent'
+  const orderedParts: ResolvedGroup3DPart[] = [];
+  const visitedOrder = new Set<string>();
+  const byRawId = new Map(parts.map((p) => [p.id, p]));
+  const visitOrder = (p: ResolvedGroup3DPart, stack = new Set<string>()) => {
+    if (visitedOrder.has(p.id) || stack.has(p.id)) return;
+    stack.add(p.id);
+    if (p.parentPartId && byRawId.has(p.parentPartId)) {
+      visitOrder(byRawId.get(p.parentPartId)!, stack);
+    }
+    visitedOrder.add(p.id);
+    orderedParts.push(p);
+  };
+  for (const p of parts) visitOrder(p);
+
+  for (const part of orderedParts) {
     resolvedById.set(part.id, part);
     const partGroup = new THREE.Group();
     partGroup.name = `group3d-part-${part.id}`;
-    partGroup.position.set(part.position[0], part.position[1], part.position[2]);
+    const piv = part.pivot ?? [0, 0, 0];
     const baseRx = THREE.MathUtils.degToRad(part.rotation[0]);
     const baseRy = THREE.MathUtils.degToRad(part.rotation[1]);
     const baseRz = THREE.MathUtils.degToRad(part.rotation[2]);
-    partGroup.rotation.set(baseRx, baseRy, baseRz);
-    partGroup.scale.set(part.scale[0], part.scale[1], part.scale[2]);
+    if (part.radialArray) {
+      // Keep radial container unscaled so radialArray.radius is evaluated in true assembly coordinates (never shrunk by part.scale!)
+      partGroup.position.set(part.position[0], part.position[1], part.position[2]);
+      partGroup.rotation.set(0, 0, 0);
+      partGroup.scale.set(1, 1, 1);
+    } else {
+      partGroup.position.set(part.position[0] + piv[0], part.position[1] + piv[1], part.position[2] + piv[2]);
+      partGroup.rotation.set(baseRx, baseRy, baseRz);
+      partGroup.scale.set(part.scale[0], part.scale[1], part.scale[2]);
+    }
     partGroups.set(part.id, partGroup);
 
-    let geometry: THREE.BufferGeometry;
-    try {
-      geometry = buildPartGeometry(part);
-    } catch {
-      continue;
+    let geometry: THREE.BufferGeometry | null = null;
+    if (part.kind !== 'Pivot3D') {
+      try {
+        geometry = buildPartGeometry(part);
+      } catch {
+        continue;
+      }
+      if (geometry && part.surfaceGradient) {
+        applySurfaceGradientToGeometry(geometry, part.surfaceGradient);
+      }
     }
-    if (part.surfaceGradient) {
-      applySurfaceGradientToGeometry(geometry, part.surfaceGradient);
-    }
+
+    const bindKinematics = (
+      targetGroup: THREE.Group,
+      instancePhaseOffset: number,
+      basePos: [number, number, number],
+      baseRot: [number, number, number],
+      baseScale: [number, number, number],
+    ) => {
+      const spin = part.spinSpeed;
+      const osc = part.oscillate;
+      const hasOsc = Boolean(
+        osc &&
+        ((osc.ampX ?? 0) !== 0 || osc.ampY !== 0 || (osc.ampZ ?? 0) !== 0 || (osc.ampRotX ?? 0) !== 0 || (osc.ampRotY ?? 0) !== 0 || (osc.ampRotZ ?? 0) !== 0 || osc.ampScale !== 0)
+      );
+      if (spin || hasOsc) {
+        const totalPhase = (osc?.phaseOffset ?? 0) + instancePhaseOffset;
+        updaters.push((timeSec) => {
+          const w = hasOsc && osc ? evaluateOscillateWave(timeSec * osc.speed + totalPhase, osc.waveShape ?? 'sine', osc.powerRatio ?? 0.35) : 0;
+          if (hasOsc && osc) {
+            targetGroup.position.set(
+              basePos[0] + w * (osc.ampX ?? 0),
+              basePos[1] + w * (osc.ampY ?? 0),
+              basePos[2] + w * (osc.ampZ ?? 0),
+            );
+            const sMul = 1 + w * (osc.ampScale ?? 0);
+            targetGroup.scale.set(baseScale[0] * sMul, baseScale[1] * sMul, baseScale[2] * sMul);
+          }
+          const rx = baseRot[0] + (spin ? timeSec * spin[0] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotX ?? 0)) : 0);
+          const ry = baseRot[1] + (spin ? timeSec * spin[1] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotY ?? 0)) : 0);
+          const rz = baseRot[2] + (spin ? timeSec * spin[2] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotZ ?? 0)) : 0);
+          targetGroup.rotation.set(rx, ry, rz);
+        });
+      }
+    };
+
     const attachPartInstance = (
       targetGroup: THREE.Group,
       instancePhaseOffset: number,
       basePos: [number, number, number],
       baseRot: [number, number, number],
-      baseScale: [number, number, number]
+      baseScale: [number, number, number],
+      meshPivotOffset: [number, number, number],
     ) => {
+      bindKinematics(targetGroup, instancePhaseOffset, basePos, baseRot, baseScale);
+      if (!geometry) return;
       const material = createSurfaceMaterial(part, silhouetteState);
       if (isDeformActive(part.deform3d)) {
-        const deformCfg = instancePhaseOffset !== 0
-          ? { ...part.deform3d!, phaseOffset: (part.deform3d!.phaseOffset ?? 0) + instancePhaseOffset }
-          : part.deform3d!;
-        const box = geometryBox(geometry);
+        const useParentSpace = part.deform3d!.deformSpace === 'parent' && Boolean(part.parentPartId && partDeforms.has(part.parentPartId));
+        const parentDef = useParentSpace && part.parentPartId ? partDeforms.get(part.parentPartId) : undefined;
+        let box = geometryBox(geometry);
+        let basePhase = part.deform3d!.phaseOffset ?? 0;
+        if (parentDef) {
+          const sx = Math.max(1e-4, Math.abs(baseScale[0]));
+          const sy = Math.max(1e-4, Math.abs(baseScale[1]));
+          const sz = Math.max(1e-4, Math.abs(baseScale[2]));
+          box = {
+            min: [
+              (parentDef.box.min[0] - part.position[0]) / sx,
+              (parentDef.box.min[1] - part.position[1]) / sy,
+              (parentDef.box.min[2] - part.position[2]) / sz,
+            ],
+            size: [parentDef.box.size[0] / sx, parentDef.box.size[1] / sy, parentDef.box.size[2] / sz],
+          };
+          if (part.deform3d!.phaseOffset === undefined) {
+            basePhase = parentDef.deform.phaseOffset ?? 0;
+          }
+        }
+        const deformCfg = { ...part.deform3d!, phaseOffset: basePhase + instancePhaseOffset };
         const deform = attachDeform(material, box, deformCfg);
         updaters.push((timeSec) => deform.update(timeSec));
-        if (instancePhaseOffset === 0) partDeforms.set(part.id, { box, deform: deformCfg });
+        if (instancePhaseOffset === 0) partDeforms.set(part.id, { box: geometryBox(geometry), deform: deformCfg });
         hasDeform = true;
       }
       const customShader = attachCustomMeshShader(material, {
@@ -799,23 +940,9 @@ function buildGroup3dAssembly(
       if (customShader) {
         updaters.push((timeSec) => customShader.update(timeSec));
       }
-      if (part.spinSpeed) {
-        const [sx, sy, sz] = part.spinSpeed;
-        updaters.push((timeSec) => {
-          targetGroup.rotation.set(baseRot[0] + timeSec * sx, baseRot[1] + timeSec * sy, baseRot[2] + timeSec * sz);
-        });
-      }
-      if (part.oscillate && (part.oscillate.ampY !== 0 || part.oscillate.ampScale !== 0)) {
-        const { ampY, ampScale, speed, phaseOffset } = part.oscillate;
-        const totalPhase = phaseOffset + instancePhaseOffset;
-        updaters.push((timeSec) => {
-          const w = Math.sin(timeSec * speed + totalPhase);
-          targetGroup.position.y = basePos[1] + w * ampY;
-          const sMul = 1 + w * ampScale;
-          targetGroup.scale.set(baseScale[0] * sMul, baseScale[1] * sMul, baseScale[2] * sMul);
-        });
-      }
       const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(-meshPivotOffset[0], -meshPivotOffset[1], -meshPivotOffset[2]);
+      mesh.userData.isolatedMaterial = part.hasExplicitMaterial;
       mesh.renderOrder = part.renderOrder;
       mesh.castShadow = layer.castShadow3d && part.opacity > 0.001;
       mesh.receiveShadow = layer.castShadow3d;
@@ -829,17 +956,27 @@ function buildGroup3dAssembly(
         instGroup.name = `group3d-part-${part.id}-${i}`;
         const jitter = jitterSeed > 0 ? ((((jitterSeed * 9301 + i * 49297 + 233280) % 233280) / 233280) - 0.5) * 0.14 : 0;
         const angle = (i / count) * Math.PI * 2 + jitter;
-        const ix = Math.cos(angle) * radius;
-        const iz = Math.sin(angle) * radius;
-        const iRotY = -angle;
-        const iRotZ = THREE.MathUtils.degToRad(-tiltOutDeg);
-        instGroup.position.set(ix, yOffset, iz);
-        instGroup.rotation.set(0, iRotY, iRotZ);
-        attachPartInstance(instGroup, i * phaseStep, [ix, yOffset, iz], [0, iRotY, iRotZ], [1, 1, 1]);
+        const ix = Math.cos(angle) * radius + piv[0];
+        const iy = yOffset + piv[1];
+        const iz = Math.sin(angle) * radius + piv[2];
+        const iRotX = baseRx;
+        const iRotY = -angle + baseRy;
+        const iRotZ = THREE.MathUtils.degToRad(-tiltOutDeg) + baseRz;
+        instGroup.position.set(ix, iy, iz);
+        instGroup.rotation.set(iRotX, iRotY, iRotZ);
+        instGroup.scale.set(part.scale[0], part.scale[1], part.scale[2]);
+        attachPartInstance(instGroup, i * phaseStep, [ix, iy, iz], [iRotX, iRotY, iRotZ], part.scale, piv);
         partGroup.add(instGroup);
       }
     } else {
-      attachPartInstance(partGroup, 0, part.position, [baseRx, baseRy, baseRz], part.scale);
+      attachPartInstance(
+        partGroup,
+        0,
+        [part.position[0] + piv[0], part.position[1] + piv[1], part.position[2] + piv[2]],
+        [baseRx, baseRy, baseRz],
+        part.scale,
+        [piv[0] / Math.max(1e-4, part.scale[0]), piv[1] / Math.max(1e-4, part.scale[1]), piv[2] / Math.max(1e-4, part.scale[2])],
+      );
     }
   }
 

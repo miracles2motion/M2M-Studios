@@ -1098,6 +1098,7 @@ function compileOpenUILangToDocUnsafe(opts: {
    */
   beatScope?: BeatScope & { beatIndex: number };
   ignoreModelExpectedBeatCount?: boolean;
+  assetLibrary?: unknown;
 }): OpenUICompileResult {
   const { code, reasoningCharsStripped } = extractOpenUICodeAndReasoning(opts.rawModelOutput);
   let recoveredStatements = 0;
@@ -1136,7 +1137,7 @@ function compileOpenUILangToDocUnsafe(opts: {
     }
     const expected = (opts.beatScope || opts.ignoreModelExpectedBeatCount) ? opts.expectedBeatCount : (opts.expectedBeatCount ?? (typeof parsed.root.props.expectedBeatCount === 'number' ? parsed.root.props.expectedBeatCount : undefined));
     const aliasNotes: string[] = [];
-    const doc = applyStudioEdits(opts.baseDoc, scopedOperations, expected, aliasNotes);
+    const doc = applyStudioEdits(opts.baseDoc, scopedOperations, expected, aliasNotes, opts.assetLibrary);
     autoHealed.push(...aliasNotes);
     return { ok: true, mergedSource: docToOpenUILang(doc), doc, qa: lintMotionDoc(doc), parseResult: parsed, telemetry: { validStatements: parsed.meta.statementCount, recoveredStatements: 0, syntaxWarnings: [], unknownComponents: [], autoHealed, rejectedOps: [], reasoningCharsStripped, ...(filteredAheadOps ? { filteredAheadOps } : {}) } };
   }

@@ -111,7 +111,7 @@ export const WatchPlayerPage: React.FC = () => {
     await saveProject(
       projectRecordSchema.parse({
         id: newId,
-        doc,
+        doc: { ...doc, locks: {} },
         createdAt: Date.now(),
         updatedAt: Date.now(),
       }),

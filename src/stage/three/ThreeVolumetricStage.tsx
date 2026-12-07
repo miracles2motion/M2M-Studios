@@ -12,7 +12,7 @@ import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
 import { getProceduralStudioEnvMap, resolveSilhouetteState } from './materials3d';
-import { ORBIT_RADIUS, computeStage3dBaseScale, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveLightingRig } from './sceneRig3d';
+import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
 import { disposeSsao, renderForegroundPass } from './ssao3d';
@@ -200,13 +200,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     rimLight.position.set(-4.8, 2.8, -4.2);
     fgScene.add(rimLight);
 
-    const shadowFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(24, 24),
-      new THREE.ShadowMaterial({ opacity: 0.18 })
-    );
-    shadowFloor.rotation.x = -Math.PI / 2;
-    shadowFloor.position.y = -2.35;
-    shadowFloor.receiveShadow = true;
+    const shadowFloor = createShadowCatcherFloor(0.18);
     fgScene.add(shadowFloor);
 
     const layersGroup = new THREE.Group();
@@ -380,8 +374,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       }
     }
 
-    shadowFloor.visible = [...active3DLayers, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) && silState === 'normal';
-    (shadowFloor.material as THREE.ShadowMaterial).opacity = palette.isDarkStage ? 0.16 : 0.13;
+    const floorMode = resolveEffectiveFloorMode(doc.background);
+    shadowFloor.visible =
+      floorMode !== 'none' &&
+      [...active3DLayers, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
+      silState === 'normal';
+    (shadowFloor.material as THREE.ShadowMaterial).opacity =
+      floorMode === 'reflectiveStudio' ? (palette.isDarkStage ? 0.22 : 0.18) : palette.isDarkStage ? 0.16 : 0.13;
     let minShadowBaseY = Infinity;
     let sumShadowX = 0;
     let shadowCount = 0;

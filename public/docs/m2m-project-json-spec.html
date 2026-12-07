@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.88). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.88" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.89). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.89" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.09.88</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.09.89</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.09.88** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.89** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -491,6 +491,50 @@ https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 - **Kinetic Entrances &amp; Widgets:** Added `&quot;wordFocusDim&quot;` and `&quot;typewriterCursor&quot;` entrances; `&quot;PromptSearchBar&quot;`, `&quot;CodeCollabWindow&quot;`, and `&quot;BrowserFrame&quot;` widgets; and `&quot;orbitRing&quot;` and `&quot;masonryGrid&quot;` `duplicatorDistribution` modes (with optional `imageUrl` on `duplicatorItems`).
 - **2D/2.5D Multi-Stop Camera Path (`camera.camera2dPath`):** Optional 2–8 stop array `[{ atPct: 0..1, zoom: 0.6..3.2, panXPct: -60..60, panYPct: -60..60, rotYDeg: -24..24, easing }]` on a beat's `camera` for choreographed pan-zoom UI demos in both Stage and Export.
 - **Deterministic 2D Particle Burst (`shapeKind: &quot;particleBurst&quot;`):** On `kind: &quot;shape&quot;` layers with optional `particleConfig: { preset: &quot;dustPuff&quot; | &quot;confettiPop&quot; | &quot;sparkRing&quot; | &quot;ambientMotes&quot;, count: 4..80, seed, spread: 0.2..2.5, triggerAtPct: 0..1, gravity: -1..1 }`, evaluated deterministically in Stage and Export.
+
+---
+
+## 11. V6 Global 3D Surface, Kinematics, Instancing &amp; Object Definitions
+
+- **Thin-Sheet Subdivided Geometry (`Sheet3D` &amp; `Extrude3D`):** `assembly3d: &quot;Sheet3D&quot;` (or `kind: &quot;Sheet3D&quot;` inside `Group3D.parts3d`, or `Extrude3D` with `extrudeDepth: 0`) builds a zero-thickness planar vector silhouette from `geometryPathData` with uniform interior triangle `subdivisions` (`0..4`, default `2`) and normalized `[0..1]` UVs so wings, petals, leaves, paper, and membranes flex smoothly under `deform3d` with zero slab edge. `Extrude3D` also supports optional `bevelSize` (`0..0.4`), `bevelThickness` (`0..0.4`), and `bevelSegments` (`1..8`).
+- **Vector-to-PBR UV Texture Pipeline (`surfaceMap`):** Supported on `model3d` layers and `Group3D` parts: `{ resolution?: 256|512|1024, albedoSvg?, alphaSvg?, roughnessSvg?, metalnessSvg?, bumpSvg?, bumpScale?: 0..0.5, emissiveSvg?, proceduralPattern?: { kind: &quot;veins&quot;|&quot;stripes&quot;|&quot;scales&quot;|&quot;cells&quot;, primaryColor, secondaryColor, scale?: 1..32, seed?: 0..9999, lineWidth?: 0.5..16 } }`. Rasterized synchronously and deterministically on Frame 0 for 1:1 Stage and MP4 Export parity.
+- **Hierarchical Pivot Nodes (`Pivot3D`), 6-DOF Cyclic Kinematics &amp; Parent-Space Deformation:**
+  - `kind: &quot;Pivot3D&quot;` inside `Group3D.parts3d` creates a transform-only joint node (`position`, `rotation`, `scale`, `oscillate`, `spinSpeed`); any part can also set `pivot: [x, y, z]` (`-5..5`).
+  - `oscillate` supports full 6-DOF motion: `{ ampX?, ampY, ampZ?, ampRotX?, ampRotY?, ampRotZ?, ampScale, speed: 0.1..8, phaseOffset: -6.2832..6.2832, waveShape?: &quot;sine&quot;|&quot;easeInOut&quot;|&quot;asymmetricStroke&quot;|&quot;bounce&quot;, powerRatio?: 0.15..0.85 }`.
+  - `deform3d.deformSpace: &quot;local&quot; | &quot;parent&quot;` evaluates child vertex deformation in the `parentPartId` bounding box and phase clock so overlaid markings flex with zero shear.
+- **Unified `radialArray` &amp; Strict Child Material Isolation + PBR Overrides (`pbr`):**
+  - `radialArray` (`{ count: 2..48, radius: 0..3, phaseStep, yOffset, tiltOutDeg, jitterSeed }`) distributes `Primitive3D`, `Extrude3D`, `Sheet3D`, `Lathe3D`, `Tube3D`, `CSG3D`, and `Pivot3D` parts at true assembly radius without scaling `radius` down by `part.scale`.
+  - Optional `pbr` overrides on `model3d` and `Group3D` parts: `{ roughness?: 0..1, metalness?: 0..1, clearcoat?: 0..1, clearcoatRoughness?: 0..1, sheen?: 0..1, sheenColor?: &quot;#RRGGBB&quot;, sheenRoughness?: 0..1, iridescence?: 0..1, iridescenceIOR?: 1..2.33, envMapIntensity?: 0..2, specularIntensity?: 0..1 }`. Child parts with explicit colors/materials are strictly isolated from parent `materialGraph` bleed, and dark albedos (`&lt; 6%` luma) preserve deep obsidian contrast.
+- **Artifact-Free Stage Ground Compositing (`background.floorMode`):** `&quot;auto&quot; | &quot;none&quot; | &quot;shadowCatcher&quot; | &quot;reflectiveStudio&quot;`. `&quot;shadowCatcher&quot;` uses a radial-alpha-faded shadow-only catcher with zero visible plane edge over shader or splat backdrops.
+- **Declarative Object Definitions (`thingDefinitions` &amp; `thingInstance`):** Define reusable symmetric 3D objects at the document root (`thingDefinitions: [{ id, name, defaultSlots: { wing: &quot;#FF7A18&quot; }, parts: [{ ...Group3DPart, colorSlot?: &quot;wing&quot;, symmetry?: { kind: &quot;mirror&quot;|&quot;radial&quot;|&quot;grid&quot;, axis?: &quot;x&quot;|&quot;y&quot;|&quot;z&quot;, count?, radius?, cols?, rows?, spacing? } }] }]`) and instantiate with one layer (`{ id: &quot;hero&quot;, kind: &quot;model3d&quot;, thingInstance: { thingId: &quot;monarch&quot;, slots: { wing: &quot;#22D3EE&quot; } } }`).
+
+```json
+{
+  &quot;thingDefinitions&quot;: [
+    {
+      &quot;id&quot;: &quot;winged-specimen&quot;,
+      &quot;name&quot;: &quot;Winged Specimen&quot;,
+      &quot;defaultSlots&quot;: { &quot;wingColor&quot;: &quot;#FF7A18&quot; },
+      &quot;parts&quot;: [
+        { &quot;id&quot;: &quot;thorax&quot;, &quot;kind&quot;: &quot;Primitive3D&quot;, &quot;primitiveShape&quot;: &quot;capsule&quot;, &quot;scale&quot;: [0.16, 0.55, 0.16], &quot;primitiveColor&quot;: &quot;#07080D&quot; },
+        {
+          &quot;id&quot;: &quot;forewing&quot;,
+          &quot;kind&quot;: &quot;Sheet3D&quot;,
+          &quot;geometryPathData&quot;: &quot;M 0 0 C 35 -20 85 10 92 55 C 75 82 25 68 0 38 Z&quot;,
+          &quot;subdivisions&quot;: 3,
+          &quot;position&quot;: [0.06, 0.04, 0],
+          &quot;pivot&quot;: [0.02, 0, 0],
+          &quot;colorSlot&quot;: &quot;wingColor&quot;,
+          &quot;surfaceMap&quot;: { &quot;proceduralPattern&quot;: { &quot;kind&quot;: &quot;veins&quot;, &quot;primaryColor&quot;: &quot;#FF7A18&quot;, &quot;secondaryColor&quot;: &quot;#07080D&quot;, &quot;scale&quot;: 7 } },
+          &quot;pbr&quot;: { &quot;sheen&quot;: 0.75, &quot;iridescence&quot;: 0.45 },
+          &quot;oscillate&quot;: { &quot;ampRotZ&quot;: 42, &quot;speed&quot;: 2.6, &quot;waveShape&quot;: &quot;asymmetricStroke&quot;, &quot;powerRatio&quot;: 0.34 },
+          &quot;symmetry&quot;: { &quot;kind&quot;: &quot;mirror&quot;, &quot;axis&quot;: &quot;x&quot; }
+        }
+      ]
+    }
+  ]
+}
+```
 </pre>
 </main>
 </body>

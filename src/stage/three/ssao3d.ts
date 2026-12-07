@@ -138,7 +138,9 @@ const BLOOM_FRAG = /* glsl */ `
     sum += brightPass(vUv - vec2(r2.x, r2.y)) * 0.07;
     sum += brightPass(vUv + vec2(r2.x, -r2.y)) * 0.07;
     sum += brightPass(vUv - vec2(r2.x, -r2.y)) * 0.07;
-    gl_FragColor = vec4(sum * uIntensity, 1.0);
+    vec3 glow = sum * uIntensity;
+    float alpha = clamp(max(glow.r, max(glow.g, glow.b)), 0.0, 1.0);
+    gl_FragColor = vec4(glow, alpha);
   }
 `;
 
@@ -194,7 +196,12 @@ function ensureState(renderer: THREE.WebGLRenderer, width: number, height: numbe
       vertexShader: QUAD_VERT,
       fragmentShader: BLOOM_FRAG,
       transparent: true,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.OneFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       depthTest: false,
       depthWrite: false,
       toneMapped: false,

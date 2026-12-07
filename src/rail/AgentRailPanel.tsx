@@ -15,6 +15,7 @@ import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicL
 import { isVisionCapableModel, markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
+import { parseAssetLibrary, removeAsset, resolveProjectAsset } from '../assets/projectAssetLibrary';
 import { AI_PROVIDER_PRESETS, ensureIntentLedger, isDarkStageMood, type AIFlightEntry, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord, type RailEntry } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, isContinueRequest, buildHandoverPacket } from '../ai/continuity';
 import { advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, buildPlanStructureInstruction, formatPlanChecklist, formatPlanForPrompt, isBuildRequest, isCompletePlanRequest, markBeatBuilding, nextPendingBeat, planFromStoryboardCode, planSummaryText, reconcilePlanWithDoc, summarizePlanDiff, tickAwaitingBeat, withBeatStatus, withPlanStatus } from '../ai/implementationPlan';
@@ -545,7 +546,7 @@ export const AgentRailPanel: React.FC = () => {
     if (reviewVerdict(parsed.openUiCode) === 'ok') { finish('reply', 'the beat matches the request. No change.'); return; }
     const latest = state().activeProject;
     if (!latest || latest.id !== g.project.id || !current(g)) return;
-    const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true });
+    const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary });
     if (!compiled.ok || !compiled.doc) {
       finish('rejected', `the revision was rejected (${compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable'}). The committed change stands.`, compiled);
       return;
@@ -585,11 +586,13 @@ export const AgentRailPanel: React.FC = () => {
     // Export 12 safety net: even if a conversation-only prompt reaches the
     // provider path, a stage/storyboard/directions action from it is never
     // applied — chat must not become film content.
+    const isExplicitYesNoQuestion = /\b(?:yes or no|or not|simple question)\b/i.test(text);
     const isPureObservationQuestion =
       mode === 'conversation' &&
       !blueprint &&
-      /^(?:can you|could you|do you|what(?:'s| is)|why|how|is all)\b/i.test(text.trim()) &&
-      !/\b(?:create|make|build|add|change|edit|fix|delete|remove|set|update|load|put|place|generate|apply|mute|unmute|turn)\b/i.test(text);
+      (isExplicitYesNoQuestion ||
+        (/^(?:can you|could you|do you|what(?:'s| is)|why|how|is all)\b/i.test(text.trim()) &&
+          !/\b(?:create|make|build|add|change|edit|fix|delete|remove|set|update|load|put|place|generate|apply|mute|unmute|turn|duplicate|clone|copy|arrange|group|ungroup|rotate|animate|swap|replace)\b/i.test(text)));
     const conversationOnly = (mode === 'conversation' && !blueprint && isConversationOnlyPrompt(text)) || isPureObservationQuestion;
     const statedBeats = blueprint?.count ?? parseRequestedBeatCount(text);
     const plannedChunks = !conversationOnly && mode !== 'storyboard' && ((statedBeats ?? 0) >= 3 || (targetDurationSec ?? 0) >= 12);
@@ -674,12 +677,12 @@ export const AgentRailPanel: React.FC = () => {
           // speak EditBatch; both dialects now yield committed chunks.
           let recovered: ReturnType<typeof compileOpenUILangToDoc> | undefined;
           if (partial.actionKind === 'stage' && partial.openUiCode && countCompleteBeatStatements(partial.openUiCode) > 0) {
-            try { recovered = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: g.project.doc, isPatch: true }); } catch { recovered = undefined; }
+            try { recovered = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: g.project.doc, isPatch: true, assetLibrary: g.project.assetLibrary }); } catch { recovered = undefined; }
           }
           if ((!recovered?.ok || !recovered.doc) && partial.openUiCode) {
             const statements = extractCompleteEditStatements(partial.openUiCode);
             if (statements.length) {
-              try { recovered = compileOpenUILangToDoc({ rawModelOutput: buildSalvageBatchCode(statements), baseDoc: g.project.doc, isPatch: true }); } catch { recovered = undefined; }
+              try { recovered = compileOpenUILangToDoc({ rawModelOutput: buildSalvageBatchCode(statements), baseDoc: g.project.doc, isPatch: true, assetLibrary: g.project.assetLibrary }); } catch { recovered = undefined; }
             }
           }
           if (recovered?.ok && recovered.doc) {
@@ -743,7 +746,12 @@ export const AgentRailPanel: React.FC = () => {
         if (parsed.validationError || parsed.inCodeBlock) { const message = parsed.validationError ?? 'The action block was not complete. No partial changes were applied.'; log(g, outcome, system, 'patch', { status: 'rejected', message }); fail(g, message, text); return; }
         if (conversationOnly && parsed.actionKind !== 'none') {
           state().cancelAgentStageStream(g.transactionId);
-          state().updateRailCard(g.replyId, { text: `${sanitizeOwnerText(parsed.replyText.trim() || conversationOnlyReply(text))}\n\nNo document changes were applied.`, openUiCode: '' });
+          const fallbackAnswer = isConversationOnlyPrompt(text)
+            ? conversationOnlyReply(text)
+            : /\bduplicate\b/i.test(text)
+              ? 'Yes — I can duplicate existing layers on your canvas and arrange them whenever you ask.'
+              : 'Answered as a read-only question without modifying your canvas.';
+          state().updateRailCard(g.replyId, { text: `${sanitizeOwnerText(parsed.replyText.trim() || fallbackAnswer)}\n\nNo document changes were applied.`, openUiCode: '' });
           log(g, outcome, system, 'patch', { status: 'reply', message: 'Conversation-only prompt; provider action suppressed; document unchanged.' }, undefined, snapshot);
           return;
         }
@@ -771,7 +779,32 @@ export const AgentRailPanel: React.FC = () => {
           // Preserve the model's markdown prose for the final card (v0.08.02):
           // the receipt is appended to it, never replaces it.
           if (parsed.replyText.trim()) g.replyText = parsed.replyText;
-          const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: g.project.doc, isPatch: true, expectedBeatCount: expectedBeatCountForCompile({ chunked: Boolean(g.chunkedRebuild || plannedChunks), expected }) });
+          // Execute any explicit deleteAsset statements against project.assetLibrary
+          if (/deleteAsset/.test(parsed.openUiCode)) {
+            const matches = [...parsed.openUiCode.matchAll(/StudioEdit\s*\(\s*"deleteAsset"\s*,\s*\[([^\]]*)\]/g)];
+            if (matches.length > 0) {
+              let nextLib = parseAssetLibrary(state().activeProject?.assetLibrary ?? g.project.assetLibrary);
+              const removedNames: string[] = [];
+              for (const m of matches) {
+                const refs = [...m[1].matchAll(/"([^"]+)"/g)].map((r) => r[1]);
+                for (const ref of refs) {
+                  const found = resolveProjectAsset(nextLib, ref);
+                  const targetId = found?.asset.id ?? ref;
+                  const existing = nextLib.assets.find((a) => a.id === targetId);
+                  if (existing) {
+                    nextLib = removeAsset(nextLib, existing.id);
+                    removedNames.push(existing.name);
+                  }
+                }
+              }
+              if (removedNames.length > 0) {
+                state().setProjectAssetLibrary(nextLib);
+                g.project = state().activeProject ?? g.project;
+                g.replyText = [g.replyText, `Deleted ${removedNames.join(', ')} from Project Assets.`].filter(Boolean).join('\n\n');
+              }
+            }
+          }
+          const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: g.project.doc, isPatch: true, assetLibrary: g.project.assetLibrary, expectedBeatCount: expectedBeatCountForCompile({ chunked: Boolean(g.chunkedRebuild || plannedChunks), expected }) });
           if (!compiled.ok || !compiled.doc) {
             const reason = compiled.telemetry.rejectedOps.join('; ') || compiled.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
             const message = `Edit rejected: ${humanizeRejection(reason)}`;
@@ -995,7 +1028,7 @@ export const AgentRailPanel: React.FC = () => {
           return 'halted';
         }
         if (!parsed.validationError && !parsed.inCodeBlock && parsed.openUiCode) {
-          compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: freshProject.doc, isPatch: true, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } });
+          compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: freshProject.doc, isPatch: true, assetLibrary: freshProject.assetLibrary, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } });
         } else if (round < 2) {
           log(g, outcome, system, 'build', { status: 'rejected', message: `Beat ${n}: incomplete action block.` });
           inspection = `Your previous response for beat ${n} was incomplete. Emit ONE complete EditBatch for beat ${n} only.`;
@@ -1006,7 +1039,7 @@ export const AgentRailPanel: React.FC = () => {
         // Truncated mid-beat: salvage whatever complete scoped work exists.
         const partial = parseCoDirectorStream(outcome.rawText);
         if (partial.openUiCode) {
-          try { compiled = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: freshProject.doc, isPatch: true, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } }); } catch { compiled = undefined; }
+          try { compiled = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: freshProject.doc, isPatch: true, assetLibrary: freshProject.assetLibrary, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } }); } catch { compiled = undefined; }
           if (compiled?.ok) salvagedNote = 'Part of that reply was cut off; I kept the finished part.';
         }
       }

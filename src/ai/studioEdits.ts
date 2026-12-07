@@ -1,5 +1,7 @@
 import { z } from 'zod/v3';
-import { beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, vectorPrimitiveSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { aspectRatioValue, beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, vectorPrimitiveSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { inferMediaKindFromUrl } from '../media/mediaUrlLoader';
+import { parseAssetLibrary, resolveProjectAsset } from '../assets/projectAssetLibrary';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { assertDocumentLocks } from './changeReceipt';
 import { buildDeviceSceneLayers, buildMascotLayers } from './compounds';
@@ -380,10 +382,45 @@ function dedupeLayerIds<T extends { id: string; layers: Array<{ id: string }> }>
   }));
 }
 
-export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[], expectedBeatCount?: number, notes?: string[]): MotionDoc {
+export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[], expectedBeatCount?: number, notes?: string[], assetLibrary?: unknown): MotionDoc {
   if (operations.length > 128) throw new Error('Apply at most 128 explicit operations in one transaction.');
   if (expectedBeatCount !== undefined && (!Number.isInteger(expectedBeatCount) || expectedBeatCount < 1 || expectedBeatCount > 128)) throw new Error('Expected beat count must be an integer within 1..128.');
   let doc: MotionDoc = structuredClone(base);
+  const parsedLibrary = assetLibrary ? parseAssetLibrary(assetLibrary) : null;
+  let usedLibraryGlb = false;
+  const resolveLayerAssetFields = (raw: Record<string, any>, fallbackKind?: StageLayer['kind']): Record<string, any> => {
+    if (!parsedLibrary || !isPlainObject(raw)) return raw;
+    const out = { ...raw };
+    const explicitRef =
+      typeof out.assetId === 'string' && out.assetId.trim()
+        ? out.assetId.trim()
+        : typeof out.mediaAssetId === 'string' && out.mediaAssetId.trim()
+          ? out.mediaAssetId.trim()
+          : typeof out.mediaUrl === 'string' && !/^(https?:\/\/|data:|blob:|\/)/i.test(out.mediaUrl.trim())
+            ? out.mediaUrl.trim()
+            : '';
+    delete out.assetId;
+    delete out.mediaAssetId;
+    if (!explicitRef) return out;
+    const resolved = resolveProjectAsset(parsedLibrary, explicitRef);
+    if (!resolved) {
+      throw new Error(`Asset "${explicitRef}" was not found in Project Assets. Check uploadedAssets for the exact assetId or filename.`);
+    }
+    const effectiveKind = (out.kind as StageLayer['kind'] | undefined) ?? fallbackKind ?? (resolved.asset.kind === 'glb' ? 'model3d' : 'media');
+    if (effectiveKind === 'model3d' || resolved.asset.kind === 'glb') {
+      out.kind = 'model3d';
+      out.assembly3d = 'CustomGlb';
+      out.glbDataUrl = resolved.dataUrl;
+      usedLibraryGlb = true;
+    } else if (effectiveKind === 'logo') {
+      out.logoDataUrl = resolved.dataUrl;
+    } else {
+      out.mediaUrl = resolved.dataUrl;
+      out.mediaKind = inferMediaKindFromUrl(resolved.dataUrl);
+    }
+    if (!out.name) out.name = resolved.asset.name.slice(0, 32);
+    return out;
+  };
   type GlobalLayer = MotionDoc['globalLayers'][number];
   const toGlobalLayer = (baseLayer: StageLayer, raw: Record<string, unknown>, prev?: GlobalLayer): GlobalLayer => ({
     ...baseLayer,
@@ -471,12 +508,20 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       }
     } else if (operation === 'patchLayer') {
       reportSiblingKeys(options, notes, 'layer');
-      const rawPatch = resolvePatchArgument(options);
-      const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(rawPatch), notes, 'layer');
+      const rawPatchObj = resolvePatchArgument(options);
       for (const id of targetIds) {
         const { beat, layer, globalLayer, isGlobal } = findLayer(id);
-        const updated = parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse(mergeProperties(layer, patch)));
-        if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(updated, isPlainObject(rawPatch) ? rawPatch : {}, globalLayer) : item));
+        const withAsset = isPlainObject(rawPatchObj) ? resolveLayerAssetFields(rawPatchObj, layer.kind) : rawPatchObj;
+        const directDataPatch: Record<string, unknown> = {};
+        if (isPlainObject(withAsset) && typeof withAsset.logoDataUrl === 'string') {
+          directDataPatch.logoDataUrl = withAsset.logoDataUrl;
+        }
+        if (isPlainObject(withAsset) && typeof withAsset.glbDataUrl === 'string') {
+          directDataPatch.glbDataUrl = withAsset.glbDataUrl;
+        }
+        const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(withAsset), notes, 'layer');
+        const updated = parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse({ ...mergeProperties(layer, patch), ...directDataPatch }));
+        if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(updated, isPlainObject(rawPatchObj) ? rawPatchObj : {}, globalLayer) : item));
         else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? updated : item));
       }
     } else if (operation === 'createLayer' || operation === 'useUploadedModel') {
@@ -486,20 +531,126 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       let properties = isPlainObject(options.layer) ? options.layer : isPlainObject(options) && typeof options.id === 'string' ? options : undefined;
       if (operation === 'useUploadedModel') {
         const asset = base.beats.flatMap((item) => item.layers).find((layer) => layer.id === options.assetLayerId && layer.assembly3d === 'CustomGlb' && layer.glbDataUrl);
-        if (!asset) throw new Error('Upload a GLB model first, then reference its persistent asset-layer ID.');
-        properties = { ...properties, kind: 'model3d', assembly3d: 'CustomGlb', glbDataUrl: asset.glbDataUrl };
+        if (asset) {
+          properties = { ...properties, kind: 'model3d', assembly3d: 'CustomGlb', glbDataUrl: asset.glbDataUrl };
+        } else if (parsedLibrary && typeof options.assetId === 'string') {
+          properties = resolveLayerAssetFields({ ...properties, kind: 'model3d', assetId: options.assetId }, 'model3d');
+        } else {
+          throw new Error('Upload a GLB model first, then reference its persistent asset-layer ID or Project Asset ID.');
+        }
       }
       if (!isPlainObject(properties)) throw new Error('Supply the new layer object as {layer: {...}}.');
-      const layer = operation === 'useUploadedModel' ? parseOrDescribe('Invalid uploaded-model layer', () => stageLayerSchema.parse(properties)) : decodeCanonicalLayer(properties, base);
+      properties = resolveLayerAssetFields(properties);
+      const layer =
+        operation === 'useUploadedModel' || properties.glbDataUrl || properties.logoDataUrl
+          ? parseOrDescribe('Invalid layer', () => stageLayerSchema.parse(normalizeLayerDialect(properties)))
+          : decodeCanonicalLayer(properties, base);
       if (doc.beats.some((item) => item.layers.some((candidate) => candidate.id === layer.id)) || (doc.globalLayers ?? []).some((candidate) => candidate.id === layer.id)) {
         throw new Error(`Layer ${layer.id} already exists. Use patchLayer.`);
       }
       if (targetGlobal || properties.placement !== undefined) doc.globalLayers = [...(doc.globalLayers ?? []), toGlobalLayer(layer, properties)];
       else beat!.layers.push(layer);
+    } else if (operation === 'duplicateLayer') {
+      const count = Math.max(1, Math.min(48, Number(options.count ?? 1) || 1));
+      const patches = Array.isArray(options.patches) ? options.patches : [];
+      for (const id of targetIds) {
+        const { beat, layer, globalLayer, isGlobal } = findLayer(id);
+        for (let c = 0; c < count; c++) {
+          const requestedId = Array.isArray(options.newIds) && typeof options.newIds[c] === 'string' ? options.newIds[c] : `${layer.id}_copy_${c + 1}`;
+          let nextId = requestedId;
+          let suffix = 1;
+          while (
+            doc.beats.some((b) => b.layers.some((l) => l.id === nextId)) ||
+            (doc.globalLayers ?? []).some((l) => l.id === nextId)
+          ) {
+            nextId = `${requestedId}_${suffix++}`;
+          }
+          const rawCopyPatch = isPlainObject(patches[c]) ? resolveLayerAssetFields(patches[c], layer.kind) : {};
+          const parsedPatch = Object.keys(rawCopyPatch).length > 0 ? parsePatch(layerPatchSchema, normalizeLayerDialect(rawCopyPatch), notes, 'layer') : {};
+          const cloned = stageLayerSchema.parse({
+            ...structuredClone(layer),
+            ...parsedPatch,
+            ...(typeof rawCopyPatch.logoDataUrl === 'string' ? { logoDataUrl: rawCopyPatch.logoDataUrl } : {}),
+            ...(typeof rawCopyPatch.glbDataUrl === 'string' ? { glbDataUrl: rawCopyPatch.glbDataUrl } : {}),
+            id: nextId,
+          });
+          if (isGlobal) doc.globalLayers = [...(doc.globalLayers ?? []), toGlobalLayer(cloned, {}, globalLayer)];
+          else if (beat) beat.layers.push(cloned);
+        }
+      }
+    } else if (operation === 'arrangeCircular') {
+      if (!targetIds.length) throw new Error('Supply at least one seed layer ID to arrangeCircular.');
+      const first = findLayer(targetIds[0]);
+      if (!first.beat) throw new Error('arrangeCircular operates on beat layers.');
+      const beat = first.beat;
+      const cx = typeof options.cx === 'number' ? clampNumber(options.cx, 5, 95) : 50;
+      const cy = typeof options.cy === 'number' ? clampNumber(options.cy, 5, 95) : 50;
+      const radiusPct = typeof options.radiusPct === 'number' ? clampNumber(options.radiusPct, 3, 46) : 22;
+      const startDeg = typeof options.startAngleDeg === 'number' ? options.startAngleDeg : -90;
+      const touching = options.touching !== false;
+      const autoFill = options.autoFillCount !== false;
+      const trimExtras = options.trimExtras !== false;
+      const aspect = aspectRatioValue(doc.format.aspectRatio);
+      let workingLayers = targetIds
+        .map((tid) => beat.layers.find((l) => l.id === tid))
+        .filter((l): l is StageLayer => Boolean(l));
+      if (!workingLayers.length) throw new Error('No matching layers found on the beat for arrangeCircular.');
+      const seed = workingLayers[0];
+      const seedDiam = Math.max(2, seed.widthPct * (seed.scale ?? 1));
+      const explicitCount = typeof options.count === 'number' && options.count >= 2 ? Math.min(48, Math.round(options.count)) : undefined;
+      const targetCount = explicitCount
+        ?? (autoFill
+          ? Math.max(3, Math.min(40, Math.round(Math.PI / Math.asin(Math.min(0.92, seedDiam / (2 * Math.max(2, radiusPct)))))))
+          : workingLayers.length);
+      if (workingLayers.length < targetCount) {
+        const needed = targetCount - workingLayers.length;
+        for (let k = 0; k < needed; k++) {
+          const template = workingLayers[k % workingLayers.length];
+          let nextId = `${template.id}_ring_${k + 1}`;
+          let s = 1;
+          while (doc.beats.some((b) => b.layers.some((l) => l.id === nextId))) nextId = `${template.id}_ring_${k + 1}_${s++}`;
+          const copy = stageLayerSchema.parse({ ...structuredClone(template), id: nextId });
+          beat.layers.push(copy);
+          workingLayers.push(copy);
+        }
+      } else if (workingLayers.length > targetCount && trimExtras) {
+        const dropIds = new Set(workingLayers.slice(targetCount).map((l) => l.id));
+        beat.layers = beat.layers.filter((l) => !dropIds.has(l.id));
+        workingLayers = workingLayers.slice(0, targetCount);
+      }
+      const n = workingLayers.length;
+      const chordWidthPct = touching && n >= 3 ? clampNumber(Number((2 * radiusPct * Math.sin(Math.PI / n)).toFixed(2)), 1.5, 48) : undefined;
+      workingLayers.forEach((item, idx) => {
+        const theta = ((startDeg + (360 * idx) / n) * Math.PI) / 180;
+        item.x = Number(clampNumber(cx + radiusPct * Math.cos(theta), -10, 110).toFixed(2));
+        item.y = Number(clampNumber(cy + radiusPct * aspect * Math.sin(theta), -10, 110).toFixed(2));
+        if (chordWidthPct !== undefined) {
+          item.widthPct = chordWidthPct;
+          item.scale = 1;
+        }
+        if (options.groupId && typeof options.groupId === 'string') {
+          item.groupId = options.groupId;
+        }
+      });
+    } else if (operation === 'groupLayers') {
+      const groupId = typeof options.groupId === 'string' && options.groupId.trim() ? options.groupId.trim().slice(0, 60) : `grp_${targetIds[0] ?? 'set'}`;
+      const parentId = typeof options.parentLayerId === 'string' && options.parentLayerId.trim() ? options.parentLayerId.trim() : undefined;
+      for (const id of targetIds) {
+        const { layer } = findLayer(id);
+        layer.groupId = groupId;
+        if (parentId && id !== parentId) {
+          layer.parentLayerId = parentId;
+        }
+      }
+    } else if (operation === 'deleteAsset') {
+      notes?.push('deleteAsset updates the project asset library.');
     } else if (operation === 'replaceLayer') {
       const { beat, layer, globalLayer, isGlobal } = findLayer(targetIds[0]);
-      const rawRep = isPlainObject(options.layer) ? options.layer : options;
-      const replacement = decodeCanonicalLayer({ ...rawRep, id: layer.id }, base);
+      const rawRep = resolveLayerAssetFields(isPlainObject(options.layer) ? options.layer : options, layer.kind);
+      const replacement =
+        rawRep.glbDataUrl || rawRep.logoDataUrl
+          ? parseOrDescribe('Invalid replacement layer', () => stageLayerSchema.parse(normalizeLayerDialect({ ...rawRep, id: layer.id })))
+          : decodeCanonicalLayer({ ...rawRep, id: layer.id }, base);
       if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(replacement, rawRep, globalLayer) : item));
       else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? replacement : item));
     } else if (operation === 'deleteLayer') {
@@ -589,7 +740,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
   doc = parseOrDescribe('Edited document is invalid', () => motionDocSchema.parse(doc));
   if (expectedBeatCount !== undefined && doc.beats.length !== expectedBeatCount) throw new Error(`Expected ${expectedBeatCount} complete beats; received ${doc.beats.length}. No partial film was applied.`);
   assertDocumentLocks(base, doc);
-  validateNewAuthoring(doc, base);
+  validateNewAuthoring(doc, base, usedLibraryGlb);
   return doc;
 }
 
@@ -606,8 +757,8 @@ export interface BeatScopeFilterResult {
 }
 
 const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent']);
-const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose']);
-const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig', 'setBrief']);
+const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'duplicateLayer', 'arrangeCircular', 'groupLayers', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose']);
+const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig', 'setBrief', 'deleteAsset']);
 
 /**
  * Plan-first enforcement (owner directive 2026-12-02): during an

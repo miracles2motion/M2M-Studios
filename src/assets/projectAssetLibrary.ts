@@ -115,6 +115,40 @@ export function setAssetStatus(library: ProjectAssetLibrary, assetId: string, st
   return { ...library, assets: library.assets.map((a) => (a.id === assetId ? { ...a, status, updatedAt: at } : a)) };
 }
 
+/** Permanently removes an unwanted or broken asset record from the project asset library. */
+export function removeAsset(library: ProjectAssetLibrary, assetId: string): ProjectAssetLibrary {
+  return { ...library, assets: library.assets.filter((a) => a.id !== assetId) };
+}
+
+/**
+ * Resolves an asset reference (`assetId`, `"asset:<id>"`, exact case-sensitive filename, or case-insensitive filename)
+ * to its active record and primary `dataUrl`. Exact case-sensitive name wins before case-insensitive fallback
+ * so e.g. `"USDC.png"` and `"usdc"` never collide.
+ */
+export function resolveProjectAsset(
+  library: ProjectAssetLibrary,
+  ref: string,
+): { asset: ProjectAssetRecord; dataUrl: string } | null {
+  const clean = ref.trim().replace(/^asset:/i, '').trim();
+  if (!clean) return null;
+  const active = library.assets.filter((a) => a.status === 'active');
+  const pool = active.length > 0 ? active : library.assets;
+  const byId = pool.find((a) => a.id === clean);
+  const byExactName = byId ?? pool.find((a) => a.name === clean);
+  const byCiName =
+    byExactName ??
+    pool.find(
+      (a) =>
+        a.name.toLowerCase() === clean.toLowerCase() ||
+        a.name.replace(/\.[^.]+$/, '') === clean ||
+        a.name.replace(/\.[^.]+$/, '').toLowerCase() === clean.toLowerCase(),
+    );
+  const match = byCiName;
+  if (!match) return null;
+  const url = currentDataUrl(match) ?? Object.values(match.dataUrls)[0] ?? '';
+  return url ? { asset: match, dataUrl: url } : null;
+}
+
 /** The data URL of the current version, or undefined if the record has none stored. */
 export function currentDataUrl(asset: ProjectAssetRecord): string | undefined {
   const version = asset.versions.find((v) => v.version === asset.currentVersion);

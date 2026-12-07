@@ -714,6 +714,7 @@ export const deform3dSchema = z.object({
   travelingWave: z.number().min(0).max(1).optional(),
   phaseOffset: z.number().min(-6.2832).max(6.2832).optional(),
   anchor: z.enum(['bottom', 'top', 'left', 'right']).default('bottom'),
+  deformSpace: z.enum(['local', 'parent']).optional(),
 });
 export type Deform3D = z.infer<typeof deform3dSchema>;
 
@@ -734,10 +735,17 @@ export const group3dRadialArraySchema = z.object({
 export type Group3DRadialArray = z.infer<typeof group3dRadialArraySchema>;
 
 export const group3dOscillateSchema = z.object({
-  ampY: z.number().min(-1).max(1).default(0),
-  ampScale: z.number().min(0).max(0.5).default(0),
-  speed: z.number().min(0.1).max(4).default(1.2),
+  ampX: z.number().min(-2).max(2).optional(),
+  ampY: z.number().min(-2).max(2).default(0),
+  ampZ: z.number().min(-2).max(2).optional(),
+  ampRotX: z.number().min(-180).max(180).optional(),
+  ampRotY: z.number().min(-180).max(180).optional(),
+  ampRotZ: z.number().min(-180).max(180).optional(),
+  ampScale: z.number().min(0).max(0.8).default(0),
+  speed: z.number().min(0.1).max(8).default(1.2),
   phaseOffset: z.number().min(-6.2832).max(6.2832).default(0),
+  waveShape: z.enum(['sine', 'easeInOut', 'asymmetricStroke', 'bounce']).optional(),
+  powerRatio: z.number().min(0.15).max(0.85).optional(),
 });
 export type Group3DOscillate = z.infer<typeof group3dOscillateSchema>;
 
@@ -754,19 +762,62 @@ export const surfaceGradientSchema = z.object({
 });
 export type SurfaceGradient = z.infer<typeof surfaceGradientSchema>;
 
+export const pbrOverridesSchema = z.object({
+  roughness: z.number().min(0).max(1).optional(),
+  metalness: z.number().min(0).max(1).optional(),
+  clearcoat: z.number().min(0).max(1).optional(),
+  clearcoatRoughness: z.number().min(0).max(1).optional(),
+  sheen: z.number().min(0).max(1).optional(),
+  sheenColor: hexColorSchema.optional(),
+  sheenRoughness: z.number().min(0).max(1).optional(),
+  iridescence: z.number().min(0).max(1).optional(),
+  iridescenceIOR: z.number().min(1).max(2.33).optional(),
+  envMapIntensity: z.number().min(0).max(2).optional(),
+  specularIntensity: z.number().min(0).max(1).optional(),
+});
+export type PbrOverrides = z.infer<typeof pbrOverridesSchema>;
+
+export const proceduralSurfacePatternSchema = z.object({
+  kind: z.enum(['veins', 'stripes', 'scales', 'cells']),
+  primaryColor: hexColorSchema,
+  secondaryColor: hexColorSchema,
+  scale: z.number().min(1).max(32).default(6),
+  seed: z.number().int().min(0).max(9999).default(1),
+  lineWidth: z.number().min(0.5).max(16).default(2.5),
+});
+export type ProceduralSurfacePattern = z.infer<typeof proceduralSurfacePatternSchema>;
+
+export const surfaceMapSchema = z.object({
+  resolution: z.union([z.literal(256), z.literal(512), z.literal(1024)]).default(512),
+  albedoSvg: z.string().max(32000).optional(),
+  alphaSvg: z.string().max(32000).optional(),
+  roughnessSvg: z.string().max(32000).optional(),
+  metalnessSvg: z.string().max(32000).optional(),
+  bumpSvg: z.string().max(32000).optional(),
+  bumpScale: z.number().min(0).max(0.5).default(0.04),
+  emissiveSvg: z.string().max(32000).optional(),
+  proceduralPattern: proceduralSurfacePatternSchema.optional(),
+});
+export type SurfaceMap = z.infer<typeof surfaceMapSchema>;
+
 export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
   templateId: z.string().min(1).max(60).optional(),
   parentPartId: z.string().min(1).max(60).optional(),
   attachToDeformedParent: z.boolean().optional(),
-  kind: z.enum(['Primitive3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D']).optional(),
+  kind: z.enum(['Primitive3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Pivot3D']).optional(),
+  pivot: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
   position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).optional(),
   rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
   scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).optional(),
   primitiveShape: primitive3dShapeSchema.optional(),
   bevelRadius: z.number().min(0).max(0.6).optional(),
   geometryPathData: vectorPathDataSchema.optional(),
-  extrudeDepth: z.number().min(0.02).max(2).optional(),
+  extrudeDepth: z.number().min(0).max(2).optional(),
+  bevelSize: z.number().min(0).max(0.4).optional(),
+  bevelThickness: z.number().min(0).max(0.4).optional(),
+  bevelSegments: z.number().int().min(1).max(8).optional(),
+  subdivisions: z.number().int().min(0).max(4).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
   tubeRadius: z.number().min(0.005).max(0.3).optional(),
@@ -793,12 +844,45 @@ export const group3dPartSchema = z.object({
   alphaMaskSvgPath: z.string().max(4000).optional(),
   surfaceRelief: surfaceReliefSchema.optional(),
   surfaceGradient: surfaceGradientSchema.optional(),
+  surfaceMap: surfaceMapSchema.optional(),
+  pbr: pbrOverridesSchema.optional(),
   customVertexShader: z.string().max(4000).optional(),
   customFragmentShader: z.string().max(4000).optional(),
 });
 export type Group3DPart = z.infer<typeof group3dPartSchema>;
 export const group3dPartTemplateSchema = group3dPartSchema.omit({ id: true, templateId: true });
 export type Group3DPartTemplate = z.infer<typeof group3dPartTemplateSchema>;
+
+export const thingSymmetrySchema = z.object({
+  kind: z.enum(['mirror', 'radial', 'grid']),
+  axis: z.enum(['x', 'y', 'z']).default('x'),
+  count: z.number().int().min(2).max(24).optional(),
+  radius: z.number().min(0).max(3).optional(),
+  cols: z.number().int().min(1).max(8).optional(),
+  rows: z.number().int().min(1).max(8).optional(),
+  spacing: z.number().min(0.05).max(3).optional(),
+});
+export type ThingSymmetry = z.infer<typeof thingSymmetrySchema>;
+
+export const thingPartDefinitionSchema = group3dPartSchema.extend({
+  symmetry: thingSymmetrySchema.optional(),
+  colorSlot: z.string().max(40).optional(),
+});
+export type ThingPartDefinition = z.infer<typeof thingPartDefinitionSchema>;
+
+export const thingDefinitionSchema = z.object({
+  id: z.string().min(1).max(60),
+  name: z.string().max(80).default('Thing'),
+  defaultSlots: z.record(z.string(), z.string()).default({}),
+  parts: z.array(thingPartDefinitionSchema).min(1).max(32),
+});
+export type ThingDefinition = z.infer<typeof thingDefinitionSchema>;
+
+export const thingInstanceSchema = z.object({
+  thingId: z.string().min(1).max(60),
+  slots: z.record(z.string(), z.string()).optional(),
+});
+export type ThingInstance = z.infer<typeof thingInstanceSchema>;
 
 export const glassmorphicSchema = z.object({
   enabled: z.boolean().default(false),
@@ -1051,9 +1135,10 @@ export const stageLayerSchema = z.object({
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
-  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D']).optional(),
+  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D']).optional(),
+  thingInstance: thingInstanceSchema.optional(),
   partTemplates3d: z.record(z.string().min(1).max(60), group3dPartTemplateSchema).optional(),
-  parts3d: z.array(group3dPartSchema).min(1).max(32).optional(),
+  parts3d: z.array(group3dPartSchema).min(1).max(64).optional(),
   shaderPreset: z.enum(['liquidChrome', 'liquidGlass', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon', 'custom']).optional(),
   customVertexShader: z.string().max(4000).optional(),
   customFragmentShader: z.string().max(4000).optional(),
@@ -1081,6 +1166,8 @@ export const stageLayerSchema = z.object({
   alphaMaskSvgPath: z.string().max(4000).optional(),
   surfaceRelief: surfaceReliefSchema.optional(),
   surfaceGradient: surfaceGradientSchema.optional(),
+  surfaceMap: surfaceMapSchema.optional(),
+  pbr: pbrOverridesSchema.optional(),
   deform3d: deform3dSchema.optional(),
   faceDecals: z.record(primitive3dFaceSchema, primitive3dFaceDecalSchema).refine((faces) => Object.keys(faces).length <= 6, 'At most six face decals are supported.').default({}),
   swarmFormation: z.enum(['wave', 'vortex', 'grid', 'sphere', 'explode', 'coalesceToTarget', 'physicsSettle', 'spiral', 'lissajous']).default('wave'),
@@ -1113,7 +1200,11 @@ export const stageLayerSchema = z.object({
   splinePath3dDurationSec: z.number().min(0.5).max(30).default(4),
   // Parametric geometry inputs (only the ones matching `assembly3d` are read).
   geometryPathData: vectorPathDataSchema.optional(),
-  extrudeDepth: z.number().min(0.02).max(2).default(0.25),
+  extrudeDepth: z.number().min(0).max(2).default(0.25),
+  bevelSize: z.number().min(0).max(0.4).optional(),
+  bevelThickness: z.number().min(0).max(0.4).optional(),
+  bevelSegments: z.number().int().min(1).max(8).optional(),
+  subdivisions: z.number().int().min(0).max(4).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
   tubeRadius: z.number().min(0.005).max(0.3).default(0.06),
@@ -1492,10 +1583,7 @@ export const motionDocSchema = z.object({
   // Phase 8: project-authored rig definitions (built-ins live in code; custom
   // rigs authored by owner/agent via defineRig persist here).
   rigDefinitions: z.array(rigDefinitionSchema).max(32).default([]),
-  // Phase 10: reusable composition components (saved layer groups instanced
-  // across beats with per-instance overrides; instances keep a live link so
-  // non-destructive replacement propagates — see src/ai/components.ts).
-  // Phase 10 saved components, also the definitions that Blueprint R3 component instances reference.
+  thingDefinitions: z.array(thingDefinitionSchema).max(32).default([]),
   componentDefinitions: z.array(componentDefinitionSchema).max(32).default([]),
   renderMode: renderModeSchema.default('2.5dSpatial'),
   format: z
@@ -1525,6 +1613,7 @@ export const motionDocSchema = z.object({
       textZoneClearMask: z.boolean().default(true),
       counterLightTone: z.enum(['sand', 'sky', 'sage', 'brand', 'none']).default('brand'),
       floorReflection: z.boolean().default(false),
+      floorMode: z.enum(['auto', 'none', 'shadowCatcher', 'reflectiveStudio']).optional(),
       flatSilhouetteMode: z.boolean().default(false),
       silhouetteFlashAtPct: z.number().min(0).max(1).default(0),
     })
@@ -1773,14 +1862,137 @@ export function upgradeLegacyBeatIfNeeded(beat: BeatNode, aspect: AspectRatio): 
   };
 }
 
+export function expandThingDefinitionParts(def: ThingDefinition, slots?: Record<string, string>): Group3DPart[] {
+  const mergedSlots = { ...def.defaultSlots, ...(slots ?? {}) };
+  const out: Group3DPart[] = [];
+  const mirroredIds = new Set<string>();
+  for (const rawPart of def.parts) {
+    const { symmetry, colorSlot, ...base } = rawPart;
+    const slotHex = colorSlot && mergedSlots[colorSlot] && /^#[0-9a-fA-F]{6}$/.test(mergedSlots[colorSlot])
+      ? mergedSlots[colorSlot]
+      : undefined;
+    const part: Group3DPart = slotHex ? { ...base, primitiveColor: slotHex } : base;
+    if (!symmetry) {
+      out.push(part);
+      continue;
+    }
+    if (symmetry.kind === 'mirror') {
+      out.push(part);
+      mirroredIds.add(part.id);
+      const ax = symmetry.axis ?? 'x';
+      const pos: [number, number, number] = part.position ? [...part.position] : [0, 0, 0];
+      const piv: [number, number, number] | undefined = part.pivot ? [...part.pivot] : undefined;
+      const rot: [number, number, number] = part.rotation ? [...part.rotation] : [0, 0, 0];
+      if (ax === 'x') {
+        pos[0] = -pos[0];
+        if (piv) piv[0] = -piv[0];
+        rot[1] = -rot[1];
+        rot[2] = -rot[2];
+      } else if (ax === 'y') {
+        pos[1] = -pos[1];
+        if (piv) piv[1] = -piv[1];
+        rot[0] = -rot[0];
+        rot[2] = -rot[2];
+      } else {
+        pos[2] = -pos[2];
+        if (piv) piv[2] = -piv[2];
+        rot[0] = -rot[0];
+        rot[1] = -rot[1];
+      }
+      const osc = part.oscillate
+        ? {
+            ...part.oscillate,
+            ...(part.oscillate.ampX !== undefined ? { ampX: ax === 'x' ? -part.oscillate.ampX : part.oscillate.ampX } : {}),
+            ampY: ax === 'y' ? -part.oscillate.ampY : part.oscillate.ampY,
+            ...(part.oscillate.ampZ !== undefined ? { ampZ: ax === 'z' ? -part.oscillate.ampZ : part.oscillate.ampZ } : {}),
+            ...(part.oscillate.ampRotY !== undefined ? { ampRotY: ax === 'x' ? -part.oscillate.ampRotY : part.oscillate.ampRotY } : {}),
+            ...(part.oscillate.ampRotZ !== undefined ? { ampRotZ: ax === 'x' ? -part.oscillate.ampRotZ : part.oscillate.ampRotZ } : {}),
+            ...(part.oscillate.ampRotX !== undefined ? { ampRotX: ax === 'y' || ax === 'z' ? -part.oscillate.ampRotX : part.oscillate.ampRotX } : {}),
+          }
+        : undefined;
+      const mirrorParent = part.parentPartId && mirroredIds.has(part.parentPartId)
+        ? `${part.parentPartId}_mirror`
+        : part.parentPartId;
+      out.push({
+        ...part,
+        id: `${part.id}_mirror`,
+        parentPartId: mirrorParent,
+        position: pos,
+        ...(piv ? { pivot: piv } : {}),
+        rotation: rot,
+        ...(osc ? { oscillate: osc } : {}),
+      });
+    } else if (symmetry.kind === 'radial') {
+      out.push({
+        ...part,
+        radialArray: {
+          count: symmetry.count ?? 6,
+          radius: symmetry.radius ?? 0.45,
+          phaseStep: 0.35,
+          yOffset: 0,
+          tiltOutDeg: 0,
+          jitterSeed: 0,
+        },
+      });
+    } else if (symmetry.kind === 'grid') {
+      const cols = symmetry.cols ?? 2;
+      const rows = symmetry.rows ?? 2;
+      const sp = symmetry.spacing ?? 0.4;
+      const basePos = part.position ?? [0, 0, 0];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (out.length >= 64) break;
+          out.push({
+            ...part,
+            id: `${part.id}_g${r}_${c}`,
+            position: [
+              basePos[0] + (c - (cols - 1) * 0.5) * sp,
+              basePos[1],
+              basePos[2] + (r - (rows - 1) * 0.5) * sp,
+            ],
+          });
+        }
+      }
+    }
+    if (out.length >= 64) break;
+  }
+  return out.slice(0, 64);
+}
+
+export function resolveThingInstancesDoc(doc: MotionDoc): MotionDoc {
+  const defs = doc.thingDefinitions ?? [];
+  if (!defs.length || !doc.beats.some((b) => b.layers.some((l) => Boolean(l.thingInstance)))) return doc;
+  const byId = new Map(defs.map((d) => [d.id, d]));
+  return {
+    ...doc,
+    beats: doc.beats.map((beat) => ({
+      ...beat,
+      layers: beat.layers.map((layer) => {
+        if (!layer.thingInstance) return layer;
+        const def = byId.get(layer.thingInstance.thingId);
+        if (!def) return layer;
+        const expanded = expandThingDefinitionParts(def, layer.thingInstance.slots);
+        return {
+          ...layer,
+          kind: 'model3d' as const,
+          assembly3d: 'Group3D' as const,
+          parts3d: expanded,
+        };
+      }),
+    })),
+  };
+}
+
 export function normalizeMotionDoc(rawDoc: MotionDoc): MotionDoc {
   return resolveAutoLayoutDoc(
-    resolveComponentInstancesDoc(
-      ensureUniqueStageIds(
-        resolveMusicalTiming({
-          ...rawDoc,
-          beats: rawDoc.beats.map((b) => upgradeLegacyBeatIfNeeded(b, rawDoc.format.aspectRatio)),
-        })
+    resolveThingInstancesDoc(
+      resolveComponentInstancesDoc(
+        ensureUniqueStageIds(
+          resolveMusicalTiming({
+            ...rawDoc,
+            beats: rawDoc.beats.map((b) => upgradeLegacyBeatIfNeeded(b, rawDoc.format.aspectRatio)),
+          })
+        )
       )
     )
   );

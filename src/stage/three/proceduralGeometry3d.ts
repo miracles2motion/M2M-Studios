@@ -46,10 +46,14 @@ export interface CsgSpec {
 }
 
 export interface ProceduralGeometrySpec {
-  assembly3d: 'Extrude3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D';
+  assembly3d: 'Extrude3D' | 'Sheet3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D';
   csg?: CsgSpec;
   geometryPathData?: string;
   extrudeDepth?: number;
+  bevelSize?: number;
+  bevelThickness?: number;
+  bevelSegments?: number;
+  subdivisions?: number;
   latheProfile?: LatheProfilePoint[];
   tubePoints?: TubePoint[];
   tubeRadius?: number;
@@ -120,31 +124,137 @@ export function reverseTriangleWinding(geometry: THREE.BufferGeometry): void {
   }
 }
 
+/** Normalizes planar X/Y coordinates into clean [0..1] UV space for predictable SVG/PBR surface mapping. */
+export function normalizePlanarUvs(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  const pos = geometry.getAttribute('position');
+  if (!box || !pos) return geometry;
+  const spanX = Math.max(1e-6, box.max.x - box.min.x);
+  const spanY = Math.max(1e-6, box.max.y - box.min.y);
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uvs[i * 2] = (pos.getX(i) - box.min.x) / spanX;
+    uvs[i * 2 + 1] = (pos.getY(i) - box.min.y) / spanY;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geometry;
+}
+
+/**
+ * Zero-thickness subdivided planar vector silhouette (`Sheet3D` or `Extrude3D` with `extrudeDepth === 0`).
+ * Uniformly midpoint-subdivides triangles so membranes, wings, petals, leaves, paper, and fins flex
+ * smoothly under `deform3d` without thick slab edges or fan-triangle creases.
+ */
+export function buildSheetGeometry(
+  pathData: string,
+  subdivisions = 2,
+  segments = 32,
+  finish: GeometryFinish = fitGeometryToUnitBox,
+): THREE.BufferGeometry {
+  const svg = pathData.trim().startsWith('<svg')
+    ? pathData
+    : `<svg xmlns="http://www.w3.org/2000/svg"><path d="${pathData.replace(/"/g, '')}"/></svg>`;
+  const parsed = new SVGLoader().parse(svg);
+  const shapes = parsed.paths.flatMap((path) => path.toShapes());
+  if (shapes.length === 0) throw new Error('Sheet3D needs a closed, filled SVG path.');
+  if (shapes.length > PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments) throw new Error('Sheet3D accepts at most 24 filled sub-shapes.');
+  const curveSegments = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments, Math.max(3, Math.round(segments / 3)));
+  const raw = new THREE.ShapeGeometry(shapes, curveSegments);
+  const geometry = raw.index ? raw.toNonIndexed() : raw;
+  if (geometry !== raw) raw.dispose();
+  geometry.scale(1, -1, 1);
+  reverseTriangleWinding(geometry);
+  geometry.computeVertexNormals();
+  normalizePlanarUvs(geometry);
+  const targetSubdiv = Math.max(0, Math.min(4, Math.round(subdivisions)));
+  if (targetSubdiv > 0) {
+    subdivideFlatTriangles(geometry, targetSubdiv, CAP_SUBDIVISION.triBudget);
+  }
+  return assertBudget(finish(geometry));
+}
+
+function subdivideFlatTriangles(
+  geometry: THREE.BufferGeometry,
+  maxLevels: number,
+  triBudget: number,
+): THREE.BufferGeometry {
+  const pos = geometry.getAttribute('position');
+  const nor = geometry.getAttribute('normal');
+  const uv = geometry.getAttribute('uv');
+  if (!pos || !nor || !uv) return geometry;
+  let tris: Corner[][] = [];
+  for (let t = 0; t + 2 < pos.count; t += 3) {
+    const corner = (i: number): Corner => ({
+      p: [pos.getX(i), pos.getY(i), pos.getZ(i)],
+      n: [nor.getX(i), nor.getY(i), nor.getZ(i)],
+      uv: [uv.getX(i), uv.getY(i)],
+    });
+    tris.push([corner(t), corner(t + 1), corner(t + 2)]);
+  }
+  let level = 0;
+  while (level < maxLevels && tris.length * 4 <= triBudget) {
+    const next: Corner[][] = [];
+    for (const [a, b, c] of tris) {
+      const ab = midpoint(a, b), bc = midpoint(b, c), ca = midpoint(c, a);
+      next.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+    }
+    tris = next;
+    level++;
+  }
+  const count = tris.length * 3;
+  const P = new Float32Array(count * 3), N = new Float32Array(count * 3), U = new Float32Array(count * 2);
+  let v = 0;
+  for (const tri of tris) {
+    for (const c of tri) {
+      P.set(c.p, v * 3); N.set(c.n, v * 3); U.set(c.uv, v * 2); v++;
+    }
+  }
+  geometry.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  geometry.computeBoundingBox();
+  return geometry;
+}
+
 /**
  * Extrude a closed, filled SVG path. SVG's downward y-axis is flipped so the artwork reads upright
- * in 3D. Bevel is proportional to depth and only applied when the depth is large enough to show it.
+ * in 3D. Bevel is proportional to depth (or explicit bevel controls) and zero depth delegates to Sheet3D.
  */
-export function buildExtrudeGeometry(pathData: string, depth: number, segments: number, finish: GeometryFinish = fitGeometryToUnitBox, capSubdivision = false): THREE.BufferGeometry {
+export function buildExtrudeGeometry(
+  pathData: string,
+  depth: number,
+  segments: number,
+  finish: GeometryFinish = fitGeometryToUnitBox,
+  capSubdivision = false,
+  bevelOpts?: { bevelSize?: number; bevelThickness?: number; bevelSegments?: number; subdivisions?: number },
+): THREE.BufferGeometry {
+  if (depth <= 0.0001) {
+    return buildSheetGeometry(pathData, bevelOpts?.subdivisions ?? 2, segments, finish);
+  }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg"><path d="${pathData.replace(/"/g, '')}"/></svg>`;
   const parsed = new SVGLoader().parse(svg);
   const shapes = parsed.paths.flatMap((path) => path.toShapes());
   if (shapes.length === 0) throw new Error('Extrude3D needs a closed, filled SVG path.');
   if (shapes.length > PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments) throw new Error('Extrude3D accepts at most 24 filled sub-shapes.');
-  const clampedDepth = Math.min(1, Math.max(0.02, depth));
+  const clampedDepth = Math.min(2, Math.max(0.002, depth));
   const curveSegments = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments, Math.max(2, Math.round(segments / 4)));
+  const explicitBevel = bevelOpts?.bevelSize !== undefined || bevelOpts?.bevelThickness !== undefined;
+  const bevelEnabled = explicitBevel ? ((bevelOpts?.bevelSize ?? 0) > 0 || (bevelOpts?.bevelThickness ?? 0) > 0) : clampedDepth >= 0.06;
   const geometry = new THREE.ExtrudeGeometry(shapes, {
     depth: clampedDepth,
     curveSegments,
-    bevelEnabled: clampedDepth >= 0.06,
-    bevelThickness: clampedDepth * 0.12,
-    bevelSize: clampedDepth * 0.1,
+    bevelEnabled,
+    bevelThickness: bevelOpts?.bevelThickness ?? clampedDepth * 0.12,
+    bevelSize: bevelOpts?.bevelSize ?? clampedDepth * 0.1,
     bevelOffset: 0,
-    bevelSegments: 2,
+    bevelSegments: bevelOpts?.bevelSegments ?? 2,
   });
   geometry.scale(1, -1, 1);
   // Flipping one axis reverses triangle winding; restore it so the front faces stay outward.
   reverseTriangleWinding(geometry);
-  if (capSubdivision) subdivideCaps(geometry);
+  normalizePlanarUvs(geometry);
+  if (capSubdivision || (bevelOpts?.subdivisions ?? 0) > 0) subdivideCaps(geometry);
   return assertBudget(finish(geometry));
 }
 
@@ -274,9 +384,24 @@ export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: {
   const finish = options.finish ?? fitGeometryToUnitBox;
   const segments = Math.min(96, Math.max(8, Math.round(spec.geometrySegments ?? 32)));
   switch (spec.assembly3d) {
+    case 'Sheet3D':
+      if (!spec.geometryPathData) throw new Error('Sheet3D needs geometryPathData.');
+      return buildSheetGeometry(spec.geometryPathData, spec.subdivisions ?? 2, segments, finish);
     case 'Extrude3D':
       if (!spec.geometryPathData) throw new Error('Extrude3D needs geometryPathData.');
-      return buildExtrudeGeometry(spec.geometryPathData, spec.extrudeDepth ?? 0.25, segments, finish, options.capSubdivision === true);
+      return buildExtrudeGeometry(
+        spec.geometryPathData,
+        spec.extrudeDepth ?? 0.25,
+        segments,
+        finish,
+        options.capSubdivision === true,
+        {
+          bevelSize: spec.bevelSize,
+          bevelThickness: spec.bevelThickness,
+          bevelSegments: spec.bevelSegments,
+          subdivisions: spec.subdivisions,
+        },
+      );
     case 'Lathe3D':
       if (!spec.latheProfile) throw new Error('Lathe3D needs latheProfile points.');
       return buildLatheGeometry(spec.latheProfile, segments, finish);
@@ -290,7 +415,7 @@ export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: {
 }
 
 export function isProceduralGeometryAssembly(assembly: string | undefined): assembly is ProceduralGeometrySpec['assembly3d'] {
-  return assembly === 'Extrude3D' || assembly === 'Lathe3D' || assembly === 'Tube3D' || assembly === 'CSG3D';
+  return assembly === 'Extrude3D' || assembly === 'Sheet3D' || assembly === 'Lathe3D' || assembly === 'Tube3D' || assembly === 'CSG3D';
 }
 
 const CSG_OPERATIONS = { union: ADDITION, subtract: SUBTRACTION, intersect: INTERSECTION } as const;

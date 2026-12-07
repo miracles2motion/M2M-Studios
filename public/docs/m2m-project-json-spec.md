@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.88** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.89** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -477,3 +477,47 @@ https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 - **Kinetic Entrances & Widgets:** Added `"wordFocusDim"` and `"typewriterCursor"` entrances; `"PromptSearchBar"`, `"CodeCollabWindow"`, and `"BrowserFrame"` widgets; and `"orbitRing"` and `"masonryGrid"` `duplicatorDistribution` modes (with optional `imageUrl` on `duplicatorItems`).
 - **2D/2.5D Multi-Stop Camera Path (`camera.camera2dPath`):** Optional 2–8 stop array `[{ atPct: 0..1, zoom: 0.6..3.2, panXPct: -60..60, panYPct: -60..60, rotYDeg: -24..24, easing }]` on a beat's `camera` for choreographed pan-zoom UI demos in both Stage and Export.
 - **Deterministic 2D Particle Burst (`shapeKind: "particleBurst"`):** On `kind: "shape"` layers with optional `particleConfig: { preset: "dustPuff" | "confettiPop" | "sparkRing" | "ambientMotes", count: 4..80, seed, spread: 0.2..2.5, triggerAtPct: 0..1, gravity: -1..1 }`, evaluated deterministically in Stage and Export.
+
+---
+
+## 11. V6 Global 3D Surface, Kinematics, Instancing & Object Definitions
+
+- **Thin-Sheet Subdivided Geometry (`Sheet3D` & `Extrude3D`):** `assembly3d: "Sheet3D"` (or `kind: "Sheet3D"` inside `Group3D.parts3d`, or `Extrude3D` with `extrudeDepth: 0`) builds a zero-thickness planar vector silhouette from `geometryPathData` with uniform interior triangle `subdivisions` (`0..4`, default `2`) and normalized `[0..1]` UVs so wings, petals, leaves, paper, and membranes flex smoothly under `deform3d` with zero slab edge. `Extrude3D` also supports optional `bevelSize` (`0..0.4`), `bevelThickness` (`0..0.4`), and `bevelSegments` (`1..8`).
+- **Vector-to-PBR UV Texture Pipeline (`surfaceMap`):** Supported on `model3d` layers and `Group3D` parts: `{ resolution?: 256|512|1024, albedoSvg?, alphaSvg?, roughnessSvg?, metalnessSvg?, bumpSvg?, bumpScale?: 0..0.5, emissiveSvg?, proceduralPattern?: { kind: "veins"|"stripes"|"scales"|"cells", primaryColor, secondaryColor, scale?: 1..32, seed?: 0..9999, lineWidth?: 0.5..16 } }`. Rasterized synchronously and deterministically on Frame 0 for 1:1 Stage and MP4 Export parity.
+- **Hierarchical Pivot Nodes (`Pivot3D`), 6-DOF Cyclic Kinematics & Parent-Space Deformation:**
+  - `kind: "Pivot3D"` inside `Group3D.parts3d` creates a transform-only joint node (`position`, `rotation`, `scale`, `oscillate`, `spinSpeed`); any part can also set `pivot: [x, y, z]` (`-5..5`).
+  - `oscillate` supports full 6-DOF motion: `{ ampX?, ampY, ampZ?, ampRotX?, ampRotY?, ampRotZ?, ampScale, speed: 0.1..8, phaseOffset: -6.2832..6.2832, waveShape?: "sine"|"easeInOut"|"asymmetricStroke"|"bounce", powerRatio?: 0.15..0.85 }`.
+  - `deform3d.deformSpace: "local" | "parent"` evaluates child vertex deformation in the `parentPartId` bounding box and phase clock so overlaid markings flex with zero shear.
+- **Unified `radialArray` & Strict Child Material Isolation + PBR Overrides (`pbr`):**
+  - `radialArray` (`{ count: 2..48, radius: 0..3, phaseStep, yOffset, tiltOutDeg, jitterSeed }`) distributes `Primitive3D`, `Extrude3D`, `Sheet3D`, `Lathe3D`, `Tube3D`, `CSG3D`, and `Pivot3D` parts at true assembly radius without scaling `radius` down by `part.scale`.
+  - Optional `pbr` overrides on `model3d` and `Group3D` parts: `{ roughness?: 0..1, metalness?: 0..1, clearcoat?: 0..1, clearcoatRoughness?: 0..1, sheen?: 0..1, sheenColor?: "#RRGGBB", sheenRoughness?: 0..1, iridescence?: 0..1, iridescenceIOR?: 1..2.33, envMapIntensity?: 0..2, specularIntensity?: 0..1 }`. Child parts with explicit colors/materials are strictly isolated from parent `materialGraph` bleed, and dark albedos (`< 6%` luma) preserve deep obsidian contrast.
+- **Artifact-Free Stage Ground Compositing (`background.floorMode`):** `"auto" | "none" | "shadowCatcher" | "reflectiveStudio"`. `"shadowCatcher"` uses a radial-alpha-faded shadow-only catcher with zero visible plane edge over shader or splat backdrops.
+- **Declarative Object Definitions (`thingDefinitions` & `thingInstance`):** Define reusable symmetric 3D objects at the document root (`thingDefinitions: [{ id, name, defaultSlots: { wing: "#FF7A18" }, parts: [{ ...Group3DPart, colorSlot?: "wing", symmetry?: { kind: "mirror"|"radial"|"grid", axis?: "x"|"y"|"z", count?, radius?, cols?, rows?, spacing? } }] }]`) and instantiate with one layer (`{ id: "hero", kind: "model3d", thingInstance: { thingId: "monarch", slots: { wing: "#22D3EE" } } }`).
+
+```json
+{
+  "thingDefinitions": [
+    {
+      "id": "winged-specimen",
+      "name": "Winged Specimen",
+      "defaultSlots": { "wingColor": "#FF7A18" },
+      "parts": [
+        { "id": "thorax", "kind": "Primitive3D", "primitiveShape": "capsule", "scale": [0.16, 0.55, 0.16], "primitiveColor": "#07080D" },
+        {
+          "id": "forewing",
+          "kind": "Sheet3D",
+          "geometryPathData": "M 0 0 C 35 -20 85 10 92 55 C 75 82 25 68 0 38 Z",
+          "subdivisions": 3,
+          "position": [0.06, 0.04, 0],
+          "pivot": [0.02, 0, 0],
+          "colorSlot": "wingColor",
+          "surfaceMap": { "proceduralPattern": { "kind": "veins", "primaryColor": "#FF7A18", "secondaryColor": "#07080D", "scale": 7 } },
+          "pbr": { "sheen": 0.75, "iridescence": 0.45 },
+          "oscillate": { "ampRotZ": 42, "speed": 2.6, "waveShape": "asymmetricStroke", "powerRatio": 0.34 },
+          "symmetry": { "kind": "mirror", "axis": "x" }
+        }
+      ]
+    }
+  ]
+}
+```

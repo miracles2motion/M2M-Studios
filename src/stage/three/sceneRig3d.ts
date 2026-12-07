@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BeatNode, LightingRig } from '../../types/motionDoc';
+import type { BeatNode, LightingRig, MotionDoc } from '../../types/motionDoc';
 
 /**
  * Shared 3D scene rig for Stage and MP4 export (alien-3D roadmap Phases 2 and 5).
@@ -44,6 +44,41 @@ export const LIGHTING_RIG_PARAMS: Record<LightingRig, LightingRigParams> = {
 
 export function resolveLightingRig(rig: LightingRig | undefined): LightingRigParams {
   return LIGHTING_RIG_PARAMS[rig ?? 'softboxCyclorama'] ?? LIGHTING_RIG_PARAMS.softboxCyclorama;
+}
+
+export function resolveEffectiveFloorMode(
+  background: MotionDoc['background'],
+): 'none' | 'shadowCatcher' | 'reflectiveStudio' {
+  if (background.floorMode && background.floorMode !== 'auto') {
+    return background.floorMode;
+  }
+  if (background.floorReflection) {
+    return 'reflectiveStudio';
+  }
+  return 'shadowCatcher';
+}
+
+/**
+ * Radial-alpha-faded transparent shadow catcher so 3D contact shadows render over shader,
+ * photo, or splat backdrops with zero visible plane tint or rectangular horizon edge.
+ */
+export function createShadowCatcherFloor(initialOpacity = 0.18): THREE.Mesh {
+  const mat = new THREE.ShadowMaterial({ opacity: initialOpacity, transparent: true, depthWrite: false });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = `varying vec2 vShadowFloorUv;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>\nvShadowFloorUv = uv;`,
+    );
+    shader.fragmentShader = `varying vec2 vShadowFloorUv;\n${shader.fragmentShader}`.replace(
+      'gl_FragColor = vec4( color, opacity * ( 1.0 - getShadowMask() ) );',
+      `float floorRadial = smoothstep(0.96, 0.22, length(vShadowFloorUv * 2.0 - 1.0));\ngl_FragColor = vec4( color, opacity * floorRadial * ( 1.0 - getShadowMask() ) );`,
+    );
+  };
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), mat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -2.35;
+  floor.receiveShadow = true;
+  return floor;
 }
 
 export interface CameraPoseInput {
