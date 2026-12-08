@@ -1,0 +1,196 @@
+import 'fake-indexeddb/auto';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { compileOpenUiDesignSystem } from '../marketplace/openUiCompiler';
+import { MarketplaceHubPane } from '../marketplace/MarketplaceHubPane';
+import {
+  appendComponentToLibrarySkill,
+  BUILTIN_TASTE_SKILLS,
+  listLibrarySkills,
+  removeSkillFromLibrary,
+  resetLibrarySkillToDefault,
+  saveSkillToLibrary,
+  toggleStarSkill,
+} from '../marketplace/tasteSkillsRegistry';
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
+  it('1. ships all 11 built-in Taste Skills (7 2D + 4 2D+3D) with 6+ component recipes and AI Extensibility Rule', () => {
+    expect(BUILTIN_TASTE_SKILLS).toHaveLength(11);
+
+    const skills2d = BUILTIN_TASTE_SKILLS.filter((s) => s.dimensionProfile === '2d');
+    const skillsHybrid = BUILTIN_TASTE_SKILLS.filter((s) => s.dimensionProfile === '2d+3d');
+    expect(skills2d).toHaveLength(7);
+    expect(skillsHybrid).toHaveLength(4);
+
+    const expectedIds = [
+      'swiss-brutalist-grid',
+      'kinetic-typography-manifesto',
+      'tactile-saas-cursor-demo',
+      'editorial-data-storytelling',
+      'hand-crafted-sketch-boil',
+      'vox-documentary-explainer',
+      'anime-cel-motion-poster',
+      'editorial-daylight-glass',
+      'obsidian-macro-hardware',
+      'organic-bioluminescence-sheet3d',
+      'keynote-bento-hardware',
+    ];
+    expect(BUILTIN_TASTE_SKILLS.map((s) => s.id)).toEqual(expectedIds);
+
+    for (const skill of BUILTIN_TASTE_SKILLS) {
+      expect(skill.components.length).toBeGreaterThanOrEqual(6);
+      expect(skill.variableModes?.light.surface).toBeTruthy();
+      expect(skill.variableModes?.dark.surface).toBeTruthy();
+      expect(skill.motionDna.staggerCadenceMs).toBeGreaterThan(0);
+      expect(skill.skillMarkdown).toContain('AI Component Extensibility Rule');
+      expect(skill.skillMarkdown.length).toBeLessThan(4500);
+    }
+  });
+
+  it('2. compiles Windows 11 openui-1.0 + foundations JSON into Light/Dark modes, MotionDna, 6-10 distilled components (filtering micro-controls), and lean SKILL.md', () => {
+    const win11Ui = {
+      name: 'Windows 11 Pro Fluent',
+      openuiTheme: {
+        light_colors: {
+          openui_bg: '#F3F3F3',
+          openui_fg: '#FFFFFF',
+          openui_text_primary: '#1B1B1B',
+          openui_text_secondary: '#5D5D5D',
+          openui_border: '#E5E5E5',
+          openui_accent: '#0067C0',
+        },
+        dark_colors: {
+          openui_bg: '#202020',
+          openui_fg: '#2C2C2C',
+          openui_text_primary: '#FFFFFF',
+          openui_text_secondary: '#C8C8C8',
+          openui_border: '#3F3F3F',
+          openui_accent: '#60CDFF',
+        },
+        radii_dp: { card: 8, control: 4 },
+        typography: {
+          display: 'Segoe UI Variable Display',
+          body: 'Segoe UI Variable Text',
+          mono: 'Cascadia Mono',
+        },
+      },
+      tokens: [
+        { name: 'mica_card', role: 'card', description: 'Mica backdrop card surface' },
+        { name: 'acrylic_flyout', role: 'flyout', description: 'Elevated acrylic flyout' },
+        { name: 'content_dialog', role: 'dialog', description: 'Modal content dialog' },
+        { name: 'infobar_callout', role: 'callout', description: 'Inline status infobar' },
+        { name: 'accent_button', role: 'button', description: 'Primary Fluent action button' },
+        { name: 'status_badge', role: 'badge', description: 'Semantic Fluent badge pill' },
+        { name: 'search_input', role: 'input', description: 'Rounded Fluent search box' },
+        { name: 'nav_list_item', role: 'list_item', description: 'Navigation rail item' },
+        { name: 'page_title', role: 'title', description: 'Fluent display header' },
+        // Irrelevant micro-controls that MUST be filtered out
+        { name: 'vertical_scrollbar', role: 'scrollbar', description: 'Thin scrollbar track' },
+        { name: 'radio_button_dot', role: 'radio', description: 'Radio dot' },
+        { name: 'checkbox_tick', role: 'checkbox', description: 'Checkbox tick' },
+      ],
+    };
+
+    const win11Foundations = {
+      motion: {
+        easingFamily: 'cubic-bezier(0.1, 0.9, 0.2, 1)',
+        staggerCadenceMs: 45,
+        overshootRatio: 0.02,
+        velocityPeak: 1.9,
+        spatialAxes: ['y', 'scale'],
+      },
+    };
+
+    const compiled = compileOpenUiDesignSystem(win11Ui, win11Foundations);
+
+    expect(compiled.source).toBe('imported-openui');
+    expect(compiled.category).toBe('os-design-system');
+    expect(compiled.variableModes?.light.accent).toBe('#0067C0');
+    expect(compiled.variableModes?.dark.accent).toBe('#60CDFF');
+    expect(compiled.motionDna.staggerCadenceMs).toBe(45);
+    expect(compiled.motionDna.easingFamily).toBe('cubic-bezier(0.1, 0.9, 0.2, 1)');
+    expect(compiled.components.length).toBeGreaterThanOrEqual(6);
+    expect(compiled.components.length).toBeLessThanOrEqual(10);
+
+    const names = compiled.components.map((c) => c.name.toLowerCase()).join(' ');
+    expect(names).not.toContain('scrollbar');
+    expect(names).not.toContain('radio');
+    expect(names).not.toContain('checkbox');
+
+    expect(compiled.skillMarkdown.length).toBeLessThan(4500);
+    expect(compiled.skillMarkdown).toContain('AI Component Extensibility Rule');
+  });
+
+  it('3. manages My Library save/star and appendComponentToLibrarySkill refreshing SKILL.md immediately', () => {
+    expect(listLibrarySkills()).toHaveLength(0);
+
+    const toggled = toggleStarSkill('swiss-brutalist-grid');
+    expect(toggled.inLibrary).toBe(true);
+    expect(listLibrarySkills()).toHaveLength(1);
+
+    const customRecipe = {
+      id: 'swiss-pricing-tier',
+      name: 'Swiss Pricing Matrix',
+      category: 'card' as const,
+      description: 'Hairline grid pricing card with vermilion CTA.',
+      slots: ['price', 'tier', 'cta'],
+      layers: [{ kind: 'text' as const, name: 'Tier Price', text: '$99' }],
+    };
+
+    const updated = appendComponentToLibrarySkill('editorial-daylight-glass', customRecipe);
+    expect(updated).not.toBeNull();
+    expect(updated!.source).toBe('customized');
+    expect(updated!.components.some((c) => c.name === 'Swiss Pricing Matrix')).toBe(true);
+    expect(updated!.skillMarkdown).toContain('Swiss Pricing Matrix');
+    expect(listLibrarySkills().some((s) => s.id === 'editorial-daylight-glass')).toBe(true);
+
+    // Resetting customized builtin restores original component count
+    const reset = resetLibrarySkillToDefault('editorial-daylight-glass');
+    expect(reset).not.toBeNull();
+    expect(reset!.components.some((c) => c.name === 'Swiss Pricing Matrix')).toBe(false);
+
+    // Save & remove roundtrip
+    saveSkillToLibrary(reset!);
+    removeSkillFromLibrary('editorial-daylight-glass');
+    expect(listLibrarySkills().some((s) => s.id === 'editorial-daylight-glass')).toBe(false);
+  });
+
+  it('4. renders MarketplaceHubPane with Discover & My Library sub-tabs and opens SkillDetailSheet with visual component previews & AI workshop', async () => {
+    const onUse = vi.fn();
+    render(<MarketplaceHubPane onUseInNewFilm={onUse} />);
+
+    const discoverTab = screen.getByRole('tab', { name: /^Discover$/i });
+    const libraryTab = screen.getByRole('tab', { name: /My Library \(0\)/i });
+    expect(discoverTab.getAttribute('aria-selected')).toBe('true');
+    expect(libraryTab.getAttribute('aria-selected')).toBe('false');
+
+    // Click Swiss Brutalist Grid card -> opens SkillDetailSheet
+    fireEvent.click(screen.getByTestId('skill-card-swiss-brutalist-grid'));
+
+    const sheet = screen.getByTestId('skill-detail-sheet');
+    expect(within(sheet).getByRole('heading', { name: 'Swiss Brutalist Grid' })).toBeTruthy();
+    expect(within(sheet).getByText(/VISUAL COMPONENT GALLERY/i)).toBeTruthy();
+
+    // Verify visual component preview cards are rendered
+    const firstSkill = BUILTIN_TASTE_SKILLS[0];
+    expect(
+      within(sheet).getByTestId(`skill-component-preview-${firstSkill.components[0].id}`)
+    ).toBeTruthy();
+
+    // Open + Add Component with AI workshop, synthesize a notification toast, and save it
+    fireEvent.click(within(sheet).getByRole('button', { name: /\+ Add Component with AI/i }));
+    const promptInput = within(sheet).getByLabelText('Describe a component to add');
+    fireEvent.change(promptInput, { target: { value: 'Add a notification toast' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: /Preview Component/i }));
+
+    const saveBtn = await within(sheet).findByRole('button', { name: /Save to My Library Skill/i });
+    fireEvent.click(saveBtn);
+
+    expect(within(sheet).getByText(/refreshed SKILL\.md/i)).toBeTruthy();
+    expect(listLibrarySkills().some((s) => s.id === 'swiss-brutalist-grid')).toBe(true);
+  });
+});

@@ -157,6 +157,9 @@ export interface TokenEnforcement { doc: MotionDoc; mappings: string[] }
  */
 export function enforceBriefTokens(doc: MotionDoc, brief: CreativeBrief | undefined): TokenEnforcement {
   if (!brief) return { doc, mappings: [] };
+  if (doc.tasteSkillId || doc.brandKit?.origin === 'user' || doc.brandKit?.variableModes) {
+    return { doc, mappings: [] };
+  }
   const tokens = new Set([brief.palette.accent, brief.palette.secondary, brief.palette.ink, brief.palette.paper, brief.palette.stage].map((c) => c.toLowerCase()));
   const mappings: string[] = [];
   const next = structuredClone(doc);

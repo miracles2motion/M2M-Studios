@@ -1,0 +1,301 @@
+[
+  {
+    "id": "glass-frosted-panel",
+    "name": "Frosted Glass Panel",
+    "category": "card",
+    "description": "Translucent architectural glass card with subtle specular border and serif title.",
+    "previewBg": "#FFFFFF",
+    "previewAccent": "#0EA5E9",
+    "previewInk": "#111827",
+    "previewBorder": "#D1D5DB",
+    "previewRadiusPx": 18,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Frosted panel",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 18,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 0.68
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 44,
+        "heightScale": 0.52,
+        "glassmorphic": {
+          "enabled": true,
+          "blurPx": 18,
+          "tintOpacity": 0.22,
+          "borderOpacity": 0.55,
+          "cornerRadius": 18
+        }
+      },
+      {
+        "kind": "text",
+        "name": "Glass title",
+        "layerRole": "component",
+        "text": "Refractive Clarity",
+        "textRole": "title",
+        "align": "left",
+        "fontSizeMu": 4,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#111827",
+        "x": 0,
+        "y": -3,
+        "z": 2,
+        "widthPct": 38
+      },
+      {
+        "kind": "text",
+        "name": "Glass caption",
+        "layerRole": "component",
+        "text": "Physical optics meet editorial calm.",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 2.3,
+        "fontWeight": 400,
+        "colorTone": "custom",
+        "customColor": "#6B7280",
+        "x": 0,
+        "y": 4,
+        "z": 2,
+        "widthPct": 38
+      }
+    ]
+  },
+  {
+    "id": "glass-prism-hero-3d",
+    "name": "3D Frosted Prism Hero",
+    "category": "3d",
+    "description": "Sculptural translucent 3D rounded cube with frosted glass material and soft rotation.",
+    "previewBg": "#E0F2FE",
+    "previewAccent": "#0EA5E9",
+    "previewInk": "#111827",
+    "previewBorder": "#BAE6FD",
+    "previewRadiusPx": 16,
+    "slots": [],
+    "layers": [
+      {
+        "kind": "model3d",
+        "name": "Frosted Prism 3D",
+        "layerRole": "component",
+        "assembly3d": "Primitive3D",
+        "primitiveShape": "roundedCube",
+        "primitiveColor": "#E0F2FE",
+        "material3d": "frostedGlass",
+        "transmission": 0.72,
+        "bevelRadius": 0.14,
+        "spinSpeed": 0.18,
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 38,
+        "heightScale": 1
+      }
+    ]
+  },
+  {
+    "id": "glass-torus-lens-3d",
+    "name": "3D Fresnel Lens Ring",
+    "category": "3d",
+    "description": "Rim-lit `fresnelGlass` 3D torus floating behind editorial headlines.",
+    "previewBg": "#F6F7F9",
+    "previewAccent": "#6366F1",
+    "previewInk": "#111827",
+    "previewBorder": "#C7D2FE",
+    "previewRadiusPx": 32,
+    "slots": [],
+    "layers": [
+      {
+        "kind": "model3d",
+        "name": "Fresnel Torus 3D",
+        "layerRole": "component",
+        "assembly3d": "Primitive3D",
+        "primitiveShape": "torus",
+        "primitiveColor": "#BAE6FD",
+        "material3d": "fresnelGlass",
+        "transmission": 0.8,
+        "spinSpeed": 0.22,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 34,
+        "heightScale": 1
+      }
+    ]
+  },
+  {
+    "id": "glass-pill-badge",
+    "name": "Frosted Spec Pill",
+    "category": "callout",
+    "description": "Airy translucent pill badge with sky-blue dot and slate mono label.",
+    "previewBg": "#FFFFFF",
+    "previewAccent": "#0EA5E9",
+    "previewInk": "#111827",
+    "previewBorder": "#E5E7EB",
+    "previewRadiusPx": 35,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Glass pill bg",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 0.75
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#D1D5DB",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.2,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 26,
+        "heightScale": 0.22
+      },
+      {
+        "kind": "text",
+        "name": "Glass pill label",
+        "layerRole": "component",
+        "text": "OPTICAL SERIES",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 1.9,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#111827",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 22
+      }
+    ]
+  },
+  {
+    "id": "glass-metric-tile",
+    "name": "Daylight Glass Metric",
+    "category": "card",
+    "description": "Translucent metric card with clean sky-blue counting number.",
+    "previewBg": "#FFFFFF",
+    "previewAccent": "#0EA5E9",
+    "previewInk": "#0EA5E9",
+    "previewBorder": "#E5E7EB",
+    "previewRadiusPx": 16,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Glass metric bg",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 16,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 0.72
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#D1D5DB",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.2,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 28,
+        "heightScale": 0.5
+      },
+      {
+        "kind": "metric",
+        "name": "Glass metric value",
+        "layerRole": "component",
+        "metricValue": "99.4%",
+        "metricLabel": "LIGHT TRANSMISSION",
+        "countUp": true,
+        "rollStyle": "linear",
+        "colorTone": "custom",
+        "customColor": "#0EA5E9",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 24
+      }
+    ]
+  },
+  {
+    "id": "glass-cta-pill",
+    "name": "Refractive CTA Button",
+    "category": "control",
+    "description": "Dark charcoal pill button creating crisp contrast against daylight glass.",
+    "previewBg": "#111827",
+    "previewAccent": "#0EA5E9",
+    "previewInk": "#FFFFFF",
+    "previewBorder": "#111827",
+    "previewRadiusPx": 35,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Dark pill bg",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#111827",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 26,
+        "heightScale": 0.28,
+        "shadow": "softCard"
+      },
+      {
+        "kind": "text",
+        "name": "Dark pill label",
+        "layerRole": "component",
+        "text": "Explore Edition",
+        "textRole": "caption",
+        "align": "center",
+        "fontSizeMu": 2.3,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#FFFFFF",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 22
+      }
+    ]
+  }
+]

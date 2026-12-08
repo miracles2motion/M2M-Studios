@@ -1,0 +1,160 @@
+{
+  "title": "Untitled Neutral Film",
+  "templateId": "blank",
+  "tasteSkillId": "swiss-brutalist-grid",
+  "dimensionProfile": "2d",
+  "motionSignature": {
+    "entrance": "editorialMaskSlide",
+    "easing": "easeOut",
+    "transitionOut": "baselineMaskWipe",
+    "staggerSec": 0.08
+  },
+  "renderMode": "2dMinimal",
+  "format": {
+    "aspectRatio": "16:9",
+    "resolutionTier": "1080p",
+    "fps": 30,
+    "posterizeFps": 0,
+    "seamlessLoop": false
+  },
+  "background": {
+    "family": "grid",
+    "preset": "swissHairlineGrid",
+    "stageMood": "alabasterGrid",
+    "textZoneClearMask": true
+  },
+  "typography": {
+    "archetype": "swissKinetic",
+    "entranceMode": "editorialMaskSlide"
+  },
+  "audio": {
+    "sfxEnabled": true,
+    "soundPack": "editorialAnalog",
+    "musicEnabled": true,
+    "musicBed": "minimalPluck",
+    "musicVolume": 0.3,
+    "bpm": 120,
+    "voiceoverEnabled": false
+  },
+  "brandKit": {
+    "id": "custom",
+    "name": "Neutral Skeleton",
+    "accent": "#E63946",
+    "secondary": "#1D3557",
+    "inkDark": "#111111",
+    "inkLight": "#F7F6F2",
+    "paperWarm": "#F7F6F2",
+    "stageDark": "#111111",
+    "warningAmber": "#D97706"
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "displayName": "Opening Thesis",
+      "durationSec": 3.5,
+      "isHero": true,
+      "transitionOut": "baselineMaskWipe",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "frontClean",
+        "move": "static",
+        "moveAmount": 0
+      },
+      "layers": [
+        {
+          "id": "b1-kicker",
+          "kind": "text",
+          "name": "Section Kicker",
+          "layerRole": "content",
+          "text": "01 · THESIS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 34,
+          "z": 2,
+          "widthPct": 60,
+          "align": "center",
+          "fontSizeMu": 2.4,
+          "fontWeight": 600,
+          "colorTone": "accent",
+          "entrance": "editorialMaskSlide",
+          "easing": "easeOut",
+          "inSec": 0
+        },
+        {
+          "id": "b1-headline",
+          "kind": "text",
+          "name": "Hero Headline",
+          "layerRole": "content",
+          "morphId": "thesis-anchor",
+          "text": "Replace with your opening statement.",
+          "textRole": "hero",
+          "x": 50,
+          "y": 52,
+          "z": 3,
+          "widthPct": 78,
+          "align": "center",
+          "fontSizeMu": 7.5,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "easing": "easeOut",
+          "inSec": 0.08
+        }
+      ]
+    },
+    {
+      "id": "beat-2",
+      "role": "cta",
+      "displayName": "Closing Proof",
+      "durationSec": 3.5,
+      "isHero": true,
+      "transitionOut": "baselineMaskWipe",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "frontClean",
+        "move": "pushIn",
+        "moveAmount": 0.25
+      },
+      "layers": [
+        {
+          "id": "b2-headline",
+          "kind": "text",
+          "name": "Closing Headline",
+          "layerRole": "content",
+          "morphId": "thesis-anchor",
+          "text": "One clear takeaway.",
+          "textRole": "title",
+          "x": 50,
+          "y": 42,
+          "z": 3,
+          "widthPct": 74,
+          "align": "center",
+          "fontSizeMu": 6.2,
+          "fontWeight": 700,
+          "colorTone": "primary",
+          "entrance": "editorialMaskSlide",
+          "easing": "easeOut",
+          "inSec": 0
+        },
+        {
+          "id": "b2-metric",
+          "kind": "metric",
+          "name": "Key Proof Metric",
+          "layerRole": "content",
+          "metricValue": "100%",
+          "metricLabel": "Deterministic structure",
+          "countUp": true,
+          "x": 50,
+          "y": 64,
+          "z": 4,
+          "widthPct": 44,
+          "colorTone": "accent",
+          "entrance": "editorialMaskSlide",
+          "easing": "easeOut",
+          "inSec": 0.16
+        }
+      ]
+    }
+  ]
+}

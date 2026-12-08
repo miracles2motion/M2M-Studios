@@ -1,0 +1,414 @@
+[
+  {
+    "id": "saas-window-card",
+    "name": "Daylight App Window",
+    "category": "surface",
+    "description": "Clean rounded SaaS card with subtle border, soft shadow, and header bar.",
+    "previewBg": "#FFFFFF",
+    "previewAccent": "#2563EB",
+    "previewInk": "#0F172A",
+    "previewBorder": "#E2E8F0",
+    "previewRadiusPx": 14,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Window surface",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 14,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#E2E8F0",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 56,
+        "heightScale": 0.62,
+        "shadow": "softCard"
+      },
+      {
+        "kind": "vector",
+        "name": "Window header divider",
+        "layerRole": "component",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#E2E8F0",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": -10,
+        "z": 2,
+        "widthPct": 56,
+        "heightScale": 0.1
+      },
+      {
+        "kind": "text",
+        "name": "Window title",
+        "layerRole": "component",
+        "text": "Workspace · Live Deploy",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 2,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#64748B",
+        "x": 0,
+        "y": -13.5,
+        "z": 2,
+        "widthPct": 50
+      },
+      {
+        "kind": "text",
+        "name": "Window body",
+        "layerRole": "component",
+        "text": "One click to ship globally.",
+        "textRole": "title",
+        "align": "left",
+        "fontSizeMu": 4,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#0F172A",
+        "x": 0,
+        "y": 1,
+        "z": 3,
+        "widthPct": 50
+      }
+    ]
+  },
+  {
+    "id": "saas-command-pill",
+    "name": "Command Bar Input",
+    "category": "control",
+    "description": "Interactive search/prompt bar ready for a cursor click or typewriter query.",
+    "previewBg": "#FFFFFF",
+    "previewAccent": "#2563EB",
+    "previewInk": "#0F172A",
+    "previewBorder": "#CBD5E1",
+    "previewRadiusPx": 12,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Command input bg",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 12,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#CBD5E1",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 46,
+        "heightScale": 0.24,
+        "shadow": "softCard"
+      },
+      {
+        "kind": "text",
+        "name": "Command query",
+        "layerRole": "component",
+        "text": "Generate Q4 retention cohort...",
+        "textRole": "subtitle",
+        "align": "left",
+        "fontSizeMu": 2.6,
+        "fontWeight": 500,
+        "colorTone": "custom",
+        "customColor": "#0F172A",
+        "x": -3,
+        "y": 0,
+        "z": 2,
+        "widthPct": 34
+      },
+      {
+        "kind": "vector",
+        "name": "Action button",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 8,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#2563EB",
+          "opacity": 1
+        },
+        "x": 17,
+        "y": 0,
+        "z": 2,
+        "widthPct": 9,
+        "heightScale": 0.55
+      },
+      {
+        "kind": "text",
+        "name": "Action label",
+        "layerRole": "component",
+        "text": "Run",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#FFFFFF",
+        "x": 17,
+        "y": 0,
+        "z": 3,
+        "widthPct": 8
+      }
+    ]
+  },
+  {
+    "id": "saas-status-toast",
+    "name": "Success Status Toast",
+    "category": "callout",
+    "description": "Compact floating toast confirming a completed workflow event.",
+    "previewBg": "#FFFFFF",
+    "previewAccent": "#10B981",
+    "previewInk": "#0F172A",
+    "previewBorder": "#E2E8F0",
+    "previewRadiusPx": 10,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Toast surface",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 10,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#E2E8F0",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 34,
+        "heightScale": 0.24,
+        "shadow": "elevated"
+      },
+      {
+        "kind": "vector",
+        "name": "Status dot",
+        "layerRole": "component",
+        "vectorPrimitive": "circle",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#10B981",
+          "opacity": 1
+        },
+        "x": -13.5,
+        "y": 0,
+        "z": 2,
+        "widthPct": 2.2,
+        "heightScale": 1
+      },
+      {
+        "kind": "text",
+        "name": "Toast message",
+        "layerRole": "component",
+        "text": "Deployed in 1.4s · Zero downtime",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 2.2,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#0F172A",
+        "x": 2,
+        "y": 0,
+        "z": 3,
+        "widthPct": 27
+      }
+    ]
+  },
+  {
+    "id": "saas-primary-cta",
+    "name": "Primary Action Button",
+    "category": "control",
+    "description": "Electric cobalt primary button target for cursor click choreography.",
+    "previewBg": "#2563EB",
+    "previewAccent": "#2563EB",
+    "previewInk": "#FFFFFF",
+    "previewBorder": "#2563EB",
+    "previewRadiusPx": 10,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Primary btn bg",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 10,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#2563EB",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 24,
+        "heightScale": 0.3,
+        "shadow": "softCard"
+      },
+      {
+        "kind": "text",
+        "name": "Primary btn label",
+        "layerRole": "component",
+        "text": "Publish Changes",
+        "textRole": "caption",
+        "align": "center",
+        "fontSizeMu": 2.4,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#FFFFFF",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 20
+      }
+    ]
+  },
+  {
+    "id": "saas-metric-tile",
+    "name": "SaaS KPI Tile",
+    "category": "card",
+    "description": "Compact metric tile with cobalt delta badge and crisp slate framing.",
+    "previewBg": "#FFFFFF",
+    "previewAccent": "#2563EB",
+    "previewInk": "#0F172A",
+    "previewBorder": "#E2E8F0",
+    "previewRadiusPx": 12,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "KPI tile bg",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 12,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#E2E8F0",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 28,
+        "heightScale": 0.54,
+        "shadow": "softCard"
+      },
+      {
+        "kind": "metric",
+        "name": "KPI readout",
+        "layerRole": "component",
+        "metricValue": "42ms",
+        "metricLabel": "MEDIAN LATENCY",
+        "countUp": true,
+        "rollStyle": "linear",
+        "colorTone": "custom",
+        "customColor": "#2563EB",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 24
+      }
+    ]
+  },
+  {
+    "id": "saas-feature-pill",
+    "name": "Feature Category Pill",
+    "category": "callout",
+    "description": "Soft tinted cobalt capsule badge for feature kickers.",
+    "previewBg": "#EFF6FF",
+    "previewAccent": "#2563EB",
+    "previewInk": "#2563EB",
+    "previewBorder": "#BFDBFE",
+    "previewRadiusPx": 32,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Feature pill bg",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#EFF6FF",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#BFDBFE",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.2,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 22,
+        "heightScale": 0.24
+      },
+      {
+        "kind": "text",
+        "name": "Feature pill text",
+        "layerRole": "component",
+        "text": "AUTOMATION",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 1.9,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#2563EB",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 19
+      }
+    ]
+  }
+]

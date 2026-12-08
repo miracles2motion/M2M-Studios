@@ -1,0 +1,307 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Eye, Sparkles, Star, X } from 'lucide-react';
+import { useStudioStore } from '../store/studioStore';
+import { SkillDetailSheet } from './SkillDetailSheet';
+import type { TasteSkillSpec } from './tasteSkillTypes';
+import {
+  applyTasteSkillToDoc,
+  listAllSkills,
+  listLibrarySkills,
+  toggleStarSkill,
+} from './tasteSkillsRegistry';
+
+export interface InEditorSkillPickerProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen, onClose }) => {
+  const activeProject = useStudioStore((s) => s.activeProject);
+  const mutateDoc = useStudioStore((s) => s.mutateDoc);
+
+  const [tab, setTab] = useState<'library' | 'marketplace'>('library');
+  const [revision, setRevision] = useState(0);
+  const [inspectSkill, setInspectSkill] = useState<TasteSkillSpec | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !inspectSkill) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, inspectSkill, onClose]);
+
+  const librarySkills = useMemo(() => listLibrarySkills(), [revision, isOpen]);
+  const allSkills = useMemo(() => listAllSkills(), [revision, isOpen]);
+  const libraryIds = useMemo(() => new Set(librarySkills.map((s) => s.id)), [librarySkills]);
+
+  if (!isOpen || !activeProject) return null;
+
+  const activeSkillId = activeProject.doc.tasteSkillId;
+  const visible = tab === 'library' ? librarySkills : allSkills;
+
+  const handleApplySkill = (skill: TasteSkillSpec) => {
+    mutateDoc('apply_taste_skill', `Applied Taste Skill "${skill.name}"`, (doc) =>
+      applyTasteSkillToDoc(doc, skill)
+    );
+    setRevision((r) => r + 1);
+  };
+
+  const handleToggleStar = (e: React.MouseEvent, skillId: string) => {
+    e.stopPropagation();
+    toggleStarSkill(skillId);
+    setRevision((r) => r + 1);
+  };
+
+  return (
+    <>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="In-Editor Taste Skill Picker"
+        data-testid="in-editor-skill-picker"
+        onClick={onClose}
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 90,
+          background: 'var(--m2m-overlay-backdrop)',
+          backdropFilter: 'blur(6px)',
+          display: 'flex',
+          justifyContent: 'flex-end',
+        }}
+      >
+        <aside
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            width: 'min(420px, 92vw)',
+            height: '100%',
+            background: 'var(--m2m-bg-elevated)',
+            borderLeft: '1px solid var(--m2m-border-strong)',
+            boxShadow: 'var(--m2m-shadow-high)',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Header */}
+          <div
+            style={{
+              padding: '14px 16px',
+              borderBottom: '1px solid var(--m2m-border-subtle)',
+              background: 'var(--m2m-bg-surface)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <div>
+              <span className="m2m-label" style={{ margin: 0 }}>
+                STUDIO TASTE SKILL
+              </span>
+              <h3 style={{ margin: '2px 0 0', fontSize: '15px', fontWeight: 800, color: 'var(--m2m-text-primary)' }}>
+                Switch Skill Without Leaving Editor
+              </h3>
+            </div>
+            <button
+              type="button"
+              className="m2m-icon-btn"
+              onClick={onClose}
+              aria-label="Close Skill Picker"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* 2-Tab Bar: My Library (default) | Browse Marketplace */}
+          <div
+            role="tablist"
+            aria-label="In-Editor Skill Views"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '6px',
+              padding: '10px 14px',
+              borderBottom: '1px solid var(--m2m-border-subtle)',
+              background: 'var(--m2m-bg-surface)',
+            }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'library'}
+              className={`m2m-btn ${tab === 'library' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+              style={{ height: '30px', fontSize: '12px' }}
+              onClick={() => setTab('library')}
+            >
+              My Library ({librarySkills.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'marketplace'}
+              className={`m2m-btn ${tab === 'marketplace' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+              style={{ height: '30px', fontSize: '12px' }}
+              onClick={() => setTab('marketplace')}
+            >
+              Browse Marketplace ({allSkills.length})
+            </button>
+          </div>
+
+          {/* Skills List */}
+          <div
+            className="m2m-scroll"
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              padding: '12px 14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            {visible.length === 0 ? (
+              <div
+                style={{
+                  padding: '24px 16px',
+                  borderRadius: 'var(--m2m-radius-md)',
+                  border: '1px dashed var(--m2m-border-strong)',
+                  background: 'var(--m2m-bg-inset)',
+                  textAlign: 'center',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--m2m-text-primary)' }}>
+                  No saved skills in My Library yet
+                </div>
+                <p style={{ margin: 0, fontSize: '12px', color: 'var(--m2m-text-secondary)' }}>
+                  Switch to Browse Marketplace to star your favorite Taste Skills or apply one immediately.
+                </p>
+                <button
+                  type="button"
+                  className="m2m-btn m2m-btn-primary"
+                  style={{ fontSize: '12px' }}
+                  onClick={() => setTab('marketplace')}
+                >
+                  Browse Marketplace
+                </button>
+              </div>
+            ) : (
+              visible.map((skill) => {
+                const isActive = activeSkillId === skill.id;
+                const starred = libraryIds.has(skill.id);
+                return (
+                  <div
+                    key={skill.id}
+                    className="m2m-card"
+                    style={{
+                      padding: '11px 12px',
+                      background: isActive ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-panel)',
+                      border: `1px solid ${isActive ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)'}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: '14px',
+                            height: '14px',
+                            borderRadius: '999px',
+                            background: skill.palette.accent,
+                            border: `2px solid ${skill.palette.surface}`,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span
+                          style={{
+                            fontSize: '13px',
+                            fontWeight: 700,
+                            color: 'var(--m2m-text-primary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {skill.name}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                        <span className="m2m-badge m2m-mono" style={{ fontSize: '9.5px' }}>
+                          {skill.dimensionProfile.toUpperCase()}
+                        </span>
+                        <button
+                          type="button"
+                          className="m2m-icon-btn"
+                          style={{ width: '26px', height: '26px' }}
+                          aria-label={starred ? `Unstar ${skill.name}` : `Star ${skill.name}`}
+                          onClick={(e) => handleToggleStar(e, skill.id)}
+                        >
+                          <Star size={13} fill={starred ? 'currentColor' : 'none'} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', color: 'var(--m2m-text-secondary)', lineHeight: 1.4 }}>
+                      {skill.tagline}
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                      <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-muted)' }}>
+                        {skill.components.length} components · {skill.motionSignature.entrance}
+                      </span>
+                      <div style={{ display: 'flex', gap: '5px' }}>
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          style={{ height: '26px', padding: '0 8px', fontSize: '11px' }}
+                          onClick={() => setInspectSkill(skill)}
+                        >
+                          <Eye size={12} /> Inspect
+                        </button>
+                        <button
+                          type="button"
+                          className={`m2m-btn ${isActive ? '' : 'm2m-btn-primary'}`}
+                          style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
+                          onClick={() => handleApplySkill(skill)}
+                        >
+                          {isActive ? <Check size={12} /> : <Sparkles size={12} />}
+                          <span>{isActive ? 'Active' : 'Apply'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {inspectSkill && (
+        <SkillDetailSheet
+          skill={inspectSkill}
+          onClose={() => setInspectSkill(null)}
+          onSkillUpdated={(updated) => {
+            setInspectSkill(updated);
+            setRevision((r) => r + 1);
+          }}
+          onApplyToProject={(skill) => {
+            handleApplySkill(skill);
+            onClose();
+          }}
+        />
+      )}
+    </>
+  );
+};

@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Design Rules for AI Authors (quality gates) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Design Rules for AI Authors (quality gates) — part of the M2M Studio guide for AI assistants (Guide v0.09.90). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.90" />
+<meta name="description" content="M2M Studio — Design Rules for AI Authors (quality gates) — part of the M2M Studio guide for AI assistants (Guide v0.09.91). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.91" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-design-rules.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Design Rules for AI Authors (quality gates)</h1>
-<p><strong>M2M AI Guide v0.09.90</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-design-rules.txt">/docs/m2m-design-rules.txt</a></p>
+<p><strong>M2M AI Guide v0.09.91</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-design-rules.txt">/docs/m2m-design-rules.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Design Rules for AI Authors (quality gates)
 
-&gt; **Guide version: v0.09.90** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.91** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -22,6 +22,8 @@ them automatically (layout repair, motion floors, narration sanitising), but
 a film authored to these rules arrives already good.
 
 Spec (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt ·
+Art Director &amp; Anti-Slop Guide: https://m2m-studios.vercel.app/docs/m2m-art-director.txt ·
+Neutral Skeleton: https://m2m-studios.vercel.app/docs/m2m-schema-skeleton.txt ·
 Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 
 ---
@@ -50,30 +52,32 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   an overlong line can be cut short. Fit each line to its beat or turn auto-sync
   on when complete narration matters more than exact runtime.
 
-## 3. Camera variety (hard rule)
+## 3. Camera discipline (restrained &amp; content-led)
 
-- Exactly **one** `camera.move` per beat. Vary across the film: never the
-  same move 3 beats in a row; no single move on more than half the beats.
-- Good rhythm for 8 beats: pushIn, panRight, pushIn, orbitLeft, tiltUp,
-  panRight, pullOut, pull-out-into-CTA… Use `static` sparingly (a held beat
-  before a reveal is a real choice; all-static is not).
-- Match move to content: `macroCursorZoom`/`pushIn` for detail,
-  `orbitLeft/Right` only when a supported 3D background, rig, bounded
-  `Primitive3D`/`VoxelSwarm3D`/`Extrude3D`/`Lathe3D`/`Tube3D`, or human-uploaded GLB is present; use
-  `whipPan…` via `transitionOut` for energy. Legacy catalog presets remain
-  retired.
+- Exactly **one** `camera.move` per beat, motivated by the active Taste Skill's
+  `dimensionProfile` and composition rhythm (see `m2m-art-director.txt`).
+- Do **not** ping-pong camera moves just for synthetic variety. A held `static`
+  frame or restrained `pushIn` lets kinetic typography and UI choreography
+  breathe; vary **layout geometry** across beats rather than shaking the camera.
+- Match move to content: `macroCursorZoom`/`pushIn` for UI or detail focus,
+  `orbitLeft/Right` only when a `2d+3d` or `3d` film has a supported 3D
+  background, rig, bounded `Primitive3D`/`VoxelSwarm3D`/`Extrude3D`/`Lathe3D`/
+  `Tube3D`/`Sheet3D`/`Group3D`, or human-uploaded GLB; use `whipPanDirectional`
+  via `transitionOut` only when the Skill calls for high-velocity cuts. Legacy
+  catalog presets remain retired.
 
-## 4. Entrances &amp; motion
+## 4. Entrances &amp; Single Motion Signature
 
-- Vary entrances; never stamp the same entrance on every layer. Suggested
-  grammar: headlines `wordStagger`/`wordBlurRise`/`editorialMaskSlide`;
-  metrics `popSpring`; cards `scaleSnapLock`/`focusPull`; pills
-  `dropBounce` (sparingly — it is loud); type-led beats `typewriter` or
-  `scrambleDecode`; a word to emphasise gets `highlightSweep` or inline
-  `==highlight==` for a rounded brand-accent pill with contrast-safe text.
-- Stagger with `inSec` in reading order (steps of 0.12–0.25s); `delaySec` is
-  the legacy alias. Big builds
-  (6+ layers) deserve two entrance families, not one repeated stamp.
+- **Lock one `motionSignature` per film** (`entrance`, `easing`, `transitionOut`,
+  `staggerSec`) at the `MotionDoc` root (see `m2m-art-director.txt`). Apply that
+  primary entrance and easing curve consistently across 80%+ of layers so the
+  film feels directed by one studio, not assembled from a random entrance salad.
+- Reserve a contrasting entrance only for a deliberate focal exception: e.g.
+  `popSpring` on a counting hero metric, `typewriter`/`typewriterCursor` on a
+  live terminal or search bar, or inline `==highlight==` for a contrast-safe
+  brand-accent pill.
+- Stagger with `inSec` in reading order using the Skill's `staggerSec` cadence
+  (typically 0.06–0.16s); `delaySec` is the legacy alias.
 - Give hero objects a gentle `loopMotion` (`floatIdle`, `pulseBreath`) only
   when the beat holds still; busy beats stay clean. Motion within a beat can
   also use `motionTarget` drift or explicit `motionKeyframes` (spec §5).
@@ -219,8 +223,8 @@ is deliberate.
 1. Valid JSON, one object, no fences/comments inside the file.
 2. Unique beat ids; unique layer ids per beat; every layer has `kind`.
 3. Only enum values copied from the spec.
-4. Cameras vary; no 3-in-a-row repeats; no move &gt;50% of beats.
-5. Entrances vary; `dropBounce`/`focusPull` are not the whole film.
+4. Camera moves are restrained and match `dimensionProfile` (no 3D orbit on 2D films).
+5. Single `motionSignature` is locked and honored across 80%+ of layers (no entrance salad).
 6. Every hero number is a counting `metric` (or Odometer/Countdown widget).
 7. Every pill/card/highlight: parts share `groupId`, label centred on
    background, label `z` above background.

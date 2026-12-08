@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   ArrowUp,
@@ -10,12 +10,23 @@ import {
   Hash,
   Image as ImageIcon,
   Layers,
+  Plus,
   Shapes,
   Sparkles,
   Trash2,
   Type,
   Upload,
 } from 'lucide-react';
+import {
+  SkillComponentPreviewCard,
+  SkillDetailSheet,
+} from '../marketplace/SkillDetailSheet';
+import type { SkillComponentRecipe, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import {
+  applyTasteSkillToDoc,
+  BUILTIN_TASTE_SKILLS,
+  getSkillById,
+} from '../marketplace/tasteSkillsRegistry';
 import { useStudioStore } from '../store/studioStore';
 import { readUserGlb } from '../ops/creationPolicy';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
@@ -35,6 +46,8 @@ export const ComponentPalette: React.FC = () => {
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const glbInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadStatus, setUploadStatus] = useState('');
+  const [detailSkill, setDetailSkill] = useState<TasteSkillSpec | null>(null);
+  const [skillRevision, setSkillRevision] = useState(0);
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
@@ -50,11 +63,30 @@ export const ComponentPalette: React.FC = () => {
   const reorderSelectedLayer = useStudioStore((s) => s.reorderSelectedLayer);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
 
+  const activeSkill = useMemo(() => {
+    const id = activeProject?.doc.tasteSkillId;
+    if (id) {
+      return getSkillById(id) ?? BUILTIN_TASTE_SKILLS[0];
+    }
+    return BUILTIN_TASTE_SKILLS[0];
+  }, [activeProject?.doc.tasteSkillId, skillRevision]);
+
   if (!activeProject) return null;
   const currentBeat =
     activeProject.doc.beats.find((b) => b.id === selectedBeatId) ?? activeProject.doc.beats[0];
   const componentDefs = activeProject.doc.componentDefinitions ?? [];
   const selectedSingleLayer = currentBeat.layers.find((l) => l.id === selectedLayerId);
+
+  const handleStampSkillRecipe = (recipe: SkillComponentRecipe) => {
+    for (const layerSpec of recipe.layers) {
+      addLayerToSelectedBeat({
+        ...layerSpec,
+        kind: layerSpec.kind ?? 'text',
+        name: layerSpec.name || recipe.name,
+      });
+    }
+    setInspectorTab('properties');
+  };
 
   const handleSaveSelectedAsComponent = () => {
     if (!selectedSingleLayer) return;
@@ -270,6 +302,65 @@ export const ComponentPalette: React.FC = () => {
         background: 'var(--m2m-bg-surface)',
       }}
     >
+      {/* 0. Active Taste Skill Kit */}
+      {activeSkill && (
+        <div
+          data-testid="palette-skill-kit"
+          style={{
+            padding: '10px',
+            borderRadius: 'var(--m2m-radius-md)',
+            border: '1px solid var(--m2m-border-accent)',
+            background: 'var(--m2m-bg-inset)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+            <span className="m2m-label" style={{ margin: 0 }}>
+              <Sparkles size={11} style={{ verticalAlign: 'middle' }} /> SKILL KIT · {activeSkill.name}
+            </span>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ height: '24px', padding: '0 7px', fontSize: '10.5px' }}
+                onClick={() => window.dispatchEvent(new CustomEvent('m2m:open-skill-picker'))}
+                title="Switch active Taste Skill"
+              >
+                Switch
+              </button>
+              <button
+                type="button"
+                className="m2m-btn m2m-btn-primary"
+                style={{ height: '24px', padding: '0 7px', fontSize: '10.5px' }}
+                onClick={() => setDetailSkill(activeSkill)}
+                title="Inspect Skill Kit or add a new AI component"
+              >
+                <Plus size={11} /> Add Component
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+            {activeSkill.components.map((recipe) => (
+              <SkillComponentPreviewCard
+                key={recipe.id}
+                recipe={recipe}
+                surfaceBg={activeSkill.palette.surface}
+                cardBg={activeSkill.palette.card}
+                ink={activeSkill.palette.ink}
+                mutedInk={activeSkill.palette.mutedInk}
+                border={activeSkill.palette.border}
+                accent={activeSkill.palette.accent}
+                compact
+                onClick={() => handleStampSkillRecipe(recipe)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 1. Typography Blocks */}
       <div>
         <span className="m2m-label">
@@ -664,6 +755,23 @@ export const ComponentPalette: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {detailSkill && (
+        <SkillDetailSheet
+          skill={detailSkill}
+          onClose={() => setDetailSkill(null)}
+          onSkillUpdated={(updated) => {
+            setDetailSkill(updated);
+            setSkillRevision((r) => r + 1);
+          }}
+          onApplyToProject={(sk) => {
+            mutateDoc('apply_taste_skill', `Applied Taste Skill "${sk.name}"`, (doc) =>
+              applyTasteSkillToDoc(doc, sk)
+            );
+            setSkillRevision((r) => r + 1);
+          }}
+        />
       )}
     </div>
   );

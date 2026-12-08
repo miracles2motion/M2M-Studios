@@ -2,18 +2,23 @@
 /**
  * M2M LLM knowledge-pack generator + version stamper.
  * Sources of truth: public/docs/*.md, public/docs/m2m-core-guide.txt,
- * public/docs/m2m-sample-project.txt, public/llms.txt, package.json.
+ * public/docs/m2m-sample-project.txt, public/docs/m2m-schema-skeleton.txt,
+ * public/docs/skills/<id>/(SKILL.md|components.json), public/llms.txt, package.json.
  * Guide version == app version (vX.XX.XX display tag). This script:
  *  - stamps the Guide-version line into every source doc (idempotent),
- *  - generates .txt/.html twins, guide.html, llms-part-1/2, llms-full,
+ *  - generates .txt/.html twins, guide.html, llms-part-1/2, llms-full, llms-full-2d,
+ *  - generates public/docs/skills/index.json from public/docs/skills/*,
  *  - writes public/version.json (manifest with per-file sha256 + bytes)
  *    so humans and AIs can verify they hold the latest pack.
+ *  - supports --check to verify freshness without mutating files.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+const IS_CHECK = process.argv.includes('--check');
 const DOCS = path.resolve('public/docs');
+const SKILLS_DIR = path.join(DOCS, 'skills');
 const PUB = path.resolve('public');
 const SITE = 'https://m2m-studios.vercel.app';
 
@@ -25,6 +30,67 @@ const versionLineTxt = `Guide version: ${GUIDE_TAG} · /version.json is optional
 
 const readLf = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const writeLf = (p, text) => fs.writeFileSync(p, text.replace(/\r\n/g, '\n'), 'utf8');
+
+if (IS_CHECK) {
+  const required = [
+    path.join(PUB, 'llms-full.txt'),
+    path.join(PUB, 'llms-full-2d.txt'),
+    path.join(SKILLS_DIR, 'index.json'),
+    path.join(PUB, 'version.json'),
+  ];
+  let ok = true;
+  for (const file of required) {
+    if (!fs.existsSync(file)) {
+      console.error(`[docs:check] missing required file: ${path.relative(process.cwd(), file)}`);
+      ok = false;
+    }
+  }
+  if (!ok) process.exit(1);
+
+  const manifest = JSON.parse(readLf(path.join(PUB, 'version.json')));
+  if (manifest.appVersion !== pkg.version || manifest.guideVersion !== GUIDE_TAG) {
+    console.error(
+      `[docs:check] version mismatch: version.json has ${manifest.appVersion} (${manifest.guideVersion}), package.json has ${pkg.version} (${GUIDE_TAG})`
+    );
+    ok = false;
+  }
+
+  for (const entry of manifest.files ?? []) {
+    const abs = path.join(PUB, entry.path.replace(/^\/+/, ''));
+    if (!fs.existsSync(abs)) {
+      console.error(`[docs:check] manifest entry missing on disk: ${entry.path}`);
+      ok = false;
+      continue;
+    }
+    const buf = fs.readFileSync(abs);
+    const sha = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+    if (buf.length !== entry.bytes || sha !== entry.sha256) {
+      console.error(`[docs:check] stale file: ${entry.path} (run "node scripts/build-llm-pack.mjs")`);
+      ok = false;
+    }
+  }
+
+  const llmsFull = readLf(path.join(PUB, 'llms-full.txt'));
+  const llmsFull2d = readLf(path.join(PUB, 'llms-full-2d.txt'));
+  if (!llmsFull.includes(GUIDE_TAG)) {
+    console.error(`[docs:check] llms-full.txt missing guide tag ${GUIDE_TAG}`);
+    ok = false;
+  }
+  if (!llmsFull2d.includes(GUIDE_TAG)) {
+    console.error(`[docs:check] llms-full-2d.txt missing guide tag ${GUIDE_TAG}`);
+    ok = false;
+  }
+
+  const skillsIndex = JSON.parse(readLf(path.join(SKILLS_DIR, 'index.json')));
+  if (skillsIndex.guideVersion !== GUIDE_TAG || !Array.isArray(skillsIndex.skills) || skillsIndex.skills.length < 11) {
+    console.error(`[docs:check] public/docs/skills/index.json is stale or incomplete`);
+    ok = false;
+  }
+
+  if (!ok) process.exit(1);
+  console.log(`[docs:check] OK (${GUIDE_TAG}; ${manifest.files.length} manifest files; ${skillsIndex.skills.length} skills)`);
+  process.exit(0);
+}
 
 /** Insert or refresh the Guide-version line in a source document. */
 function stampVersion(filePath, style) {
@@ -43,7 +109,16 @@ function stampVersion(filePath, style) {
   return text;
 }
 
-const MD_FILES = ['m2m-overview.md', 'm2m-project-json-spec.md', 'm2m-design-rules.md', 'm2m-prompt-recipes.md', 'm2m-import-guide.md', 'm2m-capability-map.md'];
+const MD_FILES = [
+  'm2m-overview.md',
+  'm2m-project-json-spec.md',
+  'm2m-design-rules.md',
+  'm2m-art-director.md',
+  'm2m-taste-extractor.md',
+  'm2m-prompt-recipes.md',
+  'm2m-import-guide.md',
+  'm2m-capability-map.md',
+];
 
 const escapeHtml = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -75,6 +150,77 @@ function htmlTwin(title, rawText, canonicalPath) {
 `;
 }
 
+/** Parse simple YAML frontmatter (supports scalars, inline arrays, and 1-level nested maps). */
+function parseFrontmatter(md) {
+  const match = md.match(/^---\n([\s\S]*?)\n---/);
+  if (!match) return {};
+  const lines = match[1].split('\n');
+  const root = {};
+  let currentKey = null;
+
+  const parseVal = (raw) => {
+    const v = raw.trim();
+    if (v === 'true') return true;
+    if (v === 'false') return false;
+    if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
+    if (v.startsWith('[') && v.endsWith(']')) {
+      return v
+        .slice(1, -1)
+        .split(',')
+        .map((s) => s.trim().replace(/^["']|["']$/g, ''))
+        .filter(Boolean);
+    }
+    return v.replace(/^["']|["']$/g, '');
+  };
+
+  for (const line of lines) {
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    const indent = line.match(/^(\s*)/)[1].length;
+    const kv = line.trim().match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (!kv) continue;
+    const [, key, rawVal] = kv;
+    if (indent === 0) {
+      if (rawVal === '') {
+        root[key] = {};
+        currentKey = key;
+      } else {
+        root[key] = parseVal(rawVal);
+        currentKey = null;
+      }
+    } else if (currentKey && typeof root[currentKey] === 'object' && !Array.isArray(root[currentKey])) {
+      root[currentKey][key] = parseVal(rawVal);
+    }
+  }
+  return root;
+}
+
+/** Strip 3D-only documentation sections so 2D/UI films save ~35-45% tokens. */
+function strip3dSectionsFromSpec(specMd) {
+  let out = specMd;
+  // Remove model3d block in §3.2 (from **`model3d`** until --- before ## 4.)
+  out = out.replace(/\*\*`model3d`\*\*[\s\S]*?(?=\n---\n\n## 4\. Composition quick reference)/, '_(`model3d` 3D assembly documentation omitted in 2D-only pack; fetch `/llms-full.txt` for 3D projects.)_\n');
+  // Remove ## 6. Rigs section until ## 7. Reusable components
+  out = out.replace(/## 6\. Rigs[\s\S]*?(?=\n## 7\. Reusable components)/, '## 6. Rigs\n_(Omitted in 2D-only pack; fetch `/llms-full.txt` if rigging characters.)_\n');
+  // Remove ## 9. V4 Global Engine Capabilities (mostly 3D point cloud / shaders / 3-axis rigs)
+  out = out.replace(/## 9\. V4 Global Engine Capabilities[\s\S]*?(?=\n---\n\n## 10\. Media Placeholders)/, '## 9. Flat Studio Grounds & Global Layers\n- `studioCycloramaWhite` (`#FFFFFF`) and `studioCycloramaDark` (`#0B0D12`) provide flat texture-free grounds.\n');
+  // Remove ## 11. V6 Global 3D Surface, Kinematics, Instancing & Object Definitions through end
+  out = out.replace(/\n---\n\n## 11\. V6 Global 3D[\s\S]*$/, '\n');
+  // Remove 3D-only bullets from §1.2 and §5d
+  out = out.replace(/^- `lightingRig`:.*\n/gm, '');
+  out = out.replace(/^- `splatBackground`.*\n/gm, '');
+  out = out.replace(/^- \*\*GLSL Shader 3D.*\n/gm, '');
+  out = out.replace(/^- \*\*Massive swarms.*\n/gm, '');
+  out = out.replace(/^- \*\*Swarm formations.*\n/gm, '');
+  out = out.replace(/^- \*\*2-Bone IK.*\n/gm, '');
+  out = out.replace(/^- `camera\.splinePoints`.*\n/gm, '');
+  out = out.replace(/^\| `camera3dPath`.*\n/gm, '');
+  return out;
+}
+
+function strip3dSectionsFromDesignRules(rulesMd) {
+  return rulesMd.replace(/## 8b\. 3D scenes, lighting and camera[\s\S]*?(?=\n### Authoring mistakes)/, '');
+}
+
 // Stamp sources, then generate .txt + .html twins for each markdown doc
 const parts = {};
 for (const file of MD_FILES) {
@@ -86,8 +232,6 @@ for (const file of MD_FILES) {
 }
 
 // Core guide (plain-text source) stamp + HTML twin.
-// Make the version unmissable even for fetchers serving stale/partial copies:
-// stamp it INTO the title line and as an END-OF-FILE footer, refreshed each run.
 function stampCoreGuide(filePath, label = 'CORE GUIDE') {
   let text = stampVersion(filePath, 'txt');
   const lines = text.split('\n');
@@ -103,12 +247,52 @@ function stampCoreGuide(filePath, label = 'CORE GUIDE') {
   return text;
 }
 const core = stampCoreGuide(path.join(DOCS, 'm2m-core-guide.txt'));
-// Weak-model guide (plain .txt, no html twin): same version stamp, its own footer.
 stampCoreGuide(path.join(DOCS, 'm2m-small-model-guide.txt'), 'SMALL-MODEL GUIDE');
 writeLf(path.join(DOCS, 'm2m-core-guide.html'), htmlTwin('M2M Studio — Core Guide for AI Assistants', core, '/docs/m2m-core-guide.html'));
 
-// llms.txt stamp (blockquote is the first paragraph block)
+// llms.txt stamp
 stampVersion(path.join(PUB, 'llms.txt'), 'md');
+
+// Build public/docs/skills/index.json from public/docs/skills/<id>/(SKILL.md + components.json)
+const skillCatalog = [];
+if (fs.existsSync(SKILLS_DIR)) {
+  const entries = fs
+    .readdirSync(SKILLS_DIR, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+  for (const dirName of entries) {
+    const skillMdPath = path.join(SKILLS_DIR, dirName, 'SKILL.md');
+    const compJsonPath = path.join(SKILLS_DIR, dirName, 'components.json');
+    if (!fs.existsSync(skillMdPath) || !fs.existsSync(compJsonPath)) continue;
+    const fm = parseFrontmatter(readLf(skillMdPath));
+    const components = JSON.parse(readLf(compJsonPath));
+    skillCatalog.push({
+      id: fm.id || dirName,
+      name: fm.name || dirName,
+      description: fm.description || '',
+      autoinvoke: fm.autoinvoke !== false,
+      dimensionProfile: fm.dimensionProfile || '2d',
+      backgroundPreset: fm.backgroundPreset || 'swissHairlineGrid',
+      stageMood: fm.stageMood || 'warmPaper',
+      typographyArchetype: fm.typographyArchetype || 'precisionGrotesk',
+      motionSignature: fm.motionSignature || {},
+      fontPairing: fm.fontPairing || {},
+      motionDna: fm.motionDna || {},
+      tokens: fm.tokens || {},
+      componentCount: Array.isArray(components) ? components.length : 0,
+      componentIds: Array.isArray(components) ? components.map((c) => c.id) : [],
+      skillPath: `/docs/skills/${dirName}/SKILL.md`,
+      componentsPath: `/docs/skills/${dirName}/components.json`,
+    });
+  }
+}
+const skillsIndexPayload = {
+  guideVersion: GUIDE_TAG,
+  count: skillCatalog.length,
+  skills: skillCatalog,
+};
+writeLf(path.join(SKILLS_DIR, 'index.json'), JSON.stringify(skillsIndexPayload, null, 2) + '\n');
 
 // guide.html — human/agent landing listing the whole pack
 const guideLinks = [
@@ -117,9 +301,14 @@ const guideLinks = [
   ['/docs/m2m-core-guide.txt', 'Core guide — small single file with everything essential to build a film'],
   ['/docs/m2m-small-model-guide.txt', 'Small-model guide — under 1,500 tokens with layer patterns & shipped asset names'],
   ['/docs/examples/golden/index.txt', 'Golden examples index — ten small valid films scoring 100 in Studio QA'],
-  ['/llms-full.txt', 'llms-full.txt — the complete guide in one file'],
+  ['/llms-full.txt', 'llms-full.txt — the complete guide in one file (2D + 3D)'],
+  ['/llms-full-2d.txt', 'llms-full-2d.txt — token-lean 2D/UI guide (3D sections stripped)'],
   ['/llms-part-1.txt', 'llms-part-1.txt — overview + full JSON specification'],
   ['/llms-part-2.txt', 'llms-part-2.txt — design rules, prompt recipes, import guide, sample project'],
+  ['/docs/m2m-art-director.txt', 'Art director & Anti-Slop taste guide (.txt for AI; .md and .html mirrors)'],
+  ['/docs/m2m-taste-extractor.txt', 'Taste extractor — reverse-engineer references into SKILL.md (.txt for AI; .md and .html mirrors)'],
+  ['/docs/m2m-schema-skeleton.txt', 'Neutral 2-beat schema skeleton — zero-bias MotionDoc starter JSON'],
+  ['/docs/skills/index.json', 'Standardized Taste Skills catalog — 11 skills & component kits'],
   ['/docs/m2m-capability-map.txt', 'Capability map — every app tab vs AI access (.txt for AI; .md and .html mirrors)'],
   ['/docs/m2m-overview.txt', 'Overview for AI assistants (.txt for AI; .md and .html mirrors)'],
   ['/docs/m2m-project-json-spec.txt', 'Project JSON specification (.txt for AI; .md and .html mirrors)'],
@@ -144,7 +333,7 @@ writeLf(
 <main style="font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 20px; line-height: 1.6;">
 <h1>Teach any AI to build your M2M film</h1>
 <p><strong>M2M AI Guide ${GUIDE_TAG}</strong> (matches M2M Studio ${GUIDE_TAG}). The version is printed in every text guide. <a href="/version.json">/version.json</a> is an optional version/hash manifest, not an AI source to add. If an AI tells you it is working from an older guide version, download a fresh .txt guide below.</p>
-<p>M2M Studio films are structured JSON. Any AI assistant can author a complete film as <strong>one JSON file</strong> which you import via Projects → Import JSON, then play, edit and export to MP4. Give your AI the core guide (small) or the full guide, describe your film, and ask for a single JSON file back.</p>
+<p>M2M Studio films are structured JSON. Any AI assistant can author a complete film as <strong>one JSON file</strong> which you import via Projects → Import JSON, then play, edit and export to MP4. Give your AI the core guide (small), the 2D-only pack, or the full guide, describe your film, and ask for a single JSON file back.</p>
 <h2>The knowledge pack</h2>
 <ul>
 ${guideLinks.map(([href, label]) => `<li><a href="${href}">${escapeHtml(label)}</a></li>`).join('\n')}
@@ -156,8 +345,9 @@ ${guideLinks.map(([href, label]) => `<li><a href="${href}">${escapeHtml(label)}<
 `
 );
 
-// Split parts + full guide (with version banner)
+// Split parts + full guide + 2D-trimmed guide (with version banner)
 const sample = readLf(path.join(DOCS, 'm2m-sample-project.txt'));
+const skeleton = readLf(path.join(DOCS, 'm2m-schema-skeleton.txt'));
 const header =
   `M2M Studio — Complete Guide for AI Assistants\nGuide version: ${GUIDE_TAG} (state this version when you begin; optional version/hash manifest, not a film source: ${SITE}/version.json)\nCanonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt\nSmall core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt\n`;
 const part1 = `${header}\n======================================================================\nPART 1 — OVERVIEW\n======================================================================\n\n${parts['m2m-overview']}\n\n======================================================================\nPART 2 — PROJECT JSON SPECIFICATION\n======================================================================\n\n${parts['m2m-project-json-spec']}`;
@@ -166,15 +356,70 @@ writeLf(path.join(PUB, 'llms-part-1.txt'), part1);
 writeLf(path.join(PUB, 'llms-part-2.txt'), part2);
 writeLf(path.join(PUB, 'llms-full.txt'), `${header}\n${part1.split('\n').slice(4).join('\n')}\n\n${part2.split('\n').slice(4).join('\n')}`);
 
+// 2D-focused guide (strips 3D-only spec & design rules, uses neutral skeleton + art director)
+const skills2dSummary = skillCatalog
+  .filter((s) => s.dimensionProfile === '2d')
+  .map((s) => `- ${s.id}: ${s.name} — ${s.description} (components: ${s.componentIds.join(', ')})`)
+  .join('\n');
+
+const header2d =
+  `M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)\nGuide version: ${GUIDE_TAG} (state this version when you begin; full 2D+3D pack: ${SITE}/llms-full.txt)\nCanonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt\n`;
+const llmsFull2d = `${header2d}
+======================================================================
+PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
+======================================================================
+
+${parts['m2m-art-director']}
+
+======================================================================
+PART 2 — 2D TASTE SKILLS CATALOG (${skillCatalog.filter((s) => s.dimensionProfile === '2d').length} Skills)
+======================================================================
+
+${skills2dSummary}
+
+======================================================================
+PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
+======================================================================
+
+${strip3dSectionsFromSpec(parts['m2m-project-json-spec'])}
+
+======================================================================
+PART 4 — DESIGN RULES (2D QUALITY GATES)
+======================================================================
+
+${strip3dSectionsFromDesignRules(parts['m2m-design-rules'])}
+
+======================================================================
+PART 5 — NEUTRAL 2-BEAT SCHEMA SKELETON (ZERO DESIGN BIAS)
+======================================================================
+
+${skeleton}
+`;
+writeLf(path.join(PUB, 'llms-full-2d.txt'), llmsFull2d);
+
 // Version manifest
 const manifestFiles = [
-  'llms.txt', 'llms-full.txt', 'llms-part-1.txt', 'llms-part-2.txt', 'guide.html',
-  ...MD_FILES.flatMap((f) => { const b = `docs/${f.replace(/\.md$/, '')}`; return [`${b}.md`, `${b}.txt`, `${b}.html`]; }),
-  'docs/m2m-core-guide.txt', 'docs/m2m-core-guide.html', 'docs/m2m-sample-project.txt',
-  'docs/m2m-small-model-guide.txt', 'docs/examples/golden/index.txt',
+  'llms.txt',
+  'llms-full.txt',
+  'llms-full-2d.txt',
+  'llms-part-1.txt',
+  'llms-part-2.txt',
+  'guide.html',
+  ...MD_FILES.flatMap((f) => {
+    const b = `docs/${f.replace(/\.md$/, '')}`;
+    return [`${b}.md`, `${b}.txt`, `${b}.html`];
+  }),
+  'docs/m2m-core-guide.txt',
+  'docs/m2m-core-guide.html',
+  'docs/m2m-sample-project.txt',
+  'docs/m2m-schema-skeleton.txt',
+  'docs/m2m-small-model-guide.txt',
+  'docs/examples/golden/index.txt',
+  'docs/skills/index.json',
 ];
 // Ensure static LF-tracked text files in manifest also stay LF on Windows
 writeLf(path.join(DOCS, 'm2m-sample-project.txt'), sample);
+writeLf(path.join(DOCS, 'm2m-schema-skeleton.txt'), skeleton);
 writeLf(path.join(DOCS, 'examples/golden/index.txt'), readLf(path.join(DOCS, 'examples/golden/index.txt')));
 const files = manifestFiles.map((rel) => {
   const buf = fs.readFileSync(path.join(PUB, rel));
@@ -190,4 +435,9 @@ const manifest = {
 };
 writeLf(path.join(PUB, 'version.json'), JSON.stringify(manifest, null, 2) + '\n');
 
-console.log(`guide ${GUIDE_TAG}; manifest files=${files.length}; llms-full=${fs.statSync(path.join(PUB, 'llms-full.txt')).size}B`);
+const fullSize = fs.statSync(path.join(PUB, 'llms-full.txt')).size;
+const twoDSize = fs.statSync(path.join(PUB, 'llms-full-2d.txt')).size;
+const savedPct = Math.round((1 - twoDSize / fullSize) * 100);
+console.log(
+  `guide ${GUIDE_TAG}; manifest files=${files.length}; skills=${skillCatalog.length}; llms-full=${fullSize}B; llms-full-2d=${twoDSize}B (-${savedPct}%)`
+);

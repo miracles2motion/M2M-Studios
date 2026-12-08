@@ -28,12 +28,16 @@ import {
   type ProjectRecord,
 } from '../types/motionDoc';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
+import { MarketplaceHubPane } from '../marketplace/MarketplaceHubPane';
+import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import { applyTasteSkillToDoc, BUILTIN_TASTE_SKILLS } from '../marketplace/tasteSkillsRegistry';
 import { BrandSetupModal } from './BrandSetupModal';
 import { BrandLogo } from './LlmGuideModal';
 import { ShareModal } from './ShareModal';
 import { TrashBinSection } from './SettingsScreen';
 
-export type HubTabId = 'projects' | 'templates';
+export type HubTabId = 'projects' | 'templates' | 'marketplace';
+const HUB_TAB_ORDER: HubTabId[] = ['projects', 'templates', 'marketplace'];
 
 export const ProjectsHub: React.FC = () => {
   const navigate = useNavigate();
@@ -78,6 +82,8 @@ export const ProjectsHub: React.FC = () => {
   const hydrateProjects = useStudioStore((s) => s.hydrateProjects);
   const purgeExpiredTrash = useStudioStore((s) => s.purgeExpiredTrash);
   const claimOrOpenTemplate = useStudioStore((s) => s.claimOrOpenTemplate);
+  const createBlankProject = useStudioStore((s) => s.createBlankProject);
+  const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const duplicateProjectById = useStudioStore((s) => s.duplicateProjectById);
   const trashProjectById = useStudioStore((s) => s.trashProjectById);
   const importProjectRecord = useStudioStore((s) => s.importProjectRecord);
@@ -142,6 +148,14 @@ export const ProjectsHub: React.FC = () => {
 
   const handleStartFreshFromTemplate = (templateId: string) => {
     setBrandModalState({ mode: 'claimTemplate', templateId });
+  };
+
+  const handleUseTasteSkill = async (skill: TasteSkillSpec) => {
+    const created = await createBlankProject({ title: `${skill.name} Film` });
+    mutateDoc('apply_taste_skill', `Applied Taste Skill "${skill.name}"`, (doc) =>
+      applyTasteSkillToDoc(doc, skill)
+    );
+    navigate(`/studio/${created.id}`);
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -225,7 +239,7 @@ export const ProjectsHub: React.FC = () => {
 
     // Apply soft rubber-band resistance when swiping past the outer tab edges
     const atLeftEdgeSwipingRight = activeTab === 'projects' && dx > 0;
-    const atRightEdgeSwipingLeft = activeTab === 'templates' && dx < 0;
+    const atRightEdgeSwipingLeft = activeTab === 'marketplace' && dx < 0;
     const dampedDx = atLeftEdgeSwipingRight || atRightEdgeSwipingLeft ? dx * 0.24 : dx;
     setDragOffsetPx(dampedDx);
   };
@@ -250,20 +264,22 @@ export const ProjectsHub: React.FC = () => {
     const shouldSwitch = Math.abs(dx) >= distanceThreshold || (Math.abs(dx) >= 28 && velocityPxPerMs > 0.42);
 
     if (shouldSwitch) {
-      if (dx < 0 && activeTab === 'projects') {
-        setActiveTab('templates');
-      } else if (dx > 0 && activeTab === 'templates') {
-        setActiveTab('projects');
+      const idx = HUB_TAB_ORDER.indexOf(activeTab);
+      if (dx < 0 && idx < HUB_TAB_ORDER.length - 1) {
+        setActiveTab(HUB_TAB_ORDER[idx + 1]);
+      } else if (dx > 0 && idx > 0) {
+        setActiveTab(HUB_TAB_ORDER[idx - 1]);
       }
     }
   };
 
   const hasConfiguredSettings = byok.apiKey.trim().length > 0 || globalBrand.isConfigured;
-  const basePercent = activeTab === 'projects' ? 0 : -50;
+  const activeTabIndex = HUB_TAB_ORDER.indexOf(activeTab);
+  const basePercent = -(activeTabIndex * (100 / 3));
   const viewportWidth = pagerViewportRef.current?.clientWidth || 1;
   const indicatorProgress = Math.max(
     0,
-    Math.min(1, (activeTab === 'projects' ? 0 : 1) - dragOffsetPx / viewportWidth)
+    Math.min(2, activeTabIndex - dragOffsetPx / viewportWidth)
   );
 
   return (
@@ -378,7 +394,7 @@ export const ProjectsHub: React.FC = () => {
         </div>
       </header>
 
-      {/* Sticky 2-Tab Menu Bar: Your Projects (x) | Templates */}
+      {/* Sticky 3-Tab Menu Bar: Your Projects (x) | Templates | Marketplace */}
       <nav
         aria-label="Workspace Navigation"
         style={{
@@ -390,12 +406,12 @@ export const ProjectsHub: React.FC = () => {
       >
         <div
           role="tablist"
-          aria-label="Projects and Templates"
+          aria-label="Projects, Templates and Marketplace"
           style={{
             maxWidth: '1260px',
             margin: '0 auto',
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
+            gridTemplateColumns: '1fr 1fr 1fr',
             position: 'relative',
           }}
         >
@@ -444,6 +460,7 @@ export const ProjectsHub: React.FC = () => {
             }}
             onKeyDown={(e) => {
               if (e.key === 'ArrowLeft') setActiveTab('projects');
+              if (e.key === 'ArrowRight') setActiveTab('marketplace');
             }}
             style={{
               padding: '13px 12px',
@@ -468,6 +485,42 @@ export const ProjectsHub: React.FC = () => {
             </span>
           </button>
 
+          <button
+            type="button"
+            role="tab"
+            id="hub-tab-marketplace"
+            aria-controls="hub-panel-marketplace"
+            aria-selected={activeTab === 'marketplace'}
+            onClick={() => {
+              setActiveTab('marketplace');
+              setDragOffsetPx(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') setActiveTab('templates');
+            }}
+            style={{
+              padding: '13px 12px',
+              background: 'transparent',
+              border: 'none',
+              color:
+                activeTab === 'marketplace'
+                  ? 'var(--m2m-text-primary)'
+                  : 'var(--m2m-text-secondary)',
+              fontWeight: activeTab === 'marketplace' ? 700 : 600,
+              fontSize: '13.5px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <span>Marketplace</span>
+            <span className="m2m-badge m2m-mono" style={{ fontSize: '10px', padding: '1px 6px' }}>
+              {BUILTIN_TASTE_SKILLS.length}
+            </span>
+          </button>
+
           {/* Sliding Active Tab Indicator synced with touch swipe */}
           <div
             aria-hidden="true"
@@ -475,7 +528,7 @@ export const ProjectsHub: React.FC = () => {
               position: 'absolute',
               bottom: 0,
               left: 0,
-              width: '50%',
+              width: '33.333%',
               height: '2.5px',
               background: 'var(--m2m-ribbon-gradient)',
               transform: `translateX(${indicatorProgress * 100}%)`,
@@ -534,7 +587,7 @@ export const ProjectsHub: React.FC = () => {
           data-testid="hub-swipe-track"
           style={{
             display: 'flex',
-            width: '200%',
+            width: '300%',
             height: '100%',
             transform: `translate3d(calc(${basePercent}% + ${dragOffsetPx}px), 0, 0)`,
             transition: isSwiping ? 'none' : 'transform 320ms var(--m2m-ease-spring)',
@@ -548,7 +601,7 @@ export const ProjectsHub: React.FC = () => {
             aria-hidden={activeTab !== 'projects'}
             className="m2m-scroll"
             style={{
-              width: '50%',
+              width: '33.3333%',
               height: '100%',
               flexShrink: 0,
               overflowY: 'auto',
@@ -796,7 +849,7 @@ export const ProjectsHub: React.FC = () => {
             aria-hidden={activeTab !== 'templates'}
             className="m2m-scroll"
             style={{
-              width: '50%',
+              width: '33.3333%',
               height: '100%',
               flexShrink: 0,
               overflowY: 'auto',
@@ -983,6 +1036,27 @@ export const ProjectsHub: React.FC = () => {
                 })}
               </div>
             </div>
+          </section>
+
+          {/* ================= PANE 3: MARKETPLACE ================= */}
+          <section
+            id="hub-panel-marketplace"
+            role="tabpanel"
+            aria-labelledby="hub-tab-marketplace"
+            aria-hidden={activeTab !== 'marketplace'}
+            className="m2m-scroll"
+            style={{
+              width: '33.3333%',
+              height: '100%',
+              flexShrink: 0,
+              overflowY: 'auto',
+              overscrollBehaviorY: 'contain',
+              WebkitOverflowScrolling: 'touch',
+              touchAction: 'pan-y',
+              padding: '20px 16px 96px',
+            }}
+          >
+            <MarketplaceHubPane onUseInNewFilm={(skill) => void handleUseTasteSkill(skill)} />
           </section>
         </div>
       </div>

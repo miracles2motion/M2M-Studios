@@ -1,0 +1,370 @@
+[
+  {
+    "id": "cel-poster-panel",
+    "name": "Cel Manga Panel",
+    "category": "card",
+    "description": "Hard-bordered dark panel with crisp magenta offset shadow and bold title.",
+    "previewBg": "#1D1523",
+    "previewAccent": "#FF2A5F",
+    "previewInk": "#FFF8F0",
+    "previewBorder": "#FFF8F0",
+    "previewRadiusPx": 0,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Magenta shadow block",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FF2A5F",
+          "opacity": 1
+        },
+        "x": 1.5,
+        "y": 1.8,
+        "z": 1,
+        "widthPct": 44,
+        "heightScale": 0.52
+      },
+      {
+        "kind": "vector",
+        "name": "Panel body",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#1D1523",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#FFF8F0",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2.5,
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 44,
+        "heightScale": 0.52
+      },
+      {
+        "kind": "text",
+        "name": "Panel headline",
+        "layerRole": "component",
+        "text": "OVERDRIVE MODE",
+        "textRole": "title",
+        "align": "center",
+        "fontSizeMu": 4.4,
+        "fontWeight": 900,
+        "colorTone": "custom",
+        "customColor": "#FFF8F0",
+        "x": 0,
+        "y": -2,
+        "z": 3,
+        "widthPct": 38
+      },
+      {
+        "kind": "text",
+        "name": "Panel subtitle",
+        "layerRole": "component",
+        "text": "EPISODE 01 · FULL THROTTLE",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 1.9,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#00E5FF",
+        "x": 0,
+        "y": 5,
+        "z": 3,
+        "widthPct": 38
+      }
+    ]
+  },
+  {
+    "id": "cel-slash-tag",
+    "name": "Diagonal Slash Tag",
+    "category": "callout",
+    "description": "Parallelogram speed tag in electric crimson for kinetic chapter callouts.",
+    "previewBg": "#FF2A5F",
+    "previewAccent": "#FF2A5F",
+    "previewInk": "#FFF8F0",
+    "previewBorder": "#FFF8F0",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Slash tag bg",
+        "layerRole": "component",
+        "vectorPrimitive": "parallelogram",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FF2A5F",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#FFF8F0",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 28,
+        "heightScale": 0.28
+      },
+      {
+        "kind": "text",
+        "name": "Slash tag label",
+        "layerRole": "component",
+        "text": "PHASE // 01",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.3,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#FFF8F0",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 22
+      }
+    ]
+  },
+  {
+    "id": "cel-impact-stat",
+    "name": "Impact Power Readout",
+    "category": "card",
+    "description": "High-contrast cyan & cream metric badge with heavy ink border.",
+    "previewBg": "#110D14",
+    "previewAccent": "#00E5FF",
+    "previewInk": "#00E5FF",
+    "previewBorder": "#00E5FF",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Power box",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#110D14",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#00E5FF",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 32,
+        "heightScale": 0.48
+      },
+      {
+        "kind": "metric",
+        "name": "Power metric",
+        "layerRole": "component",
+        "metricValue": "240 FPS",
+        "metricLabel": "SYNC VELOCITY",
+        "countUp": true,
+        "rollStyle": "slotBlur",
+        "colorTone": "custom",
+        "customColor": "#00E5FF",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 28
+      }
+    ]
+  },
+  {
+    "id": "cel-hud-strip",
+    "name": "Mecha Telemetry Strip",
+    "category": "hud",
+    "description": "Technical monospaced poster header with crimson warning pip.",
+    "previewBg": "#1D1523",
+    "previewAccent": "#FF2A5F",
+    "previewInk": "#FFF8F0",
+    "previewBorder": "#FF2A5F",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Warning pip",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FF2A5F",
+          "opacity": 1
+        },
+        "x": -24,
+        "y": 0,
+        "z": 1,
+        "widthPct": 2.2,
+        "heightScale": 2.2
+      },
+      {
+        "kind": "text",
+        "name": "Telemetry copy",
+        "layerRole": "component",
+        "text": "REC ● 00:14:08 · TOKYO-03",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 2,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#FFF8F0",
+        "x": 2,
+        "y": 0,
+        "z": 2,
+        "widthPct": 46
+      }
+    ]
+  },
+  {
+    "id": "cel-title-lockup",
+    "name": "Poster Title Lockup",
+    "category": "text",
+    "description": "Cream display headline backed by an aggressive crimson accent bar.",
+    "previewBg": "#110D14",
+    "previewAccent": "#FF2A5F",
+    "previewInk": "#FFF8F0",
+    "previewBorder": "#FF2A5F",
+    "previewRadiusPx": 0,
+    "slots": [
+      "headline"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Title slash bar",
+        "layerRole": "component",
+        "vectorPrimitive": "parallelogram",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FF2A5F",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 4.5,
+        "z": 1,
+        "widthPct": 58,
+        "heightScale": 0.14
+      },
+      {
+        "kind": "text",
+        "name": "Poster headline",
+        "layerRole": "component",
+        "text": "BREAK THE FRAME",
+        "textRole": "hero",
+        "align": "center",
+        "fontSizeMu": 7.8,
+        "fontWeight": 900,
+        "colorTone": "custom",
+        "customColor": "#FFF8F0",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 72
+      }
+    ]
+  },
+  {
+    "id": "cel-cta-trigger",
+    "name": "Impact CTA Button",
+    "category": "control",
+    "description": "Cream-on-crimson parallelogram action trigger with cyan offset shadow.",
+    "previewBg": "#FF2A5F",
+    "previewAccent": "#00E5FF",
+    "previewInk": "#FFF8F0",
+    "previewBorder": "#FFF8F0",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Cyan offset",
+        "layerRole": "component",
+        "vectorPrimitive": "parallelogram",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#00E5FF",
+          "opacity": 1
+        },
+        "x": 1.2,
+        "y": 1.2,
+        "z": 1,
+        "widthPct": 32,
+        "heightScale": 0.28
+      },
+      {
+        "kind": "vector",
+        "name": "Trigger face",
+        "layerRole": "component",
+        "vectorPrimitive": "parallelogram",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FF2A5F",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#FFF8F0",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 32,
+        "heightScale": 0.28
+      },
+      {
+        "kind": "text",
+        "name": "Trigger label",
+        "layerRole": "component",
+        "text": "LAUNCH NOW >>",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.4,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#FFF8F0",
+        "x": 0,
+        "y": 0,
+        "z": 3,
+        "widthPct": 24
+      }
+    ]
+  }
+]

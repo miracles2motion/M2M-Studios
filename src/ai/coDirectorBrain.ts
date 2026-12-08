@@ -189,6 +189,124 @@ export function describeLayerForAI(layer: StageLayer): string {
   return `${layer.kind} layer "${layer.name}"${customDesc}.`;
 }
 
+const COMMON_LAYER_KEYS = new Set([
+  'id', 'kind', 'name', 'layerRole', 'x', 'y', 'z', 'widthPct', 'heightScale', 'scale', 'rotationDeg', 'opacity',
+  'cardChrome', 'entrance', 'easing', 'entranceDurationSec', 'exitAnimation', 'exitDurationSec', 'loopMotion', 'loopSpeed',
+  'inSec', 'outSec', 'delaySec', 'delayBeats', 'soundCue', 'soundVolume', 'soundPitch', 'morphId', 'groupId',
+  'autoLayout', 'layoutParentId', 'audioReactive', 'locked', 'motionTarget', 'motionKeyframes', 'parentLayerId',
+  'parentFollow', 'motionConstraints', 'pathMotion', 'motionModifiers', 'pathMorph', 'wordTimingsSec', 'wordTimingSource',
+  'particleBurst', 'rig', 'rigJointId', 'rigPartId', 'rigClipTimeSec', 'componentId', 'componentSourceId',
+  'shadow', 'blurPx', 'backdropBlurPx', 'glassmorphic', 'blendMode', 'easingBezier', 'states', 'isReplaceableSlot', 'componentRef',
+]);
+
+const KIND_LAYER_KEYS: Record<string, Set<string>> = {
+  text: new Set(['text', 'textRole', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'cursorStyle', 'cursorColor']),
+  metric: new Set(['metricValue', 'metricLabel', 'countUp', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'rollStyle']),
+  widget: new Set(['widgetKind', 'widgetTitle', 'widgetData', 'widgetCornerRadius', 'widgetPadding', 'widgetBgColor', 'widgetBorderOpacity', 'widgetAreaFill', 'widgetArcSpanDeg', 'colorTone', 'customColor']),
+  shape: new Set(['shapeKind', 'fillMode', 'colorTone', 'customColor', 'particleConfig']),
+  vector: new Set([
+    'vectorPrimitive', 'vectorPathData', 'vectorClipPathData', 'vectorFillRule', 'vectorNodeTypes', 'vectorMaskMode',
+    'vectorMaskOpacity', 'vectorMaskPaint', 'vectorSymbolId', 'vectorSymbolSourceId', 'vectorSourceIds', 'vectorViewBox',
+    'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'vectorStrokeLinecap', 'vectorStrokeLinejoin', 'vectorMiterLimit',
+    'vectorDashOffset', 'vectorDashArray', 'vectorTrimStart', 'vectorTrimEnd', 'vectorTrimAnimated', 'vectorPoints',
+    'vectorInnerRadius', 'vectorCornerRadius', 'vectorOuterRadius', 'vectorArcStart', 'vectorArcEnd', 'vectorTurns',
+    'vectorWaves', 'vectorAmplitude', 'vectorRepeaterCopies', 'vectorRepeaterRotation', 'vectorRepeaterScale',
+    'vectorRepeaterOpacityEnd', 'vectorRoughness', 'vectorSeed', 'vectorSemanticParts', 'colorTone', 'customColor',
+  ]),
+  logo: new Set(['logoDataUrl', 'logoAspectRatio', 'logoCaption']),
+  media: new Set(['mediaKind', 'mediaUrl', 'placeholderLabel', 'description', 'mediaShape', 'mediaCornerRadius', 'mediaFit', 'mediaAspectRatio', 'mediaZoom', 'mediaOffsetX', 'mediaOffsetY', 'mediaLoop', 'mediaMuted', 'mediaTrimStartSec', 'mediaPlaybackRate', 'mediaClipPathData']),
+  icon: new Set(['iconSlug', 'colorTone', 'customColor']),
+  duplicator: new Set(['duplicatorDistribution', 'duplicatorItems', 'duplicatorColumns', 'duplicatorRadiusPct', 'duplicatorItemSizePct', 'duplicatorOrbitSpeed', 'duplicatorDepthBlur']),
+  cursor: new Set(['cursorTargetLayerId', 'cursorArriveSec', 'cursorClick', 'colorTone', 'customColor']),
+  connector: new Set(['connectorFromLayerId', 'connectorToLayerId', 'connectorPulse', 'connectorWidthPx', 'colorTone', 'customColor']),
+  rig_anchor: new Set(['colorTone', 'customColor']),
+  rig_joint: new Set(['colorTone', 'customColor']),
+  rig_part: new Set(['vectorPrimitive', 'vectorPathData', 'vectorViewBox', 'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'colorTone', 'customColor']),
+  model3d: new Set([
+    'assembly3d', 'thingInstance', 'partTemplates3d', 'parts3d', 'shaderPreset', 'customVertexShader', 'customFragmentShader',
+    'shaderIntensity', 'shaderSpeed', 'scene', 'asset', 'params', 'material3d', 'rot3dX', 'rot3dY', 'spinSpeed', 'castShadow3d',
+    'glbDataUrl', 'primitiveShape', 'primitiveColor', 'bevelRadius', 'emissiveColor', 'emissiveIntensity', 'transmission',
+    'tipFade', 'alphaMaskSvgPath', 'surfaceRelief', 'surfaceGradient', 'surfaceMap', 'pbr', 'deform3d', 'faceDecals',
+    'swarmFormation', 'particleCount', 'particleTier', 'particleShape3d', 'particleSize', 'particlePalette', 'swarmSource',
+    'pointSamplingMode', 'pointOpacity', 'pointFresnelBoost', 'earthSilhouetteDots', 'colorGradient', 'depthFade',
+    'backfaceOpacity', 'swarmTargetShape', 'formationProgress', 'materialGraph', 'splinePath3dPoints', 'splinePath3dDurationSec',
+    'geometryPathData', 'extrudeDepth', 'bevelSize', 'bevelThickness', 'bevelSegments', 'subdivisions', 'latheProfile',
+    'tubePoints', 'tubeRadius', 'tubeTaper', 'frameId', 'csgOperation', 'csgBaseShape', 'csgToolShape', 'csgToolOffset',
+    'csgToolScale', 'geometrySegments',
+  ]),
+};
+
+const STRICT_3D_KEY_RE = /^(?:mesh3d|primitive3d|deform3d|group3d|parts3d|partTemplates3d|assembly3d|material3d|rot3d|castShadow3d|glbDataUrl|primitiveShape|primitiveColor|faceDecals|swarm|particleCount|particleTier|particleShape3d|splinePath3d|thingInstance|camera3dPath|thingDefinitions|splatBackground)/i;
+
+/**
+ * Serializes a MotionDoc for AI context: filters each layer's properties strictly by `layer.kind`
+ * and omits all 3D-only properties (`mesh3d*`, `primitive3d*`, `deform3d`, `group3d*`, `camera3dPath`,
+ * `thingDefinitions`, `splatBackground`) when `dimensionProfile === '2d'`.
+ */
+export function serializeDocForAi(
+  doc: MotionDoc,
+  dimensionProfile?: '2d' | '2d+3d' | '3d'
+): Record<string, unknown> {
+  const profile = dimensionProfile ?? doc.dimensionProfile ?? (doc.renderMode === '2dMinimal' ? '2d' : '2d+3d');
+  const is2dOnly = profile === '2d';
+
+  const filterLayer = (layer: StageLayer): Record<string, unknown> => {
+    const allowedKindKeys = KIND_LAYER_KEYS[layer.kind] ?? new Set<string>();
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(layer as Record<string, unknown>)) {
+      if (value === undefined) continue;
+      if (is2dOnly && STRICT_3D_KEY_RE.test(key)) continue;
+      if (!COMMON_LAYER_KEYS.has(key) && !allowedKindKeys.has(key)) continue;
+      if (is2dOnly && layer.kind === 'model3d' && allowedKindKeys.has(key)) continue;
+      out[key] = value;
+    }
+    return out;
+  };
+
+  const bg: Record<string, unknown> = { ...doc.background };
+  if (is2dOnly) {
+    delete bg.splatBackground;
+    delete bg.floorReflection;
+    delete bg.floorMode;
+    delete bg.reflectionEnv;
+    delete bg.lightingRig;
+  }
+
+  const result: Record<string, unknown> = {
+    title: doc.title,
+    templateId: doc.templateId,
+    tasteSkillId: doc.tasteSkillId,
+    dimensionProfile: profile,
+    motionSignature: doc.motionSignature,
+    renderMode: doc.renderMode,
+    format: doc.format,
+    background: bg,
+    typography: doc.typography,
+    brandKit: doc.brandKit,
+    audio: doc.audio,
+    locks: doc.locks,
+    beats: doc.beats.map((beat) => {
+      const camera: Record<string, unknown> = { ...beat.camera };
+      if (is2dOnly) {
+        delete camera.splinePoints;
+        delete camera.lookAt;
+      }
+      return {
+        ...beat,
+        camera,
+        layers: beat.layers.map(filterLayer),
+      };
+    }),
+  };
+
+  if (!is2dOnly) {
+    if (doc.camera3dPath) result.camera3dPath = doc.camera3dPath;
+    if (doc.thingDefinitions?.length) result.thingDefinitions = doc.thingDefinitions;
+  }
+
+  return result;
+}
+
 export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | null, layerId: string | null, userPrompt = '', assetLibrary?: unknown): string {
   const requested = [...userPrompt.matchAll(/\bbeat\s*(\d+)\b/gi)].map((match) => doc.beats[Number(match[1]) - 1]?.id).filter(Boolean);
   const detailed = new Set([beatId ?? doc.beats[0]?.id, ...requested]);

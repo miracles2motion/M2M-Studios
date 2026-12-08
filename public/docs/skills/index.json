@@ -1,0 +1,575 @@
+{
+  "guideVersion": "v0.09.91",
+  "count": 11,
+  "skills": [
+    {
+      "id": "anime-cel-motion-poster",
+      "name": "Anime Cel Motion Poster",
+      "description": "High-energy Japanese graphic poster cinema with halftone/dither grounds, bold ink borders, diagonal speed accents, and snappy stepped timing.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d",
+      "backgroundPreset": "halftoneScreen",
+      "stageMood": "crimsonNoir",
+      "typographyArchetype": "swissKinetic",
+      "motionSignature": {
+        "entrance": "scaleSnapLock",
+        "easing": "overshootSnap",
+        "transitionOut": "whipPanDirectional",
+        "staggerSec": 0.05
+      },
+      "fontPairing": {
+        "display": "Bricolage Grotesque",
+        "body": "Space Grotesk",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "impactSnap",
+        "staggerCadenceMs": 50,
+        "overshootRatio": 0.12,
+        "velocityPeak": 0.98,
+        "spatialAxes": [
+          "scale",
+          "x",
+          "rotationDeg"
+        ]
+      },
+      "tokens": {
+        "surface": "#110D14",
+        "card": "#1D1523",
+        "ink": "#FFF8F0",
+        "mutedInk": "#C4B5C9",
+        "accent": "#FF2A5F",
+        "secondary": "#00E5FF",
+        "border": "#FFF8F0"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "cel-poster-panel",
+        "cel-slash-tag",
+        "cel-impact-stat",
+        "cel-hud-strip",
+        "cel-title-lockup",
+        "cel-cta-trigger"
+      ],
+      "skillPath": "/docs/skills/anime-cel-motion-poster/SKILL.md",
+      "componentsPath": "/docs/skills/anime-cel-motion-poster/components.json"
+    },
+    {
+      "id": "editorial-data-storytelling",
+      "name": "Editorial Data Storytelling",
+      "description": "Economist & NYT Upshot-grade analytical journalism on warm ivory paper with crisp serif headlines and frameless data graphics.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d",
+      "backgroundPreset": "warmPaperClassic",
+      "stageMood": "editorialIvory",
+      "typographyArchetype": "editorialAuthority",
+      "motionSignature": {
+        "entrance": "wordBlurRise",
+        "easing": "easeOut",
+        "transitionOut": "blurCrossfade",
+        "staggerSec": 0.1
+      },
+      "fontPairing": {
+        "display": "Instrument Serif",
+        "body": "IBM Plex Sans",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "editorialGlide",
+        "staggerCadenceMs": 100,
+        "overshootRatio": 0,
+        "velocityPeak": 0.65,
+        "spatialAxes": [
+          "y",
+          "opacity"
+        ]
+      },
+      "tokens": {
+        "surface": "#FBF8F1",
+        "card": "#F3EDE0",
+        "ink": "#1C1917",
+        "mutedInk": "#6B655D",
+        "accent": "#B91C1C",
+        "secondary": "#1E40AF",
+        "border": "#D6CFC2"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "editorial-chart-card",
+        "editorial-pull-stat",
+        "editorial-kicker-tag",
+        "editorial-footnote-bar",
+        "editorial-callout-note",
+        "editorial-comparison-header"
+      ],
+      "skillPath": "/docs/skills/editorial-data-storytelling/SKILL.md",
+      "componentsPath": "/docs/skills/editorial-data-storytelling/components.json"
+    },
+    {
+      "id": "editorial-daylight-glass",
+      "name": "Editorial Daylight Glass",
+      "description": "Architectural sunlit studio pairing frosted glassmorphic UI surfaces with physical `frostedGlass` / `fresnelGlass` 3D hero forms.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d+3d",
+      "backgroundPreset": "architecturalSunlitBlinds",
+      "stageMood": "studioCycloramaWhite",
+      "typographyArchetype": "precisionGrotesk",
+      "motionSignature": {
+        "entrance": "focusPull",
+        "easing": "easeInOut",
+        "transitionOut": "focusRackDissolve",
+        "staggerSec": 0.09
+      },
+      "fontPairing": {
+        "display": "Instrument Serif",
+        "body": "Inter",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "opticalGlide",
+        "staggerCadenceMs": 90,
+        "overshootRatio": 0.02,
+        "velocityPeak": 0.68,
+        "spatialAxes": [
+          "z",
+          "opacity",
+          "scale"
+        ]
+      },
+      "tokens": {
+        "surface": "#F6F7F9",
+        "card": "#FFFFFF",
+        "ink": "#111827",
+        "mutedInk": "#6B7280",
+        "accent": "#0EA5E9",
+        "secondary": "#6366F1",
+        "border": "#D1D5DB"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "glass-frosted-panel",
+        "glass-prism-hero-3d",
+        "glass-torus-lens-3d",
+        "glass-pill-badge",
+        "glass-metric-tile",
+        "glass-cta-pill"
+      ],
+      "skillPath": "/docs/skills/editorial-daylight-glass/SKILL.md",
+      "componentsPath": "/docs/skills/editorial-daylight-glass/components.json"
+    },
+    {
+      "id": "hand-crafted-sketch-boil",
+      "name": "Hand-Crafted Sketch Boil",
+      "description": "Tactile analog notebook & risograph animation using cotton paper, hand-wobbled vector strokes (`vectorRoughness`), and 12fps posterized charm.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d",
+      "backgroundPreset": "cottonRagWatercolor",
+      "stageMood": "warmPaper",
+      "typographyArchetype": "humanistCreator",
+      "motionSignature": {
+        "entrance": "popSpring",
+        "easing": "springBouncy",
+        "transitionOut": "floodShapeMorph",
+        "staggerSec": 0.11
+      },
+      "fontPairing": {
+        "display": "Bricolage Grotesque",
+        "body": "Figtree",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "steppedBoil",
+        "staggerCadenceMs": 110,
+        "overshootRatio": 0.14,
+        "velocityPeak": 0.78,
+        "spatialAxes": [
+          "scale",
+          "rotationDeg",
+          "y"
+        ]
+      },
+      "tokens": {
+        "surface": "#F7F1E3",
+        "card": "#FFFDF7",
+        "ink": "#231F20",
+        "mutedInk": "#6E665C",
+        "accent": "#E76F51",
+        "secondary": "#2A9D8F",
+        "border": "#231F20"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "sketch-note-card",
+        "sketch-speech-callout",
+        "sketch-highlighter-banner",
+        "sketch-sticker-badge",
+        "sketch-metric-circle",
+        "sketch-cta-button"
+      ],
+      "skillPath": "/docs/skills/hand-crafted-sketch-boil/SKILL.md",
+      "componentsPath": "/docs/skills/hand-crafted-sketch-boil/components.json"
+    },
+    {
+      "id": "keynote-bento-hardware",
+      "name": "Keynote Bento Hardware",
+      "description": "Flagship Silicon Valley keynote summary grid combining tight rounded bento tiles, bold tabular stats, and clean studio 3D hardware callouts.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d+3d",
+      "backgroundPreset": "brushedTitanium",
+      "stageMood": "obsidianInk",
+      "typographyArchetype": "precisionGrotesk",
+      "motionSignature": {
+        "entrance": "scaleSnapLock",
+        "easing": "springGentle",
+        "transitionOut": "softScaleThrough",
+        "staggerSec": 0.06
+      },
+      "fontPairing": {
+        "display": "Inter",
+        "body": "Plus Jakarta Sans",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "keynoteCrisp",
+        "staggerCadenceMs": 60,
+        "overshootRatio": 0.04,
+        "velocityPeak": 0.86,
+        "spatialAxes": [
+          "scale",
+          "y",
+          "opacity"
+        ]
+      },
+      "tokens": {
+        "surface": "#0B0C10",
+        "card": "#161821",
+        "ink": "#F8FAFC",
+        "mutedInk": "#94A3B8",
+        "accent": "#3B82F6",
+        "secondary": "#A855F7",
+        "border": "#272B38"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "bento-hero-tile",
+        "bento-stat-tile",
+        "bento-silicon-chip-3d",
+        "bento-pill-tag",
+        "bento-banner-strip",
+        "bento-cta-button"
+      ],
+      "skillPath": "/docs/skills/keynote-bento-hardware/SKILL.md",
+      "componentsPath": "/docs/skills/keynote-bento-hardware/components.json"
+    },
+    {
+      "id": "kinetic-typography-manifesto",
+      "name": "Kinetic Typography Manifesto",
+      "description": "High-impact rhythmic typography film where oversized expressive display type IS the sole visual architecture.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d",
+      "backgroundPreset": "warmPaperClassic",
+      "stageMood": "obsidianInk",
+      "typographyArchetype": "editorialAuthority",
+      "motionSignature": {
+        "entrance": "wordStagger",
+        "easing": "overshootSnap",
+        "transitionOut": "verticalEditorialPush",
+        "staggerSec": 0.06
+      },
+      "fontPairing": {
+        "display": "Bricolage Grotesque",
+        "body": "Inter",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "snappyDecel",
+        "staggerCadenceMs": 60,
+        "overshootRatio": 0.08,
+        "velocityPeak": 0.94,
+        "spatialAxes": [
+          "y",
+          "scale"
+        ]
+      },
+      "tokens": {
+        "surface": "#0C0D10",
+        "card": "#16181F",
+        "ink": "#F8F7F2",
+        "mutedInk": "#9BA1AE",
+        "accent": "#D9FF3F",
+        "secondary": "#FF5E3A",
+        "border": "#2B2F3A"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "manifesto-hero-slam",
+        "manifesto-accent-pill",
+        "manifesto-split-contrast",
+        "manifesto-stat-punch",
+        "manifesto-chapter-ticker",
+        "manifesto-closing-stamp"
+      ],
+      "skillPath": "/docs/skills/kinetic-typography-manifesto/SKILL.md",
+      "componentsPath": "/docs/skills/kinetic-typography-manifesto/components.json"
+    },
+    {
+      "id": "obsidian-macro-hardware",
+      "name": "Obsidian Macro Hardware",
+      "description": "Industrial luxury hardware reveal on anodized obsidian with brushed-titanium 3D geometry, macro rim lighting, and precision engineering HUDs.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d+3d",
+      "backgroundPreset": "obsidianAnodized",
+      "stageMood": "studioCycloramaDark",
+      "typographyArchetype": "systemsMono",
+      "motionSignature": {
+        "entrance": "editorialMaskSlide",
+        "easing": "easeInOut",
+        "transitionOut": "worldCameraContinuous",
+        "staggerSec": 0.08
+      },
+      "fontPairing": {
+        "display": "Space Grotesk",
+        "body": "Inter",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "heavyPrecision",
+        "staggerCadenceMs": 80,
+        "overshootRatio": 0,
+        "velocityPeak": 0.72,
+        "spatialAxes": [
+          "z",
+          "rotY",
+          "opacity"
+        ]
+      },
+      "tokens": {
+        "surface": "#080A0F",
+        "card": "#12151E",
+        "ink": "#F1F5F9",
+        "mutedInk": "#94A3B8",
+        "accent": "#F59E0B",
+        "secondary": "#38BDF8",
+        "border": "#272E3F"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "obsidian-device-hero-3d",
+        "obsidian-core-ring-3d",
+        "obsidian-spec-hud",
+        "obsidian-metric-block",
+        "obsidian-serial-strip",
+        "obsidian-cta-plate"
+      ],
+      "skillPath": "/docs/skills/obsidian-macro-hardware/SKILL.md",
+      "componentsPath": "/docs/skills/obsidian-macro-hardware/components.json"
+    },
+    {
+      "id": "organic-bioluminescence-sheet3d",
+      "name": "Organic Bioluminescence Sheet3D",
+      "description": "Living botanical & deep-ocean cinema powered by zero-thickness `Sheet3D` membranes, `surfaceMap` vein textures, and iridescent PBR sheen.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d+3d",
+      "backgroundPreset": "auroraCurtains",
+      "stageMood": "emeraldNocturne",
+      "typographyArchetype": "editorialAuthority",
+      "motionSignature": {
+        "entrance": "wordBlurRise",
+        "easing": "easeInOut",
+        "transitionOut": "blurCrossfade",
+        "staggerSec": 0.12
+      },
+      "fontPairing": {
+        "display": "Instrument Serif",
+        "body": "Figtree",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "organicSine",
+        "staggerCadenceMs": 120,
+        "overshootRatio": 0,
+        "velocityPeak": 0.55,
+        "spatialAxes": [
+          "y",
+          "z",
+          "opacity"
+        ]
+      },
+      "tokens": {
+        "surface": "#041214",
+        "card": "#092226",
+        "ink": "#ECFEFF",
+        "mutedInk": "#7DD3C8",
+        "accent": "#2DD4BF",
+        "secondary": "#A78BFA",
+        "border": "#164E54"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "bio-petal-sheet-3d",
+        "bio-spore-swarm-3d",
+        "bio-specimen-label",
+        "bio-glow-pill",
+        "bio-metric-float",
+        "bio-cta-capsule"
+      ],
+      "skillPath": "/docs/skills/organic-bioluminescence-sheet3d/SKILL.md",
+      "componentsPath": "/docs/skills/organic-bioluminescence-sheet3d/components.json"
+    },
+    {
+      "id": "swiss-brutalist-grid",
+      "name": "Swiss Brutalist Grid",
+      "description": "High-contrast International Typographic Style on stark bone grid paper with razor rules, zero gradients, and hairline precision.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d",
+      "backgroundPreset": "swissHairlineGrid",
+      "stageMood": "alabasterGrid",
+      "typographyArchetype": "swissKinetic",
+      "motionSignature": {
+        "entrance": "editorialMaskSlide",
+        "easing": "easeOut",
+        "transitionOut": "baselineMaskWipe",
+        "staggerSec": 0.07
+      },
+      "fontPairing": {
+        "display": "Space Grotesk",
+        "body": "Inter",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "exponentialOut",
+        "staggerCadenceMs": 70,
+        "overshootRatio": 0,
+        "velocityPeak": 0.88,
+        "spatialAxes": [
+          "y",
+          "mask"
+        ]
+      },
+      "tokens": {
+        "surface": "#F4F3EE",
+        "card": "#FFFFFF",
+        "ink": "#111111",
+        "mutedInk": "#575652",
+        "accent": "#E12D39",
+        "secondary": "#1D3557",
+        "border": "#111111"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "swiss-index-card",
+        "swiss-vermilion-stamp",
+        "swiss-kpi-cell",
+        "swiss-masthead-strip",
+        "swiss-statement-block",
+        "swiss-cta-bar"
+      ],
+      "skillPath": "/docs/skills/swiss-brutalist-grid/SKILL.md",
+      "componentsPath": "/docs/skills/swiss-brutalist-grid/components.json"
+    },
+    {
+      "id": "tactile-saas-cursor-demo",
+      "name": "Tactile SaaS Cursor Demo",
+      "description": "Crisp daylight product walkthrough with clean application chrome, guided cursor interactions, and choreographed 2D pan-zoom.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d",
+      "backgroundPreset": "softAuroraEdge",
+      "stageMood": "studioCycloramaWhite",
+      "typographyArchetype": "precisionGrotesk",
+      "motionSignature": {
+        "entrance": "scaleSnapLock",
+        "easing": "springGentle",
+        "transitionOut": "magicMoveMorph",
+        "staggerSec": 0.08
+      },
+      "fontPairing": {
+        "display": "Plus Jakarta Sans",
+        "body": "Inter",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "springSnappy",
+        "staggerCadenceMs": 80,
+        "overshootRatio": 0.06,
+        "velocityPeak": 0.82,
+        "spatialAxes": [
+          "scale",
+          "y",
+          "opacity"
+        ]
+      },
+      "tokens": {
+        "surface": "#F8FAFC",
+        "card": "#FFFFFF",
+        "ink": "#0F172A",
+        "mutedInk": "#64748B",
+        "accent": "#2563EB",
+        "secondary": "#10B981",
+        "border": "#E2E8F0"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "saas-window-card",
+        "saas-command-pill",
+        "saas-status-toast",
+        "saas-primary-cta",
+        "saas-metric-tile",
+        "saas-feature-pill"
+      ],
+      "skillPath": "/docs/skills/tactile-saas-cursor-demo/SKILL.md",
+      "componentsPath": "/docs/skills/tactile-saas-cursor-demo/components.json"
+    },
+    {
+      "id": "vox-documentary-explainer",
+      "name": "Vox Documentary Explainer",
+      "description": "Investigative video-essay aesthetic with archival paper cutouts, yellow highlighter sweeps, timeline markers, and crisp lower-thirds.",
+      "autoinvoke": true,
+      "dimensionProfile": "2d",
+      "backgroundPreset": "crosshairLedger",
+      "stageMood": "warmPaper",
+      "typographyArchetype": "geometricModern",
+      "motionSignature": {
+        "entrance": "highlightSweep",
+        "easing": "easeOut",
+        "transitionOut": "splitColumnShutter",
+        "staggerSec": 0.09
+      },
+      "fontPairing": {
+        "display": "Space Grotesk",
+        "body": "IBM Plex Sans",
+        "mono": "JetBrains Mono"
+      },
+      "motionDna": {
+        "easingFamily": "documentarySnap",
+        "staggerCadenceMs": 90,
+        "overshootRatio": 0.03,
+        "velocityPeak": 0.84,
+        "spatialAxes": [
+          "x",
+          "y",
+          "mask"
+        ]
+      },
+      "tokens": {
+        "surface": "#EFECE4",
+        "card": "#FFFFFF",
+        "ink": "#18181B",
+        "mutedInk": "#52525B",
+        "accent": "#FACC15",
+        "secondary": "#0EA5E9",
+        "border": "#27272A"
+      },
+      "componentCount": 6,
+      "componentIds": [
+        "vox-highlighter-quote",
+        "vox-year-pin",
+        "vox-lower-third",
+        "vox-evidence-stat",
+        "vox-chapter-banner",
+        "vox-photo-slot"
+      ],
+      "skillPath": "/docs/skills/vox-documentary-explainer/SKILL.md",
+      "componentsPath": "/docs/skills/vox-documentary-explainer/components.json"
+    }
+  ]
+}

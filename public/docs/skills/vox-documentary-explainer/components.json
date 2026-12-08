@@ -1,0 +1,414 @@
+[
+  {
+    "id": "vox-highlighter-quote",
+    "name": "Archival Clipping Quote",
+    "category": "card",
+    "description": "Newsprint clipping card with yellow highlight accent bar and crisp quote copy.",
+    "previewBg": "#FFFFFF",
+    "previewAccent": "#FACC15",
+    "previewInk": "#18181B",
+    "previewBorder": "#27272A",
+    "previewRadiusPx": 2,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Clipping paper",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#27272A",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 52,
+        "heightScale": 0.44,
+        "shadow": "softCard"
+      },
+      {
+        "kind": "vector",
+        "name": "Yellow highlight strip",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FACC15",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": -3,
+        "z": 2,
+        "widthPct": 46,
+        "heightScale": 0.14
+      },
+      {
+        "kind": "text",
+        "name": "Clipping quote",
+        "layerRole": "component",
+        "text": "The decision reshaped the entire century.",
+        "textRole": "title",
+        "align": "left",
+        "fontSizeMu": 3.4,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#18181B",
+        "x": 0,
+        "y": -3,
+        "z": 3,
+        "widthPct": 45
+      },
+      {
+        "kind": "text",
+        "name": "Clipping source",
+        "layerRole": "component",
+        "text": "ARCHIVAL RECORD · 1974",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 1.8,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#52525B",
+        "x": 0,
+        "y": 5.5,
+        "z": 3,
+        "widthPct": 45
+      }
+    ]
+  },
+  {
+    "id": "vox-year-pin",
+    "name": "Timeline Year Marker",
+    "category": "hud",
+    "description": "Bold yellow year badge anchored to a crisp charcoal timeline hairline.",
+    "previewBg": "#FACC15",
+    "previewAccent": "#FACC15",
+    "previewInk": "#18181B",
+    "previewBorder": "#18181B",
+    "previewRadiusPx": 2,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Timeline rail",
+        "layerRole": "component",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#18181B",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": 4.5,
+        "z": 1,
+        "widthPct": 60,
+        "heightScale": 0.1
+      },
+      {
+        "kind": "vector",
+        "name": "Year tag bg",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FACC15",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#18181B",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": -1,
+        "z": 2,
+        "widthPct": 16,
+        "heightScale": 0.34
+      },
+      {
+        "kind": "text",
+        "name": "Year label",
+        "layerRole": "component",
+        "text": "1989",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.8,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#18181B",
+        "x": 0,
+        "y": -1,
+        "z": 3,
+        "widthPct": 14
+      }
+    ]
+  },
+  {
+    "id": "vox-lower-third",
+    "name": "Documentary Lower-Third",
+    "category": "hud",
+    "description": "Left-anchored speaker or location ID bar with yellow accent block.",
+    "previewBg": "#18181B",
+    "previewAccent": "#FACC15",
+    "previewInk": "#FFFFFF",
+    "previewBorder": "#FACC15",
+    "previewRadiusPx": 0,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Lower third bar",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#18181B",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 42,
+        "heightScale": 0.28
+      },
+      {
+        "kind": "vector",
+        "name": "Accent tab",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FACC15",
+          "opacity": 1
+        },
+        "x": -20.5,
+        "y": 0,
+        "z": 2,
+        "widthPct": 1.4,
+        "heightScale": 2.8
+      },
+      {
+        "kind": "text",
+        "name": "Subject name",
+        "layerRole": "component",
+        "text": "DR. ELENA ROSTOVA",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 2.2,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#FFFFFF",
+        "x": 1,
+        "y": -1.6,
+        "z": 3,
+        "widthPct": 36
+      },
+      {
+        "kind": "text",
+        "name": "Subject title",
+        "layerRole": "component",
+        "text": "Urban Systems Historian",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 1.8,
+        "fontWeight": 400,
+        "colorTone": "custom",
+        "customColor": "#FACC15",
+        "x": 1,
+        "y": 2,
+        "z": 3,
+        "widthPct": 36
+      }
+    ]
+  },
+  {
+    "id": "vox-evidence-stat",
+    "name": "Evidence Stat Box",
+    "category": "card",
+    "description": "Charcoal framed stat card with high-contrast yellow counting metric.",
+    "previewBg": "#18181B",
+    "previewAccent": "#FACC15",
+    "previewInk": "#FACC15",
+    "previewBorder": "#27272A",
+    "previewRadiusPx": 2,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Stat box bg",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#18181B",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 32,
+        "heightScale": 0.5
+      },
+      {
+        "kind": "metric",
+        "name": "Evidence metric",
+        "layerRole": "component",
+        "metricValue": "335 YRS",
+        "metricLabel": "DOCUMENTED DURATION",
+        "countUp": true,
+        "rollStyle": "linear",
+        "colorTone": "custom",
+        "customColor": "#FACC15",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 28
+      }
+    ]
+  },
+  {
+    "id": "vox-chapter-banner",
+    "name": "Explainer Chapter Header",
+    "category": "callout",
+    "description": "Yellow highlight tape banner with bold uppercase chapter title.",
+    "previewBg": "#FACC15",
+    "previewAccent": "#FACC15",
+    "previewInk": "#18181B",
+    "previewBorder": "#18181B",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Chapter tape",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FACC15",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 38,
+        "heightScale": 0.22
+      },
+      {
+        "kind": "text",
+        "name": "Chapter title",
+        "layerRole": "component",
+        "text": "PART 01 · THE HIDDEN CLAUSE",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.2,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#18181B",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 35
+      }
+    ]
+  },
+  {
+    "id": "vox-photo-slot",
+    "name": "Archival Photo Frame",
+    "category": "surface",
+    "description": "Replaceable documentary image slot framed in crisp white archival border.",
+    "previewBg": "#FFFFFF",
+    "previewAccent": "#FACC15",
+    "previewInk": "#18181B",
+    "previewBorder": "#27272A",
+    "previewRadiusPx": 2,
+    "slots": [
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Photo mat",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFFFF",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#27272A",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 42,
+        "heightScale": 0.66,
+        "shadow": "softCard"
+      },
+      {
+        "kind": "media",
+        "name": "Archival media slot",
+        "layerRole": "component",
+        "mediaKind": "placeholder",
+        "placeholderLabel": "DROP ARCHIVAL PHOTO",
+        "mediaShape": "rect",
+        "isReplaceableSlot": true,
+        "x": 0,
+        "y": -2,
+        "z": 2,
+        "widthPct": 38,
+        "heightScale": 0.54
+      },
+      {
+        "kind": "text",
+        "name": "Photo caption",
+        "layerRole": "component",
+        "text": "Fig. 1 — Original treaty map",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 1.7,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#52525B",
+        "x": 0,
+        "y": 11,
+        "z": 3,
+        "widthPct": 38
+      }
+    ]
+  }
+]

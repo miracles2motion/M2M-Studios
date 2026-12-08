@@ -69,16 +69,21 @@ describe('ProjectsHub Redesign: Clean Header, FAB, Swipeable Tabs, Settings Scre
 
     const projectsTab = screen.getByRole('tab', { name: /Your Projects/i });
     const templatesTab = screen.getByRole('tab', { name: /Templates/i });
+    const marketplaceTab = screen.getByRole('tab', { name: /Marketplace/i });
     expect(projectsTab.getAttribute('aria-selected')).toBe('true');
     expect(templatesTab.getAttribute('aria-selected')).toBe('false');
+    expect(marketplaceTab.getAttribute('aria-selected')).toBe('false');
 
     const projectsPanel = document.getElementById('hub-panel-projects')!;
     const templatesPanel = document.getElementById('hub-panel-templates')!;
+    const marketplacePanel = document.getElementById('hub-panel-marketplace')!;
     expect(projectsPanel.style.overflowY).toBe('auto');
     expect(templatesPanel.style.overflowY).toBe('auto');
+    expect(marketplacePanel.style.overflowY).toBe('auto');
     expect(templatesPanel.style.height).toBe('100%');
 
     const swipeTrack = screen.getByTestId('hub-swipe-track');
+    expect(swipeTrack.style.width).toBe('300%');
     const viewport = swipeTrack.parentElement!;
 
     // Swipe Left -> switches to Templates tab
@@ -88,6 +93,21 @@ describe('ProjectsHub Redesign: Clean Header, FAB, Swipeable Tabs, Settings Scre
 
     expect(templatesTab.getAttribute('aria-selected')).toBe('true');
     expect(projectsTab.getAttribute('aria-selected')).toBe('false');
+
+    // Swipe Left again -> switches to Marketplace tab
+    fireEvent.touchStart(viewport, { touches: [{ clientX: 310, clientY: 220 }] });
+    fireEvent.touchMove(viewport, { touches: [{ clientX: 90, clientY: 224 }] });
+    fireEvent.touchEnd(viewport, { changedTouches: [{ clientX: 90, clientY: 224 }] });
+
+    expect(marketplaceTab.getAttribute('aria-selected')).toBe('true');
+    expect(templatesTab.getAttribute('aria-selected')).toBe('false');
+
+    // Swipe Right -> switches back to Templates tab
+    fireEvent.touchStart(viewport, { touches: [{ clientX: 80, clientY: 220 }] });
+    fireEvent.touchMove(viewport, { touches: [{ clientX: 300, clientY: 218 }] });
+    fireEvent.touchEnd(viewport, { changedTouches: [{ clientX: 300, clientY: 218 }] });
+
+    expect(templatesTab.getAttribute('aria-selected')).toBe('true');
 
     // Swipe Right -> switches back to Your Projects tab
     fireEvent.touchStart(viewport, { touches: [{ clientX: 80, clientY: 220 }] });

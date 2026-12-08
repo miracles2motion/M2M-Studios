@@ -97,6 +97,7 @@ export function vectorSvgMarkup(
       ? `<clipPath id="${id}-clip" clipPathUnits="userSpaceOnUse"><path d="${escapeSvg(layer.vectorClipPathData)}" clip-rule="${layer.vectorFillRule}"/></clipPath>`
       : `<mask id="${id}-mask" maskUnits="userSpaceOnUse" ${region} style="mask-type:${layer.vectorMaskMode === 'alpha' ? 'alpha' : 'luminance'}">${layer.vectorMaskMode === 'inverted' ? `<rect ${region} fill="white"/>` : ''}<path d="${escapeSvg(layer.vectorClipPathData)}" fill="${paintValue(layer.vectorMaskPaint, 'mask-paint', maskColor)}" fill-rule="${layer.vectorFillRule}" opacity="${layer.vectorMaskOpacity * layer.vectorMaskPaint.opacity}"/></mask>`;
   const dash = vectorDash(layer, progress);
+  const nonScalingStroke = Math.abs((layer.heightScale ?? 1) - 1) > 1e-4 ? ' vector-effect="non-scaling-stroke"' : '';
   const copies = Array.from({ length: layer.vectorRepeaterCopies }, (_, i) => {
     const opacity =
       1 +
@@ -107,7 +108,7 @@ export function vectorSvgMarkup(
         ? ` clip-path="url(#${id}-clip)"`
         : ` mask="url(#${id}-mask)"`
       : '';
-    return `<path d="${escapeSvg(path)}"${effect} fill="${paintValue(layer.vectorFill, 'fill')}" fill-opacity="${layer.vectorFill.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="${paintValue(layer.vectorStroke, 'stroke')}" stroke-opacity="${layer.vectorStroke.opacity * opacity}" stroke-width="${layer.vectorStrokeWidth}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}" transform="translate(${b.minX + b.width / 2} ${b.minY + b.height / 2}) rotate(${layer.vectorRepeaterRotation * i}) scale(${Math.pow(layer.vectorRepeaterScale, i)}) translate(${-b.minX - b.width / 2} ${-b.minY - b.height / 2})"/>`;
+    return `<path d="${escapeSvg(path)}"${effect}${nonScalingStroke} fill="${paintValue(layer.vectorFill, 'fill')}" fill-opacity="${layer.vectorFill.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="${paintValue(layer.vectorStroke, 'stroke')}" stroke-opacity="${layer.vectorStroke.opacity * opacity}" stroke-width="${layer.vectorStrokeWidth}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}" transform="translate(${b.minX + b.width / 2} ${b.minY + b.height / 2}) rotate(${layer.vectorRepeaterRotation * i}) scale(${Math.pow(layer.vectorRepeaterScale, i)}) translate(${-b.minX - b.width / 2} ${-b.minY - b.height / 2})"/>`;
   }).join('');
   return `<defs>${gradient(layer.vectorFill, 'fill')}${gradient(layer.vectorStroke, 'stroke')}${gradient(layer.vectorMaskPaint, 'mask-paint', maskColor)}${mask}</defs>${copies}`;
 }

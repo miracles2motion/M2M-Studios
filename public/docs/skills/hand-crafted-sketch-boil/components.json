@@ -1,0 +1,392 @@
+[
+  {
+    "id": "sketch-note-card",
+    "name": "Sketchbook Index Card",
+    "category": "card",
+    "description": "Hand-drawn rough-ink card with offset ink shadow and warm cream paper fill.",
+    "previewBg": "#FFFDF7",
+    "previewAccent": "#E76F51",
+    "previewInk": "#231F20",
+    "previewBorder": "#231F20",
+    "previewRadiusPx": 10,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Ink offset shadow",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 10,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#231F20",
+          "opacity": 1
+        },
+        "x": 1.2,
+        "y": 1.6,
+        "z": 1,
+        "widthPct": 40,
+        "heightScale": 0.58,
+        "vectorRoughness": 0.35,
+        "vectorSeed": 11
+      },
+      {
+        "kind": "vector",
+        "name": "Paper card face",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 10,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFDF7",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#231F20",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2.5,
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 40,
+        "heightScale": 0.58,
+        "vectorRoughness": 0.4,
+        "vectorSeed": 12
+      },
+      {
+        "kind": "text",
+        "name": "Sketch title",
+        "layerRole": "component",
+        "text": "Idea #1: Start messy.",
+        "textRole": "title",
+        "align": "center",
+        "fontSizeMu": 3.8,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#231F20",
+        "x": 0,
+        "y": -2,
+        "z": 3,
+        "widthPct": 34
+      },
+      {
+        "kind": "text",
+        "name": "Sketch sub",
+        "layerRole": "component",
+        "text": "Refine on the second pass.",
+        "textRole": "caption",
+        "align": "center",
+        "fontSizeMu": 2.3,
+        "fontWeight": 500,
+        "colorTone": "custom",
+        "customColor": "#6E665C",
+        "x": 0,
+        "y": 4.5,
+        "z": 3,
+        "widthPct": 34
+      }
+    ]
+  },
+  {
+    "id": "sketch-speech-callout",
+    "name": "Hand-Drawn Speech Callout",
+    "category": "callout",
+    "description": "Wobbled speech bubble vector with crisp charcoal caption.",
+    "previewBg": "#FFFDF7",
+    "previewAccent": "#2A9D8F",
+    "previewInk": "#231F20",
+    "previewBorder": "#231F20",
+    "previewRadiusPx": 14,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Speech bubble",
+        "layerRole": "component",
+        "vectorPrimitive": "speechBubble",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFDF7",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#231F20",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2.4,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 32,
+        "heightScale": 0.58,
+        "vectorRoughness": 0.42,
+        "vectorSeed": 19
+      },
+      {
+        "kind": "text",
+        "name": "Bubble copy",
+        "layerRole": "component",
+        "text": "Wait — look closer!",
+        "textRole": "subtitle",
+        "align": "center",
+        "fontSizeMu": 2.6,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#231F20",
+        "x": 0,
+        "y": -1.5,
+        "z": 2,
+        "widthPct": 26
+      }
+    ]
+  },
+  {
+    "id": "sketch-highlighter-banner",
+    "name": "Terracotta Marker Highlight",
+    "category": "text",
+    "description": "Hand-stroked terracotta highlighter bar behind bold ink headline.",
+    "previewBg": "#E76F51",
+    "previewAccent": "#E76F51",
+    "previewInk": "#FFFDF7",
+    "previewBorder": "#231F20",
+    "previewRadiusPx": 4,
+    "slots": [
+      "headline"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Marker stroke",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#E76F51",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 46,
+        "heightScale": 0.24,
+        "vectorRoughness": 0.5,
+        "vectorSeed": 23
+      },
+      {
+        "kind": "text",
+        "name": "Marker headline",
+        "layerRole": "component",
+        "text": "MADE BY HUMAN HANDS",
+        "textRole": "title",
+        "align": "center",
+        "fontSizeMu": 3.6,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#FFFDF7",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 42
+      }
+    ]
+  },
+  {
+    "id": "sketch-sticker-badge",
+    "name": "Risograph Star Sticker",
+    "category": "callout",
+    "description": "Playful teal star badge with hand-drawn ink outline and short label.",
+    "previewBg": "#2A9D8F",
+    "previewAccent": "#2A9D8F",
+    "previewInk": "#FFFDF7",
+    "previewBorder": "#231F20",
+    "previewRadiusPx": 24,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Star sticker",
+        "layerRole": "component",
+        "vectorPrimitive": "star",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#2A9D8F",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#231F20",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2.2,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 18,
+        "heightScale": 1,
+        "vectorRoughness": 0.3,
+        "vectorSeed": 31
+      },
+      {
+        "kind": "text",
+        "name": "Sticker text",
+        "layerRole": "component",
+        "text": "NEW!",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.2,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#FFFDF7",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 14
+      }
+    ]
+  },
+  {
+    "id": "sketch-metric-circle",
+    "name": "Circled Margin Stat",
+    "category": "card",
+    "description": "Hand-circled metric readout like an editor circling a key figure in ink.",
+    "previewBg": "#F7F1E3",
+    "previewAccent": "#E76F51",
+    "previewInk": "#231F20",
+    "previewBorder": "#E76F51",
+    "previewRadiusPx": 35,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Circled ring",
+        "layerRole": "component",
+        "vectorPrimitive": "ellipse",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#FFFDF7",
+          "opacity": 0.7
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#E76F51",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 3,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 32,
+        "heightScale": 0.65,
+        "vectorRoughness": 0.48,
+        "vectorSeed": 41
+      },
+      {
+        "kind": "metric",
+        "name": "Circled metric",
+        "layerRole": "component",
+        "metricValue": "12 FPS",
+        "metricLabel": "HAND-CRAFTED BOIL",
+        "countUp": true,
+        "rollStyle": "linear",
+        "colorTone": "custom",
+        "customColor": "#231F20",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 26
+      }
+    ]
+  },
+  {
+    "id": "sketch-cta-button",
+    "name": "Doodle Action Pill",
+    "category": "control",
+    "description": "Offset-shadow terracotta pill button with wobbled ink border.",
+    "previewBg": "#E76F51",
+    "previewAccent": "#E76F51",
+    "previewInk": "#FFFDF7",
+    "previewBorder": "#231F20",
+    "previewRadiusPx": 32,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Doodle btn shadow",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#231F20",
+          "opacity": 1
+        },
+        "x": 0.9,
+        "y": 1.2,
+        "z": 1,
+        "widthPct": 28,
+        "heightScale": 0.28,
+        "vectorRoughness": 0.32,
+        "vectorSeed": 51
+      },
+      {
+        "kind": "vector",
+        "name": "Doodle btn face",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#E76F51",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#231F20",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2.2,
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 28,
+        "heightScale": 0.28,
+        "vectorRoughness": 0.38,
+        "vectorSeed": 52
+      },
+      {
+        "kind": "text",
+        "name": "Doodle btn label",
+        "layerRole": "component",
+        "text": "TRY IT FREE",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.3,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#FFFDF7",
+        "x": 0,
+        "y": 0,
+        "z": 3,
+        "widthPct": 24
+      }
+    ]
+  }
+]

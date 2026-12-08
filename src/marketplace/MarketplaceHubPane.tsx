@@ -1,0 +1,464 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { Sparkles, Star, Upload, X } from 'lucide-react';
+import { compileOpenUiDesignSystem } from './openUiCompiler';
+import { SkillDetailSheet } from './SkillDetailSheet';
+import type { TasteSkillSpec } from './tasteSkillTypes';
+import {
+  importMarkdownSkill,
+  listAllSkills,
+  listLibrarySkills,
+  saveSkillToLibrary,
+  toggleStarSkill,
+} from './tasteSkillsRegistry';
+
+export type MarketplaceFilterId = 'all' | '2d-editorial-ui' | '2d-3d-hybrid' | 'os-design-systems';
+
+export interface MarketplaceHubPaneProps {
+  onUseInNewFilm: (skill: TasteSkillSpec) => void;
+}
+
+export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInNewFilm }) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [subTab, setSubTab] = useState<'discover' | 'library'>('discover');
+  const [filter, setFilter] = useState<MarketplaceFilterId>('all');
+  const [revision, setRevision] = useState(0);
+  const [selectedSkill, setSelectedSkill] = useState<TasteSkillSpec | null>(null);
+  const [importNotice, setImportNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const allSkills = useMemo(() => listAllSkills(), [revision]);
+  const librarySkills = useMemo(() => listLibrarySkills(), [revision]);
+  const libraryIds = useMemo(() => new Set(librarySkills.map((s) => s.id)), [librarySkills]);
+
+  const visibleSkills = useMemo(() => {
+    const base = subTab === 'library' ? librarySkills : allSkills;
+    return base.filter((skill) => {
+      if (filter === 'all') return true;
+      if (filter === '2d-editorial-ui') {
+        return skill.dimensionProfile === '2d' && skill.category !== 'os-design-system';
+      }
+      if (filter === '2d-3d-hybrid') {
+        return skill.dimensionProfile === '2d+3d' || skill.dimensionProfile === '3d';
+      }
+      if (filter === 'os-design-systems') {
+        return skill.category === 'os-design-system';
+      }
+      return true;
+    });
+  }, [subTab, filter, allSkills, librarySkills]);
+
+  const refresh = () => setRevision((r) => r + 1);
+
+  const handleToggleStar = (e: React.MouseEvent, skillId: string) => {
+    e.stopPropagation();
+    toggleStarSkill(skillId);
+    refresh();
+  };
+
+  const handleImportFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    try {
+      setImportNotice(null);
+      const primary = files[0];
+      const text = await primary.text();
+
+      let compiled: TasteSkillSpec;
+      if (primary.name.toLowerCase().endsWith('.json')) {
+        const parsedPrimary = JSON.parse(text);
+        let parsedFoundations: unknown = undefined;
+        if (files[1] && files[1].name.toLowerCase().endsWith('.json')) {
+          parsedFoundations = JSON.parse(await files[1].text());
+        }
+        compiled = compileOpenUiDesignSystem(parsedPrimary, parsedFoundations);
+      } else {
+        compiled = importMarkdownSkill(text, primary.name);
+      }
+
+      const saved = saveSkillToLibrary(compiled);
+      refresh();
+      setSubTab('library');
+      setSelectedSkill(saved);
+      setImportNotice({
+        kind: 'ok',
+        text: `Imported "${saved.name}" (${saved.components.length} components) into My Library.`,
+      });
+    } catch (err) {
+      setImportNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to import Skill or OpenUI JSON.',
+      });
+    }
+  };
+
+  return (
+    <div
+      data-testid="marketplace-hub-pane"
+      style={{
+        maxWidth: '1260px',
+        margin: '0 auto',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '16px',
+      }}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".md,.markdown,.txt,.json,application/json,text/markdown"
+        style={{ display: 'none' }}
+        onChange={(e) => void handleImportFiles(e)}
+      />
+
+      {/* Top Row: Heading + 2-Segment Sub-Tab Bar + Import Action */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div>
+          <span className="m2m-label">ANTI-SLOP TASTE SKILLS &amp; DESIGN SYSTEMS</span>
+          <h2
+            style={{
+              margin: 0,
+              fontSize: '18px',
+              fontWeight: 700,
+              letterSpacing: '-0.02em',
+              color: 'var(--m2m-text-primary)',
+            }}
+          >
+            Skill Marketplace
+          </h2>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {/* 2-Segment Sub-Tab Bar: Discover | My Library (N) */}
+          <div
+            role="tablist"
+            aria-label="Marketplace Library Views"
+            style={{
+              display: 'inline-flex',
+              padding: '3px',
+              borderRadius: 'var(--m2m-radius-md)',
+              background: 'var(--m2m-bg-inset)',
+              border: '1px solid var(--m2m-border-subtle)',
+              gap: '3px',
+            }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'discover'}
+              className={`m2m-btn ${subTab === 'discover' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+              style={{ height: '28px', padding: '0 12px', fontSize: '12px' }}
+              onClick={() => setSubTab('discover')}
+            >
+              Discover
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'library'}
+              className={`m2m-btn ${subTab === 'library' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+              style={{ height: '28px', padding: '0 12px', fontSize: '12px' }}
+              onClick={() => setSubTab('library')}
+            >
+              My Library ({librarySkills.length})
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="m2m-btn"
+            style={{ height: '34px', padding: '0 12px', fontSize: '12px' }}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload size={13} /> + Import Skill / Design System JSON
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Pills */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+        {(
+          [
+            { id: 'all', label: 'All' },
+            { id: '2d-editorial-ui', label: '2D Editorial & UI' },
+            { id: '2d-3d-hybrid', label: '2D + 3D Hybrid' },
+            { id: 'os-design-systems', label: 'OS & Design Systems' },
+          ] as const
+        ).map((pill) => (
+          <button
+            key={pill.id}
+            type="button"
+            className={`m2m-btn ${filter === pill.id ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+            style={{
+              height: '28px',
+              padding: '0 11px',
+              fontSize: '11.5px',
+              borderRadius: 'var(--m2m-radius-pill)',
+              border:
+                filter === pill.id
+                  ? '1px solid var(--m2m-border-accent)'
+                  : '1px solid var(--m2m-border-subtle)',
+            }}
+            onClick={() => setFilter(pill.id)}
+          >
+            {pill.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Import feedback banner */}
+      {importNotice && (
+        <div
+          style={{
+            padding: '10px 14px',
+            borderRadius: 'var(--m2m-radius-md)',
+            border: `1px solid ${
+              importNotice.kind === 'error'
+                ? 'var(--m2m-danger-border)'
+                : 'var(--m2m-border-accent)'
+            }`,
+            background:
+              importNotice.kind === 'error'
+                ? 'var(--m2m-danger-bg)'
+                : 'var(--m2m-accent-soft)',
+            color:
+              importNotice.kind === 'error'
+                ? 'var(--m2m-danger-text)'
+                : 'var(--m2m-text-primary)',
+            fontSize: '12.5px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <span>{importNotice.text}</span>
+          <button
+            type="button"
+            className="m2m-icon-btn"
+            aria-label="Dismiss import notice"
+            onClick={() => setImportNotice(null)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Skill Cards Grid */}
+      {visibleSkills.length === 0 ? (
+        <div
+          className="m2m-card"
+          style={{
+            padding: '32px 20px',
+            textAlign: 'center',
+            background: 'var(--m2m-bg-inset)',
+            border: '1px dashed var(--m2m-border-strong)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '10px',
+          }}
+        >
+          <div style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--m2m-text-primary)' }}>
+            {subTab === 'library'
+              ? 'Your Skill Library is empty'
+              : 'No Taste Skills match this filter'}
+          </div>
+          <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--m2m-text-secondary)', maxWidth: '420px' }}>
+            {subTab === 'library'
+              ? 'Star any built-in Skill from Discover or import a SKILL.md / openui-1.0 JSON design system to build your reusable studio kit.'
+              : 'Try switching to All or import a custom OpenUI 1.0 Design System JSON.'}
+          </p>
+          {subTab === 'library' && (
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-primary"
+              onClick={() => setSubTab('discover')}
+            >
+              Browse Discover
+            </button>
+          )}
+        </div>
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+            gap: '14px',
+          }}
+        >
+          {visibleSkills.map((skill) => {
+            const starred = libraryIds.has(skill.id);
+            return (
+              <div
+                key={skill.id}
+                role="button"
+                tabIndex={0}
+                data-testid={`skill-card-${skill.id}`}
+                className="m2m-card"
+                onClick={() => setSelectedSkill(skill)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedSkill(skill);
+                  }
+                }}
+                style={{
+                  padding: '14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  background: 'var(--m2m-bg-surface)',
+                  cursor: 'pointer',
+                }}
+              >
+                {/* Dynamic Artwork Preview Banner */}
+                <div
+                  style={{
+                    borderRadius: 'var(--m2m-radius-sm)',
+                    background: skill.palette.surface,
+                    color: skill.palette.ink,
+                    border: `1px solid ${skill.palette.border}`,
+                    padding: '14px',
+                    minHeight: '112px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        padding: '2px 7px',
+                        borderRadius: '999px',
+                        background: skill.palette.accent,
+                        color: skill.palette.surface,
+                      }}
+                    >
+                      {skill.dimensionProfile.toUpperCase()}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={starred ? `Remove ${skill.name} from My Library` : `Save ${skill.name} to My Library`}
+                      aria-pressed={starred}
+                      onClick={(e) => handleToggleStar(e, skill.id)}
+                      style={{
+                        width: '28px',
+                        height: '28px',
+                        borderRadius: '999px',
+                        border: `1px solid ${skill.palette.border}`,
+                        background: skill.palette.card,
+                        color: starred ? skill.palette.accent : skill.palette.mutedInk,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Star size={14} fill={starred ? 'currentColor' : 'none'} />
+                    </button>
+                  </div>
+
+                  <div>
+                    <div
+                      style={{
+                        fontSize: '15px',
+                        fontWeight: 800,
+                        letterSpacing: '-0.02em',
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      {skill.name}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '10.5px',
+                        color: skill.palette.mutedInk,
+                        marginTop: '3px',
+                      }}
+                    >
+                      {skill.fontPairing.display}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Metadata & Badges */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                    <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
+                      {skill.components.length} Components
+                    </span>
+                    <span className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)' }}>
+                      {skill.motionSignature.entrance} · {skill.motionDna.staggerCadenceMs}ms
+                    </span>
+                  </div>
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: '12px',
+                      color: 'var(--m2m-text-secondary)',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {skill.tagline}
+                  </p>
+                </div>
+
+                {/* Quick Footer Actions */}
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    className="m2m-btn m2m-btn-primary"
+                    style={{ flex: 1, fontSize: '12px' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onUseInNewFilm(skill);
+                    }}
+                  >
+                    <Sparkles size={13} /> Use in New Film
+                  </button>
+                  <button
+                    type="button"
+                    className="m2m-btn"
+                    style={{ fontSize: '12px' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedSkill(skill);
+                    }}
+                  >
+                    Inspect
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {selectedSkill && (
+        <SkillDetailSheet
+          skill={selectedSkill}
+          onClose={() => setSelectedSkill(null)}
+          onSkillUpdated={(updated) => {
+            setSelectedSkill(updated);
+            refresh();
+          }}
+          onUseInNewFilm={onUseInNewFilm}
+        />
+      )}
+    </div>
+  );
+};

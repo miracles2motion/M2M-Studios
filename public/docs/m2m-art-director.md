@@ -1,0 +1,81 @@
+# M2M Studio — Art Director & Anti-Slop Taste Guide
+
+> **Guide version: v0.09.91** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+
+This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
+
+Companion files:
+- Design rules (quality gates): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
+- Neutral schema skeleton: https://m2m-studios.vercel.app/docs/m2m-schema-skeleton.txt
+- Taste extractor (reverse-engineer references): https://m2m-studios.vercel.app/docs/m2m-taste-extractor.txt
+- Standardized Taste Skills index: https://m2m-studios.vercel.app/docs/skills/index.json
+
+---
+
+## 1. The 2-Phase Taste Lock
+
+Never jump straight into emitting raw beat JSON. Lock taste in two explicit phases:
+
+### Phase 1 — Taste Lock (Plan before JSON)
+Before authoring layers, lock these six decisions:
+1. **Visual Thesis** — State the film's singular aesthetic identity in one sentence (e.g., *"Swiss brutalist print manifesto on stark bone stock with razor hairlines and zero gradients"*). Select a `tasteSkillId` and `dimensionProfile` (`"2d"`, `"2d+3d"`, or `"3d"`).
+2. **60-30-10 Color Hierarchy** — Assign 60% ground (`surface`), 30% structural containers and primary ink (`card`, `ink`, `border`), and 10% single accent (`accent`) reserved strictly for metrics, highlights, and CTAs.
+3. **Single Motion Signature** — Lock `motionSignature` at the `MotionDoc` root: `{ entrance, easing, transitionOut, staggerSec }`. One physical grammar governs the entire film.
+4. **Anti-Slop Bans** — List 3–5 concrete visual clichés forbidden in this film (e.g., no dark-mode cyan/purple glow gradients, no random 3D primitives on 2D UI films, no bouncy cartoon springs on editorial work).
+5. **Layout Rhythm Map** — Assign a distinct composition geometry to every beat (e.g., Beat 1: Hero Solo → Beat 2: 60/40 Asymmetric Split → Beat 3: 3-Card Bento Grid → Beat 4: Macro Stat Callout → Beat 5: Focused CTA).
+6. **Cross-Beat Continuity (`morphId`s)** — Name 1–2 persistent `morphId` anchors (such as `hero-frame`, `brand-mark`, or `primary-metric`) that carry smoothly across adjacent beats.
+
+### Phase 2 — MotionDoc Execution
+Author the `MotionDoc` JSON strictly inside your Phase 1 lock. Stamp `componentRef` recipes from the active Skill or build custom matching components that obey its exact semantic tokens.
+
+---
+
+## 2. The 6 Anti-Slop Laws
+
+1. **Law 1 — One Visual Thesis, Zero Style Blending**
+   Every beat must belong to the same world. Never mix editorial serif print on Beat 1, frosted glass SaaS on Beat 2, and neon cyberpunk 3D on Beat 3. Match `background.preset`, `stageMood`, `typography.archetype`, and `brandKit` to the active `tasteSkillId`.
+
+2. **Law 2 — Strict 60-30-10 Color Hierarchy**
+   60% calm ground, 30% structural ink and neutral cards, 10% accent. Never paint sibling cards in 4 competing neon colors. Maintain ≥4.5:1 text contrast on every card, pill, and dark/light surface.
+
+3. **Law 3 — Single Motion Signature Curve**
+   Cohesive motion comes from *restraint*, not variety for its own sake. Commit to one `motionSignature` (`entrance`, `easing`, `transitionOut`, `staggerSec`) and apply it across 80%+ of layers. Reserve a contrasting entrance (such as `popSpring` on a hero metric or `typewriter` on a terminal prompt) for at most one deliberate focal moment per beat.
+
+4. **Law 4 — Enforce Explicit Anti-Slop Bans**
+   - Never add 3D primitives, glowing orbs, or `orbitLeft` camera moves to a `2d` skill film.
+   - Never place decorative rings, blobs, or glow shapes where they cross reading text.
+   - Never repeat the same camera move or whip-pan randomly just to "add energy"; hold `static` or a restrained `pushIn` when typography or UI choreography carries the beat.
+   - Never pad text with spaces to fake columns, and never put `/` in URLs (use `·`).
+
+5. **Law 5 — Layout Rhythm Diversity**
+   Avoid "centered headline + centered subtitle + centered pill" on consecutive beats. Alternate focal weight across the frame: left-anchored editorial masthead, asymmetric 2-column split, stepped diagonal cadence, dense bento grid, and negative-space hero stat.
+
+6. **Law 6 — Cross-Beat Continuity (`morphId`)**
+   Connect adjacent beats with shared `morphId` values on recurring frames, pills, or hero objects paired with `transitionOut: "magicMoveMorph"` or `"worldCameraContinuous"`. Continuity turns disconnected slides into a directed film.
+
+---
+
+## 3. AI Skill Component Extensibility Rule
+
+> **For ChatGPT, Claude, Gemini, OpenCode, Cursor, and M2M Co-Director:**
+
+When an active Taste Skill (`public/docs/skills/<id>/SKILL.md` + `components.json`) ships starter components:
+1. **Direct Stamping (`componentRef`)** — You **may stamp starter component IDs directly** in any beat's `layers` array using `componentRef: "<recipe-id>"` with `(x, y)` placement and optional `text` / `headline` overrides. M2M's deterministic hydrator expands `componentRef` into editable grouped `StageLayer[]` automatically.
+2. **Skill-Consistent Invention** — You are **never limited** to the starter components. Whenever the story calls for a card, chart frame, ticker, split banner, or HUD element not present in `components.json`, **you may invent new matching components** as grouped `StageLayer[]` — provided they strictly follow the Skill's exact corner radii, border widths, shadows, typography pairing, `motionSignature`, and Light/Dark semantic tokens.
+3. **Optional `newSkillComponent` Export** — When you invent a high-craft reusable component, you may include an optional `newSkillComponent` JSON block in your response (outside the film JSON, or in a separate code block) matching `SkillComponentRecipe` so the user can save it straight into their Library Skill:
+
+```json
+{
+  "newSkillComponent": {
+    "id": "custom-callout-strip",
+    "name": "Callout Strip",
+    "category": "callout",
+    "description": "Skill-matched horizontal callout bar with left accent rule.",
+    "slots": ["text"],
+    "layers": [
+      { "kind": "vector", "vectorPrimitive": "rectangle", "x": 0, "y": 0, "widthPct": 44, "heightScale": 0.18, "z": 1, "layerRole": "component" },
+      { "kind": "text", "text": "KEY TAKEAWAY", "textRole": "monoLabel", "x": 0, "y": 0, "widthPct": 40, "z": 2, "align": "center", "layerRole": "component" }
+    ]
+  }
+}
+```

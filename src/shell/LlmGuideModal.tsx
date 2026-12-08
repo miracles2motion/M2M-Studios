@@ -1,5 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Check, Copy, Download, FileJson, FileText, Sparkles, X } from 'lucide-react';
+import {
+  buildSkillPromptPack,
+  listAllSkills,
+  listLibrarySkills,
+} from '../marketplace/tasteSkillsRegistry';
+import { useStudioStore } from '../store/studioStore';
 import { M2M_ENGINE_VERSION } from '../version';
 
 export const OPEN_LLM_GUIDE_EVENT = 'm2m:open-llm-guide';
@@ -133,11 +139,23 @@ function iconFor(kind: GuideFile['icon']) {
 }
 
 export const LlmGuideModal: React.FC = () => {
+  const activeProject = useStudioStore((s) => s.activeProject);
   const [isOpen, setIsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [dimensionScope, setDimensionScope] = useState<'2d' | '2d+3d'>('2d');
+  const [selectedSkillId, setSelectedSkillId] = useState<string>('');
+
+  const librarySkills = useMemo(() => (isOpen ? listLibrarySkills() : []), [isOpen]);
+  const allSkills = useMemo(() => (isOpen ? listAllSkills() : []), [isOpen]);
 
   useEffect(() => {
-    const open = () => setIsOpen(true);
+    const open = () => {
+      const projSkillId = useStudioStore.getState().activeProject?.doc.tasteSkillId ?? '';
+      const projDim = useStudioStore.getState().activeProject?.doc.dimensionProfile;
+      setSelectedSkillId(projSkillId);
+      setDimensionScope(projDim === '2d+3d' || projDim === '3d' ? '2d+3d' : '2d');
+      setIsOpen(true);
+    };
     window.addEventListener(OPEN_LLM_GUIDE_EVENT, open);
     return () => window.removeEventListener(OPEN_LLM_GUIDE_EVENT, open);
   }, []);
@@ -151,17 +169,52 @@ export const LlmGuideModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen]);
 
+  const selectedSkill = useMemo(
+    () => allSkills.find((s) => s.id === selectedSkillId) ?? null,
+    [allSkills, selectedSkillId]
+  );
+
+  const scopedGuideHref = dimensionScope === '2d' ? '/llms-full-2d.txt' : '/llms-full.txt';
+  const scopedGuideFilename = dimensionScope === '2d' ? 'llms-full-2d.txt' : 'llms-full.txt';
+
+  const effectiveStarterPrompt = useMemo(() => {
+    const basePrompt = STARTER_PROMPT.replace(
+      `${SITE}/llms-full.txt`,
+      `${SITE}${scopedGuideHref}`
+    );
+    if (!selectedSkill) {
+      return dimensionScope === '2d'
+        ? `${basePrompt}\n\nSCOPE LOCK: 2D Only (Lightweight) — do not emit model3d or 3D camera splines.`
+        : basePrompt;
+    }
+    return `${basePrompt}\n\n---\n${buildSkillPromptPack(selectedSkill, dimensionScope)}`;
+  }, [scopedGuideHref, selectedSkill, dimensionScope]);
+
   const copyPrompt = useCallback(async () => {
     try {
-      await navigator.clipboard.writeText(STARTER_PROMPT);
+      await navigator.clipboard.writeText(effectiveStarterPrompt);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
     }
-  }, []);
+  }, [effectiveStarterPrompt]);
+
+  const downloadScopedPromptPack = useCallback(() => {
+    const slug = selectedSkill ? `${selectedSkill.id}-${dimensionScope}` : `m2m-scoped-${dimensionScope}`;
+    const blob = new Blob([effectiveStarterPrompt], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}-prompt-pack.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [effectiveStarterPrompt, selectedSkill, dimensionScope]);
 
   if (!isOpen) return null;
+  void activeProject;
 
   return (
     <div
@@ -232,6 +285,99 @@ export const LlmGuideModal: React.FC = () => {
 
         {/* Body */}
         <div style={{ overflowY: 'auto', padding: '18px 22px 22px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* Scoped Dimension Toggle + Taste Skill Pack Builder */}
+          <div
+            style={{
+              border: '1px solid var(--m2m-border-accent)',
+              borderRadius: 'var(--m2m-radius-md)',
+              padding: '14px 16px',
+              background: 'var(--m2m-bg-panel)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <span className="m2m-label" style={{ margin: 0 }}>
+                AI CONTEXT SCOPE &amp; TASTE SKILL PACK
+              </span>
+              <div
+                role="group"
+                aria-label="AI Guide Dimension Scope"
+                style={{
+                  display: 'inline-flex',
+                  padding: '2px',
+                  borderRadius: 'var(--m2m-radius-sm)',
+                  background: 'var(--m2m-bg-inset)',
+                  border: '1px solid var(--m2m-border-subtle)',
+                  gap: '3px',
+                }}
+              >
+                <button
+                  type="button"
+                  className={`m2m-btn ${dimensionScope === '2d' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+                  style={{ height: '26px', padding: '0 10px', fontSize: '11.5px' }}
+                  onClick={() => setDimensionScope('2d')}
+                >
+                  2D Only (Lightweight)
+                </button>
+                <button
+                  type="button"
+                  className={`m2m-btn ${dimensionScope === '2d+3d' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+                  style={{ height: '26px', padding: '0 10px', fontSize: '11.5px' }}
+                  onClick={() => setDimensionScope('2d+3d')}
+                >
+                  2D + 3D Hybrid
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <label
+                htmlFor="llm-guide-skill-select"
+                style={{ fontSize: '12px', fontWeight: 700, color: 'var(--m2m-text-secondary)' }}
+              >
+                Taste Skill:
+              </label>
+              <select
+                id="llm-guide-skill-select"
+                className="m2m-input"
+                value={selectedSkillId}
+                onChange={(e) => setSelectedSkillId(e.target.value)}
+                style={{ flex: '1 1 220px', height: '32px', fontSize: '12px' }}
+              >
+                <option value="">None (Core M2M Guide Only)</option>
+                {librarySkills.length > 0 && (
+                  <optgroup label={`My Library (${librarySkills.length})`}>
+                    {librarySkills.map((sk) => (
+                      <option key={`lib-${sk.id}`} value={sk.id}>
+                        ★ {sk.name} ({sk.dimensionProfile.toUpperCase()} · {sk.components.length} components)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Built-in Taste Skills">
+                  {allSkills
+                    .filter((sk) => !librarySkills.some((l) => l.id === sk.id))
+                    .map((sk) => (
+                      <option key={sk.id} value={sk.id}>
+                        {sk.name} ({sk.dimensionProfile.toUpperCase()} · {sk.components.length} components)
+                      </option>
+                    ))}
+                </optgroup>
+              </select>
+
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ height: '32px', padding: '0 10px', fontSize: '12px' }}
+                onClick={downloadScopedPromptPack}
+              >
+                <Download size={13} /> Download Prompt Pack
+              </button>
+            </div>
+          </div>
+
           {/* One-click complete pack */}
           <div
             style={{
@@ -247,22 +393,23 @@ export const LlmGuideModal: React.FC = () => {
           >
             <div style={{ minWidth: 0, flex: '1 1 320px' }}>
               <div style={{ fontSize: '14px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                Complete M2M knowledge pack <span className="m2m-badge">ONE CLICK · ONE FILE</span>
+                {dimensionScope === '2d' ? 'Lightweight 2D M2M pack' : 'Complete 2D + 3D M2M pack'}{' '}
+                <span className="m2m-badge">ONE CLICK · {scopedGuideFilename}</span>
               </div>
               <div style={{ fontSize: '12.5px', lineHeight: 1.55, color: 'var(--m2m-text-secondary)', marginTop: '4px' }}>
-                Every guide in a single .txt — spec, design rules, recipes, import guide, sample project and capability
-                map. Download it once and upload/paste that one file into ChatGPT, Gemini or Claude — especially when
-                your AI cannot open links itself. No need to download the files below one by one.
+                {dimensionScope === '2d'
+                  ? 'Lean 2D-only guide without Three.js/3D overhead — ideal for editorial, SaaS UI demos, and fast LLM turns.'
+                  : 'Every guide in a single .txt — full 2D + 3D spec, design rules, recipes, import guide, sample project and capability map.'}
               </div>
             </div>
             <a
-              href="/llms-full.txt"
-              download="llms-full.txt"
+              href={scopedGuideHref}
+              download={scopedGuideFilename}
               className="m2m-btn m2m-btn-primary"
               style={{ flexShrink: 0, textDecoration: 'none', padding: '10px 16px', fontSize: '13px' }}
-              aria-label="Download complete knowledge pack (one file)"
+              aria-label={`Download ${scopedGuideFilename} (one file)`}
             >
-              <Download size={15} /> Download complete pack (.txt)
+              <Download size={15} /> Download {scopedGuideFilename}
             </a>
           </div>
 
@@ -315,7 +462,7 @@ export const LlmGuideModal: React.FC = () => {
                 overflowY: 'auto',
               }}
             >
-              {STARTER_PROMPT}
+              {effectiveStarterPrompt}
             </pre>
           </div>
 

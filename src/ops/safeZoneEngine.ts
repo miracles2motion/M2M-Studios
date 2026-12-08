@@ -8,6 +8,94 @@ import {
 } from '../types/motionDoc';
 import { measureVectorInkBox } from '../vector/vectorBounds';
 import { unscaledLayerBoxPx } from '../types/layerBoxModel';
+import { layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
+
+function sortedOpacityKeys(layer: StageLayer): Array<{ timeSec: number; value: number }> {
+  return (layer.motionKeyframes ?? [])
+    .filter((k) => k.channel === 'opacity')
+    .map((k) => ({ timeSec: k.timeSec, value: k.value }))
+    .sort((a, b) => a.timeSec - b.timeSec);
+}
+
+function evaluateLayerOpacityAt(layer: StageLayer, timeSec: number): number {
+  const keys = sortedOpacityKeys(layer);
+  if (!keys.length) return layer.opacity;
+  if (timeSec <= keys[0].timeSec) return keys[0].value;
+  if (timeSec >= keys[keys.length - 1].timeSec) return keys[keys.length - 1].value;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i];
+    const b = keys[i + 1];
+    if (timeSec >= a.timeSec && timeSec <= b.timeSec) {
+      const span = b.timeSec - a.timeSec;
+      if (span <= 1e-6) return b.value;
+      const u = (timeSec - a.timeSec) / span;
+      return a.value + (b.value - a.value) * u;
+    }
+  }
+  return layer.opacity;
+}
+
+function isFadingOut(layer: StageLayer, beatDurationSec: number): boolean {
+  const keys = sortedOpacityKeys(layer);
+  if (keys.length >= 2 && keys[0].value > 0.3 && keys[keys.length - 1].value <= 0.05) return true;
+  if (layer.outSec !== undefined && layer.outSec < beatDurationSec - 0.05 && layer.exitAnimation !== 'none') return true;
+  return false;
+}
+
+function isFadingIn(layer: StageLayer, other: StageLayer): boolean {
+  const keys = sortedOpacityKeys(layer);
+  if (keys.length >= 2 && keys[0].value <= 0.05 && keys[keys.length - 1].value > 0.3) return true;
+  if (layerStartSec(layer) > layerStartSec(other) + 0.05) return true;
+  return false;
+}
+
+/**
+ * Time- and opacity-aware overlap check. Returns false when:
+ * 1) Active `[inSec, outSec)` windows do not overlap in time,
+ * 2) Two layers intentionally cross-dissolve at identical center coordinates (<= 1.5% distance), or
+ * 3) Their `opacity > 0.05` keyframe envelopes are never simultaneously visible.
+ */
+export function layersOverlapInTime(
+  a: StageLayer,
+  b: StageLayer,
+  beatDurationSec: number
+): boolean {
+  const winA = resolveLayerTimeWindow(a, beatDurationSec);
+  const winB = resolveLayerTimeWindow(b, beatDurationSec);
+  const overlapStart = Math.max(winA.startSec, winB.startSec);
+  const overlapEnd = Math.min(winA.endSec, winB.endSec);
+  if (overlapEnd <= overlapStart + 1e-4) return false;
+
+  // Never push apart two layers intentionally cross-dissolving at the same center (<= 1.5% distance).
+  const centerDist = Math.hypot(a.x - b.x, a.y - b.y);
+  if (
+    centerDist <= 1.5 &&
+    ((isFadingOut(a, beatDurationSec) && isFadingIn(b, a)) ||
+      (isFadingOut(b, beatDurationSec) && isFadingIn(a, b)))
+  ) {
+    return false;
+  }
+
+  // Sample opacity envelopes across the overlapping time window.
+  const samples = new Set<number>();
+  const steps = 24;
+  for (let s = 0; s <= steps; s++) {
+    samples.add(overlapStart + ((overlapEnd - overlapStart) * s) / steps);
+  }
+  for (const k of sortedOpacityKeys(a)) {
+    if (k.timeSec >= overlapStart && k.timeSec <= overlapEnd) samples.add(k.timeSec);
+  }
+  for (const k of sortedOpacityKeys(b)) {
+    if (k.timeSec >= overlapStart && k.timeSec <= overlapEnd) samples.add(k.timeSec);
+  }
+
+  for (const t of samples) {
+    if (evaluateLayerOpacityAt(a, t) > 0.05 && evaluateLayerOpacityAt(b, t) > 0.05) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface SafeZoneEnvelope {
   aspectRatio: AspectRatio;
@@ -507,6 +595,10 @@ export function fitBeatToSafeZone(
       unitMap.set(key, unit);
     });
     const units = [...unitMap.values()];
+    const unitsOverlapInTime = (uA: Unit, uB: Unit): boolean =>
+      uA.indices.some((idxA) =>
+        uB.indices.some((idxB) => layersOverlapInTime(layers[idxA], layers[idxB], beat.durationSec))
+      );
     const boxOf = (unit: Unit) => {
       const boxes = unit.indices.map((idx) => measureLayerSafeBox(layers[idx], aspectRatio));
       const left = Math.min(...boxes.map((b) => b.left)); const right = Math.max(...boxes.map((b) => b.right));
@@ -519,6 +611,7 @@ export function fitBeatToSafeZone(
       for (let i = 0; i < units.length; i++) for (let j = i + 1; j < units.length; j++) {
         if (readingOnly && !units[i].hasText && !units[j].hasText) continue;
         if (units[i].key === units[j].key) continue;
+        if (!unitsOverlapInTime(units[i], units[j])) continue;
         const ox = Math.min(boxes[i].right, boxes[j].right) - Math.max(boxes[i].left, boxes[j].left);
         const oy = Math.min(boxes[i].bottom, boxes[j].bottom) - Math.max(boxes[i].top, boxes[j].top);
         if (ox > 0 && oy > 0) area += ox * oy;
@@ -545,6 +638,7 @@ export function fitBeatToSafeZone(
         const boxes = units.map(boxOf);
         let pair: [number, number] | null = null;
         outer: for (let i = 0; i < units.length; i++) for (let j = i + 1; j < units.length; j++) {
+          if (!unitsOverlapInTime(units[i], units[j])) continue;
           const ox = Math.min(boxes[i].right, boxes[j].right) - Math.max(boxes[i].left, boxes[j].left);
           const oy = Math.min(boxes[i].bottom, boxes[j].bottom) - Math.max(boxes[i].top, boxes[j].top);
           if (ox > 0.75 && oy > 0.75) { pair = [i, j]; break outer; }

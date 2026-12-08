@@ -1,0 +1,342 @@
+[
+  {
+    "id": "bento-hero-tile",
+    "name": "Keynote Hero Bento Tile",
+    "category": "card",
+    "description": "Large rounded dark bento tile with vivid blue kicker and bold product headline.",
+    "previewBg": "#161821",
+    "previewAccent": "#3B82F6",
+    "previewInk": "#F8FAFC",
+    "previewBorder": "#272B38",
+    "previewRadiusPx": 18,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Bento hero bg",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 18,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#161821",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#272B38",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 46,
+        "heightScale": 0.56
+      },
+      {
+        "kind": "text",
+        "name": "Bento kicker",
+        "layerRole": "component",
+        "text": "M4 ARCHITECTURE",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 2,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#3B82F6",
+        "x": 0,
+        "y": -7,
+        "z": 2,
+        "widthPct": 40
+      },
+      {
+        "kind": "text",
+        "name": "Bento title",
+        "layerRole": "component",
+        "text": "Next-gen neural engine.",
+        "textRole": "title",
+        "align": "left",
+        "fontSizeMu": 4.4,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#F8FAFC",
+        "x": 0,
+        "y": 1,
+        "z": 3,
+        "widthPct": 40
+      },
+      {
+        "kind": "text",
+        "name": "Bento sub",
+        "layerRole": "component",
+        "text": "38 trillion operations per second.",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 2.2,
+        "fontWeight": 400,
+        "colorTone": "custom",
+        "customColor": "#94A3B8",
+        "x": 0,
+        "y": 8,
+        "z": 3,
+        "widthPct": 40
+      }
+    ]
+  },
+  {
+    "id": "bento-stat-tile",
+    "name": "Keynote Stat Tile",
+    "category": "card",
+    "description": "Compact square bento tile displaying one giant counting benchmark.",
+    "previewBg": "#161821",
+    "previewAccent": "#3B82F6",
+    "previewInk": "#F8FAFC",
+    "previewBorder": "#272B38",
+    "previewRadiusPx": 18,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Stat tile bg",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 18,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#161821",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#272B38",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 28,
+        "heightScale": 0.62
+      },
+      {
+        "kind": "metric",
+        "name": "Bento metric",
+        "layerRole": "component",
+        "metricValue": "2.4X",
+        "metricLabel": "FASTER RENDER PIPELINE",
+        "countUp": true,
+        "rollStyle": "slotBlur",
+        "colorTone": "custom",
+        "customColor": "#3B82F6",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 24
+      }
+    ]
+  },
+  {
+    "id": "bento-silicon-chip-3d",
+    "name": "3D Silicon Die Hero",
+    "category": "3d",
+    "description": "Beveled brushed-metal 3D rounded cube representing flagship custom silicon.",
+    "previewBg": "#0B0C10",
+    "previewAccent": "#3B82F6",
+    "previewInk": "#F8FAFC",
+    "previewBorder": "#3B82F6",
+    "previewRadiusPx": 16,
+    "slots": [],
+    "layers": [
+      {
+        "kind": "model3d",
+        "name": "Silicon Die 3D",
+        "layerRole": "component",
+        "assembly3d": "Primitive3D",
+        "primitiveShape": "roundedCube",
+        "primitiveColor": "#1E293B",
+        "material3d": "brushedMetal",
+        "bevelRadius": 0.12,
+        "faceDecals": {
+          "front": {
+            "kind": "text",
+            "text": "M4",
+            "color": "#F8FAFC",
+            "backgroundColor": "#0F172A",
+            "scale": 0.56
+          }
+        },
+        "spinSpeed": 0.16,
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 30,
+        "heightScale": 1
+      }
+    ]
+  },
+  {
+    "id": "bento-pill-tag",
+    "name": "Keynote Feature Pill",
+    "category": "callout",
+    "description": "Tinted keynote-blue capsule badge for spec categories.",
+    "previewBg": "#172554",
+    "previewAccent": "#3B82F6",
+    "previewInk": "#93C5FD",
+    "previewBorder": "#3B82F6",
+    "previewRadiusPx": 35,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Keynote pill bg",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#172554",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#3B82F6",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.2,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 24,
+        "heightScale": 0.24
+      },
+      {
+        "kind": "text",
+        "name": "Keynote pill text",
+        "layerRole": "component",
+        "text": "PRO DISPLAY",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 1.9,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#93C5FD",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 20
+      }
+    ]
+  },
+  {
+    "id": "bento-banner-strip",
+    "name": "Full-Width Spec Strip",
+    "category": "hud",
+    "description": "Wide rounded bento strip for summarizing 3 headline specs across one row.",
+    "previewBg": "#161821",
+    "previewAccent": "#3B82F6",
+    "previewInk": "#F8FAFC",
+    "previewBorder": "#272B38",
+    "previewRadiusPx": 16,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Spec strip bg",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 16,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#161821",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#272B38",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.5,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 76,
+        "heightScale": 0.18
+      },
+      {
+        "kind": "text",
+        "name": "Spec strip text",
+        "layerRole": "component",
+        "text": "120Hz ProMotion  ·  Wi-Fi 7  ·  22-Hour Battery",
+        "textRole": "subtitle",
+        "align": "center",
+        "fontSizeMu": 2.5,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#F8FAFC",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 70
+      }
+    ]
+  },
+  {
+    "id": "bento-cta-button",
+    "name": "Keynote Action Pill",
+    "category": "control",
+    "description": "Signature keynote blue capsule CTA with crisp white label.",
+    "previewBg": "#3B82F6",
+    "previewAccent": "#3B82F6",
+    "previewInk": "#FFFFFF",
+    "previewBorder": "#3B82F6",
+    "previewRadiusPx": 35,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Keynote CTA bg",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#3B82F6",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 26,
+        "heightScale": 0.28
+      },
+      {
+        "kind": "text",
+        "name": "Keynote CTA label",
+        "layerRole": "component",
+        "text": "Pre-order Friday",
+        "textRole": "caption",
+        "align": "center",
+        "fontSizeMu": 2.4,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#FFFFFF",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 22
+      }
+    ]
+  }
+]

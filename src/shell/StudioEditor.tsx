@@ -28,6 +28,7 @@ import {
   Redo2,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Sun,
   Undo2,
@@ -52,6 +53,8 @@ import { createShareLink } from '../persist/shareService';
 import { ShareModal } from './ShareModal';
 import { BrandLogo } from './LlmGuideModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
+import { InEditorSkillPicker } from '../marketplace/InEditorSkillPicker';
+import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 
 const ExportFlightModal = lazy(() =>
   import('./ExportFlightModal').then((m) => ({ default: m.ExportFlightModal }))
@@ -157,6 +160,13 @@ export const StudioEditor: React.FC = () => {
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [proMode, setProMode] = useState(true);
+  const [skillPickerOpen, setSkillPickerOpen] = useState(false);
+
+  useEffect(() => {
+    const openPicker = () => setSkillPickerOpen(true);
+    window.addEventListener('m2m:open-skill-picker', openPicker);
+    return () => window.removeEventListener('m2m:open-skill-picker', openPicker);
+  }, []);
 
   const desktopLeftTab = useStudioStore((s) => s.desktopLeftTab);
   const setDesktopLeftTab = useStudioStore((s) => s.setDesktopLeftTab);
@@ -241,6 +251,9 @@ export const StudioEditor: React.FC = () => {
   }
 
   const hasKey = byok.apiKey.trim().length > 0;
+  const activeSkill = activeProject.doc.tasteSkillId
+    ? getSkillById(activeProject.doc.tasteSkillId)
+    : undefined;
 
   /* ========================================================================
      LAYOUT A: DESKTOP & TABLETS (>=900px, non-tall-phone) — 4-ZONE CINEMA DESK
@@ -281,6 +294,25 @@ export const StudioEditor: React.FC = () => {
             >
               {titleEditing ? <input autoFocus aria-label="Project title" className="m2m-input" value={titleDraft} onClick={(e) => e.stopPropagation()} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => { const title = titleDraft.trim(); if (title && title !== activeProject.doc.title) mutateDoc('rename_project', `Renamed project to ${title}`, (doc) => ({ ...doc, title })); setTitleEditing(false); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitleDraft(activeProject.doc.title); setTitleEditing(false); } }} style={{ height: '30px', minWidth: '120px', maxWidth: '240px', padding: '3px 8px', font: 'inherit', fontWeight: 700 }} /> : <button type="button" title="Rename project" aria-label={`Rename project: ${activeProject.doc.title}`} onClick={() => { setTitleDraft(activeProject.doc.title); setTitleEditing(true); }} style={{ appearance: 'none', border: 0, padding: '3px 5px', margin: '-3px -5px', background: 'transparent', color: 'inherit', font: 'inherit', fontWeight: 'inherit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'text', maxWidth: '100%' }}>{activeProject.doc.title}</button>}
             </span>
+
+            <button
+              type="button"
+              className="m2m-btn"
+              style={{
+                padding: '4px 10px',
+                fontSize: '11.5px',
+                flexShrink: 0,
+                background: activeSkill ? 'var(--m2m-accent-soft)' : undefined,
+                borderColor: activeSkill ? 'var(--m2m-border-accent)' : undefined,
+              }}
+              onClick={() => setSkillPickerOpen(true)}
+              aria-label="Open Taste Skill Picker"
+              title="Switch active Taste Skill without leaving Studio"
+              data-testid="studio-active-skill-pill"
+            >
+              <Sparkles size={12} />
+              <span>{activeSkill ? activeSkill.name : 'Taste Skill'}</span>
+            </button>
 
             {qaReport && (
               <span
@@ -581,6 +613,7 @@ export const StudioEditor: React.FC = () => {
         return <div onClick={() => closeLayersDrawer()} style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'color-mix(in srgb, var(--m2m-overlay) 78%, var(--m2m-cinema-mat) 22%)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', display: 'flex', justifyContent: 'flex-end' }}><aside onClick={(e) => e.stopPropagation()} style={{ width: 'min(88vw, 360px)', height: '100%', background: 'var(--m2m-bg-panel)', borderLeft: '1px solid var(--m2m-border-strong)', padding: '14px', overflowY: 'auto', boxShadow: 'var(--m2m-shadow-lg)' }}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}><strong><Layers size={15} style={{ verticalAlign: 'middle' }} /> Layers · {beat.layers.length}</strong><button className="m2m-btn" onClick={() => closeLayersDrawer()}>Done</button></div><div style={{ display: 'flex', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' }}><button className={`m2m-btn ${isMultiSelectMode ? 'm2m-btn-primary' : ''}`} aria-pressed={isMultiSelectMode} onClick={() => { setMultiSelectMode(!isMultiSelectMode); if (isMultiSelectMode && selectedLayerIds.length > 1) selectLayer(selectedLayerIds[selectedLayerIds.length - 1]); }}><Layers size={12} /> Multi-select</button><button className="m2m-btn" disabled={selectedLayerIds.length < 2} onClick={groupSelectedLayers}><Link2 size={12} /> Group</button><button className="m2m-btn" disabled={selectedLayerIds.length === 0} onClick={ungroupSelectedLayers}><Unlink2 size={12} /> Ungroup</button></div><div style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', marginBottom: '10px' }}>Tap a layer to select only it. Enable Multi-select to select two or more, then Group them so dragging any member moves the complete logo or artwork together.</div><div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>{beat.layers.filter((layer, layerIndex, allLayers) => !layer.groupId || allLayers.findIndex((candidate) => candidate.groupId === layer.groupId) === layerIndex).map((layer) => { const index = beat.layers.indexOf(layer); const groupMembers = layer.groupId ? beat.layers.filter((member) => member.groupId === layer.groupId) : [layer]; const isGroup = groupMembers.length > 1; const groupNumber = isGroup ? beat.layers.filter((candidate, candidateIndex, allLayers) => candidate.groupId && allLayers.findIndex((first) => first.groupId === candidate.groupId) === candidateIndex).findIndex((candidate) => candidate.groupId === layer.groupId) + 1 : 0; const selected = groupMembers.some((member) => selectedLayerIds.includes(member.id)); const expanded = expandedLayerId === (layer.groupId ?? layer.id); return <div key={layer.groupId ?? layer.id} data-layer-index={index} style={{ border: `1px solid ${selected ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)'}`, borderRadius: 'var(--m2m-radius-sm)', background: selected ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-inset)' }} onPointerMove={(e) => { if (!draggedLayerId) return; const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-layer-index]') as HTMLElement | null; const targetIndex = Number(target?.dataset.layerIndex); if (Number.isFinite(targetIndex)) reorderLayerToIndex(draggedLayerId, targetIndex); }} onPointerUp={() => setDraggedLayerId(null)}><div style={{ display: 'grid', gridTemplateColumns: '36px 1fr 40px', alignItems: 'center' }}><button type="button" className="m2m-btn m2m-btn-ghost" aria-label={`Drag ${layer.name}`} style={{ padding: '8px 4px', touchAction: 'none', cursor: 'grab' }} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDraggedLayerId(layer.id); }}><GripVertical size={15} /></button><button type="button" className="m2m-btn m2m-btn-ghost" onClick={() => { if (isGroup && !isMultiSelectMode) { selectLayer(groupMembers[0].id); groupMembers.slice(1).forEach((member) => selectLayer(member.id, { additive: true })); } else selectLayer(layer.id, { additive: isMultiSelectMode }); }} style={{ justifyContent: 'space-between', minWidth: 0 }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: isGroup ? 700 : undefined }}>{isGroup ? `Group ${String(groupNumber).padStart(2, '0')}` : `[${layer.kind}] ${layer.name}`}</span><span className="m2m-mono" style={{ fontSize: '9px' }}>{isGroup ? `${groupMembers.length} ITEMS` : ''}</span></button><button type="button" className="m2m-btn" aria-label={`${expanded ? 'Hide' : 'Show'} actions for ${layer.name}`} aria-expanded={expanded} title="Show layer actions" onClick={() => setExpandedLayerId(expanded ? null : (layer.groupId ?? layer.id))} style={{ minWidth: '36px', minHeight: '36px', padding: '6px', border: '1px solid var(--m2m-border-strong)', background: expanded ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-surface)' }}><ChevronDown size={20} strokeWidth={2.5} style={{ transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 160ms ease' }} /></button></div>{expanded && isGroup && <div style={{ margin: '0 6px', padding: '6px 8px', borderLeft: '2px solid var(--m2m-border-accent)', background: 'var(--m2m-bg-surface)' }}>{groupMembers.map((member) => <button key={member.id} type="button" className="m2m-btn m2m-btn-ghost" onClick={() => selectLayer(member.id)} style={{ width: '100%', justifyContent: 'flex-start', fontSize: '11px' }}>[{member.kind}] {member.name}</button>)}</div>}{expanded && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '5px', padding: '6px' }}><button type="button" className="m2m-btn" disabled={index === beat.layers.length - 1} onClick={() => { selectLayer(layer.id); reorderSelectedLayer('forward'); }}><ArrowUp size={12} /> Bring Forward</button><button type="button" className="m2m-btn" disabled={index === 0} onClick={() => { selectLayer(layer.id); reorderSelectedLayer('backward'); }}><ArrowDown size={12} /> Send Backward</button><button type="button" className="m2m-btn" onClick={() => { selectLayer(layer.id); duplicateSelectedLayer(); }}><Copy size={12} /> Duplicate Layer</button><button type="button" className="m2m-btn" onClick={() => { selectLayer(layer.id); deleteSelectedLayer(); }}><Trash2 size={12} /> Delete</button></div>}</div>; })}</div></aside></div>;
       })()}
 
+      <InEditorSkillPicker isOpen={skillPickerOpen} onClose={() => setSkillPickerOpen(false)} />
       <ProviderSettingsModal />
         {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
       </div>
@@ -629,6 +662,25 @@ export const StudioEditor: React.FC = () => {
             >
               {titleEditing ? <input autoFocus aria-label="Project title" className="m2m-input" value={titleDraft} onClick={(e) => e.stopPropagation()} onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => { const title = titleDraft.trim(); if (title && title !== activeProject.doc.title) mutateDoc('rename_project', `Renamed project to ${title}`, (doc) => ({ ...doc, title })); setTitleEditing(false); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitleDraft(activeProject.doc.title); setTitleEditing(false); } }} style={{ height: '30px', minWidth: '120px', maxWidth: '240px', padding: '3px 8px', font: 'inherit', fontWeight: 700 }} /> : <button type="button" title="Rename project" aria-label={`Rename project: ${activeProject.doc.title}`} onClick={() => { setTitleDraft(activeProject.doc.title); setTitleEditing(true); }} style={{ appearance: 'none', border: 0, padding: '3px 5px', margin: '-3px -5px', background: 'transparent', color: 'inherit', font: 'inherit', fontWeight: 'inherit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'text', maxWidth: '100%' }}>{activeProject.doc.title}</button>}
             </span>
+            <button
+              type="button"
+              className="m2m-btn"
+              style={{
+                padding: '4px 10px',
+                fontSize: '11.5px',
+                flexShrink: 0,
+                background: activeSkill ? 'var(--m2m-accent-soft)' : undefined,
+                borderColor: activeSkill ? 'var(--m2m-border-accent)' : undefined,
+              }}
+              onClick={() => setSkillPickerOpen(true)}
+              aria-label="Open Taste Skill Picker"
+              title="Switch active Taste Skill without leaving Studio"
+              data-testid="studio-active-skill-pill"
+            >
+              <Sparkles size={12} />
+              <span>{activeSkill ? activeSkill.name : 'Taste Skill'}</span>
+            </button>
+
             {qaReport && (
               <span
                 className="m2m-badge m2m-mono"
@@ -800,7 +852,8 @@ export const StudioEditor: React.FC = () => {
           </aside>
         </div>
 
-        <ProviderSettingsModal />
+        <InEditorSkillPicker isOpen={skillPickerOpen} onClose={() => setSkillPickerOpen(false)} />
+      <ProviderSettingsModal />
         {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
       </div>
     );
@@ -988,7 +1041,8 @@ export const StudioEditor: React.FC = () => {
           </section>
         </div>
 
-        <ProviderSettingsModal />
+        <InEditorSkillPicker isOpen={skillPickerOpen} onClose={() => setSkillPickerOpen(false)} />
+      <ProviderSettingsModal />
         {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
       </div>
     );
@@ -1076,6 +1130,16 @@ export const StudioEditor: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            style={{ padding: '4px 6px', fontSize: '11px' }}
+            onClick={() => setSkillPickerOpen(true)}
+            aria-label="Open Taste Skill Picker"
+            title={activeSkill ? `Active Skill: ${activeSkill.name}` : 'Pick Taste Skill'}
+          >
+            <Sparkles size={13} />
+          </button>
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
@@ -1311,6 +1375,7 @@ export const StudioEditor: React.FC = () => {
         return <div onClick={() => closeLayersDrawer()} style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'color-mix(in srgb, var(--m2m-overlay) 78%, var(--m2m-cinema-mat) 22%)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', display: 'flex', justifyContent: 'flex-end' }}><aside onClick={(e) => e.stopPropagation()} style={{ width: 'min(88vw, 360px)', height: '100%', background: 'var(--m2m-bg-panel)', borderLeft: '1px solid var(--m2m-border-strong)', padding: '14px', overflowY: 'auto' }}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}><strong><Layers size={15} style={{ verticalAlign: 'middle' }} /> Layers · {beat.layers.length}</strong><button className="m2m-btn" onClick={() => closeLayersDrawer()}>Done</button></div><div style={{ display: 'flex', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' }}><button className={`m2m-btn ${isMultiSelectMode ? 'm2m-btn-primary' : ''}`} aria-pressed={isMultiSelectMode} onClick={() => { setMultiSelectMode(!isMultiSelectMode); if (isMultiSelectMode && selectedLayerIds.length > 1) selectLayer(selectedLayerIds[selectedLayerIds.length - 1]); }}><Layers size={12} /> Multi-select</button><button className="m2m-btn" disabled={selectedLayerIds.length < 2} onClick={groupSelectedLayers}><Link2 size={12} /> Group</button><button className="m2m-btn" disabled={selectedLayerIds.length === 0} onClick={ungroupSelectedLayers}><Unlink2 size={12} /> Ungroup</button></div><div style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', marginBottom: '10px' }}>Tap selects one layer. Enable Multi-select to select several, then Group. Dragging any grouped member moves the entire artwork together.</div><div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>{beat.layers.filter((layer, layerIndex, allLayers) => !layer.groupId || allLayers.findIndex((candidate) => candidate.groupId === layer.groupId) === layerIndex).map((layer) => { const index = beat.layers.indexOf(layer); const groupMembers = layer.groupId ? beat.layers.filter((member) => member.groupId === layer.groupId) : [layer]; const isGroup = groupMembers.length > 1; const groupNumber = isGroup ? beat.layers.filter((candidate, candidateIndex, allLayers) => candidate.groupId && allLayers.findIndex((first) => first.groupId === candidate.groupId) === candidateIndex).findIndex((candidate) => candidate.groupId === layer.groupId) + 1 : 0; const selected = groupMembers.some((member) => selectedLayerIds.includes(member.id)); const expanded = expandedLayerId === (layer.groupId ?? layer.id); return <div key={layer.groupId ?? layer.id} data-layer-index={index} style={{ border: `1px solid ${selected ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)'}`, borderRadius: 'var(--m2m-radius-sm)', background: selected ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-inset)' }} onPointerMove={(e) => { if (!draggedLayerId) return; const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-layer-index]') as HTMLElement | null; const targetIndex = Number(target?.dataset.layerIndex); if (Number.isFinite(targetIndex)) reorderLayerToIndex(draggedLayerId, targetIndex); }} onPointerUp={() => setDraggedLayerId(null)}><div style={{ display: 'grid', gridTemplateColumns: '36px 1fr 40px', alignItems: 'center' }}><button type="button" className="m2m-btn m2m-btn-ghost" aria-label={`Drag ${layer.name}`} style={{ padding: '8px 4px', touchAction: 'none', cursor: 'grab' }} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDraggedLayerId(layer.id); }}><GripVertical size={15} /></button><button type="button" className="m2m-btn m2m-btn-ghost" onClick={() => { if (isGroup && !isMultiSelectMode) { selectLayer(groupMembers[0].id); groupMembers.slice(1).forEach((member) => selectLayer(member.id, { additive: true })); } else selectLayer(layer.id, { additive: isMultiSelectMode }); }} style={{ justifyContent: 'space-between', minWidth: 0 }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: isGroup ? 700 : undefined }}>{isGroup ? `Group ${String(groupNumber).padStart(2, '0')}` : `[${layer.kind}] ${layer.name}`}</span><span className="m2m-mono" style={{ fontSize: '9px' }}>{isGroup ? `${groupMembers.length} ITEMS` : ''}</span></button><button type="button" className="m2m-btn" aria-label={`${expanded ? 'Hide' : 'Show'} actions for ${layer.name}`} aria-expanded={expanded} title="Show layer actions" onClick={() => setExpandedLayerId(expanded ? null : (layer.groupId ?? layer.id))} style={{ minWidth: '36px', minHeight: '36px', padding: '6px', border: '1px solid var(--m2m-border-strong)', background: expanded ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-surface)' }}><ChevronDown size={20} strokeWidth={2.5} style={{ transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 160ms ease' }} /></button></div>{expanded && isGroup && <div style={{ margin: '0 6px', padding: '6px 8px', borderLeft: '2px solid var(--m2m-border-accent)', background: 'var(--m2m-bg-surface)' }}>{groupMembers.map((member) => <button key={member.id} type="button" className="m2m-btn m2m-btn-ghost" onClick={() => selectLayer(member.id)} style={{ width: '100%', justifyContent: 'flex-start', fontSize: '11px' }}>[{member.kind}] {member.name}</button>)}</div>}{expanded && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '5px', padding: '6px' }}><button type="button" className="m2m-btn" disabled={index === beat.layers.length - 1} onClick={() => { selectLayer(layer.id); reorderSelectedLayer('forward'); }}><ArrowUp size={12} /> Bring Forward</button><button type="button" className="m2m-btn" disabled={index === 0} onClick={() => { selectLayer(layer.id); reorderSelectedLayer('backward'); }}><ArrowDown size={12} /> Send Backward</button><button type="button" className="m2m-btn" onClick={() => { selectLayer(layer.id); duplicateSelectedLayer(); }}><Copy size={12} /> Duplicate Layer</button><button type="button" className="m2m-btn" onClick={() => { selectLayer(layer.id); deleteSelectedLayer(); }}><Trash2 size={12} /> Delete</button></div>}</div>; })}</div></aside></div>;
       })()}
 
+      <InEditorSkillPicker isOpen={skillPickerOpen} onClose={() => setSkillPickerOpen(false)} />
       <ProviderSettingsModal />
       {studioShareState && (
         <ShareModal

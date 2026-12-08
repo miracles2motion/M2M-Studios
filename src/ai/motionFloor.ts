@@ -72,10 +72,30 @@ function applyMoment(art: StageLayer, brief: CreativeBrief, role: string, beatIn
   }
 }
 
+const STILL_CAMERA_TASTE_SKILLS = new Set([
+  'editorial-still',
+  'swiss-brutalist-grid',
+  'kinetic-typography-manifesto',
+]);
+
+function hasDeliberateStaggers(beat: MotionDoc['beats'][number]): boolean {
+  const explicitStarts = beat.layers
+    .filter((layer) => layer.inSec !== undefined)
+    .map((layer) => layer.inSec!);
+  return explicitStarts.length >= 2 && new Set(explicitStarts).size >= 2;
+}
+
 export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefined): MotionFloorResult {
   const result: MotionFloorResult = { doc, momentsApplied: [], entrancesVaried: 0, transitionsVaried: 0, cameraMovesDealt: 0 };
   if (!brief) return result;
   const next = structuredClone(doc);
+  const preserveSignature = Boolean(next.tasteSkillId || next.motionSignature);
+  const filmHasDeliberateStaggers = next.beats.some(hasDeliberateStaggers);
+  const cameraExempt = Boolean(
+    next.camera3dPath ||
+    next.beats.some((beat) => beat.transitionOut === 'worldCameraContinuous') ||
+    (next.tasteSkillId && STILL_CAMERA_TASTE_SKILLS.has(next.tasteSkillId))
+  );
   const filmEntrances = next.beats.flatMap((beat) => beat.layers.map((layer) => layer.entrance ?? 'none'));
   const filmEntranceCounts = new Map<string, number>();
   for (const entrance of filmEntrances) filmEntranceCounts.set(entrance, (filmEntranceCounts.get(entrance) ?? 0) + 1);
@@ -84,40 +104,49 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
     Math.max(1, filmEntrances.length);
 
   next.beats.forEach((beat, index) => {
-    if (!beat.layers.some(hasMotion)) {
+    if (!preserveSignature && !beat.layers.some(hasMotion)) {
       const art = mainArtLayer(beat);
       if (art) result.momentsApplied.push(`${beat.displayName || beat.role}: ${applyMoment(art, brief, beat.role, index, beat.durationSec)}`);
     }
-    // Entrance variety: a beat where every layer shares one entrance is a default, not a choice.
-    const entrances = new Set(beat.layers.map((layer) => layer.entrance));
-    const beatEntranceCounts = new Map<string, number>();
-    for (const layer of beat.layers) beatEntranceCounts.set(layer.entrance, (beatEntranceCounts.get(layer.entrance) ?? 0) + 1);
-    const beatDominantEntranceShare =
-      Math.max(0, ...beatEntranceCounts.values()) / Math.max(1, beat.layers.length);
-    const filmStamped = next.beats.length >= 6 && filmTopTwoEntranceShare > 0.85 && beatDominantEntranceShare >= 0.55;
-    if (beat.layers.length > 1 && (entrances.size === 1 || filmStamped)) {
-      const rng = seededRng(hashSeed(`${brief.seed}:entrance:${index}`));
-      const pick = (options: string[]) => options[Math.floor(rng() * options.length)];
-      const titlePick = pick(TITLE_ENTRANCES);
-      const artPick = pick(ART_ENTRANCES);
-      const textPick = pick(TEXT_ENTRANCES);
-      const titleLayer = beat.layers.filter((layer) => layer.kind === 'text').sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
-      const anyDelay = beat.layers.some((layer) => layerStartSec(layer) > 0);
-      [...beat.layers].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)).forEach((layer, order) => {
-        layer.entrance = (layer === titleLayer ? titlePick : layer.kind === 'text' ? textPick : artPick) as StageLayer['entrance'];
-        if (!anyDelay) {
-          const startSec = Math.round(order * 0.09 * 100) / 100;
-          if (layer.inSec !== undefined) layer.inSec = startSec;
-          else layer.delaySec = startSec;
-        }
-        if (layer.kind !== 'text' && layer.easing === 'auto') layer.easing = 'springGentle' as StageLayer['easing'];
-      });
-      result.entrancesVaried++;
+    // Entrance variety: preserve single Motion Signature / Taste Skill films and deliberate inSec staggers.
+    if (!preserveSignature && !hasDeliberateStaggers(beat)) {
+      const entrances = new Set(beat.layers.map((layer) => layer.entrance));
+      const beatEntranceCounts = new Map<string, number>();
+      for (const layer of beat.layers) beatEntranceCounts.set(layer.entrance, (beatEntranceCounts.get(layer.entrance) ?? 0) + 1);
+      const beatDominantEntranceShare =
+        Math.max(0, ...beatEntranceCounts.values()) / Math.max(1, beat.layers.length);
+      const filmStamped = next.beats.length >= 6 && filmTopTwoEntranceShare > 0.85 && beatDominantEntranceShare >= 0.55;
+      if (beat.layers.length > 1 && (entrances.size === 1 || filmStamped)) {
+        const rng = seededRng(hashSeed(`${brief.seed}:entrance:${index}`));
+        const pick = (options: string[]) => options[Math.floor(rng() * options.length)];
+        const titlePick = pick(TITLE_ENTRANCES);
+        const artPick = pick(ART_ENTRANCES);
+        const textPick = pick(TEXT_ENTRANCES);
+        const titleLayer = beat.layers.filter((layer) => layer.kind === 'text').sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
+        const anyDelay = beat.layers.some((layer) => layerStartSec(layer) > 0);
+        [...beat.layers].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)).forEach((layer, order) => {
+          layer.entrance = (layer === titleLayer ? titlePick : layer.kind === 'text' ? textPick : artPick) as StageLayer['entrance'];
+          if (!anyDelay) {
+            const startSec = Math.round(order * 0.09 * 100) / 100;
+            if (layer.inSec !== undefined) layer.inSec = startSec;
+            else layer.delaySec = startSec;
+          }
+          if (layer.kind !== 'text' && layer.easing === 'auto') layer.easing = 'springGentle' as StageLayer['easing'];
+        });
+        result.entrancesVaried++;
+      }
     }
   });
 
-  // Transition variety: uniform defaults across a multi-beat film get a dealt rotation.
-  if (next.beats.length > 2 && new Set(next.beats.map((beat) => beat.transitionOut)).size === 1) {
+  // Transition variety: uniform defaults across a multi-beat film get a dealt rotation,
+  // unless a Taste Skill / Motion Signature / deliberate stagger / worldCameraContinuous is active.
+  if (
+    !preserveSignature &&
+    !filmHasDeliberateStaggers &&
+    next.beats.length > 2 &&
+    new Set(next.beats.map((beat) => beat.transitionOut)).size === 1 &&
+    next.beats[0].transitionOut !== 'worldCameraContinuous'
+  ) {
     const rng = seededRng(hashSeed(`${brief.seed}:transitions`));
     let previous: string = next.beats[0].transitionOut;
     next.beats.slice(0, -1).forEach((beat) => {
@@ -128,13 +157,9 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
       result.transitionsVaried++;
     });
   }
-  // Camera monotony floor: one authored move is a choice; the same move
-  // running through beat after beat is a default that slipped through. The
-  // Long Tail build used pushIn on all 16 beats, so the "camera work" read
-  // as one minute-long zoom. Break a run at the third consecutive beat,
-  // preserving the opening beats and rotating by role. A single authored
-  // variation anywhere still leaves this floor inert unless a real run forms.
-  if (next.beats.length >= 5) {
+  // Camera monotony floor: exempt films using camera3dPath, worldCameraContinuous,
+  // or editorial-still / swiss-brutalist-grid / kinetic-typography-manifesto Taste Skills.
+  if (!cameraExempt && next.beats.length >= 5) {
     const outputMoves = next.beats.map((beat) => beat.camera.move);
     const VARIETY: Record<string, string[]> = {
       hook: ['pullOut', 'panRight', 'orbitLeft'],
@@ -193,9 +218,9 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
       }
     }
   }
-  // Camera floor: a multi-beat film where every camera is static reads as slides.
-  // Deal one pro move per beat by role (deterministic, disclosed in the receipt).
-  if (next.beats.length > 1 && next.beats.every((beat) => beat.camera.move === 'static')) {
+  // Camera floor: a multi-beat film where every camera is static reads as slides,
+  // unless camera-jitter is exempt (camera3dPath, worldCameraContinuous, editorial-still/swiss/manifesto).
+  if (!cameraExempt && next.beats.length > 1 && next.beats.every((beat) => beat.camera.move === 'static')) {
     const ROLE_MOVES: Record<string, { move: string; amount: number }> = {
       hook: { move: 'pushIn', amount: 0.55 },
       premise: { move: 'panRight', amount: 0.5 },

@@ -1,0 +1,285 @@
+[
+  {
+    "id": "obsidian-device-hero-3d",
+    "name": "3D Brushed Titanium Slab",
+    "category": "3d",
+    "description": "Machined `phone` 3D primitive in brushed titanium with subtle clearcoat sheen.",
+    "previewBg": "#080A0F",
+    "previewAccent": "#F59E0B",
+    "previewInk": "#F1F5F9",
+    "previewBorder": "#272E3F",
+    "previewRadiusPx": 12,
+    "slots": [],
+    "layers": [
+      {
+        "kind": "model3d",
+        "name": "Titanium Hardware 3D",
+        "layerRole": "component",
+        "assembly3d": "Primitive3D",
+        "primitiveShape": "phone",
+        "primitiveColor": "#334155",
+        "material3d": "brushedMetal",
+        "pbr": {
+          "roughness": 0.24,
+          "metalness": 0.92,
+          "clearcoat": 0.35
+        },
+        "spinSpeed": 0.14,
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 40,
+        "heightScale": 1
+      }
+    ]
+  },
+  {
+    "id": "obsidian-core-ring-3d",
+    "name": "3D Machined Core Ring",
+    "category": "3d",
+    "description": "Brushed-metal 3D cylinder/coin core with tungsten amber emissive accent.",
+    "previewBg": "#12151E",
+    "previewAccent": "#F59E0B",
+    "previewInk": "#F1F5F9",
+    "previewBorder": "#F59E0B",
+    "previewRadiusPx": 32,
+    "slots": [],
+    "layers": [
+      {
+        "kind": "model3d",
+        "name": "Machined Core 3D",
+        "layerRole": "component",
+        "assembly3d": "Primitive3D",
+        "primitiveShape": "coin",
+        "primitiveColor": "#1E293B",
+        "material3d": "brushedMetal",
+        "emissiveColor": "#F59E0B",
+        "emissiveIntensity": 0.35,
+        "spinSpeed": 0.2,
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 32,
+        "heightScale": 1
+      }
+    ]
+  },
+  {
+    "id": "obsidian-spec-hud",
+    "name": "Hardware Spec Callout",
+    "category": "hud",
+    "description": "Hairline dark spec card with tungsten amber index line and mono technical readout.",
+    "previewBg": "#12151E",
+    "previewAccent": "#F59E0B",
+    "previewInk": "#F1F5F9",
+    "previewBorder": "#272E3F",
+    "previewRadiusPx": 4,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Spec card bg",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 4,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#12151E",
+          "opacity": 0.88
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#272E3F",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.2,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 34,
+        "heightScale": 0.42
+      },
+      {
+        "kind": "vector",
+        "name": "Amber accent bar",
+        "layerRole": "component",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#F59E0B",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": -12,
+        "y": -5.5,
+        "z": 2,
+        "widthPct": 8,
+        "heightScale": 0.1
+      },
+      {
+        "kind": "text",
+        "name": "Spec title",
+        "layerRole": "component",
+        "text": "GRADE-5 TITANIUM",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 2,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#F59E0B",
+        "x": 0,
+        "y": -2,
+        "z": 2,
+        "widthPct": 28
+      },
+      {
+        "kind": "text",
+        "name": "Spec detail",
+        "layerRole": "component",
+        "text": "CNC milled to 0.02mm tolerance.",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 2.1,
+        "fontWeight": 400,
+        "colorTone": "custom",
+        "customColor": "#F1F5F9",
+        "x": 0,
+        "y": 3.5,
+        "z": 3,
+        "widthPct": 28
+      }
+    ]
+  },
+  {
+    "id": "obsidian-metric-block",
+    "name": "Precision Spec Metric",
+    "category": "card",
+    "description": "Minimal frameless counting stat with amber top rule for hardware benchmarks.",
+    "previewBg": "#080A0F",
+    "previewAccent": "#F59E0B",
+    "previewInk": "#F1F5F9",
+    "previewBorder": "#272E3F",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Metric top rule",
+        "layerRole": "component",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#F59E0B",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": -7.5,
+        "z": 1,
+        "widthPct": 24,
+        "heightScale": 0.1
+      },
+      {
+        "kind": "metric",
+        "name": "Hardware metric",
+        "layerRole": "component",
+        "metricValue": "18.4 HR",
+        "metricLabel": "CONTINUOUS RUNTIME",
+        "countUp": true,
+        "rollStyle": "linear",
+        "colorTone": "custom",
+        "customColor": "#F1F5F9",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 28
+      }
+    ]
+  },
+  {
+    "id": "obsidian-serial-strip",
+    "name": "Serial Telemetry Strip",
+    "category": "hud",
+    "description": "Low-profile engineering status bar for top or bottom safe-zone edges.",
+    "previewBg": "#080A0F",
+    "previewAccent": "#F59E0B",
+    "previewInk": "#94A3B8",
+    "previewBorder": "#272E3F",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "text",
+        "name": "Serial text",
+        "layerRole": "component",
+        "text": "MK-IV // ACOUSTIC CHAMBER 02 · 24-BIT",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 1.8,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#94A3B8",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 60
+      }
+    ]
+  },
+  {
+    "id": "obsidian-cta-plate",
+    "name": "Anodized CTA Plate",
+    "category": "control",
+    "description": "Tungsten amber primary action plate with obsidian uppercase label.",
+    "previewBg": "#F59E0B",
+    "previewAccent": "#F59E0B",
+    "previewInk": "#080A0F",
+    "previewBorder": "#F59E0B",
+    "previewRadiusPx": 4,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "CTA plate bg",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 4,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#F59E0B",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 28,
+        "heightScale": 0.26
+      },
+      {
+        "kind": "text",
+        "name": "CTA plate label",
+        "layerRole": "component",
+        "text": "RESERVE EDITION",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.2,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#080A0F",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 24
+      }
+    ]
+  }
+]

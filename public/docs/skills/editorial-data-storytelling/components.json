@@ -1,0 +1,396 @@
+[
+  {
+    "id": "editorial-chart-card",
+    "name": "Editorial Chart Frame",
+    "category": "card",
+    "description": "Minimal top-ruled data header with title, source caption, and clean chart space.",
+    "previewBg": "#FBF8F1",
+    "previewAccent": "#B91C1C",
+    "previewInk": "#1C1917",
+    "previewBorder": "#1C1917",
+    "previewRadiusPx": 0,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Top accent rule",
+        "layerRole": "component",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#B91C1C",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": -14,
+        "z": 2,
+        "widthPct": 62,
+        "heightScale": 0.1
+      },
+      {
+        "kind": "text",
+        "name": "Chart headline",
+        "layerRole": "component",
+        "text": "Global adoption accelerated after 2023",
+        "textRole": "title",
+        "align": "left",
+        "fontSizeMu": 4,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#1C1917",
+        "x": 0,
+        "y": -9,
+        "z": 2,
+        "widthPct": 62
+      },
+      {
+        "kind": "text",
+        "name": "Chart source",
+        "layerRole": "component",
+        "text": "Indexed baseline = 100 · Annual survey",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 2.1,
+        "fontWeight": 400,
+        "colorTone": "custom",
+        "customColor": "#6B655D",
+        "x": 0,
+        "y": -4.2,
+        "z": 2,
+        "widthPct": 62
+      },
+      {
+        "kind": "vector",
+        "name": "Plot area tint",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#F3EDE0",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 7,
+        "z": 1,
+        "widthPct": 62,
+        "heightScale": 0.3
+      }
+    ]
+  },
+  {
+    "id": "editorial-pull-stat",
+    "name": "Archival Pull Stat",
+    "category": "callout",
+    "description": "Crimson counting metric anchored between two hairline rules.",
+    "previewBg": "#FBF8F1",
+    "previewAccent": "#B91C1C",
+    "previewInk": "#1C1917",
+    "previewBorder": "#D6CFC2",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Upper rule",
+        "layerRole": "component",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#D6CFC2",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": -8,
+        "z": 1,
+        "widthPct": 30,
+        "heightScale": 0.1
+      },
+      {
+        "kind": "metric",
+        "name": "Editorial stat",
+        "layerRole": "component",
+        "metricValue": "+64%",
+        "metricLabel": "YEAR-OVER-YEAR SHIFT",
+        "countUp": true,
+        "rollStyle": "linear",
+        "colorTone": "custom",
+        "customColor": "#B91C1C",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 28
+      },
+      {
+        "kind": "vector",
+        "name": "Lower rule",
+        "layerRole": "component",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#D6CFC2",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": 8,
+        "z": 1,
+        "widthPct": 30,
+        "heightScale": 0.1
+      }
+    ]
+  },
+  {
+    "id": "editorial-kicker-tag",
+    "name": "Section Kicker Rule",
+    "category": "hud",
+    "description": "Small crimson uppercase kicker above a thin archival divider.",
+    "previewBg": "#FBF8F1",
+    "previewAccent": "#B91C1C",
+    "previewInk": "#B91C1C",
+    "previewBorder": "#B91C1C",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "text",
+        "name": "Kicker text",
+        "layerRole": "component",
+        "text": "SPECIAL REPORT · PART II",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 2,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#B91C1C",
+        "x": 0,
+        "y": -1.5,
+        "z": 2,
+        "widthPct": 42
+      },
+      {
+        "kind": "vector",
+        "name": "Kicker underline",
+        "layerRole": "component",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#B91C1C",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": 1.5,
+        "z": 1,
+        "widthPct": 42,
+        "heightScale": 0.1
+      }
+    ]
+  },
+  {
+    "id": "editorial-footnote-bar",
+    "name": "Source Citation Bar",
+    "category": "text",
+    "description": "Muted bottom-aligned attribution line for data provenance.",
+    "previewBg": "#FBF8F1",
+    "previewAccent": "#6B655D",
+    "previewInk": "#6B655D",
+    "previewBorder": "#D6CFC2",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Footnote rule",
+        "layerRole": "component",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#D6CFC2",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": -2.2,
+        "z": 1,
+        "widthPct": 78,
+        "heightScale": 0.1
+      },
+      {
+        "kind": "text",
+        "name": "Source text",
+        "layerRole": "component",
+        "text": "Source: World Economic Dataset, 2026 estimates.",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 1.8,
+        "fontWeight": 400,
+        "colorTone": "custom",
+        "customColor": "#6B655D",
+        "x": 0,
+        "y": 0.5,
+        "z": 2,
+        "widthPct": 78
+      }
+    ]
+  },
+  {
+    "id": "editorial-callout-note",
+    "name": "Margin Annotation Box",
+    "category": "callout",
+    "description": "Warm sand callout box with left crimson border for key analytical takeaways.",
+    "previewBg": "#F3EDE0",
+    "previewAccent": "#B91C1C",
+    "previewInk": "#1C1917",
+    "previewBorder": "#B91C1C",
+    "previewRadiusPx": 2,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Note surface",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#F3EDE0",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 36,
+        "heightScale": 0.34
+      },
+      {
+        "kind": "vector",
+        "name": "Left accent bar",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#B91C1C",
+          "opacity": 1
+        },
+        "x": -17.6,
+        "y": 0,
+        "z": 2,
+        "widthPct": 1,
+        "heightScale": 2.8
+      },
+      {
+        "kind": "text",
+        "name": "Annotation copy",
+        "layerRole": "component",
+        "text": "Inflection point begins in Q3.",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 2.4,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#1C1917",
+        "x": 1,
+        "y": 0,
+        "z": 3,
+        "widthPct": 31
+      }
+    ]
+  },
+  {
+    "id": "editorial-comparison-header",
+    "name": "Two-Series Legend Strip",
+    "category": "hud",
+    "description": "Clean horizontal legend pairing crimson primary series with slate comparison.",
+    "previewBg": "#FBF8F1",
+    "previewAccent": "#B91C1C",
+    "previewInk": "#1C1917",
+    "previewBorder": "#D6CFC2",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Primary swatch",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#B91C1C",
+          "opacity": 1
+        },
+        "x": -18,
+        "y": 0,
+        "z": 1,
+        "widthPct": 2.2,
+        "heightScale": 2.2
+      },
+      {
+        "kind": "text",
+        "name": "Primary legend",
+        "layerRole": "component",
+        "text": "2026 Cohort",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 2,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#1C1917",
+        "x": -8,
+        "y": 0,
+        "z": 2,
+        "widthPct": 15
+      },
+      {
+        "kind": "vector",
+        "name": "Secondary swatch",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#1E40AF",
+          "opacity": 1
+        },
+        "x": 4,
+        "y": 0,
+        "z": 1,
+        "widthPct": 2.2,
+        "heightScale": 2.2
+      },
+      {
+        "kind": "text",
+        "name": "Secondary legend",
+        "layerRole": "component",
+        "text": "Baseline",
+        "textRole": "caption",
+        "align": "left",
+        "fontSizeMu": 2,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#6B655D",
+        "x": 13,
+        "y": 0,
+        "z": 2,
+        "widthPct": 14
+      }
+    ]
+  }
+]

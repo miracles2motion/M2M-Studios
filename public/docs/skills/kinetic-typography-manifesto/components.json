@@ -1,0 +1,267 @@
+[
+  {
+    "id": "manifesto-hero-slam",
+    "name": "Manifesto Hero Statement",
+    "category": "text",
+    "description": "Oversized display headline with inline accent highlight and tight line rhythm.",
+    "previewBg": "#0C0D10",
+    "previewAccent": "#D9FF3F",
+    "previewInk": "#F8F7F2",
+    "previewBorder": "#2B2F3A",
+    "previewRadiusPx": 4,
+    "slots": [
+      "headline"
+    ],
+    "layers": [
+      {
+        "kind": "text",
+        "name": "Manifesto headline",
+        "layerRole": "component",
+        "text": "SPEED IS THE / NEW ==TASTE==",
+        "textRole": "hero",
+        "align": "center",
+        "fontSizeMu": 9.2,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#F8F7F2",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 84
+      }
+    ]
+  },
+  {
+    "id": "manifesto-accent-pill",
+    "name": "Acid Highlight Pill",
+    "category": "callout",
+    "description": "High-contrast chartreuse capsule tag with near-black uppercase typography.",
+    "previewBg": "#D9FF3F",
+    "previewAccent": "#D9FF3F",
+    "previewInk": "#0C0D10",
+    "previewBorder": "#D9FF3F",
+    "previewRadiusPx": 32,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Acid pill bg",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#D9FF3F",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 26,
+        "heightScale": 0.26
+      },
+      {
+        "kind": "text",
+        "name": "Acid pill label",
+        "layerRole": "component",
+        "text": "NO FILLER",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.3,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#0C0D10",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 22
+      }
+    ]
+  },
+  {
+    "id": "manifesto-split-contrast",
+    "name": "Contrast Word Pair",
+    "category": "text",
+    "description": "Strikethrough old paradigm stacked directly above bold new paradigm.",
+    "previewBg": "#16181F",
+    "previewAccent": "#FF5E3A",
+    "previewInk": "#F8F7F2",
+    "previewBorder": "#2B2F3A",
+    "previewRadiusPx": 6,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "text",
+        "name": "Old paradigm",
+        "layerRole": "component",
+        "text": "~~NOISE & BLOAT~~",
+        "textRole": "subtitle",
+        "align": "center",
+        "fontSizeMu": 3.4,
+        "fontWeight": 500,
+        "colorTone": "custom",
+        "customColor": "#9BA1AE",
+        "x": 0,
+        "y": -5,
+        "z": 1,
+        "widthPct": 68
+      },
+      {
+        "kind": "text",
+        "name": "New paradigm",
+        "layerRole": "component",
+        "text": "PURE SIGNAL.",
+        "textRole": "hero",
+        "align": "center",
+        "fontSizeMu": 7.4,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#D9FF3F",
+        "x": 0,
+        "y": 4,
+        "z": 2,
+        "widthPct": 76
+      }
+    ]
+  },
+  {
+    "id": "manifesto-stat-punch",
+    "name": "Full-Frame Stat Punch",
+    "category": "card",
+    "description": "Frameless giant counting metric with minimal mono subtitle.",
+    "previewBg": "#0C0D10",
+    "previewAccent": "#D9FF3F",
+    "previewInk": "#D9FF3F",
+    "previewBorder": "#2B2F3A",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "metric",
+        "name": "Hero stat",
+        "layerRole": "component",
+        "metricValue": "10X",
+        "metricLabel": "FASTER FROM IDEA TO CUT",
+        "countUp": true,
+        "rollStyle": "slotBlur",
+        "colorTone": "custom",
+        "customColor": "#D9FF3F",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 48
+      }
+    ]
+  },
+  {
+    "id": "manifesto-chapter-ticker",
+    "name": "Chapter Counter HUD",
+    "category": "hud",
+    "description": "Minimal top-left beat index with accent square indicator.",
+    "previewBg": "#16181F",
+    "previewAccent": "#D9FF3F",
+    "previewInk": "#F8F7F2",
+    "previewBorder": "#2B2F3A",
+    "previewRadiusPx": 2,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Indicator dot",
+        "layerRole": "component",
+        "vectorPrimitive": "rectangle",
+        "vectorCornerRadius": 0,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#D9FF3F",
+          "opacity": 1
+        },
+        "x": -13,
+        "y": 0,
+        "z": 1,
+        "widthPct": 1.4,
+        "heightScale": 1.4
+      },
+      {
+        "kind": "text",
+        "name": "Chapter label",
+        "layerRole": "component",
+        "text": "ACT 02 · CONVICTION",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 2,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#F8F7F2",
+        "x": 1,
+        "y": 0,
+        "z": 2,
+        "widthPct": 26
+      }
+    ]
+  },
+  {
+    "id": "manifesto-closing-stamp",
+    "name": "Closing Sign-Off Block",
+    "category": "control",
+    "description": "Bordered dark sign-off CTA framed by an acid accent underline.",
+    "previewBg": "#16181F",
+    "previewAccent": "#D9FF3F",
+    "previewInk": "#F8F7F2",
+    "previewBorder": "#D9FF3F",
+    "previewRadiusPx": 4,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Sign-off frame",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 6,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#16181F",
+          "opacity": 1
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#D9FF3F",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 36,
+        "heightScale": 0.3
+      },
+      {
+        "kind": "text",
+        "name": "Sign-off label",
+        "layerRole": "component",
+        "text": "START BUILDING NOW",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.5,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#D9FF3F",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 32
+      }
+    ]
+  }
+]

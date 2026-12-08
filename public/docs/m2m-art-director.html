@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>M2M Studio — Art Director &amp; Anti-Slop Taste Guide — M2M Studio</title>
+<meta name="description" content="M2M Studio — Art Director &amp; Anti-Slop Taste Guide — part of the M2M Studio guide for AI assistants (Guide v0.09.91). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.91" />
+<link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-art-director.html" />
+</head>
+<body>
+<main>
+<h1>M2M Studio — Art Director &amp; Anti-Slop Taste Guide</h1>
+<p><strong>M2M AI Guide v0.09.91</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-art-director.txt">/docs/m2m-art-director.txt</a></p>
+<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Art Director &amp; Anti-Slop Taste Guide
+
+&gt; **Guide version: v0.09.91** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+
+This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
+
+Companion files:
+- Design rules (quality gates): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
+- Neutral schema skeleton: https://m2m-studios.vercel.app/docs/m2m-schema-skeleton.txt
+- Taste extractor (reverse-engineer references): https://m2m-studios.vercel.app/docs/m2m-taste-extractor.txt
+- Standardized Taste Skills index: https://m2m-studios.vercel.app/docs/skills/index.json
+
+---
+
+## 1. The 2-Phase Taste Lock
+
+Never jump straight into emitting raw beat JSON. Lock taste in two explicit phases:
+
+### Phase 1 — Taste Lock (Plan before JSON)
+Before authoring layers, lock these six decisions:
+1. **Visual Thesis** — State the film's singular aesthetic identity in one sentence (e.g., *&quot;Swiss brutalist print manifesto on stark bone stock with razor hairlines and zero gradients&quot;*). Select a `tasteSkillId` and `dimensionProfile` (`&quot;2d&quot;`, `&quot;2d+3d&quot;`, or `&quot;3d&quot;`).
+2. **60-30-10 Color Hierarchy** — Assign 60% ground (`surface`), 30% structural containers and primary ink (`card`, `ink`, `border`), and 10% single accent (`accent`) reserved strictly for metrics, highlights, and CTAs.
+3. **Single Motion Signature** — Lock `motionSignature` at the `MotionDoc` root: `{ entrance, easing, transitionOut, staggerSec }`. One physical grammar governs the entire film.
+4. **Anti-Slop Bans** — List 3–5 concrete visual clichés forbidden in this film (e.g., no dark-mode cyan/purple glow gradients, no random 3D primitives on 2D UI films, no bouncy cartoon springs on editorial work).
+5. **Layout Rhythm Map** — Assign a distinct composition geometry to every beat (e.g., Beat 1: Hero Solo → Beat 2: 60/40 Asymmetric Split → Beat 3: 3-Card Bento Grid → Beat 4: Macro Stat Callout → Beat 5: Focused CTA).
+6. **Cross-Beat Continuity (`morphId`s)** — Name 1–2 persistent `morphId` anchors (such as `hero-frame`, `brand-mark`, or `primary-metric`) that carry smoothly across adjacent beats.
+
+### Phase 2 — MotionDoc Execution
+Author the `MotionDoc` JSON strictly inside your Phase 1 lock. Stamp `componentRef` recipes from the active Skill or build custom matching components that obey its exact semantic tokens.
+
+---
+
+## 2. The 6 Anti-Slop Laws
+
+1. **Law 1 — One Visual Thesis, Zero Style Blending**
+   Every beat must belong to the same world. Never mix editorial serif print on Beat 1, frosted glass SaaS on Beat 2, and neon cyberpunk 3D on Beat 3. Match `background.preset`, `stageMood`, `typography.archetype`, and `brandKit` to the active `tasteSkillId`.
+
+2. **Law 2 — Strict 60-30-10 Color Hierarchy**
+   60% calm ground, 30% structural ink and neutral cards, 10% accent. Never paint sibling cards in 4 competing neon colors. Maintain ≥4.5:1 text contrast on every card, pill, and dark/light surface.
+
+3. **Law 3 — Single Motion Signature Curve**
+   Cohesive motion comes from *restraint*, not variety for its own sake. Commit to one `motionSignature` (`entrance`, `easing`, `transitionOut`, `staggerSec`) and apply it across 80%+ of layers. Reserve a contrasting entrance (such as `popSpring` on a hero metric or `typewriter` on a terminal prompt) for at most one deliberate focal moment per beat.
+
+4. **Law 4 — Enforce Explicit Anti-Slop Bans**
+   - Never add 3D primitives, glowing orbs, or `orbitLeft` camera moves to a `2d` skill film.
+   - Never place decorative rings, blobs, or glow shapes where they cross reading text.
+   - Never repeat the same camera move or whip-pan randomly just to &quot;add energy&quot;; hold `static` or a restrained `pushIn` when typography or UI choreography carries the beat.
+   - Never pad text with spaces to fake columns, and never put `/` in URLs (use `·`).
+
+5. **Law 5 — Layout Rhythm Diversity**
+   Avoid &quot;centered headline + centered subtitle + centered pill&quot; on consecutive beats. Alternate focal weight across the frame: left-anchored editorial masthead, asymmetric 2-column split, stepped diagonal cadence, dense bento grid, and negative-space hero stat.
+
+6. **Law 6 — Cross-Beat Continuity (`morphId`)**
+   Connect adjacent beats with shared `morphId` values on recurring frames, pills, or hero objects paired with `transitionOut: &quot;magicMoveMorph&quot;` or `&quot;worldCameraContinuous&quot;`. Continuity turns disconnected slides into a directed film.
+
+---
+
+## 3. AI Skill Component Extensibility Rule
+
+&gt; **For ChatGPT, Claude, Gemini, OpenCode, Cursor, and M2M Co-Director:**
+
+When an active Taste Skill (`public/docs/skills/&lt;id&gt;/SKILL.md` + `components.json`) ships starter components:
+1. **Direct Stamping (`componentRef`)** — You **may stamp starter component IDs directly** in any beat's `layers` array using `componentRef: &quot;&lt;recipe-id&gt;&quot;` with `(x, y)` placement and optional `text` / `headline` overrides. M2M's deterministic hydrator expands `componentRef` into editable grouped `StageLayer[]` automatically.
+2. **Skill-Consistent Invention** — You are **never limited** to the starter components. Whenever the story calls for a card, chart frame, ticker, split banner, or HUD element not present in `components.json`, **you may invent new matching components** as grouped `StageLayer[]` — provided they strictly follow the Skill's exact corner radii, border widths, shadows, typography pairing, `motionSignature`, and Light/Dark semantic tokens.
+3. **Optional `newSkillComponent` Export** — When you invent a high-craft reusable component, you may include an optional `newSkillComponent` JSON block in your response (outside the film JSON, or in a separate code block) matching `SkillComponentRecipe` so the user can save it straight into their Library Skill:
+
+```json
+{
+  &quot;newSkillComponent&quot;: {
+    &quot;id&quot;: &quot;custom-callout-strip&quot;,
+    &quot;name&quot;: &quot;Callout Strip&quot;,
+    &quot;category&quot;: &quot;callout&quot;,
+    &quot;description&quot;: &quot;Skill-matched horizontal callout bar with left accent rule.&quot;,
+    &quot;slots&quot;: [&quot;text&quot;],
+    &quot;layers&quot;: [
+      { &quot;kind&quot;: &quot;vector&quot;, &quot;vectorPrimitive&quot;: &quot;rectangle&quot;, &quot;x&quot;: 0, &quot;y&quot;: 0, &quot;widthPct&quot;: 44, &quot;heightScale&quot;: 0.18, &quot;z&quot;: 1, &quot;layerRole&quot;: &quot;component&quot; },
+      { &quot;kind&quot;: &quot;text&quot;, &quot;text&quot;: &quot;KEY TAKEAWAY&quot;, &quot;textRole&quot;: &quot;monoLabel&quot;, &quot;x&quot;: 0, &quot;y&quot;: 0, &quot;widthPct&quot;: 40, &quot;z&quot;: 2, &quot;align&quot;: &quot;center&quot;, &quot;layerRole&quot;: &quot;component&quot; }
+    ]
+  }
+}
+```
+</pre>
+</main>
+</body>
+</html>

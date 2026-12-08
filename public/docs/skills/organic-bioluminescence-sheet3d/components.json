@@ -1,0 +1,298 @@
+[
+  {
+    "id": "bio-petal-sheet-3d",
+    "name": "3D Bioluminescent Sheet3D Leaf",
+    "category": "3d",
+    "description": "Zero-thickness flexing `Sheet3D` organic petal with procedural vein map and iridescent sheen.",
+    "previewBg": "#041214",
+    "previewAccent": "#2DD4BF",
+    "previewInk": "#ECFEFF",
+    "previewBorder": "#164E54",
+    "previewRadiusPx": 20,
+    "slots": [],
+    "layers": [
+      {
+        "kind": "model3d",
+        "name": "Bioluminescent Sheet3D",
+        "layerRole": "component",
+        "assembly3d": "Sheet3D",
+        "geometryPathData": "M 0 0 C 30 -25 80 5 90 50 C 70 80 25 65 0 35 Z",
+        "primitiveColor": "#0F766E",
+        "material3d": "foliageSSS",
+        "emissiveColor": "#2DD4BF",
+        "emissiveIntensity": 0.35,
+        "surfaceMap": {
+          "resolution": 512,
+          "proceduralPattern": {
+            "kind": "veins",
+            "primaryColor": "#2DD4BF",
+            "secondaryColor": "#042F2E",
+            "scale": 7,
+            "seed": 12,
+            "lineWidth": 2.2
+          }
+        },
+        "pbr": {
+          "sheen": 0.72,
+          "iridescence": 0.48,
+          "roughness": 0.35
+        },
+        "deform3d": {
+          "bend": 0.28,
+          "cup": 0.2,
+          "twist": 0.1,
+          "windStrength": 0.35,
+          "windSpeed": 1.1,
+          "anchor": "bottom"
+        },
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 44,
+        "heightScale": 1
+      }
+    ]
+  },
+  {
+    "id": "bio-spore-swarm-3d",
+    "name": "3D Luminous Spore Cloud",
+    "category": "3d",
+    "description": "Soft circular-SDF `VoxelSwarm3D` dot cloud drifting in a spiral formation.",
+    "previewBg": "#041214",
+    "previewAccent": "#A78BFA",
+    "previewInk": "#ECFEFF",
+    "previewBorder": "#164E54",
+    "previewRadiusPx": 32,
+    "slots": [],
+    "layers": [
+      {
+        "kind": "model3d",
+        "name": "Spore Cloud 3D",
+        "layerRole": "component",
+        "assembly3d": "VoxelSwarm3D",
+        "particleCount": 180,
+        "particleShape3d": "dot",
+        "particleSize": 0.028,
+        "particlePalette": [
+          "#2DD4BF",
+          "#A78BFA",
+          "#ECFEFF"
+        ],
+        "swarmFormation": "spiral",
+        "depthFade": 0.65,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 54,
+        "heightScale": 1
+      }
+    ]
+  },
+  {
+    "id": "bio-specimen-label",
+    "name": "Botanical Specimen Plate",
+    "category": "hud",
+    "description": "Translucent deep-teal plate with serif species title and mono taxonomy tag.",
+    "previewBg": "#092226",
+    "previewAccent": "#2DD4BF",
+    "previewInk": "#ECFEFF",
+    "previewBorder": "#164E54",
+    "previewRadiusPx": 10,
+    "slots": [
+      "headline",
+      "caption"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Specimen plate",
+        "layerRole": "component",
+        "vectorPrimitive": "roundedRectangle",
+        "vectorCornerRadius": 10,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#092226",
+          "opacity": 0.72
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#164E54",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.2,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 38,
+        "heightScale": 0.4
+      },
+      {
+        "kind": "text",
+        "name": "Species name",
+        "layerRole": "component",
+        "text": "Aurelia Noctiluca",
+        "textRole": "title",
+        "align": "left",
+        "fontSizeMu": 3.6,
+        "fontWeight": 500,
+        "colorTone": "custom",
+        "customColor": "#ECFEFF",
+        "x": 0,
+        "y": -2.2,
+        "z": 2,
+        "widthPct": 32
+      },
+      {
+        "kind": "text",
+        "name": "Taxonomy meta",
+        "layerRole": "component",
+        "text": "DEPTH 1,400M · PHOTIC ZONE",
+        "textRole": "monoLabel",
+        "align": "left",
+        "fontSizeMu": 1.8,
+        "fontWeight": 600,
+        "colorTone": "custom",
+        "customColor": "#2DD4BF",
+        "x": 0,
+        "y": 3.5,
+        "z": 2,
+        "widthPct": 32
+      }
+    ]
+  },
+  {
+    "id": "bio-glow-pill",
+    "name": "Bioluminescent Pill Tag",
+    "category": "callout",
+    "description": "Subtle mint-bordered capsule tag with crisp cyan-white uppercase label.",
+    "previewBg": "#092226",
+    "previewAccent": "#2DD4BF",
+    "previewInk": "#2DD4BF",
+    "previewBorder": "#2DD4BF",
+    "previewRadiusPx": 35,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Glow pill bg",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#092226",
+          "opacity": 0.8
+        },
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#2DD4BF",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 1.4,
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 24,
+        "heightScale": 0.22
+      },
+      {
+        "kind": "text",
+        "name": "Glow pill label",
+        "layerRole": "component",
+        "text": "LIVING OPTICS",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 1.9,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#2DD4BF",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 20
+      }
+    ]
+  },
+  {
+    "id": "bio-metric-float",
+    "name": "Floating Field Metric",
+    "category": "card",
+    "description": "Frameless luminous counting readout that floats cleanly beside 3D specimens.",
+    "previewBg": "#041214",
+    "previewAccent": "#2DD4BF",
+    "previewInk": "#2DD4BF",
+    "previewBorder": "#164E54",
+    "previewRadiusPx": 0,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "metric",
+        "name": "Field metric",
+        "layerRole": "component",
+        "metricValue": "480 nm",
+        "metricLabel": "PEAK EMISSION WAVELENGTH",
+        "countUp": true,
+        "rollStyle": "linear",
+        "colorTone": "custom",
+        "customColor": "#2DD4BF",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 34
+      }
+    ]
+  },
+  {
+    "id": "bio-cta-capsule",
+    "name": "Luminous CTA Capsule",
+    "category": "control",
+    "description": "Bioluminescent mint pill button with deep abyssal ink label.",
+    "previewBg": "#2DD4BF",
+    "previewAccent": "#2DD4BF",
+    "previewInk": "#041214",
+    "previewBorder": "#2DD4BF",
+    "previewRadiusPx": 35,
+    "slots": [
+      "text"
+    ],
+    "layers": [
+      {
+        "kind": "vector",
+        "name": "Bio CTA bg",
+        "layerRole": "component",
+        "vectorPrimitive": "capsule",
+        "vectorCornerRadius": 35,
+        "vectorFill": {
+          "kind": "solid",
+          "color": "#2DD4BF",
+          "opacity": 1
+        },
+        "x": 0,
+        "y": 0,
+        "z": 1,
+        "widthPct": 28,
+        "heightScale": 0.26
+      },
+      {
+        "kind": "text",
+        "name": "Bio CTA label",
+        "layerRole": "component",
+        "text": "ENTER THE ARCHIVE",
+        "textRole": "monoLabel",
+        "align": "center",
+        "fontSizeMu": 2.1,
+        "fontWeight": 800,
+        "colorTone": "custom",
+        "customColor": "#041214",
+        "x": 0,
+        "y": 0,
+        "z": 2,
+        "widthPct": 24
+      }
+    ]
+  }
+]

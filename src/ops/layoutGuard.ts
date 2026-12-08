@@ -1,5 +1,5 @@
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
-import { measureLayerSafeBox } from './safeZoneEngine';
+import { layersOverlapInTime, measureLayerSafeBox } from './safeZoneEngine';
 
 /**
  * Layout Guard — deterministic reading-area protection for agent and human edits.
@@ -50,6 +50,7 @@ export function analyzeBeatOverlaps(doc: MotionDoc, beat: MotionDoc['beats'][num
   for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
     const A = placed[i];
     const B = placed[j];
+    if (!layersOverlapInTime(A.layer, B.layer, beat.durationSec)) continue;
     const ox = overlap1d(A.box.left, A.box.right, B.box.left, B.box.right);
     const oy = overlap1d(A.box.top, A.box.bottom, B.box.top, B.box.bottom);
     if (ox <= 3 || oy <= 2) continue;

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>M2M Studio — Taste Extractor (Reference → Reusable Skill) — M2M Studio</title>
+<meta name="description" content="M2M Studio — Taste Extractor (Reference → Reusable Skill) — part of the M2M Studio guide for AI assistants (Guide v0.09.91). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.91" />
+<link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-taste-extractor.html" />
+</head>
+<body>
+<main>
+<h1>M2M Studio — Taste Extractor (Reference → Reusable Skill)</h1>
+<p><strong>M2M AI Guide v0.09.91</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-taste-extractor.txt">/docs/m2m-taste-extractor.txt</a></p>
+<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Taste Extractor (Reference → Reusable Skill)
+
+&gt; **Guide version: v0.09.91** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+
+Use this workflow to reverse-engineer **any reference video, storyboard, design system, or existing `.project.json`** into a standardized M2M Taste Skill (`SKILL.md` + `components.json`) that any AI assistant can reuse deterministically.
+
+---
+
+## 1. Extract the 5 Taste Pillars
+
+Inspect 3–6 key frames (or beats) from the reference and record:
+
+1. **Dimension Profile (`dimensionProfile`)**
+   - `&quot;2d&quot;` — Pure flat graphic, editorial, UI/SaaS, documentary, or cel-poster work.
+   - `&quot;2d+3d&quot;` — Hybrid 2D typography/HUD paired with 3D studio hardware, glass, or `Sheet3D`/`Group3D` hero objects.
+   - `&quot;3d&quot;` — Full spatial 3D world with continuous camera paths.
+
+2. **Color &amp; Surface Tokens (`tokens`)**
+   - Extract the 60-30-10 palette: `surface`, `card`, `ink`, `mutedInk`, `accent`, `secondary`, `border`.
+   - Define both `light` and `dark` semantic mode equivalents when the aesthetic supports polarity switching.
+   - Map to the closest M2M `backgroundPreset` and `stageMood`.
+
+3. **Typography Pairing (`fontPairing`)**
+   - Choose authentic bundled `@fontsource` families: `Inter`, `Space Grotesk`, `Instrument Serif`, `Bricolage Grotesque`, `Plus Jakarta Sans`, `IBM Plex Sans`, `Figtree`, `JetBrains Mono`.
+   - Record `display`, `body`, and optional `mono`, plus tracking/weight discipline.
+
+4. **Quantified `MotionDna` + `motionSignature`**
+   Measure the reference's movement physics and emit:
+   ```yaml
+   motionSignature:
+     entrance: editorialMaskSlide
+     easing: easeOut
+     transitionOut: baselineMaskWipe
+     staggerSec: 0.08
+   motionDna:
+     easingFamily: exponentialOut      # e.g. crispLinear, exponentialOut, springSnappy, steppedCel, organicSine
+     staggerCadenceMs: 80              # typical inter-element delay in ms (40–180)
+     overshootRatio: 0.04              # 0.0 = critically damped, 0.05–0.15 = subtle settle, &gt;0.2 = bouncy
+     velocityPeak: 0.85                # 0.4 = slow drift, 0.75 = crisp UI, 0.95 = whip/impact
+     spatialAxes: [&quot;y&quot;, &quot;opacity&quot;]     # dominant animated axes: x, y, z, scale, rotY, opacity, mask
+   ```
+
+5. **Anti-Slop Bans**
+   Write 3–5 explicit prohibitions that protect the extracted taste from drifting into generic defaults.
+
+---
+
+## 2. Author `SKILL.md` (Target: 650–900 Tokens)
+
+Save to `public/docs/skills/&lt;skill-id&gt;/SKILL.md` with YAML frontmatter:
+
+```markdown
+---
+name: Your Skill Name
+id: your-skill-id
+description: One-sentence visual thesis and ideal use case.
+autoinvoke: true
+dimensionProfile: 2d
+motionSignature:
+  entrance: editorialMaskSlide
+  easing: easeOut
+  transitionOut: baselineMaskWipe
+  staggerSec: 0.08
+fontPairing:
+  display: Space Grotesk
+  body: Inter
+  mono: JetBrains Mono
+motionDna:
+  easingFamily: exponentialOut
+  staggerCadenceMs: 80
+  overshootRatio: 0.04
+  velocityPeak: 0.85
+  spatialAxes: [y, opacity]
+tokens:
+  surface: &quot;#F5F2EB&quot;
+  card: &quot;#FFFFFF&quot;
+  ink: &quot;#111111&quot;
+  mutedInk: &quot;#5A5A5A&quot;
+  accent: &quot;#E63946&quot;
+  secondary: &quot;#1D3557&quot;
+  border: &quot;#111111&quot;
+---
+```
+
+Follow the frontmatter with:
+- **Visual Thesis &amp; 60-30-10 Rules** (3–4 tight bullets)
+- **Anti-Slop Bans** (3–4 tight bullets)
+- **Component Cheat-Sheet** (6–8 compact one-line entries listing `id` + role + slots)
+- **AI Component Extensibility Rule** (allowing direct `componentRef` stamping AND inventing new skill-matched components with optional `newSkillComponent` JSON)
+
+---
+
+## 3. Extract 6–10 Reusable Components (`components.json`)
+
+Save to `public/docs/skills/&lt;skill-id&gt;/components.json` as a JSON array of `SkillComponentRecipe` objects:
+- Author every child layer's `x` and `y` as **local offsets relative to `(0, 0)`** (the stamp anchor). When hydrated at `(targetX, targetY)`, M2M adds `(targetX, targetY)` to each child's local `(x, y)` and assigns a shared `groupId`.
+- Keep `z` ordered cleanly (`1` for backgrounds/frames, `2` for accents/rules, `3` for primary text/metrics).
+- Declare `slots` (e.g., `[&quot;text&quot;]`, `[&quot;headline&quot;, &quot;caption&quot;]`) so `componentRef` overrides map predictably.
+- Cover core archetypes: `surface`, `card`, `callout`, `control`, `text`, `hud` (and `3d` for `2d+3d` skills).
+
+```json
+[
+  {
+    &quot;id&quot;: &quot;your-skill-badge&quot;,
+    &quot;name&quot;: &quot;Status Badge&quot;,
+    &quot;category&quot;: &quot;callout&quot;,
+    &quot;description&quot;: &quot;Compact bordered label pill.&quot;,
+    &quot;previewBg&quot;: &quot;#FFFFFF&quot;,
+    &quot;previewAccent&quot;: &quot;#E63946&quot;,
+    &quot;previewInk&quot;: &quot;#111111&quot;,
+    &quot;previewBorder&quot;: &quot;#111111&quot;,
+    &quot;previewRadiusPx&quot;: 4,
+    &quot;slots&quot;: [&quot;text&quot;],
+    &quot;layers&quot;: [
+      {
+        &quot;kind&quot;: &quot;vector&quot;,
+        &quot;name&quot;: &quot;Badge surface&quot;,
+        &quot;layerRole&quot;: &quot;component&quot;,
+        &quot;vectorPrimitive&quot;: &quot;roundedRectangle&quot;,
+        &quot;vectorCornerRadius&quot;: 6,
+        &quot;vectorFill&quot;: { &quot;kind&quot;: &quot;solid&quot;, &quot;color&quot;: &quot;#FFFFFF&quot;, &quot;opacity&quot;: 1 },
+        &quot;vectorStroke&quot;: { &quot;kind&quot;: &quot;solid&quot;, &quot;color&quot;: &quot;#111111&quot;, &quot;opacity&quot;: 1 },
+        &quot;vectorStrokeWidth&quot;: 2,
+        &quot;x&quot;: 0,
+        &quot;y&quot;: 0,
+        &quot;z&quot;: 1,
+        &quot;widthPct&quot;: 24,
+        &quot;heightScale&quot;: 0.24
+      },
+      {
+        &quot;kind&quot;: &quot;text&quot;,
+        &quot;name&quot;: &quot;Badge label&quot;,
+        &quot;layerRole&quot;: &quot;component&quot;,
+        &quot;text&quot;: &quot;ISSUE 01&quot;,
+        &quot;textRole&quot;: &quot;monoLabel&quot;,
+        &quot;align&quot;: &quot;center&quot;,
+        &quot;fontSizeMu&quot;: 2.2,
+        &quot;fontWeight&quot;: 700,
+        &quot;colorTone&quot;: &quot;custom&quot;,
+        &quot;customColor&quot;: &quot;#111111&quot;,
+        &quot;x&quot;: 0,
+        &quot;y&quot;: 0,
+        &quot;z&quot;: 2,
+        &quot;widthPct&quot;: 21
+      }
+    ]
+  }
+]
+```
+</pre>
+</main>
+</body>
+</html>
