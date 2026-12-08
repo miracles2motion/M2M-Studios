@@ -4,7 +4,10 @@ import { createFresnelGlassMaterial } from './fresnelGlass';
 import type { Material3DPreset, PbrOverrides } from '../../types/motionDoc';
 import { createToonMaterial } from './toon3d';
 
-let cachedStudioEnvTexture: THREE.DataTexture | null = null;
+export type ReflectionEnvPreset = 'studio' | 'city' | 'sunset' | 'neon' | 'none';
+export type ActiveReflectionEnvPreset = Exclude<ReflectionEnvPreset, 'none'>;
+
+const cachedEnvTextures = new Map<ActiveReflectionEnvPreset, THREE.DataTexture>();
 const microTextureCache = new Map<'clay' | 'metal' | 'paper', THREE.DataTexture>();
 
 function createMicroTexture(kind: 'clay' | 'metal' | 'paper'): THREE.DataTexture {
@@ -48,12 +51,16 @@ function createMicroTexture(kind: 'clay' | 'metal' | 'paper'): THREE.DataTexture
 }
 
 /**
- * Generates an offline, zero-network procedural HDR-range softbox studio reflection map
- * (warm key softbox + cool sky fill + crisp overhead highlight band) so metallic,
- * vinyl, and frosted-glass 3D materials gleam cleanly in browser & offline MP4 export.
+ * Generates an offline, zero-network procedural HDR-range reflection map
+ * for the selected 3D Reflection Environment (`studio | city | sunset | neon`),
+ * decoupled from the 2D stage background so metallic, vinyl, and frosted-glass
+ * 3D materials gleam cleanly in browser & offline MP4 export.
  */
-export function getProceduralStudioEnvMap(): THREE.DataTexture {
-  if (cachedStudioEnvTexture) return cachedStudioEnvTexture;
+export function getProceduralStudioEnvMap(
+  preset: ActiveReflectionEnvPreset = 'studio'
+): THREE.DataTexture {
+  const cached = cachedEnvTextures.get(preset);
+  if (cached) return cached;
 
   const width = 128;
   const height = 64;
@@ -63,35 +70,127 @@ export function getProceduralStudioEnvMap(): THREE.DataTexture {
     const v = 1 - y / (height - 1); // 1 = zenith, 0 = floor
     for (let x = 0; x < width; x++) {
       const u = x / (width - 1);
-      // Base HDR studio dome gradient + warm floor bounce
-      let r = 0.08 + v * 0.24 + (1 - v) * 0.06;
-      let g = 0.09 + v * 0.27 + (1 - v) * 0.05;
-      let b = 0.14 + v * 0.36 + (1 - v) * 0.04;
+      let r = 0;
+      let g = 0;
+      let b = 0;
 
-      // High-intensity overhead softbox strip (HDR > 1.0 specular kick)
-      if (v > 0.72 && u > 0.18 && u < 0.82) {
-        const soft = Math.sin(((u - 0.18) / 0.64) * Math.PI) * ((v - 0.72) / 0.28);
-        r += soft * 3.4;
-        g += soft * 3.3;
-        b += soft * 3.15;
-      }
+      if (preset === 'city') {
+        // Cool urban overcast sky dome + concrete ground bounce
+        r = 0.09 + v * 0.26 + (1 - v) * 0.08;
+        g = 0.11 + v * 0.31 + (1 - v) * 0.08;
+        b = 0.16 + v * 0.42 + (1 - v) * 0.09;
 
-      // Warm key window at u ~ 0.25
-      const dKey = Math.hypot(u - 0.25, v - 0.54);
-      if (dKey < 0.22) {
-        const k = (1 - dKey / 0.22) ** 2;
-        r += k * 2.4;
-        g += k * 2.05;
-        b += k * 1.65;
-      }
+        // Bright architectural horizon band (glass skyline reflection)
+        const horizonBand = Math.exp(-(((v - 0.5) / 0.09) ** 2));
+        const skylineRipple = 0.65 + 0.35 * Math.sin(u * Math.PI * 14) * Math.cos(u * Math.PI * 6);
+        r += horizonBand * skylineRipple * 1.45;
+        g += horizonBand * skylineRipple * 1.55;
+        b += horizonBand * skylineRipple * 1.85;
 
-      // Cool cyan rim panel at u ~ 0.78
-      const dRim = Math.hypot(u - 0.78, v - 0.5);
-      if (dRim < 0.2) {
-        const k = (1 - dRim / 0.2) ** 2;
-        r += k * 0.85;
-        g += k * 1.9;
-        b += k * 2.8;
+        // Warm street-level window cluster at u ~ 0.32
+        const dWarm = Math.hypot(u - 0.32, v - 0.44);
+        if (dWarm < 0.18) {
+          const k = (1 - dWarm / 0.18) ** 2;
+          r += k * 2.3;
+          g += k * 1.65;
+          b += k * 0.9;
+        }
+        // Cool steel tower glint at u ~ 0.72
+        const dCool = Math.hypot(u - 0.72, v - 0.64);
+        if (dCool < 0.2) {
+          const k = (1 - dCool / 0.2) ** 2;
+          r += k * 1.1;
+          g += k * 1.75;
+          b += k * 2.6;
+        }
+      } else if (preset === 'sunset') {
+        // Deep violet zenith transitioning to fiery amber-coral horizon
+        r = 0.14 + (1 - v) * 0.34 + v * 0.12;
+        g = 0.07 + (1 - v) * 0.16 + v * 0.08;
+        b = 0.16 + v * 0.32 + (1 - v) * 0.08;
+
+        // Glowing golden-orange horizon band
+        const horizonGlow = Math.exp(-(((v - 0.48) / 0.12) ** 2));
+        r += horizonGlow * 2.4;
+        g += horizonGlow * 1.15;
+        b += horizonGlow * 0.45;
+
+        // Low golden sun disc at u ~ 0.28, v ~ 0.52
+        const dSun = Math.hypot(u - 0.28, v - 0.52);
+        if (dSun < 0.16) {
+          const k = (1 - dSun / 0.16) ** 2;
+          r += k * 4.2;
+          g += k * 2.55;
+          b += k * 1.05;
+        }
+        // Soft magenta dusk bounce on opposite side
+        const dDusk = Math.hypot(u - 0.78, v - 0.58);
+        if (dDusk < 0.24) {
+          const k = (1 - dDusk / 0.24) ** 2;
+          r += k * 1.35;
+          g += k * 0.48;
+          b += k * 1.45;
+        }
+      } else if (preset === 'neon') {
+        // Deep midnight studio dome
+        r = 0.03 + v * 0.06;
+        g = 0.03 + v * 0.05;
+        b = 0.07 + v * 0.14;
+
+        // Overhead ultraviolet strip
+        if (v > 0.76 && u > 0.15 && u < 0.85) {
+          const soft = Math.sin(((u - 0.15) / 0.7) * Math.PI) * ((v - 0.76) / 0.24);
+          r += soft * 1.8;
+          g += soft * 0.55;
+          b += soft * 3.4;
+        }
+        // Electric magenta panel at u ~ 0.24
+        const dMag = Math.hypot(u - 0.24, v - 0.52);
+        if (dMag < 0.22) {
+          const k = (1 - dMag / 0.22) ** 2;
+          r += k * 3.6;
+          g += k * 0.4;
+          b += k * 2.3;
+        }
+        // Electric cyan rim panel at u ~ 0.76
+        const dCyan = Math.hypot(u - 0.76, v - 0.5);
+        if (dCyan < 0.22) {
+          const k = (1 - dCyan / 0.22) ** 2;
+          r += k * 0.25;
+          g += k * 2.85;
+          b += k * 3.8;
+        }
+      } else {
+        // Default 'studio': HDR studio dome gradient + warm floor bounce
+        r = 0.08 + v * 0.24 + (1 - v) * 0.06;
+        g = 0.09 + v * 0.27 + (1 - v) * 0.05;
+        b = 0.14 + v * 0.36 + (1 - v) * 0.04;
+
+        // High-intensity overhead softbox strip (HDR > 1.0 specular kick)
+        if (v > 0.72 && u > 0.18 && u < 0.82) {
+          const soft = Math.sin(((u - 0.18) / 0.64) * Math.PI) * ((v - 0.72) / 0.28);
+          r += soft * 3.4;
+          g += soft * 3.3;
+          b += soft * 3.15;
+        }
+
+        // Warm key window at u ~ 0.25
+        const dKey = Math.hypot(u - 0.25, v - 0.54);
+        if (dKey < 0.22) {
+          const k = (1 - dKey / 0.22) ** 2;
+          r += k * 2.4;
+          g += k * 2.05;
+          b += k * 1.65;
+        }
+
+        // Cool cyan rim panel at u ~ 0.78
+        const dRim = Math.hypot(u - 0.78, v - 0.5);
+        if (dRim < 0.2) {
+          const k = (1 - dRim / 0.2) ** 2;
+          r += k * 0.85;
+          g += k * 1.9;
+          b += k * 2.8;
+        }
       }
 
       const idx = (y * width + x) * 4;
@@ -108,7 +207,7 @@ export function getProceduralStudioEnvMap(): THREE.DataTexture {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
-  cachedStudioEnvTexture = tex;
+  cachedEnvTextures.set(preset, tex);
   return tex;
 }
 

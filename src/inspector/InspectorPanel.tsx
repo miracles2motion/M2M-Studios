@@ -7,7 +7,11 @@ import {
   ArrowLeft,
   ArrowUp,
   Camera,
+  ChevronDown,
+  ChevronRight,
   Copy,
+  Eye,
+  EyeOff,
   Lock,
   Minimize2,
   Palette,
@@ -133,6 +137,7 @@ const DecalTextInput: React.FC<DecalTextInputProps> = ({ value, onCommit }) => {
 
 interface InspectorPanelProps {
   forcedSection?: 'properties' | 'look' | 'camera' | 'format';
+  proMode?: boolean;
 }
 
 const CAMERA_PRESET_ANGLES: Record<CameraAnglePreset, { pitchX: number; yawY: number; rollZ: number; zoom: number }> = {
@@ -147,10 +152,11 @@ const CAMERA_PRESET_ANGLES: Record<CameraAnglePreset, { pitchX: number; yawY: nu
   orbitSweep: { pitchX: 9, yawY: 20, rollZ: 0, zoom: 1.04 },
 };
 
-export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection }) => {
+export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, proMode = true }) => {
   const inspectorTab = useStudioStore((s) => s.inspectorTab);
   const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
   const activeTab = forcedSection ?? inspectorTab;
+  const [partTreeExpanded, setPartTreeExpanded] = useState(true);
 
   const fontFileRef = useRef<HTMLInputElement | null>(null);
   const bgPhotoRef = useRef<HTMLInputElement | null>(null);
@@ -1017,8 +1023,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                   </div>
                 </div>
 
-                {/* Phase 5: explicit motion authoring (keyframes, rigs, path motion, modifiers, morph, constraints) */}
-                <MotionSystemsSection layer={selectedLayer} beat={selectedBeat} />
+                {/* Phase 5: explicit motion authoring (keyframes, rigs, path motion, modifiers, morph, constraints) — Pro Mode only */}
+                {proMode ? (
+                  <MotionSystemsSection layer={selectedLayer} beat={selectedBeat} />
+                ) : (
+                  <div
+                    data-testid="create-mode-inspector-hint"
+                    style={{
+                      padding: '7px 9px',
+                      borderRadius: 'var(--m2m-radius-sm)',
+                      background: 'var(--m2m-bg-inset)',
+                      border: '1px solid var(--m2m-border-subtle)',
+                      fontSize: '11px',
+                      color: 'var(--m2m-text-secondary)',
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    Create Mode — focused on copy, presets &amp; part styles. Switch to <strong>Pro Mode</strong> for keyframes, shaders &amp; physics.
+                  </div>
+                )}
 
                 {/* A. CONTENT & EDITABLE WIDGET TEXT / DATA */}
                 {selectedLayer.kind === 'text' && (
@@ -1673,8 +1696,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                         <div><label className="m2m-label">Formation Progress · {Math.round(selectedLayer.formationProgress * 100)}%</label><input aria-label="Formation progress" type="range" min={0} max={1} step={0.01} value={selectedLayer.formationProgress} onChange={(e) => updateSelectedLayer('Adjusted swarm formation progress', { formationProgress: Number(e.target.value) })} style={{ width: '100%' }} /></div>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>{[0, 1].map((index) => <div key={index}><label className="m2m-label">Palette {index + 1}</label><input aria-label={`Swarm palette ${index + 1}`} type="color" value={selectedLayer.particlePalette[index] ?? selectedLayer.particlePalette[0] ?? DEFAULT_VOXEL_PARTICLE_PALETTE[0]} onChange={(e) => { const particlePalette = [...selectedLayer.particlePalette]; particlePalette[index] = e.target.value; updateSelectedLayer('Changed swarm palette', { particlePalette }); }} style={{ width: '100%', height: '30px', border: 'none', borderRadius: '6px' }} /></div>)}</div>
                       </>}
-                      {selectedLayer.assembly3d === 'ShaderStage3D' && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}>
+                      {proMode && selectedLayer.assembly3d === 'ShaderStage3D' && (
+                        <div data-testid="pro-shader-stage-section" style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}>
                           <span className="m2m-label">GLSL SHADER STAGE</span>
                           <div>
                             <label className="m2m-label">Shader Preset</label>
@@ -1696,52 +1719,157 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                           </div>
                         </div>
                       )}
-                      {selectedLayer.assembly3d === 'Group3D' && selectedLayer.parts3d && selectedLayer.parts3d.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}>
-                          <span className="m2m-label">3D ASSEMBLY PARTS ({selectedLayer.parts3d.length})</span>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto' }}>
-                            {selectedLayer.parts3d.map((part, pIdx) => (
-                              <div key={part.id} style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '6px 8px', background: 'var(--m2m-bg-panel)', borderRadius: '6px', border: '1px solid var(--m2m-border-subtle)' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                                  <span style={{ fontSize: '11px', fontWeight: 600 }}>{part.id}</span>
-                                  <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
-                                    {part.kind}{part.primitiveShape ? ` · ${part.primitiveShape}` : ''}{part.radialArray ? ` ×${part.radialArray.count}` : ''}
-                                  </span>
-                                </div>
-                                <div style={{ display: 'grid', gridTemplateColumns: '42px 1fr', gap: '8px', alignItems: 'center' }}>
-                                  <input
-                                    type="color"
-                                    aria-label={`Part ${part.id} color`}
-                                    value={part.primitiveColor ?? DEFAULT_FACE_DECAL_COLOR}
-                                    onChange={(e) => {
-                                      const nextParts = selectedLayer.parts3d!.map((p, i) => (i === pIdx ? { ...p, primitiveColor: e.target.value } : p));
-                                      updateSelectedLayer(`Changed ${part.id} color`, { parts3d: nextParts });
+                      {(selectedLayer.assembly3d === 'Group3D' || (selectedLayer.parts3d && selectedLayer.parts3d.length > 0)) && selectedLayer.parts3d && selectedLayer.parts3d.length > 0 && (
+                        <div
+                          data-testid="part-tree-inspector"
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '6px',
+                            padding: '9px',
+                            background: 'var(--m2m-bg-inset)',
+                            borderRadius: 'var(--m2m-radius-sm)',
+                            border: '1px solid var(--m2m-border-subtle)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="m2m-btn m2m-btn-ghost"
+                            aria-expanded={partTreeExpanded}
+                            onClick={() => setPartTreeExpanded((prev) => !prev)}
+                            style={{
+                              width: '100%',
+                              justifyContent: 'space-between',
+                              padding: '2px 0',
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              letterSpacing: '0.05em',
+                            }}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                              {partTreeExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                              3D PART TREE ({selectedLayer.parts3d.length})
+                            </span>
+                            <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
+                              {partTreeExpanded ? 'HIDE' : 'EXPAND'}
+                            </span>
+                          </button>
+                          {partTreeExpanded && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '260px', overflowY: 'auto' }}>
+                              {selectedLayer.parts3d.map((part, pIdx) => {
+                                const partOpacity = part.opacity ?? 1;
+                                const isVisible = partOpacity > 0.001;
+                                return (
+                                  <div
+                                    key={part.id}
+                                    data-testid={`part-tree-row-${part.id}`}
+                                    style={{
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: '5px',
+                                      padding: '6px 8px',
+                                      marginLeft: part.parentPartId ? '12px' : 0,
+                                      background: 'var(--m2m-bg-panel)',
+                                      borderRadius: '6px',
+                                      border: '1px solid var(--m2m-border-subtle)',
+                                      opacity: isVisible ? 1 : 0.58,
                                     }}
-                                    style={{ width: '100%', height: '24px', border: 'none', borderRadius: '4px' }}
-                                  />
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                    <span style={{ fontSize: '10px', color: 'var(--m2m-text-secondary)' }}>
-                                      Glow {(part.emissiveIntensity ?? 0).toFixed(2)}
-                                      {part.oscillate ? ` · Oscillate ${part.oscillate.speed ?? 1}Hz` : ''}
-                                      {part.spinSpeed ? ' · Spin' : ''}
-                                    </span>
-                                    <input
-                                      type="range"
-                                      min={0}
-                                      max={2}
-                                      step={0.05}
-                                      value={part.emissiveIntensity ?? 0}
-                                      onChange={(e) => {
-                                        const nextParts = selectedLayer.parts3d!.map((p, i) => (i === pIdx ? { ...p, emissiveIntensity: Number(e.target.value) } : p));
-                                        updateSelectedLayer(`Adjusted ${part.id} glow`, { parts3d: nextParts });
-                                      }}
-                                      style={{ width: '100%' }}
-                                    />
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+                                        <span style={{ fontSize: '11px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                          {part.parentPartId ? `↳ ${part.id}` : part.id}
+                                        </span>
+                                        {part.oscillate && (
+                                          <span
+                                            className="m2m-badge m2m-mono"
+                                            style={{ fontSize: '9px', padding: '1px 5px', color: 'var(--m2m-text-brand)' }}
+                                          >
+                                            Oscillate {part.oscillate.speed ?? 1}Hz
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                                        <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
+                                          {part.kind ?? 'Primitive3D'}{part.primitiveShape ? ` · ${part.primitiveShape}` : ''}{part.radialArray ? ` ×${part.radialArray.count}` : ''}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="m2m-icon-btn"
+                                          aria-label={`${isVisible ? 'Hide' : 'Show'} part ${part.id}`}
+                                          title={isVisible ? 'Hide part' : 'Show part'}
+                                          onClick={() => {
+                                            const nextParts = selectedLayer.parts3d!.map((p, i) =>
+                                              i === pIdx ? { ...p, opacity: isVisible ? 0 : 1 } : p
+                                            );
+                                            updateSelectedLayer(`${isVisible ? 'Hid' : 'Showed'} 3D part ${part.id}`, { parts3d: nextParts });
+                                          }}
+                                          style={{ width: '22px', height: '22px' }}
+                                        >
+                                          {isVisible ? <Eye size={12} /> : <EyeOff size={12} />}
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '38px 1fr', gap: '8px', alignItems: 'center' }}>
+                                      <input
+                                        type="color"
+                                        aria-label={`Part ${part.id} color`}
+                                        value={part.primitiveColor ?? DEFAULT_FACE_DECAL_COLOR}
+                                        onChange={(e) => {
+                                          const nextParts = selectedLayer.parts3d!.map((p, i) => (i === pIdx ? { ...p, primitiveColor: e.target.value } : p));
+                                          updateSelectedLayer(`Changed ${part.id} color`, { parts3d: nextParts });
+                                        }}
+                                        style={{ width: '100%', height: '24px', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                                      />
+                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--m2m-text-secondary)' }}>
+                                          <span>Opacity</span>
+                                          <span className="m2m-mono">{Math.round(partOpacity * 100)}%</span>
+                                        </div>
+                                        <input
+                                          type="range"
+                                          aria-label={`Part ${part.id} opacity`}
+                                          min={0}
+                                          max={1}
+                                          step={0.05}
+                                          value={partOpacity}
+                                          onChange={(e) => {
+                                            const nextParts = selectedLayer.parts3d!.map((p, i) => (i === pIdx ? { ...p, opacity: Number(e.target.value) } : p));
+                                            updateSelectedLayer(`Adjusted ${part.id} opacity`, { parts3d: nextParts });
+                                          }}
+                                          style={{ width: '100%' }}
+                                        />
+                                        {proMode && (
+                                          <>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--m2m-text-secondary)' }}>
+                                              <span>
+                                                Glow
+                                                {part.spinSpeed ? ' · Spin' : ''}
+                                              </span>
+                                              <span className="m2m-mono">{(part.emissiveIntensity ?? 0).toFixed(2)}</span>
+                                            </div>
+                                            <input
+                                              type="range"
+                                              aria-label={`Part ${part.id} glow`}
+                                              min={0}
+                                              max={2}
+                                              step={0.05}
+                                              value={part.emissiveIntensity ?? 0}
+                                              onChange={(e) => {
+                                                const nextParts = selectedLayer.parts3d!.map((p, i) => (i === pIdx ? { ...p, emissiveIntensity: Number(e.target.value) } : p));
+                                                updateSelectedLayer(`Adjusted ${part.id} glow`, { parts3d: nextParts });
+                                              }}
+                                              style={{ width: '100%' }}
+                                            />
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
                                   </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                     </>}
@@ -1780,6 +1908,160 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
                     </label>
                   </div>
                 )}
+
+                {selectedLayer.kind === 'rig_anchor' && (() => {
+                  const rigChildren = selectedBeat.layers.filter(
+                    (l) => l.kind === 'rig_part' || l.kind === 'rig_joint'
+                  );
+                  return (
+                    <div
+                      data-testid="part-tree-inspector"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                        padding: '9px',
+                        background: 'var(--m2m-bg-inset)',
+                        borderRadius: 'var(--m2m-radius-sm)',
+                        border: '1px solid var(--m2m-border-subtle)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="m2m-btn m2m-btn-ghost"
+                        aria-expanded={partTreeExpanded}
+                        onClick={() => setPartTreeExpanded((prev) => !prev)}
+                        style={{
+                          width: '100%',
+                          justifyContent: 'space-between',
+                          padding: '2px 0',
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          letterSpacing: '0.05em',
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                          {partTreeExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                          RIG PART TREE ({rigChildren.length})
+                        </span>
+                        <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
+                          {selectedLayer.rig?.rigId ?? 'RIG'}
+                        </span>
+                      </button>
+                      {partTreeExpanded && rigChildren.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', maxHeight: '240px', overflowY: 'auto' }}>
+                          {rigChildren.map((child) => {
+                            const isVisible = child.opacity > 0.001;
+                            return (
+                              <div
+                                key={child.id}
+                                data-testid={`part-tree-row-${child.id}`}
+                                style={{
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '4px',
+                                  padding: '6px 8px',
+                                  background: 'var(--m2m-bg-panel)',
+                                  borderRadius: '6px',
+                                  border: '1px solid var(--m2m-border-subtle)',
+                                  opacity: isVisible ? 1 : 0.58,
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                  <button
+                                    type="button"
+                                    className="m2m-btn m2m-btn-ghost"
+                                    onClick={() => selectLayer(child.id)}
+                                    style={{ padding: 0, fontSize: '11px', fontWeight: 600 }}
+                                  >
+                                    {child.rigPartId ?? child.rigJointId ?? child.name}
+                                  </button>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                    <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
+                                      {child.kind}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="m2m-icon-btn"
+                                      aria-label={`${isVisible ? 'Hide' : 'Show'} rig part ${child.name}`}
+                                      onClick={() =>
+                                        mutateDoc('toggle_rig_part_vis', `${isVisible ? 'Hid' : 'Showed'} rig part ${child.name}`, (d) => ({
+                                          ...d,
+                                          beats: d.beats.map((b) =>
+                                            b.id !== selectedBeat.id
+                                              ? b
+                                              : {
+                                                  ...b,
+                                                  layers: b.layers.map((l) =>
+                                                    l.id === child.id ? { ...l, opacity: isVisible ? 0 : 1 } : l
+                                                  ),
+                                                }
+                                          ),
+                                        }))
+                                      }
+                                      style={{ width: '22px', height: '22px' }}
+                                    >
+                                      {isVisible ? <Eye size={12} /> : <EyeOff size={12} />}
+                                    </button>
+                                  </div>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '38px 1fr', gap: '8px', alignItems: 'center' }}>
+                                  <input
+                                    type="color"
+                                    aria-label={`Rig part ${child.name} color`}
+                                    value={child.customColor || doc.brandKit.accent}
+                                    onChange={(e) =>
+                                      mutateDoc('change_rig_part_color', `Changed ${child.name} color`, (d) => ({
+                                        ...d,
+                                        beats: d.beats.map((b) =>
+                                          b.id !== selectedBeat.id
+                                            ? b
+                                            : {
+                                                ...b,
+                                                layers: b.layers.map((l) =>
+                                                  l.id === child.id
+                                                    ? { ...l, colorTone: 'custom', customColor: e.target.value }
+                                                    : l
+                                                ),
+                                              }
+                                        ),
+                                      }))
+                                    }
+                                    style={{ width: '100%', height: '22px', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                                  />
+                                  <input
+                                    type="range"
+                                    aria-label={`Rig part ${child.name} opacity`}
+                                    min={0}
+                                    max={1}
+                                    step={0.05}
+                                    value={child.opacity}
+                                    onChange={(e) =>
+                                      mutateDoc('change_rig_part_opacity', `Adjusted ${child.name} opacity`, (d) => ({
+                                        ...d,
+                                        beats: d.beats.map((b) =>
+                                          b.id !== selectedBeat.id
+                                            ? b
+                                            : {
+                                                ...b,
+                                                layers: b.layers.map((l) =>
+                                                  l.id === child.id ? { ...l, opacity: Number(e.target.value) } : l
+                                                ),
+                                              }
+                                        ),
+                                      }))
+                                    }
+                                    style={{ width: '100%' }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* B. COLOR, OPACITY & APPEARANCE */}
                 <span className="m2m-label" style={{ marginTop: '2px' }}>
@@ -2721,121 +3003,170 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               )}
             </div>
 
-            <span className="m2m-label" style={{ marginTop: '4px' }}>
-              3D LIGHTING RIG & SILHOUETTE SHUTTER FLASH
-            </span>
-            <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: '8px', alignItems: 'end' }}>
-              <div>
-                <label className="m2m-label">Studio Lighting Rig</label>
-                <select
-                  className="m2m-select"
-                  value={doc.background.lightingRig}
-                  onChange={(e) =>
-                    mutateDoc('change_lighting_rig', `Switched 3D lighting rig to ${e.target.value}`, (d) => ({
-                      ...d,
-                      background: { ...d.background, lightingRig: e.target.value as LightingRig },
-                    }))
-                  }
-                >
-                  {lightingRigSchema.options.map((rig) => (
-                    <option key={rig} value={rig}>
-                      {rig === 'softboxCyclorama' ? 'Softbox Cyclorama' : 'Macro Hardware Key-Light'}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                  <span style={{ color: 'var(--m2m-text-secondary)' }}>Shutter Flash @</span>
-                  <span className="m2m-mono">
-                    {Math.round((doc.background.silhouetteFlashAtPct ?? 0) * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={0.9}
-                  step={0.05}
-                  value={doc.background.silhouetteFlashAtPct ?? 0}
-                  onChange={(e) =>
-                    mutateDoc('change_silhouette_flash', 'Adjusted 1-frame negative silhouette flash timing', (d) => ({
-                      ...d,
-                      background: { ...d.background, silhouetteFlashAtPct: Number(e.target.value) },
-                    }))
-                  }
-                  style={{ width: '100%' }}
-                />
-              </div>
-            </div>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={doc.background.flatSilhouetteMode}
+            <div
+              style={{
+                padding: '9px 10px',
+                borderRadius: 'var(--m2m-radius-sm)',
+                background: 'var(--m2m-bg-inset)',
+                border: '1px solid var(--m2m-border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '5px',
+                marginTop: '4px',
+              }}
+            >
+              <label className="m2m-label" htmlFor="m2m-reflection-env-select">
+                3D REFLECTION ENVIRONMENT (IBL)
+              </label>
+              <select
+                id="m2m-reflection-env-select"
+                data-testid="reflection-env-select"
+                className="m2m-select"
+                value={doc.background.reflectionEnv ?? 'studio'}
                 onChange={(e) =>
-                  mutateDoc('toggle_flat_silhouette', 'Toggled iPod Flat Silhouette mode', (d) => ({
-                    ...d,
-                    background: { ...d.background, flatSilhouetteMode: e.target.checked },
-                  }))
+                  mutateDoc(
+                    'change_reflection_env',
+                    `Set 3D reflection environment to ${e.target.value}`,
+                    (d) => ({
+                      ...d,
+                      background: {
+                        ...d.background,
+                        reflectionEnv: e.target.value as 'studio' | 'city' | 'sunset' | 'neon' | 'none',
+                      },
+                    })
+                  )
                 }
-              />
-              iPod Flat Silhouette Mode (Pure White Hardware Hull on Obsidian Ground)
-            </label>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
-              <div>
-                <label className="m2m-label">3D Ground Floor Mode</label>
-                <select
-                  className="m2m-select"
-                  value={doc.background.floorMode ?? 'auto'}
-                  onChange={(e) => {
-                    const fm = e.target.value as 'auto' | 'none' | 'shadowCatcher' | 'reflectiveStudio';
-                    mutateDoc('change_floor_mode', `Set 3D floorMode to ${fm}`, (d) => ({
-                      ...d,
-                      background: {
-                        ...d.background,
-                        floorMode: fm,
-                        floorReflection: fm === 'reflectiveStudio' ? true : fm === 'none' || fm === 'shadowCatcher' ? false : d.background.floorReflection,
-                      },
-                    }));
-                  }}
-                >
-                  <option value="auto">Auto</option>
-                  <option value="shadowCatcher">Shadow Catcher (Seamless)</option>
-                  <option value="reflectiveStudio">Reflective Studio Horizon</option>
-                  <option value="none">None (No Floor Shadow)</option>
-                </select>
-              </div>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                  <span style={{ color: 'var(--m2m-text-secondary)' }}>3D Bloom</span>
-                  <span className="m2m-mono">{Math.round((doc.background.postFx?.bloom ?? 0) * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={doc.background.postFx?.bloom ?? 0}
-                  onChange={(e) =>
-                    mutateDoc('change_postfx_bloom', 'Adjusted 3D bloom', (d) => ({
-                      ...d,
-                      background: {
-                        ...d.background,
-                        postFx: {
-                          vignette: d.background.postFx?.vignette ?? 0,
-                          grain: d.background.postFx?.grain ?? 0,
-                          ssao: d.background.postFx?.ssao ?? 0,
-                          bloom: Number(e.target.value),
-                        },
-                      },
-                    }))
-                  }
-                  style={{ width: '100%' }}
-                />
-              </div>
+              >
+                <option value="studio">Softbox Studio (Default)</option>
+                <option value="city">City Glass &amp; Sky</option>
+                <option value="sunset">Golden Sunset Horizon</option>
+                <option value="neon">Cyber Neon Rim</option>
+                <option value="none">None (No IBL Reflections)</option>
+              </select>
+              <span style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)' }}>
+                Decoupled from the 2D stage background — drives metallic &amp; glass 3D reflections.
+              </span>
             </div>
+
+            {proMode && (
+              <div data-testid="pro-lighting-rig-section" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <span className="m2m-label" style={{ marginTop: '4px' }}>
+                  3D LIGHTING RIG &amp; SILHOUETTE SHUTTER FLASH
+                </span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: '8px', alignItems: 'end' }}>
+                  <div>
+                    <label className="m2m-label">Studio Lighting Rig</label>
+                    <select
+                      className="m2m-select"
+                      value={doc.background.lightingRig}
+                      onChange={(e) =>
+                        mutateDoc('change_lighting_rig', `Switched 3D lighting rig to ${e.target.value}`, (d) => ({
+                          ...d,
+                          background: { ...d.background, lightingRig: e.target.value as LightingRig },
+                        }))
+                      }
+                    >
+                      {lightingRigSchema.options.map((rig) => (
+                        <option key={rig} value={rig}>
+                          {rig === 'softboxCyclorama' ? 'Softbox Cyclorama' : 'Macro Hardware Key-Light'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>Shutter Flash @</span>
+                      <span className="m2m-mono">
+                        {Math.round((doc.background.silhouetteFlashAtPct ?? 0) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={0.9}
+                      step={0.05}
+                      value={doc.background.silhouetteFlashAtPct ?? 0}
+                      onChange={(e) =>
+                        mutateDoc('change_silhouette_flash', 'Adjusted 1-frame negative silhouette flash timing', (d) => ({
+                          ...d,
+                          background: { ...d.background, silhouetteFlashAtPct: Number(e.target.value) },
+                        }))
+                      }
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={doc.background.flatSilhouetteMode}
+                    onChange={(e) =>
+                      mutateDoc('toggle_flat_silhouette', 'Toggled iPod Flat Silhouette mode', (d) => ({
+                        ...d,
+                        background: { ...d.background, flatSilhouetteMode: e.target.checked },
+                      }))
+                    }
+                  />
+                  iPod Flat Silhouette Mode (Pure White Hardware Hull on Obsidian Ground)
+                </label>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+                  <div>
+                    <label className="m2m-label">3D Ground Floor Mode</label>
+                    <select
+                      className="m2m-select"
+                      value={doc.background.floorMode ?? 'auto'}
+                      onChange={(e) => {
+                        const fm = e.target.value as 'auto' | 'none' | 'shadowCatcher' | 'reflectiveStudio';
+                        mutateDoc('change_floor_mode', `Set 3D floorMode to ${fm}`, (d) => ({
+                          ...d,
+                          background: {
+                            ...d.background,
+                            floorMode: fm,
+                            floorReflection: fm === 'reflectiveStudio' ? true : fm === 'none' || fm === 'shadowCatcher' ? false : d.background.floorReflection,
+                          },
+                        }));
+                      }}
+                    >
+                      <option value="auto">Auto</option>
+                      <option value="shadowCatcher">Shadow Catcher (Seamless)</option>
+                      <option value="reflectiveStudio">Reflective Studio Horizon</option>
+                      <option value="none">None (No Floor Shadow)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                      <span style={{ color: 'var(--m2m-text-secondary)' }}>3D Bloom</span>
+                      <span className="m2m-mono">{Math.round((doc.background.postFx?.bloom ?? 0) * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.02}
+                      value={doc.background.postFx?.bloom ?? 0}
+                      onChange={(e) =>
+                        mutateDoc('change_postfx_bloom', 'Adjusted 3D bloom', (d) => ({
+                          ...d,
+                          background: {
+                            ...d.background,
+                            postFx: {
+                              vignette: d.background.postFx?.vignette ?? 0,
+                              grain: d.background.postFx?.grain ?? 0,
+                              ssao: d.background.postFx?.ssao ?? 0,
+                              bloom: Number(e.target.value),
+                            },
+                          },
+                        }))
+                      }
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <span className="m2m-label" style={{ marginTop: '4px' }}>
               YOUR BRAND PALETTE & WATERMARK
@@ -2878,7 +3209,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection })
               <div>
                 <div style={{ fontWeight: 600 }}>M2 Corner Watermark</div>
                 <div style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)' }}>
-                  Included on Free tier · Pro plan unlock ready
+                  Studio Corner Badge — Toggle or swap with your Brand Kit logo
                 </div>
               </div>
               <select

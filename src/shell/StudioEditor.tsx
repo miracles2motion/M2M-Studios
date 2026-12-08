@@ -107,6 +107,28 @@ function useStudioViewportMode(): StudioViewportMode {
   return mode;
 }
 
+export const PRO_MODE_STORAGE_KEY = 'm2m:studio-pro-mode';
+
+export function readStoredProMode(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(PRO_MODE_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function writeStoredProMode(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PRO_MODE_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore storage quota / private-mode errors
+  }
+}
+
 export const StudioEditor: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -159,7 +181,7 @@ export const StudioEditor: React.FC = () => {
 
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
-  const [proMode, setProMode] = useState(true);
+  const [proMode, setProMode] = useState<boolean>(() => readStoredProMode());
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
 
   useEffect(() => {
@@ -260,7 +282,7 @@ export const StudioEditor: React.FC = () => {
      ======================================================================== */
   if (viewportMode === 'desktop') {
     return (
-      <div className="m2m-desktop-studio">
+      <div className="m2m-desktop-studio" data-pro-mode={proMode}>
         <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <button
@@ -314,7 +336,7 @@ export const StudioEditor: React.FC = () => {
               <span>{activeSkill ? activeSkill.name : 'Taste Skill'}</span>
             </button>
 
-            {qaReport && (
+            {proMode && qaReport && (
               <span
                 className="m2m-badge m2m-mono"
                 style={{
@@ -330,15 +352,19 @@ export const StudioEditor: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexShrink: 0 }}>
             <button
               type="button"
+              data-testid="pro-mode-toggle"
+              aria-pressed={proMode}
               className={`m2m-btn ${proMode ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
               style={{ padding: '5px 8px', fontSize: '11px' }}
               onClick={() => {
                 const next = !proMode;
                 setProMode(next);
-                setTimelineCollapsed(!next);
-                if (!next) setDesktopLeftTab('add');
+                writeStoredProMode(next);
+                if (!next && desktopLeftTab === 'characters') {
+                  setDesktopLeftTab('add');
+                }
               }}
-              title={proMode ? 'Pro Mode (Full Timeline & Inspector) — click for Calm Create Mode' : 'Create Mode (Calm Canvas Focus) — click for Full Pro Mode'}
+              title={proMode ? 'Pro Mode (Full Dope Sheet, Shaders, Keyframes & Rigs) — click for Calm Create Mode' : 'Create Mode (Presets, Slots & Taste Focus) — click for Full Pro Mode'}
             >
               {proMode ? 'Pro Mode' : 'Create Mode'}
             </button>
@@ -489,7 +515,7 @@ export const StudioEditor: React.FC = () => {
                   { id: 'camera' as const, label: 'Camera', icon: <Camera size={12} /> },
                   { id: 'format' as const, label: 'Audio', icon: <Film size={12} /> },
                   { id: 'director' as const, label: 'AI', icon: <Bot size={12} /> },
-                  { id: 'characters' as const, label: 'Rigs', icon: <Bone size={12} /> },
+                  ...(proMode ? [{ id: 'characters' as const, label: 'Rigs', icon: <Bone size={12} /> }] : []),
                 ]).map((tab) => {
                   const active = desktopLeftTab === tab.id;
                   return (
@@ -536,7 +562,7 @@ export const StudioEditor: React.FC = () => {
               {desktopLeftTab === 'placeholders' && <PlaceholdersPanel />}
               {desktopLeftTab === 'assets' && <div style={{ padding: '10px', overflowY: 'auto', flex: 1 }}><ProjectAssetsPanel /></div>}
               {(desktopLeftTab === 'properties' || desktopLeftTab === 'look' || desktopLeftTab === 'camera' || desktopLeftTab === 'format') && (
-                <InspectorPanel forcedSection={desktopLeftTab} />
+                <InspectorPanel forcedSection={desktopLeftTab} proMode={proMode} />
               )}
               {desktopLeftTab === 'characters' && <CharactersPanel />}
               <div
@@ -554,7 +580,7 @@ export const StudioEditor: React.FC = () => {
 
           {/* Column 2: Vertical Timeline & Beat Tools */}
           <section className="m2m-zone-timeline-col" aria-label="Timeline Column">
-            <TimelineDock layout="vertical" />
+            <TimelineDock layout="vertical" compact={!proMode} />
           </section>
 
           {/* Column 3: Full-Height Dynamic Stage Canvas */}
@@ -753,7 +779,7 @@ export const StudioEditor: React.FC = () => {
 
         {/* Full-Width Auto-Scrolling Timeline Strip */}
         <section className="m2m-zone-timeline">
-          <TimelineDock />
+          <TimelineDock compact={!proMode} />
         </section>
 
         {/* spacious 50/50 Dual Bottom Pro Docks (~490px each -> zero clipped buttons or tabs!) */}
@@ -848,7 +874,7 @@ export const StudioEditor: React.FC = () => {
           </aside>
 
           <aside className="m2m-zone-inspector" style={{ minHeight: 0 }}>
-            <InspectorPanel />
+            <InspectorPanel proMode={proMode} />
           </aside>
         </div>
 
@@ -1021,7 +1047,7 @@ export const StudioEditor: React.FC = () => {
               {mobileActiveTab === 'add' && <ComponentPalette />}
               {mobileActiveTab === 'placeholders' && <PlaceholdersPanel />}
               {mobileActiveTab === 'assets' && <ProjectAssetsPanel />}
-              {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" />}
+              {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" proMode={proMode} />}
               {mobileActiveTab === 'beats' && <TimelineDock compact />}
               <div
                 style={{
@@ -1034,9 +1060,9 @@ export const StudioEditor: React.FC = () => {
                 <AgentRailPanel />
               </div>
               {mobileActiveTab === 'characters' && <CharactersPanel />}
-              {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" />}
-              {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" />}
-              {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" />}
+              {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" proMode={proMode} />}
+              {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" proMode={proMode} />}
+              {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" proMode={proMode} />}
             </div>
           </section>
         </div>
@@ -1346,7 +1372,7 @@ export const StudioEditor: React.FC = () => {
           {mobileActiveTab === 'add' && <ComponentPalette />}
           {mobileActiveTab === 'placeholders' && <PlaceholdersPanel />}
           {mobileActiveTab === 'assets' && <ProjectAssetsPanel />}
-          {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" />}
+          {mobileActiveTab === 'properties' && <InspectorPanel forcedSection="properties" proMode={proMode} />}
           {mobileActiveTab === 'beats' && <TimelineDock compact />}
           <div
             style={{
@@ -1363,9 +1389,9 @@ export const StudioEditor: React.FC = () => {
               <CharactersPanel />
             </div>
           )}
-          {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" />}
-          {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" />}
-          {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" />}
+          {mobileActiveTab === 'look' && <InspectorPanel forcedSection="look" proMode={proMode} />}
+          {mobileActiveTab === 'camera' && <InspectorPanel forcedSection="camera" proMode={proMode} />}
+          {mobileActiveTab === 'format' && <InspectorPanel forcedSection="format" proMode={proMode} />}
         </div>
       </section>
       </div>

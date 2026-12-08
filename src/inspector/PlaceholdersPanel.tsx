@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Image as ImageIcon, Link2, RotateCcw, Upload, Video } from 'lucide-react';
+import { Image as ImageIcon, Link2, RefreshCw, RotateCcw, Upload, Video } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { inferMediaKindFromUrl, isValidMediaUrl, probeMediaUrlCors } from '../media/mediaUrlLoader';
 import { loadMediaFileForStudio } from '../media/mediaFileLoader';
@@ -14,35 +14,64 @@ export interface PlaceholderSlot {
   beatLabel: string;
   label: string;
   layer: StageLayer;
+  mediaSrc: string;
   isFilled: boolean;
+  isReplaceableSlot: boolean;
+  statusLabel: 'Slot Ready' | 'Filled · Replaceable';
+}
+
+function resolveLayerMediaSrc(layer: StageLayer): string {
+  const legacyDataUrl = (layer as StageLayer & { mediaDataUrl?: string }).mediaDataUrl;
+  return layer.mediaUrl || legacyDataUrl || '';
+}
+
+export function isSmartReplaceableSlot(layer: StageLayer): boolean {
+  if (layer.kind !== 'media') return false;
+  if (layer.isReplaceableSlot === true) return true;
+  if (layer.isReplaceableSlot === false) return false;
+  return (
+    layer.mediaKind === 'placeholder' ||
+    Boolean(layer.placeholderLabel && layer.placeholderLabel.trim().length > 0)
+  );
+}
+
+function buildSlotRecord(
+  layer: StageLayer,
+  beatId: string | null,
+  beatLabel: string,
+  fallbackLabel: string,
+): PlaceholderSlot {
+  const mediaSrc = resolveLayerMediaSrc(layer);
+  const isFilled = Boolean(mediaSrc && layer.mediaKind !== 'placeholder');
+  const isReplaceable =
+    layer.isReplaceableSlot === true ||
+    (layer.isReplaceableSlot !== false &&
+      Boolean(layer.placeholderLabel && layer.placeholderLabel.trim().length > 0));
+  return {
+    layerId: layer.id,
+    beatId,
+    beatLabel,
+    label: (layer.placeholderLabel && layer.placeholderLabel.trim()) || layer.name || fallbackLabel,
+    layer,
+    mediaSrc,
+    isFilled,
+    isReplaceableSlot: isReplaceable,
+    statusLabel: isFilled ? 'Filled · Replaceable' : 'Slot Ready',
+  };
 }
 
 export function collectPlaceholderSlots(doc: MotionDoc): PlaceholderSlot[] {
   const slots: PlaceholderSlot[] = [];
   doc.beats.forEach((beat, idx) => {
     for (const layer of beat.layers) {
-      if (layer.kind === 'media') {
-        slots.push({
-          layerId: layer.id,
-          beatId: beat.id,
-          beatLabel: `Beat ${idx + 1}`,
-          label: layer.placeholderLabel || layer.name || 'Media Slot',
-          layer,
-          isFilled: Boolean(layer.mediaUrl && layer.mediaKind !== 'placeholder'),
-        });
+      if (isSmartReplaceableSlot(layer)) {
+        slots.push(buildSlotRecord(layer, beat.id, `Beat ${idx + 1}`, 'Media Slot'));
       }
     }
   });
   for (const gLayer of doc.globalLayers ?? []) {
-    if (gLayer.kind === 'media') {
-      slots.push({
-        layerId: gLayer.id,
-        beatId: null,
-        beatLabel: 'Global',
-        label: gLayer.placeholderLabel || gLayer.name || 'Global Media Slot',
-        layer: gLayer,
-        isFilled: Boolean(gLayer.mediaUrl && gLayer.mediaKind !== 'placeholder'),
-      });
+    if (isSmartReplaceableSlot(gLayer)) {
+      slots.push(buildSlotRecord(gLayer, null, 'Global', 'Global Media Slot'));
     }
   }
   return slots;
@@ -71,6 +100,23 @@ export const PlaceholdersPanel: React.FC = () => {
   const fileInputsRef = useRef<Record<string, HTMLInputElement | null>>({});
 
   const slots = useMemo(() => (activeProject ? collectPlaceholderSlots(activeProject.doc) : []), [activeProject]);
+  const unmarkedMediaLayers = useMemo(() => {
+    if (!activeProject) return [];
+    const out: Array<{ layer: StageLayer; beatId: string | null; beatLabel: string }> = [];
+    activeProject.doc.beats.forEach((beat, idx) => {
+      for (const layer of beat.layers) {
+        if (layer.kind === 'media' && !isSmartReplaceableSlot(layer)) {
+          out.push({ layer, beatId: beat.id, beatLabel: `Beat ${idx + 1}` });
+        }
+      }
+    });
+    for (const gLayer of activeProject.doc.globalLayers ?? []) {
+      if (gLayer.kind === 'media' && !isSmartReplaceableSlot(gLayer)) {
+        out.push({ layer: gLayer, beatId: null, beatLabel: 'Global' });
+      }
+    }
+    return out;
+  }, [activeProject]);
   const library = useMemo(
     () => (activeProject ? parseAssetLibrary(activeProject.assetLibrary) : { version: 1, assets: [] }),
     [activeProject],
@@ -95,6 +141,7 @@ export const PlaceholdersPanel: React.FC = () => {
       patchSlot(slot, {
         mediaKind: loaded.kind,
         mediaUrl: loaded.url,
+        isReplaceableSlot: true,
         name: loaded.name.slice(0, 32),
       });
       if (!loaded.isObjectUrl && loaded.kind !== 'video') {
@@ -122,7 +169,7 @@ export const PlaceholdersPanel: React.FC = () => {
     const raw = (urlDrafts[slot.layerId] ?? '').trim();
     if (!isValidMediaUrl(raw)) return;
     const kind = inferMediaKindFromUrl(raw);
-    patchSlot(slot, { mediaKind: kind, mediaUrl: raw });
+    patchSlot(slot, { mediaKind: kind, mediaUrl: raw, isReplaceableSlot: true });
     const status = await probeMediaUrlCors(raw);
     setCorsStatus((prev) => ({ ...prev, [slot.layerId]: status }));
   };
@@ -130,7 +177,7 @@ export const PlaceholdersPanel: React.FC = () => {
   return (
     <div style={{ padding: '10px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-        <strong style={{ fontSize: '12px' }}>Placeholders ({slots.length})</strong>
+        <strong style={{ fontSize: '12px' }}>Media Slots ({slots.length})</strong>
         <button
           type="button"
           className="m2m-btn m2m-btn-primary"
@@ -141,6 +188,7 @@ export const PlaceholdersPanel: React.FC = () => {
               name: 'Media Placeholder',
               mediaKind: 'placeholder',
               placeholderLabel: `Media ${slots.length + 1}`,
+              isReplaceableSlot: true,
               mediaShape: 'rounded',
               mediaCornerRadius: 18,
               mediaFit: 'cover',
@@ -193,9 +241,38 @@ export const PlaceholdersPanel: React.FC = () => {
                 <span style={{ fontSize: '12px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {slot.label}
                 </span>
-                <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
+                <span className="m2m-badge m2m-mono" style={{ fontSize: '10px', flexShrink: 0 }}>
                   {slot.beatLabel} · {slot.layer.mediaShape ?? 'rounded'}
                 </span>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                <span
+                  data-testid={`slot-status-${slot.layerId}`}
+                  className="m2m-badge"
+                  style={{
+                    fontSize: '10px',
+                    color: slot.isFilled ? 'var(--m2m-accent)' : 'var(--m2m-text-secondary)',
+                    borderColor: slot.isFilled ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)',
+                  }}
+                >
+                  {slot.statusLabel}
+                </span>
+                <label
+                  className="m2m-check"
+                  style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)', cursor: 'pointer' }}
+                  onClick={(e) => e.stopPropagation()}
+                  title="Keep this media layer listed as a replaceable slot"
+                >
+                  <input
+                    type="checkbox"
+                    checked={slot.isReplaceableSlot}
+                    onChange={(e) => {
+                      patchSlot(slot, { isReplaceableSlot: e.target.checked });
+                    }}
+                  />
+                  Replaceable Slot
+                </label>
               </div>
 
               <div
@@ -230,10 +307,10 @@ export const PlaceholdersPanel: React.FC = () => {
                     justifyContent: 'center',
                   }}
                 >
-                  {slot.isFilled && slot.layer.mediaUrl ? (
+                  {slot.isFilled && slot.mediaSrc ? (
                     slot.layer.mediaKind === 'video' ? (
                       <video
-                        src={slot.layer.mediaUrl}
+                        src={slot.mediaSrc}
                         muted
                         playsInline
                         draggable={false}
@@ -247,7 +324,7 @@ export const PlaceholdersPanel: React.FC = () => {
                       />
                     ) : (
                       <img
-                        src={slot.layer.mediaUrl}
+                        src={slot.mediaSrc}
                         alt={slot.label}
                         draggable={false}
                         style={{
@@ -282,14 +359,22 @@ export const PlaceholdersPanel: React.FC = () => {
                 />
                 <button
                   type="button"
-                  className="m2m-btn"
+                  className={slot.isFilled ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'}
                   style={{ flex: 1, fontSize: '11px', padding: '5px 8px' }}
                   onClick={(e) => {
                     e.stopPropagation();
                     fileInputsRef.current[slot.layerId]?.click();
                   }}
                 >
-                  <Upload size={12} /> Upload Media
+                  {slot.isFilled ? (
+                    <>
+                      <RefreshCw size={12} /> Replace Media
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={12} /> Upload Media
+                    </>
+                  )}
                 </button>
                 {slot.isFilled && (
                   <button
@@ -369,6 +454,56 @@ export const PlaceholdersPanel: React.FC = () => {
             </div>
           );
         })
+      )}
+
+      {unmarkedMediaLayers.length > 0 && (
+        <div
+          style={{
+            marginTop: '4px',
+            padding: '8px',
+            borderRadius: 'var(--m2m-radius-md)',
+            border: '1px solid var(--m2m-border-subtle)',
+            background: 'var(--m2m-bg-inset)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+          }}
+        >
+          <span className="m2m-label" style={{ margin: 0 }}>
+            OTHER MEDIA LAYERS ({unmarkedMediaLayers.length})
+          </span>
+          {unmarkedMediaLayers.map((entry) => (
+            <div
+              key={entry.layer.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '6px',
+                fontSize: '11px',
+              }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {entry.beatLabel} · {entry.layer.name}
+              </span>
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ fontSize: '10.5px', padding: '3px 7px', flexShrink: 0 }}
+                onClick={() => {
+                  if (entry.beatId) selectBeat(entry.beatId);
+                  selectLayer(entry.layer.id, { preserveTab: true });
+                  patchLayerById(entry.beatId, entry.layer.id, 'Marked media layer as replaceable slot', {
+                    isReplaceableSlot: true,
+                    placeholderLabel: entry.layer.placeholderLabel || entry.layer.name || 'Media Slot',
+                  });
+                }}
+              >
+                Mark as Slot
+              </button>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

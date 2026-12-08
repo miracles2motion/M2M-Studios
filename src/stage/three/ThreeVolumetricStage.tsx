@@ -11,7 +11,7 @@ import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
-import { getProceduralStudioEnvMap, resolveSilhouetteState } from './materials3d';
+import { getProceduralStudioEnvMap, resolveSilhouetteState, type ReflectionEnvPreset } from './materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
@@ -86,7 +86,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   }, [settleKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const engineRef = useRef<{
     renderer: THREE.WebGLRenderer;
-    envRT: THREE.WebGLRenderTarget;
+    envRT: THREE.WebGLRenderTarget | null;
+    lastReflectionEnv: ReflectionEnvPreset | null;
     bgScene: THREE.Scene;
     fgScene: THREE.Scene;
     bgCamera: THREE.PerspectiveCamera;
@@ -163,12 +164,19 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
     // Pass 2: User-uploaded GLB models and procedural 3D rig instances
     const fgScene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
-    const envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap());
-    fgScene.environment = envRT.texture;
-    bgScene.environment = envRT.texture;
-    pmrem.dispose();
+    const initialEnv: ReflectionEnvPreset = doc.background.reflectionEnv ?? 'studio';
+    let envRT: THREE.WebGLRenderTarget | null = null;
+    if (initialEnv !== 'none') {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(initialEnv));
+      fgScene.environment = envRT.texture;
+      bgScene.environment = envRT.texture;
+      pmrem.dispose();
+    } else {
+      fgScene.environment = null;
+      bgScene.environment = null;
+    }
 
     const fgCamera = new THREE.PerspectiveCamera(38, Math.max(0.2, width / Math.max(1, height)), 0.1, 60);
     fgCamera.position.set(0, 0, 8.5);
@@ -210,6 +218,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     engineRef.current = {
       renderer,
       envRT,
+      lastReflectionEnv: initialEnv,
       bgScene,
       fgScene,
       bgCamera,
@@ -244,11 +253,34 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       disposeSsao(renderer);
       disposeObject3dResources(worldBgGroup);
       disposeObject3dResources(shadowFloor);
-      envRT.dispose();
+      engineRef.current?.envRT?.dispose();
       renderer.dispose();
       engineRef.current = null;
     };
   }, [engineRevision]);
+
+  // Decoupled 3D Reflection Environment (IBL): swap PMREM texture independently of 2D stage background.
+  const reflectionEnv: ReflectionEnvPreset = doc.background.reflectionEnv ?? 'studio';
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng || eng.lastReflectionEnv === reflectionEnv) return;
+    eng.envRT?.dispose();
+    if (reflectionEnv === 'none') {
+      eng.envRT = null;
+      eng.fgScene.environment = null;
+      eng.bgScene.environment = null;
+    } else {
+      const pmrem = new THREE.PMREMGenerator(eng.renderer);
+      pmrem.compileEquirectangularShader();
+      const nextEnvRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(reflectionEnv));
+      pmrem.dispose();
+      eng.envRT = nextEnvRT;
+      eng.fgScene.environment = nextEnvRT.texture;
+      eng.bgScene.environment = nextEnvRT.texture;
+    }
+    eng.lastReflectionEnv = reflectionEnv;
+    setAssetRevision((v) => v + 1);
+  }, [reflectionEnv, engineRevision]);
 
   // Blueprint R7 / Pillar 5: rebuild the procedural splat background when its config changes (same specs as export).
   const splatKey = JSON.stringify(doc.background.splatBackground ?? null);

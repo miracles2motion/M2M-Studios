@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  Box,
   Command,
   Download,
   Film,
   FolderOpen,
   Home,
   KeyRound,
+  Layers,
   LayoutGrid,
   Minimize2,
   Moon,
@@ -18,11 +20,15 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Terminal,
   Type,
   Undo2,
   X,
 } from 'lucide-react';
+import '../ai/studioEdits';
 import { AUTHORING_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
+import { applyTasteSkillToDoc, listAllSkills } from '../marketplace/tasteSkillsRegistry';
+import { studioCommandRegistry } from '../ops/studioCommandRegistry';
 import { useStudioStore } from '../store/studioStore';
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'm2m:open-command-palette';
@@ -33,9 +39,20 @@ export function triggerCommandPaletteOpen(): void {
   }
 }
 
+type PaletteGroup =
+  | 'Studio Director'
+  | 'Scene Beats'
+  | 'Film Layers'
+  | 'Local Projects'
+  | 'Saved Components'
+  | 'Registered Commands'
+  | 'Taste Skills'
+  | 'Create & Templates'
+  | 'Navigation & Workspace';
+
 interface CommandItem {
   id: string;
-  group: 'Studio Director' | 'Scene Beats' | 'Create & Templates' | 'Navigation & Workspace';
+  group: PaletteGroup;
   label: string;
   subtitle: string;
   shortcut?: string;
@@ -58,11 +75,17 @@ export const CommandPaletteModal: React.FC = () => {
   const theme = useStudioStore((s) => s.theme);
   const toggleTheme = useStudioStore((s) => s.toggleTheme);
   const activeProject = useStudioStore((s) => s.activeProject);
+  const projects = useStudioStore((s) => s.projects);
+  const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
+  const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const togglePlaying = useStudioStore((s) => s.togglePlaying);
   const addLayerToSelectedBeat = useStudioStore((s) => s.addLayerToSelectedBeat);
   const addBeatAfterSelected = useStudioStore((s) => s.addBeatAfterSelected);
   const selectBeat = useStudioStore((s) => s.selectBeat);
+  const selectLayer = useStudioStore((s) => s.selectLayer);
+  const mutateDoc = useStudioStore((s) => s.mutateDoc);
+  const openProject = useStudioStore((s) => s.openProject);
   const fitSafeZone = useStudioStore((s) => s.fitSafeZone);
   const setExportModalOpen = useStudioStore((s) => s.setExportModalOpen);
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
@@ -220,19 +243,148 @@ export const CommandPaletteModal: React.FC = () => {
       }
 
       activeProject.doc.beats.forEach((beat, idx) => {
+        const textSnippets = beat.layers
+          .map((l) => l.text ?? l.metricValue ?? l.widgetTitle ?? '')
+          .filter(Boolean)
+          .join(' ')
+          .replace(/[*~/]/g, '');
         const previewLine =
-          beat.layers.find((l) => l.kind === 'text')?.text?.replace(/[*~/]/g, '') ??
-          beat.headline?.replace(/[*~/]/g, '') ??
+          beat.displayName?.trim() ||
+          beat.layers.find((l) => l.kind === 'text')?.text?.replace(/[*~/]/g, '') ||
+          beat.headline?.replace(/[*~/]/g, '') ||
           beat.role;
         list.push({
           id: `jump-beat-${beat.id}`,
           group: 'Scene Beats',
-          label: `Jump to Beat ${idx + 1} · ${beat.role.toUpperCase()}`,
-          subtitle: `${previewLine.slice(0, 64)} (${beat.durationSec.toFixed(1)}s)`,
+          label: `Beat ${idx + 1} · ${beat.role.toUpperCase()}`,
+          subtitle: `${previewLine.slice(0, 68)} (${beat.durationSec.toFixed(1)}s)`,
           icon: <Film size={15} />,
-          keywords: `jump beat ${idx + 1} ${beat.role} ${previewLine}`,
+          keywords: `jump beat ${idx + 1} ${beat.role} ${beat.displayName ?? ''} ${beat.headline ?? ''} ${beat.voiceoverLine ?? ''} ${textSnippets}`,
           run: () => selectBeat(beat.id),
         });
+
+        beat.layers.forEach((layer) => {
+          const copyPreview = (
+            layer.text ??
+            layer.widgetTitle ??
+            (layer.metricValue ? `${layer.metricValue} ${layer.metricLabel ?? ''}`.trim() : '')
+          ).replace(/[*~/]/g, '');
+          list.push({
+            id: `select-layer-${beat.id}-${layer.id}`,
+            group: 'Film Layers',
+            label: layer.name || layer.id,
+            subtitle: `Beat ${idx + 1} · ${layer.kind}${copyPreview ? ` · ${copyPreview.slice(0, 48)}` : ''}`,
+            icon: <Layers size={15} />,
+            keywords: `layer ${layer.id} ${layer.name} ${layer.kind} ${layer.widgetKind ?? ''} ${layer.assembly3d ?? ''} ${copyPreview} beat ${idx + 1}`,
+            run: () => {
+              selectBeat(beat.id);
+              selectLayer(layer.id);
+            },
+          });
+        });
+      });
+
+      // Saved Components in the active film
+      for (const comp of activeProject.doc.componentDefinitions ?? []) {
+        list.push({
+          id: `component-${comp.id}`,
+          group: 'Saved Components',
+          label: comp.name,
+          subtitle: `Component · ${comp.layers.length} layer${comp.layers.length === 1 ? '' : 's'}`,
+          icon: <Box size={15} />,
+          keywords: `component saved symbol ${comp.id} ${comp.name} ${comp.layers.map((l) => l.name).join(' ')}`,
+          run: () => {
+            for (const beat of activeProject.doc.beats) {
+              const existing = beat.layers.find((l) => l.componentId === comp.id);
+              if (existing) {
+                selectBeat(beat.id);
+                selectLayer(existing.id);
+                return;
+              }
+            }
+            const targetBeatId = selectedBeatId ?? activeProject.doc.beats[0]?.id;
+            if (!targetBeatId) return;
+            mutateDoc('stamp_component', `Stamped component "${comp.name}"`, (doc) => ({
+              ...doc,
+              beats: doc.beats.map((b) =>
+                b.id !== targetBeatId
+                  ? b
+                  : {
+                      ...b,
+                      layers: [
+                        ...b.layers,
+                        ...comp.layers.map((cl, i) => ({
+                          ...cl,
+                          id: `${comp.id}_${Date.now().toString(36)}_${i}`,
+                          componentId: comp.id,
+                          componentSourceId: cl.id,
+                        })),
+                      ],
+                    }
+              ),
+            }));
+          },
+        });
+      }
+    }
+
+    // Local Projects
+    for (const proj of projects) {
+      const isCurrent = activeProject?.id === proj.id;
+      list.push({
+        id: `local-project-${proj.id}`,
+        group: 'Local Projects',
+        label: proj.doc.title || 'Untitled Film',
+        subtitle: `${proj.doc.format.aspectRatio} · ${proj.doc.beats.length} beat${proj.doc.beats.length === 1 ? '' : 's'}${isCurrent ? ' · Active' : ''}`,
+        icon: <FolderOpen size={15} />,
+        keywords: `project film local ${proj.id} ${proj.doc.title} ${proj.doc.format.aspectRatio}`,
+        run: async () => {
+          await openProject(proj.id);
+          navigate(`/studio/${proj.id}`);
+        },
+      });
+    }
+
+    // Registered Studio Commands (studioCommandRegistry)
+    for (const spec of studioCommandRegistry.list()) {
+      list.push({
+        id: `registry-cmd-${spec.id}`,
+        group: 'Registered Commands',
+        label: spec.title,
+        subtitle: `${spec.id} · ${spec.description}`,
+        icon: <Terminal size={15} />,
+        keywords: `command registry ${spec.id} ${spec.title} ${spec.category} ${spec.description} ${(spec.keywords ?? []).join(' ')}`,
+        run: () => {
+          if (!activeProject) return;
+          mutateDoc(spec.id, `Ran command: ${spec.title}`, (doc) =>
+            studioCommandRegistry.dispatch(spec.id, doc, {
+              targetIds: selectedLayerId ? [selectedLayerId] : [],
+            }).doc
+          );
+        },
+      });
+    }
+
+    // Built-in & My Library Taste Skills
+    for (const skill of listAllSkills()) {
+      const sourceLabel = skill.source === 'builtin' ? 'Built-in' : 'My Library';
+      list.push({
+        id: `taste-skill-${skill.id}`,
+        group: 'Taste Skills',
+        label: skill.name,
+        subtitle: `${sourceLabel} · ${skill.dimensionProfile} · ${skill.tagline}`,
+        icon: <Sparkles size={15} />,
+        keywords: `taste skill ${skill.id} ${skill.name} ${skill.category} ${sourceLabel} ${skill.tagline} ${skill.keywords.join(' ')}`,
+        run: async () => {
+          if (activeProject) {
+            mutateDoc('apply_taste_skill', `Applied Taste Skill "${skill.name}"`, (doc) =>
+              applyTasteSkillToDoc(doc, skill)
+            );
+            return;
+          }
+          const rec = await createBlankProject({ aspectRatio: '9:16' });
+          navigate(`/studio/${rec.id}`);
+        },
       });
     }
 
@@ -323,6 +475,9 @@ export const CommandPaletteModal: React.FC = () => {
   }, [
     isStudioRoute,
     activeProject,
+    projects,
+    selectedBeatId,
+    selectedLayerId,
     isPlaying,
     togglePlaying,
     fitSafeZone,
@@ -335,6 +490,9 @@ export const CommandPaletteModal: React.FC = () => {
     undo,
     redo,
     selectBeat,
+    selectLayer,
+    mutateDoc,
+    openProject,
     createBlankProject,
     claimOrOpenTemplate,
     navigate,
@@ -405,8 +563,8 @@ export const CommandPaletteModal: React.FC = () => {
             aria-label="Search Studio Commands"
             placeholder={
               isStudioRoute
-                ? 'Type a command: add widget, 16:9, fit safe zone, jump beat, export...'
-                : 'Type a command: new 9:16 film, open template, projects, settings, theme...'
+                ? 'Search beats, layers, projects, components, commands, or Taste Skills...'
+                : 'Search projects, commands, Taste Skills, templates, or settings...'
             }
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

@@ -16,7 +16,14 @@ import {
   Trash2,
   Type,
   Upload,
+  Globe,
+  Cpu,
 } from 'lucide-react';
+import {
+  STARTER_THING_CATALOG,
+  STARTER_THING_META,
+  instantiateStarterThing,
+} from '../data/starterThingsCatalog';
 import {
   SkillComponentPreviewCard,
   SkillDetailSheet,
@@ -75,7 +82,20 @@ export const ComponentPalette: React.FC = () => {
   const currentBeat =
     activeProject.doc.beats.find((b) => b.id === selectedBeatId) ?? activeProject.doc.beats[0];
   const componentDefs = activeProject.doc.componentDefinitions ?? [];
-  const selectedSingleLayer = currentBeat.layers.find((l) => l.id === selectedLayerId);
+
+  const resolveSelectedGroupLayers = () => {
+    const pickedIds = new Set<string>(selectedLayerIds);
+    if (selectedLayerId) pickedIds.add(selectedLayerId);
+    if (pickedIds.size === 0) return [];
+    const direct = currentBeat.layers.filter((l) => pickedIds.has(l.id));
+    if (direct.length === 1 && direct[0].groupId) {
+      const gid = direct[0].groupId;
+      const groupMembers = currentBeat.layers.filter((l) => l.groupId === gid);
+      if (groupMembers.length > 1) return groupMembers;
+    }
+    return direct;
+  };
+  const savableComponentLayers = resolveSelectedGroupLayers();
 
   const handleStampSkillRecipe = (recipe: SkillComponentRecipe) => {
     for (const layerSpec of recipe.layers) {
@@ -89,16 +109,36 @@ export const ComponentPalette: React.FC = () => {
   };
 
   const handleSaveSelectedAsComponent = () => {
-    if (!selectedSingleLayer) return;
+    const groupLayers = resolveSelectedGroupLayers();
+    if (groupLayers.length === 0) return;
     const defId = `cmp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    mutateDoc('component_save', `Saved component "${selectedSingleLayer.name}"`, (d) => ({
+    const cx = groupLayers.reduce((sum, l) => sum + l.x, 0) / groupLayers.length;
+    const cy = groupLayers.reduce((sum, l) => sum + l.y, 0) / groupLayers.length;
+    const idMap = new Map<string, string>();
+    groupLayers.forEach((l, idx) => {
+      idMap.set(l.id, `${defId}-item-${idx}`);
+    });
+    const normalizedLayers = groupLayers.map((l) => ({
+      ...l,
+      id: idMap.get(l.id)!,
+      x: Number((l.x - cx).toFixed(3)),
+      y: Number((l.y - cy).toFixed(3)),
+      groupId: groupLayers.length > 1 ? `${defId}-grp` : undefined,
+      parentLayerId: l.parentLayerId && idMap.has(l.parentLayerId) ? idMap.get(l.parentLayerId) : undefined,
+      layoutParentId: l.layoutParentId && idMap.has(l.layoutParentId) ? idMap.get(l.layoutParentId) : undefined,
+    }));
+    const compName =
+      groupLayers.length > 1
+        ? `${groupLayers[0].name} Group (${groupLayers.length})`
+        : groupLayers[0].name;
+    mutateDoc('component_save', `Saved component "${compName}"`, (d) => ({
       ...d,
       componentDefinitions: [
         ...(d.componentDefinitions ?? []),
         {
           id: defId,
-          name: selectedSingleLayer.name,
-          layers: [{ ...selectedSingleLayer, id: `${defId}-root` }],
+          name: compName,
+          layers: normalizedLayers,
           updatedAt: Date.now(),
         },
       ],
@@ -227,6 +267,173 @@ export const ComponentPalette: React.FC = () => {
       heightScale: 1,
       spinSpeed: 0.12,
       entrance: 'none',
+    });
+    setInspectorTab('properties');
+  };
+
+  const handleAddCurvedOrExtruded3d = (
+    mode: 'Sheet3D' | 'Extrude3D' | 'Lathe3D' | 'Tube3D' | 'PointCloud3D',
+  ) => {
+    const accentHex = resolveHex(activeProject.doc.brandKit.accent, DEFAULT_PRIMITIVE_3D_COLOR);
+    const secondaryHex = resolveHex(activeProject.doc.brandKit.secondary, DEFAULT_VOXEL_PARTICLE_PALETTE[1]);
+    if (mode === 'Sheet3D') {
+      addLayerToSelectedBeat({
+        kind: 'model3d',
+        name: 'Curved Sheet 3D',
+        assembly3d: 'Sheet3D',
+        geometryPathData: 'M 10 10 L 90 10 L 90 90 L 10 90 Z',
+        extrudeDepth: 0,
+        primitiveColor: accentHex,
+        material3d: 'fresnelGlass',
+        transmission: 0.55,
+        deform3d: {
+          bend: 0.28,
+          cup: 0.14,
+          twist: 0.08,
+          windStrength: 0.22,
+          windSpeed: 1.1,
+          anchor: 'bottom',
+        },
+        widthPct: 46,
+        rot3dX: 12,
+        rot3dY: -18,
+        spinSpeed: 0.08,
+        entrance: 'popSpring',
+      });
+    } else if (mode === 'Extrude3D') {
+      addLayerToSelectedBeat({
+        kind: 'model3d',
+        name: 'Extruded Emblem 3D',
+        assembly3d: 'Extrude3D',
+        geometryPathData: 'M 50 6 L 63 36 L 95 39 L 70 60 L 78 92 L 50 75 L 22 92 L 30 60 L 5 39 L 37 36 Z',
+        extrudeDepth: 0.28,
+        bevelSize: 0.04,
+        bevelThickness: 0.04,
+        bevelSegments: 4,
+        primitiveColor: accentHex,
+        material3d: 'glossyVinylToy',
+        widthPct: 44,
+        rot3dX: 10,
+        rot3dY: -16,
+        spinSpeed: 0.14,
+        entrance: 'popSpring',
+      });
+    } else if (mode === 'Lathe3D') {
+      addLayerToSelectedBeat({
+        kind: 'model3d',
+        name: 'Lathe Vessel 3D',
+        assembly3d: 'Lathe3D',
+        latheProfile: [
+          { r: 0.02, y: -0.5 },
+          { r: 0.28, y: -0.46 },
+          { r: 0.44, y: -0.1 },
+          { r: 0.34, y: 0.25 },
+          { r: 0.22, y: 0.42 },
+          { r: 0.28, y: 0.52 },
+        ],
+        geometrySegments: 36,
+        primitiveColor: accentHex,
+        material3d: 'pixarSoftClay',
+        widthPct: 42,
+        rot3dX: 10,
+        rot3dY: -14,
+        spinSpeed: 0.12,
+        entrance: 'popSpring',
+      });
+    } else if (mode === 'Tube3D') {
+      addLayerToSelectedBeat({
+        kind: 'model3d',
+        name: 'Sculpted Tube 3D',
+        assembly3d: 'Tube3D',
+        tubePoints: [
+          { x: -0.55, y: -0.35, z: 0.15 },
+          { x: -0.18, y: 0.32, z: 0.38 },
+          { x: 0.22, y: -0.22, z: -0.32 },
+          { x: 0.56, y: 0.36, z: 0.1 },
+        ],
+        tubeRadius: 0.068,
+        tubeTaper: 0.22,
+        geometrySegments: 48,
+        primitiveColor: accentHex,
+        material3d: 'brushedMetal',
+        widthPct: 48,
+        rot3dX: 12,
+        rot3dY: -14,
+        spinSpeed: 0.15,
+        entrance: 'popSpring',
+      });
+    } else {
+      addLayerToSelectedBeat({
+        kind: 'model3d',
+        name: 'Point Cloud 3D',
+        assembly3d: 'VoxelSwarm3D',
+        particleShape3d: 'dot',
+        particleCount: 240,
+        particleSize: 0.024,
+        pointSamplingMode: 'poisson',
+        pointFresnelBoost: 0.65,
+        depthFade: 0.35,
+        swarmSource: 'primitive',
+        swarmFormation: 'sphere',
+        swarmTargetShape: 'sphere',
+        particlePalette: [accentHex, secondaryHex],
+        widthPct: 50,
+        rot3dX: 8,
+        rot3dY: -12,
+        spinSpeed: 0.18,
+        entrance: 'focusPull',
+      });
+    }
+    setInspectorTab('properties');
+  };
+
+  const handleInsertStarterThing = (recipeId: string) => {
+    const { thingDef, layer } = instantiateStarterThing(recipeId, currentBeat.id);
+    mutateDoc('insert_starter_thing', `Inserted 3D Thing "${thingDef.name}"`, (d) => {
+      const existingDefs = d.thingDefinitions ?? [];
+      const nextDefs = existingDefs.some((def) => def.id === thingDef.id)
+        ? existingDefs.map((def) => (def.id === thingDef.id ? thingDef : def))
+        : [...existingDefs, thingDef];
+      return {
+        ...d,
+        thingDefinitions: nextDefs,
+        beats: d.beats.map((b) =>
+          b.id === currentBeat.id ? { ...b, layers: [...b.layers, layer] } : b,
+        ),
+      };
+    });
+    selectLayer(layer.id);
+    setInspectorTab('properties');
+  };
+
+  const handleAddProceduralAsset3d = (assetId: string, label: string) => {
+    addLayerToSelectedBeat({
+      kind: 'model3d',
+      name: label,
+      assembly3d: 'Asset3D',
+      asset: assetId,
+      material3d: 'pixarSoftClay',
+      widthPct: 48,
+      rot3dX: 10,
+      rot3dY: -18,
+      spinSpeed: 0.08,
+      entrance: 'popSpring',
+    });
+    setInspectorTab('properties');
+  };
+
+  const handleAddProceduralWorld3d = (sceneId: string, label: string) => {
+    addLayerToSelectedBeat({
+      kind: 'model3d',
+      name: label,
+      assembly3d: 'Scene3D',
+      scene: sceneId,
+      widthPct: 84,
+      heightScale: 1.2,
+      rot3dX: 8,
+      rot3dY: 0,
+      spinSpeed: 0,
+      entrance: 'focusPull',
     });
     setInspectorTab('properties');
   };
@@ -419,6 +626,143 @@ export const ComponentPalette: React.FC = () => {
           </button>
         </div>
         <p className="m2m-vector-hint">Editable deterministic geometry and voxel swarms render in the live stage and export. Human-uploaded GLB models remain supported below.</p>
+
+        {/* 2b. 3D Studio & Procedural Recipes */}
+        <div
+          data-testid="palette-3d-studio-recipes"
+          style={{
+            marginTop: '10px',
+            padding: '10px',
+            borderRadius: 'var(--m2m-radius-md)',
+            border: '1px solid var(--m2m-border-subtle)',
+            background: 'var(--m2m-bg-inset)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          <span className="m2m-label" style={{ margin: 0 }}>
+            <Cpu size={11} style={{ verticalAlign: 'middle' }} /> 3D STUDIO &amp; PROCEDURAL RECIPES
+          </span>
+
+          {/* Curved & Extruded 3D */}
+          <div>
+            <div className="m2m-label" style={{ marginBottom: '5px' }}>CURVED &amp; EXTRUDED 3D</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px' }}>
+              {(
+                [
+                  ['Sheet3D', 'Sheet 3D'],
+                  ['Extrude3D', 'Extrude 3D'],
+                  ['Lathe3D', 'Lathe 3D'],
+                  ['Tube3D', 'Tube 3D'],
+                  ['PointCloud3D', 'Point Cloud 3D'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className="m2m-btn"
+                  style={{ justifyContent: 'flex-start', fontSize: '11px' }}
+                  onClick={() => handleAddCurvedOrExtruded3d(mode)}
+                >
+                  <Cuboid size={12} /> {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Multi-Part 3D Things */}
+          <div>
+            <div className="m2m-label" style={{ marginBottom: '5px' }}>
+              MULTI-PART 3D THINGS ({STARTER_THING_CATALOG.length})
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+              {STARTER_THING_CATALOG.map((thing) => {
+                const meta = STARTER_THING_META[thing.id];
+                return (
+                  <button
+                    key={thing.id}
+                    type="button"
+                    className="m2m-btn"
+                    style={{
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: '11px',
+                      height: 'auto',
+                      padding: '6px 8px',
+                      textAlign: 'left',
+                    }}
+                    onClick={() => handleInsertStarterThing(thing.id)}
+                    title={meta?.tagline ?? thing.name}
+                  >
+                    <span style={{ display: 'flex', flexDirection: 'column', gap: '1px', minWidth: 0 }}>
+                      <span style={{ fontWeight: 600, color: 'var(--m2m-text-primary)' }}>{thing.name}</span>
+                      {meta?.tagline && (
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            color: 'var(--m2m-text-secondary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {meta.tagline}
+                        </span>
+                      )}
+                    </span>
+                    <Plus size={12} style={{ flexShrink: 0, color: 'var(--m2m-accent)' }} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Procedural Assets & Worlds */}
+          <div>
+            <div className="m2m-label" style={{ marginBottom: '5px' }}>PROCEDURAL ASSETS &amp; WORLDS</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px' }}>
+              {(
+                [
+                  ['tree.oak', 'Oak Tree'],
+                  ['tree.pine', 'Pine Tree'],
+                  ['fruit.apple', 'Fruit'],
+                  ['car.coupe', 'Car Coupe'],
+                  ['building.tower', 'Tower'],
+                  ['vessels.tree', 'Vessels'],
+                  ['organ.heart', 'Heart Organ'],
+                  ['character.hero', 'Character'],
+                ] as const
+              ).map(([assetId, label]) => (
+                <button
+                  key={assetId}
+                  type="button"
+                  className="m2m-btn"
+                  style={{ justifyContent: 'flex-start', fontSize: '11px' }}
+                  onClick={() => handleAddProceduralAsset3d(assetId, label)}
+                >
+                  <Box size={12} /> {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ justifyContent: 'flex-start', fontSize: '11px' }}
+                onClick={() => handleAddProceduralWorld3d('city.night', 'City World')}
+              >
+                <Globe size={12} /> City World
+              </button>
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ justifyContent: 'flex-start', fontSize: '11px' }}
+                onClick={() => handleAddProceduralWorld3d('forest.dawn', 'Forest World')}
+              >
+                <Globe size={12} /> Forest World
+              </button>
+            </div>
+          </div>
+        </div>
 
         <input
           ref={glbInputRef}
@@ -638,14 +982,16 @@ export const ComponentPalette: React.FC = () => {
               <span className="m2m-label" style={{ margin: 0 }}>
                 REUSABLE COMPONENTS ({componentDefs.length})
               </span>
-              {selectedSingleLayer && (
+              {savableComponentLayers.length > 0 && (
                 <button
                   type="button"
                   className="m2m-btn"
                   style={{ height: '22px', padding: '0 7px', fontSize: '10.5px' }}
                   onClick={handleSaveSelectedAsComponent}
                 >
-                  Save Selected
+                  {savableComponentLayers.length > 1
+                    ? `Save Group (${savableComponentLayers.length})`
+                    : 'Save Selected'}
                 </button>
               )}
             </div>

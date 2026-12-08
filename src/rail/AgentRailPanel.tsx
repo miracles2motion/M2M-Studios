@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, ChevronDown, ChevronRight, Clapperboard, Film, ImagePlus, KeyRound, Send, Sparkles, Square, Wand2 } from 'lucide-react';
+import { Bot, ChevronDown, ChevronRight, Clapperboard, ClipboardCheck, Eye, Film, ImagePlus, KeyRound, Layers, Send, Sparkles, Square, Wand2 } from 'lucide-react';
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import { applyClearScreenReset, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
 import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, type AgentChangeReceipt } from '../ai/changeReceipt';
-import { analyzeReferenceVideoFile, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
+import { analyzeReferenceVideoFile, buildReferenceCloneDecompositionPrompt, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
+import { judgePasses, runBlindJudge, type JudgeTransport } from '../ai/designJudge';
+import { generateOrthogonalBeatVariations, type OrthogonalBeatVariation } from '../ai/motionDna';
+import { buildVerificationTelemetryReport, renderVerificationContactSheetDataUrl } from '../ops/verificationContactSheet';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
 import { chatRailLibrary, buildStoryboardSystemPrompt, OpenUIRailCardRenderer } from '../openui/chatRailLibrary';
 import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/motionStageLibrary';
@@ -214,6 +217,8 @@ export const AgentRailPanel: React.FC = () => {
   const [planRetryBeat, setPlanRetryBeat] = useState<number | null>(null);
   const [urlBarOpen, setUrlBarOpen] = useState(false);
   const [brandUrlDraft, setBrandUrlDraft] = useState('');
+  const [takesBarOpen, setTakesBarOpen] = useState(false);
+  const [activeTakeId, setActiveTakeId] = useState<OrthogonalBeatVariation['id'] | null>(null);
   // The plan panel rests MINIMISED so it can never block the chat (owner
   // directive) — with two choreographed exceptions: it auto-EXPANDS when a
   // plan is offered for a decision, and auto-MINIMISES when approved. It
@@ -1408,7 +1413,7 @@ export const AgentRailPanel: React.FC = () => {
       if (canStream) {
         finish(g);
         await draftPlan(
-          `Clone the pacing and shot structure of this reference video: ${analysis.detectedShots.length} beats with durations [${analysis.detectedShots.map((shot) => `${shot.durationSec}s`).join(', ')}], aspect ${analysis.inferredAspect}, ${analysis.isDarkMood ? 'dark' : 'light'} mood, total ${analysis.durationSec}s. Match each beat's energy and transitions.${vision() ? ' Use the attached 4x3 contact sheet to match layout, framing, and color.' : ' Do not claim visual observation beyond the measured cut timings.'}`,
+          buildReferenceCloneDecompositionPrompt(analysis, { visionEnabled: vision() }),
           { image: vision() ? analysis.contactSheetDataUrl : undefined, displayPrompt: `Clone pacing from ${file.name}` }
         );
       }
@@ -1425,6 +1430,109 @@ export const AgentRailPanel: React.FC = () => {
       g.committing = true; const resultReceipt = state().commitAgentStageStream('agent_backdrop', result.note, doc, g.transactionId, false, result.source !== 'byok-image-api');
       state().updateRailCard(g.replyId, { text: `${result.note}\n${plainCommitMessage(resultReceipt)}` });
     } catch (error) { fail(g, error instanceof Error ? error.message : 'Backdrop generation failed.'); } finally { finish(g); }
+  };
+
+  const activeBeat = activeProject.doc.beats.find((b) => b.id === selectedBeatId) ?? activeProject.doc.beats[0];
+  const orthogonalTakes = activeBeat ? generateOrthogonalBeatVariations(activeBeat) : [];
+
+  const applyOrthogonalTake = (take: OrthogonalBeatVariation) => {
+    if (!activeBeat) return;
+    const beatIdx = activeProject.doc.beats.findIndex((b) => b.id === activeBeat.id);
+    state().mutateDoc('motion_dna_take', `Applied ${take.label} take to Beat ${beatIdx + 1}`, (doc) => ({
+      ...doc,
+      beats: doc.beats.map((b) => (b.id === activeBeat.id ? take.beat : b)),
+    }));
+    setActiveTakeId(take.id);
+    setStatusLabel(`Applied "${take.label}" motion take to Beat ${beatIdx + 1}.`);
+    window.setTimeout(() => setStatusLabel(''), 2200);
+  };
+
+  const runVerifySheet = () => {
+    const project = state().activeProject;
+    if (!project) return;
+    const report = buildVerificationTelemetryReport(project.doc);
+    const dataUrl = renderVerificationContactSheetDataUrl(project.doc);
+    void navigator.clipboard?.writeText(report.summaryMarkdown).catch(() => undefined);
+    try {
+      const ext = dataUrl.startsWith('data:image/png') ? 'png' : 'svg';
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = `${(project.doc.title || 'm2m-project').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-verify-sheet.${ext}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch {
+      // Ignore download errors in headless environments
+    }
+    state().appendRailCard({
+      role: 'card',
+      text: `Verification Contact Sheet downloaded & Telemetry Diff Prompt copied (QA **${report.qaScore}/100** · ${report.issueCount} issue${report.issueCount === 1 ? '' : 's'}).`,
+      openUiCode: '',
+      cardKind: 'context_packet',
+      cardState: 'pending',
+      contextPayload: report.summaryMarkdown,
+    });
+  };
+
+  const runCritique = async () => {
+    const project = state().activeProject;
+    if (!project || isStreaming) return;
+    const doc = project.doc;
+    const report = buildVerificationTelemetryReport(doc);
+    const frameDescriptions = doc.beats.map((beat, idx) => {
+      const mood = beat.backgroundOverride?.enabled ? beat.backgroundOverride.stageMood : doc.background.stageMood;
+      const layerDesc = beat.layers
+        .slice(0, 8)
+        .map((l) => (l.kind === 'text' && l.text ? `text("${l.text.slice(0, 48)}")` : `${l.kind}(${l.name || l.id})`))
+        .join(', ');
+      return `Beat ${idx + 1} (${beat.role}, ${beat.durationSec}s, mood: ${mood}): ${layerDesc || 'empty canvas'}`;
+    });
+
+    if (!canStream) {
+      state().appendRailMessage(
+        'agent',
+        `### Telemetry Critique (Offline)\n- **QA Score**: ${report.qaScore}/100 · **Issues**: ${report.issueCount}\n- Connect an AI key to run the blind Art-Director judge on top of deterministic telemetry.\n\n${report.summaryMarkdown}`
+      );
+      return;
+    }
+
+    setStatusLabel('Running blind Art-Director critique…');
+    try {
+      const transport: JudgeTransport = async (system, user) => {
+        const outcome = await streamByokOpenUI({
+          byok: state().byok,
+          system,
+          userPrompt: user,
+          temperature: 0.2,
+          maxOutputTokens: 512,
+        });
+        return outcome.rawText;
+      };
+      const verdict = await runBlindJudge(transport, frameDescriptions, project.creativeBrief);
+      if (verdict) {
+        const intendedKind = project.creativeBrief?.subjectKind ?? 'general';
+        const passed = judgePasses(verdict, intendedKind);
+        const issueBullets = verdict.issues.length
+          ? verdict.issues.map((item) => `- ${item}`).join('\n')
+          : '- No major composition issues flagged.';
+        state().appendRailMessage(
+          'agent',
+          `### Art-Director Blind Critique — **${verdict.score}/10** (${passed ? 'Pass ✓' : 'Needs Revision'})\n- **Blind Subject Guess**: ${verdict.subjectGuess || 'Unspecified'}\n- **Telemetry QA**: ${report.qaScore}/100 (${report.issueCount} technical issue${report.issueCount === 1 ? '' : 's'})\n\n**Notes**\n${issueBullets}`
+        );
+      } else {
+        state().appendRailMessage(
+          'agent',
+          `### Telemetry Critique\n- Blind judge returned no structured verdict. Technical QA: **${report.qaScore}/100** (${report.issueCount} issues).`
+        );
+      }
+    } catch (error) {
+      state().appendRailMessage(
+        'agent',
+        `Critique failed: ${error instanceof Error ? error.message : 'Unknown error'}. Technical QA: **${report.qaScore}/100**.`
+      );
+    } finally {
+      setStatusLabel('');
+    }
   };
 
   const plan = activeProject.implementationPlan;
@@ -1480,7 +1588,47 @@ export const AgentRailPanel: React.FC = () => {
       <button type="button" className={buildMode === 'auto' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={buildMode === 'auto'} onClick={() => switchBuildMode('auto')}>Auto</button>
       <small>{buildMode === 'manual' ? 'Plan first — I stop after each beat for your approval.' : 'Plan first — then I build every beat back-to-back, one at a time.'}</small>
     </div>
-    <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void draftPlan(prompt.trim() || `Draft a film plan about ${activeProject.doc.title}`)}><Clapperboard size={12} />Plan Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => setUrlBarOpen((v) => !v)}><Wand2 size={12} />From URL</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Style Ideas</button></div>
+    <div className="m2m-agent-actions"><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void draftPlan(prompt.trim() || `Draft a film plan about ${activeProject.doc.title}`)}><Clapperboard size={12} />Plan Film</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => setUrlBarOpen((v) => !v)}><Wand2 size={12} />From URL</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => videoRef.current?.click()}><Film size={12} />Clone .mp4</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void runCritique()} title="Run blind Art-Director critique + telemetry audit"><Eye size={12} />Critique</button><button className={takesBarOpen ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} type="button" disabled={isStreaming || !activeBeat} onClick={() => setTakesBarOpen((v) => !v)} title="Preview and apply 4 orthogonal Motion DNA takes on the active beat"><Layers size={12} />4 Takes</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={runVerifySheet} title="Download Verification Contact Sheet & copy Telemetry Diff Prompt"><ClipboardCheck size={12} />Verify Sheet</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void backdrop()}><ImagePlus size={12} />AI Backdrop</button><button className="m2m-btn" type="button" disabled={isStreaming} onClick={() => void run('Discuss original aesthetic directions for this project without changing the canvas.')}><Wand2 size={12} />Style Ideas</button></div>
+    {takesBarOpen && activeBeat && (
+      <div
+        role="region"
+        aria-label="Orthogonal Motion DNA Takes"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '6px',
+          padding: '8px 10px',
+          borderBottom: '1px solid var(--m2m-border-subtle)',
+          background: 'var(--m2m-bg-inset)',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>
+          <span>Motion DNA Takes · {activeBeat.displayName || activeBeat.id}</span>
+          <button type="button" className="m2m-btn" style={{ fontSize: '10px', padding: '2px 7px' }} onClick={() => setTakesBarOpen(false)}>Close</button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }}>
+          {orthogonalTakes.map((take) => (
+            <button
+              key={take.id}
+              type="button"
+              className={activeTakeId === take.id ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                textAlign: 'left',
+                padding: '6px 8px',
+                gap: '2px',
+              }}
+              onClick={() => applyOrthogonalTake(take)}
+            >
+              <strong style={{ fontSize: '11px' }}>{take.label}</strong>
+              <span style={{ fontSize: '10px', opacity: 0.82, lineHeight: 1.3 }}>{take.description}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )}
     {urlBarOpen && (
       <div style={{ display: 'flex', gap: '6px', padding: '6px 10px', borderBottom: '1px solid var(--m2m-border-subtle)', background: 'var(--m2m-bg-inset)' }}>
         <input

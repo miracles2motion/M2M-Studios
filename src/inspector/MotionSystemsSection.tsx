@@ -56,9 +56,12 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
   const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
   const seekTo = useStudioStore((s) => s.seekTo);
   const updateSelectedLayer = useStudioStore((s) => s.updateSelectedLayer);
+  const beginLayerDrag = useStudioStore((s) => s.beginLayerDrag);
+  const updateLayerLive = useStudioStore((s) => s.updateLayerLive);
+  const commitLayerDrag = useStudioStore((s) => s.commitLayerDrag);
   const [channel, setChannel] = useState<MotionChannel>('x');
   const [selectedKeyId, setSelectedKeyId] = useState<string | null>(null);
-  const laneRef = useRef<HTMLDivElement | null>(null);
+  const laneRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const beatStart = useMemo(() => {
     if (!doc) return 0;
@@ -75,8 +78,11 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
   const selectedKey = keys.find((k) => k.id === selectedKeyId) ?? null;
   const animatedChannels = CHANNELS.filter((ch) => keys.some((k) => k.channel === ch));
 
+  const sortKeys = (next: MotionKeyframe[]) =>
+    next.slice().sort((a, b) => a.timeSec - b.timeSec || a.channel.localeCompare(b.channel));
+
   const writeKeys = (summary: string, next: MotionKeyframe[]) =>
-    updateSelectedLayer(summary, { motionKeyframes: next.slice().sort((a, b) => a.timeSec - b.timeSec || a.channel.localeCompare(b.channel)) });
+    updateSelectedLayer(summary, { motionKeyframes: sortKeys(next) });
 
   const addKeyAtPlayhead = () => {
     const evaluated = evaluateMotionLayer(layer, localT, beat.layers, new Set(), doc ? aspectRatioValue(doc.format.aspectRatio) : 1);
@@ -97,23 +103,32 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
 
   const onLanePointerDown = (event: React.PointerEvent, key: MotionKeyframe) => {
     event.preventDefault();
+    event.stopPropagation();
     setSelectedKeyId(key.id);
-    const lane = laneRef.current;
+    const lane = laneRefs.current.get(key.channel) ?? (event.currentTarget.parentElement as HTMLDivElement | null);
     if (!lane) return;
     const rect = lane.getBoundingClientRect();
+    const startKeys = keys.slice();
+    beginLayerDrag();
     const move = (ev: PointerEvent) => {
       const ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / Math.max(1, rect.width)));
-      patchKey(key.id, { timeSec: Number(snap(ratio * beat.durationSec).toFixed(3)) });
+      const nextTime = Number(snap(ratio * beat.durationSec).toFixed(3));
+      const nextKeys = sortKeys(startKeys.map((k) => (k.id === key.id ? { ...k, timeSec: nextTime } : k)));
+      updateLayerLive(beat.id, layer.id, { motionKeyframes: nextKeys });
     };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    const finish = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      commitLayerDrag(`Retimed ${key.channel} keyframe`);
+    };
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
   };
 
-  const seekFromLane = (event: React.MouseEvent) => {
-    const lane = laneRef.current;
-    if (!lane) return;
-    const rect = lane.getBoundingClientRect();
+  const seekFromLane = (event: React.MouseEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / Math.max(1, rect.width)));
     seekTo(beatStart + ratio * beat.durationSec);
   };
@@ -168,7 +183,10 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
             <div key={ch} style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '20px' }}>
               <span className="m2m-mono" style={{ width: '64px', flexShrink: 0, fontSize: '9.5px', color: 'var(--m2m-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ch}>{ch}</span>
               <div
-                ref={ch === (animatedChannels[0] ?? channel) ? laneRef : undefined}
+                ref={(el) => {
+                  if (el) laneRefs.current.set(ch, el);
+                  else laneRefs.current.delete(ch);
+                }}
                 onClick={seekFromLane}
                 style={{ position: 'relative', flex: 1, height: '100%', cursor: 'crosshair', display: 'flex', alignItems: 'center' }}
               >
@@ -205,21 +223,28 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
         const p3x = toSvgX(1), p3y = toSvgY(1);
         const dragHandle = (handleIdx: 1 | 2, ev: React.PointerEvent<SVGCircleElement>) => {
           ev.stopPropagation();
+          ev.preventDefault();
           const svgEl = ev.currentTarget.ownerSVGElement;
           if (!svgEl) return;
           const rect = svgEl.getBoundingClientRect();
+          const startKeys = keys.slice();
+          beginLayerDrag();
           const onMove = (m: PointerEvent) => {
             const nx = Math.max(0, Math.min(1, Number(((m.clientX - rect.left - pad) / Math.max(1, w - pad * 2)).toFixed(2))));
             const ny = Math.max(-0.5, Math.min(1.5, Number(((h - pad - 8 - (m.clientY - rect.top)) / Math.max(1, (h - pad * 2) * 0.72)).toFixed(2))));
             const nextBez: [number, number, number, number] = handleIdx === 1 ? [nx, ny, bez[2], bez[3]] : [bez[0], bez[1], nx, ny];
-            patchKey(selectedKey.id, { bezier: nextBez });
+            const nextKeys = sortKeys(startKeys.map((k) => (k.id === selectedKey.id ? { ...k, bezier: nextBez } : k)));
+            updateLayerLive(beat.id, layer.id, { motionKeyframes: nextKeys });
           };
           const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+            commitLayerDrag('Adjusted keyframe easing curve');
           };
           window.addEventListener('pointermove', onMove);
           window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
         };
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
