@@ -128,6 +128,7 @@ function loadGlobalBrand(): GlobalBrandProfile {
 
 export interface ByokConfig {
   visionPreference?: 'auto' | 'enabled' | 'disabled';
+  reasoningEffort?: 'low' | 'medium' | 'high';
   providerId: string;
   baseUrl: string;
   model: string;

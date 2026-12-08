@@ -1,4 +1,8 @@
 import type { ByokConfig } from '../store/studioStore';
+import { lowerCacheForProvider, type PromptCacheBlock } from './cachePolicy';
+import { classifyProviderError } from './providerErrors';
+import { normalizeVisionImageDataUrl } from './visionNormalize';
+import { parsePartialJson } from './partialJsonStream';
 
 export const PROVIDER_WAIT_BUDGET = { firstProgressMs: 90_000, idleMs: 90_000, totalMs: 240_000 } as const;
 
@@ -7,6 +11,8 @@ export interface StreamOpenUIOptions {
   system: string;
   userPrompt: string;
   imageDataUrl?: string;
+  cacheBlocks?: PromptCacheBlock[];
+  reasoningEffort?: 'low' | 'medium' | 'high';
   temperature?: number;
   maxOutputTokens?: number;
   timeoutMs?: number;
@@ -16,6 +22,7 @@ export interface StreamOpenUIOptions {
   onText?: (accumulatedText: string) => void;
   onReasoning?: (totalReasoningChars: number) => void;
   onProgress?: (elapsedMs: number) => void;
+  onPartialJson?: (parsed: unknown) => void;
 }
 
 export interface StreamOpenUIOutcome {
@@ -31,7 +38,11 @@ export interface StreamOpenUIOutcome {
   requestId: string;
   promptTokens?: number;
   completionTokens?: number;
+  cachedPromptTokens?: number;
   reasoningCharsStripped: number;
+  retryable?: boolean;
+  isContextOverflow?: boolean;
+  retryAfterMs?: number;
   error?: { code: string; message: string; upstreamBody?: string };
 }
 
@@ -57,9 +68,15 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
   let reasoningCharsStripped = 0;
   let promptTokens: number | undefined;
   let completionTokens: number | undefined;
+  let cachedPromptTokens: number | undefined;
   let finishReason: string | undefined;
   let completed = false;
   let upstreamError: StreamOpenUIOutcome['error'];
+  let retryable: boolean | undefined;
+  let isContextOverflow: boolean | undefined;
+  let retryAfterMs: number | undefined;
+  let lastPartialParseAt = 0;
+  let lastPartialParseLen = 0;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const abortable = <T,>(operation: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
     const cancelled = () => { void reader?.cancel().catch(() => undefined); reject(new DOMException('Cancelled', 'AbortError')); };
@@ -77,6 +94,19 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
   }, Math.min(1000, totalBudget, firstBudget, idleBudget));
 
   const progress = () => { providerProgress = true; lastProgress = performance.now(); };
+  const maybeEmitPartialJson = (force = false) => {
+    if (!opts.onPartialJson || !accumulated) return;
+    const now = performance.now();
+    if (!force && now - lastPartialParseAt < 60 && accumulated.length - lastPartialParseLen < 120) {
+      return;
+    }
+    lastPartialParseAt = now;
+    lastPartialParseLen = accumulated.length;
+    const parsed = parsePartialJson(accumulated);
+    if (parsed.ok) {
+      opts.onPartialJson(parsed.value);
+    }
+  };
   const append = (text: unknown) => {
     if (typeof text !== 'string' || !text) return;
     progress();
@@ -84,6 +114,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     accumulated += text; streamChunks++;
     if (accumulated.length > 1000000) { upstreamError = { code: 'output_too_large', message: 'The provider response exceeded the 1 MB text budget. No partial action was applied.' }; throw new Error(upstreamError.message); }
     opts.onText?.(accumulated);
+    maybeEmitPartialJson(false);
   };
   const reasoning = (chars: number) => { progress(); reasoningCharsStripped += chars; opts.onReasoning?.(reasoningCharsStripped); };
   const consume = (item: Record<string, any>) => {
@@ -91,9 +122,19 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     if (item.type === 'delta') append(item.text);
     if (item.type === 'reasoning' && typeof item.chars === 'number') reasoning(item.chars);
     if (item.type === 'done') { completed = item.completed !== false; finishReason = item.finishReason ?? finishReason; }
-    if (item.type === 'usage') { promptTokens = item.promptTokens ?? promptTokens; completionTokens = item.completionTokens ?? completionTokens; }
+    if (item.type === 'usage') {
+      promptTokens = item.promptTokens ?? promptTokens;
+      completionTokens = item.completionTokens ?? completionTokens;
+      cachedPromptTokens = item.cachedPromptTokens ?? cachedPromptTokens;
+    }
     if (item.type === 'error' || item.error) {
-      upstreamError = { code: String(item.code ?? item.error?.code ?? item.error?.type ?? 'provider_stream_error'), message: String(item.message ?? item.error?.message ?? 'The provider returned a stream error.') };
+      const code = String(item.code ?? item.error?.code ?? item.error?.type ?? 'provider_stream_error');
+      const message = String(item.message ?? item.error?.message ?? 'The provider returned a stream error.');
+      const classified = classifyProviderError({ status: httpStatus, code, bodyText: message });
+      retryable = classified.retryable;
+      isContextOverflow = classified.isContextOverflow;
+      retryAfterMs = classified.retryAfterMs;
+      upstreamError = { code, message };
       throw new Error(upstreamError.message);
     }
     const choice = item.choices?.[0];
@@ -104,7 +145,20 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     if (typeof content === 'string') append(content);
     else if (Array.isArray(content)) for (const part of content) if (part.type === 'text') append(part.text);
     if (choice?.finish_reason) { completed = true; finishReason = choice.finish_reason; }
-    if (item.usage) { promptTokens = item.usage.prompt_tokens ?? item.usage.input_tokens ?? promptTokens; completionTokens = item.usage.completion_tokens ?? item.usage.output_tokens ?? completionTokens; }
+    if (item.usage) {
+      promptTokens = item.usage.prompt_tokens ?? item.usage.input_tokens ?? promptTokens;
+      completionTokens = item.usage.completion_tokens ?? item.usage.output_tokens ?? completionTokens;
+      cachedPromptTokens =
+        item.usage.prompt_tokens_details?.cached_tokens ??
+        item.usage.cache_read_input_tokens ??
+        item.usage.prompt_cache_hit_tokens ??
+        cachedPromptTokens;
+    }
+    if (item.usageMetadata) {
+      promptTokens = item.usageMetadata.promptTokenCount ?? promptTokens;
+      completionTokens = item.usageMetadata.candidatesTokenCount ?? completionTokens;
+      cachedPromptTokens = item.usageMetadata.cachedContentTokenCount ?? cachedPromptTokens;
+    }
     if (Array.isArray(item.content)) for (const part of item.content) if (part.type === 'text') append(part.text);
     if (item.stop_reason) { completed = true; finishReason = item.stop_reason; }
     const candidate = item.candidates?.[0];
@@ -122,20 +176,57 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
 
   try {
     if (controller.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-    const content = opts.imageDataUrl ? [{ type: 'image_url', image_url: { url: opts.imageDataUrl } }, { type: 'text', text: opts.userPrompt }] : opts.userPrompt;
+    const normalizedImageUrl = opts.imageDataUrl
+      ? (await normalizeVisionImageDataUrl(opts.imageDataUrl)).dataUrl
+      : undefined;
+    const loweredCache =
+      opts.cacheBlocks && opts.cacheBlocks.length > 0
+        ? lowerCacheForProvider(opts.byok.providerId, opts.byok.model, opts.cacheBlocks)
+        : undefined;
+    const effectiveSystem = loweredCache?.systemText || opts.system;
+    const reasoningEffort = opts.reasoningEffort ?? opts.byok.reasoningEffort;
+
+    const content = normalizedImageUrl
+      ? [{ type: 'image_url', image_url: { url: normalizedImageUrl } }, { type: 'text', text: opts.userPrompt }]
+      : opts.userPrompt;
     const response = await abortable(fetch(local ? `${/\/v\d+$/.test(root) ? root : `${root}/v1`}/chat/completions` : '/api/ai/stream', {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', ...(opts.byok.apiKey.trim() ? local ? { Authorization: `Bearer ${opts.byok.apiKey.trim()}` } : { 'x-m2m-key': opts.byok.apiKey.trim() } : {}) },
-      body: JSON.stringify(local ? { model: opts.byok.model, messages: [...(opts.system ? [{ role: 'system', content: opts.system }] : []), { role: 'user', content }], ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }), max_tokens: opts.maxOutputTokens ?? 16384, stream: true }
-        : { requestId, providerId: opts.byok.providerId, baseUrl: root, model: opts.byok.model, system: opts.system, userPrompt: opts.userPrompt, imageDataUrl: opts.imageDataUrl, temperature: opts.temperature, max_tokens: opts.maxOutputTokens ?? 16384 }),
+      body: JSON.stringify(local ? { model: opts.byok.model, messages: [...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []), { role: 'user', content }], ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }), max_tokens: opts.maxOutputTokens ?? 16384, stream: true }
+        : {
+            requestId,
+            providerId: opts.byok.providerId,
+            baseUrl: root,
+            model: opts.byok.model,
+            system: effectiveSystem,
+            ...(loweredCache?.proxySystemBlocks ? { systemBlocks: loweredCache.proxySystemBlocks } : {}),
+            ...(reasoningEffort ? { reasoningEffort } : {}),
+            userPrompt: opts.userPrompt,
+            imageDataUrl: normalizedImageUrl,
+            temperature: opts.temperature,
+            max_tokens: opts.maxOutputTokens ?? 16384,
+          }),
     }));
     httpStatus = response.status;
     if (!response.ok) {
       const body = await abortable(response.text());
       let detail: Record<string, any> = {};
       try { detail = JSON.parse(body); } catch { /* Preserve a bounded diagnostic, never request credentials. */ }
-      upstreamError = { code: String(detail.fault ?? detail.code ?? `HTTP_${response.status}`), message: String(detail.detail ?? detail.message ?? body.slice(0, 500) ?? `HTTP ${response.status}`) };
+      const classified = classifyProviderError({
+        status: response.status,
+        code: typeof detail.fault === 'string' ? detail.fault : typeof detail.code === 'string' ? detail.code : undefined,
+        bodyText: String(detail.detail ?? detail.message ?? body.slice(0, 800)),
+        retryAfterHeader: response.headers.get('retry-after'),
+      });
+      retryable = classified.retryable;
+      isContextOverflow = classified.isContextOverflow;
+      retryAfterMs =
+        typeof detail.retryAfterMs === 'number' ? detail.retryAfterMs : classified.retryAfterMs;
+      upstreamError = {
+        code: String(detail.fault ?? detail.code ?? classified.fault ?? `HTTP_${response.status}`),
+        message: String(detail.detail ?? detail.message ?? (body.slice(0, 500) || classified.userMessage)),
+      };
       throw new Error(upstreamError.message);
     }
     const contentType = response.headers.get('content-type') ?? '';
@@ -155,17 +246,55 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       if (buffer.trim()) event(buffer);
     }
     if (controller.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+    maybeEmitPartialJson(true);
     const truncated = /^(length|max_tokens|max_output_tokens|MAX_TOKENS)$/i.test(finishReason ?? '');
     const blocked = /content_filter|safety|blocked/i.test(finishReason ?? '');
     const error = truncated ? { code: 'output_truncated', message: 'The provider reached its output limit. The partial response was not applied.' }
       : blocked ? { code: 'provider_blocked', message: 'The provider did not complete this response. No changes were applied.' }
       : !completed ? { code: 'incomplete_stream', message: 'The provider stream ended without a completion marker. No partial changes were applied.' }
       : !accumulated.trim() ? { code: 'empty_stream', message: 'The provider completed without visible response text.' } : undefined;
-    return { ok: !error, httpStatus, rawText: accumulated, ttftMs, totalMs: Math.round(performance.now() - started), streamChunks, aborted: false, completed, finishReason, requestId, promptTokens, completionTokens, reasoningCharsStripped, error };
+    return {
+      ok: !error,
+      httpStatus,
+      rawText: accumulated,
+      ttftMs,
+      totalMs: Math.round(performance.now() - started),
+      streamChunks,
+      aborted: false,
+      completed,
+      finishReason,
+      requestId,
+      promptTokens,
+      completionTokens,
+      cachedPromptTokens,
+      reasoningCharsStripped,
+      retryable,
+      isContextOverflow,
+      retryAfterMs,
+      error,
+    };
   } catch (error) {
     const cancelled = controller.signal.aborted && !timeoutCode && !upstreamError;
-    return { ok: false, httpStatus, rawText: accumulated, ttftMs, totalMs: Math.round(performance.now() - started), streamChunks, aborted: cancelled, completed: false, finishReason, requestId, promptTokens, completionTokens, reasoningCharsStripped,
-      error: upstreamError ?? (cancelled ? undefined : timeoutCode ? { code: timeoutCode, message: `The provider exceeded the ${timeoutCode === 'overall_timeout' ? 'overall deployment' : timeoutCode === 'idle_timeout' ? 'idle progress' : 'initial progress'} budget. The response was cancelled without applying partial changes.` } : { code: 'stream_exception', message: error instanceof Error ? error.message : 'The stream was interrupted.' }) };
+    return {
+      ok: false,
+      httpStatus,
+      rawText: accumulated,
+      ttftMs,
+      totalMs: Math.round(performance.now() - started),
+      streamChunks,
+      aborted: cancelled,
+      completed: false,
+      finishReason,
+      requestId,
+      promptTokens,
+      completionTokens,
+      cachedPromptTokens,
+      reasoningCharsStripped,
+      retryable,
+      isContextOverflow,
+      retryAfterMs,
+      error: upstreamError ?? (cancelled ? undefined : timeoutCode ? { code: timeoutCode, message: `The provider exceeded the ${timeoutCode === 'overall_timeout' ? 'overall deployment' : timeoutCode === 'idle_timeout' ? 'idle progress' : 'initial progress'} budget. The response was cancelled without applying partial changes.` } : { code: 'stream_exception', message: error instanceof Error ? error.message : 'The stream was interrupted.' }),
+    };
   } finally {
     clearInterval(timer); opts.signal?.removeEventListener('abort', abort);
     if (controller.signal.aborted || upstreamError) void reader?.cancel().catch(() => undefined);

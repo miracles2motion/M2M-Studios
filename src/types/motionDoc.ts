@@ -1269,6 +1269,10 @@ export const stageLayerSchema = z.object({
   connectorToLayerId: z.string().min(1).max(120).optional(),
   connectorPulse: z.boolean().default(true),
   connectorWidthPx: z.number().min(1).max(12).default(3),
+
+  // Milestone A: Smart Replaceable Media Slots & Skill Component Hydration
+  isReplaceableSlot: z.boolean().optional(),
+  componentRef: z.string().max(120).optional(),
 });
 export type StageLayer = z.infer<typeof stageLayerSchema>;
 
@@ -1556,6 +1560,32 @@ export const brandKitSchema = z.object({
       black: z.string().default('/brands/m2/logo-black.png'),
     })
     .default({}),
+  // Milestone A (FigCraft pattern): Synced Light & Dark semantic variable modes for 1-click theme flip
+  variableModes: z
+    .object({
+      activeMode: z.enum(['light', 'dark']).default('light'),
+      light: z
+        .object({
+          surface: z.string(),
+          card: z.string(),
+          ink: z.string(),
+          mutedInk: z.string().optional(),
+          border: z.string().optional(),
+          accent: z.string(),
+        })
+        .optional(),
+      dark: z
+        .object({
+          surface: z.string(),
+          card: z.string(),
+          ink: z.string(),
+          mutedInk: z.string().optional(),
+          border: z.string().optional(),
+          accent: z.string(),
+        })
+        .optional(),
+    })
+    .optional(),
 });
 export type BrandKit = z.infer<typeof brandKitSchema>;
 
@@ -1571,6 +1601,17 @@ export const motionDocSchema = z.object({
   constraints: z.object({ durationSec: z.number().positive(), toleranceSec: z.number().min(0).max(5).default(0.5) }).optional(),
   title: z.string().min(1).max(90).default('Untitled Motion Film'),
   templateId: z.string().default('blank'),
+  // Milestone A: Anti-Slop Taste Skill, Dimension Profile & Single Motion Signature Lock
+  tasteSkillId: z.string().max(80).optional(),
+  dimensionProfile: z.enum(['2d', '2d+3d', '3d']).optional(),
+  motionSignature: z
+    .object({
+      entrance: z.string().max(60),
+      easing: z.string().max(60),
+      transitionOut: z.string().max(60),
+      staggerSec: z.number().min(0).max(1.5).default(0.08),
+    })
+    .optional(),
   // Alien-3D Phase 5 (continuous camera): one 3D camera path across the whole film, evaluated on film
   // time. It overrides per-beat camera splines and the orbit pose while it is set.
   camera3dPath: z.object({
@@ -1614,6 +1655,7 @@ export const motionDocSchema = z.object({
       counterLightTone: z.enum(['sand', 'sky', 'sage', 'brand', 'none']).default('brand'),
       floorReflection: z.boolean().default(false),
       floorMode: z.enum(['auto', 'none', 'shadowCatcher', 'reflectiveStudio']).optional(),
+      reflectionEnv: z.enum(['studio', 'city', 'sunset', 'neon', 'none']).optional(),
       flatSilhouetteMode: z.boolean().default(false),
       silhouetteFlashAtPct: z.number().min(0).max(1).default(0),
     })
@@ -2162,6 +2204,12 @@ export function resolveMusicalTiming(doc: MotionDoc): MotionDoc {
    ========================================================================== */
 export interface DiscoveredModel {
   supportsVision?: boolean;
+  supportsAudio?: boolean;
+  supportsVideo?: boolean;
+  supportsReasoning?: boolean;
+  supportsStructuredOutput?: boolean;
+  supportsImageGeneration?: boolean;
+  supportsPromptCache?: boolean;
   maxOutputTokens?: number;
   id: string;
   label: string;

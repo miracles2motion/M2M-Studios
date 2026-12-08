@@ -1,4 +1,5 @@
 import type { DiscoveredModel } from '../types/motionDoc';
+import { enrichDiscoveredModels } from './modelCapabilityCatalog';
 
 export interface ModelDiscoveryResult {
   ok: boolean;
@@ -60,7 +61,7 @@ export async function discoverProviderModels(opts: {
         .filter((m) => m.id.length > 0);
       return {
         ok: true,
-        models,
+        models: enrichDiscoveredModels(opts.providerId, models),
         ms: Math.round(performance.now() - started),
       };
     } catch (err) {
@@ -104,7 +105,7 @@ export async function discoverProviderModels(opts: {
 
     return {
       ok: true,
-      models: data.models ?? [],
+      models: enrichDiscoveredModels(opts.providerId, data.models ?? []),
       ms: data.ms ?? Math.round(performance.now() - started),
     };
   } catch (err) {

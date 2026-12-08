@@ -86,10 +86,48 @@ function extractUserKey(req, body) {
   return '';
 }
 
-function classifyFault(status) {
+function parseRetryAfterMs(headerVal) {
+  if (!headerVal) return undefined;
+  const trimmed = String(headerVal).trim();
+  if (!trimmed) return undefined;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(120000, Math.max(250, Math.round(seconds * 1000)));
+  }
+  const parsedDate = Date.parse(trimmed);
+  if (Number.isFinite(parsedDate)) {
+    const delta = parsedDate - Date.now();
+    if (delta > 0) return Math.min(120000, Math.max(250, Math.round(delta)));
+  }
+  return undefined;
+}
+
+function classifyFault(status, detailText = '') {
+  const detail = String(detailText || '');
+  if (
+    status === 413 ||
+    /context_length_exceeded|context_window_exceeded|maximum context length|prompt is too long|prompt_too_long|input is too long|input_too_long|exceeds the maximum number of tokens|exceeds the context window|context window.*(?:exceeded|limit|too large|full|maximum)|too many tokens|max_tokens_exceeded|max_prompt_tokens|token limit.*(?:exceeded|reached|maximum)|request_too_large|payload too large|reduce the length of the messages|resource_exhausted.*(?:token|context|prompt|input|length)/i.test(
+      detail
+    )
+  ) {
+    return 'context_overflow';
+  }
+  if (
+    status === 402 ||
+    /insufficient_quota|exceeded your current quota|credit balance is too low|insufficient[_\s]+credits?|out of credits|insufficient[_\s]+balance|insufficient[_\s]+funds|billing[_\s]+hard[_\s]+limit|payment required/i.test(
+      detail
+    )
+  ) {
+    return 'provider_quota_exhausted';
+  }
   if (status === 401 || status === 403) return 'key_rejected';
-  if (status === 402) return 'provider_quota_exhausted';
-  if (status === 429) return 'provider_rate_limited';
+  if (
+    status === 429 ||
+    status === 529 ||
+    /rate_limit_exceeded|too many requests|overloaded_error/i.test(detail)
+  ) {
+    return 'provider_rate_limited';
+  }
   if (status >= 500) return 'provider_upstream_5xx';
   return 'request_error';
 }
@@ -132,6 +170,8 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
   let buffer = '';
   let promptTokens;
   let completionTokens;
+  let cachedPromptTokens;
+  let cacheCreationTokens;
   let completed = false;
   let finishReason;
   let failed = false;
@@ -156,6 +196,8 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
     if (dialect === 'anthropic') {
       if (parsed.type === 'message_start' && parsed.message?.usage) {
         promptTokens = parsed.message.usage.input_tokens;
+        cachedPromptTokens = parsed.message.usage.cache_read_input_tokens ?? cachedPromptTokens;
+        cacheCreationTokens = parsed.message.usage.cache_creation_input_tokens ?? cacheCreationTokens;
       } else if (parsed.type === 'content_block_delta') {
         if (parsed.delta?.type === 'text_delta' && parsed.delta.text) {
           writeSseEvent(res, { type: 'delta', text: parsed.delta.text });
@@ -181,6 +223,7 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
       if (parsed.usageMetadata) {
         promptTokens = parsed.usageMetadata.promptTokenCount ?? promptTokens;
         completionTokens = parsed.usageMetadata.candidatesTokenCount ?? completionTokens;
+        cachedPromptTokens = parsed.usageMetadata.cachedContentTokenCount ?? cachedPromptTokens;
       }
       if (parsed.candidates?.[0]?.finishReason) { completed = true; finishReason = parsed.candidates[0].finishReason; }
       if (parsed.promptFeedback?.blockReason) { failed = true; writeSseEvent(res, { type: 'error', code: 'provider_blocked', message: String(parsed.promptFeedback.blockReason) }); }
@@ -201,6 +244,12 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
     if (parsed.usage) {
       promptTokens = parsed.usage.prompt_tokens ?? promptTokens;
       completionTokens = parsed.usage.completion_tokens ?? completionTokens;
+      cachedPromptTokens =
+        parsed.usage.prompt_tokens_details?.cached_tokens ??
+        parsed.usage.prompt_cache_hit_tokens ??
+        parsed.usage.cache_read_input_tokens ??
+        cachedPromptTokens;
+      cacheCreationTokens = parsed.usage.cache_creation_input_tokens ?? cacheCreationTokens;
     }
     const choice = parsed.choices?.[0];
     if (choice?.finish_reason) { completed = true; finishReason = choice.finish_reason; }
@@ -234,8 +283,19 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
       const data = buffer.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
       if (data) processLine(`data: ${data}`);
     }
-    if (promptTokens !== undefined || completionTokens !== undefined) {
-      writeSseEvent(res, { type: 'usage', promptTokens, completionTokens });
+    if (
+      promptTokens !== undefined ||
+      completionTokens !== undefined ||
+      cachedPromptTokens !== undefined ||
+      cacheCreationTokens !== undefined
+    ) {
+      writeSseEvent(res, {
+        type: 'usage',
+        promptTokens,
+        completionTokens,
+        ...(cachedPromptTokens !== undefined ? { cachedPromptTokens } : {}),
+        ...(cacheCreationTokens !== undefined ? { cacheCreationTokens } : {}),
+      });
     }
     if (!failed && !res.destroyed) writeSseEvent(res, completed ? { type: 'done', finishReason } : { type: 'error', code: 'incomplete_stream', message: 'The upstream stream closed without a completion marker.' });
   } catch (error) {
@@ -311,10 +371,12 @@ export async function handleAiProxy(req, res) {
 
     if (!upstreamRes.ok) {
       const errSnippet = (await upstreamRes.text().catch(() => '')).slice(0, 400);
+      const retryAfterMs = parseRetryAfterMs(upstreamRes.headers.get('retry-after'));
       return sendJson(res, upstreamRes.status, {
         ok: false,
         status: upstreamRes.status,
-        fault: classifyFault(upstreamRes.status),
+        fault: classifyFault(upstreamRes.status, errSnippet),
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
         ms: elapsedMs,
         detail: errSnippet || `HTTP ${upstreamRes.status} while listing models.`,
       });
@@ -370,6 +432,14 @@ export async function handleAiProxy(req, res) {
         contextLength,
         ownedBy: typeof item.owned_by === 'string' ? item.owned_by : undefined,
         supportsVision: typeof item.supports_vision === 'boolean' ? item.supports_vision : typeof item.capabilities?.vision === 'boolean' ? item.capabilities.vision : Array.isArray(item.architecture?.input_modalities ?? item.input_modalities) ? (item.architecture?.input_modalities ?? item.input_modalities).includes('image') : undefined,
+        supportsReasoning:
+          typeof item.supports_reasoning === 'boolean'
+            ? item.supports_reasoning
+            : typeof item.capabilities?.reasoning === 'boolean'
+            ? item.capabilities.reasoning
+            : Array.isArray(item.supported_parameters) && item.supported_parameters.includes('reasoning')
+            ? true
+            : undefined,
         maxOutputTokens: typeof item.outputTokenLimit === 'number' ? item.outputTokenLimit : typeof item.max_output_tokens === 'number' ? item.max_output_tokens : undefined,
       });
     }
@@ -405,6 +475,15 @@ export async function handleAiProxy(req, res) {
     const systemPrompt = String(body.system || '');
     const userPrompt = String(body.userPrompt || '');
     const imageSpec = body.imageDataUrl ? splitDataUrl(body.imageDataUrl) : null;
+    const systemBlocks = Array.isArray(body.systemBlocks)
+      ? body.systemBlocks.filter((b) => b && typeof b.text === 'string' && b.text.length > 0)
+      : [];
+    const reasoningEffort =
+      body.reasoningEffort === 'low' ||
+      body.reasoningEffort === 'medium' ||
+      body.reasoningEffort === 'high'
+        ? body.reasoningEffort
+        : undefined;
 
     if (!model) {
       return sendJson(res, 400, {
@@ -423,10 +502,12 @@ export async function handleAiProxy(req, res) {
       dialect = 'anthropic';
       const root = baseUrl.replace(/\/+$/, '');
       targetUrl = validateAllowedUrl(root.endsWith('/v1') ? `${root}/messages` : `${root}/v1/messages`);
+      const hasCacheControl = systemBlocks.some((b) => Boolean(b.cacheControl));
       headers = {
         'Content-Type': 'application/json',
         'x-api-key': key,
         'anthropic-version': '2023-06-01',
+        ...(hasCacheControl ? { 'anthropic-beta': 'prompt-caching-2024-07-31' } : {}),
       };
       const userContent = imageSpec
         ? [
@@ -442,11 +523,38 @@ export async function handleAiProxy(req, res) {
           ]
         : userPrompt;
 
+      const systemPayload =
+        systemBlocks.length > 0
+          ? systemBlocks.map((b) =>
+              b.cacheControl
+                ? { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }
+                : { type: 'text', text: b.text }
+            )
+          : systemPrompt || undefined;
+
+      const isAnthropicThinkingModel =
+        /(claude-3[-.]7|claude-4|claude-sonnet-4|claude-opus-4|claude-haiku-4)/i.test(model);
+      const thinkingBudget =
+        reasoningEffort && isAnthropicThinkingModel
+          ? reasoningEffort === 'high'
+            ? 12288
+            : reasoningEffort === 'medium'
+            ? 6144
+            : 2048
+          : undefined;
+      const requestedMaxTokens = typeof body.max_tokens === 'number' ? body.max_tokens : 8192;
+      const resolvedMaxTokens =
+        thinkingBudget !== undefined
+          ? Math.max(requestedMaxTokens, thinkingBudget + 2048)
+          : requestedMaxTokens;
+
       upstreamPayload = {
         model,
-        max_tokens: body.max_tokens ?? 8192,
-        temperature: body.temperature ?? 0.3,
-        ...(systemPrompt ? { system: systemPrompt } : {}),
+        max_tokens: resolvedMaxTokens,
+        ...(thinkingBudget !== undefined
+          ? { thinking: { type: 'enabled', budget_tokens: thinkingBudget } }
+          : { temperature: body.temperature ?? 0.3 }),
+        ...(systemPayload ? { system: systemPayload } : {}),
         messages: body.messages ?? [{ role: 'user', content: userContent }],
         stream: true,
       };
@@ -463,12 +571,25 @@ export async function handleAiProxy(req, res) {
       }
       parts.push({ text: userPrompt });
 
+      const isGeminiThinkingModel = /gemini-(2\.5|3)/i.test(cleanModel);
+      const geminiThinkingBudget =
+        reasoningEffort && isGeminiThinkingModel
+          ? reasoningEffort === 'high'
+            ? 8192
+            : reasoningEffort === 'medium'
+            ? 4096
+            : 1024
+          : undefined;
+
       upstreamPayload = {
         ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
         contents: body.contents ?? [{ role: 'user', parts }],
         generationConfig: {
           temperature: body.temperature ?? 0.3,
           maxOutputTokens: body.max_tokens ?? 16384,
+          ...(geminiThinkingBudget !== undefined
+            ? { thinkingConfig: { thinkingBudget: geminiThinkingBudget } }
+            : {}),
         },
       };
     } else {
@@ -486,18 +607,33 @@ export async function handleAiProxy(req, res) {
           ]
         : userPrompt;
 
-      const messages =
-        body.messages ??
-        [
-          ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
-          { role: 'user', content: userContent },
-        ];
+      const isOpenRouterCached =
+        (providerId === 'openrouter' || baseUrl.includes('openrouter.ai')) &&
+        /^(anthropic|qwen)\//i.test(model) &&
+        systemBlocks.some((b) => Boolean(b.cacheControl));
 
-      const isReasoningSeries = /^o\d/i.test(model);
+      const systemMessage = isOpenRouterCached
+        ? {
+            role: 'system',
+            content: systemBlocks.map((b) =>
+              b.cacheControl
+                ? { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } }
+                : { type: 'text', text: b.text }
+            ),
+          }
+        : systemPrompt
+        ? { role: 'system', content: systemPrompt }
+        : null;
+
+      const messages =
+        body.messages ?? [...(systemMessage ? [systemMessage] : []), { role: 'user', content: userContent }];
+
+      const isReasoningSeries = /^o\d|^gpt-5/i.test(model);
       upstreamPayload = {
         model,
         messages,
         ...(isReasoningSeries || typeof body.temperature !== 'number' ? {} : { temperature: body.temperature }),
+        ...(isReasoningSeries && reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
         ...(typeof body.max_tokens === 'number'
           ? isReasoningSeries
             ? { max_completion_tokens: body.max_tokens }
@@ -538,10 +674,12 @@ export async function handleAiProxy(req, res) {
 
     if (!upstreamRes.ok || !upstreamRes.body) {
       const errText = (await upstreamRes.text().catch(() => '')).slice(0, 800);
+      const retryAfterMs = parseRetryAfterMs(upstreamRes.headers.get('retry-after'));
       return sendJson(res, upstreamRes.status || 502, {
         ok: false,
         status: upstreamRes.status,
-        fault: classifyFault(upstreamRes.status),
+        fault: classifyFault(upstreamRes.status, errText),
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
         providerId,
         model,
         ms: Date.now() - started,
@@ -939,10 +1077,12 @@ export async function handleAiProxy(req, res) {
 
     if (!upstreamRes.ok) {
       const errText = (await upstreamRes.text().catch(() => '')).slice(0, 800);
+      const retryAfterMs = parseRetryAfterMs(upstreamRes.headers.get('retry-after'));
       return sendJson(res, upstreamRes.status, {
         ok: false,
         status: upstreamRes.status,
-        fault: classifyFault(upstreamRes.status),
+        fault: classifyFault(upstreamRes.status, errText),
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
         providerId,
         model,
         ms: elapsedMs,

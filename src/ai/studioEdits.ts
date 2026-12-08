@@ -8,6 +8,8 @@ import { buildDeviceSceneLayers, buildMascotLayers } from './compounds';
 import { buildRigLayers, resolveRigDefinition, validateRigDefinition } from './rigLibrary';
 import { defineComponentFromGroup, replaceComponentEverywhere, stampComponent } from './components';
 import { validateNewAuthoring } from '../ops/creationPolicy';
+import { studioCommandRegistry } from '../ops/studioCommandRegistry';
+import { applyLayoutBentoGrid, applyLayoutFan, applyLayoutRing, measureBeatTelemetry } from './layoutMacros';
 import { healLayout, healMusicBed, layoutNote, musicBedNote } from './valueAliases';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
@@ -540,9 +542,10 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         }
       }
       if (!isPlainObject(properties)) throw new Error('Supply the new layer object as {layer: {...}}.');
+      const hadAssetId = typeof properties.assetId === 'string' && properties.assetId.trim().length > 0;
       properties = resolveLayerAssetFields(properties);
       const layer =
-        operation === 'useUploadedModel' || properties.glbDataUrl || properties.logoDataUrl
+        operation === 'useUploadedModel' || (hadAssetId && (properties.glbDataUrl || properties.logoDataUrl))
           ? parseOrDescribe('Invalid layer', () => stageLayerSchema.parse(normalizeLayerDialect(properties)))
           : decodeCanonicalLayer(properties, base);
       if (doc.beats.some((item) => item.layers.some((candidate) => candidate.id === layer.id)) || (doc.globalLayers ?? []).some((candidate) => candidate.id === layer.id)) {
@@ -727,6 +730,57 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       });
       const groupId = `rig:${def.id}`;
       beat.layers = [...beat.layers.filter((item) => item.groupId !== groupId), ...generated];
+    } else if (operation === 'layoutRing' || operation === 'layoutFan' || operation === 'layoutBentoGrid') {
+      let beatId = typeof options.beatId === 'string' && options.beatId.trim() ? options.beatId.trim() : '';
+      let layerIds: string[] = Array.isArray(options.layerIds) ? options.layerIds.map(String) : [];
+      if (beatId) {
+        const beat = doc.beats.find((b) => b.id === beatId);
+        if (!beat) throw new Error(`Beat ${beatId} does not exist.`);
+        if (!layerIds.length) {
+          const filtered = targetIds.filter((id) => id !== beat.id);
+          layerIds = filtered.length ? filtered : beat.layers.map((l) => l.id);
+        }
+      } else if (targetIds.length > 0) {
+        const directBeat = doc.beats.find((b) => b.id === targetIds[0]);
+        if (directBeat) {
+          beatId = directBeat.id;
+          if (!layerIds.length) {
+            layerIds = targetIds.length > 1 ? targetIds.slice(1) : directBeat.layers.map((l) => l.id);
+          }
+        } else {
+          const first = findLayer(targetIds[0]);
+          if (!first.beat) throw new Error(`${operation} operates on beat layers.`);
+          beatId = first.beat.id;
+          if (!layerIds.length) layerIds = targetIds;
+        }
+      } else {
+        throw new Error(`Supply target layer IDs or a beatId for ${operation}.`);
+      }
+
+      if (operation === 'layoutRing') {
+        const res = applyLayoutRing(doc, beatId, layerIds, options);
+        doc = res.doc;
+        notes?.push(`layoutRing placed ${res.placedCount} layer(s) on ${beatId} (bounds x:${res.bounds.minX}..${res.bounds.maxX}, y:${res.bounds.minY}..${res.bounds.maxY}).`);
+      } else if (operation === 'layoutFan') {
+        const res = applyLayoutFan(doc, beatId, layerIds, options);
+        doc = res.doc;
+        notes?.push(`layoutFan placed ${res.placedCount} layer(s) on ${beatId} (bounds x:${res.bounds.minX}..${res.bounds.maxX}, y:${res.bounds.minY}..${res.bounds.maxY}).`);
+      } else {
+        const res = applyLayoutBentoGrid(doc, beatId, layerIds, options);
+        doc = res.doc;
+        notes?.push(`layoutBentoGrid placed ${res.placedCount} layer(s) on ${beatId} in ${res.columns}x${res.rows} grid (cell ${res.cellWidthPct}%x${res.cellHeightPct}%).`);
+      }
+    } else if (operation === 'measureBeatTelemetry') {
+      const beatId =
+        (typeof options.beatId === 'string' && options.beatId.trim()) ||
+        targetIds[0] ||
+        doc.beats[0]?.id;
+      if (!beatId) throw new Error('Supply a beatId to measureBeatTelemetry.');
+      const report = measureBeatTelemetry(doc, beatId);
+      const outOfSafeCount = report.boxes.filter((b) => b.outOfSafeZone).length;
+      notes?.push(
+        `measureBeatTelemetry(${report.beatId}): ${report.layerCount} layers, ${outOfSafeCount} outOfSafeZone, ${report.overlappingPairs.length} overlappingPairs, ${report.contrastWarnings.length} contrastWarnings | ${JSON.stringify(report)}`
+      );
     } else if (operation === 'setMascot' || operation === 'setDeviceScene') {
       const beat = doc.beats.find((item) => item.id === targetIds[0]);
       if (!beat) throw new Error('Select an existing destination beat.');
@@ -744,6 +798,10 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
   return doc;
 }
 
+export function applyStudioEdit(base: MotionDoc, request: StudioEditRequest, notes?: string[], assetLibrary?: unknown): MotionDoc {
+  return applyStudioEdits(base, [request], undefined, notes, assetLibrary);
+}
+
 export interface BeatScope {
   /** Doc beat ID the current plan beat maps to, when it already exists. */
   currentBeatId?: string;
@@ -756,8 +814,9 @@ export interface BeatScopeFilterResult {
   filtered: { operation: string; reason: string }[];
 }
 
-const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent']);
+const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent', 'measureBeatTelemetry']);
 const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'duplicateLayer', 'arrangeCircular', 'groupLayers', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose']);
+const HYBRID_LAYOUT_OPS = new Set(['layoutRing', 'layoutFan', 'layoutBentoGrid']);
 const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig', 'setBrief', 'deleteAsset']);
 
 /**
@@ -806,6 +865,18 @@ export function filterStudioEditsToBeatScope(operations: StudioEditRequest[], ba
         const layer = isPlainObject(options.layer) ? options.layer : undefined;
         if (layer && typeof layer.id === 'string') layerBeat.set(layer.id, currentBeatId);
       }
+      continue;
+    }
+    if (HYBRID_LAYOUT_OPS.has(operation)) {
+      if (!currentBeatId) { drop(operation, 'targets a beat or layer outside the current plan beat'); continue; }
+      const beatOpt = typeof options.beatId === 'string' ? options.beatId : undefined;
+      if (beatOpt && beatOpt !== currentBeatId) { drop(operation, 'targets a beat outside the current plan beat'); continue; }
+      const targetOk =
+        (targetIds.length === 1 && targetIds[0] === currentBeatId) ||
+        (targetIds.length > 0 && targetIds.every((id) => id === currentBeatId || layerBeat.get(id) === currentBeatId)) ||
+        (targetIds.length === 0 && beatOpt === currentBeatId);
+      if (!targetOk) { drop(operation, 'targets a layer outside the current plan beat'); continue; }
+      kept.push(op);
       continue;
     }
     if (LAYER_TARGET_OPS.has(operation) || operation.startsWith('vector:')) {
@@ -959,3 +1030,155 @@ export function parseStudioEditOptions(raw: string): { options: Record<string, a
   }
   throw new Error('The film batch contained malformed JSON that could not be repaired automatically.');
 }
+
+/** Register core studioEdits & deterministic CodeMode layout/QA macros into the unified command registry. */
+function registerCoreStudioCommands(): void {
+  studioCommandRegistry.register({
+    id: 'patchProject',
+    title: 'Patch Project Settings',
+    description: 'Update project-level format, brand kit, background, typography, or audio settings.',
+    category: 'document',
+    keywords: ['project', 'format', 'brand', 'background', 'audio', 'theme'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const next = applyStudioEdit(doc, { operation: 'patchProject', targetIds: args.targetIds ?? [], options: args.options ?? {} }, notes);
+      return { doc: next, summary: 'Updated project settings.', notes: notes.length ? notes : undefined };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'patchBeat',
+    title: 'Patch Beat Properties',
+    description: 'Update beat duration, role, layout, camera, background override, or inline layers.',
+    category: 'beat',
+    keywords: ['beat', 'scene', 'duration', 'camera', 'transition'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const next = applyStudioEdit(doc, { operation: 'patchBeat', targetIds, options: args.options ?? {} }, notes);
+      return { doc: next, summary: `Updated ${targetIds.length} beat(s).`, notes: notes.length ? notes : undefined };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'patchLayer',
+    title: 'Patch Layer Properties',
+    description: 'Update position, typography, paint, animation, or widget properties on one or more layers.',
+    category: 'layer',
+    keywords: ['layer', 'edit', 'style', 'position', 'text', 'color'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const next = applyStudioEdit(doc, { operation: 'patchLayer', targetIds, options: args.options ?? {} }, notes);
+      return { doc: next, summary: `Updated ${targetIds.length} layer(s).`, notes: notes.length ? notes : undefined };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'addLayer',
+    title: 'Add Layer to Beat',
+    description: 'Create and insert a new schema-validated layer onto a destination beat or global stage.',
+    category: 'layer',
+    keywords: ['add', 'create', 'insert', 'layer', 'new'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const next = applyStudioEdit(doc, { operation: 'createLayer', targetIds, options: args.options ?? {} }, notes);
+      return { doc: next, summary: `Added layer to ${targetIds[0] ?? 'beat'}.`, notes: notes.length ? notes : undefined };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'deleteLayer',
+    title: 'Delete Layer',
+    description: 'Remove one or more layers by persistent ID from their owning beat or global layers.',
+    category: 'layer',
+    keywords: ['delete', 'remove', 'layer'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const next = applyStudioEdit(doc, { operation: 'deleteLayer', targetIds, options: args.options ?? {} }, notes);
+      return { doc: next, summary: `Deleted ${targetIds.length} layer(s).`, notes: notes.length ? notes : undefined };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'layoutRing',
+    title: 'Arrange Layers in Ring',
+    description: 'Deterministically arrange target layers on a circle or ellipse with optional depth scale and tangent rotation.',
+    category: 'layout',
+    keywords: ['ring', 'circle', 'orbit', 'ellipse', 'radial', 'layout', 'macro'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const options = args.options ?? {};
+      const next = applyStudioEdit(doc, { operation: 'layoutRing', targetIds, options }, notes);
+      return { doc: next, summary: notes[0] ?? 'Arranged layers in ring.', notes };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'layoutFan',
+    title: 'Fan Layers Symmetrically',
+    description: 'Deterministically fan 2-9 cards symmetrically with arc lift, tilt angle, and clean z-order.',
+    category: 'layout',
+    keywords: ['fan', 'cards', 'deck', 'tilt', 'arc', 'layout', 'macro'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const options = args.options ?? {};
+      const next = applyStudioEdit(doc, { operation: 'layoutFan', targetIds, options }, notes);
+      return { doc: next, summary: notes[0] ?? 'Fanned layers symmetrically.', notes };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'layoutBentoGrid',
+    title: 'Arrange Bento Grid',
+    description: 'Compute exact non-overlapping bento tile positions and widths inside platform safe zones.',
+    category: 'layout',
+    keywords: ['bento', 'grid', 'tiles', 'columns', 'safe-zone', 'layout', 'macro'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const options = args.options ?? {};
+      const next = applyStudioEdit(doc, { operation: 'layoutBentoGrid', targetIds, options }, notes);
+      return { doc: next, summary: notes[0] ?? 'Arranged layers in bento grid.', notes };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'measureBeatTelemetry',
+    title: 'Measure Beat Telemetry',
+    description: 'Inspect beat bounding boxes, safe-zone compliance, overlapping pairs, and WCAG text contrast without mutating the document.',
+    category: 'qa',
+    keywords: ['measure', 'telemetry', 'inspect', 'contrast', 'wcag', 'overlap', 'safe-zone', 'qa'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const beatId =
+        (typeof args.options?.beatId === 'string' && args.options.beatId.trim()) ||
+        args.targetIds?.[0] ||
+        doc.beats[0]?.id;
+      if (!beatId) throw new Error('Supply a beatId to measureBeatTelemetry.');
+      const report = measureBeatTelemetry(doc, beatId);
+      const outOfSafeCount = report.boxes.filter((b) => b.outOfSafeZone).length;
+      const summary = `Measured ${report.beatId}: ${report.layerCount} layers, ${outOfSafeCount} out of safe zone, ${report.overlappingPairs.length} overlaps, ${report.contrastWarnings.length} contrast warnings.`;
+      return {
+        doc,
+        summary,
+        telemetry: report as unknown as Record<string, unknown>,
+        notes: [summary],
+      };
+    },
+  });
+}
+
+registerCoreStudioCommands();
