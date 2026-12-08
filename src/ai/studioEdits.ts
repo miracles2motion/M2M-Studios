@@ -235,6 +235,11 @@ export function normalizeLayerDialect(value: unknown): unknown {
     else if (primitive === 'oval') layer.vectorPrimitive = 'ellipse';
     else layer.vectorPrimitive = 'roundedRectangle';
   }
+  // Models frequently emit kind: "shape" with vectorPrimitive / vectorPathData and no shapeKind;
+  // StageViewport defaults missing shapeKind to a thin pillLine, destroying cards & bars.
+  if (layer.kind === 'shape' && !layer.shapeKind && (layer.vectorPrimitive || layer.vectorPathData)) {
+    layer.kind = 'vector';
+  }
   // Same story for layerRole: "readingArea" and friends are intents, not enums.
   if (typeof layer.layerRole === 'string' && !['content', 'background', 'decoration', 'component'].includes(layer.layerRole)) {
     const role = layer.layerRole.trim().toLowerCase();

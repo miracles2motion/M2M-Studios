@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Image as ImageIcon,
   KeyRound,
+  LayoutGrid,
   Layers,
   GripVertical,
   ArrowUp,
@@ -58,6 +59,9 @@ import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 
 const ExportFlightModal = lazy(() =>
   import('./ExportFlightModal').then((m) => ({ default: m.ExportFlightModal }))
+);
+const StoryboardModal = lazy(() =>
+  import('./StoryboardModal').then((m) => ({ default: m.StoryboardModal }))
 );
 
 export type StudioViewportMode =
@@ -183,6 +187,7 @@ export const StudioEditor: React.FC = () => {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [proMode, setProMode] = useState<boolean>(() => readStoredProMode());
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
+  const [storyboardOpen, setStoryboardOpen] = useState(false);
 
   useEffect(() => {
     const openPicker = () => setSkillPickerOpen(true);
@@ -606,6 +611,15 @@ export const StudioEditor: React.FC = () => {
             </button>
             <button
               type="button"
+              className="m2m-btn"
+              style={{ padding: '5px 9px', fontSize: '11.5px' }}
+              onClick={() => setStoryboardOpen(true)}
+              title="Open Visual Storyboard & Slide Exporter"
+            >
+              <LayoutGrid size={13} /> Storyboard
+            </button>
+            <button
+              type="button"
               className="m2m-btn m2m-btn-primary"
               style={{ padding: '6px 12px' }}
               onClick={() => setExportModalOpen(true)}
@@ -769,6 +783,11 @@ export const StudioEditor: React.FC = () => {
 
       <InEditorSkillPicker isOpen={skillPickerOpen} onClose={() => setSkillPickerOpen(false)} />
       <ProviderSettingsModal />
+        {storyboardOpen && (
+          <Suspense fallback={null}>
+            <StoryboardModal open={storyboardOpen} onClose={() => setStoryboardOpen(false)} />
+          </Suspense>
+        )}
         {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
       </div>
     );
@@ -1013,6 +1032,11 @@ export const StudioEditor: React.FC = () => {
 
         <InEditorSkillPicker isOpen={skillPickerOpen} onClose={() => setSkillPickerOpen(false)} />
       <ProviderSettingsModal />
+        {storyboardOpen && (
+          <Suspense fallback={null}>
+            <StoryboardModal open={storyboardOpen} onClose={() => setStoryboardOpen(false)} />
+          </Suspense>
+        )}
         {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
       </div>
     );
@@ -1202,6 +1226,11 @@ export const StudioEditor: React.FC = () => {
 
         <InEditorSkillPicker isOpen={skillPickerOpen} onClose={() => setSkillPickerOpen(false)} />
       <ProviderSettingsModal />
+        {storyboardOpen && (
+          <Suspense fallback={null}>
+            <StoryboardModal open={storyboardOpen} onClose={() => setStoryboardOpen(false)} />
+          </Suspense>
+        )}
         {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
       </div>
     );
@@ -1536,6 +1565,11 @@ export const StudioEditor: React.FC = () => {
 
       <InEditorSkillPicker isOpen={skillPickerOpen} onClose={() => setSkillPickerOpen(false)} />
       <ProviderSettingsModal />
+      {storyboardOpen && (
+        <Suspense fallback={null}>
+          <StoryboardModal open={storyboardOpen} onClose={() => setStoryboardOpen(false)} />
+        </Suspense>
+      )}
       {studioShareState && (
         <ShareModal
           isOpen={true}

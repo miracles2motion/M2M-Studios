@@ -324,7 +324,7 @@ export async function prepareExportMasterAudio(doc: MotionDoc): Promise<MasterMi
    Offscreen Three.js WebGL2 Export Rig (uploaded GLB models, 3D rigs, worlds)
    ========================================================================== */
 
-class OffscreenThreeExportRig {
+export class OffscreenThreeExportRig {
   get available(): boolean { return Boolean(this.renderer); }
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer | null = null;
@@ -3643,7 +3643,7 @@ export function renderMotionDocFrameWithShutter(params: {
   }
 }
 
-async function preloadDocImages(doc: MotionDoc): Promise<Map<string, HTMLImageElement>> {
+export async function preloadDocImages(doc: MotionDoc): Promise<Map<string, HTMLImageElement>> {
   const urls = new Set<string>();
   if (doc.brandKit.customBgPhotoDataUrl) urls.add(doc.brandKit.customBgPhotoDataUrl);
   if (doc.brandKit.customLogoDataUrl) urls.add(doc.brandKit.customLogoDataUrl);

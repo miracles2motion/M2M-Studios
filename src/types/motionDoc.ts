@@ -2061,15 +2061,37 @@ export function resolveThingInstancesDoc(doc: MotionDoc): MotionDoc {
   };
 }
 
+function promoteMisclassifiedShapeVectors<T extends StageLayer>(layer: T): T {
+  if (
+    layer.kind === 'shape' &&
+    !layer.shapeKind &&
+    (Boolean(layer.vectorPrimitive) || Boolean(layer.vectorPathData))
+  ) {
+    return {
+      ...layer,
+      kind: 'vector',
+    };
+  }
+  return layer;
+}
+
 export function normalizeMotionDoc(rawDoc: MotionDoc): MotionDoc {
+  const healedDoc: MotionDoc = {
+    ...rawDoc,
+    globalLayers: rawDoc.globalLayers.map(promoteMisclassifiedShapeVectors),
+    beats: rawDoc.beats.map((b) => {
+      const upgraded = upgradeLegacyBeatIfNeeded(b, rawDoc.format.aspectRatio);
+      return {
+        ...upgraded,
+        layers: upgraded.layers.map(promoteMisclassifiedShapeVectors),
+      };
+    }),
+  };
   return resolveAutoLayoutDoc(
     resolveThingInstancesDoc(
       resolveComponentInstancesDoc(
         ensureUniqueStageIds(
-          resolveMusicalTiming({
-            ...rawDoc,
-            beats: rawDoc.beats.map((b) => upgradeLegacyBeatIfNeeded(b, rawDoc.format.aspectRatio)),
-          })
+          resolveMusicalTiming(healedDoc)
         )
       )
     )

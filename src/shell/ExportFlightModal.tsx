@@ -6,12 +6,21 @@ import {
   Download,
   FileCode2,
   Film,
+  Images,
+  LayoutGrid,
   Loader2,
   Square,
   Volume2,
   X,
 } from 'lucide-react';
 import { serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
+import {
+  downloadIndividualBeatSlides,
+  exportBeatSlidesDeliverable,
+  exportStoryboardSheetPng,
+  type BeatSlideItem,
+  type StoryboardDensity,
+} from '../export/storyboardExport';
 import {
   detectWebCodecsCapabilities,
   exportStudioDeliverable,
@@ -21,6 +30,8 @@ import {
   type VideoExportOutcome,
   type VideoExportProgress,
 } from '../export/videoExportEngine';
+
+type DeliverableFormatChoice = VideoExportFormat | 'slides_png' | 'storyboard_png';
 import { useStudioStore } from '../store/studioStore';
 import {
   resolutionTierSchema,
@@ -41,10 +52,14 @@ export const ExportFlightModal: React.FC = () => {
   const recordUIEvent = useStudioStore((s) => s.recordUIEvent);
   const recordRenderDiagnostic = useStudioStore((s) => s.recordRenderDiagnostic);
 
-  const [exportFormat, setExportFormat] = useState<VideoExportFormat>('mp4');
+  const [exportFormat, setExportFormat] = useState<DeliverableFormatChoice>('mp4');
   const [exportTier, setExportTier] = useState<ResolutionTier>('1080p');
   const [shutterSamples, setShutterSamples] = useState<ShutterBlurSamples>(4);
   const [includeAudio, setIncludeAudio] = useState(true);
+  const [slideFrameProgress, setSlideFrameProgress] = useState<number>(0.72);
+  const [slideDeliveryMode, setSlideDeliveryMode] = useState<'zip' | 'individual'>('zip');
+  const [storyboardDensity, setStoryboardDensity] = useState<StoryboardDensity>('3-frame');
+  const [lastSlides, setLastSlides] = useState<BeatSlideItem[]>([]);
   const [isRendering, setIsRendering] = useState(false);
   const [progress, setProgress] = useState<VideoExportProgress | null>(null);
   const [lastOutcome, setLastOutcome] = useState<VideoExportOutcome | null>(null);
@@ -108,6 +123,7 @@ export const ExportFlightModal: React.FC = () => {
     if (isRendering) return;
     setIsRendering(true);
     setLastOutcome(null);
+    setLastSlides([]);
     if (previewObjectUrl) {
       URL.revokeObjectURL(previewObjectUrl);
       setPreviewObjectUrl(null);
@@ -122,6 +138,121 @@ export const ExportFlightModal: React.FC = () => {
       shutterSamples,
       includeAudio,
     });
+
+    if (exportFormat === 'slides_png' || exportFormat === 'storyboard_png') {
+      try {
+        if (exportFormat === 'slides_png') {
+          const res = await exportBeatSlidesDeliverable(doc, {
+            resolutionTier: exportTier,
+            frameProgress: slideFrameProgress,
+            signal: controller.signal,
+            onProgress: (percent, message) =>
+              setProgress({
+                phase: 'rendering_frames',
+                percent,
+                completedFrames: Math.round((percent / 100) * doc.beats.length),
+                totalFrames: doc.beats.length,
+                message,
+              }),
+          });
+          setLastSlides(res.slides);
+          if (res.slideCount === 1 || slideDeliveryMode === 'zip') {
+            triggerBlobDownload(res.filename, res.blob);
+          } else {
+            await downloadIndividualBeatSlides(res.slides);
+          }
+          if (res.slides[0]) {
+            setPreviewObjectUrl(URL.createObjectURL(res.slides[0].blob));
+          }
+          setLastOutcome({
+            ok: true,
+            filename: res.filename,
+            mimeType: res.mimeType,
+            blob: res.blob,
+            durationSec: totalSec,
+            width: dims.width,
+            height: dims.height,
+            fps: doc.format.fps,
+            totalFrames: res.slideCount,
+            elapsedMs: res.elapsedMs,
+            encoderLabel: res.slideCount === 1 ? 'Beat Slide PNG' : `${res.slideCount} Beat Slides (PNG)`,
+            diagnostic: {
+              at: Date.now(),
+              kind: 'transition_contact_sheet',
+              resolution: `${dims.width}x${dims.height}`,
+              fps: doc.format.fps,
+              durationMs: res.elapsedMs,
+              warnings: [],
+            },
+          });
+        } else {
+          const res = await exportStoryboardSheetPng(doc, {
+            density: storyboardDensity,
+            signal: controller.signal,
+            onProgress: (percent, message) =>
+              setProgress({
+                phase: 'rendering_frames',
+                percent,
+                completedFrames: Math.round((percent / 100) * doc.beats.length),
+                totalFrames: doc.beats.length,
+                message,
+              }),
+          });
+          triggerBlobDownload(res.filename, res.blob);
+          setPreviewObjectUrl(URL.createObjectURL(res.blob));
+          setLastOutcome({
+            ok: true,
+            filename: res.filename,
+            mimeType: 'image/png',
+            blob: res.blob,
+            durationSec: totalSec,
+            width: res.width,
+            height: res.height,
+            fps: doc.format.fps,
+            totalFrames: res.beatCount * res.framesPerBeat,
+            elapsedMs: res.elapsedMs,
+            encoderLabel: `Storyboard PNG (${res.beatCount} beats · ${res.framesPerBeat}/beat)`,
+            diagnostic: {
+              at: Date.now(),
+              kind: 'transition_contact_sheet',
+              resolution: `${res.width}x${res.height}`,
+              fps: doc.format.fps,
+              durationMs: res.elapsedMs,
+              warnings: [],
+            },
+          });
+        }
+      } catch (err) {
+        const aborted = controller.signal.aborted;
+        setLastOutcome({
+          ok: false,
+          aborted,
+          error: err instanceof Error ? err.message : 'Image export failed.',
+          filename: '',
+          mimeType: 'image/png',
+          blob: null,
+          durationSec: totalSec,
+          width: dims.width,
+          height: dims.height,
+          fps: doc.format.fps,
+          totalFrames: doc.beats.length,
+          elapsedMs: 0,
+          encoderLabel: 'PNG Export',
+          diagnostic: {
+            at: Date.now(),
+            kind: 'transition_contact_sheet',
+            resolution: `${dims.width}x${dims.height}`,
+            fps: doc.format.fps,
+            durationMs: 0,
+            warnings: [err instanceof Error ? err.message : 'Image export failed.'],
+          },
+        });
+      } finally {
+        abortRef.current = null;
+        setIsRendering(false);
+      }
+      return;
+    }
 
     const outcome = await exportStudioDeliverable({
       doc,
@@ -294,10 +425,16 @@ export const ExportFlightModal: React.FC = () => {
                     className="m2m-select"
                     disabled={isRendering}
                     value={exportFormat}
-                    onChange={(e) => setExportFormat(e.target.value as VideoExportFormat)}
+                    onChange={(e) => setExportFormat(e.target.value as DeliverableFormatChoice)}
                   >
                     <option value="mp4">.mp4 Video (H.264 + Audio)</option>
                     <option value="webm">.webm Video (Universal)</option>
+                    <option value="slides_png">
+                      {doc.beats.length === 1
+                        ? '.png Slide Image (1 Beat = 1 PNG)'
+                        : `.png Beat Slides (${doc.beats.length} Beats = ${doc.beats.length} PNGs)`}
+                    </option>
+                    <option value="storyboard_png">.png Storyboard Sheet (All Beats)</option>
                     <option value="wav">.wav Master Audio (48kHz)</option>
                     <option value="png_zip">.zip PNG Frames + WAV</option>
                   </select>
@@ -307,7 +444,7 @@ export const ExportFlightModal: React.FC = () => {
                   <label className="m2m-label">Resolution</label>
                   <select
                     className="m2m-select"
-                    disabled={isRendering || exportFormat === 'wav'}
+                    disabled={isRendering || exportFormat === 'wav' || exportFormat === 'storyboard_png'}
                     value={exportTier}
                     onChange={(e) => setExportTier(e.target.value as ResolutionTier)}
                   >
@@ -330,7 +467,54 @@ export const ExportFlightModal: React.FC = () => {
                 </div>
               </div>
 
-              {exportFormat !== 'wav' && (
+              {exportFormat === 'slides_png' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+                  <div>
+                    <label className="m2m-label">Capture Frame</label>
+                    <select
+                      className="m2m-select"
+                      disabled={isRendering}
+                      value={String(slideFrameProgress)}
+                      onChange={(e) => setSlideFrameProgress(Number(e.target.value))}
+                    >
+                      <option value="0.5">Mid-Beat (50%)</option>
+                      <option value="0.72">Settled Hero (72%)</option>
+                      <option value="0.92">Final Hold (92%)</option>
+                    </select>
+                  </div>
+                  {doc.beats.length > 1 && (
+                    <div>
+                      <label className="m2m-label">Download Mode</label>
+                      <select
+                        className="m2m-select"
+                        disabled={isRendering}
+                        value={slideDeliveryMode}
+                        onChange={(e) => setSlideDeliveryMode(e.target.value as 'zip' | 'individual')}
+                      >
+                        <option value="zip">Single .zip ({doc.beats.length} PNGs)</option>
+                        <option value="individual">Individual PNG Files</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {exportFormat === 'storyboard_png' && (
+                <div style={{ marginTop: '8px' }}>
+                  <label className="m2m-label">Storyboard Layout</label>
+                  <select
+                    className="m2m-select"
+                    disabled={isRendering}
+                    value={storyboardDensity}
+                    onChange={(e) => setStoryboardDensity(e.target.value as StoryboardDensity)}
+                  >
+                    <option value="3-frame">3 Frames / Beat (Intro → Mid → Settled Columns)</option>
+                    <option value="1-frame">1 Frame / Beat (Compact Slide Strip)</option>
+                  </select>
+                </div>
+              )}
+
+              {exportFormat !== 'wav' && exportFormat !== 'slides_png' && exportFormat !== 'storyboard_png' && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px', marginTop: '8px', alignItems: 'end' }}>
                   <div>
                     <label className="m2m-label">180° Shutter Motion Blur</label>
@@ -461,6 +645,29 @@ export const ExportFlightModal: React.FC = () => {
                     {previewObjectUrl && lastOutcome.mimeType.startsWith('audio/') && (
                       <audio src={previewObjectUrl} controls style={{ width: '100%' }} />
                     )}
+                    {previewObjectUrl && (lastOutcome.mimeType.startsWith('image/') || lastSlides.length > 0) && (
+                      <img
+                        src={previewObjectUrl}
+                        alt="Export preview"
+                        style={{
+                          width: '100%',
+                          maxHeight: '170px',
+                          objectFit: 'contain',
+                          borderRadius: 'var(--m2m-radius-sm)',
+                          background: 'var(--m2m-cinema-mat)',
+                        }}
+                      />
+                    )}
+                    {lastSlides.length > 1 && (
+                      <button
+                        type="button"
+                        className="m2m-btn m2m-btn-ghost"
+                        style={{ padding: '4px 8px', fontSize: '11px', alignSelf: 'flex-start' }}
+                        onClick={() => void downloadIndividualBeatSlides(lastSlides)}
+                      >
+                        <Images size={12} /> Download all {lastSlides.length} individual PNGs
+                      </button>
+                    )}
                   </>
                 ) : (
                   <span style={{ color: 'var(--m2m-danger)' }}>
@@ -489,13 +696,27 @@ export const ExportFlightModal: React.FC = () => {
                   style={{ flex: 1 }}
                   onClick={handleStartVideoExport}
                 >
-                  {isRendering ? <Loader2 size={14} /> : <Download size={14} />}
+                  {isRendering ? (
+                    <Loader2 size={14} />
+                  ) : exportFormat === 'slides_png' ? (
+                    <Images size={14} />
+                  ) : exportFormat === 'storyboard_png' ? (
+                    <LayoutGrid size={14} />
+                  ) : (
+                    <Download size={14} />
+                  )}
                   <span>
                     Render &amp; Download{' '}
                     {exportFormat === 'mp4'
                       ? '.mp4'
                       : exportFormat === 'webm'
                       ? '.webm'
+                      : exportFormat === 'slides_png'
+                      ? doc.beats.length === 1
+                        ? 'Slide .png'
+                        : `${doc.beats.length} Slides`
+                      : exportFormat === 'storyboard_png'
+                      ? 'Storyboard .png'
                       : exportFormat === 'wav'
                       ? '.wav'
                       : '.zip'}
