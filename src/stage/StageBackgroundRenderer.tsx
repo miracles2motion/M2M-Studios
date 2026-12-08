@@ -487,20 +487,23 @@ export function paintBackgroundPatternLayer(
     }
 
     case 'risographPrint': {
-      const step = Math.max(7, mu * 2.1);
-      const misX = Math.sin(t * 0.35) * mu * 0.45;
-      const misY = Math.cos(t * 0.35) * mu * 0.45;
+      // Subtle editorial riso micro-grain confined softly to the outer corners — never giant polka dots.
+      const step = Math.max(9, mu * 1.4);
+      const misX = Math.sin(t * 0.35) * 0.8;
+      const misY = Math.cos(t * 0.35) * 0.8;
+      const maxDist = Math.hypot(width * 0.5, height * 0.5);
       for (let x = step * 0.5; x < width; x += step) {
         for (let y = step * 0.5; y < height; y += step) {
-          const d = Math.hypot(x - width * 0.25, y - height * 0.25) / Math.hypot(width, height);
-          const r = Math.max(0.65, (1 - d) * mu * 0.72);
-          ctx.fillStyle = hexWithAlpha(accentA, 0.17);
+          const edgeFactor = Math.hypot(x - width * 0.5, y - height * 0.5) / maxDist;
+          if (edgeFactor < 0.42) continue;
+          const r = Math.min(1.6, Math.max(0.55, (edgeFactor - 0.35) * mu * 0.14));
+          ctx.fillStyle = hexWithAlpha(accentA, 0.055 * edgeFactor);
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = hexWithAlpha(accentB, 0.12);
+          ctx.fillStyle = hexWithAlpha(accentB, 0.04 * edgeFactor);
           ctx.beginPath();
-          ctx.arc(x + step * 0.34 + misX, y + step * 0.34 + misY, r * 0.82, 0, Math.PI * 2);
+          ctx.arc(x + step * 0.32 + misX, y + step * 0.32 + misY, r * 0.8, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -689,17 +692,23 @@ export function paintBackgroundPatternLayer(
 
     case 'bayerOrderedDither':
     case 'halftoneScreen': {
-      const step = Math.max(10, mu * 3.4);
+      // Crisp fine manga screentone / dither concentrated softly around the outer vignette,
+      // keeping the center canvas clean and readable (never giant polka-dot circles).
+      const step = Math.max(8, mu * 1.45);
+      const maxDist = Math.hypot(width * 0.5, height * 0.5);
       for (let x = step * 0.5; x < width; x += step) {
         for (let y = step * 0.5; y < height; y += step) {
-          const v = 0.5 + 0.5 * Math.sin((x / width) * 4 + (y / height) * 3 + t * 1.2);
-          ctx.fillStyle = hexWithAlpha(accentA, 0.24);
+          const edgeFactor = Math.hypot(x - width * 0.5, y - height * 0.5) / maxDist;
+          if (edgeFactor < 0.38) continue;
+          const v = 0.45 + 0.55 * Math.sin((x / width) * 3.5 + (y / height) * 2.5 + t * 0.8);
+          const alpha = (preset === 'bayerOrderedDither' ? 0.085 : 0.09) * edgeFactor;
+          ctx.fillStyle = hexWithAlpha(accentA, alpha);
           if (preset === 'bayerOrderedDither') {
-            const sz = v * step * 0.55;
+            const sz = Math.min(2.6, v * step * 0.24);
             ctx.fillRect(x - sz * 0.5, y - sz * 0.5, sz, sz);
           } else {
             ctx.beginPath();
-            ctx.arc(x, y, Math.max(0.6, v * step * 0.34), 0, Math.PI * 2);
+            ctx.arc(x, y, Math.min(1.9, Math.max(0.5, v * edgeFactor * step * 0.14)), 0, Math.PI * 2);
             ctx.fill();
           }
         }

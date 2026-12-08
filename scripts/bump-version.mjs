@@ -25,6 +25,10 @@ if (mode === 'milestone') {
   patch = 0;
 } else {
   patch += 1;
+  if (patch >= 100) {
+    minor += 1;
+    patch = 0;
+  }
 }
 
 const nextSemver = `${major}.${minor}.${patch}`;
