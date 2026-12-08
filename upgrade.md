@@ -235,7 +235,7 @@ Includes all 8 core Taste Skills **plus** the 3 signature high-demand archetype 
 
 ---
 
-### Milestone Release A — Anti-Slop Core, Tab-3 Marketplace & Studio Integrity
+### Milestone Release A — Anti-Slop Core, Tab-3 Marketplace & Studio Integrity *(SHIPPED · `v0.09.90`–`v0.09.95`)*
 
 #### Phase 0.5 — OpenCode-Class Provider, Prompt-Cache, Command Registry & Agent Intelligence Core (MIT Clean-Room)
 - **4-Breakpoint Cross-Provider Prompt Caching (`api/ai/[...path].js`, `src/ai/cachePolicy.ts`, `src/ai/streamClient.ts`):**
@@ -355,6 +355,10 @@ Includes all 8 core Taste Skills **plus** the 3 signature high-demand archetype 
   - Extend existing `worldCameraContinuous` and `camera3dPath` in `src/stage/cameraEvaluator.ts` & `ThreeVolumetricStage.tsx` with C1-continuous Catmull-Rom velocity matching and frame-rate-independent exponential damping (`damp`/`damp3`) across beat boundaries and cursor follow-zoom targets.
 - **Unified Kinetic Typography Engine (`textRangeAnimator` — *EffectCraft* + *GSAP SplitText* consolidated):**
   - Single unified **`textRangeAnimator`** engine (`startPct`, `endPct`, `offsetPct`, `unit: 'character' | 'word' | 'line'`, `origin: 'leading' | 'center' | 'edges' | 'randomSeeded'`, `shape: 'rampUp' | 'triangle' | 'smooth'`) driving `y`, `opacity`, `blurPx`, `scale`, `rotationDeg`, and keyframeable `letterSpacingEm`, with high-level presets (`baselineMaskRise` overflow-cropped risers, `trackingPull`, `wordStagger`, `charWave`) plus **Text-on-Path** bound to any sibling `vectorPathData`.
+- **Verified Google Fonts & Offline Fallback Infrastructure (`src/fonts/fontRegistry.ts`, `src/types/motionDoc.ts`, `src/export/videoExportEngine.ts`, `public/llms-full-2d.txt`):**
+  - **Offline Core:** Keep all 8 bundled `@fontsource` Google Fonts (plus optional 4 bundled editorial display faces: `Syne`, `Fraunces`, `Archivo Black`, `Playfair Display`) so core Skills always render 100% offline.
+  - **Verified On-Demand Google Fonts Allowlist (`~60–80` curated motion/editorial faces):** Add optional `typography.displayFont?: string` and `typography.bodyFont?: string` (100% backward-compatible with `typography.archetype`), mapping every curated Google Font to its closest offline `@fontsource` fallback archetype.
+  - **Import, Stage & WebCodecs Export Sync (`ensureGoogleFontLoaded`):** On `.project.json` import (from external LLMs or Marketplace) or `Style` tab selection, inject the Google Fonts CSS2 stylesheet (`display=swap`), explicitly await `document.fonts.load(...)` inside `videoExportEngine.ts` before Frame 0, gracefully fall back to the mapped offline `@fontsource` archetype when offline or if an LLM outputs an unknown font name, and list the verified catalog in `llms-full-2d.txt` / `llms-full.txt` so LLMs and the editor stay 100% in sync.
 - **Connected-Component Photo/Logo Trace, SVG Precision Cleanup (*SVGO*) & `Sheet3D` Relief (`src/vector/logoDnaEngine.ts` + `src/vector/VectorWorkbench.tsx`):**
   - Upgrade `traceLogoDataUrl` to emit 2–16 cleanly grouped connected-component vector layers + run a browser-safe **SVG cleanup & decimal-precision optimizer** (`svgpath`/SVGO-style stripping `<metadata>`, redundant transforms, and excessive float precision on SVG upload & trace, cutting `.project.json` vector bloat and AI token cost by ~40–60%) + add 1-click **"Lift Regions to `Sheet3D` 3D Relief"** (`Sheet3D` layers generated from traced/selected SVGs with depth stepping).
   - Expose live Boolean geometry buttons (`Unite`, `Subtract`, `Intersect`, `Exclude`) in `VectorWorkbench.tsx` using `booleanGeometry.ts` + sequential multi-subpath write-on across Live Stage and Canvas MP4 export.

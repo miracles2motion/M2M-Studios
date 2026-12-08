@@ -1,8 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Sparkles, Star, Upload, X } from 'lucide-react';
+import { Download, Sparkles, Star, Upload, X } from 'lucide-react';
 import { compileOpenUiDesignSystem } from './openUiCompiler';
+import { M2M_CREATE_SKILL_GUIDE_MD } from './skillAuthoringGuide';
 import { SkillArtworkPreview } from './SkillArtworkPreview';
 import { SkillDetailSheet } from './SkillDetailSheet';
+import { pickReadableInk } from './wcagContrast';
 import type { TasteSkillSpec } from './tasteSkillTypes';
 import {
   importMarkdownSkill,
@@ -177,6 +179,27 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
           <button
             type="button"
             className="m2m-btn"
+            data-testid="download-skill-authoring-guide"
+            style={{ height: '34px', padding: '0 12px', fontSize: '12px' }}
+            onClick={() => {
+              const blob = new Blob([M2M_CREATE_SKILL_GUIDE_MD], { type: 'text/markdown;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'm2m-create-a-skill-guide.md';
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}
+            title="Download a self-contained guide you can paste into any LLM to design your own M2M Skill"
+          >
+            <Download size={13} /> Skill Guide (.md)
+          </button>
+
+          <button
+            type="button"
+            className="m2m-btn"
             style={{ height: '34px', padding: '0 12px', fontSize: '12px' }}
             onClick={() => fileInputRef.current?.click()}
           >
@@ -346,33 +369,31 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                         padding: '2px 7px',
                         borderRadius: '999px',
                         background: skill.palette.accent,
-                        color: skill.palette.surface,
+                        color: pickReadableInk(skill.palette.accent, skill.palette.ink, skill.palette.surface),
                         pointerEvents: 'auto',
                       }}
                     >
                       {skill.dimensionProfile.toUpperCase()}
                     </span>
-                    <button
-                      type="button"
-                      aria-label={starred ? `Remove ${skill.name} from My Library` : `Save ${skill.name} to My Library`}
-                      aria-pressed={starred}
-                      onClick={(e) => handleToggleStar(e, skill.id)}
-                      style={{
-                        width: '28px',
-                        height: '28px',
-                        borderRadius: '999px',
-                        border: `1px solid ${skill.palette.border}`,
-                        background: skill.palette.card,
-                        color: starred ? skill.palette.accent : skill.palette.mutedInk,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        pointerEvents: 'auto',
-                      }}
-                    >
-                      <Star size={14} fill={starred ? 'currentColor' : 'none'} />
-                    </button>
+                    {starred && (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          background: skill.palette.card,
+                          color: pickReadableInk(skill.palette.card, skill.palette.ink),
+                          border: `1px solid ${skill.palette.border}`,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          pointerEvents: 'auto',
+                        }}
+                      >
+                        <Star size={10} fill="currentColor" /> Saved
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -423,7 +444,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                 </div>
 
                 {/* Quick Footer Actions */}
-                <div style={{ display: 'flex', gap: '6px' }}>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                   <button
                     type="button"
                     className="m2m-btn m2m-btn-primary"
@@ -445,6 +466,18 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                     }}
                   >
                     Inspect
+                  </button>
+                  <button
+                    type="button"
+                    className={`m2m-btn ${starred ? 'm2m-btn-primary' : ''}`}
+                    data-testid={`skill-card-star-${skill.id}`}
+                    aria-label={starred ? `Remove ${skill.name} from My Library` : `Save ${skill.name} to My Library`}
+                    aria-pressed={starred}
+                    title={starred ? 'Saved in My Library (click to remove)' : 'Add to My Library'}
+                    style={{ padding: '0 9px', minWidth: '34px', justifyContent: 'center' }}
+                    onClick={(e) => handleToggleStar(e, skill.id)}
+                  >
+                    <Star size={13} fill={starred ? 'currentColor' : 'none'} />
                   </button>
                 </div>
               </div>

@@ -11,6 +11,7 @@ import type {
   SkillVariableModes,
   TasteSkillSpec,
 } from './tasteSkillTypes';
+import { pickReadableInk } from './wcagContrast';
 
 const LIBRARY_STORAGE_KEY = 'm2m_taste_skill_library_v1';
 
@@ -124,19 +125,25 @@ function buildRecipes(
   palette: TasteSkillSpec['palette'],
   seeds: RecipeSeed[]
 ): SkillComponentRecipe[] {
-  return seeds.map((seed) => ({
-    id: seed.id,
-    name: seed.name,
-    category: seed.category,
-    description: seed.description,
-    previewBg: seed.accentFill ? palette.accent : palette.card,
-    previewAccent: seed.accentFill ? palette.ink : palette.accent,
-    previewInk: seed.accentFill ? palette.surface : palette.ink,
-    previewBorder: palette.border,
-    previewRadiusPx: seed.radiusPx,
-    slots: seed.slots,
-    layers: seed.layers,
-  }));
+  return seeds.map((seed) => {
+    const bg = seed.accentFill ? palette.accent : palette.card;
+    const inkOnBg = seed.accentFill
+      ? pickReadableInk(palette.accent, palette.ink, palette.surface)
+      : pickReadableInk(palette.card, palette.ink, palette.surface);
+    return {
+      id: seed.id,
+      name: seed.name,
+      category: seed.category,
+      description: seed.description,
+      previewBg: bg,
+      previewAccent: seed.accentFill ? inkOnBg : palette.accent,
+      previewInk: inkOnBg,
+      previewBorder: palette.border,
+      previewRadiusPx: seed.radiusPx,
+      slots: seed.slots,
+      layers: seed.layers,
+    };
+  });
 }
 
 function makeBuiltinSkill(

@@ -20,6 +20,7 @@ import { useStudioStore } from '../store/studioStore';
 import type { StageLayer } from '../types/motionDoc';
 import type { SkillComponentRecipe, TasteSkillSpec } from './tasteSkillTypes';
 import { SkillArtworkPreview } from './SkillArtworkPreview';
+import { ensureReadableTextAccent, pickReadableInk } from './wcagContrast';
 import {
   appendComponentToLibrarySkill,
   buildSkillPromptPack,
@@ -301,10 +302,16 @@ export const SkillComponentPreviewCard: React.FC<{
   onClick,
 }) => {
   const [localReplay, setLocalReplay] = useState(0);
-  const bg = recipe.previewBg ?? cardBg;
-  const fg = recipe.previewInk ?? ink;
-  const accentColor = recipe.previewAccent ?? accent;
-  const brd = recipe.previewBorder ?? border;
+  const isAccentFilled =
+    recipe.category === 'callout' ||
+    (recipe.category === 'control' && /trigger|cta|button|primary|takeaway/i.test(recipe.name));
+  const bg = isAccentFilled ? accent : cardBg;
+  const fg = pickReadableInk(bg, ink, surfaceBg);
+  const accentColor = accent;
+  const readableAccentOnSurface = ensureReadableTextAccent(accentColor, surfaceBg, 4.5);
+  const readableAccentOnCard = ensureReadableTextAccent(accentColor, cardBg, 4.5);
+  const inkOnAccent = pickReadableInk(accentColor, surfaceBg, ink);
+  const brd = border;
   const radius = recipe.previewRadiusPx ?? 10;
   const layer0 = recipe.layers[0];
   const anim = resolveSkillAnimation(
@@ -338,9 +345,9 @@ export const SkillComponentPreviewCard: React.FC<{
               style={{
                 fontFamily: monoFont,
                 fontSize: compact ? '8px' : '8.5px',
-                fontWeight: 700,
+                fontWeight: 800,
                 letterSpacing: '0.1em',
-                color: accentColor,
+                color: readableAccentOnSurface,
                 textTransform: 'uppercase',
               }}
             >
@@ -349,18 +356,17 @@ export const SkillComponentPreviewCard: React.FC<{
             <div
               style={{
                 fontFamily: displayFont,
-                fontSize: compact ? '14px' : '19px',
+                fontSize: compact ? '14px' : '18px',
                 fontWeight: 900,
-                lineHeight: 1.05,
-                letterSpacing: '-0.03em',
-                color: ink,
-                textShadow: hardShadow ? `2px 2px 0 ${accentColor}` : 'none',
+                lineHeight: 1.1,
+                letterSpacing: '-0.025em',
+                color: pickReadableInk(surfaceBg, ink),
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
             >
-              {renderInlineMarkup(sampleText, accentColor)}
+              {renderInlineMarkup(sampleText, readableAccentOnSurface)}
             </div>
             <div style={{ width: '42%', height: '3px', background: accentColor, borderRadius: `${Math.min(radius, 4)}px` }} />
           </div>
@@ -379,7 +385,7 @@ export const SkillComponentPreviewCard: React.FC<{
                 borderRadius: isPill ? '999px' : `${Math.min(radius, 12)}px`,
                 background: bg,
                 color: fg,
-                border: `1.5px solid ${isPill ? accentColor : brd}`,
+                border: `1.5px solid ${isPill ? readableAccentOnCard : brd}`,
                 boxShadow: cardShadow,
                 fontFamily: displayFont,
                 fontSize: compact ? '10.5px' : '12px',
@@ -392,7 +398,7 @@ export const SkillComponentPreviewCard: React.FC<{
                   width: '6px',
                   height: '6px',
                   borderRadius: '999px',
-                  background: accentColor,
+                  background: isAccentFilled ? fg : accentColor,
                 }}
               />
               {recipe.name.split(' ').slice(0, 2).join(' ')}
@@ -414,7 +420,7 @@ export const SkillComponentPreviewCard: React.FC<{
               background: bg,
               color: fg,
               border: `1px solid ${brd}`,
-              borderLeft: `4px solid ${accentColor}`,
+              borderLeft: `4px solid ${fg}`,
               boxShadow: cardShadow,
             }}
           >
@@ -423,7 +429,7 @@ export const SkillComponentPreviewCard: React.FC<{
                 width: '7px',
                 height: '7px',
                 borderRadius: '999px',
-                background: accentColor,
+                background: fg,
                 flexShrink: 0,
               }}
             />
@@ -433,6 +439,7 @@ export const SkillComponentPreviewCard: React.FC<{
                   fontFamily: displayFont,
                   fontSize: compact ? '10px' : '11.5px',
                   fontWeight: 800,
+                  color: fg,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -441,7 +448,7 @@ export const SkillComponentPreviewCard: React.FC<{
                 {recipe.name}
               </div>
               {!compact && (
-                <div style={{ fontFamily: monoFont, fontSize: '9px', opacity: 0.78 }}>
+                <div style={{ fontFamily: monoFont, fontSize: '9px', color: fg, opacity: 0.85 }}>
                   LIVE CALLOUT · {recipe.slots?.[0] ?? 'label'}
                 </div>
               )}
@@ -471,7 +478,7 @@ export const SkillComponentPreviewCard: React.FC<{
                 fontSize: compact ? '16px' : '22px',
                 fontWeight: 900,
                 fontVariantNumeric: 'tabular-nums',
-                color: accentColor,
+                color: readableAccentOnCard,
                 lineHeight: 1,
               }}
             >
@@ -481,7 +488,7 @@ export const SkillComponentPreviewCard: React.FC<{
               style={{
                 fontFamily: monoFont,
                 fontSize: compact ? '8px' : '9px',
-                color: mutedInk,
+                color: pickReadableInk(cardBg, mutedInk, ink),
                 textTransform: 'uppercase',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -509,10 +516,10 @@ export const SkillComponentPreviewCard: React.FC<{
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontFamily: monoFont, fontSize: '8.5px', fontWeight: 700, color: ink }}>
+              <span style={{ fontFamily: monoFont, fontSize: '8.5px', fontWeight: 700, color: pickReadableInk(cardBg, ink) }}>
                 {recipe.name.toUpperCase().slice(0, 18)}
               </span>
-              <span style={{ fontFamily: monoFont, fontSize: '8.5px', color: accentColor, fontWeight: 800 }}>
+              <span style={{ fontFamily: monoFont, fontSize: '8.5px', color: readableAccentOnCard, fontWeight: 800 }}>
                 78%
               </span>
             </div>
@@ -533,9 +540,9 @@ export const SkillComponentPreviewCard: React.FC<{
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
             <svg viewBox="0 0 140 68" width="120" height={compact ? 48 : 62}>
               <ellipse cx="70" cy="58" rx="34" ry="6" fill={ink} opacity="0.22" />
-              <polygon points="70,8 106,24 70,40 34,24" fill={cardBg} stroke={accentColor} strokeWidth="1.8" />
+              <polygon points="70,8 106,24 70,40 34,24" fill={cardBg} stroke={readableAccentOnSurface} strokeWidth="1.8" />
               <polygon points="34,24 70,40 70,56 34,40" fill={surfaceBg} stroke={brd} strokeWidth="1.2" />
-              <polygon points="106,24 70,40 70,56 106,40" fill={accentColor} fillOpacity="0.28" stroke={accentColor} strokeWidth="1.5" />
+              <polygon points="106,24 70,40 70,56 106,40" fill={accentColor} fillOpacity="0.28" stroke={readableAccentOnSurface} strokeWidth="1.5" />
             </svg>
           </div>
         );
@@ -546,8 +553,8 @@ export const SkillComponentPreviewCard: React.FC<{
           <div
             style={{
               width: '100%',
-              background: bg,
-              color: fg,
+              background: cardBg,
+              color: pickReadableInk(cardBg, ink),
               border: `1.5px solid ${brd}`,
               borderRadius: `${Math.min(radius, 16)}px`,
               padding: compact ? '7px 9px' : '10px 12px',
@@ -577,16 +584,16 @@ export const SkillComponentPreviewCard: React.FC<{
                   padding: '1px 6px',
                   borderRadius: `${Math.min(radius, 999)}px`,
                   background: accentColor,
-                  color: surfaceBg,
+                  color: inkOnAccent,
                   flexShrink: 0,
                 }}
               >
                 {recipe.slots?.[0] ?? 'CARD'}
               </span>
             </div>
-            <div style={{ width: '82%', height: '4px', borderRadius: '2px', background: fg, opacity: 0.28 }} />
+            <div style={{ width: '82%', height: '4px', borderRadius: '2px', background: pickReadableInk(cardBg, ink), opacity: 0.28 }} />
             {!compact && (
-              <div style={{ width: '58%', height: '4px', borderRadius: '2px', background: fg, opacity: 0.16 }} />
+              <div style={{ width: '58%', height: '4px', borderRadius: '2px', background: pickReadableInk(cardBg, ink), opacity: 0.16 }} />
             )}
           </div>
         );
@@ -984,14 +991,58 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
               {skill.tagline}
             </p>
           </div>
-          <button
-            type="button"
-            className="m2m-icon-btn"
-            onClick={onClose}
-            aria-label="Close Skill Detail Sheet"
-          >
-            <X size={16} />
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="m2m-btn"
+              style={{ height: '28px', padding: '0 9px', fontSize: '11px' }}
+              onClick={() => setReplayTick((t) => t + 1)}
+              title="Replay skill entrance animations"
+            >
+              <Play size={11} /> Replay
+            </button>
+            <div
+              role="group"
+              aria-label="Header preview color mode"
+              style={{
+                display: 'inline-flex',
+                padding: '2px',
+                borderRadius: 'var(--m2m-radius-sm)',
+                background: 'var(--m2m-bg-inset)',
+                border: '1px solid var(--m2m-border-subtle)',
+                gap: '2px',
+              }}
+            >
+              <button
+                type="button"
+                data-testid="skill-mode-light"
+                className={`m2m-btn ${previewMode === 'light' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+                style={{ height: '24px', padding: '0 8px', fontSize: '11px' }}
+                onClick={() => setPreviewMode('light')}
+                title="Preview Light / Sunlight mode"
+              >
+                <Sun size={12} /> Light
+              </button>
+              <button
+                type="button"
+                data-testid="skill-mode-dark"
+                className={`m2m-btn ${previewMode === 'dark' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+                style={{ height: '24px', padding: '0 8px', fontSize: '11px' }}
+                onClick={() => setPreviewMode('dark')}
+                title="Preview Dark mode"
+              >
+                <Moon size={12} /> Dark
+              </button>
+            </div>
+            <button
+              type="button"
+              className="m2m-icon-btn"
+              onClick={onClose}
+              aria-label="Close Skill Detail Sheet"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Content */}

@@ -1,5 +1,6 @@
 import React from 'react';
 import type { TasteSkillSpec } from './tasteSkillTypes';
+import { pickReadableInk } from './wcagContrast';
 
 export interface SkillArtworkPreviewProps {
   skill: TasteSkillSpec;
@@ -33,6 +34,7 @@ export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
       : skill.palette;
 
   const { surface, card, ink, mutedInk, border, accent, secondary } = activePalette;
+  const inkOnAccent = pickReadableInk(accent, surface, ink);
   const displayFont = skill.fontPairing.display;
   const monoFont = skill.fontPairing.mono ?? 'JetBrains Mono, ui-monospace, monospace';
 
@@ -51,7 +53,7 @@ export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
             ))}
             {/* Accent geometric block */}
             <rect x="240" y="0" width="80" height="46" fill={accent} />
-            <text x="252" y="31" fill={surface} fontFamily={monoFont} fontSize="14" fontWeight="800">
+            <text x="252" y="31" fill={inkOnAccent} fontFamily={monoFont} fontSize="14" fontWeight="800">
               01
             </text>
             {/* Asymmetric stark Swiss headline */}
@@ -77,7 +79,7 @@ export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
               SAY IT
             </text>
             <rect x="14" y="54" width="236" height="38" fill={accent} />
-            <text x="22" y="83" fill={surface} fontFamily={displayFont} fontSize="32" fontWeight="900" letterSpacing="-1.4">
+            <text x="22" y="83" fill={inkOnAccent} fontFamily={displayFont} fontSize="32" fontWeight="900" letterSpacing="-1.4">
               OUT LOUD.
             </text>
             <line x1="16" y1="100" x2="304" y2="100" stroke={border} strokeWidth="1" strokeDasharray="3 3" />
@@ -102,7 +104,7 @@ export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
             <rect x="36" y="50" width="84" height="60" rx="6" fill={surface} stroke={border} strokeWidth="1" />
             <rect x="132" y="50" width="150" height="26" rx="6" fill={surface} />
             <rect x="132" y="84" width="96" height="24" rx="6" fill={accent} />
-            <text x="150" y="100" fill={surface} fontFamily={displayFont} fontSize="10" fontWeight="700">
+            <text x="150" y="100" fill={inkOnAccent} fontFamily={displayFont} fontSize="10" fontWeight="700">
               Deploy Live
             </text>
             {/* Click ripple + vector cursor */}
@@ -216,7 +218,7 @@ export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
             {/* Bold poster frame */}
             <rect x="14" y="14" width="292" height="112" fill="none" stroke={ink} strokeWidth="3" />
             <rect x="28" y="42" width="186" height="44" fill={accent} stroke={ink} strokeWidth="2.5" transform="skewX(-10)" />
-            <text x="36" y="72" fill={surface} fontFamily={displayFont} fontSize="24" fontWeight="900" fontStyle="italic">
+            <text x="36" y="72" fill={inkOnAccent} fontFamily={displayFont} fontSize="24" fontWeight="900" fontStyle="italic">
               IMPACT!
             </text>
             <circle cx="264" cy="70" r="24" fill={card} stroke={ink} strokeWidth="2.5" />
@@ -311,7 +313,7 @@ export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
             <circle cx="67" cy="72" r="11" fill={accent} opacity="0.85" />
             {/* Top-right metric tile */}
             <rect x="128" y="16" width="176" height="50" rx="14" fill={accent} />
-            <text x="144" y="46" fill={surface} fontFamily={displayFont} fontSize="20" fontWeight="800">
+            <text x="144" y="46" fill={inkOnAccent} fontFamily={displayFont} fontSize="20" fontWeight="800">
               2.4× Faster
             </text>
             {/* Bottom-right split tiles */}
@@ -334,7 +336,7 @@ export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
             <rect x="32" y="48" width="180" height="7" rx="3.5" fill={mutedInk} opacity="0.45" />
             <rect x="32" y="70" width="90" height="26" rx="6" fill={accent} />
             <rect x="132" y="70" width="154" height="40" rx="6" fill={surface} stroke={border} strokeWidth="1" />
-            <text x="48" y="87" fill={surface} fontFamily={displayFont} fontSize="10" fontWeight="700">
+            <text x="48" y="87" fill={inkOnAccent} fontFamily={displayFont} fontSize="10" fontWeight="700">
               Primary
             </text>
           </svg>

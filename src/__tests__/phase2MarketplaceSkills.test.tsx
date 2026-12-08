@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileOpenUiDesignSystem } from '../marketplace/openUiCompiler';
 import { MarketplaceHubPane } from '../marketplace/MarketplaceHubPane';
+import { ensureReadableTextAccent, pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
 import {
   appendComponentToLibrarySkill,
   BUILTIN_TASTE_SKILLS,
@@ -192,5 +193,32 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
 
     expect(within(sheet).getByText(/refreshed SKILL\.md/i)).toBeTruthy();
     expect(listLibrarySkills().some((s) => s.id === 'swiss-brutalist-grid')).toBe(true);
+    expect(within(sheet).getByTestId('skill-mode-light')).toBeTruthy();
+    expect(within(sheet).getByTestId('skill-mode-dark')).toBeTruthy();
+  });
+
+  it('5. passes WCAG AA (>= 4.5:1) contrast audit across all 11 Taste Skills in Light & Dark modes and renders Skill Guide download + card Star shortcut', () => {
+    for (const skill of BUILTIN_TASTE_SKILLS) {
+      expect(skill.variableModes?.light).toBeTruthy();
+      expect(skill.variableModes?.dark).toBeTruthy();
+      for (const mode of ['light', 'dark'] as const) {
+        const pal = skill.variableModes![mode];
+        expect(wcagContrastRatio(pal.ink, pal.surface)).toBeGreaterThanOrEqual(4.5);
+        expect(wcagContrastRatio(pal.ink, pal.card)).toBeGreaterThanOrEqual(4.5);
+        const inkOnAccent = pickReadableInk(pal.accent, pal.ink, pal.surface);
+        expect(wcagContrastRatio(inkOnAccent, pal.accent)).toBeGreaterThanOrEqual(4.5);
+        const textAccentOnSurface = ensureReadableTextAccent(pal.accent, pal.surface);
+        expect(wcagContrastRatio(textAccentOnSurface, pal.surface)).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const comp of skill.components) {
+        if (comp.previewBg && comp.previewInk) {
+          expect(wcagContrastRatio(comp.previewInk, comp.previewBg)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+
+    const { getByTestId } = render(<MarketplaceHubPane onUseInNewFilm={() => {}} />);
+    expect(getByTestId('download-skill-authoring-guide')).toBeTruthy();
+    expect(getByTestId('skill-card-star-vox-documentary-explainer')).toBeTruthy();
   });
 });
