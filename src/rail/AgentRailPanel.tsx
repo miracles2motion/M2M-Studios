@@ -17,7 +17,7 @@ import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
 import { chatRailLibrary, buildStoryboardSystemPrompt, OpenUIRailCardRenderer } from '../openui/chatRailLibrary';
 import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/motionStageLibrary';
 import { applyStudioEdits } from '../ai/studioEdits';
-import { analyzeBeatOverlaps, analyzeBeatRichness, analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
+import { analyzeBeatOverlaps, analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
 import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicLoop } from '../audio/openverseAudioClient';
 import { isVisionCapableModel, markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
@@ -1065,14 +1065,64 @@ export const AgentRailPanel: React.FC = () => {
       if (!current(g)) throw new Error('Generation was cancelled.');
       const freshProject = state().activeProject!;
       const livePlan = freshProject.implementationPlan ?? planAtStart;
-      const system = buildCoDirectorSystemPrompt({ project: freshProject, selectedBeatId: docBeatId ?? freshProject.doc.beats[0]?.id ?? null, selectedLayerId: null, userPrompt: livePlan.sourcePrompt, hasVisionImageAttached: false });
+      // Keep the scene awareness window bounded on long 10-16 beat films so prompt tokens
+      // stay lean (~22k chars instead of 62k+ chars) and reasoning models never burn their
+      // output budget before emitting beat N. Earlier beats are already summarized below.
+      const windowBeats = freshProject.doc.beats.length > 3
+        ? freshProject.doc.beats.filter((b, idx) =>
+            b.id === docBeatId || idx >= freshProject.doc.beats.length - 2
+          )
+        : freshProject.doc.beats;
+      const scopedProject: ProjectRecord = windowBeats.length === freshProject.doc.beats.length
+        ? freshProject
+        : { ...freshProject, doc: { ...freshProject.doc, beats: windowBeats } };
+      const promptCacheBlocks = buildCoDirectorCacheBlocks({
+        project: scopedProject,
+        selectedBeatId: docBeatId ?? windowBeats[windowBeats.length - 1]?.id ?? null,
+        selectedLayerId: null,
+        userPrompt: livePlan.sourcePrompt,
+        hasVisionImageAttached: false,
+      });
+      const system = promptCacheBlocks.map((b) => b.text).join('\n\n');
       const instruction = [
         formatPlanForPrompt(livePlan, n),
         n > 1 ? formatCommittedBeatsSummary(freshProject.doc) : '',
-        `Build ONLY beat ${n} ("${beat.title}") now${docBeatId ? ` — it is doc beat "${docBeatId}"; target patchBeat/createLayer/setRig/setMascot/setDeviceScene/motion ops at that beat and its layers` : ' — via createBeat with a fresh ID'}. patchProject setup (title, background, audio) is allowed. Do NOT create, delete or edit any other beat: the application applies only beat ${n} and sets ahead-work aside. Emit one EditBatch. If this beat cannot be built as planned, reply with prose only (no EditBatch) and explain what must change in the plan.`,
+        `Build ONLY beat ${n} ("${beat.title}") now${docBeatId ? ` — it is doc beat "${docBeatId}"; target patchBeat/createLayer/setRig/setMascot/setDeviceScene/motion ops at that beat and its layers` : ' — via createBeat with a fresh ID'}. patchProject setup (title, background, audio) is allowed. Do NOT create, delete or edit any other beat: the application applies only beat ${n} and sets ahead-work aside. Emit one EditBatch. Keep reasoning concise and output the EditBatch promptly. If this beat cannot be built as planned, reply with prose only (no EditBatch) and explain what must change in the plan.`,
         inspection,
       ].filter(Boolean).join('\n\n');
-      const outcome = await request(g, system, instruction, undefined, true);
+      let outcome = await request(g, system, instruction, undefined, true, undefined, promptCacheBlocks);
+      // OpenCode SessionRetry for plan beats: automatically retry transient 429/5xx/timeouts
+      // AND zero-chunk reasoning-budget burns (finish: length, chunks: 0) before halting.
+      for (let retryAttempt = 1; retryAttempt <= 2; retryAttempt++) {
+        if (outcome.ok || outcome.aborted || !current(g)) break;
+        const invisibleBurn = outcome.error?.code === 'output_truncated' && outcome.streamChunks === 0 && !(outcome.rawText ?? '').trim();
+        const zeroOutputTransient =
+          (outcome.retryable || outcome.error?.code === 'first_progress_timeout' || outcome.error?.code === 'idle_timeout') &&
+          outcome.streamChunks === 0;
+        if (!invisibleBurn && !zeroOutputTransient) break;
+        const delayMs = invisibleBurn ? 1200 : Math.min(8000, computeRetryDelayMs(retryAttempt, outcome.retryAfterMs));
+        const delaySec = Math.max(1, Math.round(delayMs / 1000));
+        log(g, outcome, system, 'build', {
+          status: 'failed',
+          message: invisibleBurn
+            ? `Beat ${n}: model burned its reasoning budget with 0 visible output; retrying directly (attempt ${retryAttempt + 1}/3).`
+            : `Beat ${n}: transient provider issue (${outcome.error?.code ?? 'timeout'}); retrying in ${delaySec}s (attempt ${retryAttempt + 1}/3).`,
+        }, undefined, undefined, true);
+        setStatusLabel(
+          invisibleBurn
+            ? `Beat ${n}: retrying with concise output (${retryAttempt + 1}/3)…`
+            : `Beat ${n}: provider busy — retrying in ${delaySec}s (${retryAttempt + 1}/3)…`
+        );
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(resolve, delayMs);
+          g.controller.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true });
+        });
+        if (!current(g) || g.controller.signal.aborted) break;
+        const retryInstruction = invisibleBurn
+          ? `${instruction}\n\nIMPORTANT: Your previous attempt exhausted its token limit before printing any visible output. Keep internal reasoning very brief and immediately emit the EditBatch for beat ${n} only.`
+          : instruction;
+        outcome = await request(g, system, retryInstruction, undefined, true, undefined, promptCacheBlocks);
+      }
       let compiled: ReturnType<typeof compileOpenUILangToDoc> | undefined;
       let salvagedNote = '';
       if (outcome.ok && current(g)) {
@@ -1095,7 +1145,7 @@ export const AgentRailPanel: React.FC = () => {
           setStatusLabel('Correcting the draft…');
           continue;
         }
-      } else if (!outcome.ok && outcome.error?.code === 'output_truncated' && outcome.rawText && current(g)) {
+      } else if (!outcome.ok && !outcome.aborted && outcome.rawText && outcome.rawText.trim().length > 40 && current(g)) {
         // Truncated mid-beat: salvage whatever complete scoped work exists.
         const partial = parseCoDirectorStream(outcome.rawText);
         if (partial.openUiCode) {
@@ -1123,21 +1173,15 @@ export const AgentRailPanel: React.FC = () => {
         fail(g, `Beat ${n} could not be built after corrections, so the plan is paused with nothing half-applied. Retry this beat, or revise the plan.`);
         return 'halted';
       }
-      // Measured quality correction for THIS beat before anything commits.
-      // Plan beats used to skip the refinement round that free builds get,
-      // so a beat could tick as "done" while its bars, pills and numbers
-      // were visibly wrong. Overlaps and stamped/plain-number facts are
-      // objective enough to send back once or twice; taste is not policed.
+      // Only send a beat back for refinement on ACTUAL measured overlaps (max 1 refinement
+      // round). Advisory richness notes must never throw away a clean, 0-overlap beat and
+      // waste 2+ minutes re-generating it.
       const scopedBeat = compiled.doc.beats[n - 1] ?? compiled.doc.beats.find((candidate) => candidate.id === docBeatId);
       const beatOverlaps = scopedBeat ? analyzeBeatOverlaps(compiled.doc, scopedBeat) : [];
-      const beatRichness = scopedBeat ? analyzeBeatRichness(compiled.doc, scopedBeat) : [];
-      if ((beatOverlaps.length || beatRichness.length) && round < 2 && current(g)) {
-        const facts = [
-          ...beatOverlaps.slice(0, 6).map((overlap) => `- ${overlap.message}`),
-          ...beatRichness.slice(0, 3).map((issue) => `- ${issue}`),
-        ].join('\n');
-        inspection = `Your previous EditBatch for beat ${n} was NOT committed because a measured quality audit found problems in that beat:\n${facts}\nRe-emit ONLY beat ${n}, complete and corrected: keep text clear, keep each label/pill/highlight bar centred on and grouped with the text it backs (artwork below, text above), vary entrances by role, and put hero numbers on metric/Odometer layers (CountdownTimer for a deadline) instead of plain text. Do not rebuild other beats.`;
-        log(g, outcome, system, 'build', { status: 'rejected', message: `Plan beat ${n} quality correction requested: ${beatOverlaps.length} overlap(s), ${beatRichness.length} richness fact(s).` }, compiled);
+      if (beatOverlaps.length > 0 && round < 1 && current(g)) {
+        const facts = beatOverlaps.slice(0, 6).map((overlap) => `- ${overlap.message}`).join('\n');
+        inspection = `Your previous EditBatch for beat ${n} had layout overlaps:\n${facts}\nRe-emit ONLY beat ${n}, moving artwork or labels so nothing covers or crosses text. Do not rebuild other beats.`;
+        log(g, outcome, system, 'build', { status: 'rejected', message: `Plan beat ${n} overlap correction requested: ${beatOverlaps.length} overlap(s).` }, compiled);
         setStatusLabel('Refining this beat…');
         continue;
       }
