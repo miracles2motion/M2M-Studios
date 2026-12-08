@@ -2067,9 +2067,20 @@ function promoteMisclassifiedShapeVectors<T extends StageLayer>(layer: T): T {
     !layer.shapeKind &&
     (Boolean(layer.vectorPrimitive) || Boolean(layer.vectorPathData))
   ) {
+    let nextHeightScale = layer.heightScale;
+    const isRectPrim = layer.vectorPrimitive === 'roundedRectangle' || layer.vectorPrimitive === 'rectangle';
+    const labelHint = `${layer.id ?? ''} ${layer.name ?? ''}`;
+    if (isRectPrim && (nextHeightScale === undefined || nextHeightScale === 1) && (layer.widthPct ?? 0) >= 35) {
+      if (/(caption|pill|strip|ribbon|tag|banner)/i.test(labelHint)) {
+        nextHeightScale = 0.14;
+      } else if (/\bbar\b|bar\d|headline/i.test(labelHint)) {
+        nextHeightScale = 0.18;
+      }
+    }
     return {
       ...layer,
       kind: 'vector',
+      heightScale: nextHeightScale,
     };
   }
   return layer;

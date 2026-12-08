@@ -5,6 +5,7 @@ import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
 import { buildCacheBlocks, type PromptCacheBlock } from '../ai/cachePolicy';
+import { computeRetryDelayMs } from '../ai/providerErrors';
 import { enforceSkillRulesOnDoc, getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { autoFixLowContrastText, hydrateDocSkillComponents } from '../ops/hydrateSkillComponents';
 import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, type AgentChangeReceipt } from '../ai/changeReceipt';
@@ -325,7 +326,13 @@ export const AgentRailPanel: React.FC = () => {
     // Final guarantee (owner directive): if any brace/bracket payload
     // survives sanitising, the owner gets a plain sentence, never the JSON.
     const cleaned = sanitizeOwnerText(message);
-    const safeMessage = /[{[]/.test(cleaned) ? 'Something went wrong with that request. No changes were applied — try again, or ask for a smaller change.' : cleaned;
+    let safeMessage = /[{[]/.test(cleaned)
+      ? 'Something went wrong with that request. Try again, or ask for a smaller change.'
+      : cleaned;
+    if (g.committedAny) {
+      const savedBeats = state().activeProject?.doc.beats.length ?? g.project.doc.beats.length;
+      safeMessage = `Saved ${savedBeats} beat(s) so far before the provider stopped (${safeMessage}). Say "continue" or press Retry to finish the remaining beats without losing your work.`;
+    }
     if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: safeMessage, openUiCode: '', cardState: 'notes_requested' });
     if (originalPrompt && generationRef.current?.id === g.id) setRetryPrompt(originalPrompt);
   };
@@ -663,12 +670,29 @@ export const AgentRailPanel: React.FC = () => {
           const textSystem = textCacheBlocks.map((b) => b.text).join('\n\n');
           outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation', undefined, textCacheBlocks);
         }
-        // A provider that sends nothing within the first-progress budget is retried once. Its first attempt is logged
-        // with the reason, so the flight log shows both requests. Silence is not a model error, so the retry is safe.
-        if (!outcome.ok && outcome.error?.code === 'first_progress_timeout' && outcome.streamChunks === 0 && !outcome.aborted && current(g)) {
-          log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'The provider sent nothing in time. Trying once more.' }, undefined, snapshot);
-          setStatusLabel('The provider is slow. Trying once more…');
-          outcome = await request(g, system, instruction, image, mode !== 'conversation');
+        // OpenCode SessionRetry: transient provider failures (429, 5xx, idle/first-progress
+        // timeout with zero output) automatically back off and retry up to 2 times on the
+        // same model instead of dying silently after a single hiccup.
+        for (let retryAttempt = 1; retryAttempt <= 2; retryAttempt++) {
+          if (outcome.ok || outcome.aborted || !current(g)) break;
+          const zeroOutputTransient =
+            (outcome.retryable || outcome.error?.code === 'first_progress_timeout' || outcome.error?.code === 'idle_timeout') &&
+            outcome.streamChunks === 0;
+          if (!zeroOutputTransient) break;
+          const delayMs = Math.min(8000, computeRetryDelayMs(retryAttempt, outcome.retryAfterMs));
+          const delaySec = Math.max(1, Math.round(delayMs / 1000));
+          log(g, outcome, system, mode === 'build' ? 'build' : 'patch', {
+            status: 'failed',
+            message: `Transient provider issue (${outcome.error?.code ?? 'timeout'}); retrying automatically in ${delaySec}s (attempt ${retryAttempt + 1}/3).`,
+          }, undefined, snapshot, true);
+          setStatusLabel(`Provider busy — retrying in ${delaySec}s (${retryAttempt + 1}/3)…`);
+          await new Promise<void>((resolve) => {
+            const timer = window.setTimeout(resolve, delayMs);
+            g.controller.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true });
+          });
+          if (!current(g) || g.controller.signal.aborted) break;
+          setStatusLabel(`Retrying with ${byok.model} (attempt ${retryAttempt + 1}/3)…`);
+          outcome = await request(g, system, instruction, image, mode !== 'conversation', undefined, promptCacheBlocks);
         }
         // If a model returns an empty stream or spends all tokens in hidden <think> tags without visible text, retry once with a direct-answer nudge.
         const initialParsed = outcome.ok ? parseCoDirectorStream(outcome.rawText) : null;
@@ -701,11 +725,11 @@ export const AgentRailPanel: React.FC = () => {
             log(g, { ...outcome, requestId: `${outcome.requestId}:brief` }, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: `Creative brief not changed. ${briefNotes.join(' ')}` }, undefined, snapshot);
           }
         }
-        // F2 (export-failure fixes): a truncated stream is SALVAGED, not discarded.
-        // Complete beats already emitted are compiled and committed, the build is
-        // marked chunked, and the bounded auto-continue below finishes the film.
+        // OpenCode-grade incremental salvage: NEVER discard 3 minutes of streamed beats
+        // when a provider times out, disconnects, or truncates mid-turn. Any complete beat
+        // or EditBatch statement already received is compiled, committed, and resumed.
         let salvaged = false;
-        if (!outcome.ok && outcome.error?.code === 'output_truncated' && current(g) && outcome.rawText) {
+        if (!outcome.ok && !outcome.aborted && current(g) && outcome.rawText && outcome.rawText.trim().length > 40) {
           const partial = parseCoDirectorStream(outcome.rawText);
           // F10 (export 10): try the MotionVideo salvager first, then the
           // EditBatch salvager — complete StudioEdit statements extracted from

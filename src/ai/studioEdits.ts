@@ -218,6 +218,12 @@ export function normalizeLayerDialect(value: unknown): unknown {
   delete layer.textAlign;
   if (typeof layer.rotation === 'number' && Number.isFinite(layer.rotation) && layer.rotationDeg === undefined) layer.rotationDeg = clampNumber(layer.rotation, -180, 180);
   delete layer.rotation;
+  // Models routinely express bar/pill/card geometry as heightPct alongside widthPct;
+  // deleting heightPct without converting it turns 70%×8% pills into giant 70%×70% squares.
+  if (typeof layer.heightPct === 'number' && Number.isFinite(layer.heightPct) && layer.heightPct > 0 && layer.heightScale === undefined) {
+    const w = typeof layer.widthPct === 'number' && Number.isFinite(layer.widthPct) && layer.widthPct > 0 ? layer.widthPct : 50;
+    layer.heightScale = clampNumber(layer.heightPct / w, 0.06, 4);
+  }
   delete layer.heightPct;
   if (typeof layer.entrance === 'string' && !(layerEntranceSchema.options as readonly string[]).includes(layer.entrance)) {
     if (/spring/i.test(layer.entrance)) layer.entrance = 'popSpring';
