@@ -199,22 +199,75 @@ function synthesizeComponentRecipe(
   };
 }
 
-function resolvePreviewAnimation(entrance?: string): { name: string; timing: string } {
-  const e = (entrance ?? 'slideUp').toLowerCase();
-  if (e.includes('pop') || e.includes('spring') || e.includes('bounce')) {
-    return { name: 'm2m-skill-pop', timing: 'cubic-bezier(0.22, 1.28, 0.36, 1)' };
+function resolveSkillAnimation(
+  skillId: string,
+  entrance?: string
+): { name: string; durationMs: number; timing: string; iteration: string } {
+  switch (skillId) {
+    case 'swiss-brutalist-grid':
+      return { name: 'm2m-skill-swiss-slice', durationMs: 620, timing: 'cubic-bezier(0.16, 1, 0.3, 1)', iteration: '1' };
+    case 'kinetic-typography-manifesto':
+      return { name: 'm2m-skill-kinetic-rise', durationMs: 780, timing: 'cubic-bezier(0.16, 1, 0.3, 1)', iteration: '1' };
+    case 'tactile-saas-cursor-demo':
+      return { name: 'm2m-skill-saas-spring', durationMs: 700, timing: 'cubic-bezier(0.22, 1.35, 0.36, 1)', iteration: '1' };
+    case 'editorial-data-storytelling':
+      return { name: 'm2m-skill-data-grow', durationMs: 820, timing: 'cubic-bezier(0.22, 1, 0.36, 1)', iteration: '1' };
+    case 'hand-crafted-sketch-boil':
+      return { name: 'm2m-skill-sketch-boil', durationMs: 900, timing: 'steps(4, end)', iteration: 'infinite' };
+    case 'vox-documentary-explainer':
+      return { name: 'm2m-skill-vox-wipe', durationMs: 760, timing: 'cubic-bezier(0.25, 0.9, 0.3, 1)', iteration: '1' };
+    case 'anime-cel-motion-poster':
+      return { name: 'm2m-skill-anime-slam', durationMs: 580, timing: 'steps(6, end)', iteration: '1' };
+    case 'editorial-daylight-glass':
+      return { name: 'm2m-skill-daylight-float', durationMs: 2400, timing: 'cubic-bezier(0.37, 0, 0.63, 1)', iteration: 'infinite' };
+    case 'obsidian-macro-hardware':
+      return { name: 'm2m-skill-obsidian-tilt', durationMs: 2600, timing: 'cubic-bezier(0.37, 0, 0.63, 1)', iteration: 'infinite' };
+    case 'organic-bioluminescence-sheet3d':
+      return { name: 'm2m-skill-bio-breathe', durationMs: 2800, timing: 'ease-in-out', iteration: 'infinite' };
+    case 'keynote-bento-hardware':
+      return { name: 'm2m-skill-bento-tilt', durationMs: 760, timing: 'cubic-bezier(0.19, 1.18, 0.32, 1)', iteration: '1' };
+    default: {
+      const e = (entrance ?? 'slideUp').toLowerCase();
+      if (e.includes('pop') || e.includes('spring')) {
+        return { name: 'm2m-skill-saas-spring', durationMs: 700, timing: 'cubic-bezier(0.22, 1.35, 0.36, 1)', iteration: '1' };
+      }
+      return { name: 'm2m-skill-kinetic-rise', durationMs: 740, timing: 'cubic-bezier(0.16, 1, 0.3, 1)', iteration: '1' };
+    }
   }
-  if (e.includes('blur') || e.includes('word')) {
-    return { name: 'm2m-skill-blur-rise', timing: 'cubic-bezier(0.16, 1, 0.3, 1)' };
-  }
-  if (e.includes('snap') || e.includes('scale')) {
-    return { name: 'm2m-skill-snap', timing: 'cubic-bezier(0.2, 0.9, 0.25, 1)' };
-  }
-  return { name: 'm2m-skill-slide', timing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
+}
+
+function renderInlineMarkup(raw: string, accentColor: string): React.ReactNode {
+  const parts = raw.split(/(\*[^*]+\*|==[^=]+==)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={idx} style={{ fontStyle: 'italic', color: accentColor }}>
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    if (part.startsWith('==') && part.endsWith('==') && part.length > 4) {
+      return (
+        <span
+          key={idx}
+          style={{
+            background: accentColor,
+            color: 'inherit',
+            padding: '0 4px',
+            borderRadius: '3px',
+          }}
+        >
+          {part.slice(2, -2)}
+        </span>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
 }
 
 export const SkillComponentPreviewCard: React.FC<{
   recipe: SkillComponentRecipe;
+  skillId?: string;
   surfaceBg: string;
   cardBg: string;
   ink: string;
@@ -231,6 +284,7 @@ export const SkillComponentPreviewCard: React.FC<{
   onClick?: () => void;
 }> = ({
   recipe,
+  skillId = '',
   surfaceBg,
   cardBg,
   ink,
@@ -253,7 +307,8 @@ export const SkillComponentPreviewCard: React.FC<{
   const brd = recipe.previewBorder ?? border;
   const radius = recipe.previewRadiusPx ?? 10;
   const layer0 = recipe.layers[0];
-  const anim = resolvePreviewAnimation(
+  const anim = resolveSkillAnimation(
+    skillId,
     (typeof layer0?.entrance === 'string' ? layer0.entrance : undefined) ?? entrance
   );
   const animKey = `${replayTick}-${localReplay}`;
@@ -305,7 +360,7 @@ export const SkillComponentPreviewCard: React.FC<{
                 whiteSpace: 'nowrap',
               }}
             >
-              {sampleText}
+              {renderInlineMarkup(sampleText, accentColor)}
             </div>
             <div style={{ width: '42%', height: '3px', background: accentColor, borderRadius: `${Math.min(radius, 4)}px` }} />
           </div>
@@ -581,7 +636,8 @@ export const SkillComponentPreviewCard: React.FC<{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            animation: `${anim.name} 460ms ${anim.timing} ${staggerDelayMs}ms both`,
+            transformOrigin: skillId === 'editorial-data-storytelling' ? 'bottom center' : 'center center',
+            animation: `${anim.name} ${anim.durationMs}ms ${anim.timing} ${staggerDelayMs}ms ${anim.iteration} both`,
           }}
         >
           {renderSpecimen()}
@@ -829,21 +885,54 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
       }}
     >
       <style>{`
-        @keyframes m2m-skill-pop {
-          0% { opacity: 0; transform: translateY(10px) scale(0.92); }
+        @keyframes m2m-skill-swiss-slice {
+          0% { clip-path: inset(100% 0 0 0); transform: translateY(10px); }
+          100% { clip-path: inset(0 0 0 0); transform: translateY(0); }
+        }
+        @keyframes m2m-skill-kinetic-rise {
+          0% { clip-path: inset(0 0 100% 0); transform: translateY(22px); letter-spacing: 0.08em; }
+          100% { clip-path: inset(0 0 0 0); transform: translateY(0); letter-spacing: normal; }
+        }
+        @keyframes m2m-skill-saas-spring {
+          0% { opacity: 0; transform: translateY(16px) scale(0.86); }
+          70% { opacity: 1; transform: translateY(-3px) scale(1.03); }
           100% { opacity: 1; transform: translateY(0) scale(1); }
         }
-        @keyframes m2m-skill-slide {
-          0% { opacity: 0; transform: translateY(14px); }
-          100% { opacity: 1; transform: translateY(0); }
+        @keyframes m2m-skill-data-grow {
+          0% { opacity: 0.2; transform: scaleY(0.18) translateY(14px); }
+          100% { opacity: 1; transform: scaleY(1) translateY(0); }
         }
-        @keyframes m2m-skill-blur-rise {
-          0% { opacity: 0; transform: translateY(12px); filter: blur(6px); }
-          100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+        @keyframes m2m-skill-sketch-boil {
+          0% { transform: rotate(-0.8deg) translate(0px, 0px); }
+          25% { transform: rotate(0.9deg) translate(1px, -1px); }
+          50% { transform: rotate(-0.5deg) translate(-1px, 1px); }
+          75% { transform: rotate(0.7deg) translate(1px, 0.5px); }
+          100% { transform: rotate(-0.8deg) translate(0px, 0px); }
         }
-        @keyframes m2m-skill-snap {
-          0% { opacity: 0; transform: scale(1.08); }
-          100% { opacity: 1; transform: scale(1); }
+        @keyframes m2m-skill-vox-wipe {
+          0% { clip-path: inset(0 100% 0 0); transform: translateX(-10px); }
+          100% { clip-path: inset(0 0 0 0); transform: translateX(0); }
+        }
+        @keyframes m2m-skill-anime-slam {
+          0% { opacity: 0; transform: scale(1.26) skewX(-12deg) translateX(18px); }
+          65% { opacity: 1; transform: scale(0.96) skewX(3deg) translateX(-3px); }
+          100% { opacity: 1; transform: scale(1) skewX(0deg) translateX(0); }
+        }
+        @keyframes m2m-skill-daylight-float {
+          0%, 100% { transform: translateY(0px); filter: brightness(1); }
+          50% { transform: translateY(-5px); filter: brightness(1.06); }
+        }
+        @keyframes m2m-skill-obsidian-tilt {
+          0%, 100% { transform: perspective(360px) rotateY(-5deg) rotateX(2deg); }
+          50% { transform: perspective(360px) rotateY(5deg) rotateX(-2deg); }
+        }
+        @keyframes m2m-skill-bio-breathe {
+          0%, 100% { transform: scale(0.98) translateY(0px); filter: saturate(1); }
+          50% { transform: scale(1.03) translateY(-4px); filter: saturate(1.22); }
+        }
+        @keyframes m2m-skill-bento-tilt {
+          0% { opacity: 0; transform: perspective(400px) rotateX(14deg) translateY(14px) scale(0.94); }
+          100% { opacity: 1; transform: perspective(400px) rotateX(0deg) translateY(0) scale(1); }
         }
       `}</style>
       <div
@@ -1177,6 +1266,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                 <SkillComponentPreviewCard
                   key={recipe.id}
                   recipe={recipe}
+                  skillId={skill.id}
                   surfaceBg={activePalette.surface}
                   cardBg={activePalette.card}
                   ink={activePalette.ink}
