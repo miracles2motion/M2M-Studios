@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
 import { useStudioStore } from '../store/studioStore';
 import type { StageLayer } from '../types/motionDoc';
 import type { SkillComponentRecipe, TasteSkillSpec } from './tasteSkillTypes';
+import { SkillArtworkPreview } from './SkillArtworkPreview';
 import {
   appendComponentToLibrarySkill,
   buildSkillPromptPack,
@@ -559,7 +561,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
 
   const approxTokens = Math.round(skill.skillMarkdown.length / 4);
 
-  return (
+  const modalNode = (
     <div
       className="m2m-modal-backdrop"
       role="dialog"
@@ -570,7 +572,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 95,
+        zIndex: 999,
         background: 'var(--m2m-overlay-backdrop)',
         backdropFilter: 'blur(8px)',
         display: 'flex',
@@ -702,7 +704,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
 
             <div
               style={{
-                padding: '18px',
+                padding: '14px 16px',
                 background: activePalette.surface,
                 color: activePalette.ink,
                 display: 'flex',
@@ -710,6 +712,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                 gap: '12px',
               }}
             >
+              <SkillArtworkPreview skill={skill} mode={previewMode} height={152} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
                 <div>
                   <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: activePalette.accent }}>
@@ -1058,4 +1061,6 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };

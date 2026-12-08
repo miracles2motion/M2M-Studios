@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Eye, Sparkles, Star, X } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { SkillDetailSheet } from './SkillDetailSheet';
@@ -54,7 +55,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
     setRevision((r) => r + 1);
   };
 
-  return (
+  const drawerNode = (
     <>
       <div
         role="dialog"
@@ -65,7 +66,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
         style={{
           position: 'fixed',
           inset: 0,
-          zIndex: 90,
+          zIndex: 990,
           background: 'var(--m2m-overlay-backdrop)',
           backdropFilter: 'blur(6px)',
           display: 'flex',
@@ -304,4 +305,6 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
       )}
     </>
   );
+
+  return typeof document !== 'undefined' ? createPortal(drawerNode, document.body) : drawerNode;
 };

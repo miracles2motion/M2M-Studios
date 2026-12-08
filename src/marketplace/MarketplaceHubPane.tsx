@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Sparkles, Star, Upload, X } from 'lucide-react';
 import { compileOpenUiDesignSystem } from './openUiCompiler';
+import { SkillArtworkPreview } from './SkillArtworkPreview';
 import { SkillDetailSheet } from './SkillDetailSheet';
 import type { TasteSkillSpec } from './tasteSkillTypes';
 import {
@@ -322,22 +323,22 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                   cursor: 'pointer',
                 }}
               >
-                {/* Dynamic Artwork Preview Banner */}
-                <div
-                  style={{
-                    borderRadius: 'var(--m2m-radius-sm)',
-                    background: skill.palette.surface,
-                    color: skill.palette.ink,
-                    border: `1px solid ${skill.palette.border}`,
-                    padding: '14px',
-                    minHeight: '112px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                {/* Distinct Visual Stage Preview Banner */}
+                <div style={{ position: 'relative' }}>
+                  <SkillArtworkPreview skill={skill} height={132} />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '8px',
+                      left: '8px',
+                      right: '8px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '6px',
+                      pointerEvents: 'none',
+                    }}
+                  >
                     <span
                       style={{
                         fontSize: '10px',
@@ -346,6 +347,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                         borderRadius: '999px',
                         background: skill.palette.accent,
                         color: skill.palette.surface,
+                        pointerEvents: 'auto',
                       }}
                     >
                       {skill.dimensionProfile.toUpperCase()}
@@ -366,32 +368,35 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                         alignItems: 'center',
                         justifyContent: 'center',
                         cursor: 'pointer',
+                        pointerEvents: 'auto',
                       }}
                     >
                       <Star size={14} fill={starred ? 'currentColor' : 'none'} />
                     </button>
                   </div>
+                </div>
 
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '15px',
-                        fontWeight: 800,
-                        letterSpacing: '-0.02em',
-                        lineHeight: 1.2,
-                      }}
-                    >
-                      {skill.name}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '10.5px',
-                        color: skill.palette.mutedInk,
-                        marginTop: '3px',
-                      }}
-                    >
-                      {skill.fontPairing.display}
-                    </div>
+                {/* Title & Font Pairing */}
+                <div>
+                  <div
+                    style={{
+                      fontSize: '15px',
+                      fontWeight: 800,
+                      letterSpacing: '-0.02em',
+                      lineHeight: 1.2,
+                      color: 'var(--m2m-text-primary)',
+                    }}
+                  >
+                    {skill.name}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '11px',
+                      color: 'var(--m2m-text-muted)',
+                      marginTop: '3px',
+                    }}
+                  >
+                    {skill.fontPairing.display} + {skill.fontPairing.body}
                   </div>
                 </div>
 
