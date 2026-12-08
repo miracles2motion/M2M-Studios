@@ -11,14 +11,14 @@ motionSignature:
   entrance: wordBlurRise
   easing: easeInOut
   transitionOut: blurCrossfade
-  staggerSec: 0.12
+  staggerStepSec: 0.12
 fontPairing:
   display: Instrument Serif
   body: Figtree
   mono: JetBrains Mono
 motionDna:
   easingFamily: organicSine
-  staggerCadenceMs: 120
+  staggerStepSec: 0.12
   overshootRatio: 0
   velocityPeak: 0.55
   spatialAxes: [y, z, opacity]

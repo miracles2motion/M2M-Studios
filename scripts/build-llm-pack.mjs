@@ -264,11 +264,14 @@ if (fs.existsSync(SKILLS_DIR)) {
   for (const dirName of entries) {
     const skillMdPath = path.join(SKILLS_DIR, dirName, 'SKILL.md');
     const compJsonPath = path.join(SKILLS_DIR, dirName, 'components.json');
+    const skillJsonPath = path.join(SKILLS_DIR, dirName, 'skill.json');
     if (!fs.existsSync(skillMdPath) || !fs.existsSync(compJsonPath)) continue;
     const fm = parseFrontmatter(readLf(skillMdPath));
     const components = JSON.parse(readLf(compJsonPath));
+    const hasSkillJson = fs.existsSync(skillJsonPath);
     skillCatalog.push({
       id: fm.id || dirName,
+      ...(fm.skillVersion ? { skillVersion: String(fm.skillVersion) } : {}),
       name: fm.name || dirName,
       description: fm.description || '',
       autoinvoke: fm.autoinvoke !== false,
@@ -284,6 +287,7 @@ if (fs.existsSync(SKILLS_DIR)) {
       componentIds: Array.isArray(components) ? components.map((c) => c.id) : [],
       skillPath: `/docs/skills/${dirName}/SKILL.md`,
       componentsPath: `/docs/skills/${dirName}/components.json`,
+      ...(hasSkillJson ? { skillJsonPath: `/docs/skills/${dirName}/skill.json` } : {}),
     });
   }
 }
@@ -351,7 +355,7 @@ const skeleton = readLf(path.join(DOCS, 'm2m-schema-skeleton.txt'));
 const header =
   `M2M Studio — Complete Guide for AI Assistants\nGuide version: ${GUIDE_TAG} (state this version when you begin; optional version/hash manifest, not a film source: ${SITE}/version.json)\nCanonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt\nSmall core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt\n`;
 const part1 = `${header}\n======================================================================\nPART 1 — OVERVIEW\n======================================================================\n\n${parts['m2m-overview']}\n\n======================================================================\nPART 2 — PROJECT JSON SPECIFICATION\n======================================================================\n\n${parts['m2m-project-json-spec']}`;
-const part2 = `${header}\n======================================================================\nPART 3 — DESIGN RULES (QUALITY GATES)\n======================================================================\n\n${parts['m2m-design-rules']}\n\n======================================================================\nPART 4 — PROMPT RECIPES (FOR HUMANS)\n======================================================================\n\n${parts['m2m-prompt-recipes']}\n\n======================================================================\nPART 5 — IMPORT GUIDE (FOR HUMANS)\n======================================================================\n\n${parts['m2m-import-guide']}\n\n======================================================================\nPART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)\n======================================================================\n\n${sample}\n\n======================================================================\nPART 7 — CAPABILITY MAP (every app tab vs AI access)\n======================================================================\n\n${parts['m2m-capability-map']}`;
+const part2 = `${header}\n======================================================================\nPART 3 — DESIGN RULES (QUALITY GATES)\n======================================================================\n\n${parts['m2m-design-rules']}\n\n======================================================================\nPART 4 — ART DIRECTOR, ANTI-SLOP LAWS & SKILL V2 CONTRACT\n======================================================================\n\n${parts['m2m-art-director']}\n\n======================================================================\nPART 5 — PROMPT RECIPES (FOR HUMANS)\n======================================================================\n\n${parts['m2m-prompt-recipes']}\n\n======================================================================\nPART 6 — IMPORT GUIDE (FOR HUMANS)\n======================================================================\n\n${parts['m2m-import-guide']}\n\n======================================================================\nPART 7 — SAMPLE PROJECT (imitate this structure; JSON as plain text)\n======================================================================\n\n${sample}\n\n======================================================================\nPART 8 — CAPABILITY MAP (every app tab vs AI access)\n======================================================================\n\n${parts['m2m-capability-map']}`;
 writeLf(path.join(PUB, 'llms-part-1.txt'), part1);
 writeLf(path.join(PUB, 'llms-part-2.txt'), part2);
 writeLf(path.join(PUB, 'llms-full.txt'), `${header}\n${part1.split('\n').slice(4).join('\n')}\n\n${part2.split('\n').slice(4).join('\n')}`);

@@ -1,0 +1,669 @@
+{
+  "skillVersion": "2.0",
+  "id": "swiss-brutalist-grid",
+  "name": "Swiss Brutalist Grid",
+  "tagline": "International Typographic Style on warm grid paper with 6-column hairlines, zero glass, and disciplined masked reveals.",
+  "dimensionProfile": "2d",
+  "autoinvoke": true,
+  "docPatch": {
+    "renderMode": "2dMinimal",
+    "background": {
+      "family": "grid",
+      "preset": "swissHairlineGrid",
+      "stageMood": "warmPaper",
+      "lightingRig": "flatCatalog",
+      "textZoneClearMask": true
+    },
+    "typography": {
+      "archetype": "swissKinetic",
+      "entranceMode": "editorialMaskSlide"
+    },
+    "audio": {
+      "soundPack": "editorialAnalog"
+    },
+    "brandKit": {
+      "id": "swiss-brutalist-grid",
+      "name": "Swiss Brutalist Grid",
+      "accent": "#E12D1E",
+      "secondary": "#1D4ED8",
+      "inkDark": "#111111",
+      "inkLight": "#FFFFFF",
+      "paperWarm": "#F4F3EE",
+      "stageDark": "#111111",
+      "warningAmber": "#B45309"
+    }
+  },
+  "beatDefaults": {
+    "childEntrance": "editorialMaskSlide",
+    "transitionOut": "splitColumnShutter",
+    "staggerMode": "staggerCascade",
+    "staggerStepSec": 0.06,
+    "camera": {
+      "preset": "frontClean",
+      "move": "static",
+      "moveAmount": 0
+    }
+  },
+  "chrome": {
+    "globalLayers": [
+      {
+        "id": "swiss-chrome-top-rule",
+        "kind": "vector",
+        "name": "Top Hairline Rule",
+        "layerRole": "decoration",
+        "placement": "aboveBeat",
+        "vectorPrimitive": "line",
+        "vectorStroke": {
+          "kind": "solid",
+          "color": "#111111",
+          "opacity": 1
+        },
+        "vectorStrokeWidth": 2,
+        "x": 50,
+        "y": 7,
+        "z": 40,
+        "widthPct": 84,
+        "heightScale": 0.1
+      },
+      {
+        "id": "swiss-chrome-folio",
+        "kind": "text",
+        "name": "Running Folio Counter",
+        "layerRole": "decoration",
+        "placement": "aboveBeat",
+        "text": "{{beat.index}} · {{beat.total}}",
+        "textRole": "monoLabel",
+        "align": "right",
+        "fontSizeMu": 2.8,
+        "fontWeight": 700,
+        "colorTone": "custom",
+        "customColor": "#111111",
+        "x": 86,
+        "y": 4.5,
+        "z": 41,
+        "widthPct": 16
+      }
+    ]
+  },
+  "grid": {
+    "columns": 6,
+    "marginPct": 8,
+    "gutterPct": 2,
+    "columnStartsPct": [8, 22.3, 36.7, 51, 65.3, 79.7],
+    "spanWidthsPct": {
+      "1": 12.3,
+      "2": 26.7,
+      "3": 41,
+      "4": 55.3,
+      "5": 69.7,
+      "6": 84
+    },
+    "bands": {
+      "headerY": [8, 20],
+      "bodyY": [22, 82],
+      "footerY": [84, 92]
+    }
+  },
+  "plates": [
+    {
+      "id": "cover",
+      "name": "Cover Plate",
+      "description": "Asymmetric flush-left masthead with vermilion folio tag and oversized grotesque headline.",
+      "slots": [
+        { "slot": "folioTag", "kind": "text", "x": 19, "y": 14, "widthPct": 22, "fontSizeMu": 2.8, "align": "center", "componentId": "swiss-vermilion-stamp" },
+        { "slot": "headline", "kind": "text", "x": 43, "y": 44, "widthPct": 69.7, "fontSizeMu": 10.5, "align": "left" },
+        { "slot": "subtitle", "kind": "text", "x": 36, "y": 72, "widthPct": 55.3, "fontSizeMu": 4.2, "align": "left" }
+      ]
+    },
+    {
+      "id": "index",
+      "name": "Index Plate",
+      "description": "Two-column structured index grid for chapter previews or feature taxonomy.",
+      "slots": [
+        { "slot": "masthead", "kind": "text", "x": 50, "y": 14, "widthPct": 84, "fontSizeMu": 2.8, "align": "left", "componentId": "swiss-masthead-strip" },
+        { "slot": "cardLeft", "kind": "shape", "x": 28.5, "y": 54, "widthPct": 41, "componentId": "swiss-index-card" },
+        { "slot": "cardRight", "kind": "shape", "x": 71.5, "y": 54, "widthPct": 41, "componentId": "swiss-index-card" }
+      ]
+    },
+    {
+      "id": "specSheet",
+      "name": "Spec Sheet Plate",
+      "description": "Asymmetric 2:4 split pairing a left-rail cobalt spec header with structured right-column details.",
+      "slots": [
+        { "slot": "specLabel", "kind": "text", "x": 21.3, "y": 28, "widthPct": 26.7, "fontSizeMu": 2.8, "align": "left" },
+        { "slot": "specTitle", "kind": "text", "x": 21.3, "y": 44, "widthPct": 26.7, "fontSizeMu": 6.6, "align": "left" },
+        { "slot": "specBody", "kind": "text", "x": 64.3, "y": 48, "widthPct": 55.3, "fontSizeMu": 4.2, "align": "left" }
+      ]
+    },
+    {
+      "id": "dataPlate",
+      "name": "Data Plate",
+      "description": "Three-column tabular KPI ledger band with zero-radius borders and brief-bound metrics.",
+      "slots": [
+        { "slot": "plateTitle", "kind": "text", "x": 43, "y": 22, "widthPct": 69.7, "fontSizeMu": 6.6, "align": "left" },
+        { "slot": "kpiLeft", "kind": "shape", "x": 21.3, "y": 58, "widthPct": 26.7, "componentId": "swiss-kpi-cell" },
+        { "slot": "kpiCenter", "kind": "shape", "x": 50, "y": 58, "widthPct": 26.7, "componentId": "swiss-kpi-cell" },
+        { "slot": "kpiRight", "kind": "shape", "x": 78.7, "y": 58, "widthPct": 26.7, "componentId": "swiss-kpi-cell" }
+      ]
+    },
+    {
+      "id": "statement",
+      "name": "Statement Plate",
+      "description": "Single manifesto thesis anchored by a vertical vermilion margin rule and generous negative space.",
+      "slots": [
+        { "slot": "statement", "kind": "shape", "x": 42, "y": 50, "widthPct": 55.3, "componentId": "swiss-statement-block" }
+      ]
+    },
+    {
+      "id": "colophon",
+      "name": "Colophon Plate",
+      "description": "Closing action plate pairing a crisp headline, solid black CTA bar, and bottom hairline folio.",
+      "slots": [
+        { "slot": "closingHeadline", "kind": "text", "x": 43, "y": 36, "widthPct": 69.7, "fontSizeMu": 6.6, "align": "left" },
+        { "slot": "cta", "kind": "shape", "x": 24, "y": 62, "widthPct": 32, "componentId": "swiss-cta-bar" },
+        { "slot": "colophonMeta", "kind": "text", "x": 50, "y": 86, "widthPct": 84, "fontSizeMu": 2.8, "align": "left" }
+      ]
+    }
+  ],
+  "rules": {
+    "allowedTransitions": [
+      "splitColumnShutter",
+      "baselineMaskWipe",
+      "verticalEditorialPush",
+      "magicMoveMorph"
+    ],
+    "forbiddenEntrances": [
+      "dropBounce",
+      "elasticPop",
+      "popSpring",
+      "letterWave"
+    ],
+    "loopMotion": "none",
+    "particleBurst": "forbidden",
+    "shadow": "none",
+    "glassmorphic": "forbidden",
+    "maxRadiusPx": 4,
+    "maxAccentLayersPerBeat": 2,
+    "maxDistinctLeftEdgesPerBeat": 3,
+    "maxLayersPerBeat": 8,
+    "fontSizeMuScale": [2.8, 4.2, 6.6, 10.5],
+    "accentTextMinFontSizeMu": 2.8,
+    "minContrast": {
+      "smallText": 4.5,
+      "largeText": 3
+    },
+    "bannedCopyPhrases": [
+      "98.4%",
+      "Verified fidelity",
+      "Revolutionize",
+      "Game-changer",
+      "Next-generation",
+      "Seamless experience"
+    ]
+  },
+  "copyRules": {
+    "maxHeadlineChars": 42,
+    "maxBodyChars": 120,
+    "bannedPhrases": [
+      "98.4%",
+      "Verified fidelity",
+      "Revolutionize",
+      "Game-changer",
+      "Next-generation",
+      "Seamless experience"
+    ],
+    "requireBriefNumbersOnly": true
+  },
+  "goldenExemplar": {
+    "slopSummary": "SLOP BEAT (FORBIDDEN): Centered frosted-glass card (fillMode: glass, radiusPx: 24), orbitLeft camera on a 2D beat, mixed dropBounce + elasticPop entrances, neon cyan/purple gradient pill, and fabricated '98.4% Verified fidelity' stat.",
+    "skillBeatJson": {
+      "id": "beat-cover-exemplar",
+      "role": "hook",
+      "displayName": "Cover Plate — Swiss Brutalist Exemplar",
+      "durationSec": 3.6,
+      "transitionOut": "splitColumnShutter",
+      "staggerMode": "staggerCascade",
+      "staggerStepSec": 0.06,
+      "childEntrance": "editorialMaskSlide",
+      "camera": {
+        "preset": "frontClean",
+        "move": "static",
+        "moveAmount": 0
+      },
+      "layers": [
+        {
+          "id": "ex-folio-tag",
+          "kind": "text",
+          "name": "Vermilion folio tag",
+          "layerRole": "content",
+          "text": "ISSUE 04 · ARCHIVE",
+          "textRole": "monoLabel",
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "boxStyle": {
+            "fill": "#E12D1E",
+            "borderColor": "#111111",
+            "borderWidthPx": 1,
+            "radiusPx": 0,
+            "paddingXMu": 1.6,
+            "paddingYMu": 0.7,
+            "backdropBlurPx": 0,
+            "hugContent": true
+          },
+          "x": 19,
+          "y": 15,
+          "z": 10,
+          "widthPct": 22,
+          "entrance": "editorialMaskSlide",
+          "easing": "easeOut",
+          "inSec": 0
+        },
+        {
+          "id": "ex-headline",
+          "kind": "text",
+          "name": "Cover headline",
+          "layerRole": "content",
+          "text": "Form follows the grid.",
+          "textRole": "hero",
+          "align": "left",
+          "fontSizeMu": 10.5,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#111111",
+          "x": 43,
+          "y": 46,
+          "z": 12,
+          "widthPct": 69.7,
+          "entrance": "editorialMaskSlide",
+          "easing": "easeOut",
+          "inSec": 0.06
+        },
+        {
+          "id": "ex-sub",
+          "kind": "text",
+          "name": "Cover subtitle",
+          "layerRole": "content",
+          "text": "Six columns, zero blur, and one restrained motion curve.",
+          "textRole": "subtitle",
+          "align": "left",
+          "fontSizeMu": 4.2,
+          "fontWeight": 500,
+          "colorTone": "custom",
+          "customColor": "#575652",
+          "x": 36,
+          "y": 72,
+          "z": 10,
+          "widthPct": 55.3,
+          "entrance": "editorialMaskSlide",
+          "easing": "easeOut",
+          "inSec": 0.12
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "id": "swiss-index-card",
+      "name": "Swiss Index Card",
+      "category": "card",
+      "description": "Zero-radius bordered index card with cobalt spec numeral header, hairline divider, and bold flush-left title.",
+      "previewBg": "#FFFFFF",
+      "previewAccent": "#1D4ED8",
+      "previewInk": "#111111",
+      "previewBorder": "#111111",
+      "previewRadiusPx": 0,
+      "slots": [
+        "indexCode",
+        "headline"
+      ],
+      "layers": [
+        {
+          "kind": "vector",
+          "name": "Index card frame",
+          "layerRole": "component",
+          "vectorPrimitive": "rectangle",
+          "vectorCornerRadius": 0,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 1
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111111",
+            "opacity": 1
+          },
+          "vectorStrokeWidth": 2,
+          "x": 0,
+          "y": 0,
+          "z": 1,
+          "widthPct": 41,
+          "heightScale": 0.62
+        },
+        {
+          "kind": "text",
+          "name": "Index spec code",
+          "layerRole": "component",
+          "text": "{{indexCode}}",
+          "textRole": "monoLabel",
+          "align": "left",
+          "fontSizeMu": 2.8,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#1D4ED8",
+          "x": 0,
+          "y": -6,
+          "z": 2,
+          "widthPct": 35
+        },
+        {
+          "kind": "vector",
+          "name": "Header rule",
+          "layerRole": "component",
+          "vectorPrimitive": "line",
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111111",
+            "opacity": 1
+          },
+          "vectorStrokeWidth": 2,
+          "x": 0,
+          "y": -2.5,
+          "z": 2,
+          "widthPct": 35,
+          "heightScale": 0.1
+        },
+        {
+          "kind": "text",
+          "name": "Card headline",
+          "layerRole": "component",
+          "text": "{{headline}}",
+          "textRole": "title",
+          "align": "left",
+          "fontSizeMu": 4.2,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#111111",
+          "x": 0,
+          "y": 3.5,
+          "z": 3,
+          "widthPct": 35
+        }
+      ]
+    },
+    {
+      "id": "swiss-vermilion-stamp",
+      "name": "Vermilion Folio Stamp",
+      "category": "callout",
+      "description": "Hard-edged hug-content vermilion folio tag using native boxStyle for issue numbers or chapter markers.",
+      "previewBg": "#E12D1E",
+      "previewAccent": "#E12D1E",
+      "previewInk": "#FFFFFF",
+      "previewBorder": "#111111",
+      "previewRadiusPx": 0,
+      "slots": [
+        "folioTag"
+      ],
+      "layers": [
+        {
+          "kind": "text",
+          "name": "Vermilion folio tag",
+          "layerRole": "component",
+          "text": "{{folioTag}}",
+          "textRole": "monoLabel",
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "boxStyle": {
+            "fill": "#E12D1E",
+            "borderColor": "#111111",
+            "borderWidthPx": 1,
+            "radiusPx": 0,
+            "paddingXMu": 1.6,
+            "paddingYMu": 0.7,
+            "backdropBlurPx": 0,
+            "hugContent": true
+          },
+          "x": 0,
+          "y": 0,
+          "z": 2,
+          "widthPct": 22
+        }
+      ]
+    },
+    {
+      "id": "swiss-kpi-cell",
+      "name": "Swiss KPI Ledger Cell",
+      "category": "card",
+      "description": "Bordered tabular metric cell with cobalt spec top rule and counting brief-bound readout.",
+      "previewBg": "#FFFFFF",
+      "previewAccent": "#1D4ED8",
+      "previewInk": "#111111",
+      "previewBorder": "#111111",
+      "previewRadiusPx": 0,
+      "slots": [
+        "metricValue",
+        "metricLabel"
+      ],
+      "layers": [
+        {
+          "kind": "vector",
+          "name": "Ledger cell",
+          "layerRole": "component",
+          "vectorPrimitive": "rectangle",
+          "vectorCornerRadius": 0,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF",
+            "opacity": 1
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111111",
+            "opacity": 1
+          },
+          "vectorStrokeWidth": 2,
+          "x": 0,
+          "y": 0,
+          "z": 1,
+          "widthPct": 26.7,
+          "heightScale": 0.56
+        },
+        {
+          "kind": "vector",
+          "name": "Spec accent top rule",
+          "layerRole": "component",
+          "vectorPrimitive": "line",
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#1D4ED8",
+            "opacity": 1
+          },
+          "vectorStrokeWidth": 3,
+          "x": 0,
+          "y": -7.5,
+          "z": 2,
+          "widthPct": 26.7,
+          "heightScale": 0.1
+        },
+        {
+          "kind": "metric",
+          "name": "Ledger metric",
+          "layerRole": "component",
+          "metricValue": "{{metricValue}}",
+          "metricLabel": "{{metricLabel}}",
+          "countUp": true,
+          "rollStyle": "linear",
+          "colorTone": "custom",
+          "customColor": "#111111",
+          "x": 0,
+          "y": 1,
+          "z": 3,
+          "widthPct": 24
+        }
+      ]
+    },
+    {
+      "id": "swiss-masthead-strip",
+      "name": "Editorial Masthead Strip",
+      "category": "hud",
+      "description": "Top folio strip with double hairline rule and uppercase folio metadata.",
+      "previewBg": "#F4F3EE",
+      "previewAccent": "#111111",
+      "previewInk": "#111111",
+      "previewBorder": "#111111",
+      "previewRadiusPx": 0,
+      "slots": [
+        "mastheadText"
+      ],
+      "layers": [
+        {
+          "kind": "vector",
+          "name": "Top hairline",
+          "layerRole": "component",
+          "vectorPrimitive": "line",
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111111",
+            "opacity": 1
+          },
+          "vectorStrokeWidth": 2,
+          "x": 0,
+          "y": -2.2,
+          "z": 1,
+          "widthPct": 84,
+          "heightScale": 0.1
+        },
+        {
+          "kind": "text",
+          "name": "Folio label",
+          "layerRole": "component",
+          "text": "{{mastheadText}}",
+          "textRole": "monoLabel",
+          "align": "left",
+          "fontSizeMu": 2.8,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#111111",
+          "x": 0,
+          "y": 0,
+          "z": 2,
+          "widthPct": 82
+        },
+        {
+          "kind": "vector",
+          "name": "Bottom hairline",
+          "layerRole": "component",
+          "vectorPrimitive": "line",
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#111111",
+            "opacity": 1
+          },
+          "vectorStrokeWidth": 2,
+          "x": 0,
+          "y": 2.2,
+          "z": 1,
+          "widthPct": 84,
+          "heightScale": 0.1
+        }
+      ]
+    },
+    {
+      "id": "swiss-statement-block",
+      "name": "Flush-Left Statement Block",
+      "category": "text",
+      "description": "Heavy grotesque statement anchored by a vertical vermilion margin bar.",
+      "previewBg": "#F4F3EE",
+      "previewAccent": "#E12D1E",
+      "previewInk": "#111111",
+      "previewBorder": "#E12D1E",
+      "previewRadiusPx": 0,
+      "slots": [
+        "statement"
+      ],
+      "layers": [
+        {
+          "kind": "vector",
+          "name": "Margin bar",
+          "layerRole": "component",
+          "vectorPrimitive": "rectangle",
+          "vectorCornerRadius": 0,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#E12D1E",
+            "opacity": 1
+          },
+          "x": -21,
+          "y": 0,
+          "z": 1,
+          "widthPct": 1.4,
+          "heightScale": 2.8
+        },
+        {
+          "kind": "text",
+          "name": "Statement copy",
+          "layerRole": "component",
+          "text": "{{statement}}",
+          "textRole": "hero",
+          "align": "left",
+          "fontSizeMu": 6.6,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#111111",
+          "x": 1,
+          "y": 0,
+          "z": 2,
+          "widthPct": 41
+        }
+      ]
+    },
+    {
+      "id": "swiss-cta-bar",
+      "name": "Brutalist CTA Bar",
+      "category": "control",
+      "description": "Solid black hug-content action bar using native boxStyle with crisp white uppercase monospace label.",
+      "previewBg": "#111111",
+      "previewAccent": "#E12D1E",
+      "previewInk": "#FFFFFF",
+      "previewBorder": "#111111",
+      "previewRadiusPx": 2,
+      "slots": [
+        "ctaLabel"
+      ],
+      "layers": [
+        {
+          "kind": "text",
+          "name": "CTA action bar",
+          "layerRole": "component",
+          "text": "{{ctaLabel}}",
+          "textRole": "monoLabel",
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "boxStyle": {
+            "fill": "#111111",
+            "borderColor": "#111111",
+            "borderWidthPx": 1,
+            "radiusPx": 2,
+            "paddingXMu": 2.2,
+            "paddingYMu": 1.0,
+            "backdropBlurPx": 0,
+            "hugContent": true
+          },
+          "x": 0,
+          "y": 0,
+          "z": 2,
+          "widthPct": 32
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,19 @@
-import type {
-  BackgroundPreset,
-  MotionDoc,
-  StageLayer,
-  StageMood,
+import {
+  stageLayerSchema,
+  type BackgroundFamily,
+  type BackgroundPreset,
+  type BeatStaggerMode,
+  type CameraAnglePreset,
+  type LayerEasing,
+  type LayerEntrance,
+  type LightingRig,
+  type MotionDoc,
+  type RenderMode,
+  type SoundPack,
+  type StageLayer,
+  type StageMood,
+  type TransitionPreset,
+  type TypographyArchetype,
 } from '../types/motionDoc';
 import type {
   DimensionProfile,
@@ -158,6 +169,14 @@ function makeBuiltinSkill(
   };
 }
 
+const STANDARD_BANNED_COPY_PHRASES = [
+  'unlock',
+  'elevate',
+  'seamless',
+  'supercharge',
+  "in today's fast-paced world",
+];
+
 function standard2dSeeds(
   prefix: string,
   entrance: StageLayer['entrance'],
@@ -170,8 +189,14 @@ function standard2dSeeds(
     pillName: string;
     buttonName: string;
     bannerName: string;
+  },
+  opts?: {
+    cardFillMode?: 'solid' | 'outline' | 'glass';
+    pillRadiusPx?: number;
   }
 ): RecipeSeed[] {
+  const cardFillMode = opts?.cardFillMode ?? 'solid';
+  const pillRadiusPx = opts?.pillRadiusPx ?? Math.min(radiusPx, 16);
   return [
     {
       id: `${prefix}-hero-title`,
@@ -179,12 +204,23 @@ function standard2dSeeds(
       category: 'text',
       description: 'Primary typographic headline anchored to the skill grid.',
       radiusPx,
-      slots: ['headline', 'kicker'],
+      slots: ['kicker', 'headline'],
       layers: [
         {
           kind: 'text',
+          name: `${labels.heroTitle} Kicker`,
+          text: '{{kicker}}',
+          textRole: 'monoLabel',
+          fontSizeMu: 2.8,
+          fontWeight: 600,
+          widthPct: 50,
+          align: 'left',
+          entrance,
+        },
+        {
+          kind: 'text',
           name: labels.heroTitle,
-          text: 'Design with *intentional* rhythm',
+          text: '{{headline}}',
           textRole: 'hero',
           fontSizeMu: 6.6,
           fontWeight: 800,
@@ -207,17 +243,39 @@ function standard2dSeeds(
           name: `${labels.cardName} Frame`,
           shapeKind: 'frameBox',
           widthPct: 68,
-          fillMode: 'glass',
+          fillMode: cardFillMode,
           colorTone: 'accent',
           entrance,
         },
         {
           kind: 'text',
-          name: `${labels.cardName} Copy`,
-          text: 'Focused narrative beat',
+          name: `${labels.cardName} Badge`,
+          text: '{{badge}}',
+          textRole: 'monoLabel',
+          fontSizeMu: 2.8,
+          fontWeight: 600,
+          widthPct: 36,
+          align: 'left',
+          entrance,
+        },
+        {
+          kind: 'text',
+          name: `${labels.cardName} Title`,
+          text: '{{title}}',
           textRole: 'title',
           fontSizeMu: 4.2,
           fontWeight: 700,
+          widthPct: 60,
+          align: 'left',
+          entrance,
+        },
+        {
+          kind: 'text',
+          name: `${labels.cardName} Body`,
+          text: '{{body}}',
+          textRole: 'caption',
+          fontSizeMu: 2.8,
+          fontWeight: 500,
           widthPct: 60,
           align: 'left',
           entrance,
@@ -229,14 +287,14 @@ function standard2dSeeds(
       name: labels.calloutName,
       category: 'callout',
       description: 'Compact editorial callout strip for annotations and chapter tags.',
-      radiusPx: Math.max(radiusPx, 16),
+      radiusPx: pillRadiusPx,
       slots: ['label'],
       accentFill: true,
       layers: [
         {
           kind: 'text',
           name: labels.calloutName,
-          text: 'CHAPTER 01 · SIGNAL',
+          text: '{{label}}',
           textRole: 'monoLabel',
           fontSizeMu: 2.8,
           fontWeight: 700,
@@ -257,8 +315,8 @@ function standard2dSeeds(
         {
           kind: 'metric',
           name: labels.metricName,
-          metricValue: '98.4%',
-          metricLabel: 'Verified fidelity',
+          metricValue: '{{value}}',
+          metricLabel: '{{label}}',
           fontSizeMu: 10.5,
           widthPct: 62,
           align: 'left',
@@ -270,17 +328,25 @@ function standard2dSeeds(
       id: `${prefix}-status-chip`,
       name: labels.pillName,
       category: 'control',
-      description: 'Tactile pill badge for states, timestamps, or category tags.',
-      radiusPx: 999,
+      description: 'Tactile badge for states, timestamps, or category tags.',
+      radiusPx: pillRadiusPx,
       slots: ['text'],
       layers: [
         {
-          kind: 'shape',
+          kind: 'text',
           name: labels.pillName,
-          shapeKind: 'pillLine',
+          text: '{{label}}',
+          textRole: 'monoLabel',
+          fontSizeMu: 2.8,
+          fontWeight: 700,
           widthPct: 34,
-          fillMode: 'solid',
-          colorTone: 'accent',
+          align: 'left',
+          boxStyle: {
+            radiusPx: pillRadiusPx,
+            paddingXMu: 1.4,
+            paddingYMu: 0.7,
+            hugContent: true,
+          },
           entrance,
         },
       ],
@@ -295,12 +361,20 @@ function standard2dSeeds(
       accentFill: true,
       layers: [
         {
-          kind: 'shape',
-          name: `${labels.buttonName} Surface`,
-          shapeKind: 'highlightBlock',
+          kind: 'text',
+          name: `${labels.buttonName} CTA`,
+          text: '{{cta}}',
+          textRole: 'title',
+          fontSizeMu: 4.2,
+          fontWeight: 700,
           widthPct: 42,
-          fillMode: 'solid',
-          colorTone: 'accent',
+          align: 'left',
+          boxStyle: {
+            radiusPx,
+            paddingXMu: 1.6,
+            paddingYMu: 0.8,
+            hugContent: true,
+          },
           entrance,
         },
       ],
@@ -317,6 +391,7 @@ function standard2dSeeds(
           kind: 'widget',
           name: labels.bannerName,
           widgetKind: 'BarGrowth',
+          widgetCornerRadius: radiusPx,
           widthPct: 78,
           entrance,
         },
@@ -407,6 +482,17 @@ function hybrid3dSeeds(
           colorTone: 'accent',
           entrance,
         },
+        {
+          kind: 'text',
+          name: `${labels.specCard} Title`,
+          text: '{{title}}',
+          textRole: 'title',
+          fontSizeMu: 4.2,
+          fontWeight: 700,
+          widthPct: 54,
+          align: 'left',
+          entrance,
+        },
       ],
     },
     {
@@ -420,9 +506,9 @@ function hybrid3dSeeds(
         {
           kind: 'text',
           name: labels.hudTag,
-          text: 'SPEC · 60FPS · PBR',
+          text: '{{label}}',
           textRole: 'monoLabel',
-          fontSizeMu: 2.6,
+          fontSizeMu: 2.8,
           fontWeight: 600,
           widthPct: 48,
           align: 'left',
@@ -441,11 +527,22 @@ function hybrid3dSeeds(
         {
           kind: 'text',
           name: labels.titleLockup,
-          text: 'Precision in *every* dimension',
+          text: '{{headline}}',
           textRole: 'hero',
-          fontSizeMu: 6.4,
+          fontSizeMu: 6.6,
           fontWeight: 800,
           widthPct: 80,
+          align: 'left',
+          entrance,
+        },
+        {
+          kind: 'text',
+          name: `${labels.titleLockup} Subhead`,
+          text: '{{body}}',
+          textRole: 'subtitle',
+          fontSizeMu: 4.2,
+          fontWeight: 500,
+          widthPct: 68,
           align: 'left',
           entrance,
         },
@@ -456,17 +553,25 @@ function hybrid3dSeeds(
       name: labels.calloutChip,
       category: 'callout',
       description: 'Accent pill chip highlighting material or architectural breakthroughs.',
-      radiusPx: 999,
+      radiusPx: Math.min(radiusPx, 20),
       slots: ['label'],
       accentFill: true,
       layers: [
         {
-          kind: 'shape',
+          kind: 'text',
           name: labels.calloutChip,
-          shapeKind: 'pillLine',
+          text: '{{label}}',
+          textRole: 'monoLabel',
+          fontSizeMu: 2.8,
+          fontWeight: 700,
           widthPct: 32,
-          fillMode: 'solid',
-          colorTone: 'accent',
+          align: 'left',
+          boxStyle: {
+            radiusPx: Math.min(radiusPx, 20),
+            paddingXMu: 1.4,
+            paddingYMu: 0.7,
+            hugContent: true,
+          },
           entrance,
         },
       ],
@@ -477,14 +582,14 @@ function hybrid3dSeeds(
       category: 'hud',
       description: 'Keynote-grade KPI readout with crisp snap lock.',
       radiusPx,
-      slots: ['value', 'unit'],
+      slots: ['value', 'label'],
       layers: [
         {
           kind: 'metric',
           name: labels.metricBlock,
-          metricValue: '2.4×',
-          metricLabel: 'Optical clarity',
-          fontSizeMu: 11,
+          metricValue: '{{value}}',
+          metricLabel: '{{label}}',
+          fontSizeMu: 10.5,
           widthPct: 58,
           align: 'left',
           entrance: 'scaleSnapLock',
@@ -495,10 +600,11 @@ function hybrid3dSeeds(
 }
 
 export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
-  // 1. Swiss Brutalist Grid (2D)
+  // 1. Swiss Brutalist Grid (2D) — Gold-Standard Skill v2
   makeBuiltinSkill(
     {
       id: 'swiss-brutalist-grid',
+      skillVersion: '2.0',
       name: 'Swiss Brutalist Grid',
       tagline: 'Razor-sharp editorial rules, warm archival paper, vermilion focal punches.',
       dimensionProfile: '2d',
@@ -512,14 +618,14 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
       },
       motionSignature: {
         entrance: 'editorialMaskSlide',
-        easing: 'overshootSnap',
+        easing: 'easeOut',
         transitionOut: 'splitColumnShutter',
         staggerSec: 0.06,
       },
       motionDna: {
-        easingFamily: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        easingFamily: 'cubic-bezier(0.16,1,0.3,1)',
         staggerCadenceMs: 60,
-        overshootRatio: 0.04,
+        overshootRatio: 0,
         velocityPeak: 1.85,
         spatialAxes: ['x', 'y'],
       },
@@ -528,10 +634,10 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         surface: '#F4F1EA',
         card: '#FFFFFF',
         ink: '#121212',
-        mutedInk: '#57534E',
+        mutedInk: '#27272A',
         accent: '#E12D1E',
         secondary: '#1D4ED8',
-        border: '#D6D1C7',
+        border: '#27272A',
       },
       variableModes: {
         activeMode: 'light',
@@ -539,8 +645,8 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
           surface: '#F4F1EA',
           card: '#FFFFFF',
           ink: '#121212',
-          mutedInk: '#57534E',
-          border: '#D6D1C7',
+          mutedInk: '#27272A',
+          border: '#27272A',
           accent: '#E12D1E',
         },
         dark: {
@@ -548,7 +654,7 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
           card: '#1C1C1C',
           ink: '#F5F3EE',
           mutedInk: '#A8A29E',
-          border: '#323232',
+          border: '#E5E2DC',
           accent: '#FF453A',
         },
       },
@@ -557,24 +663,472 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
       antiSlopBans: [
         'No soft blurred neon glows or purple SaaS gradients',
         'No rounded bubbly 24px corners — keep radii 0px–4px',
-        'No bouncy cartoon springs on editorial headlines',
+        'No bouncy cartoon springs or glassmorphic cards on editorial headlines',
       ],
+      docPatch: {
+        renderMode: '2dMinimal',
+        background: {
+          family: 'grid',
+          preset: 'swissHairlineGrid',
+          stageMood: 'warmPaper',
+          lightingRig: 'flatCatalog',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'swissKinetic',
+          entranceMode: 'editorialMaskSlide',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Swiss Brutalist Grid',
+          accent: '#E12D1E',
+          secondary: '#1D4ED8',
+          inkDark: '#121212',
+          inkLight: '#F5F3EE',
+          paperWarm: '#F4F1EA',
+          stageDark: '#111111',
+        },
+        audio: {
+          soundPack: 'editorialAnalog',
+        },
+      },
+      beatDefaults: {
+        childEntrance: 'editorialMaskSlide',
+        transitionOut: 'splitColumnShutter',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.06,
+        camera: { preset: 'frontClean', move: 'static', moveAmount: 0 },
+      },
+      chrome: [
+        {
+          id: 'swiss-chrome-folio',
+          kind: 'text',
+          name: 'Running Folio',
+          text: '{{beat.index}} · {{beat.total}}',
+          textRole: 'monoLabel',
+          fontSizeMu: 2.8,
+          fontWeight: 600,
+          x: 86,
+          y: 6,
+          widthPct: 12,
+          align: 'right',
+          colorTone: 'primary',
+          entrance: 'none',
+          placement: 'aboveBeat',
+        },
+        {
+          id: 'swiss-chrome-top-rule',
+          kind: 'shape',
+          name: 'Top Hairline Rule',
+          shapeKind: 'pillLine',
+          fillMode: 'solid',
+          colorTone: 'custom',
+          customColor: '#121212',
+          x: 50,
+          y: 11,
+          widthPct: 84,
+          heightScale: 0.12,
+          entrance: 'none',
+          placement: 'aboveBeat',
+        },
+      ],
+      grid: {
+        columns: 6,
+        marginPct: 8,
+        gutterPct: 2,
+        columnStartsPct: [8, 22.3, 36.7, 51, 65.3, 79.7],
+        spanWidthsPct: { '1': 12.3, '2': 26.7, '3': 41, '4': 55.3, '5': 69.7, '6': 84 },
+        bands: { headerY: [8, 14], bodyY: [20, 80], footerY: [86, 92] },
+      },
+      plates: [
+        {
+          id: 'cover',
+          name: 'Cover Poster',
+          description: 'Asymmetric Swiss cover with vermilion folio tag, oversized left-anchored headline, and archival dek.',
+          slots: [
+            { slot: 'tag', kind: 'text', x: 8, y: 20, widthPct: 26.7, fontSizeMu: 2.8, align: 'left', componentId: 'swiss-folio-tag' },
+            { slot: 'headline', kind: 'text', x: 8, y: 40, widthPct: 69.7, fontSizeMu: 10.5, align: 'left', componentId: 'swiss-hero-title' },
+            { slot: 'body', kind: 'text', x: 8, y: 72, widthPct: 55.3, fontSizeMu: 4.2, align: 'left' },
+          ],
+        },
+        {
+          id: 'index',
+          name: 'Index Ledger',
+          description: 'Three-column modular index grid with crisp hairline rules and cobalt index numbers.',
+          slots: [
+            { slot: 'heading', kind: 'text', x: 8, y: 20, widthPct: 41, fontSizeMu: 6.6, align: 'left', componentId: 'swiss-hero-title' },
+            { slot: 'col1', kind: 'shape', x: 8, y: 44, widthPct: 26.7, align: 'left', componentId: 'swiss-card' },
+            { slot: 'col2', kind: 'shape', x: 36.7, y: 44, widthPct: 26.7, align: 'left', componentId: 'swiss-card' },
+            { slot: 'col3', kind: 'shape', x: 65.3, y: 44, widthPct: 26.7, align: 'left', componentId: 'swiss-card' },
+          ],
+        },
+        {
+          id: 'specSheet',
+          name: 'Technical Spec Sheet',
+          description: 'Left editorial heading paired with right-hand 4-column spec ledger and cobalt status chip.',
+          slots: [
+            { slot: 'title', kind: 'text', x: 8, y: 22, widthPct: 26.7, fontSizeMu: 6.6, align: 'left', componentId: 'swiss-hero-title' },
+            { slot: 'status', kind: 'text', x: 8, y: 66, widthPct: 26.7, fontSizeMu: 2.8, align: 'left', componentId: 'swiss-status-chip' },
+            { slot: 'specCard', kind: 'shape', x: 36.7, y: 24, widthPct: 55.3, align: 'left', componentId: 'swiss-card' },
+          ],
+        },
+        {
+          id: 'dataPlate',
+          name: 'Data Plate',
+          description: 'Split 3+3 column quantitative plate pairing a giant KPI numeral with a chromeless tabular bar strip.',
+          slots: [
+            { slot: 'tag', kind: 'text', x: 8, y: 20, widthPct: 26.7, fontSizeMu: 2.8, align: 'left', componentId: 'swiss-folio-tag' },
+            { slot: 'metric', kind: 'metric', x: 8, y: 38, widthPct: 41, fontSizeMu: 10.5, align: 'left', componentId: 'swiss-metric' },
+            { slot: 'chart', kind: 'widget', x: 51, y: 38, widthPct: 41, align: 'left', componentId: 'swiss-bar' },
+          ],
+        },
+        {
+          id: 'statement',
+          name: 'Manifesto Statement',
+          description: 'Full-width 6-column typographic thesis statement anchored with a right-aligned footnote attribution.',
+          slots: [
+            { slot: 'statement', kind: 'text', x: 8, y: 34, widthPct: 84, fontSizeMu: 10.5, align: 'left', componentId: 'swiss-hero-title' },
+            { slot: 'attribution', kind: 'text', x: 65.3, y: 74, widthPct: 26.7, fontSizeMu: 2.8, align: 'right' },
+          ],
+        },
+        {
+          id: 'colophon',
+          name: 'Closing Colophon',
+          description: 'Structured closing plate with vermilion CTA slab and archival colophon metadata.',
+          slots: [
+            { slot: 'closing', kind: 'text', x: 8, y: 26, widthPct: 55.3, fontSizeMu: 6.6, align: 'left', componentId: 'swiss-hero-title' },
+            { slot: 'cta', kind: 'text', x: 8, y: 58, widthPct: 26.7, fontSizeMu: 4.2, align: 'left', componentId: 'swiss-cta-slab' },
+            { slot: 'meta', kind: 'text', x: 51, y: 76, widthPct: 41, fontSizeMu: 2.8, align: 'right' },
+          ],
+        },
+      ],
+      rules: {
+        allowedTransitions: ['splitColumnShutter', 'baselineMaskWipe', 'verticalEditorialPush'],
+        forbiddenEntrances: ['wordBlurRise', 'popSpring', 'elasticPop', 'dropBounce', 'elasticBounce'],
+        loopMotion: 'none',
+        particleBurst: 'forbidden',
+        shadow: 'none',
+        glassmorphic: 'forbidden',
+        maxRadiusPx: 4,
+        maxAccentLayersPerBeat: 2,
+        maxDistinctLeftEdgesPerBeat: 3,
+        maxLayersPerBeat: 6,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        accentTextMinFontSizeMu: 4.2,
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 42,
+        maxBodyChars: 110,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      goldenExemplar: {
+        slopSummary: 'Centered neon glass card with bouncy popSpring headline, 24px corners, and invented 98.4% metric.',
+        skillBeatJson: {
+          role: 'proof',
+          durationSec: 4.5,
+          transitionOut: 'splitColumnShutter',
+          staggerMode: 'staggerCascade',
+          staggerStepSec: 0.06,
+          camera: { preset: 'frontClean', move: 'static', moveAmount: 0 },
+          layers: [
+            {
+              id: 'ex-folio',
+              kind: 'text',
+              text: '{{label}}',
+              textRole: 'monoLabel',
+              fontSizeMu: 2.8,
+              x: 8,
+              y: 20,
+              widthPct: 26.7,
+              align: 'left',
+              colorTone: 'custom',
+              customColor: '#FFFFFF',
+              boxStyle: { fill: '#E12D1E', radiusPx: 2, paddingXMu: 1.4, paddingYMu: 0.7, hugContent: true },
+              entrance: 'editorialMaskSlide',
+              easing: 'easeOut',
+            },
+            {
+              id: 'ex-metric',
+              kind: 'metric',
+              metricValue: '{{value}}',
+              metricLabel: '{{label}}',
+              fontSizeMu: 10.5,
+              x: 8,
+              y: 42,
+              widthPct: 41,
+              align: 'left',
+              entrance: 'editorialMaskSlide',
+              easing: 'easeOut',
+            },
+            {
+              id: 'ex-bar',
+              kind: 'widget',
+              widgetKind: 'BarGrowth',
+              cardChrome: 'none',
+              widgetCornerRadius: 0,
+              x: 51,
+              y: 42,
+              widthPct: 41,
+              entrance: 'editorialMaskSlide',
+              easing: 'easeOut',
+            },
+          ],
+        },
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'tag',
+        ruleWeightPx: 1,
+        heroScale: 'standard',
+      },
     },
-    standard2dSeeds('swiss', 'editorialMaskSlide', 2, {
-      heroTitle: 'Grid Manifesto Title',
-      cardName: 'Index Ledger Card',
-      calloutName: 'Vermilion Folio Tag',
-      metricName: 'Columnar KPI Block',
-      pillName: 'Hairline Rule Pill',
-      buttonName: 'Brutalist CTA Slab',
-      bannerName: 'Tabular Growth Strip',
-    })
+    [
+      {
+        id: 'swiss-hero-title',
+        name: 'Grid Manifesto Title',
+        category: 'text',
+        description: 'Two-layer Swiss headline lockup with cobalt index kicker and crisp grotesk display title.',
+        radiusPx: 2,
+        slots: ['kicker', 'headline'],
+        layers: [
+          {
+            kind: 'text',
+            name: 'Swiss Kicker',
+            text: '{{kicker}}',
+            textRole: 'monoLabel',
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 41,
+            align: 'left',
+            colorTone: 'custom',
+            customColor: '#1D4ED8',
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+          {
+            kind: 'text',
+            name: 'Grid Manifesto Title',
+            text: '{{headline}}',
+            textRole: 'hero',
+            fontSizeMu: 6.6,
+            fontWeight: 800,
+            widthPct: 69.7,
+            align: 'left',
+            colorTone: 'primary',
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+        ],
+      },
+      {
+        id: 'swiss-card',
+        name: 'Index Ledger Card',
+        category: 'card',
+        description: 'Crisp outlined hairline frameBox with cobalt spec badge, title, and body copy (zero glass).',
+        radiusPx: 2,
+        slots: ['badge', 'title', 'body'],
+        layers: [
+          {
+            kind: 'shape',
+            name: 'Index Ledger Frame',
+            shapeKind: 'frameBox',
+            widthPct: 55.3,
+            fillMode: 'outline',
+            colorTone: 'custom',
+            customColor: '#27272A',
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+          {
+            kind: 'text',
+            name: 'Index Ledger Badge',
+            text: '{{badge}}',
+            textRole: 'monoLabel',
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 26.7,
+            align: 'left',
+            colorTone: 'custom',
+            customColor: '#1D4ED8',
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+          {
+            kind: 'text',
+            name: 'Index Ledger Title',
+            text: '{{title}}',
+            textRole: 'title',
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 50,
+            align: 'left',
+            colorTone: 'primary',
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+          {
+            kind: 'text',
+            name: 'Index Ledger Body',
+            text: '{{body}}',
+            textRole: 'caption',
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 50,
+            align: 'left',
+            colorTone: 'primary',
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+        ],
+      },
+      {
+        id: 'swiss-folio-tag',
+        name: 'Vermilion Folio Tag',
+        category: 'callout',
+        description: 'Solid vermilion (#E12D1E) native boxStyle chapter tag with crisp white ink and 2px corners.',
+        radiusPx: 2,
+        slots: ['label'],
+        accentFill: true,
+        layers: [
+          {
+            kind: 'text',
+            name: 'Vermilion Folio Tag',
+            text: '{{label}}',
+            textRole: 'monoLabel',
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 26.7,
+            align: 'left',
+            colorTone: 'custom',
+            customColor: '#FFFFFF',
+            boxStyle: {
+              fill: '#E12D1E',
+              radiusPx: 2,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true,
+            },
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+        ],
+      },
+      {
+        id: 'swiss-metric',
+        name: 'Columnar KPI Block',
+        category: 'hud',
+        description: 'Oversized archival metric numeral with hairline-aligned caption.',
+        radiusPx: 2,
+        slots: ['value', 'label'],
+        layers: [
+          {
+            kind: 'metric',
+            name: 'Columnar KPI Block',
+            metricValue: '{{value}}',
+            metricLabel: '{{label}}',
+            fontSizeMu: 10.5,
+            widthPct: 41,
+            align: 'left',
+            colorTone: 'primary',
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+        ],
+      },
+      {
+        id: 'swiss-status-chip',
+        name: 'Spec Index Chip',
+        category: 'control',
+        description: 'Sharp 2px cobalt (#1D4ED8) spec/index chip with native boxStyle and white ink.',
+        radiusPx: 2,
+        slots: ['label'],
+        layers: [
+          {
+            kind: 'text',
+            name: 'Spec Index Chip',
+            text: '{{label}}',
+            textRole: 'monoLabel',
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 26.7,
+            align: 'left',
+            colorTone: 'custom',
+            customColor: '#FFFFFF',
+            boxStyle: {
+              fill: '#1D4ED8',
+              radiusPx: 2,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true,
+            },
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+        ],
+      },
+      {
+        id: 'swiss-cta-slab',
+        name: 'Brutalist CTA Slab',
+        category: 'control',
+        description: 'Primary vermilion text button using native boxStyle (no highlightBlock) with 2px corners.',
+        radiusPx: 2,
+        slots: ['cta'],
+        accentFill: true,
+        layers: [
+          {
+            kind: 'text',
+            name: 'Brutalist CTA Slab',
+            text: '{{cta}}',
+            textRole: 'title',
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 26.7,
+            align: 'left',
+            colorTone: 'custom',
+            customColor: '#FFFFFF',
+            boxStyle: {
+              fill: '#E12D1E',
+              radiusPx: 2,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true,
+            },
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+        ],
+      },
+      {
+        id: 'swiss-bar',
+        name: 'Tabular Growth Strip',
+        category: 'surface',
+        description: 'Chromeless 0px-radius BarGrowth strip aligned directly to the 6-column Swiss grid.',
+        radiusPx: 0,
+        slots: ['heading', 'items'],
+        layers: [
+          {
+            kind: 'widget',
+            name: 'Tabular Growth Strip',
+            widgetKind: 'BarGrowth',
+            cardChrome: 'none',
+            widgetCornerRadius: 0,
+            widthPct: 41,
+            entrance: 'editorialMaskSlide',
+            easing: 'easeOut',
+          },
+        ],
+      },
+    ]
   ),
 
   // 2. Kinetic Typography Manifesto (2D)
   makeBuiltinSkill(
     {
       id: 'kinetic-typography-manifesto',
+      skillVersion: '2.0',
       name: 'Kinetic Typography Manifesto',
       tagline: 'High-velocity word choreography on obsidian ink with acid-lime accents.',
       dimensionProfile: '2d',
@@ -635,6 +1189,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No generic stock icons competing with headline scale',
         'No slow linear fades over 600ms',
       ],
+      docPatch: {
+        renderMode: '2dMinimal',
+        background: {
+          family: 'grid',
+          preset: 'crosshairLedger',
+          stageMood: 'obsidianInk',
+          lightingRig: 'flatCatalog',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'swissKinetic',
+          entranceMode: 'wordBlurRise',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Kinetic Typography Manifesto',
+          accent: '#C8FF2E',
+          secondary: '#38BDF8',
+          inkDark: '#0B0C10',
+          inkLight: '#F8F9FA',
+          paperWarm: '#F7F8F5',
+          stageDark: '#0B0C10',
+        },
+        audio: { soundPack: 'warmTactile' },
+      },
+      beatDefaults: {
+        childEntrance: 'wordBlurRise',
+        transitionOut: 'whipPanDirectional',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.05,
+        camera: { preset: 'frontClean', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['whipPanDirectional', 'splitColumnShutter', 'softScaleThrough'],
+        forbiddenEntrances: ['dropBounce', 'elasticBounce'],
+        loopMotion: 'none',
+        particleBurst: 'forbidden',
+        shadow: 'none',
+        glassmorphic: 'forbidden',
+        maxRadiusPx: 8,
+        maxLayersPerBeat: 6,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 36,
+        maxBodyChars: 90,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'numeral',
+        ruleWeightPx: 2,
+        heroScale: 'oversized',
+      },
     },
     standard2dSeeds('kinetic', 'wordBlurRise', 6, {
       heroTitle: 'Velocity Statement',
@@ -644,13 +1255,14 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
       pillName: 'Beat Marker Pill',
       buttonName: 'Manifesto CTA Bar',
       bannerName: 'Cadence Progress Rail',
-    })
+    }, { pillRadiusPx: 6 })
   ),
 
   // 3. Tactile SaaS Cursor Demo (2D)
   makeBuiltinSkill(
     {
       id: 'tactile-saas-cursor-demo',
+      skillVersion: '2.0',
       name: 'Tactile SaaS Cursor Demo',
       tagline: 'Crisp product walkthrough surfaces with springy cursor clicks and clean UI cards.',
       dimensionProfile: '2d',
@@ -711,6 +1323,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No raw unstyled browser chrome screenshots',
         'No jarring camera cuts during a single cursor click flow',
       ],
+      docPatch: {
+        renderMode: '2dMinimal',
+        background: {
+          family: 'grid',
+          preset: 'dotMatrixMargin',
+          stageMood: 'alabasterGrid',
+          lightingRig: 'softboxCyclorama',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'geometricModern',
+          entranceMode: 'scaleSnapLock',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Tactile SaaS Cursor Demo',
+          accent: '#4F46E5',
+          secondary: '#06B6D4',
+          inkDark: '#0F172A',
+          inkLight: '#F1F5F9',
+          paperWarm: '#F7F8FC',
+          stageDark: '#0F111A',
+        },
+        audio: { soundPack: 'cleanGlass' },
+      },
+      beatDefaults: {
+        childEntrance: 'popSpring',
+        transitionOut: 'magicMoveMorph',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.08,
+        camera: { preset: 'frontClean', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['magicMoveMorph', 'softScaleThrough', 'blurCrossfade'],
+        forbiddenEntrances: ['dropBounce', 'elasticBounce'],
+        loopMotion: 'subtle',
+        particleBurst: 'forbidden',
+        shadow: 'soft',
+        glassmorphic: 'allowed',
+        maxRadiusPx: 16,
+        maxLayersPerBeat: 8,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 48,
+        maxBodyChars: 120,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'tag',
+        ruleWeightPx: 1,
+        heroScale: 'standard',
+      },
     },
     standard2dSeeds('saas', 'popSpring', 12, {
       heroTitle: 'Product Feature Header',
@@ -720,13 +1389,14 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
       pillName: 'Live Status Badge',
       buttonName: 'Primary Action Button',
       bannerName: 'Workflow Bar Chart',
-    })
+    }, { pillRadiusPx: 12 })
   ),
 
   // 4. Editorial Data Storytelling (2D)
   makeBuiltinSkill(
     {
       id: 'editorial-data-storytelling',
+      skillVersion: '2.0',
       name: 'Editorial Data Storytelling',
       tagline: 'NYT / Economist-grade charts, calm ivory stock, cobalt & terracotta emphasis.',
       dimensionProfile: '2d',
@@ -787,6 +1457,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No decorative particle bursts behind financial numbers',
         'Always pair every stat with a clear source/unit subtitle',
       ],
+      docPatch: {
+        renderMode: '2dMinimal',
+        background: {
+          family: 'materialStock',
+          preset: 'warmPaperClassic',
+          stageMood: 'editorialIvory',
+          lightingRig: 'flatCatalog',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'editorialAuthority',
+          entranceMode: 'editorialMaskSlide',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Editorial Data Storytelling',
+          accent: '#1D4ED8',
+          secondary: '#C2410C',
+          inkDark: '#1C1917',
+          inkLight: '#F5F2EB',
+          paperWarm: '#FAF7F0',
+          stageDark: '#161513',
+        },
+        audio: { soundPack: 'editorialAnalog' },
+      },
+      beatDefaults: {
+        childEntrance: 'slideUp',
+        transitionOut: 'verticalEditorialPush',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.09,
+        camera: { preset: 'frontClean', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['verticalEditorialPush', 'baselineMaskWipe', 'blurCrossfade'],
+        forbiddenEntrances: ['popSpring', 'elasticPop', 'dropBounce', 'elasticBounce'],
+        loopMotion: 'none',
+        particleBurst: 'forbidden',
+        shadow: 'none',
+        glassmorphic: 'forbidden',
+        maxRadiusPx: 6,
+        maxLayersPerBeat: 7,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 48,
+        maxBodyChars: 120,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'rule',
+        ruleWeightPx: 1,
+        heroScale: 'standard',
+      },
     },
     standard2dSeeds('data', 'slideUp', 4, {
       heroTitle: 'Editorial Deck Headline',
@@ -796,13 +1523,14 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
       pillName: 'Series Legend Chip',
       buttonName: 'Highlight Band',
       bannerName: 'Comparative Bar Panel',
-    })
+    }, { pillRadiusPx: 4 })
   ),
 
   // 5. Hand-Crafted Sketch Boil (2D)
   makeBuiltinSkill(
     {
       id: 'hand-crafted-sketch-boil',
+      skillVersion: '2.0',
       name: 'Hand-Crafted Sketch Boil',
       tagline: 'Warm cotton rag paper, tactile ink outlines, 12fps posterized studio charm.',
       dimensionProfile: '2d',
@@ -863,6 +1591,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No cold pure-black #000000 or pure-white #FFFFFF surfaces',
         'Keep line weights organic and consistent across callouts',
       ],
+      docPatch: {
+        renderMode: '2dMinimal',
+        background: {
+          family: 'materialStock',
+          preset: 'cottonRagWatercolor',
+          stageMood: 'warmPaper',
+          lightingRig: 'flatCatalog',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'humanistCreator',
+          entranceMode: 'scaleSnapLock',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Hand-Crafted Sketch Boil',
+          accent: '#D97706',
+          secondary: '#0F766E',
+          inkDark: '#231F20',
+          inkLight: '#F8F1E5',
+          paperWarm: '#F6EFE2',
+          stageDark: '#1D1A16',
+        },
+        audio: { soundPack: 'warmTactile' },
+      },
+      beatDefaults: {
+        childEntrance: 'scaleSnapLock',
+        transitionOut: 'baselineMaskWipe',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.1,
+        camera: { preset: 'frontClean', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['baselineMaskWipe', 'verticalEditorialPush', 'blurCrossfade'],
+        forbiddenEntrances: ['scrambleDecode'],
+        loopMotion: 'subtle',
+        particleBurst: 'forbidden',
+        shadow: 'hard',
+        glassmorphic: 'forbidden',
+        maxRadiusPx: 12,
+        maxLayersPerBeat: 7,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 44,
+        maxBodyChars: 110,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'rule',
+        ruleWeightPx: 2,
+        heroScale: 'standard',
+      },
     },
     standard2dSeeds('sketch', 'scaleSnapLock', 10, {
       heroTitle: 'Storybook Display Title',
@@ -872,13 +1657,14 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
       pillName: 'Ochre Ribbon Chip',
       buttonName: 'Stamp Action Block',
       bannerName: 'Analog Tally Chart',
-    })
+    }, { pillRadiusPx: 10 })
   ),
 
   // 6. Vox Documentary Explainer (2D)
   makeBuiltinSkill(
     {
       id: 'vox-documentary-explainer',
+      skillVersion: '2.0',
       name: 'Vox Documentary Explainer',
       tagline: 'Punchy mustard highlights, risograph texture, map/timeline storytelling.',
       dimensionProfile: '2d',
@@ -939,6 +1725,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No unanchored floating text without highlighter or rule',
         'Keep beat duration aligned to spoken narration cadence',
       ],
+      docPatch: {
+        renderMode: '2dMinimal',
+        background: {
+          family: 'materialStock',
+          preset: 'risographPrint',
+          stageMood: 'editorialIvory',
+          lightingRig: 'flatCatalog',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'editorialAuthority',
+          entranceMode: 'editorialMaskSlide',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Vox Documentary Explainer',
+          accent: '#EAB308',
+          secondary: '#0284C7',
+          inkDark: '#171717',
+          inkLight: '#F5F5F5',
+          paperWarm: '#F4EFE6',
+          stageDark: '#141414',
+        },
+        audio: { soundPack: 'editorialAnalog' },
+      },
+      beatDefaults: {
+        childEntrance: 'highlightSweep',
+        transitionOut: 'blurCrossfade',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.07,
+        camera: { preset: 'frontClean', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['blurCrossfade', 'verticalEditorialPush', 'baselineMaskWipe'],
+        forbiddenEntrances: ['elasticPop', 'dropBounce', 'elasticBounce'],
+        loopMotion: 'none',
+        particleBurst: 'forbidden',
+        shadow: 'none',
+        glassmorphic: 'forbidden',
+        maxRadiusPx: 6,
+        maxLayersPerBeat: 7,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 48,
+        maxBodyChars: 120,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'tag',
+        ruleWeightPx: 2,
+        heroScale: 'standard',
+      },
     },
     standard2dSeeds('vox', 'highlightSweep', 4, {
       heroTitle: 'Explainer Chapter Card',
@@ -948,13 +1791,14 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
       pillName: 'Timeline Year Tag',
       buttonName: 'Key Takeaway Bar',
       bannerName: 'Historical Comparison',
-    })
+    }, { pillRadiusPx: 4 })
   ),
 
   // 7. Anime Cel Motion Poster (2D)
   makeBuiltinSkill(
     {
       id: 'anime-cel-motion-poster',
+      skillVersion: '2.0',
       name: 'Anime Cel Motion Poster',
       tagline: 'Halftone print energy, hard ink drop-shadows, high-contrast crimson & cyan.',
       dimensionProfile: '2d',
@@ -1015,6 +1859,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No timid 300ms ease-in-out slides — snap into frame',
         'Keep typography bold and high contrast against halftone grounds',
       ],
+      docPatch: {
+        renderMode: '2dMinimal',
+        background: {
+          family: 'shader',
+          preset: 'halftoneScreen',
+          stageMood: 'midnightNavy',
+          lightingRig: 'flatCatalog',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'swissKinetic',
+          entranceMode: 'scaleSnapLock',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Anime Cel Motion Poster',
+          accent: '#F43F5E',
+          secondary: '#22D3EE',
+          inkDark: '#0F172A',
+          inkLight: '#F8FAFC',
+          paperWarm: '#FFF7F2',
+          stageDark: '#0C1021',
+        },
+        audio: { soundPack: 'warmTactile' },
+      },
+      beatDefaults: {
+        childEntrance: 'scaleSnapLock',
+        transitionOut: 'whipPanDirectional',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.05,
+        camera: { preset: 'frontClean', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['whipPanDirectional', 'splitColumnShutter', 'softScaleThrough'],
+        forbiddenEntrances: ['wordBlurRise', 'focusPull'],
+        loopMotion: 'subtle',
+        particleBurst: 'allowed',
+        shadow: 'hard',
+        glassmorphic: 'forbidden',
+        maxRadiusPx: 4,
+        maxLayersPerBeat: 7,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 34,
+        maxBodyChars: 90,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'numeral',
+        ruleWeightPx: 3,
+        heroScale: 'oversized',
+      },
     },
     standard2dSeeds('anime', 'scaleSnapLock', 2, {
       heroTitle: 'Poster Impact Title',
@@ -1024,13 +1925,14 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
       pillName: 'Kinetic Slash Badge',
       buttonName: 'Action Trigger Plate',
       bannerName: 'Energy Meter Strip',
-    })
+    }, { pillRadiusPx: 2 })
   ),
 
   // 8. Editorial Daylight Glass (2D+3D)
   makeBuiltinSkill(
     {
       id: 'editorial-daylight-glass',
+      skillVersion: '2.0',
       name: 'Editorial Daylight Glass',
       tagline: 'Sunlit architectural studio cyclorama with fluted glass refraction and airy typography.',
       dimensionProfile: '2d+3d',
@@ -1091,6 +1993,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No over-saturated plastic primitives — stick to fresnelGlass / frostedGlass',
         'Keep 3D spin slow and architectural (< 0.25 rad/s)',
       ],
+      docPatch: {
+        renderMode: 'hybridCinema',
+        background: {
+          family: 'shader',
+          preset: 'flutedGlassRefraction',
+          stageMood: 'studioCycloramaWhite',
+          lightingRig: 'softboxCyclorama',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'precisionGrotesk',
+          entranceMode: 'focusPull',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Editorial Daylight Glass',
+          accent: '#0284C7',
+          secondary: '#6366F1',
+          inkDark: '#0F172A',
+          inkLight: '#F1F5F9',
+          paperWarm: '#F3F6FA',
+          stageDark: '#0E141F',
+        },
+        audio: { soundPack: 'cleanGlass' },
+      },
+      beatDefaults: {
+        childEntrance: 'focusPull',
+        transitionOut: 'focusRackDissolve',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.08,
+        camera: { preset: 'gentleDrift', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['focusRackDissolve', 'blurCrossfade', 'softScaleThrough'],
+        forbiddenEntrances: ['dropBounce', 'elasticBounce', 'scrambleDecode'],
+        loopMotion: 'subtle',
+        particleBurst: 'forbidden',
+        shadow: 'soft',
+        glassmorphic: 'allowed',
+        maxRadiusPx: 24,
+        maxLayersPerBeat: 7,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 44,
+        maxBodyChars: 110,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'tag',
+        ruleWeightPx: 1,
+        heroScale: 'standard',
+      },
     },
     hybrid3dSeeds(
       'daylight-glass',
@@ -1117,6 +2076,7 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
   makeBuiltinSkill(
     {
       id: 'obsidian-macro-hardware',
+      skillVersion: '2.0',
       name: 'Obsidian Macro Hardware',
       tagline: 'Anodized dark titanium, macro key-light rims, precision industrial telemetry.',
       dimensionProfile: '2d+3d',
@@ -1177,6 +2137,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No bouncy cartoon springs on machined hardware',
         'Preserve dramatic rim-light contrast against obsidian stage',
       ],
+      docPatch: {
+        renderMode: 'hybridCinema',
+        background: {
+          family: 'materialStock',
+          preset: 'obsidianAnodized',
+          stageMood: 'obsidianInk',
+          lightingRig: 'macroKeyLight',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'precisionGrotesk',
+          entranceMode: 'scaleSnapLock',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Obsidian Macro Hardware',
+          accent: '#F59E0B',
+          secondary: '#94A3B8',
+          inkDark: '#111318',
+          inkLight: '#F4F5F7',
+          paperWarm: '#ECEEF2',
+          stageDark: '#0A0B0F',
+        },
+        audio: { soundPack: 'cleanGlass' },
+      },
+      beatDefaults: {
+        childEntrance: 'scaleSnapLock',
+        transitionOut: 'zPortalFlyThrough',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.07,
+        camera: { preset: 'heroTiltReveal', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['zPortalFlyThrough', 'focusRackDissolve', 'softScaleThrough'],
+        forbiddenEntrances: ['dropBounce', 'elasticPop', 'elasticBounce'],
+        loopMotion: 'subtle',
+        particleBurst: 'forbidden',
+        shadow: 'soft',
+        glassmorphic: 'allowed',
+        maxRadiusPx: 14,
+        maxLayersPerBeat: 7,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 42,
+        maxBodyChars: 100,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'rule',
+        ruleWeightPx: 1,
+        heroScale: 'standard',
+      },
     },
     hybrid3dSeeds(
       'obsidian-hw',
@@ -1203,6 +2220,7 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
   makeBuiltinSkill(
     {
       id: 'organic-bioluminescence-sheet3d',
+      skillVersion: '2.0',
       name: 'Organic Bioluminescence Sheet3D',
       tagline: 'Deep emerald nocturne, luminous aurora ribbons, fluid botanical 3D forms.',
       dimensionProfile: '2d+3d',
@@ -1263,6 +2281,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No robotic linear easing — keep motion buoyant and fluid',
         'Balance glowing accents with deep breathing negative space',
       ],
+      docPatch: {
+        renderMode: 'hybridCinema',
+        background: {
+          family: 'shader',
+          preset: 'auroraCurtains',
+          stageMood: 'emeraldNocturne',
+          lightingRig: 'softboxCyclorama',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'editorialAuthority',
+          entranceMode: 'wordBlurRise',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Organic Bioluminescence Sheet3D',
+          accent: '#2DD4BF',
+          secondary: '#A3E635',
+          inkDark: '#06201D',
+          inkLight: '#ECFDF5',
+          paperWarm: '#F0FDF9',
+          stageDark: '#061514',
+        },
+        audio: { soundPack: 'warmTactile' },
+      },
+      beatDefaults: {
+        childEntrance: 'wordBlurRise',
+        transitionOut: 'blurCrossfade',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.1,
+        camera: { preset: 'gentleDrift', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['blurCrossfade', 'focusRackDissolve', 'softScaleThrough'],
+        forbiddenEntrances: ['scrambleDecode', 'dropBounce'],
+        loopMotion: 'subtle',
+        particleBurst: 'allowed',
+        shadow: 'soft',
+        glassmorphic: 'allowed',
+        maxRadiusPx: 24,
+        maxLayersPerBeat: 7,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 44,
+        maxBodyChars: 110,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'tag',
+        ruleWeightPx: 1,
+        heroScale: 'standard',
+      },
     },
     hybrid3dSeeds(
       'biolum',
@@ -1289,6 +2364,7 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
   makeBuiltinSkill(
     {
       id: 'keynote-bento-hardware',
+      skillVersion: '2.0',
       name: 'Keynote Bento Hardware',
       tagline: 'Stage-ready bento grids paired with sculpted 3D hardware callouts and sapphire highlights.',
       dimensionProfile: '2d+3d',
@@ -1349,6 +2425,63 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         'No more than 1 hero 3D focal object per beat',
         'Keep stat callouts punchy (1 big number + 2-word label)',
       ],
+      docPatch: {
+        renderMode: 'hybridCinema',
+        background: {
+          family: 'materialStock',
+          preset: 'brushedTitanium',
+          stageMood: 'studioCycloramaDark',
+          lightingRig: 'macroKeyLight',
+          textZoneClearMask: true,
+        },
+        typography: {
+          archetype: 'geometricModern',
+          entranceMode: 'scaleSnapLock',
+        },
+        brandKit: {
+          id: 'custom',
+          name: 'Keynote Bento Hardware',
+          accent: '#3B82F6',
+          secondary: '#A855F7',
+          inkDark: '#0F172A',
+          inkLight: '#F8FAFC',
+          paperWarm: '#F5F7FA',
+          stageDark: '#0C0E14',
+        },
+        audio: { soundPack: 'cleanGlass' },
+      },
+      beatDefaults: {
+        childEntrance: 'popSpring',
+        transitionOut: 'softScaleThrough',
+        staggerMode: 'staggerCascade',
+        staggerStepSec: 0.06,
+        camera: { preset: 'heroTiltReveal', move: 'static', moveAmount: 0 },
+      },
+      rules: {
+        allowedTransitions: ['softScaleThrough', 'magicMoveMorph', 'focusRackDissolve'],
+        forbiddenEntrances: ['dropBounce', 'elasticBounce'],
+        loopMotion: 'subtle',
+        particleBurst: 'forbidden',
+        shadow: 'soft',
+        glassmorphic: 'allowed',
+        maxRadiusPx: 20,
+        maxLayersPerBeat: 8,
+        fontSizeMuScale: [2.8, 4.2, 6.6, 10.5],
+        minContrast: { smallText: 4.5, largeText: 3 },
+        bannedCopyPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+      },
+      copyRules: {
+        maxHeadlineChars: 42,
+        maxBodyChars: 100,
+        bannedPhrases: [...STANDARD_BANNED_COPY_PHRASES],
+        requireBriefNumbersOnly: true,
+      },
+      variationKnobs: {
+        gridAnchor: 'left',
+        accentCarrier: 'numeral',
+        ruleWeightPx: 1,
+        heroScale: 'standard',
+      },
     },
     hybrid3dSeeds(
       'keynote-bento',
@@ -1644,35 +2777,129 @@ export function buildSkillPromptPack(
   ].join('\n');
 }
 
+const GRID_ANCHOR_OPTIONS: ReadonlyArray<'left' | 'right'> = ['left', 'right'];
+const ACCENT_CARRIER_OPTIONS: ReadonlyArray<'numeral' | 'rule' | 'tag'> = ['numeral', 'rule', 'tag'];
+const RULE_WEIGHT_OPTIONS: ReadonlyArray<number> = [1, 2, 3];
+const HERO_SCALE_OPTIONS: ReadonlyArray<'standard' | 'oversized'> = ['standard', 'oversized'];
+
+export function applySkillVariationSeed(
+  skill: TasteSkillSpec,
+  seed: number
+): TasteSkillSpec {
+  const normalized = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0));
+  const h1 = Math.imul(normalized ^ 0x9e3779b9, 2654435761) >>> 0;
+  const h2 = Math.imul((normalized + 17) ^ 0x85ebca6b, 2246822519) >>> 0;
+  const h3 = Math.imul((normalized + 31) ^ 0xc2b2ae35, 3266489917) >>> 0;
+  const h4 = Math.imul((normalized + 53) ^ 0x27d4eb2f, 668265263) >>> 0;
+
+  return {
+    ...skill,
+    variationKnobs: {
+      gridAnchor: GRID_ANCHOR_OPTIONS[h1 % GRID_ANCHOR_OPTIONS.length],
+      accentCarrier: ACCENT_CARRIER_OPTIONS[h2 % ACCENT_CARRIER_OPTIONS.length],
+      ruleWeightPx: RULE_WEIGHT_OPTIONS[h3 % RULE_WEIGHT_OPTIONS.length],
+      heroScale: HERO_SCALE_OPTIONS[h4 % HERO_SCALE_OPTIONS.length],
+    },
+  };
+}
+
+function buildSkillGlobalLayers(
+  existing: MotionDoc['globalLayers'],
+  chrome: TasteSkillSpec['chrome']
+): MotionDoc['globalLayers'] {
+  if (!chrome?.length) return existing ?? [];
+  const next = [...(existing ?? [])];
+  for (let i = 0; i < chrome.length; i++) {
+    const raw = chrome[i];
+    const id = raw.id?.trim() || `skill-chrome-${i + 1}`;
+    const { placement = 'aboveBeat', beatRange, ...layerRest } = raw;
+    const parsedLayer = stageLayerSchema.parse({
+      ...layerRest,
+      id,
+      kind: layerRest.kind ?? 'text',
+      name: layerRest.name ?? id,
+    });
+    const entry: NonNullable<MotionDoc['globalLayers']>[number] = {
+      ...parsedLayer,
+      placement,
+      ...(beatRange ? { beatRange } : {}),
+    };
+    const idx = next.findIndex((item) => item.id === id);
+    if (idx >= 0) {
+      next[idx] = entry;
+    } else {
+      next.push(entry);
+    }
+  }
+  return next;
+}
+
 export function applyTasteSkillToDoc(doc: MotionDoc, skill: TasteSkillSpec): MotionDoc {
-  const safePreset: BackgroundPreset = VALID_BACKGROUND_PRESETS.has(skill.backgroundPreset)
-    ? (skill.backgroundPreset as BackgroundPreset)
+  const patch = skill.docPatch;
+  const patchBg = (patch?.background ?? {}) as Partial<MotionDoc['background']>;
+  const patchTypo = (patch?.typography ?? {}) as Partial<MotionDoc['typography']>;
+  const patchBrand = (patch?.brandKit ?? {}) as Partial<MotionDoc['brandKit']>;
+  const patchAudio = (patch?.audio ?? {}) as Partial<MotionDoc['audio']>;
+
+  const requestedPreset = (patchBg.preset as string | undefined) ?? skill.backgroundPreset;
+  const requestedMood = (patchBg.stageMood as string | undefined) ?? skill.stageMood;
+
+  const safePreset: BackgroundPreset = VALID_BACKGROUND_PRESETS.has(requestedPreset)
+    ? (requestedPreset as BackgroundPreset)
     : doc.background.preset;
-  const safeMood: StageMood = VALID_STAGE_MOODS.has(skill.stageMood)
-    ? (skill.stageMood as StageMood)
+  const safeMood: StageMood = VALID_STAGE_MOODS.has(requestedMood)
+    ? (requestedMood as StageMood)
     : doc.background.stageMood;
 
   const light = skill.variableModes?.light;
   const dark = skill.variableModes?.dark;
 
+  const bd = skill.beatDefaults;
+  const nextBeats = bd
+    ? doc.beats.map((beat) => ({
+        ...beat,
+        ...(bd.childEntrance ? { childEntrance: bd.childEntrance as LayerEntrance } : {}),
+        ...(bd.transitionOut ? { transitionOut: bd.transitionOut as TransitionPreset } : {}),
+        ...(bd.staggerMode ? { staggerMode: bd.staggerMode as BeatStaggerMode } : {}),
+        ...(typeof bd.staggerStepSec === 'number' ? { staggerStepSec: bd.staggerStepSec } : {}),
+        ...(bd.camera
+          ? {
+              camera: {
+                ...beat.camera,
+                ...(bd.camera.preset ? { preset: bd.camera.preset as CameraAnglePreset } : {}),
+                ...(bd.camera.move
+                  ? { move: bd.camera.move as MotionDoc['beats'][number]['camera']['move'] }
+                  : {}),
+                ...(typeof bd.camera.moveAmount === 'number'
+                  ? { moveAmount: bd.camera.moveAmount }
+                  : {}),
+              },
+            }
+          : {}),
+      }))
+    : doc.beats;
+
   return {
     ...doc,
     tasteSkillId: skill.id,
     dimensionProfile: skill.dimensionProfile,
+    renderMode: (patch?.renderMode as RenderMode | undefined) ?? doc.renderMode,
     motionSignature: {
       entrance: skill.motionSignature.entrance,
       easing: skill.motionSignature.easing,
       transitionOut: skill.motionSignature.transitionOut,
-      staggerSec: skill.motionSignature.staggerSec,
+      staggerSec: skill.beatDefaults?.staggerStepSec ?? skill.motionSignature.staggerSec,
     },
     brandKit: {
       ...doc.brandKit,
-      accent: skill.palette.accent,
-      secondary: skill.palette.secondary,
-      inkDark: light?.ink ?? skill.palette.ink,
-      inkLight: dark?.ink ?? '#F8FAFC',
-      paperWarm: light?.surface ?? skill.palette.surface,
-      stageDark: dark?.surface ?? '#0B0D14',
+      ...patchBrand,
+      accent: (patchBrand.accent as string | undefined) ?? skill.palette.accent,
+      secondary: (patchBrand.secondary as string | undefined) ?? skill.palette.secondary,
+      inkDark: (patchBrand.inkDark as string | undefined) ?? light?.ink ?? skill.palette.ink,
+      inkLight: (patchBrand.inkLight as string | undefined) ?? dark?.ink ?? '#F8FAFC',
+      paperWarm:
+        (patchBrand.paperWarm as string | undefined) ?? light?.surface ?? skill.palette.surface,
+      stageDark: (patchBrand.stageDark as string | undefined) ?? dark?.surface ?? '#0B0D14',
       variableModes: skill.variableModes
         ? {
             activeMode: skill.variableModes.activeMode,
@@ -1683,8 +2910,262 @@ export function applyTasteSkillToDoc(doc: MotionDoc, skill: TasteSkillSpec): Mot
     },
     background: {
       ...doc.background,
+      ...patchBg,
       preset: safePreset,
       stageMood: safeMood,
     },
+    typography: {
+      ...doc.typography,
+      ...(patchTypo.archetype ? { archetype: patchTypo.archetype as TypographyArchetype } : {}),
+      ...(patchTypo.entranceMode
+        ? { entranceMode: patchTypo.entranceMode as MotionDoc['typography']['entranceMode'] }
+        : {}),
+    },
+    audio: {
+      ...doc.audio,
+      ...(patchAudio.soundPack ? { soundPack: patchAudio.soundPack as SoundPack } : {}),
+    },
+    globalLayers: buildSkillGlobalLayers(doc.globalLayers, skill.chrome),
+    beats: nextBeats,
   };
+}
+
+function snapToScale(value: number, scale: number[]): number {
+  let nearest = scale[0];
+  let bestDist = Math.abs(value - nearest);
+  for (let i = 1; i < scale.length; i++) {
+    const dist = Math.abs(value - scale[i]);
+    if (dist < bestDist) {
+      bestDist = dist;
+      nearest = scale[i];
+    }
+  }
+  return nearest;
+}
+
+export function enforceSkillRulesOnDoc(
+  doc: MotionDoc,
+  skill: TasteSkillSpec
+): { doc: MotionDoc; fixes: string[] } {
+  const fixes: string[] = [];
+  const rules = skill.rules;
+  const patch = skill.docPatch;
+  const bd = skill.beatDefaults;
+
+  let nextRenderMode = doc.renderMode;
+  if (patch?.renderMode && nextRenderMode !== patch.renderMode) {
+    nextRenderMode = patch.renderMode as RenderMode;
+    fixes.push(`Enforced renderMode="${nextRenderMode}" from skill docPatch.`);
+  }
+
+  let nextBg = doc.background;
+  if (patch?.background) {
+    const patchBg = patch.background as Partial<MotionDoc['background']>;
+    const updatedBg = { ...nextBg };
+    let bgChanged = false;
+    if (patchBg.family && updatedBg.family !== patchBg.family) {
+      updatedBg.family = patchBg.family as BackgroundFamily;
+      bgChanged = true;
+    }
+    if (patchBg.preset && VALID_BACKGROUND_PRESETS.has(patchBg.preset) && updatedBg.preset !== patchBg.preset) {
+      updatedBg.preset = patchBg.preset as BackgroundPreset;
+      bgChanged = true;
+    }
+    if (patchBg.stageMood && VALID_STAGE_MOODS.has(patchBg.stageMood) && updatedBg.stageMood !== patchBg.stageMood) {
+      updatedBg.stageMood = patchBg.stageMood as StageMood;
+      bgChanged = true;
+    }
+    if (patchBg.lightingRig && updatedBg.lightingRig !== patchBg.lightingRig) {
+      updatedBg.lightingRig = patchBg.lightingRig as LightingRig;
+      bgChanged = true;
+    }
+    if (typeof patchBg.textZoneClearMask === 'boolean' && updatedBg.textZoneClearMask !== patchBg.textZoneClearMask) {
+      updatedBg.textZoneClearMask = patchBg.textZoneClearMask;
+      bgChanged = true;
+    }
+    if (bgChanged) {
+      nextBg = updatedBg;
+      fixes.push(`Enforced background (${updatedBg.preset}/${updatedBg.stageMood}) from skill docPatch.`);
+    }
+  }
+
+  let nextTypo = doc.typography;
+  if (patch?.typography) {
+    const patchTypo = patch.typography as Partial<MotionDoc['typography']>;
+    const updatedTypo = { ...nextTypo };
+    let typoChanged = false;
+    if (patchTypo.archetype && updatedTypo.archetype !== patchTypo.archetype) {
+      updatedTypo.archetype = patchTypo.archetype as TypographyArchetype;
+      typoChanged = true;
+    }
+    if (patchTypo.entranceMode && updatedTypo.entranceMode !== patchTypo.entranceMode) {
+      updatedTypo.entranceMode = patchTypo.entranceMode;
+      typoChanged = true;
+    }
+    if (typoChanged) {
+      nextTypo = updatedTypo;
+      fixes.push(`Enforced typography (${updatedTypo.archetype}/${updatedTypo.entranceMode}) from skill docPatch.`);
+    }
+  }
+
+  let nextAudio = doc.audio;
+  if (patch?.audio) {
+    const patchAudio = patch.audio as Partial<MotionDoc['audio']>;
+    if (patchAudio.soundPack && nextAudio.soundPack !== patchAudio.soundPack) {
+      nextAudio = { ...nextAudio, soundPack: patchAudio.soundPack as SoundPack };
+      fixes.push(`Enforced audio.soundPack="${patchAudio.soundPack}" from skill docPatch.`);
+    }
+  }
+
+  const fallbackEntrance = (bd?.childEntrance ?? skill.motionSignature.entrance) as LayerEntrance;
+  const fallbackEasing = skill.motionSignature.easing as LayerEasing;
+  const fallbackTransition = (bd?.transitionOut ??
+    skill.motionSignature.transitionOut ??
+    rules?.allowedTransitions?.[0]) as TransitionPreset;
+
+  const forbiddenEntrances = new Set(rules?.forbiddenEntrances ?? []);
+  const allowedTransitions = rules?.allowedTransitions?.length
+    ? new Set(rules.allowedTransitions)
+    : null;
+
+  const nextBeats = doc.beats.map((beat) => {
+    let beatChanged = false;
+    let nextTransitionOut = beat.transitionOut;
+    let nextChildEntrance = beat.childEntrance;
+
+    if (allowedTransitions && !allowedTransitions.has(beat.transitionOut)) {
+      fixes.push(
+        `Beat ${beat.id}: replaced disallowed transitionOut "${beat.transitionOut}" with "${fallbackTransition}".`
+      );
+      nextTransitionOut = fallbackTransition;
+      beatChanged = true;
+    }
+
+    if (beat.childEntrance && forbiddenEntrances.has(beat.childEntrance)) {
+      fixes.push(
+        `Beat ${beat.id}: replaced forbidden childEntrance "${beat.childEntrance}" with "${fallbackEntrance}".`
+      );
+      nextChildEntrance = fallbackEntrance;
+      beatChanged = true;
+    }
+
+    const nextLayers = beat.layers.map((layer) => {
+      let layerChanged = false;
+      const updated: StageLayer = { ...layer };
+
+      if (forbiddenEntrances.has(updated.entrance)) {
+        fixes.push(
+          `Layer ${updated.id}: replaced forbidden entrance "${updated.entrance}" with "${fallbackEntrance}".`
+        );
+        updated.entrance = fallbackEntrance;
+        layerChanged = true;
+      }
+
+      if (updated.easing && forbiddenEntrances.has(updated.easing)) {
+        fixes.push(
+          `Layer ${updated.id}: replaced forbidden easing "${updated.easing}" with "${fallbackEasing}".`
+        );
+        updated.easing = fallbackEasing;
+        layerChanged = true;
+      }
+
+      if (rules?.glassmorphic === 'forbidden') {
+        if (updated.fillMode === 'glass') {
+          fixes.push(`Layer ${updated.id}: stripped forbidden fillMode="glass" -> "solid".`);
+          updated.fillMode = 'solid';
+          layerChanged = true;
+        }
+        if (updated.glassmorphic?.enabled) {
+          fixes.push(`Layer ${updated.id}: disabled forbidden glassmorphic surface.`);
+          updated.glassmorphic = { ...updated.glassmorphic, enabled: false };
+          layerChanged = true;
+        }
+      }
+
+      if (typeof rules?.maxRadiusPx === 'number') {
+        const maxR = rules.maxRadiusPx;
+        if (updated.boxStyle && typeof updated.boxStyle.radiusPx === 'number' && updated.boxStyle.radiusPx > maxR) {
+          fixes.push(
+            `Layer ${updated.id}: clamped boxStyle.radiusPx ${updated.boxStyle.radiusPx} -> ${maxR}.`
+          );
+          updated.boxStyle = { ...updated.boxStyle, radiusPx: maxR };
+          layerChanged = true;
+        }
+        if (typeof updated.widgetCornerRadius === 'number' && updated.widgetCornerRadius > maxR) {
+          fixes.push(
+            `Layer ${updated.id}: clamped widgetCornerRadius ${updated.widgetCornerRadius} -> ${maxR}.`
+          );
+          updated.widgetCornerRadius = maxR;
+          layerChanged = true;
+        }
+        if (typeof updated.mediaCornerRadius === 'number' && updated.mediaCornerRadius > maxR) {
+          fixes.push(
+            `Layer ${updated.id}: clamped mediaCornerRadius ${updated.mediaCornerRadius} -> ${maxR}.`
+          );
+          updated.mediaCornerRadius = maxR;
+          layerChanged = true;
+        }
+      }
+
+      if (
+        rules?.fontSizeMuScale?.length &&
+        (updated.kind === 'text' || updated.kind === 'metric') &&
+        typeof updated.fontSizeMu === 'number'
+      ) {
+        const snapped = snapToScale(updated.fontSizeMu, rules.fontSizeMuScale);
+        if (Math.abs(snapped - updated.fontSizeMu) > 1e-6) {
+          fixes.push(
+            `Layer ${updated.id}: snapped fontSizeMu ${updated.fontSizeMu} -> ${snapped}.`
+          );
+          updated.fontSizeMu = snapped;
+          layerChanged = true;
+        }
+      }
+
+      if (rules?.loopMotion === 'none' && updated.loopMotion && updated.loopMotion !== 'none') {
+        fixes.push(`Layer ${updated.id}: cleared forbidden loopMotion "${updated.loopMotion}".`);
+        updated.loopMotion = 'none';
+        layerChanged = true;
+      }
+
+      if (rules?.particleBurst === 'forbidden' && updated.particleBurst) {
+        fixes.push(`Layer ${updated.id}: removed forbidden particleBurst.`);
+        updated.particleBurst = undefined;
+        layerChanged = true;
+      }
+
+      if (rules?.shadow === 'none' && updated.shadow && updated.shadow !== 'none') {
+        fixes.push(`Layer ${updated.id}: cleared forbidden shadow "${updated.shadow}".`);
+        updated.shadow = 'none';
+        layerChanged = true;
+      }
+
+      if (layerChanged) beatChanged = true;
+      return layerChanged ? updated : layer;
+    });
+
+    if (!beatChanged) return beat;
+    return {
+      ...beat,
+      transitionOut: nextTransitionOut,
+      childEntrance: nextChildEntrance,
+      layers: nextLayers,
+    };
+  });
+
+  const nextGlobalLayers = skill.chrome?.length
+    ? buildSkillGlobalLayers(doc.globalLayers, skill.chrome)
+    : doc.globalLayers;
+
+  const nextDoc: MotionDoc = {
+    ...doc,
+    renderMode: nextRenderMode,
+    background: nextBg,
+    typography: nextTypo,
+    audio: nextAudio,
+    globalLayers: nextGlobalLayers,
+    beats: nextBeats,
+  };
+
+  return { doc: nextDoc, fixes };
 }

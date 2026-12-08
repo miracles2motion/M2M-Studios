@@ -11,14 +11,14 @@ motionSignature:
   entrance: editorialMaskSlide
   easing: easeInOut
   transitionOut: worldCameraContinuous
-  staggerSec: 0.08
+  staggerStepSec: 0.08
 fontPairing:
   display: Space Grotesk
   body: Inter
   mono: JetBrains Mono
 motionDna:
   easingFamily: heavyPrecision
-  staggerCadenceMs: 80
+  staggerStepSec: 0.08
   overshootRatio: 0
   velocityPeak: 0.72
   spatialAxes: [z, rotY, opacity]

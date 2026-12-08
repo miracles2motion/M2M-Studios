@@ -11,14 +11,14 @@ motionSignature:
   entrance: wordBlurRise
   easing: easeOut
   transitionOut: blurCrossfade
-  staggerSec: 0.1
+  staggerStepSec: 0.1
 fontPairing:
   display: Instrument Serif
   body: IBM Plex Sans
   mono: JetBrains Mono
 motionDna:
   easingFamily: editorialGlide
-  staggerCadenceMs: 100
+  staggerStepSec: 0.1
   overshootRatio: 0
   velocityPeak: 0.65
   spatialAxes: [y, opacity]

@@ -11,14 +11,14 @@ motionSignature:
   entrance: highlightSweep
   easing: easeOut
   transitionOut: splitColumnShutter
-  staggerSec: 0.09
+  staggerStepSec: 0.09
 fontPairing:
   display: Space Grotesk
   body: IBM Plex Sans
   mono: JetBrains Mono
 motionDna:
   easingFamily: documentarySnap
-  staggerCadenceMs: 90
+  staggerStepSec: 0.09
   overshootRatio: 0.03
   velocityPeak: 0.84
   spatialAxes: [x, y, mask]

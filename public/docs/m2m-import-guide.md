@@ -1,6 +1,6 @@
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -43,8 +43,8 @@ You can also import from **Settings → Import Project JSON**.
   describe your film. The AI then works from the real specification.
 - Ask for specific things: duration, aspect ratio (`1:1`, `9:16`, `16:9`),
   narration or music-only, brand colours, the exact numbers to show.
-- Ask the AI to confirm: *"Did you vary the camera across beats, keep
-  narration as spoken words only, and run the self-check list?"*
+- Ask the AI to confirm: *"Did you lock a Taste Skill, keep camera motion
+  restrained, keep narration as spoken words only, and run the self-check list?"*
 
 ## After import
 

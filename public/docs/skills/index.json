@@ -1,5 +1,5 @@
 {
-  "guideVersion": "v0.09.97",
+  "guideVersion": "v0.09.98",
   "count": 11,
   "skills": [
     {
@@ -15,7 +15,7 @@
         "entrance": "scaleSnapLock",
         "easing": "overshootSnap",
         "transitionOut": "whipPanDirectional",
-        "staggerSec": 0.05
+        "staggerStepSec": 0.05
       },
       "fontPairing": {
         "display": "Bricolage Grotesque",
@@ -24,7 +24,7 @@
       },
       "motionDna": {
         "easingFamily": "impactSnap",
-        "staggerCadenceMs": 50,
+        "staggerStepSec": 0.05,
         "overshootRatio": 0.12,
         "velocityPeak": 0.98,
         "spatialAxes": [
@@ -67,7 +67,7 @@
         "entrance": "wordBlurRise",
         "easing": "easeOut",
         "transitionOut": "blurCrossfade",
-        "staggerSec": 0.1
+        "staggerStepSec": 0.1
       },
       "fontPairing": {
         "display": "Instrument Serif",
@@ -76,7 +76,7 @@
       },
       "motionDna": {
         "easingFamily": "editorialGlide",
-        "staggerCadenceMs": 100,
+        "staggerStepSec": 0.1,
         "overshootRatio": 0,
         "velocityPeak": 0.65,
         "spatialAxes": [
@@ -118,7 +118,7 @@
         "entrance": "focusPull",
         "easing": "easeInOut",
         "transitionOut": "focusRackDissolve",
-        "staggerSec": 0.09
+        "staggerStepSec": 0.09
       },
       "fontPairing": {
         "display": "Instrument Serif",
@@ -127,7 +127,7 @@
       },
       "motionDna": {
         "easingFamily": "opticalGlide",
-        "staggerCadenceMs": 90,
+        "staggerStepSec": 0.09,
         "overshootRatio": 0.02,
         "velocityPeak": 0.68,
         "spatialAxes": [
@@ -170,7 +170,7 @@
         "entrance": "popSpring",
         "easing": "springBouncy",
         "transitionOut": "floodShapeMorph",
-        "staggerSec": 0.11
+        "staggerStepSec": 0.11
       },
       "fontPairing": {
         "display": "Bricolage Grotesque",
@@ -179,7 +179,7 @@
       },
       "motionDna": {
         "easingFamily": "steppedBoil",
-        "staggerCadenceMs": 110,
+        "staggerStepSec": 0.11,
         "overshootRatio": 0.14,
         "velocityPeak": 0.78,
         "spatialAxes": [
@@ -222,7 +222,7 @@
         "entrance": "scaleSnapLock",
         "easing": "springGentle",
         "transitionOut": "softScaleThrough",
-        "staggerSec": 0.06
+        "staggerStepSec": 0.06
       },
       "fontPairing": {
         "display": "Inter",
@@ -231,7 +231,7 @@
       },
       "motionDna": {
         "easingFamily": "keynoteCrisp",
-        "staggerCadenceMs": 60,
+        "staggerStepSec": 0.06,
         "overshootRatio": 0.04,
         "velocityPeak": 0.86,
         "spatialAxes": [
@@ -274,7 +274,7 @@
         "entrance": "wordStagger",
         "easing": "overshootSnap",
         "transitionOut": "verticalEditorialPush",
-        "staggerSec": 0.06
+        "staggerStepSec": 0.06
       },
       "fontPairing": {
         "display": "Bricolage Grotesque",
@@ -283,7 +283,7 @@
       },
       "motionDna": {
         "easingFamily": "snappyDecel",
-        "staggerCadenceMs": 60,
+        "staggerStepSec": 0.06,
         "overshootRatio": 0.08,
         "velocityPeak": 0.94,
         "spatialAxes": [
@@ -325,7 +325,7 @@
         "entrance": "editorialMaskSlide",
         "easing": "easeInOut",
         "transitionOut": "worldCameraContinuous",
-        "staggerSec": 0.08
+        "staggerStepSec": 0.08
       },
       "fontPairing": {
         "display": "Space Grotesk",
@@ -334,7 +334,7 @@
       },
       "motionDna": {
         "easingFamily": "heavyPrecision",
-        "staggerCadenceMs": 80,
+        "staggerStepSec": 0.08,
         "overshootRatio": 0,
         "velocityPeak": 0.72,
         "spatialAxes": [
@@ -377,7 +377,7 @@
         "entrance": "wordBlurRise",
         "easing": "easeInOut",
         "transitionOut": "blurCrossfade",
-        "staggerSec": 0.12
+        "staggerStepSec": 0.12
       },
       "fontPairing": {
         "display": "Instrument Serif",
@@ -386,7 +386,7 @@
       },
       "motionDna": {
         "easingFamily": "organicSine",
-        "staggerCadenceMs": 120,
+        "staggerStepSec": 0.12,
         "overshootRatio": 0,
         "velocityPeak": 0.55,
         "spatialAxes": [
@@ -418,18 +418,19 @@
     },
     {
       "id": "swiss-brutalist-grid",
+      "skillVersion": "2.0",
       "name": "Swiss Brutalist Grid",
-      "description": "High-contrast International Typographic Style on stark bone grid paper with razor rules, zero gradients, and hairline precision.",
+      "description": "High-contrast International Typographic Style on warm grid paper with 6-column hairlines, zero glass, and disciplined masked reveals.",
       "autoinvoke": true,
       "dimensionProfile": "2d",
       "backgroundPreset": "swissHairlineGrid",
-      "stageMood": "alabasterGrid",
+      "stageMood": "warmPaper",
       "typographyArchetype": "swissKinetic",
       "motionSignature": {
         "entrance": "editorialMaskSlide",
         "easing": "easeOut",
-        "transitionOut": "baselineMaskWipe",
-        "staggerSec": 0.07
+        "transitionOut": "splitColumnShutter",
+        "staggerStepSec": 0.06
       },
       "fontPairing": {
         "display": "Space Grotesk",
@@ -438,7 +439,7 @@
       },
       "motionDna": {
         "easingFamily": "exponentialOut",
-        "staggerCadenceMs": 70,
+        "staggerStepSec": 0.06,
         "overshootRatio": 0,
         "velocityPeak": 0.88,
         "spatialAxes": [
@@ -451,8 +452,8 @@
         "card": "#FFFFFF",
         "ink": "#111111",
         "mutedInk": "#575652",
-        "accent": "#E12D39",
-        "secondary": "#1D3557",
+        "accent": "#E12D1E",
+        "secondary": "#1D4ED8",
         "border": "#111111"
       },
       "componentCount": 6,
@@ -465,7 +466,8 @@
         "swiss-cta-bar"
       ],
       "skillPath": "/docs/skills/swiss-brutalist-grid/SKILL.md",
-      "componentsPath": "/docs/skills/swiss-brutalist-grid/components.json"
+      "componentsPath": "/docs/skills/swiss-brutalist-grid/components.json",
+      "skillJsonPath": "/docs/skills/swiss-brutalist-grid/skill.json"
     },
     {
       "id": "tactile-saas-cursor-demo",
@@ -480,7 +482,7 @@
         "entrance": "scaleSnapLock",
         "easing": "springGentle",
         "transitionOut": "magicMoveMorph",
-        "staggerSec": 0.08
+        "staggerStepSec": 0.08
       },
       "fontPairing": {
         "display": "Plus Jakarta Sans",
@@ -489,7 +491,7 @@
       },
       "motionDna": {
         "easingFamily": "springSnappy",
-        "staggerCadenceMs": 80,
+        "staggerStepSec": 0.08,
         "overshootRatio": 0.06,
         "velocityPeak": 0.82,
         "spatialAxes": [
@@ -532,7 +534,7 @@
         "entrance": "highlightSweep",
         "easing": "easeOut",
         "transitionOut": "splitColumnShutter",
-        "staggerSec": 0.09
+        "staggerStepSec": 0.09
       },
       "fontPairing": {
         "display": "Space Grotesk",
@@ -541,7 +543,7 @@
       },
       "motionDna": {
         "easingFamily": "documentarySnap",
-        "staggerCadenceMs": 90,
+        "staggerStepSec": 0.09,
         "overshootRatio": 0.03,
         "velocityPeak": 0.84,
         "spatialAxes": [

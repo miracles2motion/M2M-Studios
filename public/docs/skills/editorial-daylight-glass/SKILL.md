@@ -11,14 +11,14 @@ motionSignature:
   entrance: focusPull
   easing: easeInOut
   transitionOut: focusRackDissolve
-  staggerSec: 0.09
+  staggerStepSec: 0.09
 fontPairing:
   display: Instrument Serif
   body: Inter
   mono: JetBrains Mono
 motionDna:
   easingFamily: opticalGlide
-  staggerCadenceMs: 90
+  staggerStepSec: 0.09
   overshootRatio: 0.02
   velocityPeak: 0.68
   spatialAxes: [z, opacity, scale]

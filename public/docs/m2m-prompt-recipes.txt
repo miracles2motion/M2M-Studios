@@ -1,6 +1,6 @@
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -16,8 +16,9 @@ then use a recipe.
 > **[1:1 / 9:16 / 16:9]**, **[narrated in a warm voice / music only]**.
 > Brand colours: **[HEX, HEX]**. Must show these facts/numbers exactly:
 > **[LIST]**. Structure: hook, premise, 3 mechanism beats, consequence, CTA.
-> Follow the design rules: varied cameras, spoken-words-only narration,
-> grouped pills/cards, counting numbers. Run the self-check list, then return
+> Follow the design rules and lock a Taste Skill: restrained camera grammar,
+> single motion signature, spoken-words-only narration, grouped pills/cards,
+> counting numbers. Run the self-check list, then return
 > **one JSON file only** — no explanation inside the file.
 
 ## Recipe 2 — Fix a rejected import
@@ -30,8 +31,9 @@ then use a recipe.
 
 > Here is an exported M2M project JSON: **[PASTE]**. Keep every beat, layer
 > id and text identical. Change only: background preset to **[PRESET]**,
-> brandKit colours to **[HEX…]**, and camera moves so no move repeats 3
-> beats in a row. Return the complete JSON file only.
+> brandKit colours to **[HEX…]**, and camera moves to match the chosen Taste
+> Skill's restraint (holding `static` or a gentle `pushIn` on 2D UI/editorial
+> beats). Return the complete JSON file only.
 
 ## Recipe 4 — One beat, perfectly built
 
@@ -56,7 +58,8 @@ then use a recipe.
   structure far better than they follow prose alone.
 - **Name exact numbers** and insist hero numbers be `metric` layers.
 - **State runtime + beat count**; AIs pace better with both.
-- **Ask for the self-check**: "Confirm cameras vary, narration is speakable,
-  and components are grouped — then return the file."
+- **Ask for the self-check**: "Confirm the active Taste Skill is locked, cameras
+  are restrained, narration is speakable, and components are grouped — then
+  return the file."
 - If the AI answers with a plan instead of JSON, reply: **"Good. Now return
   the single JSON file."**

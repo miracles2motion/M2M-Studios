@@ -7,6 +7,7 @@ import { normalizeMotionDoc, resolvePixelDimensions, validateComponentInstances,
 import { sanitizeNarrationLine } from './narrationIntegrity';
 import { findThinHighlights } from './highlightFit';
 import { assertDocumentLocks } from '../ai/changeReceipt';
+import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 
 export function estimateLayerBoxPct(layer: StageLayer, aspectRatio: AspectRatio): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
   const { left, right, top, bottom, widthPct, heightPct } = measureLayerSafeBox(layer, aspectRatio);
@@ -401,6 +402,113 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
           message: `Beat ${index + 1}: sensory safety hazard on "${layer.name || layer.id}" — ${hazardReason}.`,
         });
         penalty += 15;
+      }
+    }
+  }
+
+  // 6. Skill v2 Rules Linter: enforce active Taste Skill rules (transitions, entrances, glass, radii, banned copy).
+  const activeSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
+  const skillRules = activeSkill?.rules;
+  if (activeSkill && skillRules) {
+    const allowedTransitions = skillRules.allowedTransitions?.length
+      ? new Set(skillRules.allowedTransitions)
+      : null;
+    const forbiddenEntrances = new Set(skillRules.forbiddenEntrances ?? []);
+    const bannedCopyRegexes = (skillRules.bannedCopyPhrases ?? [])
+      .filter((p) => p.trim().length > 0)
+      .map((phrase) => ({
+        phrase,
+        re: new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'),
+      }));
+
+    for (const [index, beat] of doc.beats.entries()) {
+      if (allowedTransitions && !allowedTransitions.has(beat.transitionOut)) {
+        checks.push({
+          id: `skill-transition-${beat.id}`,
+          severity: 'warn',
+          category: 'harmony',
+          beatId: beat.id,
+          message: `Beat ${index + 1}: transitionOut "${beat.transitionOut}" is outside ${activeSkill.name} allowedTransitions (${[...allowedTransitions].join(', ')}).`,
+        });
+        penalty += 6;
+      }
+
+      if (beat.headline && bannedCopyRegexes.length) {
+        for (const { phrase, re } of bannedCopyRegexes) {
+          if (re.test(beat.headline)) {
+            checks.push({
+              id: `skill-banned-copy-${beat.id}-headline`,
+              severity: 'warn',
+              category: 'harmony',
+              beatId: beat.id,
+              message: `Beat ${index + 1}: headline contains banned generic copy phrase "${phrase}" (${activeSkill.name}).`,
+            });
+            penalty += 5;
+            break;
+          }
+        }
+      }
+
+      for (const layer of beat.layers) {
+        if (forbiddenEntrances.has(layer.entrance)) {
+          checks.push({
+            id: `skill-entrance-${beat.id}-${layer.id}`,
+            severity: 'warn',
+            category: 'harmony',
+            beatId: beat.id,
+            message: `Beat ${index + 1}: "${layer.name || layer.id}" uses forbidden entrance "${layer.entrance}" for ${activeSkill.name}.`,
+          });
+          penalty += 6;
+        }
+
+        if (skillRules.glassmorphic === 'forbidden' && (layer.fillMode === 'glass' || layer.glassmorphic?.enabled)) {
+          checks.push({
+            id: `skill-glass-${beat.id}-${layer.id}`,
+            severity: 'warn',
+            category: 'harmony',
+            beatId: beat.id,
+            message: `Beat ${index + 1}: "${layer.name || layer.id}" uses forbidden glassmorphic surface for ${activeSkill.name}.`,
+          });
+          penalty += 6;
+        }
+
+        if (typeof skillRules.maxRadiusPx === 'number') {
+          const boxRadius = layer.boxStyle?.radiusPx;
+          const widgetRadius = layer.widgetCornerRadius;
+          if (
+            (typeof boxRadius === 'number' && boxRadius > skillRules.maxRadiusPx) ||
+            (typeof widgetRadius === 'number' && widgetRadius > skillRules.maxRadiusPx)
+          ) {
+            const actual = Math.max(boxRadius ?? 0, widgetRadius ?? 0);
+            checks.push({
+              id: `skill-radius-${beat.id}-${layer.id}`,
+              severity: 'warn',
+              category: 'harmony',
+              beatId: beat.id,
+              message: `Beat ${index + 1}: "${layer.name || layer.id}" corner radius ${actual}px exceeds ${activeSkill.name} maxRadiusPx (${skillRules.maxRadiusPx}px).`,
+            });
+            penalty += 5;
+          }
+        }
+
+        if (bannedCopyRegexes.length) {
+          const copyText = [layer.text, layer.metricLabel, layer.widgetTitle].filter(Boolean).join(' ');
+          if (copyText) {
+            for (const { phrase, re } of bannedCopyRegexes) {
+              if (re.test(copyText)) {
+                checks.push({
+                  id: `skill-banned-copy-${beat.id}-${layer.id}`,
+                  severity: 'warn',
+                  category: 'harmony',
+                  beatId: beat.id,
+                  message: `Beat ${index + 1}: "${layer.name || layer.id}" contains banned generic copy phrase "${phrase}" (${activeSkill.name}).`,
+                });
+                penalty += 5;
+                break;
+              }
+            }
+          }
+        }
       }
     }
   }

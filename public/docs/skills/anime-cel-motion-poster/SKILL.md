@@ -11,14 +11,14 @@ motionSignature:
   entrance: scaleSnapLock
   easing: overshootSnap
   transitionOut: whipPanDirectional
-  staggerSec: 0.05
+  staggerStepSec: 0.05
 fontPairing:
   display: Bricolage Grotesque
   body: Space Grotesk
   mono: JetBrains Mono
 motionDna:
   easingFamily: impactSnap
-  staggerCadenceMs: 50
+  staggerStepSec: 0.05
   overshootRatio: 0.12
   velocityPeak: 0.98
   spatialAxes: [scale, x, rotationDeg]

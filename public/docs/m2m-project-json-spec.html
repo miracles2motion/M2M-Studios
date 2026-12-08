@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.97). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.97" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.09.98). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.98" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.09.97</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.09.98</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -60,6 +60,9 @@ Companion files:
 |---|---|---|
 | `title` | string (1–90) | Film title. |
 | `templateId` | string | Use `&quot;blank&quot;`. |
+| `tasteSkillId` | string (≤80) | Optional active Taste Skill id (e.g. `&quot;swiss-brutalist-grid&quot;`). Locks visual/motion grammar across beats. |
+| `dimensionProfile` | enum | Optional: `2d` · `2d+3d` · `3d`. Keep 2D/UI films strictly `2d` (no 3D primitives or `orbit*` camera moves). |
+| `motionSignature` | object | Optional root motion lock: `{ entrance, easing, transitionOut, staggerSec }` (canonical beat cascade uses `staggerStepSec`). |
 | `renderMode` | enum | `2dMinimal` · `2.5dSpatial` (default) · `3dTactileClay` · `hybridCinema` |
 | `format` | object | See §1.1 |
 | `background` | object | Film-wide stage ground. See §1.2 |
@@ -135,7 +138,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
 | `camera` | object | See §2.2 |
 | `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
-| `staggerStepSec` | number | Step for cascade modes. |
+| `staggerStepSec` | number 0.05–2.0 | Canonical stagger step (seconds) for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
 | `locked` | boolean | Leave false. |

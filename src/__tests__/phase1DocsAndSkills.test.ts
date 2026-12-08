@@ -126,8 +126,51 @@ describe('Phase 1 — 3-Layer Anti-Slop Docs, 11 Taste Skills & Component Hydrat
     // At least 30% smaller than llms-full.txt
     expect(twoD.length).toBeLessThan(full.length * 0.7);
     expect(twoD).toContain('Art Director & Anti-Slop Taste Guide');
+    expect(twoD).toContain('Skill v2 Compiled Package Contract');
+    expect(full).toContain('Art Director & Anti-Slop Taste Guide');
+    expect(full).toContain('Skill v2 Compiled Package Contract');
     expect(twoD).toContain('swiss-brutalist-grid');
     expect(twoD).not.toContain('## 11. V6 Global 3D');
+  });
+
+  it('ships swiss-brutalist-grid/skill.json v2 reference package matching components.json', () => {
+    const skillJsonPath = path.join(SKILLS_DIR, 'swiss-brutalist-grid', 'skill.json');
+    expect(fs.existsSync(skillJsonPath)).toBe(true);
+    const pkg = JSON.parse(fs.readFileSync(skillJsonPath, 'utf8')) as {
+      skillVersion: string;
+      docPatch: { renderMode: string; background: { stageMood: string; lightingRig: string }; typography: { archetype: string }; audio: { soundPack: string } };
+      beatDefaults: { childEntrance: string; transitionOut: string; staggerMode: string; staggerStepSec: number; camera: { preset: string; move: string } };
+      chrome: { globalLayers: Array<{ text?: string }> };
+      grid: { columns: number; columnStartsPct: number[] };
+      plates: Array<{ id: string }>;
+      rules: { glassmorphic: string; maxRadiusPx: number; fontSizeMuScale: number[] };
+      copyRules: { requireBriefNumbersOnly: boolean };
+      goldenExemplar: { slopSummary: string; skillBeatJson: Record<string, unknown> };
+      components: SkillComponentRecipe[];
+    };
+    expect(pkg.skillVersion).toBe('2.0');
+    expect(pkg.docPatch.renderMode).toBe('2dMinimal');
+    expect(pkg.docPatch.background.stageMood).toBe('warmPaper');
+    expect(pkg.docPatch.background.lightingRig).toBe('flatCatalog');
+    expect(pkg.docPatch.typography.archetype).toBe('swissKinetic');
+    expect(pkg.docPatch.audio.soundPack).toBe('editorialAnalog');
+    expect(pkg.beatDefaults.staggerStepSec).toBe(0.06);
+    expect(pkg.beatDefaults.transitionOut).toBe('splitColumnShutter');
+    expect(pkg.beatDefaults.camera.move).toBe('static');
+    expect(pkg.chrome.globalLayers.some((l) => l.text?.includes('{{beat.index}}'))).toBe(true);
+    expect(pkg.grid.columns).toBe(6);
+    expect(pkg.grid.columnStartsPct).toEqual([8, 22.3, 36.7, 51, 65.3, 79.7]);
+    expect(pkg.plates.map((p) => p.id)).toEqual(['cover', 'index', 'specSheet', 'dataPlate', 'statement', 'colophon']);
+    expect(pkg.rules.glassmorphic).toBe('forbidden');
+    expect(pkg.rules.maxRadiusPx).toBe(4);
+    expect(pkg.rules.fontSizeMuScale).toEqual([2.8, 4.2, 6.6, 10.5]);
+    expect(pkg.copyRules.requireBriefNumbersOnly).toBe(true);
+    expect(pkg.goldenExemplar.slopSummary).toBeTruthy();
+
+    const componentsJson = JSON.parse(
+      fs.readFileSync(path.join(SKILLS_DIR, 'swiss-brutalist-grid', 'components.json'), 'utf8')
+    ) as SkillComponentRecipe[];
+    expect(pkg.components).toEqual(componentsJson);
   });
 
   it('hydrateDocSkillComponents expands componentRef layers into editable grouped StageLayer[] with overrides', () => {

@@ -3,15 +3,15 @@
     "id": "swiss-index-card",
     "name": "Swiss Index Card",
     "category": "card",
-    "description": "Zero-radius bordered index card with monospaced numeral header and bold title.",
+    "description": "Zero-radius bordered index card with cobalt spec numeral header, hairline divider, and bold flush-left title.",
     "previewBg": "#FFFFFF",
-    "previewAccent": "#E12D39",
+    "previewAccent": "#1D4ED8",
     "previewInk": "#111111",
     "previewBorder": "#111111",
     "previewRadiusPx": 0,
     "slots": [
-      "headline",
-      "caption"
+      "indexCode",
+      "headline"
     ],
     "layers": [
       {
@@ -34,24 +34,24 @@
         "x": 0,
         "y": 0,
         "z": 1,
-        "widthPct": 38,
+        "widthPct": 41,
         "heightScale": 0.62
       },
       {
         "kind": "text",
-        "name": "Index code",
+        "name": "Index spec code",
         "layerRole": "component",
-        "text": "01 / SPECIFICATION",
+        "text": "{{indexCode}}",
         "textRole": "monoLabel",
         "align": "left",
-        "fontSizeMu": 2,
+        "fontSizeMu": 2.8,
         "fontWeight": 700,
         "colorTone": "custom",
-        "customColor": "#E12D39",
+        "customColor": "#1D4ED8",
         "x": 0,
         "y": -6,
         "z": 2,
-        "widthPct": 32
+        "widthPct": 35
       },
       {
         "kind": "vector",
@@ -67,14 +67,14 @@
         "x": 0,
         "y": -2.5,
         "z": 2,
-        "widthPct": 32,
+        "widthPct": 35,
         "heightScale": 0.1
       },
       {
         "kind": "text",
         "name": "Card headline",
         "layerRole": "component",
-        "text": "Grid Discipline",
+        "text": "{{headline}}",
         "textRole": "title",
         "align": "left",
         "fontSizeMu": 4.2,
@@ -84,56 +84,49 @@
         "x": 0,
         "y": 3.5,
         "z": 3,
-        "widthPct": 32
+        "widthPct": 35
       }
     ]
   },
   {
     "id": "swiss-vermilion-stamp",
-    "name": "Vermilion Tag Stamp",
+    "name": "Vermilion Folio Stamp",
     "category": "callout",
-    "description": "Hard-edged vermilion accent stamp for issue numbers or chapter callouts.",
-    "previewBg": "#E12D39",
-    "previewAccent": "#E12D39",
+    "description": "Hard-edged hug-content vermilion folio tag using native boxStyle for issue numbers or chapter markers.",
+    "previewBg": "#E12D1E",
+    "previewAccent": "#E12D1E",
     "previewInk": "#FFFFFF",
     "previewBorder": "#111111",
     "previewRadiusPx": 0,
     "slots": [
-      "text"
+      "folioTag"
     ],
     "layers": [
       {
-        "kind": "vector",
-        "name": "Stamp surface",
-        "layerRole": "component",
-        "vectorPrimitive": "rectangle",
-        "vectorCornerRadius": 0,
-        "vectorFill": {
-          "kind": "solid",
-          "color": "#E12D39",
-          "opacity": 1
-        },
-        "x": 0,
-        "y": 0,
-        "z": 1,
-        "widthPct": 20,
-        "heightScale": 0.24
-      },
-      {
         "kind": "text",
-        "name": "Stamp label",
+        "name": "Vermilion folio tag",
         "layerRole": "component",
-        "text": "FIG. 04",
+        "text": "{{folioTag}}",
         "textRole": "monoLabel",
         "align": "center",
-        "fontSizeMu": 2.2,
+        "fontSizeMu": 2.8,
         "fontWeight": 700,
         "colorTone": "custom",
         "customColor": "#FFFFFF",
+        "boxStyle": {
+          "fill": "#E12D1E",
+          "borderColor": "#111111",
+          "borderWidthPx": 1,
+          "radiusPx": 0,
+          "paddingXMu": 1.6,
+          "paddingYMu": 0.7,
+          "backdropBlurPx": 0,
+          "hugContent": true
+        },
         "x": 0,
         "y": 0,
         "z": 2,
-        "widthPct": 18
+        "widthPct": 22
       }
     ]
   },
@@ -141,14 +134,15 @@
     "id": "swiss-kpi-cell",
     "name": "Swiss KPI Ledger Cell",
     "category": "card",
-    "description": "Bordered tabular metric cell with counting readout and hairline top rule.",
+    "description": "Bordered tabular metric cell with cobalt spec top rule and counting brief-bound readout.",
     "previewBg": "#FFFFFF",
-    "previewAccent": "#E12D39",
+    "previewAccent": "#1D4ED8",
     "previewInk": "#111111",
     "previewBorder": "#111111",
     "previewRadiusPx": 0,
     "slots": [
-      "text"
+      "metricValue",
+      "metricLabel"
     ],
     "layers": [
       {
@@ -171,32 +165,32 @@
         "x": 0,
         "y": 0,
         "z": 1,
-        "widthPct": 30,
-        "heightScale": 0.52
+        "widthPct": 26.7,
+        "heightScale": 0.56
       },
       {
         "kind": "vector",
-        "name": "Accent top bar",
+        "name": "Spec accent top rule",
         "layerRole": "component",
         "vectorPrimitive": "line",
         "vectorStroke": {
           "kind": "solid",
-          "color": "#E12D39",
+          "color": "#1D4ED8",
           "opacity": 1
         },
-        "vectorStrokeWidth": 2,
+        "vectorStrokeWidth": 3,
         "x": 0,
         "y": -7.5,
         "z": 2,
-        "widthPct": 30,
+        "widthPct": 26.7,
         "heightScale": 0.1
       },
       {
         "kind": "metric",
         "name": "Ledger metric",
         "layerRole": "component",
-        "metricValue": "99.8%",
-        "metricLabel": "GRID ACCURACY",
+        "metricValue": "{{metricValue}}",
+        "metricLabel": "{{metricLabel}}",
         "countUp": true,
         "rollStyle": "linear",
         "colorTone": "custom",
@@ -204,7 +198,7 @@
         "x": 0,
         "y": 1,
         "z": 3,
-        "widthPct": 26
+        "widthPct": 24
       }
     ]
   },
@@ -219,7 +213,7 @@
     "previewBorder": "#111111",
     "previewRadiusPx": 0,
     "slots": [
-      "text"
+      "mastheadText"
     ],
     "layers": [
       {
@@ -243,11 +237,11 @@
         "kind": "text",
         "name": "Folio label",
         "layerRole": "component",
-        "text": "ARCHIVE 2026 · SYSTEM REPORT",
+        "text": "{{mastheadText}}",
         "textRole": "monoLabel",
         "align": "left",
-        "fontSizeMu": 1.9,
-        "fontWeight": 600,
+        "fontSizeMu": 2.8,
+        "fontWeight": 700,
         "colorTone": "custom",
         "customColor": "#111111",
         "x": 0,
@@ -280,12 +274,12 @@
     "category": "text",
     "description": "Heavy grotesque statement anchored by a vertical vermilion margin bar.",
     "previewBg": "#F4F3EE",
-    "previewAccent": "#E12D39",
+    "previewAccent": "#E12D1E",
     "previewInk": "#111111",
-    "previewBorder": "#E12D39",
+    "previewBorder": "#E12D1E",
     "previewRadiusPx": 0,
     "slots": [
-      "headline"
+      "statement"
     ],
     "layers": [
       {
@@ -296,7 +290,7 @@
         "vectorCornerRadius": 0,
         "vectorFill": {
           "kind": "solid",
-          "color": "#E12D39",
+          "color": "#E12D1E",
           "opacity": 1
         },
         "x": -21,
@@ -309,17 +303,17 @@
         "kind": "text",
         "name": "Statement copy",
         "layerRole": "component",
-        "text": "Clarity is a structural decision.",
+        "text": "{{statement}}",
         "textRole": "hero",
         "align": "left",
-        "fontSizeMu": 5.8,
+        "fontSizeMu": 6.6,
         "fontWeight": 700,
         "colorTone": "custom",
         "customColor": "#111111",
         "x": 1,
         "y": 0,
         "z": 2,
-        "widthPct": 40
+        "widthPct": 41
       }
     ]
   },
@@ -327,48 +321,41 @@
     "id": "swiss-cta-bar",
     "name": "Brutalist CTA Bar",
     "category": "control",
-    "description": "Solid black action bar with crisp white uppercase monospace label.",
+    "description": "Solid black hug-content action bar using native boxStyle with crisp white uppercase monospace label.",
     "previewBg": "#111111",
-    "previewAccent": "#E12D39",
+    "previewAccent": "#E12D1E",
     "previewInk": "#FFFFFF",
     "previewBorder": "#111111",
-    "previewRadiusPx": 0,
+    "previewRadiusPx": 2,
     "slots": [
-      "text"
+      "ctaLabel"
     ],
     "layers": [
       {
-        "kind": "vector",
-        "name": "CTA bar surface",
-        "layerRole": "component",
-        "vectorPrimitive": "rectangle",
-        "vectorCornerRadius": 0,
-        "vectorFill": {
-          "kind": "solid",
-          "color": "#111111",
-          "opacity": 1
-        },
-        "x": 0,
-        "y": 0,
-        "z": 1,
-        "widthPct": 32,
-        "heightScale": 0.28
-      },
-      {
         "kind": "text",
-        "name": "CTA label",
+        "name": "CTA action bar",
         "layerRole": "component",
-        "text": "READ THE SPEC ->",
+        "text": "{{ctaLabel}}",
         "textRole": "monoLabel",
         "align": "center",
-        "fontSizeMu": 2.4,
+        "fontSizeMu": 2.8,
         "fontWeight": 700,
         "colorTone": "custom",
         "customColor": "#FFFFFF",
+        "boxStyle": {
+          "fill": "#111111",
+          "borderColor": "#111111",
+          "borderWidthPx": 1,
+          "radiusPx": 2,
+          "paddingXMu": 2.2,
+          "paddingYMu": 1.0,
+          "backdropBlurPx": 0,
+          "hugContent": true
+        },
         "x": 0,
         "y": 0,
         "z": 2,
-        "widthPct": 28
+        "widthPct": 32
       }
     ]
   }

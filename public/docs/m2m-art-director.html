@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Art Director &amp; Anti-Slop Taste Guide — M2M Studio</title>
-<meta name="description" content="M2M Studio — Art Director &amp; Anti-Slop Taste Guide — part of the M2M Studio guide for AI assistants (Guide v0.09.97). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.09.97" />
+<meta name="description" content="M2M Studio — Art Director &amp; Anti-Slop Taste Guide — part of the M2M Studio guide for AI assistants (Guide v0.09.98). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.09.98" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-art-director.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Art Director &amp; Anti-Slop Taste Guide</h1>
-<p><strong>M2M AI Guide v0.09.97</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-art-director.txt">/docs/m2m-art-director.txt</a></p>
+<p><strong>M2M AI Guide v0.09.98</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-art-director.txt">/docs/m2m-art-director.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Art Director &amp; Anti-Slop Taste Guide
 
-&gt; **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -34,7 +34,7 @@ Never jump straight into emitting raw beat JSON. Lock taste in two explicit phas
 Before authoring layers, lock these six decisions:
 1. **Visual Thesis** — State the film's singular aesthetic identity in one sentence (e.g., *&quot;Swiss brutalist print manifesto on stark bone stock with razor hairlines and zero gradients&quot;*). Select a `tasteSkillId` and `dimensionProfile` (`&quot;2d&quot;`, `&quot;2d+3d&quot;`, or `&quot;3d&quot;`).
 2. **60-30-10 Color Hierarchy** — Assign 60% ground (`surface`), 30% structural containers and primary ink (`card`, `ink`, `border`), and 10% single accent (`accent`) reserved strictly for metrics, highlights, and CTAs.
-3. **Single Motion Signature** — Lock `motionSignature` at the `MotionDoc` root: `{ entrance, easing, transitionOut, staggerSec }`. One physical grammar governs the entire film.
+3. **Single Motion Signature** — Lock `motionSignature` at the `MotionDoc` root: `{ entrance, easing, transitionOut, staggerSec }` (and canonical `staggerStepSec` on beats). One physical grammar governs the entire film.
 4. **Anti-Slop Bans** — List 3–5 concrete visual clichés forbidden in this film (e.g., no dark-mode cyan/purple glow gradients, no random 3D primitives on 2D UI films, no bouncy cartoon springs on editorial work).
 5. **Layout Rhythm Map** — Assign a distinct composition geometry to every beat (e.g., Beat 1: Hero Solo → Beat 2: 60/40 Asymmetric Split → Beat 3: 3-Card Bento Grid → Beat 4: Macro Stat Callout → Beat 5: Focused CTA).
 6. **Cross-Beat Continuity (`morphId`s)** — Name 1–2 persistent `morphId` anchors (such as `hero-frame`, `brand-mark`, or `primary-metric`) that carry smoothly across adjacent beats.
@@ -93,6 +93,21 @@ When an active Taste Skill (`public/docs/skills/&lt;id&gt;/SKILL.md` + `componen
   }
 }
 ```
+
+---
+
+## 4. Skill v2 Compiled Package Contract (`skill.json`)
+
+Standardized Taste Skills live in `public/docs/skills/&lt;id&gt;/` with `SKILL.md`, `components.json`, and an optional compiled **`skill.json`** (`skillVersion: &quot;2.0&quot;` — reference package: `public/docs/skills/swiss-brutalist-grid/skill.json`):
+
+- **`docPatch`** — Root `MotionDoc` defaults (`renderMode`, `background`, `typography`, `audio`, `brandKit`).
+- **`beatDefaults`** — Per-beat motion &amp; camera lock (`childEntrance`, `transitionOut`, `staggerMode`, canonical `staggerStepSec`, `camera: { preset, move, moveAmount }`).
+- **`chrome`** — Persistent `globalLayers` (e.g., running folio `{{beat.index}} · {{beat.total}}` and hairline rules) rendered above or below every beat.
+- **`grid`** — Explicit column lookup table (`columns`, `marginPct`, `gutterPct`, `columnStartsPct`, `spanWidthsPct`, `bands: { headerY, bodyY, footerY }`).
+- **`plates`** — Named beat layout blueprints (`cover`, `index`, `specSheet`, `dataPlate`, `statement`, `colophon`) with pre-aligned slot coordinates.
+- **`rules` &amp; `copyRules`** — Machine-checkable invariants (`allowedTransitions`, `forbiddenEntrances`, `glassmorphic`, `maxRadiusPx`, `fontSizeMuScale`, `minContrast`, `bannedCopyPhrases`, `requireBriefNumbersOnly`).
+- **`goldenExemplar`** — One concrete slop-vs-skill beat pair (`slopSummary` + schema-valid `skillBeatJson`).
+- **`components`** — Reusable `SkillComponentRecipe[]` using native `boxStyle`, `{{placeholder}}` tokens (zero fabricated stats), and WCAG AA (`&gt;= 4.5:1`) contrast.
 </pre>
 </main>
 </body>

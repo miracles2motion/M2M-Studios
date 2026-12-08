@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.09.97 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.09.98 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -59,8 +59,9 @@ can keep editing everything visually afterwards.
 - Vector artwork: 26 primitives (rounded rectangles, pills, stars, blobs,
   arrows, speech bubbles…) with solid/gradient fills, strokes, trim/dash
   animation — grouped into cards, pills, badges and UI components.
-- Cameras that move: push-in, pull-out, pans, tilts, orbits, handheld,
-  dolly-zoom — varied across beats like a real edit.
+- Cameras that move with discipline: push-in, pull-out, pans, tilts, orbits, handheld,
+  dolly-zoom — applied with restraint to match the active Taste Skill (hold `static`
+  or a subtle `pushIn` when 2D typography or UI choreography carries the beat).
 - Camera depth, 3D background worlds, deterministic GLSL `ShaderStage3D`
   presets (`liquidChrome`, `volumetricAurora`, `flutedGlass`, `causticsField`,
   `sdfMetaballs`, `particleRibbon`, or `"custom"` with `customFragmentShader`),
@@ -89,8 +90,9 @@ the spec). Rules:
    MotionDoc directly. Most fields have defaults — set only what matters.
 3. Every beat needs a unique `id`; every layer needs a unique `id` within its
    beat and a `kind`. Coordinates are stage percentages: `(50, 50)` is centre.
-4. Follow the design rules (camera variety, narration-is-spoken-words-only,
-   grouped components, safe zones). They are quality gates, not suggestions.
+4. Follow the design rules and Art Director Taste Skill laws (restrained camera
+   grammar, single motion signature, narration-is-spoken-words-only, grouped
+   components, safe zones). They are quality gates, not suggestions.
 5. Before returning, run the self-check list in the design-rules document.
 
 If you cannot fetch the URLs above, the human can paste you the files
@@ -124,7 +126,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -170,6 +172,9 @@ Companion files:
 |---|---|---|
 | `title` | string (1–90) | Film title. |
 | `templateId` | string | Use `"blank"`. |
+| `tasteSkillId` | string (≤80) | Optional active Taste Skill id (e.g. `"swiss-brutalist-grid"`). Locks visual/motion grammar across beats. |
+| `dimensionProfile` | enum | Optional: `2d` · `2d+3d` · `3d`. Keep 2D/UI films strictly `2d` (no 3D primitives or `orbit*` camera moves). |
+| `motionSignature` | object | Optional root motion lock: `{ entrance, easing, transitionOut, staggerSec }` (canonical beat cascade uses `staggerStepSec`). |
 | `renderMode` | enum | `2dMinimal` · `2.5dSpatial` (default) · `3dTactileClay` · `hybridCinema` |
 | `format` | object | See §1.1 |
 | `background` | object | Film-wide stage ground. See §1.2 |
@@ -245,7 +250,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
 | `camera` | object | See §2.2 |
 | `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
-| `staggerStepSec` | number | Step for cascade modes. |
+| `staggerStepSec` | number 0.05–2.0 | Canonical stagger step (seconds) for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
 | `locked` | boolean | Leave false. |

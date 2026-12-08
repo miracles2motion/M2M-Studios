@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -46,6 +46,9 @@ Companion files:
 |---|---|---|
 | `title` | string (1–90) | Film title. |
 | `templateId` | string | Use `"blank"`. |
+| `tasteSkillId` | string (≤80) | Optional active Taste Skill id (e.g. `"swiss-brutalist-grid"`). Locks visual/motion grammar across beats. |
+| `dimensionProfile` | enum | Optional: `2d` · `2d+3d` · `3d`. Keep 2D/UI films strictly `2d` (no 3D primitives or `orbit*` camera moves). |
+| `motionSignature` | object | Optional root motion lock: `{ entrance, easing, transitionOut, staggerSec }` (canonical beat cascade uses `staggerStepSec`). |
 | `renderMode` | enum | `2dMinimal` · `2.5dSpatial` (default) · `3dTactileClay` · `hybridCinema` |
 | `format` | object | See §1.1 |
 | `background` | object | Film-wide stage ground. See §1.2 |
@@ -121,7 +124,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
 | `camera` | object | See §2.2 |
 | `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
-| `staggerStepSec` | number | Step for cascade modes. |
+| `staggerStepSec` | number 0.05–2.0 | Canonical stagger step (seconds) for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
 | `locked` | boolean | Leave false. |

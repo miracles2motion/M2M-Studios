@@ -39,8 +39,91 @@ export interface SkillComponentRecipe {
   layers: Array<Partial<StageLayer>>;
 }
 
+export interface SkillDocPatch {
+  renderMode?: string;
+  background?: Record<string, unknown>;
+  typography?: Record<string, unknown>;
+  brandKit?: Record<string, unknown>;
+  audio?: Record<string, unknown>;
+}
+
+export interface SkillBeatDefaults {
+  childEntrance?: string;
+  transitionOut?: string;
+  staggerMode?: string;
+  staggerStepSec?: number;
+  camera?: {
+    preset?: string;
+    move?: string;
+    moveAmount?: number;
+  };
+}
+
+export interface SkillGridSpec {
+  columns: number;
+  marginPct: number;
+  gutterPct: number;
+  columnStartsPct: number[];
+  spanWidthsPct: Record<string, number>;
+  bands: {
+    headerY: [number, number];
+    bodyY: [number, number];
+    footerY: [number, number];
+  };
+}
+
+export interface SkillPlateSlot {
+  slot: string;
+  kind: string;
+  x: number;
+  y: number;
+  widthPct: number;
+  fontSizeMu?: number;
+  align?: 'left' | 'center' | 'right';
+  componentId?: string;
+}
+
+export interface SkillPlateSpec {
+  id: string;
+  name: string;
+  description: string;
+  slots: SkillPlateSlot[];
+}
+
+export interface SkillRulesSpec {
+  allowedTransitions?: string[];
+  forbiddenEntrances?: string[];
+  loopMotion?: 'none' | 'subtle' | 'any';
+  particleBurst?: 'forbidden' | 'allowed';
+  shadow?: 'none' | 'hard' | 'soft';
+  glassmorphic?: 'forbidden' | 'allowed';
+  maxRadiusPx?: number;
+  maxAccentLayersPerBeat?: number;
+  maxDistinctLeftEdgesPerBeat?: number;
+  maxLayersPerBeat?: number;
+  fontSizeMuScale?: number[];
+  accentTextMinFontSizeMu?: number;
+  minContrast?: { smallText: number; largeText: number };
+  bannedCopyPhrases?: string[];
+}
+
+export interface SkillCopyRules {
+  maxHeadlineChars: number;
+  maxBodyChars: number;
+  bannedPhrases: string[];
+  requireBriefNumbersOnly: boolean;
+}
+
+export interface SkillVariationKnobs {
+  gridAnchor: 'left' | 'right';
+  accentCarrier: 'numeral' | 'rule' | 'tag';
+  ruleWeightPx: number;
+  heroScale: 'standard' | 'oversized';
+}
+
 export interface TasteSkillSpec {
   id: string;
+  skillVersion?: string;
   name: string;
   tagline: string;
   dimensionProfile: DimensionProfile;
@@ -78,6 +161,15 @@ export interface TasteSkillSpec {
   stageMood: string;
   antiSlopBans: string[];
   components: SkillComponentRecipe[];
+  docPatch?: SkillDocPatch;
+  beatDefaults?: SkillBeatDefaults;
+  chrome?: Array<Partial<StageLayer> & { placement?: 'belowBeat' | 'aboveBeat'; beatRange?: [number, number] }>;
+  grid?: SkillGridSpec;
+  plates?: SkillPlateSpec[];
+  rules?: SkillRulesSpec;
+  copyRules?: SkillCopyRules;
+  goldenExemplar?: { slopSummary: string; skillBeatJson: Record<string, unknown> };
+  variationKnobs?: SkillVariationKnobs;
   skillMarkdown: string;
   source: 'builtin' | 'imported-md' | 'imported-openui' | 'extracted' | 'customized';
   starred?: boolean;

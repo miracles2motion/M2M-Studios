@@ -1,7 +1,14 @@
 {
   "title": "Pocket Launch — Sample Film",
   "templateId": "blank",
-  "renderMode": "2.5dSpatial",
+  "dimensionProfile": "2d",
+  "motionSignature": {
+    "entrance": "editorialMaskSlide",
+    "easing": "easeOut",
+    "transitionOut": "baselineMaskWipe",
+    "staggerSec": 0.08
+  },
+  "renderMode": "2dMinimal",
   "format": {
     "aspectRatio": "1:1",
     "resolutionTier": "1080p",
@@ -14,7 +21,7 @@
   },
   "typography": {
     "archetype": "precisionGrotesk",
-    "entranceMode": "wordBlurRise"
+    "entranceMode": "editorialMaskSlide"
   },
   "audio": {
     "sfxEnabled": true,
@@ -51,12 +58,12 @@
       "durationSec": 3.5,
       "layout": "solo",
       "isHero": true,
-      "transitionOut": "blurCrossfade",
+      "transitionOut": "baselineMaskWipe",
       "voiceoverLine": "Every film starts as a single idea.",
       "camera": {
         "preset": "frontClean",
         "move": "pushIn",
-        "moveAmount": 0.45
+        "moveAmount": 0.35
       },
       "layers": [
         {
@@ -75,7 +82,7 @@
           "fontWeight": 700,
           "colorTone": "secondary",
           "entrance": "editorialMaskSlide",
-          "delaySec": 0.05
+          "inSec": 0.05
         },
         {
           "id": "b1-highlight",
@@ -90,8 +97,8 @@
           "z": 4,
           "widthPct": 64,
           "heightScale": 0.8,
-          "entrance": "scaleSnapLock",
-          "delaySec": 0.15
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.15
         },
         {
           "id": "b1-hero",
@@ -109,8 +116,8 @@
           "fontSizeMu": 8.2,
           "fontWeight": 800,
           "colorTone": "primary",
-          "entrance": "wordStagger",
-          "delaySec": 0.2
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.2
         },
         {
           "id": "b1-sub",
@@ -127,8 +134,8 @@
           "fontSizeMu": 3.4,
           "fontWeight": 500,
           "colorTone": "secondary",
-          "entrance": "wordBlurRise",
-          "delaySec": 0.55
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.55
         }
       ]
     },
@@ -143,7 +150,7 @@
       "camera": {
         "preset": "gentleDrift",
         "move": "panRight",
-        "moveAmount": 0.4
+        "moveAmount": 0.35
       },
       "layers": [
         {
@@ -162,7 +169,7 @@
           "fontWeight": 800,
           "colorTone": "primary",
           "entrance": "editorialMaskSlide",
-          "delaySec": 0.05
+          "inSec": 0.05
         },
         {
           "id": "b2-bars",
@@ -188,8 +195,8 @@
           "z": 14,
           "widthPct": 68,
           "cardChrome": "solid",
-          "entrance": "popSpring",
-          "delaySec": 0.35
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.35
         },
         {
           "id": "b2-caption",
@@ -206,8 +213,8 @@
           "fontSizeMu": 3,
           "fontWeight": 500,
           "colorTone": "secondary",
-          "entrance": "wordBlurRise",
-          "delaySec": 0.7
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.7
         }
       ]
     },
@@ -217,12 +224,12 @@
       "displayName": "Proof — the number",
       "durationSec": 4,
       "layout": "stack",
-      "transitionOut": "focusRackDissolve",
+      "transitionOut": "baselineMaskWipe",
       "voiceoverLine": "One hundred thousand dollars, counted live on screen.",
       "camera": {
-        "preset": "isometricLeft",
-        "move": "orbitLeft",
-        "moveAmount": 0.5
+        "preset": "frontClean",
+        "move": "static",
+        "moveAmount": 0
       },
       "layers": [
         {
@@ -242,7 +249,7 @@
           "fontWeight": 800,
           "colorTone": "primary",
           "entrance": "popSpring",
-          "delaySec": 0.1
+          "inSec": 0.1
         },
         {
           "id": "b3-pill-a-bg",
@@ -261,8 +268,8 @@
           "z": 8,
           "widthPct": 26,
           "heightScale": 0.62,
-          "entrance": "dropBounce",
-          "delaySec": 0.45
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.45
         },
         {
           "id": "b3-pill-a-txt",
@@ -281,8 +288,8 @@
           "fontWeight": 700,
           "colorTone": "custom",
           "customColor": "#111208",
-          "entrance": "dropBounce",
-          "delaySec": 0.5
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.5
         },
         {
           "id": "b3-pill-b-bg",
@@ -301,8 +308,8 @@
           "z": 8,
           "widthPct": 26,
           "heightScale": 0.62,
-          "entrance": "dropBounce",
-          "delaySec": 0.6
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.6
         },
         {
           "id": "b3-pill-b-txt",
@@ -321,8 +328,8 @@
           "fontWeight": 700,
           "colorTone": "custom",
           "customColor": "#111208",
-          "entrance": "dropBounce",
-          "delaySec": 0.65
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.65
         }
       ]
     },
@@ -333,12 +340,12 @@
       "durationSec": 3.5,
       "layout": "cta",
       "isHero": true,
-      "transitionOut": "softScaleThrough",
+      "transitionOut": "baselineMaskWipe",
       "voiceoverLine": "Make yours tonight. The clock is already running.",
       "camera": {
-        "preset": "heroTiltReveal",
+        "preset": "frontClean",
         "move": "pullOut",
-        "moveAmount": 0.45
+        "moveAmount": 0.35
       },
       "layers": [
         {
@@ -356,8 +363,8 @@
           "fontSizeMu": 8.6,
           "fontWeight": 800,
           "colorTone": "primary",
-          "entrance": "scaleSnapLock",
-          "delaySec": 0.05
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.05
         },
         {
           "id": "b4-countdown",
@@ -379,8 +386,8 @@
           "z": 14,
           "widthPct": 62,
           "cardChrome": "solid",
-          "entrance": "focusPull",
-          "delaySec": 0.35
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.35
         },
         {
           "id": "b4-caption",
@@ -397,8 +404,8 @@
           "fontSizeMu": 3,
           "fontWeight": 500,
           "colorTone": "secondary",
-          "entrance": "wordBlurRise",
-          "delaySec": 0.65
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.65
         }
       ]
     }

@@ -11,14 +11,14 @@ motionSignature:
   entrance: wordStagger
   easing: overshootSnap
   transitionOut: verticalEditorialPush
-  staggerSec: 0.06
+  staggerStepSec: 0.06
 fontPairing:
   display: Bricolage Grotesque
   body: Inter
   mono: JetBrains Mono
 motionDna:
   easingFamily: snappyDecel
-  staggerCadenceMs: 60
+  staggerStepSec: 0.06
   overshootRatio: 0.08
   velocityPeak: 0.94
   spatialAxes: [y, scale]

@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.09.97 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.09.98 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -10,7 +10,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -60,8 +60,9 @@ can keep editing everything visually afterwards.
 - Vector artwork: 26 primitives (rounded rectangles, pills, stars, blobs,
   arrows, speech bubbles…) with solid/gradient fills, strokes, trim/dash
   animation — grouped into cards, pills, badges and UI components.
-- Cameras that move: push-in, pull-out, pans, tilts, orbits, handheld,
-  dolly-zoom — varied across beats like a real edit.
+- Cameras that move with discipline: push-in, pull-out, pans, tilts, orbits, handheld,
+  dolly-zoom — applied with restraint to match the active Taste Skill (hold `static`
+  or a subtle `pushIn` when 2D typography or UI choreography carries the beat).
 - Camera depth, 3D background worlds, deterministic GLSL `ShaderStage3D`
   presets (`liquidChrome`, `volumetricAurora`, `flutedGlass`, `causticsField`,
   `sdfMetaballs`, `particleRibbon`, or `"custom"` with `customFragmentShader`),
@@ -90,8 +91,9 @@ the spec). Rules:
    MotionDoc directly. Most fields have defaults — set only what matters.
 3. Every beat needs a unique `id`; every layer needs a unique `id` within its
    beat and a `kind`. Coordinates are stage percentages: `(50, 50)` is centre.
-4. Follow the design rules (camera variety, narration-is-spoken-words-only,
-   grouped components, safe zones). They are quality gates, not suggestions.
+4. Follow the design rules and Art Director Taste Skill laws (restrained camera
+   grammar, single motion signature, narration-is-spoken-words-only, grouped
+   components, safe zones). They are quality gates, not suggestions.
 5. Before returning, run the self-check list in the design-rules document.
 
 If you cannot fetch the URLs above, the human can paste you the files
@@ -125,7 +127,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -171,6 +173,9 @@ Companion files:
 |---|---|---|
 | `title` | string (1–90) | Film title. |
 | `templateId` | string | Use `"blank"`. |
+| `tasteSkillId` | string (≤80) | Optional active Taste Skill id (e.g. `"swiss-brutalist-grid"`). Locks visual/motion grammar across beats. |
+| `dimensionProfile` | enum | Optional: `2d` · `2d+3d` · `3d`. Keep 2D/UI films strictly `2d` (no 3D primitives or `orbit*` camera moves). |
+| `motionSignature` | object | Optional root motion lock: `{ entrance, easing, transitionOut, staggerSec }` (canonical beat cascade uses `staggerStepSec`). |
 | `renderMode` | enum | `2dMinimal` · `2.5dSpatial` (default) · `3dTactileClay` · `hybridCinema` |
 | `format` | object | See §1.1 |
 | `background` | object | Film-wide stage ground. See §1.2 |
@@ -246,7 +251,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
 | `camera` | object | See §2.2 |
 | `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
-| `staggerStepSec` | number | Step for cascade modes. |
+| `staggerStepSec` | number 0.05–2.0 | Canonical stagger step (seconds) for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
 | `locked` | boolean | Leave false. |
@@ -655,7 +660,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -878,12 +883,114 @@ is deliberate.
 
 
 ======================================================================
-PART 4 — PROMPT RECIPES (FOR HUMANS)
+PART 4 — ART DIRECTOR, ANTI-SLOP LAWS & SKILL V2 CONTRACT
+======================================================================
+
+# M2M Studio — Art Director & Anti-Slop Taste Guide
+
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+
+This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
+
+Companion files:
+- Design rules (quality gates): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
+- Neutral schema skeleton: https://m2m-studios.vercel.app/docs/m2m-schema-skeleton.txt
+- Taste extractor (reverse-engineer references): https://m2m-studios.vercel.app/docs/m2m-taste-extractor.txt
+- Standardized Taste Skills index: https://m2m-studios.vercel.app/docs/skills/index.json
+
+---
+
+## 1. The 2-Phase Taste Lock
+
+Never jump straight into emitting raw beat JSON. Lock taste in two explicit phases:
+
+### Phase 1 — Taste Lock (Plan before JSON)
+Before authoring layers, lock these six decisions:
+1. **Visual Thesis** — State the film's singular aesthetic identity in one sentence (e.g., *"Swiss brutalist print manifesto on stark bone stock with razor hairlines and zero gradients"*). Select a `tasteSkillId` and `dimensionProfile` (`"2d"`, `"2d+3d"`, or `"3d"`).
+2. **60-30-10 Color Hierarchy** — Assign 60% ground (`surface`), 30% structural containers and primary ink (`card`, `ink`, `border`), and 10% single accent (`accent`) reserved strictly for metrics, highlights, and CTAs.
+3. **Single Motion Signature** — Lock `motionSignature` at the `MotionDoc` root: `{ entrance, easing, transitionOut, staggerSec }` (and canonical `staggerStepSec` on beats). One physical grammar governs the entire film.
+4. **Anti-Slop Bans** — List 3–5 concrete visual clichés forbidden in this film (e.g., no dark-mode cyan/purple glow gradients, no random 3D primitives on 2D UI films, no bouncy cartoon springs on editorial work).
+5. **Layout Rhythm Map** — Assign a distinct composition geometry to every beat (e.g., Beat 1: Hero Solo → Beat 2: 60/40 Asymmetric Split → Beat 3: 3-Card Bento Grid → Beat 4: Macro Stat Callout → Beat 5: Focused CTA).
+6. **Cross-Beat Continuity (`morphId`s)** — Name 1–2 persistent `morphId` anchors (such as `hero-frame`, `brand-mark`, or `primary-metric`) that carry smoothly across adjacent beats.
+
+### Phase 2 — MotionDoc Execution
+Author the `MotionDoc` JSON strictly inside your Phase 1 lock. Stamp `componentRef` recipes from the active Skill or build custom matching components that obey its exact semantic tokens.
+
+---
+
+## 2. The 6 Anti-Slop Laws
+
+1. **Law 1 — One Visual Thesis, Zero Style Blending**
+   Every beat must belong to the same world. Never mix editorial serif print on Beat 1, frosted glass SaaS on Beat 2, and neon cyberpunk 3D on Beat 3. Match `background.preset`, `stageMood`, `typography.archetype`, and `brandKit` to the active `tasteSkillId`.
+
+2. **Law 2 — Strict 60-30-10 Color Hierarchy**
+   60% calm ground, 30% structural ink and neutral cards, 10% accent. Never paint sibling cards in 4 competing neon colors. Maintain ≥4.5:1 text contrast on every card, pill, and dark/light surface.
+
+3. **Law 3 — Single Motion Signature Curve**
+   Cohesive motion comes from *restraint*, not variety for its own sake. Commit to one `motionSignature` (`entrance`, `easing`, `transitionOut`, `staggerSec`) and apply it across 80%+ of layers. Reserve a contrasting entrance (such as `popSpring` on a hero metric or `typewriter` on a terminal prompt) for at most one deliberate focal moment per beat.
+
+4. **Law 4 — Enforce Explicit Anti-Slop Bans**
+   - Never add 3D primitives, glowing orbs, or `orbitLeft` camera moves to a `2d` skill film.
+   - Never place decorative rings, blobs, or glow shapes where they cross reading text.
+   - Never repeat the same camera move or whip-pan randomly just to "add energy"; hold `static` or a restrained `pushIn` when typography or UI choreography carries the beat.
+   - Never pad text with spaces to fake columns, and never put `/` in URLs (use `·`).
+
+5. **Law 5 — Layout Rhythm Diversity**
+   Avoid "centered headline + centered subtitle + centered pill" on consecutive beats. Alternate focal weight across the frame: left-anchored editorial masthead, asymmetric 2-column split, stepped diagonal cadence, dense bento grid, and negative-space hero stat.
+
+6. **Law 6 — Cross-Beat Continuity (`morphId`)**
+   Connect adjacent beats with shared `morphId` values on recurring frames, pills, or hero objects paired with `transitionOut: "magicMoveMorph"` or `"worldCameraContinuous"`. Continuity turns disconnected slides into a directed film.
+
+---
+
+## 3. AI Skill Component Extensibility Rule
+
+> **For ChatGPT, Claude, Gemini, OpenCode, Cursor, and M2M Co-Director:**
+
+When an active Taste Skill (`public/docs/skills/<id>/SKILL.md` + `components.json`) ships starter components:
+1. **Direct Stamping (`componentRef`)** — You **may stamp starter component IDs directly** in any beat's `layers` array using `componentRef: "<recipe-id>"` with `(x, y)` placement and optional `text` / `headline` overrides. M2M's deterministic hydrator expands `componentRef` into editable grouped `StageLayer[]` automatically.
+2. **Skill-Consistent Invention** — You are **never limited** to the starter components. Whenever the story calls for a card, chart frame, ticker, split banner, or HUD element not present in `components.json`, **you may invent new matching components** as grouped `StageLayer[]` — provided they strictly follow the Skill's exact corner radii, border widths, shadows, typography pairing, `motionSignature`, and Light/Dark semantic tokens.
+3. **Optional `newSkillComponent` Export** — When you invent a high-craft reusable component, you may include an optional `newSkillComponent` JSON block in your response (outside the film JSON, or in a separate code block) matching `SkillComponentRecipe` so the user can save it straight into their Library Skill:
+
+```json
+{
+  "newSkillComponent": {
+    "id": "custom-callout-strip",
+    "name": "Callout Strip",
+    "category": "callout",
+    "description": "Skill-matched horizontal callout bar with left accent rule.",
+    "slots": ["text"],
+    "layers": [
+      { "kind": "vector", "vectorPrimitive": "rectangle", "x": 0, "y": 0, "widthPct": 44, "heightScale": 0.18, "z": 1, "layerRole": "component" },
+      { "kind": "text", "text": "KEY TAKEAWAY", "textRole": "monoLabel", "x": 0, "y": 0, "widthPct": 40, "z": 2, "align": "center", "layerRole": "component" }
+    ]
+  }
+}
+```
+
+---
+
+## 4. Skill v2 Compiled Package Contract (`skill.json`)
+
+Standardized Taste Skills live in `public/docs/skills/<id>/` with `SKILL.md`, `components.json`, and an optional compiled **`skill.json`** (`skillVersion: "2.0"` — reference package: `public/docs/skills/swiss-brutalist-grid/skill.json`):
+
+- **`docPatch`** — Root `MotionDoc` defaults (`renderMode`, `background`, `typography`, `audio`, `brandKit`).
+- **`beatDefaults`** — Per-beat motion & camera lock (`childEntrance`, `transitionOut`, `staggerMode`, canonical `staggerStepSec`, `camera: { preset, move, moveAmount }`).
+- **`chrome`** — Persistent `globalLayers` (e.g., running folio `{{beat.index}} · {{beat.total}}` and hairline rules) rendered above or below every beat.
+- **`grid`** — Explicit column lookup table (`columns`, `marginPct`, `gutterPct`, `columnStartsPct`, `spanWidthsPct`, `bands: { headerY, bodyY, footerY }`).
+- **`plates`** — Named beat layout blueprints (`cover`, `index`, `specSheet`, `dataPlate`, `statement`, `colophon`) with pre-aligned slot coordinates.
+- **`rules` & `copyRules`** — Machine-checkable invariants (`allowedTransitions`, `forbiddenEntrances`, `glassmorphic`, `maxRadiusPx`, `fontSizeMuScale`, `minContrast`, `bannedCopyPhrases`, `requireBriefNumbersOnly`).
+- **`goldenExemplar`** — One concrete slop-vs-skill beat pair (`slopSummary` + schema-valid `skillBeatJson`).
+- **`components`** — Reusable `SkillComponentRecipe[]` using native `boxStyle`, `{{placeholder}}` tokens (zero fabricated stats), and WCAG AA (`>= 4.5:1`) contrast.
+
+
+======================================================================
+PART 5 — PROMPT RECIPES (FOR HUMANS)
 ======================================================================
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -899,8 +1006,9 @@ then use a recipe.
 > **[1:1 / 9:16 / 16:9]**, **[narrated in a warm voice / music only]**.
 > Brand colours: **[HEX, HEX]**. Must show these facts/numbers exactly:
 > **[LIST]**. Structure: hook, premise, 3 mechanism beats, consequence, CTA.
-> Follow the design rules: varied cameras, spoken-words-only narration,
-> grouped pills/cards, counting numbers. Run the self-check list, then return
+> Follow the design rules and lock a Taste Skill: restrained camera grammar,
+> single motion signature, spoken-words-only narration, grouped pills/cards,
+> counting numbers. Run the self-check list, then return
 > **one JSON file only** — no explanation inside the file.
 
 ## Recipe 2 — Fix a rejected import
@@ -913,8 +1021,9 @@ then use a recipe.
 
 > Here is an exported M2M project JSON: **[PASTE]**. Keep every beat, layer
 > id and text identical. Change only: background preset to **[PRESET]**,
-> brandKit colours to **[HEX…]**, and camera moves so no move repeats 3
-> beats in a row. Return the complete JSON file only.
+> brandKit colours to **[HEX…]**, and camera moves to match the chosen Taste
+> Skill's restraint (holding `static` or a gentle `pushIn` on 2D UI/editorial
+> beats). Return the complete JSON file only.
 
 ## Recipe 4 — One beat, perfectly built
 
@@ -939,19 +1048,20 @@ then use a recipe.
   structure far better than they follow prose alone.
 - **Name exact numbers** and insist hero numbers be `metric` layers.
 - **State runtime + beat count**; AIs pace better with both.
-- **Ask for the self-check**: "Confirm cameras vary, narration is speakable,
-  and components are grouped — then return the file."
+- **Ask for the self-check**: "Confirm the active Taste Skill is locked, cameras
+  are restrained, narration is speakable, and components are grouped — then
+  return the file."
 - If the AI answers with a plan instead of JSON, reply: **"Good. Now return
   the single JSON file."**
 
 
 ======================================================================
-PART 5 — IMPORT GUIDE (FOR HUMANS)
+PART 6 — IMPORT GUIDE (FOR HUMANS)
 ======================================================================
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -994,8 +1104,8 @@ You can also import from **Settings → Import Project JSON**.
   describe your film. The AI then works from the real specification.
 - Ask for specific things: duration, aspect ratio (`1:1`, `9:16`, `16:9`),
   narration or music-only, brand colours, the exact numbers to show.
-- Ask the AI to confirm: *"Did you vary the camera across beats, keep
-  narration as spoken words only, and run the self-check list?"*
+- Ask the AI to confirm: *"Did you lock a Taste Skill, keep camera motion
+  restrained, keep narration as spoken words only, and run the self-check list?"*
 
 ## After import
 
@@ -1006,13 +1116,20 @@ You can also import from **Settings → Import Project JSON**.
 
 
 ======================================================================
-PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
+PART 7 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
 ======================================================================
 
 {
   "title": "Pocket Launch — Sample Film",
   "templateId": "blank",
-  "renderMode": "2.5dSpatial",
+  "dimensionProfile": "2d",
+  "motionSignature": {
+    "entrance": "editorialMaskSlide",
+    "easing": "easeOut",
+    "transitionOut": "baselineMaskWipe",
+    "staggerSec": 0.08
+  },
+  "renderMode": "2dMinimal",
   "format": {
     "aspectRatio": "1:1",
     "resolutionTier": "1080p",
@@ -1025,7 +1142,7 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
   },
   "typography": {
     "archetype": "precisionGrotesk",
-    "entranceMode": "wordBlurRise"
+    "entranceMode": "editorialMaskSlide"
   },
   "audio": {
     "sfxEnabled": true,
@@ -1062,12 +1179,12 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
       "durationSec": 3.5,
       "layout": "solo",
       "isHero": true,
-      "transitionOut": "blurCrossfade",
+      "transitionOut": "baselineMaskWipe",
       "voiceoverLine": "Every film starts as a single idea.",
       "camera": {
         "preset": "frontClean",
         "move": "pushIn",
-        "moveAmount": 0.45
+        "moveAmount": 0.35
       },
       "layers": [
         {
@@ -1086,7 +1203,7 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontWeight": 700,
           "colorTone": "secondary",
           "entrance": "editorialMaskSlide",
-          "delaySec": 0.05
+          "inSec": 0.05
         },
         {
           "id": "b1-highlight",
@@ -1101,8 +1218,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "z": 4,
           "widthPct": 64,
           "heightScale": 0.8,
-          "entrance": "scaleSnapLock",
-          "delaySec": 0.15
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.15
         },
         {
           "id": "b1-hero",
@@ -1120,8 +1237,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontSizeMu": 8.2,
           "fontWeight": 800,
           "colorTone": "primary",
-          "entrance": "wordStagger",
-          "delaySec": 0.2
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.2
         },
         {
           "id": "b1-sub",
@@ -1138,8 +1255,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontSizeMu": 3.4,
           "fontWeight": 500,
           "colorTone": "secondary",
-          "entrance": "wordBlurRise",
-          "delaySec": 0.55
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.55
         }
       ]
     },
@@ -1154,7 +1271,7 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
       "camera": {
         "preset": "gentleDrift",
         "move": "panRight",
-        "moveAmount": 0.4
+        "moveAmount": 0.35
       },
       "layers": [
         {
@@ -1173,7 +1290,7 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontWeight": 800,
           "colorTone": "primary",
           "entrance": "editorialMaskSlide",
-          "delaySec": 0.05
+          "inSec": 0.05
         },
         {
           "id": "b2-bars",
@@ -1199,8 +1316,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "z": 14,
           "widthPct": 68,
           "cardChrome": "solid",
-          "entrance": "popSpring",
-          "delaySec": 0.35
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.35
         },
         {
           "id": "b2-caption",
@@ -1217,8 +1334,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontSizeMu": 3,
           "fontWeight": 500,
           "colorTone": "secondary",
-          "entrance": "wordBlurRise",
-          "delaySec": 0.7
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.7
         }
       ]
     },
@@ -1228,12 +1345,12 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
       "displayName": "Proof — the number",
       "durationSec": 4,
       "layout": "stack",
-      "transitionOut": "focusRackDissolve",
+      "transitionOut": "baselineMaskWipe",
       "voiceoverLine": "One hundred thousand dollars, counted live on screen.",
       "camera": {
-        "preset": "isometricLeft",
-        "move": "orbitLeft",
-        "moveAmount": 0.5
+        "preset": "frontClean",
+        "move": "static",
+        "moveAmount": 0
       },
       "layers": [
         {
@@ -1253,7 +1370,7 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontWeight": 800,
           "colorTone": "primary",
           "entrance": "popSpring",
-          "delaySec": 0.1
+          "inSec": 0.1
         },
         {
           "id": "b3-pill-a-bg",
@@ -1272,8 +1389,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "z": 8,
           "widthPct": 26,
           "heightScale": 0.62,
-          "entrance": "dropBounce",
-          "delaySec": 0.45
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.45
         },
         {
           "id": "b3-pill-a-txt",
@@ -1292,8 +1409,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontWeight": 700,
           "colorTone": "custom",
           "customColor": "#111208",
-          "entrance": "dropBounce",
-          "delaySec": 0.5
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.5
         },
         {
           "id": "b3-pill-b-bg",
@@ -1312,8 +1429,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "z": 8,
           "widthPct": 26,
           "heightScale": 0.62,
-          "entrance": "dropBounce",
-          "delaySec": 0.6
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.6
         },
         {
           "id": "b3-pill-b-txt",
@@ -1332,8 +1449,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontWeight": 700,
           "colorTone": "custom",
           "customColor": "#111208",
-          "entrance": "dropBounce",
-          "delaySec": 0.65
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.65
         }
       ]
     },
@@ -1344,12 +1461,12 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
       "durationSec": 3.5,
       "layout": "cta",
       "isHero": true,
-      "transitionOut": "softScaleThrough",
+      "transitionOut": "baselineMaskWipe",
       "voiceoverLine": "Make yours tonight. The clock is already running.",
       "camera": {
-        "preset": "heroTiltReveal",
+        "preset": "frontClean",
         "move": "pullOut",
-        "moveAmount": 0.45
+        "moveAmount": 0.35
       },
       "layers": [
         {
@@ -1367,8 +1484,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontSizeMu": 8.6,
           "fontWeight": 800,
           "colorTone": "primary",
-          "entrance": "scaleSnapLock",
-          "delaySec": 0.05
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.05
         },
         {
           "id": "b4-countdown",
@@ -1390,8 +1507,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "z": 14,
           "widthPct": 62,
           "cardChrome": "solid",
-          "entrance": "focusPull",
-          "delaySec": 0.35
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.35
         },
         {
           "id": "b4-caption",
@@ -1408,8 +1525,8 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
           "fontSizeMu": 3,
           "fontWeight": 500,
           "colorTone": "secondary",
-          "entrance": "wordBlurRise",
-          "delaySec": 0.65
+          "entrance": "editorialMaskSlide",
+          "inSec": 0.65
         }
       ]
     }
@@ -1418,12 +1535,12 @@ PART 6 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
 
 
 ======================================================================
-PART 7 — CAPABILITY MAP (every app tab vs AI access)
+PART 8 — CAPABILITY MAP (every app tab vs AI access)
 ======================================================================
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:

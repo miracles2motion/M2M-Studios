@@ -365,12 +365,21 @@ export function formatActiveTasteSkillLock(doc: MotionDoc): string {
     : `surface=${skill.palette.surface}, card=${skill.palette.card}, ink=${skill.palette.ink}, accent=${skill.palette.accent}`;
   const componentSheet = skill.components.map((c) => c.id).join(', ');
   const bans = skill.antiSlopBans.slice(0, 2).join('; ');
+  const staggerStepSec = skill.beatDefaults?.staggerStepSec ?? skill.motionSignature.staggerSec;
+  const platesLine = skill.plates?.length
+    ? `Plates: ${skill.plates.map((p) => p.id).join(' | ')} — never repeat same plate twice.`
+    : '';
+  const gridLine = skill.grid
+    ? `Grid: ${skill.grid.columns}-col starts=[${skill.grid.columnStartsPct.join(', ')}]% (margin ${skill.grid.marginPct}%, gutter ${skill.grid.gutterPct}%).`
+    : '';
   return [
     `## ACTIVE TASTE SKILL LOCK: ${skill.name} (${skill.id})`,
     `Profile: ${skill.dimensionProfile} | BG: ${skill.backgroundPreset} | StageMood: ${skill.stageMood} (DO NOT replace with dark aurora/neon).`,
     `Palette: ${paletteLine}. Fonts: "${skill.fontPairing.display}" / "${skill.fontPairing.body}"${skill.fontPairing.mono ? ` / "${skill.fontPairing.mono}"` : ''}.`,
     'WCAG AA (>= 4.5:1): Never emit dark ink (#121212, #1D4ED8) on dark stages or pale ink on light stages.',
-    `Motion Signature: entrance="${skill.motionSignature.entrance}", easing="${skill.motionSignature.easing}", transitionOut="${skill.motionSignature.transitionOut}", staggerSec=${skill.motionSignature.staggerSec}. Follow this single Motion Signature curve; do NOT mix random bouncy entrances or transition roulette.`,
+    `Motion Signature: entrance="${skill.motionSignature.entrance}", easing="${skill.motionSignature.easing}", transitionOut="${skill.motionSignature.transitionOut}", staggerStepSec=${staggerStepSec}. Follow this single Motion Signature curve; do NOT mix random bouncy entrances or transition roulette.`,
+    gridLine,
+    platesLine,
     componentSheet ? `componentRef IDs: ${componentSheet}.` : '',
     `Anti-Slop: ${bans ? `${bans}. ` : ''}Do NOT stamp an M2 Logo layer unless the owner asks for it.`,
   ].filter(Boolean).join('\n');

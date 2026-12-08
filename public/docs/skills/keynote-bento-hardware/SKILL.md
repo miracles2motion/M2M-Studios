@@ -11,14 +11,14 @@ motionSignature:
   entrance: scaleSnapLock
   easing: springGentle
   transitionOut: softScaleThrough
-  staggerSec: 0.06
+  staggerStepSec: 0.06
 fontPairing:
   display: Inter
   body: Plus Jakarta Sans
   mono: JetBrains Mono
 motionDna:
   easingFamily: keynoteCrisp
-  staggerCadenceMs: 60
+  staggerStepSec: 0.06
   overshootRatio: 0.04
   velocityPeak: 0.86
   spatialAxes: [scale, y, opacity]

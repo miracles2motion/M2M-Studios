@@ -1,6 +1,6 @@
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -20,7 +20,7 @@ Never jump straight into emitting raw beat JSON. Lock taste in two explicit phas
 Before authoring layers, lock these six decisions:
 1. **Visual Thesis** — State the film's singular aesthetic identity in one sentence (e.g., *"Swiss brutalist print manifesto on stark bone stock with razor hairlines and zero gradients"*). Select a `tasteSkillId` and `dimensionProfile` (`"2d"`, `"2d+3d"`, or `"3d"`).
 2. **60-30-10 Color Hierarchy** — Assign 60% ground (`surface`), 30% structural containers and primary ink (`card`, `ink`, `border`), and 10% single accent (`accent`) reserved strictly for metrics, highlights, and CTAs.
-3. **Single Motion Signature** — Lock `motionSignature` at the `MotionDoc` root: `{ entrance, easing, transitionOut, staggerSec }`. One physical grammar governs the entire film.
+3. **Single Motion Signature** — Lock `motionSignature` at the `MotionDoc` root: `{ entrance, easing, transitionOut, staggerSec }` (and canonical `staggerStepSec` on beats). One physical grammar governs the entire film.
 4. **Anti-Slop Bans** — List 3–5 concrete visual clichés forbidden in this film (e.g., no dark-mode cyan/purple glow gradients, no random 3D primitives on 2D UI films, no bouncy cartoon springs on editorial work).
 5. **Layout Rhythm Map** — Assign a distinct composition geometry to every beat (e.g., Beat 1: Hero Solo → Beat 2: 60/40 Asymmetric Split → Beat 3: 3-Card Bento Grid → Beat 4: Macro Stat Callout → Beat 5: Focused CTA).
 6. **Cross-Beat Continuity (`morphId`s)** — Name 1–2 persistent `morphId` anchors (such as `hero-frame`, `brand-mark`, or `primary-metric`) that carry smoothly across adjacent beats.
@@ -79,3 +79,18 @@ When an active Taste Skill (`public/docs/skills/<id>/SKILL.md` + `components.jso
   }
 }
 ```
+
+---
+
+## 4. Skill v2 Compiled Package Contract (`skill.json`)
+
+Standardized Taste Skills live in `public/docs/skills/<id>/` with `SKILL.md`, `components.json`, and an optional compiled **`skill.json`** (`skillVersion: "2.0"` — reference package: `public/docs/skills/swiss-brutalist-grid/skill.json`):
+
+- **`docPatch`** — Root `MotionDoc` defaults (`renderMode`, `background`, `typography`, `audio`, `brandKit`).
+- **`beatDefaults`** — Per-beat motion & camera lock (`childEntrance`, `transitionOut`, `staggerMode`, canonical `staggerStepSec`, `camera: { preset, move, moveAmount }`).
+- **`chrome`** — Persistent `globalLayers` (e.g., running folio `{{beat.index}} · {{beat.total}}` and hairline rules) rendered above or below every beat.
+- **`grid`** — Explicit column lookup table (`columns`, `marginPct`, `gutterPct`, `columnStartsPct`, `spanWidthsPct`, `bands: { headerY, bodyY, footerY }`).
+- **`plates`** — Named beat layout blueprints (`cover`, `index`, `specSheet`, `dataPlate`, `statement`, `colophon`) with pre-aligned slot coordinates.
+- **`rules` & `copyRules`** — Machine-checkable invariants (`allowedTransitions`, `forbiddenEntrances`, `glassmorphic`, `maxRadiusPx`, `fontSizeMuScale`, `minContrast`, `bannedCopyPhrases`, `requireBriefNumbersOnly`).
+- **`goldenExemplar`** — One concrete slop-vs-skill beat pair (`slopSummary` + schema-valid `skillBeatJson`).
+- **`components`** — Reusable `SkillComponentRecipe[]` using native `boxStyle`, `{{placeholder}}` tokens (zero fabricated stats), and WCAG AA (`>= 4.5:1`) contrast.

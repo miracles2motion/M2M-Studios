@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.09.97 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.09.98 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -28,7 +28,7 @@ Never jump straight into emitting raw beat JSON. Lock taste in two explicit phas
 Before authoring layers, lock these six decisions:
 1. **Visual Thesis** — State the film's singular aesthetic identity in one sentence (e.g., *"Swiss brutalist print manifesto on stark bone stock with razor hairlines and zero gradients"*). Select a `tasteSkillId` and `dimensionProfile` (`"2d"`, `"2d+3d"`, or `"3d"`).
 2. **60-30-10 Color Hierarchy** — Assign 60% ground (`surface`), 30% structural containers and primary ink (`card`, `ink`, `border`), and 10% single accent (`accent`) reserved strictly for metrics, highlights, and CTAs.
-3. **Single Motion Signature** — Lock `motionSignature` at the `MotionDoc` root: `{ entrance, easing, transitionOut, staggerSec }`. One physical grammar governs the entire film.
+3. **Single Motion Signature** — Lock `motionSignature` at the `MotionDoc` root: `{ entrance, easing, transitionOut, staggerSec }` (and canonical `staggerStepSec` on beats). One physical grammar governs the entire film.
 4. **Anti-Slop Bans** — List 3–5 concrete visual clichés forbidden in this film (e.g., no dark-mode cyan/purple glow gradients, no random 3D primitives on 2D UI films, no bouncy cartoon springs on editorial work).
 5. **Layout Rhythm Map** — Assign a distinct composition geometry to every beat (e.g., Beat 1: Hero Solo → Beat 2: 60/40 Asymmetric Split → Beat 3: 3-Card Bento Grid → Beat 4: Macro Stat Callout → Beat 5: Focused CTA).
 6. **Cross-Beat Continuity (`morphId`s)** — Name 1–2 persistent `morphId` anchors (such as `hero-frame`, `brand-mark`, or `primary-metric`) that carry smoothly across adjacent beats.
@@ -88,6 +88,21 @@ When an active Taste Skill (`public/docs/skills/<id>/SKILL.md` + `components.jso
 }
 ```
 
+---
+
+## 4. Skill v2 Compiled Package Contract (`skill.json`)
+
+Standardized Taste Skills live in `public/docs/skills/<id>/` with `SKILL.md`, `components.json`, and an optional compiled **`skill.json`** (`skillVersion: "2.0"` — reference package: `public/docs/skills/swiss-brutalist-grid/skill.json`):
+
+- **`docPatch`** — Root `MotionDoc` defaults (`renderMode`, `background`, `typography`, `audio`, `brandKit`).
+- **`beatDefaults`** — Per-beat motion & camera lock (`childEntrance`, `transitionOut`, `staggerMode`, canonical `staggerStepSec`, `camera: { preset, move, moveAmount }`).
+- **`chrome`** — Persistent `globalLayers` (e.g., running folio `{{beat.index}} · {{beat.total}}` and hairline rules) rendered above or below every beat.
+- **`grid`** — Explicit column lookup table (`columns`, `marginPct`, `gutterPct`, `columnStartsPct`, `spanWidthsPct`, `bands: { headerY, bodyY, footerY }`).
+- **`plates`** — Named beat layout blueprints (`cover`, `index`, `specSheet`, `dataPlate`, `statement`, `colophon`) with pre-aligned slot coordinates.
+- **`rules` & `copyRules`** — Machine-checkable invariants (`allowedTransitions`, `forbiddenEntrances`, `glassmorphic`, `maxRadiusPx`, `fontSizeMuScale`, `minContrast`, `bannedCopyPhrases`, `requireBriefNumbersOnly`).
+- **`goldenExemplar`** — One concrete slop-vs-skill beat pair (`slopSummary` + schema-valid `skillBeatJson`).
+- **`components`** — Reusable `SkillComponentRecipe[]` using native `boxStyle`, `{{placeholder}}` tokens (zero fabricated stats), and WCAG AA (`>= 4.5:1`) contrast.
+
 
 ======================================================================
 PART 2 — 2D TASTE SKILLS CATALOG (7 Skills)
@@ -97,7 +112,7 @@ PART 2 — 2D TASTE SKILLS CATALOG (7 Skills)
 - editorial-data-storytelling: Editorial Data Storytelling — Economist & NYT Upshot-grade analytical journalism on warm ivory paper with crisp serif headlines and frameless data graphics. (components: editorial-chart-card, editorial-pull-stat, editorial-kicker-tag, editorial-footnote-bar, editorial-callout-note, editorial-comparison-header)
 - hand-crafted-sketch-boil: Hand-Crafted Sketch Boil — Tactile analog notebook & risograph animation using cotton paper, hand-wobbled vector strokes (`vectorRoughness`), and 12fps posterized charm. (components: sketch-note-card, sketch-speech-callout, sketch-highlighter-banner, sketch-sticker-badge, sketch-metric-circle, sketch-cta-button)
 - kinetic-typography-manifesto: Kinetic Typography Manifesto — High-impact rhythmic typography film where oversized expressive display type IS the sole visual architecture. (components: manifesto-hero-slam, manifesto-accent-pill, manifesto-split-contrast, manifesto-stat-punch, manifesto-chapter-ticker, manifesto-closing-stamp)
-- swiss-brutalist-grid: Swiss Brutalist Grid — High-contrast International Typographic Style on stark bone grid paper with razor rules, zero gradients, and hairline precision. (components: swiss-index-card, swiss-vermilion-stamp, swiss-kpi-cell, swiss-masthead-strip, swiss-statement-block, swiss-cta-bar)
+- swiss-brutalist-grid: Swiss Brutalist Grid — High-contrast International Typographic Style on warm grid paper with 6-column hairlines, zero glass, and disciplined masked reveals. (components: swiss-index-card, swiss-vermilion-stamp, swiss-kpi-cell, swiss-masthead-strip, swiss-statement-block, swiss-cta-bar)
 - tactile-saas-cursor-demo: Tactile SaaS Cursor Demo — Crisp daylight product walkthrough with clean application chrome, guided cursor interactions, and choreographed 2D pan-zoom. (components: saas-window-card, saas-command-pill, saas-status-toast, saas-primary-cta, saas-metric-tile, saas-feature-pill)
 - vox-documentary-explainer: Vox Documentary Explainer — Investigative video-essay aesthetic with archival paper cutouts, yellow highlighter sweeps, timeline markers, and crisp lower-thirds. (components: vox-highlighter-quote, vox-year-pin, vox-lower-third, vox-evidence-stat, vox-chapter-banner, vox-photo-slot)
 
@@ -107,7 +122,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -153,6 +168,9 @@ Companion files:
 |---|---|---|
 | `title` | string (1–90) | Film title. |
 | `templateId` | string | Use `"blank"`. |
+| `tasteSkillId` | string (≤80) | Optional active Taste Skill id (e.g. `"swiss-brutalist-grid"`). Locks visual/motion grammar across beats. |
+| `dimensionProfile` | enum | Optional: `2d` · `2d+3d` · `3d`. Keep 2D/UI films strictly `2d` (no 3D primitives or `orbit*` camera moves). |
+| `motionSignature` | object | Optional root motion lock: `{ entrance, easing, transitionOut, staggerSec }` (canonical beat cascade uses `staggerStepSec`). |
 | `renderMode` | enum | `2dMinimal` · `2.5dSpatial` (default) · `3dTactileClay` · `hybridCinema` |
 | `format` | object | See §1.1 |
 | `background` | object | Film-wide stage ground. See §1.2 |
@@ -225,7 +243,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
 | `camera` | object | See §2.2 |
 | `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
-| `staggerStepSec` | number | Step for cascade modes. |
+| `staggerStepSec` | number 0.05–2.0 | Canonical stagger step (seconds) for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
 | `locked` | boolean | Leave false. |
@@ -480,7 +498,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.09.97** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.09.98** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of

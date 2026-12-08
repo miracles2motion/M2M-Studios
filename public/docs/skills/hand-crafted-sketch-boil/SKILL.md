@@ -11,14 +11,14 @@ motionSignature:
   entrance: popSpring
   easing: springBouncy
   transitionOut: floodShapeMorph
-  staggerSec: 0.11
+  staggerStepSec: 0.11
 fontPairing:
   display: Bricolage Grotesque
   body: Figtree
   mono: JetBrains Mono
 motionDna:
   easingFamily: steppedBoil
-  staggerCadenceMs: 110
+  staggerStepSec: 0.11
   overshootRatio: 0.14
   velocityPeak: 0.78
   spatialAxes: [scale, rotationDeg, y]

@@ -5,7 +5,7 @@ import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
 import { buildCacheBlocks, type PromptCacheBlock } from '../ai/cachePolicy';
-import { getSkillById } from '../marketplace/tasteSkillsRegistry';
+import { enforceSkillRulesOnDoc, getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { autoFixLowContrastText, hydrateDocSkillComponents } from '../ops/hydrateSkillComponents';
 import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildReferenceCloneDecompositionPrompt, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
@@ -460,6 +460,9 @@ export const AgentRailPanel: React.FC = () => {
     }
     if (activeSkill?.components?.length) {
       doc = hydrateDocSkillComponents(doc, activeSkill.components).doc;
+    }
+    if (activeSkill) {
+      doc = enforceSkillRulesOnDoc(doc, activeSkill).doc;
     }
     doc = autoFixLowContrastText(doc).doc;
     doc = ensureSoundPlan(doc, g.project.doc).doc;
