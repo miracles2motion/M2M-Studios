@@ -217,12 +217,18 @@ export const StudioEditor: React.FC = () => {
     };
   }, [id, openProject, createBlankProject, navigate]);
 
-  // Studio keyboard shortcuts (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Spacebar Play/Pause, Delete/Backspace Layer)
+  // Studio keyboard shortcuts (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Spacebar Play/Pause, Delete/Backspace Layer, AE P/S/R/T/U/F9/[/])
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const inInput =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+      const inInput = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable ||
+            target.getAttribute?.('contenteditable') === 'true')
+      );
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         if (inInput) return;
@@ -249,6 +255,123 @@ export const StudioEditor: React.FC = () => {
           return;
         }
         deleteSelectedLayer();
+        return;
+      }
+
+      if (inInput || editingLayerId || e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+
+      const lower = e.key.toLowerCase();
+      const channelShortcutMap: Record<string, 'position' | 'scale' | 'rotation' | 'opacity' | 'all'> = {
+        p: 'position',
+        s: 'scale',
+        r: 'rotation',
+        t: 'opacity',
+        u: 'all',
+      };
+      if (lower in channelShortcutMap) {
+        e.preventDefault();
+        window.dispatchEvent(
+          new CustomEvent('m2m:timeline-channel-filter', {
+            detail: { channel: channelShortcutMap[lower] },
+          })
+        );
+        return;
+      }
+
+      if (e.key === 'F9') {
+        const state = useStudioStore.getState();
+        const doc = state.activeProject?.doc;
+        const beatId = state.selectedBeatId ?? doc?.beats[0]?.id;
+        const layerId = state.selectedLayerId;
+        if (!doc || !beatId || !layerId) return;
+        const beat = doc.beats.find((b) => b.id === beatId);
+        const layer = beat?.layers.find((l) => l.id === layerId);
+        if (!layer || !layer.motionKeyframes || layer.motionKeyframes.length === 0) return;
+        e.preventDefault();
+        state.mutateDoc(
+          'easy_ease_keyframes',
+          `Easy-eased ${layer.motionKeyframes.length} keyframes on ${layer.name || layer.kind}`,
+          (d) => ({
+            ...d,
+            beats: d.beats.map((b) =>
+              b.id !== beatId
+                ? b
+                : {
+                    ...b,
+                    layers: b.layers.map((l) =>
+                      l.id !== layerId
+                        ? l
+                        : {
+                            ...l,
+                            motionKeyframes: (l.motionKeyframes ?? []).map((kf) => ({
+                              ...kf,
+                              easing: 'easeInOut' as const,
+                            })),
+                          }
+                    ),
+                  }
+            ),
+          })
+        );
+        return;
+      }
+
+      if (e.key === '[' || e.key === ']') {
+        const state = useStudioStore.getState();
+        const doc = state.activeProject?.doc;
+        const beatId = state.selectedBeatId ?? doc?.beats[0]?.id;
+        const layerId = state.selectedLayerId;
+        if (!doc || !beatId || !layerId) return;
+        const beatIdx = doc.beats.findIndex((b) => b.id === beatId);
+        if (beatIdx < 0) return;
+        const beat = doc.beats[beatIdx];
+        const layer = beat.layers.find((l) => l.id === layerId);
+        if (!layer) return;
+        e.preventDefault();
+        const beatStartSec = doc.beats.slice(0, beatIdx).reduce((acc, b) => acc + b.durationSec, 0);
+        const localSec = Math.max(0, Math.min(beat.durationSec, state.currentTimeSec - beatStartSec));
+        const currentIn = layer.inSec ?? layer.delaySec ?? 0;
+        const currentOut = layer.outSec ?? beat.durationSec;
+
+        if (e.key === '[') {
+          const maxIn = Math.max(0, currentOut - 0.15);
+          const nextIn = Math.round(Math.max(0, Math.min(maxIn, localSec)) * 100) / 100;
+          state.mutateDoc(
+            'trim_layer_in',
+            `Trimmed ${layer.name || layer.kind} in-point to ${nextIn.toFixed(2)}s`,
+            (d) => ({
+              ...d,
+              beats: d.beats.map((b) =>
+                b.id !== beatId
+                  ? b
+                  : {
+                      ...b,
+                      layers: b.layers.map((l) => (l.id === layerId ? { ...l, inSec: nextIn } : l)),
+                    }
+              ),
+            })
+          );
+        } else {
+          const minOut = Math.min(beat.durationSec, currentIn + 0.15);
+          const nextOut = Math.round(Math.max(minOut, Math.min(beat.durationSec, localSec)) * 100) / 100;
+          state.mutateDoc(
+            'trim_layer_out',
+            `Trimmed ${layer.name || layer.kind} out-point to ${nextOut.toFixed(2)}s`,
+            (d) => ({
+              ...d,
+              beats: d.beats.map((b) =>
+                b.id !== beatId
+                  ? b
+                  : {
+                      ...b,
+                      layers: b.layers.map((l) => (l.id === layerId ? { ...l, outSec: nextOut } : l)),
+                    }
+              ),
+            })
+          );
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);

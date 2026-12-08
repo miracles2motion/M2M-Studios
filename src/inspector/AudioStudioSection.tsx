@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
+  FileText,
   Globe,
   Mic,
   MicOff,
@@ -65,6 +66,7 @@ import {
   type TtsVoiceId,
   type VoiceStyle,
 } from '../types/motionDoc';
+import { ScriptTranscriptEditor } from './ScriptTranscriptEditor';
 
 const LAYER_SOUND_CUE_LABELS: Record<LayerSoundCue, string> = {
   auto: 'Auto (By Layer Type)',
@@ -116,6 +118,7 @@ export const AudioStudioSection: React.FC = () => {
   const [ovPreviewingUrl, setOvPreviewingUrl] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [showScriptEditor, setShowScriptEditor] = useState(false);
 
   const doc = activeProject?.doc;
   const activeBeatIdx = useMemo(() => {
@@ -837,9 +840,23 @@ export const AudioStudioSection: React.FC = () => {
           >
             <ShieldCheck size={11} /> Audit Sync
           </button>
+          <button
+            type="button"
+            aria-pressed={showScriptEditor}
+            className={showScriptEditor ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-btn-ghost m2m-mono'}
+            style={{ height: '24px', padding: '0 8px', fontSize: '10.5px' }}
+            onClick={() => setShowScriptEditor((prev) => !prev)}
+            title="Switch between Audio Mix controls and the whole-film Script-First Storyboard Editor"
+          >
+            <FileText size={11} /> Script Editor
+          </button>
         </div>
       </div>
 
+      {showScriptEditor ? (
+        <ScriptTranscriptEditor />
+      ) : (
+        <>
       {/* Track 1: Real SND.dev Studio Audio Sprites + Transitions + Template Element Cues */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -2542,6 +2559,8 @@ export const AudioStudioSection: React.FC = () => {
           {doc.audio.metronomeEnabled ? 'ON' : 'OFF'}
         </button>
       </div>
+        </>
+      )}
 
       {statusMessage && (
         <div

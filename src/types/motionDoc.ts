@@ -1273,6 +1273,27 @@ export const stageLayerSchema = z.object({
   // Milestone A: Smart Replaceable Media Slots & Skill Component Hydration
   isReplaceableSlot: z.boolean().optional(),
   componentRef: z.string().max(120).optional(),
+
+  // Milestone B (Phase 4): Roving Keyframes, Time Remap & Deterministic Safe Expressions
+  rovingKeyframes: z.boolean().optional(),
+  timeRemap: z
+    .object({
+      speed: z.number().min(0).max(4).default(1),
+      freezeAtSec: z.number().min(0).max(60).optional(),
+      posterizeFps: z.number().min(0).max(60).optional(),
+    })
+    .optional(),
+  expressions: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(60),
+        channel: z.string().min(1).max(40),
+        expression: z.string().min(1).max(200),
+        enabled: z.boolean().default(true),
+      })
+    )
+    .max(12)
+    .optional(),
 });
 export type StageLayer = z.infer<typeof stageLayerSchema>;
 
@@ -1455,6 +1476,21 @@ export const beatNodeObjectSchema = z.object({
   staggerStepSec: z.number().min(0.05).max(2.0).optional(),
   backgroundOverride: beatBackgroundOverrideSchema.optional(),
   camera: cameraRigSchema.default({}),
+  // Milestone B (Phase 4): Manim-style ValueTracker shared scalar signals per beat
+  valueTrackers: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(60),
+        label: z.string().max(60).optional(),
+        from: z.number(),
+        to: z.number(),
+        startSec: z.number().min(0).max(60).default(0),
+        endSec: z.number().min(0).max(60).default(2),
+        easing: layerEasingSchema.default('easeInOut'),
+      })
+    )
+    .max(12)
+    .optional(),
   locked: z.boolean().default(false),
 });
 

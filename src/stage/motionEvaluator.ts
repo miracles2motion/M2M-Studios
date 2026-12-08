@@ -1,6 +1,7 @@
 import { audioReactiveScale } from '../audio/audioEnvelope';
 import svgpath from 'svgpath';
-import type { LayerState, MotionChannel, MotionEasing, StageLayer } from '../types/motionDoc';
+import type { BeatNode, LayerState, MotionChannel, MotionEasing, StageLayer } from '../types/motionDoc';
+import { evaluateLayerTimeRemap, evaluateMotionExpression, evaluateRovingPosition } from './motionExpressions';
 import { clamp, evaluateLayerEasingCurve, lerp } from './physics';
 import { connectorPoseFor, cursorPoseAt } from './primitives';
 
@@ -206,20 +207,62 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
 
 const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress'];
 
+function readNumericChannel(layer: StageLayer, channel: string): number | undefined {
+  switch (channel) {
+    case 'x': return layer.x;
+    case 'y': return layer.y;
+    case 'scale': return layer.scale;
+    case 'rotationDeg': return layer.rotationDeg;
+    case 'opacity': return layer.opacity;
+    case 'widthPct': return layer.widthPct;
+    case 'blurPx': return layer.blurPx ?? 0;
+    case 'vectorTrimStart': return layer.vectorTrimStart ?? 0;
+    case 'vectorTrimEnd': return layer.vectorTrimEnd ?? 1;
+    case 'vectorRepeaterCopies': return layer.vectorRepeaterCopies ?? 1;
+    case 'vectorStrokeWidth': return layer.vectorStrokeWidth ?? 2;
+    case 'rot3dX': return layer.rot3dX ?? 0;
+    case 'rot3dY': return layer.rot3dY ?? 0;
+    case 'z':
+    case 'zDepth': return layer.z;
+    case 'formationProgress': return layer.formationProgress ?? 1;
+    default: return undefined;
+  }
+}
+
+function applyNamedChannel(layer: StageLayer, channel: string, value: number): void {
+  if (channel === 'z') {
+    applyChannel(layer, 'zDepth', value);
+    return;
+  }
+  if (KEYFRAME_CHANNELS.includes(channel as MotionChannel)) {
+    applyChannel(layer, channel as MotionChannel, value);
+  }
+}
+
 /**
  * Resolve a layer's explicit Phase 5 pose at a beat-local time.
- * Channel precedence: base properties -> keyframes -> seeded modifiers -> path motion ->
- * parent rig transform -> constraints. Morph is resolved last from morphProgress.
+ * Channel precedence: time remap -> base properties -> keyframes -> roving keyframes ->
+ * seeded modifiers -> path motion -> parent rig transform -> deterministic expressions ->
+ * constraints. Morph is resolved last from morphProgress.
  */
-export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings: StageLayer[] = [], seen: ReadonlySet<string> = new Set(), stageAspectRatio = 1, audioLevel = 0): StageLayer {
+export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings: StageLayer[] = [], seen: ReadonlySet<string> = new Set(), stageAspectRatio = 1, audioLevel = 0, beat?: BeatNode): StageLayer {
   if (seen.has(layer.id)) return { ...layer };
   const nextSeen = new Set(seen).add(layer.id);
   const out: StageLayer = { ...layer };
-  const time = Math.max(0, timeSec);
+  const rawTime = Math.max(0, timeSec);
+  const time = layer.timeRemap ? evaluateLayerTimeRemap(rawTime, layer.timeRemap) : rawTime;
 
   for (const channel of KEYFRAME_CHANNELS) {
     const value = sampleMotionChannel(layer, channel, time);
     if (value !== undefined) applyChannel(out, channel, value);
+  }
+
+  if (layer.rovingKeyframes === true && (layer.motionKeyframes?.length ?? 0) >= 3) {
+    const roving = evaluateRovingPosition(layer.motionKeyframes ?? [], time);
+    if (roving) {
+      if (roving.x !== undefined) applyChannel(out, 'x', roving.x);
+      if (roving.y !== undefined) applyChannel(out, 'y', roving.y);
+    }
   }
 
   for (const modifier of layer.motionModifiers ?? []) {
@@ -295,7 +338,7 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
     const parentBase = siblings.find((candidate) => candidate.id === layer.parentLayerId);
     if (parentBase) {
       const parentTime = Math.max(0, time - (layer.parentFollow?.lagSec ?? 0));
-      const parent = evaluateMotionLayer(parentBase, parentTime, siblings, nextSeen, stageAspectRatio);
+      const parent = evaluateMotionLayer(parentBase, parentTime, siblings, nextSeen, stageAspectRatio, audioLevel, beat);
       const offsetX = layer.x - parentBase.x;
       const offsetY = layer.y - parentBase.y;
       const scaleRatio = layer.parentFollow?.scale === false ? 1 : parent.scale / Math.max(0.0001, parentBase.scale);
@@ -310,6 +353,47 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
       out.y = parent.y + rotatedY * scaleRatio + (out.y - layer.y);
       if (layer.parentFollow?.scale !== false) out.scale = clamp(out.scale * scaleRatio, 0.25, 3.5);
       if (layer.parentFollow?.rotation !== false) out.rotationDeg = clamp(out.rotationDeg + rotationDelta, -180, 180);
+    }
+  }
+
+  // Milestone B (Phase 4): Zero-eval deterministic motion expressions (wiggle, loopOut, inertiaOvershoot, follow, tracker)
+  if (layer.expressions && layer.expressions.length > 0) {
+    const resolveSiblingChannel = (
+      siblingId: string,
+      ch: string,
+      atSec: number
+    ): number | undefined => {
+      if (nextSeen.has(siblingId)) return undefined;
+      const sibling = siblings.find((candidate) => candidate.id === siblingId);
+      if (!sibling) return undefined;
+      const evaluatedSibling = evaluateMotionLayer(
+        sibling,
+        atSec,
+        siblings,
+        nextSeen,
+        stageAspectRatio,
+        audioLevel,
+        beat
+      );
+      return readNumericChannel(evaluatedSibling, ch);
+    };
+
+    for (const exprSpec of layer.expressions) {
+      if (exprSpec.enabled === false) continue;
+      const baseValue = readNumericChannel(out, exprSpec.channel);
+      if (baseValue === undefined) continue;
+      const channelKeyframes = (layer.motionKeyframes ?? [])
+        .filter((k) => k.channel === exprSpec.channel)
+        .map((k) => ({ timeSec: k.timeSec, value: k.value }));
+      const evaluated = evaluateMotionExpression(exprSpec.expression, {
+        timeSec: time,
+        baseValue,
+        channel: exprSpec.channel,
+        keyframes: channelKeyframes,
+        beat,
+        resolveSiblingChannel,
+      });
+      applyNamedChannel(out, exprSpec.channel, evaluated);
     }
   }
 
@@ -416,6 +500,6 @@ export function evaluateLayerStateValues(base: LayerStateValues, states: readonl
 }
 
 /** Evaluate every layer of a beat at one beat-local time (shared by preview, thumbnails and export). */
-export function evaluateBeatMotion(layers: StageLayer[], timeSec: number, stageAspectRatio = 1): StageLayer[] {
-  return layers.map((layer) => evaluateMotionLayer(layer, timeSec, layers, new Set(), stageAspectRatio));
+export function evaluateBeatMotion(layers: StageLayer[], timeSec: number, stageAspectRatio = 1, beat?: BeatNode): StageLayer[] {
+  return layers.map((layer) => evaluateMotionLayer(layer, timeSec, layers, new Set(), stageAspectRatio, 0, beat));
 }

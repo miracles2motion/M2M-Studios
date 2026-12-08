@@ -1,11 +1,34 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Copy, Layers, Music, Plus, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Copy, Layers, Minus, Music, Plus, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { renderMasterMixBuffer } from '../audio/musicAndMixEngine';
 import { resolveLayerTimeWindow } from '../stage/layerTiming';
 import { computeBeatReadTimeFloorSec, lintMotionDoc } from '../ops/lintMotionDoc';
 import { countFixableIssues, fixPromptFor, lintLinesFromQa } from '../ops/autoRepair';
 import { useStudioStore } from '../store/studioStore';
-import type { BeatNode } from '../types/motionDoc';
+import type { BeatNode, MotionChannel, MotionKeyframe, StageLayer } from '../types/motionDoc';
+
+export type TimelineChannelFilter = 'all' | 'position' | 'scale' | 'rotation' | 'opacity';
+
+const CHANNEL_FILTER_OPTIONS: Array<{ id: TimelineChannelFilter; shortcut: string; label: string }> = [
+  { id: 'all', shortcut: 'U', label: 'All' },
+  { id: 'position', shortcut: 'P', label: 'Pos' },
+  { id: 'scale', shortcut: 'S', label: 'Scale' },
+  { id: 'rotation', shortcut: 'R', label: 'Rot' },
+  { id: 'opacity', shortcut: 'T', label: 'Opac' },
+];
+
+const MIN_LAYER_SPAN_SEC = 0.15;
+const roundSec2 = (v: number) => Math.round(v * 100) / 100;
+const clampNum = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+
+export function matchesTimelineChannelFilter(channel: MotionChannel, filter: TimelineChannelFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'position') return channel === 'x' || channel === 'y';
+  if (filter === 'scale') return channel === 'scale' || channel === 'widthPct';
+  if (filter === 'rotation') return channel === 'rotationDeg' || channel === 'rot3dX' || channel === 'rot3dY';
+  if (filter === 'opacity') return channel === 'opacity';
+  return true;
+}
 
 interface TimelineDockProps {
   compact?: boolean;
@@ -51,11 +74,29 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
   const fixableCount = useMemo(() => (activeDoc ? countFixableIssues(activeDoc) : 0), [activeDoc]);
   const qaLines = useMemo(() => (activeDoc ? lintLinesFromQa(lintMotionDoc(activeDoc)) : []), [activeDoc]);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
+  const beginLayerDrag = useStudioStore((s) => s.beginLayerDrag);
+  const updateLayerLive = useStudioStore((s) => s.updateLayerLive);
+  const commitLayerDrag = useStudioStore((s) => s.commitLayerDrag);
   const qaReport = useStudioStore((s) => s.qaReport);
 
   const [showLayerTracks, setShowLayerTracks] = useState(false);
+  const [dopeZoom, setDopeZoom] = useState<number>(1);
+  const [channelFilter, setChannelFilter] = useState<TimelineChannelFilter>('all');
   const [trimPreview, setTrimPreview] = useState<{ beatId: string; durationSec: number } | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const laneRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    const onChannelFilter = (ev: Event) => {
+      const ch = (ev as CustomEvent<{ channel?: TimelineChannelFilter }>).detail?.channel;
+      if (ch === 'all' || ch === 'position' || ch === 'scale' || ch === 'rotation' || ch === 'opacity') {
+        setChannelFilter(ch);
+        setShowLayerTracks(true);
+      }
+    };
+    window.addEventListener('m2m:timeline-channel-filter', onChannelFilter);
+    return () => window.removeEventListener('m2m:timeline-channel-filter', onChannelFilter);
+  }, []);
 
   // Fast 6kHz deterministic fallback waveform & window.EVENTS preview; live decoded mix peaks override when ready.
   const audioPreview = useMemo(() => {
@@ -142,6 +183,211 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  };
+
+  const selectedBeatStartSec = beats
+    .slice(0, activeSelectedIdx)
+    .reduce((acc, b) => acc + effectiveDuration(b), 0);
+  const selectedBeatDurationSec = selectedBeat ? Math.max(MIN_LAYER_SPAN_SEC, effectiveDuration(selectedBeat)) : 1;
+  const beatLocalPlayheadSec = clampNum(currentTimeSec - selectedBeatStartSec, 0, selectedBeatDurationSec);
+  const beatLocalPlayheadPct = (beatLocalPlayheadSec / selectedBeatDurationSec) * 100;
+
+  const bpmGridTicks = useMemo(() => {
+    if (!selectedBeat) return [];
+    const bpm = clampNum(activeProject.doc.audio.bpm || 120, 30, 300);
+    const step = 60 / bpm;
+    const out: number[] = [];
+    for (let t = 0; t <= selectedBeatDurationSec + 0.001 && out.length < 200; t += step) {
+      out.push(roundSec2(t));
+    }
+    return out;
+  }, [selectedBeat, selectedBeatDurationSec, activeProject.doc.audio.bpm]);
+
+  const wordBoundaryTicks = useMemo<number[]>(() => {
+    if (!selectedBeat) return [];
+    const collected: number[] = [];
+    const beatLevel = (selectedBeat as BeatNode & { wordTimingsSec?: number[] }).wordTimingsSec;
+    if (Array.isArray(beatLevel)) {
+      for (const t of beatLevel) {
+        if (Number.isFinite(t) && t >= 0 && t <= selectedBeatDurationSec) {
+          collected.push(roundSec2(t));
+        }
+      }
+    }
+    for (const layer of selectedBeat.layers) {
+      if (!layer.wordTimingsSec?.length) continue;
+      const baseStart = resolveLayerTimeWindow(layer, selectedBeatDurationSec).startSec;
+      for (const rel of layer.wordTimingsSec) {
+        const abs = baseStart + rel;
+        if (Number.isFinite(abs) && abs >= 0 && abs <= selectedBeatDurationSec) {
+          collected.push(roundSec2(abs));
+        }
+      }
+    }
+    return Array.from(new Set(collected)).sort((a, b) => a - b);
+  }, [selectedBeat, selectedBeatDurationSec]);
+
+  const globalLayers = activeProject.doc.globalLayers ?? [];
+
+  const beginMainScrub = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (totalSec <= 0) return;
+    e.preventDefault();
+    const targetEl = e.currentTarget;
+    try {
+      targetEl.setPointerCapture?.(e.pointerId);
+    } catch {
+      // pointer capture unsupported in test environment
+    }
+    const scrubAt = (clientX: number) => {
+      const rect = targetEl.getBoundingClientRect();
+      const width = Math.max(1, rect.width);
+      const ratio = clampNum((clientX - rect.left) / width, 0, 1);
+      seekTo(ratio * totalSec);
+    };
+    scrubAt(e.clientX);
+    const onMove = (ev: PointerEvent) => scrubAt(ev.clientX);
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      try {
+        targetEl.releasePointerCapture?.(ev.pointerId);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const beginDopeRulerScrub = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!selectedBeat) return;
+    e.preventDefault();
+    const targetEl = e.currentTarget;
+    try {
+      targetEl.setPointerCapture?.(e.pointerId);
+    } catch {
+      // ignore
+    }
+    const scrubAt = (clientX: number) => {
+      const rect = targetEl.getBoundingClientRect();
+      const width = Math.max(1, rect.width);
+      const ratio = clampNum((clientX - rect.left) / width, 0, 1);
+      seekTo(selectedBeatStartSec + ratio * selectedBeatDurationSec);
+    };
+    scrubAt(e.clientX);
+    const onMove = (ev: PointerEvent) => scrubAt(ev.clientX);
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      try {
+        targetEl.releasePointerCapture?.(ev.pointerId);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const beginLayerTimingDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    beat: BeatNode,
+    layer: StageLayer,
+    mode: 'in' | 'out' | 'slip',
+    laneEl: HTMLDivElement | null
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    selectLayer(layer.id);
+    const beatDur = Math.max(MIN_LAYER_SPAN_SEC, beat.durationSec);
+    const win = resolveLayerTimeWindow(layer, beatDur);
+    const startX = e.clientX;
+    const laneWidth = Math.max(1, laneEl?.getBoundingClientRect().width || 240);
+    const startIn = win.startSec;
+    const startOut = win.endSec;
+    const span = Math.max(MIN_LAYER_SPAN_SEC, startOut - startIn);
+    let latestIn = startIn;
+    let latestOut = startOut;
+
+    beginLayerDrag();
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dt = (dx / laneWidth) * beatDur;
+      if (mode === 'in') {
+        latestIn = roundSec2(clampNum(startIn + dt, 0, Math.max(0, startOut - MIN_LAYER_SPAN_SEC)));
+        updateLayerLive(beat.id, layer.id, { inSec: latestIn });
+      } else if (mode === 'out') {
+        latestOut = roundSec2(clampNum(startOut + dt, Math.min(beatDur, startIn + MIN_LAYER_SPAN_SEC), beatDur));
+        updateLayerLive(beat.id, layer.id, { outSec: latestOut });
+      } else {
+        latestIn = roundSec2(clampNum(startIn + dt, 0, Math.max(0, beatDur - span)));
+        latestOut = roundSec2(Math.min(beatDur, latestIn + span));
+        updateLayerLive(beat.id, layer.id, { inSec: latestIn, outSec: latestOut });
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      const label = layer.name || layer.kind;
+      const summary =
+        mode === 'in'
+          ? `Trimmed ${label} in-point to ${latestIn.toFixed(2)}s`
+          : mode === 'out'
+          ? `Trimmed ${label} out-point to ${latestOut.toFixed(2)}s`
+          : `Slipped ${label} timing to ${latestIn.toFixed(2)}s–${latestOut.toFixed(2)}s`;
+      commitLayerDrag(summary);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const beginKeyframeDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    beat: BeatNode,
+    layer: StageLayer,
+    kf: MotionKeyframe,
+    laneEl: HTMLDivElement | null
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    selectLayer(layer.id);
+    const beatDur = Math.max(MIN_LAYER_SPAN_SEC, beat.durationSec);
+    const startX = e.clientX;
+    const laneWidth = Math.max(1, laneEl?.getBoundingClientRect().width || 240);
+    const startTime = kf.timeSec;
+    let latestTime = startTime;
+
+    beginLayerDrag();
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dt = (dx / laneWidth) * beatDur;
+      latestTime = roundSec2(clampNum(startTime + dt, 0, beatDur));
+      const nextKfs = (layer.motionKeyframes ?? [])
+        .map((item) => (item.id === kf.id ? { ...item, timeSec: latestTime } : item))
+        .sort((a, b) => a.timeSec - b.timeSec);
+      updateLayerLive(beat.id, layer.id, { motionKeyframes: nextKfs });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      commitLayerDrag(`Moved ${kf.channel} keyframe on ${layer.name || layer.kind} to ${latestTime.toFixed(2)}s`);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   return (
@@ -334,22 +580,20 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
 
       {/* Interactive Scrub + Time Ruler + Multi-Track Audio Waveform & EVENTS Transient Lane */}
       <div
+        data-testid="timeline-main-scrubber"
         style={{
           position: 'relative',
           height: compact ? '20px' : '28px',
           borderRadius: 'var(--m2m-radius-sm)',
           background: 'var(--m2m-bg-inset)',
           border: '1px solid var(--m2m-border-subtle)',
-          cursor: 'pointer',
+          cursor: 'ew-resize',
           flexShrink: 0,
           overflow: 'hidden',
+          touchAction: 'none',
         }}
-        onClick={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-          seekTo(ratio * totalSec);
-        }}
-        title="Time Ruler, Audio Waveform & window.EVENTS Foley Lane — click anywhere to scrub playhead"
+        onPointerDown={beginMainScrub}
+        title="Time Ruler, Audio Waveform & window.EVENTS Foley Lane — click or drag to scrub playhead"
       >
         {/* Time Ruler Markers */}
         {!compact && totalSec > 0 && (
@@ -658,90 +902,452 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
           })}
         </div>
 
-        {/* Collapsible Selected-Beat Layer Timing & Keyframe Diamond Tracks */}
+        {/* Collapsible Selected-Beat Interactive Multi-Track Dope Sheet */}
         {showLayerTracks && !compact && selectedBeat && (
           <div
+            data-testid="timeline-dope-sheet"
+            data-channel-filter={channelFilter}
             style={{
               display: 'flex',
               flexDirection: 'column',
-              gap: '4px',
-              padding: '6px 8px',
+              gap: '6px',
+              padding: '7px 8px',
               borderRadius: 'var(--m2m-radius-sm)',
               background: 'var(--m2m-bg-inset)',
               border: '1px solid var(--m2m-border-subtle)',
             }}
           >
-            {selectedBeat.layers.map((layer) => {
-              const win = resolveLayerTimeWindow(layer, selectedBeat.durationSec);
-              const leftPct = (win.startSec / Math.max(0.1, selectedBeat.durationSec)) * 100;
-              const widthPct = Math.max(4, ((win.endSec - win.startSec) / Math.max(0.1, selectedBeat.durationSec)) * 100);
-              const isLayerSel = layer.id === selectedLayerId;
-              return (
+            {/* Dope Sheet Header: Channel Filter Pills (U/P/S/R/T) + 1x–8x Horizontal Zoom */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                <span className="m2m-mono" style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--m2m-text-muted)' }}>
+                  DOPE SHEET · B{activeSelectedIdx + 1} ({selectedBeatDurationSec.toFixed(1)}s)
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
+                  {CHANNEL_FILTER_OPTIONS.map((opt) => {
+                    const active = channelFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`dope-channel-${opt.id}`}
+                        aria-pressed={active}
+                        className="m2m-btn m2m-btn-ghost m2m-mono"
+                        style={{
+                          height: '20px',
+                          padding: '0 6px',
+                          fontSize: '9.5px',
+                          color: active ? 'var(--m2m-text-brand)' : 'var(--m2m-text-muted)',
+                          borderColor: active ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)',
+                          background: active ? 'var(--m2m-accent-soft)' : 'transparent',
+                        }}
+                        onClick={() => setChannelFilter(opt.id)}
+                        title={`Filter keyframes: ${opt.label} (${opt.shortcut})`}
+                      >
+                        {opt.shortcut} · {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <button
+                  type="button"
+                  aria-label="Zoom out dope sheet"
+                  className="m2m-btn m2m-btn-ghost"
+                  style={{ height: '20px', width: '22px', padding: 0 }}
+                  disabled={dopeZoom <= 1}
+                  onClick={() => setDopeZoom((z) => Math.max(1, z - 1))}
+                  title="Zoom out Dope Sheet"
+                >
+                  <Minus size={11} />
+                </button>
+                <span
+                  data-testid="dope-zoom-indicator"
+                  className="m2m-mono"
+                  style={{ fontSize: '10px', minWidth: '24px', textAlign: 'center', color: 'var(--m2m-text-secondary)' }}
+                >
+                  {dopeZoom}×
+                </span>
+                <button
+                  type="button"
+                  aria-label="Zoom in dope sheet"
+                  className="m2m-btn m2m-btn-ghost"
+                  style={{ height: '20px', width: '22px', padding: 0 }}
+                  disabled={dopeZoom >= 8}
+                  onClick={() => setDopeZoom((z) => Math.min(8, z + 1))}
+                  title="Zoom in Dope Sheet"
+                >
+                  <Plus size={11} />
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Zoomed Dope Sheet Canvas */}
+            <div style={{ overflowX: 'auto', width: '100%' }}>
+              <div style={{ width: `${dopeZoom * 100}%`, minWidth: '100%', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                {/* Beat-Local Ruler with BPM Beat Grid & Voiceover Word-Boundary Ticks */}
                 <div
-                  key={layer.id}
-                  onClick={() => selectLayer(layer.id)}
                   style={{
                     display: 'grid',
                     gridTemplateColumns: '120px 1fr',
                     alignItems: 'center',
                     gap: '8px',
-                    cursor: 'pointer',
-                    padding: '2px 4px',
-                    borderRadius: '4px',
-                    background: isLayerSel ? 'var(--m2m-accent-soft)' : 'transparent',
+                    padding: '0 4px',
                   }}
                 >
-                  <span
-                    className="m2m-mono"
-                    style={{
-                      fontSize: '10px',
-                      color: isLayerSel ? 'var(--m2m-text-brand)' : 'var(--m2m-text-secondary)',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {layer.name || layer.kind}
+                  <span className="m2m-mono" style={{ fontSize: '9px', color: 'var(--m2m-text-muted)' }}>
+                    {activeProject.doc.audio.bpm} BPM{wordBoundaryTicks.length > 0 ? ` · ${wordBoundaryTicks.length} words` : ''}
                   </span>
                   <div
+                    data-testid="dope-sheet-ruler"
+                    onPointerDown={beginDopeRulerScrub}
+                    title="Drag to scrub playhead across active beat (BPM beat grid & voiceover word markers)"
                     style={{
                       position: 'relative',
-                      height: '12px',
-                      borderRadius: '4px',
+                      height: '18px',
+                      borderRadius: '3px',
                       background: 'var(--m2m-bg-surface)',
+                      border: '1px solid var(--m2m-border-subtle)',
+                      cursor: 'ew-resize',
+                      overflow: 'hidden',
+                      touchAction: 'none',
                     }}
                   >
-                    <div
-                      style={{
-                        position: 'absolute',
-                        left: `${leftPct}%`,
-                        width: `${Math.min(100 - leftPct, widthPct)}%`,
-                        top: '2px',
-                        bottom: '2px',
-                        borderRadius: '3px',
-                        background: isLayerSel ? 'var(--m2m-brand)' : 'var(--m2m-border-strong)',
-                        opacity: 0.78,
-                      }}
-                    />
-                    {(layer.motionKeyframes ?? []).map((kf) => (
+                    {/* BPM Beat Grid Ticks */}
+                    {bpmGridTicks.map((t, idx) => (
                       <div
-                        key={kf.id}
-                        title={`${kf.channel} @ ${kf.timeSec.toFixed(2)}s`}
+                        key={`bpm_${idx}_${t}`}
+                        data-grid-tick="bpm"
+                        aria-hidden="true"
                         style={{
                           position: 'absolute',
-                          left: `${Math.min(99, (kf.timeSec / Math.max(0.1, selectedBeat.durationSec)) * 100)}%`,
-                          top: '2px',
-                          width: '7px',
-                          height: '7px',
-                          background: 'var(--m2m-accent)',
-                          transform: 'translateX(-50%) rotate(45deg)',
+                          left: `${Math.min(99.5, (t / selectedBeatDurationSec) * 100)}%`,
+                          top: 0,
+                          bottom: 0,
+                          width: '1px',
+                          background: idx % 4 === 0 ? 'var(--m2m-border-strong)' : 'var(--m2m-border-subtle)',
+                          opacity: idx % 4 === 0 ? 0.8 : 0.45,
+                          pointerEvents: 'none',
                         }}
                       />
                     ))}
+
+                    {/* Voiceover Word-Boundary Ticks */}
+                    {wordBoundaryTicks.map((t, idx) => (
+                      <div
+                        key={`word_${idx}_${t}`}
+                        data-grid-tick="word"
+                        title={`Word boundary @ ${t.toFixed(2)}s`}
+                        style={{
+                          position: 'absolute',
+                          left: `${Math.min(99.5, (t / selectedBeatDurationSec) * 100)}%`,
+                          bottom: 0,
+                          width: '2px',
+                          height: '7px',
+                          background: 'var(--m2m-accent-2)',
+                          pointerEvents: 'none',
+                        }}
+                      />
+                    ))}
+
+                    {/* Beat-local time labels */}
+                    <span className="m2m-mono" style={{ position: 'absolute', left: '3px', top: '1px', fontSize: '8.5px', color: 'var(--m2m-text-muted)', pointerEvents: 'none' }}>
+                      0s
+                    </span>
+                    <span className="m2m-mono" style={{ position: 'absolute', right: '3px', top: '1px', fontSize: '8.5px', color: 'var(--m2m-text-muted)', pointerEvents: 'none' }}>
+                      {selectedBeatDurationSec.toFixed(1)}s
+                    </span>
+
+                    {/* Beat-local playhead marker */}
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        left: `calc(${beatLocalPlayheadPct}% - 1px)`,
+                        top: 0,
+                        bottom: 0,
+                        width: '2px',
+                        background: 'var(--m2m-timeline-playhead)',
+                        pointerEvents: 'none',
+                      }}
+                    />
                   </div>
                 </div>
-              );
-            })}
+
+                {/* Per-Layer Interactive Timing Bars & Draggable Keyframe Diamonds */}
+                {selectedBeat.layers.map((layer) => {
+                  const win = resolveLayerTimeWindow(layer, selectedBeatDurationSec);
+                  const leftPct = (win.startSec / selectedBeatDurationSec) * 100;
+                  const widthPct = Math.max(4, ((win.endSec - win.startSec) / selectedBeatDurationSec) * 100);
+                  const isLayerSel = layer.id === selectedLayerId;
+                  const visibleKeyframes = (layer.motionKeyframes ?? []).filter((kf) =>
+                    matchesTimelineChannelFilter(kf.channel, channelFilter)
+                  );
+                  return (
+                    <div
+                      key={layer.id}
+                      onClick={() => selectLayer(layer.id)}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '120px 1fr',
+                        alignItems: 'center',
+                        gap: '8px',
+                        cursor: 'pointer',
+                        padding: '2px 4px',
+                        borderRadius: '4px',
+                        background: isLayerSel ? 'var(--m2m-accent-soft)' : 'transparent',
+                      }}
+                    >
+                      <span
+                        className="m2m-mono"
+                        style={{
+                          fontSize: '10px',
+                          color: isLayerSel ? 'var(--m2m-text-brand)' : 'var(--m2m-text-secondary)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {layer.name || layer.kind}
+                      </span>
+                      <div
+                        ref={(el) => {
+                          laneRefs.current[layer.id] = el;
+                        }}
+                        data-testid={`layer-lane-${layer.id}`}
+                        style={{
+                          position: 'relative',
+                          height: '18px',
+                          borderRadius: '4px',
+                          background: 'var(--m2m-bg-surface)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        {/* Subtle BPM gridlines inside lane */}
+                        {bpmGridTicks.map((t, idx) => (
+                          <div
+                            key={`lane_bpm_${idx}`}
+                            aria-hidden="true"
+                            style={{
+                              position: 'absolute',
+                              left: `${Math.min(99.5, (t / selectedBeatDurationSec) * 100)}%`,
+                              top: 0,
+                              bottom: 0,
+                              width: '1px',
+                              background: 'var(--m2m-border-subtle)',
+                              opacity: 0.3,
+                              pointerEvents: 'none',
+                            }}
+                          />
+                        ))}
+
+                        {/* Interactive Layer Bar (Slip body + Left/Right Trim handles) */}
+                        <div
+                          data-testid={`layer-bar-${layer.id}`}
+                          aria-label={`Slip ${layer.name || layer.kind} timing`}
+                          title={`${layer.name || layer.kind}: ${win.startSec.toFixed(2)}s – ${win.endSec.toFixed(2)}s (drag bar to slip, drag edges to trim)`}
+                          onPointerDown={(e) => beginLayerTimingDrag(e, selectedBeat, layer, 'slip', laneRefs.current[layer.id])}
+                          style={{
+                            position: 'absolute',
+                            left: `${leftPct}%`,
+                            width: `${Math.min(100 - leftPct, widthPct)}%`,
+                            top: '2px',
+                            bottom: '2px',
+                            borderRadius: '3px',
+                            background: isLayerSel ? 'var(--m2m-brand)' : 'var(--m2m-border-strong)',
+                            opacity: 0.82,
+                            cursor: 'grab',
+                            touchAction: 'none',
+                          }}
+                        >
+                          {/* Left Edge Trim Handle (inSec) */}
+                          <div
+                            data-testid={`layer-trim-in-${layer.id}`}
+                            role="slider"
+                            aria-label={`Trim ${layer.name || layer.kind} in point`}
+                            aria-valuemin={0}
+                            aria-valuemax={selectedBeatDurationSec}
+                            aria-valuenow={win.startSec}
+                            title="Drag left edge to adjust in-point"
+                            onPointerDown={(e) => beginLayerTimingDrag(e, selectedBeat, layer, 'in', laneRefs.current[layer.id])}
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: '6px',
+                              cursor: 'ew-resize',
+                              background: 'var(--m2m-accent)',
+                              borderRadius: '3px 0 0 3px',
+                            }}
+                          />
+                          {/* Right Edge Trim Handle (outSec) */}
+                          <div
+                            data-testid={`layer-trim-out-${layer.id}`}
+                            role="slider"
+                            aria-label={`Trim ${layer.name || layer.kind} out point`}
+                            aria-valuemin={0}
+                            aria-valuemax={selectedBeatDurationSec}
+                            aria-valuenow={win.endSec}
+                            title="Drag right edge to adjust out-point"
+                            onPointerDown={(e) => beginLayerTimingDrag(e, selectedBeat, layer, 'out', laneRefs.current[layer.id])}
+                            style={{
+                              position: 'absolute',
+                              right: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: '6px',
+                              cursor: 'ew-resize',
+                              background: 'var(--m2m-accent)',
+                              borderRadius: '0 3px 3px 0',
+                            }}
+                          />
+                        </div>
+
+                        {/* Draggable Keyframe Diamonds */}
+                        {visibleKeyframes.map((kf) => (
+                          <div
+                            key={kf.id}
+                            data-testid={`kf-diamond-${kf.id}`}
+                            data-kf-channel={kf.channel}
+                            data-kf-easing={kf.easing}
+                            role="slider"
+                            aria-label={`Keyframe ${kf.channel} at ${kf.timeSec.toFixed(2)}s`}
+                            aria-valuemin={0}
+                            aria-valuemax={selectedBeatDurationSec}
+                            aria-valuenow={kf.timeSec}
+                            title={`${kf.channel} @ ${kf.timeSec.toFixed(2)}s (${kf.easing}) — drag to retime`}
+                            onPointerDown={(e) => beginKeyframeDrag(e, selectedBeat, layer, kf, laneRefs.current[layer.id])}
+                            style={{
+                              position: 'absolute',
+                              left: `${Math.min(99, (kf.timeSec / selectedBeatDurationSec) * 100)}%`,
+                              top: '5px',
+                              width: '8px',
+                              height: '8px',
+                              background: kf.easing === 'easeInOut' ? 'var(--m2m-ok)' : 'var(--m2m-accent)',
+                              border: '1px solid var(--m2m-bg-surface)',
+                              transform: 'translateX(-50%) rotate(45deg)',
+                              cursor: 'ew-resize',
+                              zIndex: 2,
+                              touchAction: 'none',
+                            }}
+                          />
+                        ))}
+
+                        {/* Beat-local Playhead Line */}
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            position: 'absolute',
+                            left: `calc(${beatLocalPlayheadPct}% - 1px)`,
+                            top: 0,
+                            bottom: 0,
+                            width: '1.5px',
+                            background: 'var(--m2m-timeline-playhead)',
+                            opacity: 0.75,
+                            pointerEvents: 'none',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Dedicated Global Overlays Lane (beatRange span bars across all beats) */}
+            {globalLayers.length > 0 && (
+              <div
+                data-testid="timeline-global-overlays"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px',
+                  marginTop: '4px',
+                  paddingTop: '6px',
+                  borderTop: '1px solid var(--m2m-border-subtle)',
+                }}
+              >
+                <span className="m2m-mono" style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--m2m-text-muted)' }}>
+                  GLOBAL OVERLAYS ({globalLayers.length})
+                </span>
+                {globalLayers.map((gLayer) => {
+                  const totalBeats = Math.max(1, beats.length);
+                  const startBeat = clampNum(gLayer.beatRange?.[0] ?? 1, 1, totalBeats);
+                  const endBeat = clampNum(gLayer.beatRange?.[1] ?? totalBeats, startBeat, totalBeats);
+                  const gLeftPct = ((startBeat - 1) / totalBeats) * 100;
+                  const gWidthPct = Math.max(6, ((endBeat - startBeat + 1) / totalBeats) * 100);
+                  return (
+                    <div
+                      key={gLayer.id}
+                      data-testid={`global-layer-row-${gLayer.id}`}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '120px 1fr',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '2px 4px',
+                      }}
+                    >
+                      <span
+                        className="m2m-mono"
+                        style={{
+                          fontSize: '10px',
+                          color: 'var(--m2m-text-secondary)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {gLayer.name || gLayer.kind}
+                      </span>
+                      <div
+                        style={{
+                          position: 'relative',
+                          height: '16px',
+                          borderRadius: '4px',
+                          background: 'var(--m2m-bg-surface)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div
+                          data-testid={`global-layer-bar-${gLayer.id}`}
+                          title={`${gLayer.name || gLayer.kind} · Beats ${startBeat}–${endBeat} (${gLayer.placement})`}
+                          style={{
+                            position: 'absolute',
+                            left: `${gLeftPct}%`,
+                            width: `${Math.min(100 - gLeftPct, gWidthPct)}%`,
+                            top: '2px',
+                            bottom: '2px',
+                            borderRadius: '3px',
+                            background: 'var(--m2m-accent-soft)',
+                            border: '1px solid var(--m2m-border-accent)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            paddingLeft: '5px',
+                            fontSize: '9px',
+                            color: 'var(--m2m-text-brand)',
+                          }}
+                          className="m2m-mono"
+                        >
+                          B{startBeat}–B{endBeat}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
