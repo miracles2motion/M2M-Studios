@@ -21,6 +21,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
 
   const [tab, setTab] = useState<'library' | 'marketplace'>('library');
+  const [keepBrandColors, setKeepBrandColors] = useState(false);
   const [revision, setRevision] = useState(0);
   const [inspectSkill, setInspectSkill] = useState<TasteSkillSpec | null>(null);
 
@@ -44,7 +45,9 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
 
   const handleApplySkill = (skill: TasteSkillSpec) => {
     mutateDoc('apply_taste_skill', `Applied Taste Skill "${skill.name}"`, (doc) =>
-      applyTasteSkillToDoc(doc, skill)
+      applyTasteSkillToDoc(doc, skill, {
+        colorSource: keepBrandColors ? 'brand' : 'skill',
+      })
     );
     setRevision((r) => r + 1);
   };
@@ -150,6 +153,28 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
               Browse Marketplace ({allSkills.length})
             </button>
           </div>
+
+          {/* Color Source Toggle: Skill Colors vs Keep My Brand Colors */}
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '8px 14px',
+              borderBottom: '1px solid var(--m2m-border-subtle)',
+              background: 'var(--m2m-bg-inset)',
+              fontSize: '12px',
+              color: 'var(--m2m-text-secondary)',
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={keepBrandColors}
+              onChange={(e) => setKeepBrandColors(e.target.checked)}
+            />
+            <span>Keep my project&apos;s Brand Colors when applying a Skill</span>
+          </label>
 
           {/* Skills List */}
           <div

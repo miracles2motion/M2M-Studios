@@ -29,6 +29,7 @@ import {
 } from '../types/motionDoc';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { MarketplaceHubPane } from '../marketplace/MarketplaceHubPane';
+import { NewFilmFromSkillModal, type NewFilmFromSkillOptions } from '../marketplace/NewFilmFromSkillModal';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { applyTasteSkillToDoc, BUILTIN_TASTE_SKILLS } from '../marketplace/tasteSkillsRegistry';
 import { BrandSetupModal } from './BrandSetupModal';
@@ -56,6 +57,7 @@ export const ProjectsHub: React.FC = () => {
   const [importError, setImportError] = useState<string | null>(null);
 
   // Double-confirmation state before moving a project to Trash
+  const [pendingSkillForNewFilm, setPendingSkillForNewFilm] = useState<TasteSkillSpec | null>(null);
   const [pendingDeleteState, setPendingDeleteState] = useState<{
     project: ProjectRecord;
     step: 1 | 2;
@@ -150,10 +152,24 @@ export const ProjectsHub: React.FC = () => {
     setBrandModalState({ mode: 'claimTemplate', templateId });
   };
 
-  const handleUseTasteSkill = async (skill: TasteSkillSpec) => {
-    const created = await createBlankProject({ title: `${skill.name} Film` });
+  const handleUseTasteSkill = (skill: TasteSkillSpec) => {
+    setPendingSkillForNewFilm(skill);
+  };
+
+  const handleConfirmTasteSkillFilm = async (opts: NewFilmFromSkillOptions) => {
+    const skill = pendingSkillForNewFilm;
+    if (!skill) return;
+    setPendingSkillForNewFilm(null);
+    const created = await createBlankProject({
+      title: opts.title,
+      aspectRatio: opts.aspectRatio,
+    });
     mutateDoc('apply_taste_skill', `Applied Taste Skill "${skill.name}"`, (doc) =>
-      applyTasteSkillToDoc(doc, skill)
+      applyTasteSkillToDoc(doc, skill, {
+        colorSource: opts.colorSource,
+        customBrandKit: opts.customBrandKit,
+        aspectRatio: opts.aspectRatio,
+      })
     );
     navigate(`/studio/${created.id}`);
   };
@@ -1056,7 +1072,14 @@ export const ProjectsHub: React.FC = () => {
               padding: '20px 16px 96px',
             }}
           >
-            <MarketplaceHubPane onUseInNewFilm={(skill) => void handleUseTasteSkill(skill)} />
+            <MarketplaceHubPane onUseInNewFilm={(skill) => handleUseTasteSkill(skill)} />
+      {pendingSkillForNewFilm && (
+        <NewFilmFromSkillModal
+          skill={pendingSkillForNewFilm}
+          onCancel={() => setPendingSkillForNewFilm(null)}
+          onConfirm={(opts) => void handleConfirmTasteSkillFilm(opts)}
+        />
+      )}
           </section>
         </div>
       </div>

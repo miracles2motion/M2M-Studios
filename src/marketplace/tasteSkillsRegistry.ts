@@ -1,8 +1,10 @@
 import {
   stageLayerSchema,
+  type AspectRatio,
   type BackgroundFamily,
   type BackgroundPreset,
   type BeatStaggerMode,
+  type BrandKit,
   type CameraAnglePreset,
   type LayerEasing,
   type LayerEntrance,
@@ -2834,12 +2836,24 @@ function buildSkillGlobalLayers(
   return next;
 }
 
-export function applyTasteSkillToDoc(doc: MotionDoc, skill: TasteSkillSpec): MotionDoc {
+export interface ApplyTasteSkillOptions {
+  colorSource?: 'skill' | 'brand';
+  customBrandKit?: Partial<BrandKit>;
+  aspectRatio?: AspectRatio;
+}
+
+export function applyTasteSkillToDoc(
+  doc: MotionDoc,
+  skill: TasteSkillSpec,
+  options?: ApplyTasteSkillOptions
+): MotionDoc {
   const patch = skill.docPatch;
   const patchBg = (patch?.background ?? {}) as Partial<MotionDoc['background']>;
   const patchTypo = (patch?.typography ?? {}) as Partial<MotionDoc['typography']>;
   const patchBrand = (patch?.brandKit ?? {}) as Partial<MotionDoc['brandKit']>;
   const patchAudio = (patch?.audio ?? {}) as Partial<MotionDoc['audio']>;
+  const keepBrandColors = options?.colorSource === 'brand';
+  const userBrand = options?.customBrandKit ?? (keepBrandColors ? doc.brandKit : undefined);
 
   const requestedPreset = (patchBg.preset as string | undefined) ?? skill.backgroundPreset;
   const requestedMood = (patchBg.stageMood as string | undefined) ?? skill.stageMood;
@@ -2879,8 +2893,18 @@ export function applyTasteSkillToDoc(doc: MotionDoc, skill: TasteSkillSpec): Mot
       }))
     : doc.beats;
 
+  const effectiveAccent = keepBrandColors
+    ? (userBrand?.accent ?? doc.brandKit.accent)
+    : ((patchBrand.accent as string | undefined) ?? skill.palette.accent);
+  const effectiveSecondary = keepBrandColors
+    ? (userBrand?.secondary ?? doc.brandKit.secondary)
+    : ((patchBrand.secondary as string | undefined) ?? skill.palette.secondary);
+
   return {
     ...doc,
+    format: options?.aspectRatio
+      ? { ...doc.format, aspectRatio: options.aspectRatio }
+      : doc.format,
     tasteSkillId: skill.id,
     dimensionProfile: skill.dimensionProfile,
     renderMode: (patch?.renderMode as RenderMode | undefined) ?? doc.renderMode,
@@ -2892,19 +2916,27 @@ export function applyTasteSkillToDoc(doc: MotionDoc, skill: TasteSkillSpec): Mot
     },
     brandKit: {
       ...doc.brandKit,
-      ...patchBrand,
-      accent: (patchBrand.accent as string | undefined) ?? skill.palette.accent,
-      secondary: (patchBrand.secondary as string | undefined) ?? skill.palette.secondary,
-      inkDark: (patchBrand.inkDark as string | undefined) ?? light?.ink ?? skill.palette.ink,
-      inkLight: (patchBrand.inkLight as string | undefined) ?? dark?.ink ?? '#F8FAFC',
-      paperWarm:
-        (patchBrand.paperWarm as string | undefined) ?? light?.surface ?? skill.palette.surface,
-      stageDark: (patchBrand.stageDark as string | undefined) ?? dark?.surface ?? '#0B0D14',
+      ...(keepBrandColors ? (userBrand ?? {}) : patchBrand),
+      origin: keepBrandColors ? 'user' : (doc.brandKit.origin ?? 'template'),
+      accent: effectiveAccent,
+      secondary: effectiveSecondary,
+      inkDark: keepBrandColors
+        ? (userBrand?.inkDark ?? doc.brandKit.inkDark)
+        : ((patchBrand.inkDark as string | undefined) ?? light?.ink ?? skill.palette.ink),
+      inkLight: keepBrandColors
+        ? (userBrand?.inkLight ?? doc.brandKit.inkLight)
+        : ((patchBrand.inkLight as string | undefined) ?? dark?.ink ?? '#F8FAFC'),
+      paperWarm: keepBrandColors
+        ? (userBrand?.paperWarm ?? doc.brandKit.paperWarm)
+        : ((patchBrand.paperWarm as string | undefined) ?? light?.surface ?? skill.palette.surface),
+      stageDark: keepBrandColors
+        ? (userBrand?.stageDark ?? doc.brandKit.stageDark)
+        : ((patchBrand.stageDark as string | undefined) ?? dark?.surface ?? '#0B0D14'),
       variableModes: skill.variableModes
         ? {
             activeMode: skill.variableModes.activeMode,
-            light: { ...skill.variableModes.light },
-            dark: { ...skill.variableModes.dark },
+            light: { ...skill.variableModes.light, accent: effectiveAccent },
+            dark: { ...skill.variableModes.dark, accent: effectiveAccent },
           }
         : doc.brandKit.variableModes,
     },

@@ -372,10 +372,15 @@ export function formatActiveTasteSkillLock(doc: MotionDoc): string {
   const gridLine = skill.grid
     ? `Grid: ${skill.grid.columns}-col starts=[${skill.grid.columnStartsPct.join(', ')}]% (margin ${skill.grid.marginPct}%, gutter ${skill.grid.gutterPct}%).`
     : '';
+  const ownerBrandLine =
+    doc.brandKit.origin === 'user'
+      ? `COLOR OVERRIDE: Owner chose their own Brand Colors (accent=${doc.brandKit.accent}, secondary=${doc.brandKit.secondary}) — use the owner's brand accents instead of the Skill's default accent while keeping the Skill's grid, plates, typography, radii & Motion Signature.`
+      : '';
   return [
     `## ACTIVE TASTE SKILL LOCK: ${skill.name} (${skill.id})`,
     `Profile: ${skill.dimensionProfile} | BG: ${skill.backgroundPreset} | StageMood: ${skill.stageMood} (DO NOT replace with dark aurora/neon).`,
     `Palette: ${paletteLine}. Fonts: "${skill.fontPairing.display}" / "${skill.fontPairing.body}"${skill.fontPairing.mono ? ` / "${skill.fontPairing.mono}"` : ''}.`,
+    ownerBrandLine,
     'WCAG AA (>= 4.5:1): Never emit dark ink (#121212, #1D4ED8) on dark stages or pale ink on light stages.',
     `Motion Signature: entrance="${skill.motionSignature.entrance}", easing="${skill.motionSignature.easing}", transitionOut="${skill.motionSignature.transitionOut}", staggerStepSec=${staggerStepSec}. Follow this single Motion Signature curve; do NOT mix random bouncy entrances or transition roulette.`,
     gridLine,
