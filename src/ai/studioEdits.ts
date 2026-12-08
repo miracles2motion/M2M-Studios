@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { aspectRatioValue, beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, vectorPrimitiveSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { aspectRatioValue, beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, cardWidgetKindSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, vectorPrimitiveSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { inferMediaKindFromUrl } from '../media/mediaUrlLoader';
 import { parseAssetLibrary, resolveProjectAsset } from '../assets/projectAssetLibrary';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
@@ -165,6 +165,22 @@ function normalizeGroup3dPartDialect(rawPart: unknown, idx: number): unknown {
 export function normalizeLayerDialect(value: unknown): unknown {
   if (!isPlainObject(value)) return value;
   const layer: Record<string, any> = { ...value };
+  // Coerce numeric text / metricValue (e.g. metricValue: 3.4 -> "3.4") so a generation is never rejected for type mismatch.
+  if (typeof layer.metricValue === 'number' && Number.isFinite(layer.metricValue)) layer.metricValue = String(layer.metricValue);
+  if (typeof layer.text === 'number' && Number.isFinite(layer.text)) layer.text = String(layer.text);
+  // Default missing or unrecognized widgetKind on kind='widget' layers so we never leave an unstyled broken widget.
+  if (layer.kind === 'widget') {
+    const validWidgets = cardWidgetKindSchema.options as readonly string[];
+    const currentKind = typeof layer.widgetKind === 'string' ? layer.widgetKind.trim() : '';
+    if (!currentKind || !validWidgets.includes(currentKind)) {
+      const hint = `${String(layer.name ?? '')} ${String(layer.id ?? '')} ${String(layer.widgetTitle ?? '')}`.toLowerCase();
+      if (/countdown|deadline|timer/.test(hint)) layer.widgetKind = 'CountdownTimer';
+      else if (/toast|alert|notif/.test(hint)) layer.widgetKind = 'NotificationToast';
+      else if (/odometer|stat|counter|metric/.test(hint)) layer.widgetKind = 'OdometerStat';
+      else if (Array.isArray(layer.widgetData?.items) && layer.widgetData.items.length >= 2) layer.widgetKind = 'BentoRevealGrid';
+      else layer.widgetKind = 'FocusSpotlight';
+    }
+  }
   for (const key of ['vectorFill', 'vectorStroke', 'vectorMaskPaint']) if (key in layer) layer[key] = normalizePaintDialect(layer[key]);
   if (typeof layer.widthPct === 'number' && Number.isFinite(layer.widthPct)) layer.widthPct = clampNumber(layer.widthPct, 0.5, 96);
   if (typeof layer.x === 'number' && Number.isFinite(layer.x)) layer.x = clampNumber(layer.x, -30, 130);
@@ -339,6 +355,10 @@ const BPM_CHOICES = [97, 110, 120, 128];
 export function normalizeProjectPatchDialect(value: unknown, notes?: string[]): unknown {
   if (!isPlainObject(value)) return value;
   const patch: Record<string, any> = { ...value };
+  if (isPlainObject(patch.brand) && patch.brandKit === undefined) {
+    patch.brandKit = patch.brand;
+    delete patch.brand;
+  }
   if (isPlainObject(patch.audio) && typeof patch.audio.bpm === 'number' && Number.isFinite(patch.audio.bpm) && !BPM_CHOICES.includes(patch.audio.bpm)) {
     const requested = patch.audio.bpm;
     patch.audio = { ...patch.audio, bpm: BPM_CHOICES.reduce((best, candidate) => (Math.abs(candidate - requested) < Math.abs(best - requested) ? candidate : best), BPM_CHOICES[0]) };

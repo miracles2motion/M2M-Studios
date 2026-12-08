@@ -3,7 +3,10 @@ import { Bot, ChevronDown, ChevronRight, Clapperboard, ClipboardCheck, Eye, Film
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
-import { applyClearScreenReset, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
+import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationOnlyReply, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
+import { buildCacheBlocks, type PromptCacheBlock } from '../ai/cachePolicy';
+import { getSkillById } from '../marketplace/tasteSkillsRegistry';
+import { autoFixLowContrastText, hydrateDocSkillComponents } from '../ops/hydrateSkillComponents';
 import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildReferenceCloneDecompositionPrompt, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
 import { judgePasses, runBlindJudge, type JudgeTransport } from '../ai/designJudge';
@@ -340,11 +343,25 @@ export const AgentRailPanel: React.FC = () => {
       openUiParse: { validStatements: compiled?.telemetry.validStatements ?? 0, recoveredStatements: compiled?.telemetry.recoveredStatements ?? 0, syntaxWarnings: compiled?.telemetry.syntaxWarnings ?? [], unknownComponents: compiled?.telemetry.unknownComponents ?? [] },
       linterReactions: { autoHealed: compiled?.telemetry.autoHealed ?? [], rejectedOps: compiled?.telemetry.rejectedOps ?? [], autoRetryTriggered: retried }, error: outcome.error, execution }, g.project.id);
   };
-  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }) => {
+  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }, cacheBlocks?: PromptCacheBlock[]) => {
     const activeByok = override?.byok ?? byok;
     const activeDiscovered = override ? override.discoveredModel : discovered;
     const activeProvider = AI_PROVIDER_PRESETS.find((item) => item.id === activeByok.providerId) ?? provider;
     const available = activeDiscovered?.contextLength && activeDiscovered.contextLength > 0 ? activeDiscovered.contextLength - Math.ceil((system.length + text.length) / 3) - 512 : 24000;
+    const resolvedCacheBlocks: PromptCacheBlock[] = cacheBlocks && cacheBlocks.length > 0
+      ? cacheBlocks
+      : (() => {
+          const skillMarker = '\n\n## ACTIVE TASTE SKILL LOCK:';
+          const skillIdx = system.indexOf(skillMarker);
+          if (skillIdx >= 0) {
+            const afterSkill = system.indexOf('\n\n', skillIdx + skillMarker.length);
+            const engineDsl = system.slice(0, skillIdx);
+            const tasteSkill = afterSkill >= 0 ? system.slice(skillIdx + 2, afterSkill) : system.slice(skillIdx + 2);
+            const turnDelta = afterSkill >= 0 ? system.slice(afterSkill + 2) : '';
+            return buildCacheBlocks({ engineDsl, tasteSkill, turnDelta });
+          }
+          return buildCacheBlocks({ engineDsl: system });
+        })();
     // Streamed UI updates are throttled to a calm cadence: unthrottled, every
     // chunk re-parsed the whole accumulated reply and re-rendered the whole
     // rail, saturating the main thread on long builds (owner report:
@@ -352,7 +369,7 @@ export const AgentRailPanel: React.FC = () => {
     // live typing; commits/receipts land through apply() as before.
     let lastUiPushMs = 0;
     const uiPushDue = () => { const now = Date.now(); if (now - lastUiPushMs < 150) return false; lastUiPushMs = now; return true; };
-    const outcome: StreamOpenUIOutcome = available < 512 ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, temperature: creative ? 0.7 : 0.35, maxOutputTokens: Math.max(512, Math.min(activeDiscovered?.maxOutputTokens ?? 16384, 24000, available)), signal: g.controller.signal,
+    const outcome: StreamOpenUIOutcome = available < 512 ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, cacheBlocks: resolvedCacheBlocks, reasoningEffort: activeByok.reasoningEffort ?? 'medium', temperature: creative ? 0.7 : 0.35, maxOutputTokens: Math.max(512, Math.min(activeDiscovered?.maxOutputTokens ?? 16384, 24000, available)), signal: g.controller.signal,
     onProgress: (_ms) => { if (current(g) && uiPushDue()) setStatusLabel(`Waiting for ${activeProvider.name}…`); },
     onReasoning: (_chars) => { if (current(g) && uiPushDue()) setStatusLabel('Thinking…'); },
     onText: (text) => { if (!current(g) || !uiPushDue()) return; const parsed = parseCoDirectorStream(text); const activity = activityForStreamText(text); if (activity) setStatusLabel(activity); else if (parsed.actionKind !== 'none') setStatusLabel('Composing…'); // Live activity bar: what the stream is doing right now.
@@ -431,13 +448,20 @@ export const AgentRailPanel: React.FC = () => {
     // purge the jargon). They live in the flight log and diagnostics export;
     // the chat receipt below is one short plain sentence.
     const brief = g.project.creativeBrief;
+    const activeSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
     if (brief) doc = enforceBriefTokens(doc, brief).doc;
     if (brief) doc = applyMotionFloor(doc, brief).doc;
     if (brief) doc = applyLaunchFloor(doc, brief).doc;
     if (brief) {
-      doc = applyBackgroundFloor(doc, g.project.doc, brief).doc;
+      if (!doc.tasteSkillId) {
+        doc = applyBackgroundFloor(doc, g.project.doc, brief).doc;
+      }
       doc = dealMusicBed(doc, g.project.doc, brief).doc;
     }
+    if (activeSkill?.components?.length) {
+      doc = hydrateDocSkillComponents(doc, activeSkill.components).doc;
+    }
+    doc = autoFixLowContrastText(doc).doc;
     doc = ensureSoundPlan(doc, g.project.doc).doc;
     // The one sound fact the owner needs in plain words: narration exists but
     // the voice clips are still generating.
@@ -619,18 +643,22 @@ export const AgentRailPanel: React.FC = () => {
       for (let round = 0; round < roundBudget; round++) {
         if (!current(g)) throw new Error('Generation was cancelled.');
         const expected = blueprint?.count ?? parseRequestedBeatCount(text, mode === 'build' ? undefined : g.project.doc.beats.length);
+        const promptCacheBlocks = mode === 'storyboard'
+          ? undefined
+          : buildCoDirectorCacheBlocks({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
         const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)) })
-          : buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
+          : promptCacheBlocks!.map((b) => b.text).join('\n\n');
         // Foundation audit §4.4: continuation rounds of a chunked build carry
         // the compact committed-beats summary, not the full rail history.
         const history = g.chunkedRebuild && round > 0 ? formatCommittedBeatsSummary(g.project.doc) : formatRecentRailHistory(g.project);
         const instruction = [history, round === scopedRound ? (truncationRetried ? buildTruncationRetryPrompt(text) : buildFirstBeatInstruction(text, plannedBeatTotal, targetDurationSec ?? undefined)) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
-        let outcome = await request(g, system, instruction, image, mode !== 'conversation');
+        let outcome = await request(g, system, instruction, image, mode !== 'conversation', undefined, promptCacheBlocks);
         if (!outcome.ok && image && [400, 415, 422].includes(outcome.httpStatus ?? 0) && current(g)) {
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
           markEndpointTextOnly(byok.providerId, byok.model); image = undefined; snapshot = snapshot ? { ...snapshot, source: 'none', hash: undefined } : undefined;
-          const textSystem = buildCoDirectorSystemPrompt({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
-          outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation');
+          const textCacheBlocks = buildCoDirectorCacheBlocks({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
+          const textSystem = textCacheBlocks.map((b) => b.text).join('\n\n');
+          outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation', undefined, textCacheBlocks);
         }
         // A provider that sends nothing within the first-progress budget is retried once. Its first attempt is logged
         // with the reason, so the flight log shows both requests. Silence is not a model error, so the retry is safe.

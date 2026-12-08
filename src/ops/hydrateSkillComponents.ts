@@ -1,5 +1,7 @@
 import { stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import type { SkillComponentRecipe } from '../marketplace/tasteSkillTypes';
+import { ensureReadableTextAccent, pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
+import { resolveAccessibleStagePalette } from '../stage/stageContrast';
 
 export type ComponentRefStampLayer = Partial<StageLayer> & {
   headline?: string;
@@ -169,5 +171,60 @@ export function hydrateDocSkillComponents(
   return {
     doc: { ...doc, beats: nextBeats },
     hydratedCount,
+  };
+}
+
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+/**
+ * Post-commit WCAG AA contrast auto-fix:
+ * For any `text` or `metric` layer with an explicit hex `customColor` whose contrast ratio
+ * against its backing surface (`boxStyle.fill` if hex, otherwise the beat's stage mood hex)
+ * falls below `minRatio` (4.5:1), smoothly lifts `customColor` via `ensureReadableTextAccent`
+ * (falling back to `pickReadableInk`) so Co-Director can never commit invisible dark-on-dark
+ * or washed-out light-on-light text.
+ */
+export function autoFixLowContrastText(
+  doc: MotionDoc,
+  minRatio = 4.5
+): { doc: MotionDoc; fixedCount: number } {
+  let fixedCount = 0;
+
+  const fixLayer = (layer: StageLayer, bgBaseHex: string): StageLayer => {
+    if (layer.kind !== 'text' && layer.kind !== 'metric') return layer;
+    const rawColor = typeof layer.customColor === 'string' ? layer.customColor.trim() : '';
+    if (!rawColor || !HEX_COLOR_RE.test(rawColor)) return layer;
+
+    const rawBoxFill = typeof layer.boxStyle?.fill === 'string' ? layer.boxStyle.fill.trim() : '';
+    const surfaceHex = rawBoxFill && HEX_COLOR_RE.test(rawBoxFill) ? rawBoxFill : bgBaseHex;
+
+    if (wcagContrastRatio(rawColor, surfaceHex) >= minRatio) return layer;
+
+    let lifted = ensureReadableTextAccent(rawColor, surfaceHex, minRatio);
+    if (wcagContrastRatio(lifted, surfaceHex) < minRatio) {
+      lifted = pickReadableInk(surfaceHex);
+    }
+    fixedCount += 1;
+    return { ...layer, customColor: lifted };
+  };
+
+  const nextBeats = doc.beats.map((beat) => {
+    const bgBaseHex = resolveAccessibleStagePalette(doc, beat).bgBaseHex;
+    let beatChanged = false;
+    const nextLayers = beat.layers.map((layer) => {
+      const updated = fixLayer(layer, bgBaseHex);
+      if (updated !== layer) beatChanged = true;
+      return updated;
+    });
+    return beatChanged ? { ...beat, layers: nextLayers } : beat;
+  });
+
+  if (fixedCount === 0) {
+    return { doc, fixedCount: 0 };
+  }
+
+  return {
+    doc: { ...doc, beats: nextBeats },
+    fixedCount,
   };
 }

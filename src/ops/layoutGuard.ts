@@ -534,7 +534,7 @@ export function analyzeDesignRichness(doc: MotionDoc): DesignRichnessFacts {
   const entranceCounts = new Map<string, number>();
   for (const entrance of allEntrances) entranceCounts.set(entrance, (entranceCounts.get(entrance) ?? 0) + 1);
   const topTwoEntranceShare = [...entranceCounts.values()].sort((a, b) => b - a).slice(0, 2).reduce((sum, count) => sum + count, 0) / Math.max(1, allEntrances.length);
-  if (allEntrances.length >= 24 && topTwoEntranceShare >= 0.85) {
+  if (!doc.tasteSkillId && !doc.motionSignature && allEntrances.length >= 24 && topTwoEntranceShare >= 0.85) {
     issues.push(`Two entrances account for ${Math.round(topTwoEntranceShare * 100)}% of all layer motion — the film is stamped, not choreographed. Vary entrances by role (type, cards, artwork, chrome).`);
   }
   const componentIssues = analyzeDocComponentAlignment(doc);
