@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   Moon,
+  Play,
   Plus,
   RotateCcw,
   Sparkles,
@@ -198,6 +199,20 @@ function synthesizeComponentRecipe(
   };
 }
 
+function resolvePreviewAnimation(entrance?: string): { name: string; timing: string } {
+  const e = (entrance ?? 'slideUp').toLowerCase();
+  if (e.includes('pop') || e.includes('spring') || e.includes('bounce')) {
+    return { name: 'm2m-skill-pop', timing: 'cubic-bezier(0.22, 1.28, 0.36, 1)' };
+  }
+  if (e.includes('blur') || e.includes('word')) {
+    return { name: 'm2m-skill-blur-rise', timing: 'cubic-bezier(0.16, 1, 0.3, 1)' };
+  }
+  if (e.includes('snap') || e.includes('scale')) {
+    return { name: 'm2m-skill-snap', timing: 'cubic-bezier(0.2, 0.9, 0.25, 1)' };
+  }
+  return { name: 'm2m-skill-slide', timing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
+}
+
 export const SkillComponentPreviewCard: React.FC<{
   recipe: SkillComponentRecipe;
   surfaceBg: string;
@@ -206,6 +221,12 @@ export const SkillComponentPreviewCard: React.FC<{
   mutedInk: string;
   border: string;
   accent: string;
+  displayFont?: string;
+  monoFont?: string;
+  entrance?: string;
+  staggerDelayMs?: number;
+  replayTick?: number;
+  hardShadow?: boolean;
   compact?: boolean;
   onClick?: () => void;
 }> = ({
@@ -216,30 +237,319 @@ export const SkillComponentPreviewCard: React.FC<{
   mutedInk,
   border,
   accent,
+  displayFont = 'Inter, sans-serif',
+  monoFont = 'JetBrains Mono, ui-monospace, monospace',
+  entrance,
+  staggerDelayMs = 0,
+  replayTick = 0,
+  hardShadow = false,
   compact = false,
   onClick,
 }) => {
+  const [localReplay, setLocalReplay] = useState(0);
   const bg = recipe.previewBg ?? cardBg;
   const fg = recipe.previewInk ?? ink;
   const accentColor = recipe.previewAccent ?? accent;
   const brd = recipe.previewBorder ?? border;
   const radius = recipe.previewRadiusPx ?? 10;
+  const layer0 = recipe.layers[0];
+  const anim = resolvePreviewAnimation(
+    (typeof layer0?.entrance === 'string' ? layer0.entrance : undefined) ?? entrance
+  );
+  const animKey = `${replayTick}-${localReplay}`;
+  const cardShadow = hardShadow ? `3px 3px 0 ${ink}` : '0 4px 14px rgba(0, 0, 0, 0.14)';
+
+  const handleCardClick = () => {
+    setLocalReplay((n) => n + 1);
+    onClick?.();
+  };
+
+  const renderSpecimen = () => {
+    const sampleText =
+      (typeof layer0?.text === 'string' && layer0.text.trim()) ||
+      recipe.name;
+    const sampleMetric =
+      (typeof layer0?.metricValue === 'string' && layer0.metricValue.trim()) ||
+      '98.4%';
+    const sampleMetricLabel =
+      (typeof layer0?.metricLabel === 'string' && layer0.metricLabel.trim()) ||
+      recipe.name;
+
+    switch (recipe.category) {
+      case 'text':
+        return (
+          <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <span
+              style={{
+                fontFamily: monoFont,
+                fontSize: compact ? '8px' : '8.5px',
+                fontWeight: 700,
+                letterSpacing: '0.1em',
+                color: accentColor,
+                textTransform: 'uppercase',
+              }}
+            >
+              {recipe.slots?.[1] ?? 'KICKER'}
+            </span>
+            <div
+              style={{
+                fontFamily: displayFont,
+                fontSize: compact ? '14px' : '19px',
+                fontWeight: 900,
+                lineHeight: 1.05,
+                letterSpacing: '-0.03em',
+                color: ink,
+                textShadow: hardShadow ? `2px 2px 0 ${accentColor}` : 'none',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {sampleText}
+            </div>
+            <div style={{ width: '42%', height: '3px', background: accentColor, borderRadius: `${Math.min(radius, 4)}px` }} />
+          </div>
+        );
+
+      case 'control': {
+        const isPill = radius >= 20 || /pill|badge|tag|chip/i.test(recipe.name);
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: compact ? '5px 10px' : isPill ? '6px 14px' : '8px 16px',
+                borderRadius: isPill ? '999px' : `${Math.min(radius, 12)}px`,
+                background: bg,
+                color: fg,
+                border: `1.5px solid ${isPill ? accentColor : brd}`,
+                boxShadow: cardShadow,
+                fontFamily: displayFont,
+                fontSize: compact ? '10.5px' : '12px',
+                fontWeight: 800,
+                letterSpacing: isPill ? '0.02em' : '-0.01em',
+              }}
+            >
+              <span
+                style={{
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '999px',
+                  background: accentColor,
+                }}
+              />
+              {recipe.name.split(' ').slice(0, 2).join(' ')}
+            </span>
+          </div>
+        );
+      }
+
+      case 'callout':
+        return (
+          <div
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: compact ? '6px 8px' : '8px 11px',
+              borderRadius: `${Math.min(radius, 12)}px`,
+              background: bg,
+              color: fg,
+              border: `1px solid ${brd}`,
+              borderLeft: `4px solid ${accentColor}`,
+              boxShadow: cardShadow,
+            }}
+          >
+            <span
+              style={{
+                width: '7px',
+                height: '7px',
+                borderRadius: '999px',
+                background: accentColor,
+                flexShrink: 0,
+              }}
+            />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                style={{
+                  fontFamily: displayFont,
+                  fontSize: compact ? '10px' : '11.5px',
+                  fontWeight: 800,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {recipe.name}
+              </div>
+              {!compact && (
+                <div style={{ fontFamily: monoFont, fontSize: '9px', opacity: 0.78 }}>
+                  LIVE CALLOUT · {recipe.slots?.[0] ?? 'label'}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+
+      case 'hud':
+        return (
+          <div
+            style={{
+              width: '100%',
+              padding: compact ? '6px 8px' : '9px 12px',
+              borderRadius: `${Math.min(radius, 12)}px`,
+              background: cardBg,
+              border: `1px solid ${brd}`,
+              boxShadow: cardShadow,
+              display: 'flex',
+              alignItems: 'baseline',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <span
+              style={{
+                fontFamily: displayFont,
+                fontSize: compact ? '16px' : '22px',
+                fontWeight: 900,
+                fontVariantNumeric: 'tabular-nums',
+                color: accentColor,
+                lineHeight: 1,
+              }}
+            >
+              {sampleMetric}
+            </span>
+            <span
+              style={{
+                fontFamily: monoFont,
+                fontSize: compact ? '8px' : '9px',
+                color: mutedInk,
+                textTransform: 'uppercase',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {sampleMetricLabel}
+            </span>
+          </div>
+        );
+
+      case 'surface':
+        return (
+          <div
+            style={{
+              width: '100%',
+              padding: compact ? '7px 8px' : '9px 11px',
+              borderRadius: `${Math.min(radius, 12)}px`,
+              background: cardBg,
+              border: `1px solid ${brd}`,
+              boxShadow: cardShadow,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontFamily: monoFont, fontSize: '8.5px', fontWeight: 700, color: ink }}>
+                {recipe.name.toUpperCase().slice(0, 18)}
+              </span>
+              <span style={{ fontFamily: monoFont, fontSize: '8.5px', color: accentColor, fontWeight: 800 }}>
+                78%
+              </span>
+            </div>
+            <div style={{ width: '100%', height: '7px', borderRadius: '999px', background: surfaceBg, overflow: 'hidden', border: `1px solid ${brd}` }}>
+              <div style={{ width: '78%', height: '100%', background: accentColor, borderRadius: '999px' }} />
+            </div>
+            {!compact && (
+              <div style={{ display: 'flex', gap: '4px' }}>
+                <div style={{ flex: 2, height: '4px', borderRadius: '999px', background: accentColor, opacity: 0.7 }} />
+                <div style={{ flex: 1, height: '4px', borderRadius: '999px', background: mutedInk, opacity: 0.35 }} />
+              </div>
+            )}
+          </div>
+        );
+
+      case '3d':
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
+            <svg viewBox="0 0 140 68" width="120" height={compact ? 48 : 62}>
+              <ellipse cx="70" cy="58" rx="34" ry="6" fill={ink} opacity="0.22" />
+              <polygon points="70,8 106,24 70,40 34,24" fill={cardBg} stroke={accentColor} strokeWidth="1.8" />
+              <polygon points="34,24 70,40 70,56 34,40" fill={surfaceBg} stroke={brd} strokeWidth="1.2" />
+              <polygon points="106,24 70,40 70,56 106,40" fill={accentColor} fillOpacity="0.28" stroke={accentColor} strokeWidth="1.5" />
+            </svg>
+          </div>
+        );
+
+      case 'card':
+      default:
+        return (
+          <div
+            style={{
+              width: '100%',
+              background: bg,
+              color: fg,
+              border: `1.5px solid ${brd}`,
+              borderRadius: `${Math.min(radius, 16)}px`,
+              padding: compact ? '7px 9px' : '10px 12px',
+              boxShadow: cardShadow,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '5px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+              <span
+                style={{
+                  fontFamily: displayFont,
+                  fontSize: compact ? '10.5px' : '12px',
+                  fontWeight: 800,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {recipe.name}
+              </span>
+              <span
+                style={{
+                  fontSize: '8.5px',
+                  fontWeight: 800,
+                  padding: '1px 6px',
+                  borderRadius: `${Math.min(radius, 999)}px`,
+                  background: accentColor,
+                  color: surfaceBg,
+                  flexShrink: 0,
+                }}
+              >
+                {recipe.slots?.[0] ?? 'CARD'}
+              </span>
+            </div>
+            <div style={{ width: '82%', height: '4px', borderRadius: '2px', background: fg, opacity: 0.28 }} />
+            {!compact && (
+              <div style={{ width: '58%', height: '4px', borderRadius: '2px', background: fg, opacity: 0.16 }} />
+            )}
+          </div>
+        );
+    }
+  };
 
   return (
     <div
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onClick={onClick}
-      onKeyDown={
-        onClick
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onClick();
-              }
-            }
-          : undefined
-      }
+      role="button"
+      tabIndex={0}
+      title="Click to replay component entrance animation"
+      onClick={handleCardClick}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleCardClick();
+        }
+      }}
       data-testid={`skill-component-preview-${recipe.id}`}
       style={{
         borderRadius: 'var(--m2m-radius-md)',
@@ -248,101 +558,33 @@ export const SkillComponentPreviewCard: React.FC<{
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
-        cursor: onClick ? 'pointer' : 'default',
+        cursor: 'pointer',
       }}
     >
-      {/* Visual Artwork Canvas Preview using Skill Tokens */}
+      {/* Interactive Animated Specimen Stage */}
       <div
         style={{
           background: surfaceBg,
           padding: compact ? '10px' : '14px',
-          minHeight: compact ? '66px' : '92px',
+          minHeight: compact ? '66px' : '96px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           borderBottom: '1px solid var(--m2m-border-subtle)',
+          overflow: 'hidden',
         }}
       >
         <div
+          key={animKey}
           style={{
             width: '100%',
-            background: bg,
-            color: fg,
-            border: `1px solid ${brd}`,
-            borderRadius: `${Math.min(radius, 20)}px`,
-            padding: compact ? '7px 9px' : '10px 12px',
             display: 'flex',
-            flexDirection: 'column',
-            gap: '5px',
+            alignItems: 'center',
+            justifyContent: 'center',
+            animation: `${anim.name} 460ms ${anim.timing} ${staggerDelayMs}ms both`,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-            <span
-              style={{
-                fontSize: compact ? '10.5px' : '11.5px',
-                fontWeight: 700,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {recipe.name}
-            </span>
-            <span
-              style={{
-                width: '8px',
-                height: '8px',
-                borderRadius: '999px',
-                background: accentColor,
-                flexShrink: 0,
-              }}
-            />
-          </div>
-          {!compact && (
-            <div
-              style={{
-                fontSize: '10px',
-                color: fg,
-                opacity: 0.78,
-                lineHeight: 1.35,
-                display: '-webkit-box',
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: 'vertical',
-                overflow: 'hidden',
-              }}
-            >
-              {recipe.description}
-            </div>
-          )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-            <span
-              style={{
-                fontSize: '9px',
-                fontWeight: 700,
-                padding: '1px 6px',
-                borderRadius: '999px',
-                background: accentColor,
-                color: surfaceBg,
-                textTransform: 'uppercase',
-              }}
-            >
-              {recipe.category}
-            </span>
-            {(recipe.slots ?? []).slice(0, compact ? 1 : 3).map((slot) => (
-              <span
-                key={slot}
-                style={{
-                  fontSize: '9px',
-                  color: mutedInk,
-                  border: `1px solid ${brd}`,
-                  borderRadius: '4px',
-                  padding: '0 4px',
-                }}
-              >
-                {slot}
-              </span>
-            ))}
-          </div>
+          {renderSpecimen()}
         </div>
       </div>
 
@@ -398,6 +640,11 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
   const [isGenerating, setIsGenerating] = useState(false);
   const [draftComponent, setDraftComponent] = useState<SkillComponentRecipe | null>(null);
   const [workshopNote, setWorkshopNote] = useState<string | null>(null);
+  const [replayTick, setReplayTick] = useState(0);
+  const hardShadow =
+    skill.id === 'anime-cel-motion-poster' ||
+    skill.id === 'swiss-brutalist-grid' ||
+    skill.id === 'vox-documentary-explainer';
 
   useEffect(() => {
     setSkill(initialSkill);
@@ -581,6 +828,24 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
         padding: '16px',
       }}
     >
+      <style>{`
+        @keyframes m2m-skill-pop {
+          0% { opacity: 0; transform: translateY(10px) scale(0.92); }
+          100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes m2m-skill-slide {
+          0% { opacity: 0; transform: translateY(14px); }
+          100% { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes m2m-skill-blur-rise {
+          0% { opacity: 0; transform: translateY(12px); filter: blur(6px); }
+          100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+        }
+        @keyframes m2m-skill-snap {
+          0% { opacity: 0; transform: scale(1.08); }
+          100% { opacity: 1; transform: scale(1); }
+        }
+      `}</style>
       <div
         className="m2m-modal"
         onClick={(e) => e.stopPropagation()}
@@ -676,30 +941,40 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
               <span className="m2m-label" style={{ margin: 0 }}>
                 LIVE PALETTE & MOTION PREVIEW
               </span>
-              {skill.variableModes && (
-                <div
-                  role="group"
-                  aria-label="Preview color mode"
-                  style={{ display: 'inline-flex', gap: '4px' }}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
+                  onClick={() => setReplayTick((t) => t + 1)}
                 >
-                  <button
-                    type="button"
-                    className={`m2m-btn ${previewMode === 'light' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
-                    style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
-                    onClick={() => setPreviewMode('light')}
+                  <Play size={11} /> Replay Motion
+                </button>
+                {skill.variableModes && (
+                  <div
+                    role="group"
+                    aria-label="Preview color mode"
+                    style={{ display: 'inline-flex', gap: '4px' }}
                   >
-                    <Sun size={12} /> Light
-                  </button>
-                  <button
-                    type="button"
-                    className={`m2m-btn ${previewMode === 'dark' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
-                    style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
-                    onClick={() => setPreviewMode('dark')}
-                  >
-                    <Moon size={12} /> Dark
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      className={`m2m-btn ${previewMode === 'light' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+                      style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
+                      onClick={() => setPreviewMode('light')}
+                    >
+                      <Sun size={12} /> Light
+                    </button>
+                    <button
+                      type="button"
+                      className={`m2m-btn ${previewMode === 'dark' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+                      style={{ height: '26px', padding: '0 9px', fontSize: '11px' }}
+                      onClick={() => setPreviewMode('dark')}
+                    >
+                      <Moon size={12} /> Dark
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div
@@ -898,7 +1173,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                 gap: '10px',
               }}
             >
-              {skill.components.map((recipe) => (
+              {skill.components.map((recipe, idx) => (
                 <SkillComponentPreviewCard
                   key={recipe.id}
                   recipe={recipe}
@@ -908,6 +1183,12 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                   mutedInk={activePalette.mutedInk}
                   border={activePalette.border}
                   accent={activePalette.accent}
+                  displayFont={skill.fontPairing.display}
+                  monoFont={skill.fontPairing.mono}
+                  entrance={skill.motionSignature.entrance}
+                  staggerDelayMs={Math.min(idx * skill.motionDna.staggerCadenceMs, 480)}
+                  replayTick={replayTick}
+                  hardShadow={hardShadow}
                 />
               ))}
             </div>
