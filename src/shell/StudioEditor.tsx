@@ -444,19 +444,24 @@ export const StudioEditor: React.FC = () => {
               type="button"
               className="m2m-btn"
               style={{
-                padding: '4px 10px',
-                fontSize: '11.5px',
-                flexShrink: 0,
+                padding: '4px 9px',
+                fontSize: '11px',
+                flexShrink: 1,
+                minWidth: 0,
+                maxWidth: '148px',
+                overflow: 'hidden',
                 background: activeSkill ? 'var(--m2m-accent-soft)' : undefined,
                 borderColor: activeSkill ? 'var(--m2m-border-accent)' : undefined,
               }}
               onClick={() => setSkillPickerOpen(true)}
               aria-label="Open Taste Skill Picker"
-              title="Switch active Taste Skill without leaving Studio"
+              title={activeSkill ? `Active Taste Skill: ${activeSkill.name} (click to switch)` : 'Switch active Taste Skill without leaving Studio'}
               data-testid="studio-active-skill-pill"
             >
-              <Sparkles size={12} />
-              <span>{activeSkill ? activeSkill.name : 'Taste Skill'}</span>
+              <Sparkles size={12} style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {activeSkill ? activeSkill.name : 'Taste Skill'}
+              </span>
             </button>
 
             {proMode && qaReport && (
@@ -815,19 +820,24 @@ export const StudioEditor: React.FC = () => {
               type="button"
               className="m2m-btn"
               style={{
-                padding: '4px 10px',
-                fontSize: '11.5px',
-                flexShrink: 0,
+                padding: '4px 9px',
+                fontSize: '11px',
+                flexShrink: 1,
+                minWidth: 0,
+                maxWidth: '148px',
+                overflow: 'hidden',
                 background: activeSkill ? 'var(--m2m-accent-soft)' : undefined,
                 borderColor: activeSkill ? 'var(--m2m-border-accent)' : undefined,
               }}
               onClick={() => setSkillPickerOpen(true)}
               aria-label="Open Taste Skill Picker"
-              title="Switch active Taste Skill without leaving Studio"
+              title={activeSkill ? `Active Taste Skill: ${activeSkill.name} (click to switch)` : 'Switch active Taste Skill without leaving Studio'}
               data-testid="studio-active-skill-pill"
             >
-              <Sparkles size={12} />
-              <span>{activeSkill ? activeSkill.name : 'Taste Skill'}</span>
+              <Sparkles size={12} style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {activeSkill ? activeSkill.name : 'Taste Skill'}
+              </span>
             </button>
 
             {qaReport && (

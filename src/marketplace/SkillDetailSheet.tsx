@@ -327,15 +327,15 @@ export const SkillComponentPreviewCard: React.FC<{
   };
 
   const renderSpecimen = () => {
+    const rawText = typeof layer0?.text === 'string' ? layer0.text.trim() : '';
     const sampleText =
-      (typeof layer0?.text === 'string' && layer0.text.trim()) ||
-      recipe.name;
+      rawText && !/^\{\{[^}]+\}\}$/.test(rawText) ? rawText : recipe.name;
+    const rawMetric = typeof layer0?.metricValue === 'string' ? layer0.metricValue.trim() : '';
     const sampleMetric =
-      (typeof layer0?.metricValue === 'string' && layer0.metricValue.trim()) ||
-      '98.4%';
+      rawMetric && !/^\{\{[^}]+\}\}$/.test(rawMetric) ? rawMetric : '+142%';
+    const rawMetricLabel = typeof layer0?.metricLabel === 'string' ? layer0.metricLabel.trim() : '';
     const sampleMetricLabel =
-      (typeof layer0?.metricLabel === 'string' && layer0.metricLabel.trim()) ||
-      recipe.name;
+      rawMetricLabel && !/^\{\{[^}]+\}\}$/.test(rawMetricLabel) ? rawMetricLabel : recipe.name;
 
     switch (recipe.category) {
       case 'text':
