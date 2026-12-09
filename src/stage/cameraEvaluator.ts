@@ -180,3 +180,242 @@ export function combineCameraFrames(base: CameraMoveFrame, overlay: CameraMoveFr
     focalMul: base.focalMul * overlay.focalMul,
   };
 }
+
+/* ==========================================================================
+   Milestone B (Phase 5 item 5): OneTake C1 continuous camera splines.
+   Pure, deterministic math shared by StageViewport preview and MP4 export:
+   - `sampleCameraSpline` is a centripetal-style Catmull-Rom spline through
+     camera path points. It is C1-continuous by construction and passes exactly
+     through every control point, so beat-boundary waypoints shared between
+     adjacent paths join without velocity kinks.
+   - `damp` / `damp3` are frame-rate-independent exponential smoothing helpers
+     (lambda + dt form, no per-frame magic factors): splitting a timestep into
+     two halves yields exactly the same result as one whole step.
+   No Date.now / Math.random anywhere on these paths.
+   ========================================================================== */
+
+export interface CameraSplinePoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type CameraSplinePose = {
+  position: CameraSplinePoint;
+  lookAt: CameraSplinePoint;
+  focalMm: number;
+};
+
+function catmullRom1D(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    0.5 *
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+  );
+}
+
+/**
+ * Sample a Catmull-Rom spline through `points` at normalized `progress`.
+ * Endpoints are clamped (duplicate-end convention). Exactly hits every control
+ * point at its knot (k / (n - 1)); holds ends outside [0, 1].
+ */
+export function sampleCameraSpline(
+  points: ReadonlyArray<{ x: number; y: number; z: number }>,
+  progress: number
+): CameraSplinePoint {
+  const n = points.length;
+  if (n === 0) return { x: 0, y: 0, z: 6 };
+  if (n === 1) return { x: points[0].x, y: points[0].y, z: points[0].z };
+  const t = clamp01(progress);
+  const segs = n - 1;
+  const scaled = t * segs;
+  const i = Math.min(segs - 1, Math.floor(scaled));
+  const u = scaled - i;
+  const p0 = points[Math.max(0, i - 1)];
+  const p1 = points[i];
+  const p2 = points[i + 1];
+  const p3 = points[Math.min(n - 1, i + 2)];
+  return {
+    x: catmullRom1D(p0.x, p1.x, p2.x, p3.x, u),
+    y: catmullRom1D(p0.y, p1.y, p2.y, p3.y, u),
+    z: catmullRom1D(p0.z, p1.z, p2.z, p3.z, u),
+  };
+}
+
+/** Piecewise-linear sample of a scalar track (focal ramps) at 0..1 progress. */
+export function sampleScalarTrack(values: ReadonlyArray<number>, progress: number): number {
+  const n = values.length;
+  if (n === 0) return 0;
+  if (n === 1) return values[0];
+  const t = clamp01(progress);
+  const scaled = t * (n - 1);
+  const i = Math.min(n - 2, Math.floor(scaled));
+  const u = scaled - i;
+  return values[i] + (values[i + 1] - values[i]) * u;
+}
+
+/**
+ * Frame-rate-independent exponential smoothing: move `current` toward `target`
+ * with rate `smoothing` (1/sec) over `dtSec` seconds. Pure and deterministic.
+ */
+export function damp(current: number, target: number, smoothing: number, dtSec: number): number {
+  const lambda = Math.max(0, smoothing);
+  const dt = Math.max(0, dtSec);
+  if (!(lambda > 0) || !(dt > 0)) return current;
+  const t = 1 - Math.exp(-lambda * dt);
+  return current + (target - current) * t;
+}
+
+/** Vector form of `damp` for xyz triples (positions, lookAt targets). */
+export function damp3(
+  current: readonly [number, number, number],
+  target: readonly [number, number, number],
+  smoothing: number,
+  dtSec: number
+): [number, number, number] {
+  return [
+    damp(current[0], target[0], smoothing, dtSec),
+    damp(current[1], target[1], smoothing, dtSec),
+    damp(current[2], target[2], smoothing, dtSec),
+  ];
+}
+
+export interface CameraDampState {
+  position: [number, number, number];
+  lookAt: [number, number, number];
+  focalMm: number;
+}
+
+/** Initial damped-follow state snapped to a pose (no initial kick). */
+export function createCameraDampState(pose: CameraSplinePose): CameraDampState {
+  return {
+    position: [pose.position.x, pose.position.y, pose.position.z],
+    lookAt: [pose.lookAt.x, pose.lookAt.y, pose.lookAt.z],
+    focalMm: pose.focalMm,
+  };
+}
+
+/**
+ * Advance a damped camera-follow state toward `target`. Deterministic for a
+ * given (state, target, smoothing, dt) sequence; zero allocation surprises for
+ * per-frame Stage use. Returns a new state object.
+ */
+export function updateCameraDampState(
+  state: CameraDampState,
+  target: CameraSplinePose,
+  smoothing: number,
+  dtSec: number
+): CameraDampState {
+  return {
+    position: damp3(state.position, [target.position.x, target.position.y, target.position.z], smoothing, dtSec),
+    lookAt: damp3(state.lookAt, [target.lookAt.x, target.lookAt.y, target.lookAt.z], smoothing, dtSec),
+    focalMm: damp(state.focalMm, target.focalMm, smoothing, dtSec),
+  };
+}
+
+/**
+ * Per-beat spline pose (position + lookAt + focal over the beat). Returns null
+ * when the beat carries no spline path, so legacy docs take the untouched
+ * orbit/move path.
+ */
+export function evaluateCameraSplinePose(beat: BeatNode, localSec: number): CameraSplinePose | null {
+  const points = beat.camera.splinePoints;
+  if (!points || points.length < 2) return null;
+  const duration = Math.max(0.1, beat.durationSec);
+  const u = clamp01(localSec / duration);
+  const lookTrack = beat.camera.splineLookAt;
+  const focalTrack = beat.camera.splineFocalMm;
+  return {
+    position: sampleCameraSpline(points, u),
+    lookAt:
+      lookTrack && lookTrack.length >= 2
+        ? sampleCameraSpline(lookTrack, u)
+        : { ...(beat.camera.lookAt ?? { x: 0, y: 0, z: 0 }) },
+    focalMm:
+      focalTrack && focalTrack.length >= 2
+        ? sampleScalarTrack(focalTrack, u)
+        : beat.camera.focalLengthMm,
+  };
+}
+
+const SPLINE_PAN_GAIN = 1.1;
+const SPLINE_LOOK_GAIN = 0.5;
+const SPLINE_DOLLY_GAIN = 0.05;
+const SPLINE_PAN_CLAMP = 6;
+
+function splineFrameFromPose(pose: CameraSplinePose, start: CameraSplinePose): CameraMoveFrame {
+  const txPct = Math.max(
+    -SPLINE_PAN_CLAMP,
+    Math.min(
+      SPLINE_PAN_CLAMP,
+      (start.position.x - pose.position.x) * SPLINE_PAN_GAIN +
+        (start.lookAt.x - pose.lookAt.x) * SPLINE_LOOK_GAIN
+    )
+  );
+  const tyPct = Math.max(
+    -SPLINE_PAN_CLAMP,
+    Math.min(
+      SPLINE_PAN_CLAMP,
+      (pose.position.y - start.position.y) * SPLINE_PAN_GAIN +
+        (pose.lookAt.y - start.lookAt.y) * SPLINE_LOOK_GAIN
+    )
+  );
+  return {
+    scaleMul: Math.max(0.92, Math.min(1.2, 1 + (start.position.z - pose.position.z) * SPLINE_DOLLY_GAIN)),
+    txPct: Math.round(txPct * 1000) / 1000,
+    tyPct: Math.round(tyPct * 1000) / 1000,
+    rotYAddDeg: 0,
+    focalMul: Math.max(0.85, Math.min(1.3, pose.focalMm / Math.max(16, start.focalMm))),
+  };
+}
+
+function poseFromPath(
+  points: ReadonlyArray<{ x: number; y: number; z: number }>,
+  lookAt: ReadonlyArray<{ x: number; y: number; z: number }> | undefined,
+  focalMm: ReadonlyArray<number> | undefined,
+  fallbackFocalMm: number,
+  progress: number
+): CameraSplinePose {
+  return {
+    position: sampleCameraSpline(points, progress),
+    lookAt:
+      lookAt && lookAt.length >= 2
+        ? sampleCameraSpline(lookAt, progress)
+        : { x: 0, y: 0, z: 0 },
+    focalMm:
+      focalMm && focalMm.length >= 2 ? sampleScalarTrack(focalMm, progress) : fallbackFocalMm,
+  };
+}
+
+/**
+ * OneTake continuous-camera overlay frame for the 2D/2.5D plane. The doc-level
+ * `camera3dPath` (film time) takes priority over the per-beat spline, mirroring
+ * the 3D rig. Returns the identity frame when no spline path is authored, so
+ * legacy docs render bit-identically. Bounded and subtle; combined with
+ * `combineCameraFrames` exactly like the B2 cursor follow-zoom frame.
+ */
+export function evaluateContinuousCameraFrame(
+  doc: { beats: BeatNode[]; camera3dPath?: { points: Array<{ x: number; y: number; z: number }>; lookAt?: Array<{ x: number; y: number; z: number }>; focalMm?: number[] } },
+  beat: BeatNode,
+  localSec: number,
+  filmTimeSec: number
+): CameraMoveFrame {
+  const identity: CameraMoveFrame = { scaleMul: 1, txPct: 0, tyPct: 0, rotYAddDeg: 0, focalMul: 1 };
+  const film = doc.camera3dPath;
+  if (film?.points && film.points.length >= 2) {
+    const total = doc.beats.reduce((sum, b) => sum + Math.max(0.1, b.durationSec), 0);
+    const u = total > 0 ? clamp01(filmTimeSec / total) : 0;
+    const fallbackFocal = beat.camera.focalLengthMm;
+    const pose = poseFromPath(film.points, film.lookAt, film.focalMm, fallbackFocal, u);
+    const start = poseFromPath(film.points, film.lookAt, film.focalMm, fallbackFocal, 0);
+    return splineFrameFromPose(pose, start);
+  }
+  const pose = evaluateCameraSplinePose(beat, localSec);
+  if (!pose) return identity;
+  const start = evaluateCameraSplinePose(beat, 0) ?? pose;
+  return splineFrameFromPose(pose, start);
+}

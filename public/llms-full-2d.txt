@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.10.03 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.10.04 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.10.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -122,7 +122,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -203,6 +203,7 @@ Companion files:
 ### 1.3 `typography`
 - `archetype`: `precisionGrotesk` (sharp grotesque, default for tech) · `geometricModern` · `editorialAuthority` · `swissKinetic` · `humanistCreator` · `systemsMono`
 - `entranceMode`: `wordBlurRise` · `editorialMaskSlide` · `scaleSnapLock` · `focusPull`
+- `displayFont` / `bodyFont` (optional, opt-in): verified Google Fonts allowlist faces (66 curated motion/editorial families). Unknown or offline names fall back to the archetype stack, so Stage and export always agree and offline renders never break.
 
 The legacy beveled 3D text hero toggle is retired; imports containing it set to
 `true` are rejected.
@@ -262,6 +263,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 - Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target.
 - **Rack focus**: set `focusAnchorA` and `focusAnchorB` to two layer ids in the same beat plus `focusRackSec` (seconds) — focus travels from layer A's depth to layer B's across that window. Powerful on foreground/background pairs; use at most once per beat.
 - **Cursor follow-zoom**: `cursorFollowZoom: { enabled, amount 0–0.6 [0.18], focusRadiusPct 4–40 }` — off by default. When enabled, the camera eases toward each zoom-enabled cursor click and relaxes after ~0.9 s. Per-waypoint `zoom` overrides choreography `autoZoom`, which overrides this beat flag. Bounded and subtle by design; Stage and MP4 export evaluate the same frame.
+- **OneTake continuous spline (C1 Catmull-Rom)**: per-beat `camera.splinePoints` (2–8 `{ x, y, z }`) rides a C1 spline across the beat; optional `camera.splineLookAt` (2–8 `{ x, y, z }`) and `camera.splineFocalMm` (2–8 numbers 16–200) ride with the same progress. A doc-level `camera3dPath` film spline overrides both. Stage preview and MP4 export sample the same spline math; without any path the frame is exactly the legacy move.
 
 ---
 
@@ -298,6 +300,8 @@ Common fields (defaults in brackets):
 | `motionKeyframes` | array | §5 advanced keyframes. |
 | `motionModifiers` | array | §5 oscillators. |
 | `particleBurst` | object | `{ kind: "confetti"|"sparkle", count, startSec, durationSec, spreadPct, seed }` |
+| `textRangeAnimator` | object | Optional unified per-unit kinetic type animation (see §5): `{ preset: baselineMaskRise|trackingPull|wordStagger|charWave, unit: character|word|line, origin: leading|center|edges|randomSeeded, shape: rampUp|triangle|smooth, startPct 0–1, endPct 0–1, offsetPct −1–1, letterSpacingEm −0.2–0.5, seed }`. Explicit fields override the preset; absent = legacy entrance. |
+| `letterSpacingEm` | number −0.2–0.5 | Optional extra tracking (em) added to the archetype spacing in Stage and export; also a keyframeable `motionKeyframes` channel. |
 | `locked` | boolean | Leave false. |
 
 ### 3.1 `entrance` enum
@@ -390,7 +394,8 @@ _(`model3d` 3D assembly documentation omitted in 2D-only pack; fetch `/llms-full
 - `motionKeyframes`: `[{ id, timeSec (0–30, within beat), channel, value, easing }]`,
   channels: `x` `y` `scale` `rotationDeg` `opacity` `widthPct` `vectorTrimStart`
   `vectorTrimEnd` `vectorRepeaterCopies` `vectorStrokeWidth` `morphProgress`
-  `rot3dX` `rot3dY` `zDepth` `formationProgress`. Ids unique per layer.
+  `rot3dX` `rot3dY` `zDepth` `formationProgress` `letterSpacingEm`. Ids unique per layer.
+- **Unified text range animator (`textRangeAnimator`)**: one shared evaluator drives per-unit (`character` | `word` | `line`) `opacity`, rise, `blurPx`, `scale`, `rotationDeg` plus `letterSpacingEm` over the entrance window. Cascade order comes from `origin` (`leading` first-to-last, `center` center-out, `edges` edges-in, `randomSeeded` deterministic shuffle by `seed`); per-unit weight shape comes from `shape` (`rampUp` linear rise, `triangle` up-down wave, `smooth` eased). `startPct`/`endPct` bound the cascade window, `offsetPct` shifts it; every unit settles by the window end with defaults. Presets: `baselineMaskRise` (overflow-cropped word risers), `trackingPull` (wide-to-settled tracking pull), `wordStagger` (classic word cascade), `charWave` (character triangle wave). Applies on `wordStagger` / `wordFocusDim` / `letterWave` / `none` (and any non-cascade entrance); `typewriter`, `scrambleDecode` and `highlightSweep` keep their legacy cascades. Stage preview and MP4 export evaluate the same poses.
 - `motionModifiers`: `[{ id, kind: "oscillate"|"pulse"|"spin"|"drift"|"bounce", channel: "x"|"y"|"scale"|"rotationDeg"|"opacity", amplitude, frequencyHz, phaseDeg, seed }]`.
 - `pathMotion`: `{ pathLayerId (same beat), startSec, durationSec, startProgress, endProgress, orientToPath, easing }`.
 - Parenting: `parentLayerId` (another layer in the same beat) + `parentFollow: { rotation, scale }` — the child rides the parent's transform (rig parts use this; also handy for a label glued to a moving card). No cycles; a layer cannot parent itself.
@@ -502,7 +507,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.10.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of

@@ -43,6 +43,7 @@ function baseValue(layer: StageLayer, channel: MotionChannel): number {
     case 'rot3dY': return layer.rot3dY ?? 0;
     case 'zDepth': return layer.z ?? 0;
     case 'formationProgress': return layer.formationProgress ?? 0;
+    case 'letterSpacingEm': return layer.letterSpacingEm ?? 0;
   }
 }
 

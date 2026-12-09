@@ -41,6 +41,7 @@ import {
   type AccessibleStagePalette,
 } from '../stage/stageContrast';
 import { sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines } from '../text/styledTextMarkup';
+import { addLetterSpacingEm, evaluateTextRange, resolveTextRangeParams } from '../text/textRangeAnimator';
 import { globalLayersForBeat } from '../stage/globalLayers';
 import { clipMediaShapeCanvas, resolveMediaAspectRatio } from '../stage/mediaShapeUtils';
 import {
@@ -62,7 +63,7 @@ import { resolveFrameAsset } from '../stage/frameAssets';
 import { canvasCompositeForBlend, hexToRgba, resolveLayerShadow } from '../stage/layerEffects';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { loadExportSafeImage, loadExportSafeVideo } from '../media/mediaUrlLoader';
-import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames } from '../stage/cameraEvaluator';
+import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from '../stage/cameraEvaluator';
 import { evaluateParticles } from '../stage/particleEvaluator';
 import { resolveTextLayerColor } from '../stage/stageContrast';
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
@@ -2625,8 +2626,12 @@ export function renderMotionDocSubframeToCtx(params: {
   const camRoll = monotoneSpline(beatMidTimes, rolls, evalTimeSec);
   const camZoom = monotoneSpline(beatMidTimes, zooms, evalTimeSec);
   const camMoveFrame = combineCameraFrames(
-    evaluateCameraMove(currentBeat, localSec),
-    evaluateCursorFollowZoom(currentBeat, localSec)
+    combineCameraFrames(
+      evaluateCameraMove(currentBeat, localSec),
+      evaluateCursorFollowZoom(currentBeat, localSec)
+    ),
+    // Milestone B item 5: OneTake spline overlay (identity without a path).
+    evaluateContinuousCameraFrame(doc, currentBeat, localSec, evalTimeSec)
   );
   const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
 
@@ -2785,8 +2790,10 @@ export function renderMotionDocSubframeToCtx(params: {
         );
         const fontPx = Math.max(11, effectiveLayer.fontSizeMu * mu);
         ctx.font = `${effectiveLayer.fontWeight} ${Math.round(fontPx)}px ${stack.fontFamily}`;
+        // Milestone B item 6: keyframed extra tracking adds to the archetype spacing.
+        const keyframedTrackingEm = effectiveLayer.letterSpacingEm ?? 0;
         if ('letterSpacing' in ctx) {
-          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = stack.letterSpacing;
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = addLetterSpacingEm(stack.letterSpacing, keyframedTrackingEm);
         }
         ctx.textBaseline = 'middle';
 
@@ -2867,6 +2874,25 @@ export function renderMotionDocSubframeToCtx(params: {
             displayRaw = encodeStyledCharLines(scrambleDecodeLines(styledCharLines(displayRaw), dp, seed));
           }
 
+          // Milestone B item 6: shared range poses (Stage draws the same list).
+          const rangeParams = resolveTextRangeParams(effectiveLayer);
+          const rangeEval = rangeParams ? evaluateTextRange(displayRaw, rangeParams, tRelText, inDurText) : null;
+          // Stage renders the range path for every entrance except the early-return
+          // cascades (typewriter / scramble / highlightSweep / marquee); mirror that
+          // gate here so preview and export never diverge.
+          const useRangePath =
+            rangeEval !== null &&
+            effectiveLayer.entrance !== 'typewriter' &&
+            effectiveLayer.entrance !== 'typewriterCursor' &&
+            effectiveLayer.entrance !== 'scrambleDecode' &&
+            effectiveLayer.entrance !== 'highlightSweep';
+          if (rangeEval && 'letterSpacing' in ctx) {
+            (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = addLetterSpacingEm(
+              addLetterSpacingEm(stack.letterSpacing, keyframedTrackingEm),
+              rangeEval.letterSpacingEm
+            );
+          }
+
           const lines = wrapRichLines(ctx, displayRaw, bw);
           const lineH = fontPx * Number(stack.lineHeight) * clamp(effectiveLayer.heightScale ?? 1, 0.75, 1.65);
           const totalTextH = lines.length * lineH;
@@ -2930,7 +2956,74 @@ export function renderMotionDocSubframeToCtx(params: {
             ctx.fill();
           }
 
-          if (effectiveLayer.entrance === 'letterWave' && tRelText < inDurText) {
+          // Milestone B item 6: unified range renderer. Walks the shared token
+          // stream (author order, `/` breaks preserved) with the shared poses;
+          // Stage renders the same tokens/poses through DOM spans.
+          if (useRangePath && rangeEval) {
+            const authorLines: typeof rangeEval.tokens[] = [[]];
+            for (const tok of rangeEval.tokens) {
+              if (tok.lineBreak) authorLines.push([]);
+              else authorLines[authorLines.length - 1].push(tok);
+            }
+            for (const aLine of authorLines) {
+              const rows: typeof rangeEval.tokens[] = [[]];
+              let rowW = 0;
+              for (const tok of aLine) {
+                const isWs = /^\s+$/.test(tok.text);
+                if (isWs && rows[rows.length - 1].length === 0) continue;
+                const w = ctx.measureText(tok.text).width;
+                if (rows[rows.length - 1].length > 0 && rowW + w > bw && !isWs) {
+                  while (rows[rows.length - 1].length > 0 && /^\s+$/.test(rows[rows.length - 1][rows[rows.length - 1].length - 1].text)) {
+                    rows[rows.length - 1].pop();
+                  }
+                  rows.push([tok]);
+                  rowW = w;
+                } else {
+                  rows[rows.length - 1].push(tok);
+                  rowW += w;
+                }
+              }
+              for (const row of rows) {
+                const widths = row.map((tok) => ctx.measureText(tok.text).width);
+                const totalRowW = widths.reduce((a, b) => a + b, 0);
+                let curX =
+                  effectiveLayer.align === 'center'
+                    ? -totalRowW * 0.5
+                    : effectiveLayer.align === 'right'
+                    ? bw * 0.5 - totalRowW
+                    : -bw * 0.5;
+                row.forEach((tok, ti) => {
+                  const pose = tok.unitIndex >= 0 ? rangeEval.poses[tok.unitIndex] : undefined;
+                  const wordAlpha = pose ? pose.opacity : 1;
+                  const wordDy = pose ? pose.dyEm * fontPx : 0;
+                  ctx.save();
+                  ctx.globalAlpha *= wordAlpha;
+                  if (tok.highlight && tok.text.trim()) {
+                    const padX = Math.max(1.5, fontPx * 0.12);
+                    const pillH = fontPx * 1.08;
+                    ctx.fillStyle = passPalette.fgAccent;
+                    drawRoundedRect(ctx, curX - padX * 0.5, startY + wordDy - pillH * 0.54, Math.max(1, widths[ti] + padX), pillH, pillH * 0.2);
+                    ctx.fill();
+                  }
+                  ctx.fillStyle = tok.highlight
+                    ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
+                    : tok.accent ? passPalette.fgAccent : toneColor;
+                  ctx.fillText(tok.text, curX, startY + wordDy);
+                  if (tok.underline) {
+                    ctx.fillStyle = passPalette.fgAccent;
+                    ctx.fillRect(curX, startY + wordDy + fontPx * 0.44, widths[ti], Math.max(1.5, fontPx * 0.08));
+                  }
+                  if (tok.strikethrough) {
+                    ctx.fillStyle = toneColor;
+                    ctx.fillRect(curX, startY + wordDy, widths[ti], Math.max(1.5, fontPx * 0.08));
+                  }
+                  ctx.restore();
+                  curX += widths[ti];
+                });
+                startY += lineH;
+              }
+            }
+          } else if (effectiveLayer.entrance === 'letterWave' && tRelText < inDurText) {
             const charLines = lines.map((ln) =>
               ln.flatMap((tok) =>
                 [...tok.text].map((ch) => ({

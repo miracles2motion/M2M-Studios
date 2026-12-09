@@ -503,6 +503,36 @@ export const layerExitSchema = z.enum([
 ]);
 export type LayerExit = z.infer<typeof layerExitSchema>;
 
+/* Milestone B (Phase 5 item 6): unified kinetic-type range animator. Optional on
+   text layers; absent = legacy entrance behavior unchanged. `preset` selects a
+   curated parameter set; any explicit field overrides the preset. `unit`
+   accepts the canonical 'character' | 'word' | 'line' values (legacy aliases
+   'chars' / 'words' / 'lines' normalize to the same units in the evaluator). */
+export const textRangeUnitSchema = z.enum(['character', 'word', 'line']);
+export type TextRangeUnit = z.infer<typeof textRangeUnitSchema>;
+
+export const textRangeOriginSchema = z.enum(['leading', 'center', 'edges', 'randomSeeded']);
+export type TextRangeOrigin = z.infer<typeof textRangeOriginSchema>;
+
+export const textRangeShapeSchema = z.enum(['rampUp', 'triangle', 'smooth']);
+export type TextRangeShape = z.infer<typeof textRangeShapeSchema>;
+
+export const textRangePresetSchema = z.enum(['baselineMaskRise', 'trackingPull', 'wordStagger', 'charWave']);
+export type TextRangePreset = z.infer<typeof textRangePresetSchema>;
+
+export const textRangeAnimatorSchema = z.object({
+  startPct: z.number().min(0).max(1).optional(),
+  endPct: z.number().min(0).max(1).optional(),
+  offsetPct: z.number().min(-1).max(1).optional(),
+  unit: textRangeUnitSchema.optional(),
+  origin: textRangeOriginSchema.optional(),
+  shape: textRangeShapeSchema.optional(),
+  letterSpacingEm: z.number().min(-0.2).max(0.5).optional(),
+  seed: z.number().int().min(0).max(999999).optional(),
+  preset: textRangePresetSchema.optional(),
+});
+export type TextRangeAnimator = z.infer<typeof textRangeAnimatorSchema>;
+
 export const beatStaggerModeSchema = z.enum([
   'manual',
   'simultaneous',
@@ -656,7 +686,7 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 /* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
-export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress']);
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress', 'letterSpacingEm']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
 export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold']);
@@ -1039,6 +1069,12 @@ export const stageLayerSchema = z.object({
   // supplied measured word timestamps). Never present estimated timing as measured.
   wordTimingsSec: z.array(z.number().min(0).max(30)).max(160).optional(),
   wordTimingSource: z.enum(['estimated', 'provider']).optional(),
+  // Milestone B (Phase 5 item 6): keyframeable extra tracking (em) added on top
+  // of the archetype letter-spacing in Stage and export. Undefined = archetype.
+  letterSpacingEm: z.number().min(-0.2).max(0.5).optional(),
+  // Milestone B (Phase 5 item 6): unified per-unit kinetic type animation.
+  // Absent = legacy entrance behavior unchanged.
+  textRangeAnimator: textRangeAnimatorSchema.optional(),
   // Phase 7: deterministic seeded particle burst anchored to this layer (confetti/sparkle).
   particleBurst: z
     .object({
@@ -1385,6 +1421,15 @@ export const cameraRigSchema = z.object({
     rotYDeg: z.number().min(-24).max(24).default(0),
     easing: layerEasingSchema.default('easeInOut'),
   })).min(2).max(8).optional(),
+  // Milestone B (Phase 5 item 5): OneTake C1 spline lookAt + focal companions.
+  // Sampled with the same Catmull-Rom progress as `splinePoints` (lookAt) or
+  // piecewise-linearly (focalMm); absent = static `lookAt` / `focalLengthMm`.
+  splineLookAt: z.array(z.object({
+    x: z.number().min(-12).max(12),
+    y: z.number().min(-12).max(12),
+    z: z.number().min(-12).max(12),
+  })).min(2).max(8).optional(),
+  splineFocalMm: z.array(z.number().min(16).max(200)).min(2).max(8).optional(),
 });
 export type CameraRig = z.infer<typeof cameraRigSchema>;
 
@@ -1700,6 +1745,13 @@ export const motionDocSchema = z.object({
       y: z.number().min(-12).max(12),
       z: z.number().min(-12).max(12),
     })).min(2).max(8),
+    // Milestone B (Phase 5 item 5): film-wide spline lookAt + focal companions.
+    lookAt: z.array(z.object({
+      x: z.number().min(-12).max(12),
+      y: z.number().min(-12).max(12),
+      z: z.number().min(-12).max(12),
+    })).min(2).max(8).optional(),
+    focalMm: z.array(z.number().min(16).max(200)).min(2).max(8).optional(),
   }).optional(),
   // Phase 8: project-authored rig definitions (built-ins live in code; custom
   // rigs authored by owner/agent via defineRig persist here).
@@ -1744,6 +1796,11 @@ export const motionDocSchema = z.object({
     .object({
       archetype: typographyArchetypeSchema.default('geometricModern'),
       entranceMode: z.enum(['wordBlurRise', 'editorialMaskSlide', 'scaleSnapLock', 'focusPull']).default('wordBlurRise'),
+      // Milestone B (Phase 5 item 7, opt-in): verified Google Fonts allowlist
+      // faces. Unknown/offline names fall back to the archetype stack, so
+      // Stage and MP4 export always agree and never break offline.
+      displayFont: z.string().max(80).optional(),
+      bodyFont: z.string().max(80).optional(),
     })
     .default({}),
   audio: z

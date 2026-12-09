@@ -196,6 +196,8 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
     case 'vectorTrimEnd': layer.vectorTrimEnd = clamp(value, 0, 1); break;
     case 'vectorRepeaterCopies': layer.vectorRepeaterCopies = clamp(Math.round(value), 1, 128); break;
     case 'vectorStrokeWidth': layer.vectorStrokeWidth = clamp(value, 0, 24); break;
+    // Milestone B (Phase 5 item 6): keyframeable extra tracking (em) for kinetic type.
+    case 'letterSpacingEm': layer.letterSpacingEm = clamp(value, -0.2, 0.5); break;
     case 'morphProgress': break; // consumed by path morph below
     // Phase 9: 3D transform channels for model3d/rig layers (Stage+export parity).
     case 'rot3dX': layer.rot3dX = clamp(value, -180, 180); break;
@@ -205,7 +207,7 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
   }
 }
 
-const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress'];
+const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress', 'letterSpacingEm'];
 
 function readNumericChannel(layer: StageLayer, channel: string): number | undefined {
   switch (channel) {
@@ -225,6 +227,7 @@ function readNumericChannel(layer: StageLayer, channel: string): number | undefi
     case 'z':
     case 'zDepth': return layer.z;
     case 'formationProgress': return layer.formationProgress ?? 1;
+    case 'letterSpacingEm': return layer.letterSpacingEm ?? 0;
     default: return undefined;
   }
 }

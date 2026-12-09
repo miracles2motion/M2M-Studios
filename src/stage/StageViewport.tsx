@@ -64,7 +64,7 @@ import {
 import { evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
-import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames } from './cameraEvaluator';
+import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from './cameraEvaluator';
 import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
@@ -76,6 +76,7 @@ import {
   type AccessibleStagePalette,
 } from './stageContrast';
 import { parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
+import { addLetterSpacingEm, evaluateTextRange, resolveTextRangeParams, type TextRangeEvaluation } from '../text/textRangeAnimator';
 import { globalLayersForBeat, isGlobalOverlayLayerId } from './globalLayers';
 import { cssBackdropFilter, cssBlendMode, cssLayerFilter, resolveLayerShadow } from './layerEffects';
 import { cursorClickProgress, connectorPulsePhase, duplicatorItemAt, duplicatorPoses, resolveIconSlug, cursorChoreographyPoseAt } from './primitives';
@@ -130,6 +131,61 @@ export function styledCharStyle(kind: StyledCharKind, accent: string, foreground
     default:
       return {};
   }
+}
+
+/**
+ * Milestone B (Phase 5 item 6): render shared text-range poses as Stage spans.
+ * One animated span per unit (markup kinds preserved); whitespace and `/`
+ * breaks flow exactly like the legacy word/letter branches. Poses come from
+ * the shared evaluator, so export draws the same motion.
+ */
+export function renderTextRangeUnits(
+  rangeEval: TextRangeEvaluation,
+  palette: AccessibleStagePalette,
+  fontPx: number
+): React.ReactNode[] {
+  const lines: React.ReactNode[][] = [[]];
+  rangeEval.tokens.forEach((tok, ti) => {
+    const current = lines[lines.length - 1];
+    if (tok.lineBreak) {
+      lines.push([]);
+      return;
+    }
+    if (tok.space || tok.unitIndex < 0) {
+      current.push(<React.Fragment key={ti}>{tok.text}</React.Fragment>);
+      return;
+    }
+    const pose = rangeEval.poses[tok.unitIndex];
+    if (!pose) {
+      current.push(<React.Fragment key={ti}>{tok.text}</React.Fragment>);
+      return;
+    }
+    current.push(
+      <span
+        key={ti}
+        style={{
+          display: 'inline-block',
+          opacity: pose.opacity,
+          transform: `translateY(${(pose.dyEm * fontPx).toFixed(1)}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(2)}deg)`,
+          filter: pose.blurPx > 0.05 ? `blur(${pose.blurPx.toFixed(1)}px)` : undefined,
+          color: tok.highlight ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5) : tok.accent ? palette.fgAccent : undefined,
+          textDecoration: tok.strikethrough ? 'line-through' : tok.underline ? 'underline' : undefined,
+          textDecorationColor: tok.underline && !tok.strikethrough ? palette.fgAccent : undefined,
+          backgroundColor: tok.highlight ? palette.fgAccent : undefined,
+          borderRadius: tok.highlight ? '0.22em' : undefined,
+          padding: tok.highlight ? '0.025em 0.14em' : undefined,
+        }}
+      >
+        {tok.text}
+      </span>
+    );
+  });
+  return lines.map((line, li) => (
+    <React.Fragment key={li}>
+      {line}
+      {li < lines.length - 1 && <br />}
+    </React.Fragment>
+  ));
 }
 
 /**
@@ -639,6 +695,8 @@ export function StageLayerVisual({
         : 'display';
     const stack = resolveStageFontStack(doc.typography.archetype, roleKind, doc.brandKit.customFontName);
     const fontPx = layer.fontSizeMu * mu;
+    // Milestone B item 6: keyframed extra tracking adds to the archetype spacing.
+    const baseLetterSpacing = addLetterSpacingEm(stack.letterSpacing, layer.letterSpacingEm ?? 0);
 
     if (isEditing) {
       return (
@@ -756,7 +814,7 @@ export function StageLayerVisual({
       fontFamily: stack.fontFamily,
       fontSize: `${fontPx}px`,
       fontWeight: layer.fontWeight,
-      letterSpacing: stack.letterSpacing,
+      letterSpacing: baseLetterSpacing,
       lineHeight: Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65),
       textAlign: layer.align,
       color: resolvedBoxTextColor,
@@ -816,7 +874,18 @@ export function StageLayerVisual({
     }
 
     // 2. Word-by-Word Staggered Pop / Rise (`wordStagger`) & Focus-Dim (`wordFocusDim`)
+    // Milestone B item 6: when `textRangeAnimator` is set, the shared range
+    // evaluator drives the units (legacy cascade below is untouched otherwise).
     if (isPlaying && (layer.entrance === 'wordStagger' || layer.entrance === 'wordFocusDim')) {
+      const rangeParams = resolveTextRangeParams(layer);
+      if (rangeParams) {
+        const rangeEval = evaluateTextRange(rawText, rangeParams, tRelText, inDurText);
+        return (
+          <div style={{ ...baseTextStyle, letterSpacing: addLetterSpacingEm(baseLetterSpacing, rangeEval.letterSpacingEm) }}>
+            {renderTextRangeUnits(rangeEval, palette, fontPx)}
+          </div>
+        );
+      }
       const isFocusDim = layer.entrance === 'wordFocusDim';
       const segments = rawText.split('/').map((s) => s.trim());
       const allWords = segments.flatMap((seg) => tokenizeStyledTextLine(seg).filter((token) => !/^\s+$/.test(token.text)));
@@ -871,7 +940,17 @@ export function StageLayerVisual({
 
     // 3. Letter-by-Letter Wave Cascade (`letterWave`)
     // Characters keep their markup kind (accent / underline / highlight) while animating.
+    // Milestone B item 6: a `textRangeAnimator` field switches to the shared evaluator.
     if (isPlaying && layer.entrance === 'letterWave') {
+      const rangeParams = resolveTextRangeParams(layer);
+      if (rangeParams) {
+        const rangeEval = evaluateTextRange(rawText, rangeParams, tRelText, inDurText);
+        return (
+          <div style={{ ...baseTextStyle, letterSpacing: addLetterSpacingEm(baseLetterSpacing, rangeEval.letterSpacingEm) }}>
+            {renderTextRangeUnits(rangeEval, palette, fontPx)}
+          </div>
+        );
+      }
       if (tRelText >= inDurText) {
         return <div style={baseTextStyle}>{renderStyledTextMarkup(rawText, palette.fgAccent, palette.fgPrimary)}</div>;
       }
@@ -967,6 +1046,20 @@ export function StageLayerVisual({
       );
     }
 
+    // Milestone B item 6: standalone range animation rides on any other entrance
+    // (including `none`) when `textRangeAnimator` is set.
+    if (isPlaying) {
+      const rangeParams = resolveTextRangeParams(layer);
+      if (rangeParams) {
+        const rangeEval = evaluateTextRange(rawText, rangeParams, tRelText, inDurText);
+        return (
+          <div style={{ ...baseTextStyle, letterSpacing: addLetterSpacingEm(baseLetterSpacing, rangeEval.letterSpacingEm) }}>
+            {renderTextRangeUnits(rangeEval, palette, fontPx)}
+          </div>
+        );
+      }
+    }
+
     return (
       <div style={baseTextStyle}>
         {renderStyledTextMarkup(rawText, palette.fgAccent, palette.fgPrimary)}
@@ -974,8 +1067,7 @@ export function StageLayerVisual({
     );
   }
 
-  if (layer.kind === 'metric') {
-    if (isEditing) {
+  if (layer.kind === 'metric') {    if (isEditing) {
       return (
         <div
           style={inlinePanelStyle}
@@ -2027,9 +2119,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const camZoom = isMotionActive ? monotoneSpline(beatMidTimes, zooms, evalTimeSec) : currentBeat.camera.zoom;
   // Camera 2.0: within-beat move + lens + focus, evaluated deterministically.
   // Milestone B: cursor follow-zoom layers over the base move (shared with export).
+  // B3: the OneTake continuous spline frame layers over both (identity unless
+  // a beat- or film-level spline path is authored, so legacy docs are unchanged).
   const camMoveFrame = combineCameraFrames(
-    evaluateCameraMove(currentBeat, localSec),
-    evaluateCursorFollowZoom(currentBeat, localSec)
+    combineCameraFrames(
+      evaluateCameraMove(currentBeat, localSec),
+      evaluateCursorFollowZoom(currentBeat, localSec)
+    ),
+    evaluateContinuousCameraFrame(doc, currentBeat, localSec, evalTimeSec)
   );
   const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
   const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, Math.max(320, stageSize.w));
