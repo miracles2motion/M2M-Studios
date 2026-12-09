@@ -5,6 +5,7 @@ import {
   vectorGradientPoints,
   vectorGradientStops,
   vectorPath,
+  vectorRenderPath,
 } from './vectorScene';
 
 export const escapeSvg = (value: unknown): string =>
@@ -58,9 +59,10 @@ export function vectorSvgMarkup(
   layer: StageLayer,
   progress = 1,
   id = 'vector',
-  fallbackColor = '#FFFFFF'
+  fallbackColor = '#FFFFFF',
+  timeSec = 0
 ): string {
-  const path = vectorPath(layer);
+  const path = vectorRenderPath(layer, timeSec);
   if (!path) return '';
   const b = parseVectorViewBox(layer.vectorViewBox);
   const gradient = (paint: VectorPaint, name: string, forcedColor?: string) => {
@@ -169,10 +171,11 @@ export function paintVectorCanvas(
   width: number,
   height: number,
   progress: number,
-  fallbackColor = '#FFFFFF'
+  fallbackColor = '#FFFFFF',
+  timeSec = 0
 ): void {
   if (typeof Path2D === 'undefined') return;
-  const data = vectorPath(layer);
+  const data = vectorRenderPath(layer, timeSec);
   if (!data) return;
   const path = new Path2D(data);
   const box = parseVectorViewBox(layer.vectorViewBox);

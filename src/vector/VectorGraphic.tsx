@@ -7,10 +7,13 @@ export function VectorGraphic({
   layer,
   progress = 1,
   fallbackColor,
+  timeSec = 0,
 }: {
   layer: StageLayer;
   progress?: number;
   fallbackColor?: string;
+  /** Beat-local seconds: only `sketchBoil` modifiers read it (stepped, deterministic). */
+  timeSec?: number;
 }) {
   const id = `vector-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const box = parseVectorViewBox(layer.vectorViewBox);
@@ -28,7 +31,7 @@ export function VectorGraphic({
       }}
       role="img"
       aria-label={layer.name}
-      dangerouslySetInnerHTML={{ __html: vectorSvgMarkup(layer, progress, id, fallbackColor) }}
+      dangerouslySetInnerHTML={{ __html: vectorSvgMarkup(layer, progress, id, fallbackColor, timeSec) }}
     />
   );
 }

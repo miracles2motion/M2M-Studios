@@ -4,23 +4,52 @@ export interface StyledTextRun {
   underline: boolean;
   highlight: boolean;
   strikethrough: boolean;
+  /** Milestone B (Phase 5 item 9): native OS text-selection highlight `[[...]]`. */
+  selection: boolean;
 }
 
-const STYLED_MARKUP = /(==[^=]+==|\*[^*]+\*|~~[^~]+~~|~[^~]+~)/g;
+const STYLED_MARKUP = /(==[^=]+==|\[\[[^\]]+\]\]|\*[^*]+\*|~~[^~]+~~|~[^~]+~)/g;
 
 /** Parse one slash-delimited rich-text line while preserving ordinary text and whitespace. */
 export function parseStyledTextLine(line: string): StyledTextRun[] {
   return line.split(STYLED_MARKUP).filter(Boolean).map((part) => {
     const highlight = part.startsWith('==') && part.endsWith('==') && part.length > 4;
-    const strikethrough = !highlight && part.startsWith('~~') && part.endsWith('~~') && part.length > 4;
-    const accent = !highlight && !strikethrough && part.startsWith('*') && part.endsWith('*') && part.length > 2;
-    const underline = !highlight && !strikethrough && part.startsWith('~') && part.endsWith('~') && part.length > 2;
+    const strikethrough =
+      !highlight && part.startsWith('~~') && part.endsWith('~~') && part.length > 4;
+    const selection =
+      !highlight &&
+      !strikethrough &&
+      part.startsWith('[[') &&
+      part.endsWith(']]') &&
+      part.length > 4;
+    const accent =
+      !highlight &&
+      !strikethrough &&
+      !selection &&
+      part.startsWith('*') &&
+      part.endsWith('*') &&
+      part.length > 2;
+    const underline =
+      !highlight &&
+      !strikethrough &&
+      !selection &&
+      part.startsWith('~') &&
+      part.endsWith('~') &&
+      part.length > 2;
     return {
-      text: highlight || strikethrough ? part.slice(2, -2) : accent || underline ? part.slice(1, -1) : part,
+      text:
+        highlight || strikethrough
+          ? part.slice(2, -2)
+          : selection
+            ? part.slice(2, -2)
+            : accent || underline
+              ? part.slice(1, -1)
+              : part,
       accent,
       underline,
       highlight,
       strikethrough,
+      selection,
     };
   });
 }
@@ -28,7 +57,8 @@ export function parseStyledTextLine(line: string): StyledTextRun[] {
 /** Remove rich-text delimiters without changing the authored text. */
 export function stripStyledTextMarkup(text: string): string {
   return text.replace(STYLED_MARKUP, (part) => {
-    if (part.startsWith('==') || part.startsWith('~~')) return part.slice(2, -2);
+    if (part.startsWith('==') || part.startsWith('~~') || part.startsWith('[['))
+      return part.slice(2, -2);
     return part.slice(1, -1);
   });
 }
@@ -46,8 +76,12 @@ export function sliceStyledTextMarkup(text: string, visibleCharacters: number): 
       const shown = run.text.slice(0, remaining);
       if (!shown) continue;
       remaining -= shown.length;
-      const delimiter = run.highlight ? '==' : run.strikethrough ? '~~' : run.accent ? '*' : run.underline ? '~' : '';
-      renderedLine += delimiter ? `${delimiter}${shown}${delimiter}` : shown;
+      if (run.highlight) renderedLine += `==${shown}==`;
+      else if (run.strikethrough) renderedLine += `~~${shown}~~`;
+      else if (run.selection) renderedLine += `[[${shown}]]`;
+      else if (run.accent) renderedLine += `*${shown}*`;
+      else if (run.underline) renderedLine += `~${shown}~`;
+      else renderedLine += shown;
     }
     output.push(renderedLine);
     if (index < lines.length - 1 && remaining > 0) remaining--;
@@ -63,7 +97,7 @@ export function tokenizeStyledTextLine(line: string): StyledTextRun[] {
   );
 }
 
-export type StyledCharKind = 'plain' | 'accent' | 'underline' | 'highlight' | 'strike';
+export type StyledCharKind = 'plain' | 'accent' | 'underline' | 'highlight' | 'strike' | 'selection';
 
 export interface StyledChar {
   ch: string;
@@ -73,18 +107,35 @@ export interface StyledChar {
 /**
  * Per-character styling for animated entrances (letterWave, scrambleDecode). Each slash-delimited
  * line becomes characters tagged with the markup kind they came from, so animation keeps accents,
- * underlines and highlight pills instead of stripping the markup.
+ * underlines, highlight pills and selection boxes instead of stripping the markup.
  */
 export function styledCharLines(text: string): StyledChar[][] {
   return text.split('/').map((line) =>
     parseStyledTextLine(line.trim()).flatMap((run) => {
-      const kind: StyledCharKind = run.highlight ? 'highlight' : run.strikethrough ? 'strike' : run.accent ? 'accent' : run.underline ? 'underline' : 'plain';
+      const kind: StyledCharKind = run.highlight
+        ? 'highlight'
+        : run.strikethrough
+          ? 'strike'
+          : run.selection
+            ? 'selection'
+            : run.accent
+              ? 'accent'
+              : run.underline
+                ? 'underline'
+                : 'plain';
       return Array.from(run.text).map((ch) => ({ ch, kind }));
     })
   );
 }
 
-const MARKUP_DELIMITERS: Record<StyledCharKind, string> = { plain: '', accent: '*', underline: '~', highlight: '==', strike: '~~' };
+const MARKUP_DELIMITERS: Record<StyledCharKind, { open: string; close: string }> = {
+  plain: { open: '', close: '' },
+  accent: { open: '*', close: '*' },
+  underline: { open: '~', close: '~' },
+  highlight: { open: '==', close: '==' },
+  strike: { open: '~~', close: '~~' },
+  selection: { open: '[[', close: ']]' },
+};
 
 /**
  * Re-encode per-character lines back into rich-text markup. Runs of one kind are wrapped once, so
@@ -103,7 +154,7 @@ export function encodeStyledCharLines(lines: StyledChar[][]): string {
           i++;
         }
         const delimiter = MARKUP_DELIMITERS[kind];
-        out += delimiter && text ? `${delimiter}${text}${delimiter}` : text;
+        out += delimiter.open && text ? `${delimiter.open}${text}${delimiter.close}` : text;
       }
       return out;
     })
@@ -113,11 +164,15 @@ export function encodeStyledCharLines(lines: StyledChar[][]): string {
 /** Glyph pool for the scramble decode. Single code units only, so indices stay stable. */
 export const SCRAMBLE_GLYPHS = '01#X∆%7K9Λ§';
 
+/* Milestone B (Phase 5 item 9): native OS selection style shared by Stage and export. */
+export const SELECTION_FILL = 'rgba(37, 99, 235, 0.22)';
+export const SELECTION_EDGE = '#2563EB';
+
 /**
  * Deterministic cipher decode shared by Stage and export. Characters left of the decode front are
  * locked; the next eight show scrambled glyphs; the rest are hidden. Spaces keep their place and
- * every visible character keeps its markup kind, so accents, underlines and highlights survive
- * the animation.
+ * every visible character keeps its markup kind, so accents, underlines, highlights and
+ * selections survive the animation.
  */
 export function scrambleDecodeLines(lines: StyledChar[][], progress: number, tickSeed: number): StyledChar[][] {
   const total = lines.reduce((n, line) => n + line.length, 0);

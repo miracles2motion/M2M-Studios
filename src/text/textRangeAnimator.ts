@@ -86,6 +86,8 @@ export interface RangeUnitToken {
   underline: boolean;
   highlight: boolean;
   strikethrough: boolean;
+  /** Milestone B (Phase 5 item 9): native OS selection `[[...]]` markup. */
+  selection: boolean;
   /** True for inter-unit whitespace (never animated, never consumes a pose). */
   space: boolean;
   /** True for an explicit `/` line break marker (never consumes a pose). */
@@ -105,7 +107,7 @@ export function splitTextRangeUnits(text: string, unit: TextRangeUnit): RangeUni
   let unitIndex = 0;
   const pushUnit = (
     tokenText: string,
-    style: { accent: boolean; underline: boolean; highlight: boolean; strikethrough: boolean }
+    style: { accent: boolean; underline: boolean; highlight: boolean; strikethrough: boolean; selection: boolean }
   ): void => {
     out.push({ text: tokenText, ...style, space: false, lineBreak: false, unitIndex: unitIndex++ });
   };
@@ -116,6 +118,7 @@ export function splitTextRangeUnits(text: string, unit: TextRangeUnit): RangeUni
       underline: false,
       highlight: false,
       strikethrough: false,
+      selection: false,
       space: true,
       lineBreak: false,
       unitIndex: -1,
@@ -131,21 +134,23 @@ export function splitTextRangeUnits(text: string, unit: TextRangeUnit): RangeUni
           underline: false,
           highlight: false,
           strikethrough: false,
+          selection: false,
           space: false,
           lineBreak: true,
           unitIndex: -1,
         });
       }
-      pushUnit(line.trim(), { accent: false, underline: false, highlight: false, strikethrough: false });
+      pushUnit(line.trim(), { accent: false, underline: false, highlight: false, strikethrough: false, selection: false });
     });
     return out;
   }
   if (unit === 'character') {
-    const kindToStyle = (kind: StyledCharKind): { accent: boolean; underline: boolean; highlight: boolean; strikethrough: boolean } => ({
+    const kindToStyle = (kind: StyledCharKind): { accent: boolean; underline: boolean; highlight: boolean; strikethrough: boolean; selection: boolean } => ({
       accent: kind === 'accent',
       underline: kind === 'underline',
       highlight: kind === 'highlight',
       strikethrough: kind === 'strike',
+      selection: kind === 'selection',
     });
     styledCharLines(String(text ?? '')).forEach((chars, li) => {
       if (li > 0) {
@@ -155,6 +160,7 @@ export function splitTextRangeUnits(text: string, unit: TextRangeUnit): RangeUni
           underline: false,
           highlight: false,
           strikethrough: false,
+          selection: false,
           space: false,
           lineBreak: true,
           unitIndex: -1,
@@ -177,6 +183,7 @@ export function splitTextRangeUnits(text: string, unit: TextRangeUnit): RangeUni
         underline: false,
         highlight: false,
         strikethrough: false,
+        selection: false,
         space: false,
         lineBreak: true,
         unitIndex: -1,
@@ -190,6 +197,7 @@ export function splitTextRangeUnits(text: string, unit: TextRangeUnit): RangeUni
           underline: token.underline,
           highlight: token.highlight,
           strikethrough: token.strikethrough,
+          selection: token.selection,
         });
       }
     }

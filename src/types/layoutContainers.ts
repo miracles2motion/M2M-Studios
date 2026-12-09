@@ -15,6 +15,8 @@ import { unscaledLayerBoxPx } from './layerBoxModel';
 export type LayoutMode = 'row' | 'column' | 'stack' | 'grid';
 export type LayoutJustify = 'start' | 'center' | 'end' | 'between';
 export type LayoutAlign = 'start' | 'center' | 'end';
+/** Milestone B (Phase 5 item 10): per-axis container sizing. */
+export type LayoutAxisMode = 'fixed' | 'hug' | 'fill';
 
 export interface LayoutOptions {
   mode: LayoutMode;
@@ -32,6 +34,9 @@ export interface LayoutOptions {
   fillWidth: boolean;
   /** Optional sizing mode: 'fixed' (default) keeps container bounds; 'hug' expands to wrap children. */
   sizing?: 'fixed' | 'hug';
+  /** Per-axis sizing override. Absent (either axis) = legacy `sizing` behavior for that axis. */
+  widthMode?: LayoutAxisMode;
+  heightMode?: LayoutAxisMode;
 }
 
 export interface LayoutBox {
@@ -69,11 +74,16 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
   const placements: Record<string, LayoutPlacement> = {};
   if (items.length === 0) {
     const pad0 = Math.max(0, options.paddingPct);
+    const hugW0 = options.widthMode === 'hug' || (options.widthMode === undefined && options.sizing === 'hug');
+    const hugH0 = options.heightMode === 'hug' || (options.heightMode === undefined && options.sizing === 'hug');
     return {
       placements,
       shrunk: false,
-      computedBox: options.sizing === 'hug'
-        ? { widthPct: Math.min(96, 2 * pad0), heightPct: Math.min(96, 2 * pad0) }
+      computedBox: hugW0 || hugH0
+        ? {
+            widthPct: hugW0 ? Math.min(96, 2 * pad0) : container.widthPct,
+            heightPct: hugH0 ? Math.min(96, 2 * pad0) : container.heightPct,
+          }
         : undefined,
     };
   }
@@ -87,7 +97,38 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
 
   let containerW = container.widthPct;
   let containerH = container.heightPct;
-  if (options.sizing === 'hug') {
+  /* Milestone B (Phase 5 item 10): per-axis hug. `widthMode`/`heightMode`
+     override the legacy `sizing` flag for their own axis only; when neither
+     is set the legacy branch below runs unchanged. */
+  const hugW = options.widthMode === 'hug' || (options.widthMode === undefined && options.sizing === 'hug');
+  const hugH = options.heightMode === 'hug' || (options.heightMode === undefined && options.sizing === 'hug');
+  const fillW = options.widthMode === 'fill';
+  const fillH = options.heightMode === 'fill';
+  if (hugW || hugH || fillW || fillH) {
+    let hugBoxW = containerW;
+    let hugBoxH = containerH;
+    if (options.mode === 'row') {
+      hugBoxW = Math.min(96, sized.reduce((s, item) => s + item.w, 0) + gap * (n - 1) + 2 * pad);
+      hugBoxH = Math.min(96, Math.max(...sized.map((item) => item.h), 0) + 2 * pad);
+    } else if (options.mode === 'column') {
+      hugBoxW = Math.min(96, Math.max(...sized.map((item) => item.w), 0) + 2 * pad);
+      hugBoxH = Math.min(96, sized.reduce((s, item) => s + item.h, 0) + gap * (n - 1) + 2 * pad);
+    } else if (options.mode === 'stack') {
+      hugBoxW = Math.min(96, Math.max(...sized.map((item) => item.w), 0) + 2 * pad);
+      hugBoxH = Math.min(96, Math.max(...sized.map((item) => item.h), 0) + 2 * pad);
+    } else {
+      const cols = Math.min(6, Math.max(1, Math.round(options.columns)));
+      const rows = Math.ceil(n / cols);
+      const maxW = Math.max(...sized.map((item) => item.w), 0);
+      const maxH = Math.max(...sized.map((item) => item.h), 0);
+      hugBoxW = Math.min(96, cols * maxW + Math.max(0, cols - 1) * gap + 2 * pad);
+      hugBoxH = Math.min(96, rows * maxH + Math.max(0, rows - 1) * gap + 2 * pad);
+    }
+    if (hugW) containerW = hugBoxW;
+    else if (fillW) containerW = 96;
+    if (hugH) containerH = hugBoxH;
+    else if (fillH) containerH = 96;
+  } else if (options.sizing === 'hug') {
     if (options.mode === 'row') {
       containerW = Math.min(96, sized.reduce((s, item) => s + item.w, 0) + gap * (n - 1) + 2 * pad);
       containerH = Math.min(96, Math.max(...sized.map((item) => item.h), 0) + 2 * pad);
@@ -106,7 +147,8 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
       containerH = Math.min(96, rows * maxH + Math.max(0, rows - 1) * gap + 2 * pad);
     }
   }
-  const computedBox = options.sizing === 'hug' ? { widthPct: containerW, heightPct: containerH } : undefined;
+  const hugActive = hugW || hugH || fillW || fillH || options.sizing === 'hug';
+  const computedBox = hugActive ? { widthPct: containerW, heightPct: containerH } : undefined;
 
   const innerW = Math.max(0, containerW - 2 * pad);
   const innerH = Math.max(0, containerH - 2 * pad);

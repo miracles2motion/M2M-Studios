@@ -5,6 +5,8 @@ import {
   type VectorPaint,
 } from '../types/motionDoc';
 import { parseVectorViewBox, roughenVectorPath, transformVectorPath, vectorPrimitiveToPath } from './pathEditing';
+import { applyVectorModifiers } from './vectorModifiers';
+import { resolveGradientStops as resolveOklabStops } from './oklab';
 
 const roughPathCache = new Map<string, string>();
 
@@ -40,6 +42,19 @@ export function vectorPath(layer: StageLayer): string {
   if (roughPathCache.size >= 256) roughPathCache.delete(roughPathCache.keys().next().value!);
   roughPathCache.set(key, roughened);
   return roughened;
+}
+
+/**
+ * Milestone B (Phase 5 item 10): render-time path with the non-destructive
+ * `vectorModifiers[]` stack applied. The authored base (`vectorPathData` /
+ * primitive params) is never mutated; node editing keeps reading the base via
+ * `vectorPath()`. Time only affects `sketchBoil` (stepped, deterministic).
+ */
+export function vectorRenderPath(layer: StageLayer, timeSec = 0): string {
+  const base = vectorPath(layer);
+  const mods = layer.vectorModifiers ?? [];
+  if (!base || mods.every((mod) => mod.enabled === false)) return base;
+  return applyVectorModifiers(base, layer, layer.vectorViewBox, timeSec);
 }
 
 export function vectorProperties(layer: StageLayer): Partial<StageLayer> {
@@ -157,12 +172,17 @@ export function vectorPathInLayer(source: StageLayer, target: StageLayer, doc: M
 export function vectorGradientStops(
   paint: VectorPaint
 ): Array<{ offset: number; color: string; opacity: number }> {
-  return paint.stops && paint.stops.length >= 2
-    ? [...paint.stops].sort((a, b) => a.offset - b.offset)
-    : [
-        { offset: 0, color: paint.color, opacity: 1 },
-        { offset: 1, color: paint.secondaryColor || paint.color, opacity: 1 },
-      ];
+  const base =
+    paint.stops && paint.stops.length >= 2
+      ? [...paint.stops].sort((a, b) => a.offset - b.offset)
+      : [
+          { offset: 0, color: paint.color, opacity: 1 },
+          { offset: 1, color: paint.secondaryColor || paint.color, opacity: 1 },
+        ];
+  /* Milestone B (Phase 5 item 10): `oklab` interpolates perceptually and
+     materializes sRGB stops; `srgb` (default) returns stops unchanged. */
+  if ((paint.colorSpace ?? 'srgb') !== 'oklab') return base;
+  return resolveOklabStops(base, 'oklab');
 }
 
 export function vectorGradientPoints(

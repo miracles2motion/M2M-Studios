@@ -40,7 +40,7 @@ import {
   resolveHighlightMarker,
   type AccessibleStagePalette,
 } from '../stage/stageContrast';
-import { sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines } from '../text/styledTextMarkup';
+import { sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines, SELECTION_EDGE, SELECTION_FILL } from '../text/styledTextMarkup';
 import { addLetterSpacingEm, evaluateTextRange, resolveTextRangeParams } from '../text/textRangeAnimator';
 import { globalLayersForBeat } from '../stage/globalLayers';
 import { clipMediaShapeCanvas, resolveMediaAspectRatio } from '../stage/mediaShapeUtils';
@@ -59,6 +59,7 @@ import {
   tabIndicatorState,
 } from '../stage/widgets/chartModel';
 import { connectorPulsePhase, cursorClickProgress, cursorChoreographyPoseAt, duplicatorItemAt, duplicatorPoses, resolveIconSlug } from '../stage/primitives';
+import { paintFrameDecorationCanvas, paintRevealEffectCanvas } from '../stage/revealOverlayPaint';
 import { resolveFrameAsset } from '../stage/frameAssets';
 import { canvasCompositeForBlend, hexToRgba, resolveLayerShadow } from '../stage/layerEffects';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
@@ -898,6 +899,32 @@ interface RichWordToken {
   underline: boolean;
   highlight: boolean;
   strikethrough: boolean;
+  /** Milestone B (Phase 5 item 9): native OS selection `[[...]]`. */
+  selection: boolean;
+}
+
+/**
+ * Milestone B (Phase 5 item 9): native OS selection box shared by every text
+ * branch (marquee, range units, letterWave, word cascade). Fill +
+ * accent edge handles; callers paint it before the glyph fill so text stays
+ * legible (Stage uses the same fill/edge colors via SELECTION_* consts).
+ */
+function paintSelectionBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  yCenter: number,
+  w: number,
+  fontPx: number
+): void {
+  if (w <= 0) return;
+  const h = fontPx * 1.08;
+  const top = yCenter - h * 0.54;
+  ctx.fillStyle = SELECTION_FILL;
+  ctx.fillRect(x, top, Math.max(1, w), h);
+  ctx.fillStyle = SELECTION_EDGE;
+  const handleW = Math.max(1.5, fontPx * 0.09);
+  ctx.fillRect(x, top, handleW, h);
+  ctx.fillRect(x + Math.max(1, w) - handleW, top, handleW, h);
 }
 
 function tokenizeStyledLine(line: string): RichWordToken[] {
@@ -940,7 +967,7 @@ function wrapRichLines(
     }
   }
 
-  return wrapped.length > 0 ? wrapped : [[{ text: rawText, accent: false, underline: false, highlight: false, strikethrough: false }]];
+  return wrapped.length > 0 ? wrapped : [[{ text: rawText, accent: false, underline: false, highlight: false, strikethrough: false, selection: false }]];
 }
 
 /**
@@ -1712,6 +1739,92 @@ function paintWidgetLayerCanvas(
           ctx.textAlign = 'left';
         }
         return totalFrameH;
+      }
+
+      case 'ComposerPromptCard': {
+        /* Parity with the Stage card: thread bubbles + composer input row with
+           attachment slot and ↑ action. Height is intrinsic (hug). */
+        const thread = items.slice(0, 4);
+        const bubbleFontPx = Math.round(baseFontPx * 0.78);
+        const rowGap = mu * 1.1 * hMul;
+        ctx.font = `500 ${bubbleFontPx}px ${bodyFont}`;
+        const bubbleHs = thread.map((msg) => {
+          const lines = wrapPlainLines(ctx, msg, innerW * 0.88 - mu * 2.4, 3);
+          return mu * 1.6 + lines.length * bubbleFontPx * 1.32;
+        });
+        const inputFontPx = Math.round(baseFontPx * 0.8);
+        ctx.font = `500 ${inputFontPx}px ${bodyFont}`;
+        const promptLines = wrapPlainLines(ctx, primaryText || '', innerW - mu * 11, 4);
+        const inputH = Math.max(mu * 4.4 * hMul, mu * 1.8 + promptLines.length * inputFontPx * 1.35);
+        const totalH =
+          bubbleHs.reduce((a, b) => a + b, 0) +
+          Math.max(0, thread.length - 1) * mu * 0.55 +
+          (thread.length > 0 ? rowGap : 0) +
+          inputH;
+        if (paint) {
+          let cy = y;
+          ctx.textBaseline = 'top';
+          thread.forEach((msg, idx) => {
+            const h = bubbleHs[idx];
+            const mine = idx % 2 === 1;
+            ctx.font = `500 ${bubbleFontPx}px ${bodyFont}`;
+            const lines = wrapPlainLines(ctx, msg, innerW * 0.88 - mu * 2.4, 3);
+            const bwBubble = Math.min(
+              innerW * 0.88,
+              Math.max(...lines.map((ln) => ctx.measureText(ln).width)) + mu * 2.4
+            );
+            const bx = mine ? startX + innerW - bwBubble : startX;
+            ctx.fillStyle = mine ? `${accent}26` : trackBg;
+            drawRoundedRect(ctx, bx, cy, bwBubble, h, mu * 1.2);
+            ctx.fill();
+            ctx.fillStyle = palette.fgPrimary;
+            ctx.textAlign = 'left';
+            lines.forEach((ln, li) => {
+              ctx.fillText(ln, bx + mu * 1.2, cy + mu * 0.8 + li * bubbleFontPx * 1.32);
+            });
+            cy += h + mu * 0.55;
+          });
+          if (thread.length > 0) cy += rowGap - mu * 0.55;
+          const thumbS = Math.min(mu * 4.4 * hMul, inputH);
+          ctx.fillStyle = trackBg;
+          drawRoundedRect(ctx, startX, cy, thumbS, thumbS, mu * 1.0);
+          ctx.fill();
+          ctx.strokeStyle = palette.cardBorder;
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([3, 2]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = palette.fgSecondary;
+          ctx.font = `700 ${Math.round(baseFontPx * 0.9)}px ${bodyFont}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('+', startX + thumbS * 0.5, cy + thumbS * 0.52);
+          const inputX = startX + thumbS + mu * 0.9;
+          const actionS = mu * 3.4 * hMul;
+          const inputW = Math.max(mu * 6, innerW - thumbS - mu * 0.9 - actionS - mu * 0.9);
+          ctx.fillStyle = trackBg;
+          drawRoundedRect(ctx, inputX, cy, inputW, inputH, mu * 1.4);
+          ctx.fill();
+          ctx.fillStyle = palette.fgPrimary;
+          ctx.font = `500 ${inputFontPx}px ${bodyFont}`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          promptLines.forEach((ln, li) => {
+            ctx.fillText(ln, inputX + mu * 1.2, cy + mu * 0.9 + li * inputFontPx * 1.35);
+          });
+          const ax = inputX + inputW + mu * 0.9;
+          ctx.fillStyle = accent;
+          ctx.beginPath();
+          ctx.arc(ax + actionS * 0.5, cy + inputH - actionS * 0.5, actionS * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `800 ${Math.round(baseFontPx * 0.85)}px ${bodyFont}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(secondaryText || '↑', ax + actionS * 0.5, cy + inputH - actionS * 0.5 + 1);
+          ctx.textAlign = 'left';
+        }
+        return totalH;
       }
 
       case 'TimelineKeyframes': {
@@ -2833,6 +2946,7 @@ export function renderMotionDocSubframeToCtx(params: {
                     drawRoundedRect(ctx, xPos - padX * 0.5, -pillH * 0.54, Math.max(1, tw + padX), pillH, pillH * 0.2);
                     ctx.fill();
                   }
+                  if (tok.selection && tok.text.trim()) paintSelectionBox(ctx, xPos, 0, tw, fontPx);
                   ctx.fillStyle = tok.highlight
                     ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                     : tok.accent ? passPalette.fgAccent : toneColor;
@@ -3005,6 +3119,7 @@ export function renderMotionDocSubframeToCtx(params: {
                     drawRoundedRect(ctx, curX - padX * 0.5, startY + wordDy - pillH * 0.54, Math.max(1, widths[ti] + padX), pillH, pillH * 0.2);
                     ctx.fill();
                   }
+                  if (tok.selection && tok.text.trim()) paintSelectionBox(ctx, curX, startY + wordDy, widths[ti], fontPx);
                   ctx.fillStyle = tok.highlight
                     ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                     : tok.accent ? passPalette.fgAccent : toneColor;
@@ -3032,6 +3147,7 @@ export function renderMotionDocSubframeToCtx(params: {
                   underline: tok.underline,
                   highlight: tok.highlight,
                   strikethrough: tok.strikethrough,
+                  selection: tok.selection,
                 }))
               )
             );
@@ -3067,6 +3183,7 @@ export function renderMotionDocSubframeToCtx(params: {
                   ctx.fillStyle = passPalette.fgAccent;
                   ctx.fillRect(cxGlyph, startY + dyGlyph - pillH * 0.54, chW + 0.5, pillH);
                 }
+                if (c.selection && c.ch.trim()) paintSelectionBox(ctx, cxGlyph, startY + dyGlyph, chW + 0.5, fontPx);
                 ctx.fillStyle = c.highlight
                   ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                   : c.accent ? passPalette.fgAccent : toneColor;
@@ -3139,6 +3256,7 @@ export function renderMotionDocSubframeToCtx(params: {
                   );
                   ctx.fill();
                 }
+                if (tok.selection && tok.text.trim()) paintSelectionBox(ctx, curX, startY + wordDy, lineWidths[ti], fontPx);
                 ctx.fillStyle = tok.highlight
                   ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                   : tok.accent ? passPalette.fgAccent : toneColor;
@@ -3246,7 +3364,7 @@ export function renderMotionDocSubframeToCtx(params: {
         const vectorAspect = vectorViewBox.length === 4 && vectorViewBox.every(Number.isFinite) && vectorViewBox[2] > 0 && vectorViewBox[3] > 0
           ? vectorViewBox[3] / vectorViewBox[2]
           : 1;
-        paintVectorCanvas(ctx, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, passLocalProgress, passPalette.fgAccent);
+        paintVectorCanvas(ctx, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, passLocalProgress, passPalette.fgAccent, passLocalSec);
       } else if (effectiveLayer.kind === 'logo') {
         const url = effectiveLayer.logoDataUrl || passDoc.brandKit.customLogoDataUrl;
         const img = url ? loadedImages.get(url) : undefined;
@@ -3607,6 +3725,23 @@ export function renderMotionDocSubframeToCtx(params: {
             ctx.stroke();
           }
         }
+      }
+
+      /* Milestone B (Phase 5 item 9): frame decoration + reveal overlays share
+         the Stage geometry helpers, so export matches preview. */
+      if ((effectiveLayer.frameDecoration ?? 'none') !== 'none') {
+        paintFrameDecorationCanvas(ctx, effectiveLayer.frameDecoration ?? 'none', bw, bh);
+      }
+      if ((effectiveLayer.revealEffect ?? 'none') !== 'none') {
+        paintRevealEffectCanvas(
+          ctx,
+          effectiveLayer.revealEffect ?? 'none',
+          effectiveLayer.id,
+          effectiveLayer.revealSeed ?? 1,
+          bw,
+          bh,
+          passLocalProgress
+        );
       }
 
       ctx.restore();

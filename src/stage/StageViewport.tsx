@@ -75,7 +75,7 @@ import {
   resolveHighlightMarker,
   type AccessibleStagePalette,
 } from './stageContrast';
-import { parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
+import { parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, SELECTION_EDGE, SELECTION_FILL, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
 import { addLetterSpacingEm, evaluateTextRange, resolveTextRangeParams, type TextRangeEvaluation } from '../text/textRangeAnimator';
 import { globalLayersForBeat, isGlobalOverlayLayerId } from './globalLayers';
 import { cssBackdropFilter, cssBlendMode, cssLayerFilter, resolveLayerShadow } from './layerEffects';
@@ -100,6 +100,9 @@ import {
   MotionWidgetCard,
   WIDGET_FIELD_CONFIG,
 } from './widgets/MotionWidgets';
+import { FrameDecorationOverlay, RevealEffectOverlay } from './RevealOverlay';
+import { computeSmartSnap, type GuideDistance, type GuideLine } from './smartGuides';
+import { estimateLayoutHeightPct } from '../types/layoutContainers';
 import { resolveAudioLevelForLayer } from '../audio/audioReactiveLevels';
 
 interface StageViewportProps {
@@ -113,6 +116,8 @@ export function styledCharStyle(kind: StyledCharKind, accent: string, foreground
   switch (kind) {
     case 'highlight':
       return { color: ensureMinContrast(foreground, accent, 4.5) };
+    case 'selection':
+      return { backgroundColor: SELECTION_FILL, boxShadow: `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}`, borderRadius: '2px' };
     case 'accent':
       return { color: accent, fontWeight: 'inherit' };
     case 'underline':
@@ -171,8 +176,9 @@ export function renderTextRangeUnits(
           color: tok.highlight ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5) : tok.accent ? palette.fgAccent : undefined,
           textDecoration: tok.strikethrough ? 'line-through' : tok.underline ? 'underline' : undefined,
           textDecorationColor: tok.underline && !tok.strikethrough ? palette.fgAccent : undefined,
-          backgroundColor: tok.highlight ? palette.fgAccent : undefined,
-          borderRadius: tok.highlight ? '0.22em' : undefined,
+          backgroundColor: tok.highlight ? palette.fgAccent : tok.selection ? SELECTION_FILL : undefined,
+          boxShadow: tok.selection && !tok.highlight ? `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}` : undefined,
+          borderRadius: tok.highlight ? '0.22em' : tok.selection ? '2px' : undefined,
           padding: tok.highlight ? '0.025em 0.14em' : undefined,
         }}
       >
@@ -215,6 +221,21 @@ export function renderStyledCharRuns(
             backgroundColor: accent,
             borderRadius: '0.22em',
             padding: '0.025em 0.14em',
+            boxDecorationBreak: 'clone',
+            WebkitBoxDecorationBreak: 'clone',
+          }}
+        >
+          {chars}
+        </span>
+      );
+    } else if (kind === 'selection') {
+      out.push(
+        <span
+          key={`sel-${indexBase + start}`}
+          style={{
+            backgroundColor: SELECTION_FILL,
+            boxShadow: `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}`,
+            borderRadius: '2px',
             boxDecorationBreak: 'clone',
             WebkitBoxDecorationBreak: 'clone',
           }}
@@ -277,6 +298,21 @@ export function renderStyledTextMarkup(
               textDecoration: 'line-through',
               textDecorationThickness: '0.09em',
               opacity: 0.72,
+            }}
+          >
+            {shownText}
+          </span>
+        );
+      } else if (token.selection) {
+        out.push(
+          <span
+            key={`${lineIdx}-${tokIdx}`}
+            style={{
+              backgroundColor: SELECTION_FILL,
+              boxShadow: `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}`,
+              borderRadius: '2px',
+              boxDecorationBreak: 'clone',
+              WebkitBoxDecorationBreak: 'clone',
             }}
           >
             {shownText}
@@ -629,6 +665,10 @@ export function PassiveStageLayerView({
         webGlActive={webGlActive}
         siblings={siblings}
       />
+      {(motionLayer.frameDecoration ?? 'none') !== 'none' && <FrameDecorationOverlay layer={motionLayer} />}
+      {(motionLayer.revealEffect ?? 'none') !== 'none' && (
+        <RevealEffectOverlay layer={motionLayer} progress={localProgress} />
+      )}
     </div>
   );
 }
@@ -922,8 +962,9 @@ export function StageLayerVisual({
                       color: token.highlight ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5) : token.accent ? palette.fgAccent : undefined,
                       textDecoration: token.strikethrough ? 'line-through' : token.underline ? 'underline' : undefined,
                       textDecorationColor: token.underline && !token.strikethrough ? palette.fgAccent : undefined,
-                      backgroundColor: token.highlight ? palette.fgAccent : undefined,
-                      borderRadius: token.highlight ? '0.22em' : undefined,
+                      backgroundColor: token.highlight ? palette.fgAccent : token.selection ? SELECTION_FILL : undefined,
+                      boxShadow: token.selection && !token.highlight ? `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}` : undefined,
+                      borderRadius: token.highlight ? '0.22em' : token.selection ? '2px' : undefined,
                       padding: token.highlight ? '0.025em 0.14em' : undefined,
                     }}
                   >
@@ -1289,7 +1330,7 @@ export function StageLayerVisual({
     );
   }
 
-  if (layer.kind === 'vector' || layer.kind === 'rig_part') return <VectorGraphic layer={resolveVectorSymbol(doc, layer)} progress={localProgress} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
+  if (layer.kind === 'vector' || layer.kind === 'rig_part') return <VectorGraphic layer={resolveVectorSymbol(doc, layer)} progress={localProgress} timeSec={localTimeSec} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
   // Rig anchors/joints are skeleton scaffolding: never painted (posed via children).
   if (layer.kind === 'rig_anchor' || layer.kind === 'rig_joint') return null;
 
@@ -1827,6 +1868,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 340, h: 604 });
   const [fullscreenPreview, setFullscreenPreview] = useState(false);
   const [snapGuides, setSnapGuides] = useState<{ x50: boolean; y50: boolean }>({ x50: false, y50: false });
+  /* Milestone B (Phase 5 item 10): magnetic sibling guides + Alt distance HUD (preview-only). */
+  const [smartSnap, setSmartSnap] = useState<{ guides: GuideLine[]; distances: GuideDistance[]; alt: boolean }>({
+    guides: [],
+    distances: [],
+    alt: false,
+  });
 
   useEffect(() => {
     if (!fullscreenPreview) return;
@@ -2262,6 +2309,39 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       if (snapX) nextX = 50;
       if (snapY) nextY = 50;
       setSnapGuides({ x50: snapX, y50: snapY });
+      /* Milestone B (Phase 5 item 10): magnetic snap to sibling edges/centers.
+         Preview-only; the snapped position flows through the existing live-drag
+         commit path, so no new mutation semantics. */
+      const movingLayer = currentBeat.layers.find((l) => l.id === drag.layerId);
+      if (movingLayer) {
+        const groupedIds = new Set((drag.groupMembers ?? []).map((m) => m.id));
+        const aspect = { width: Math.max(1, dims.width), height: Math.max(1, dims.height) };
+        const siblings = currentBeat.layers
+          .filter((l) => l.id !== drag.layerId && !groupedIds.has(l.id))
+          .map((l) => ({
+            id: l.id,
+            x: l.x,
+            y: l.y,
+            widthPct: l.widthPct,
+            heightPct: estimateLayoutHeightPct(l, aspect),
+          }));
+        const smart = computeSmartSnap(
+          {
+            id: drag.layerId,
+            x: nextX,
+            y: nextY,
+            widthPct: movingLayer.widthPct,
+            heightPct: estimateLayoutHeightPct({ ...movingLayer, x: nextX, y: nextY }, aspect),
+          },
+          siblings,
+          1.2
+        );
+        if (smart.snappedX) nextX = Number(smart.x.toFixed(1));
+        if (smart.snappedY) nextY = Number(smart.y.toFixed(1));
+        setSmartSnap({ guides: smart.guides, distances: smart.distances, alt: e.altKey });
+      } else {
+        setSmartSnap({ guides: [], distances: [], alt: e.altKey });
+      }
       updateLayerLive(drag.beatId, drag.layerId, {
         x: Number(nextX.toFixed(1)),
         y: Number(nextY.toFixed(1)),
@@ -2324,6 +2404,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     if (!drag) return;
     dragStateRef.current = null;
     setSnapGuides({ x50: false, y50: false });
+    setSmartSnap({ guides: [], distances: [], alt: false });
     if (drag.moved) {
       commitLayerDrag(
         drag.mode === 'move'
@@ -3189,6 +3270,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />
+                    {(motionLayer.frameDecoration ?? 'none') !== 'none' && <FrameDecorationOverlay layer={motionLayer} />}
+                    {(motionLayer.revealEffect ?? 'none') !== 'none' && (
+                      <RevealEffectOverlay layer={motionLayer} progress={localProgress} />
+                    )}
 
                     {vectorMode && !isPlaying && isSelected && layer.kind === 'vector' && !layer.locked && (vectorTool === 'node' || vectorTool === 'gradient') && <VectorNodeOverlay key={layer.id} layer={resolveVectorSymbol(doc, layer)} beatId={currentBeat.id} />}
 
@@ -3476,6 +3561,61 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 pointerEvents: 'none',
               }}
             />
+          )}
+
+          {/* Milestone B (Phase 5 item 10): magnetic sibling guides + Alt distance HUD (preview-only). */}
+          {smartSnap.guides.map((guide, gi) =>
+            guide.axis === 'v' ? (
+              <div
+                key={`sg-v-${gi}`}
+                style={{
+                  position: 'absolute',
+                  left: `${guide.pos}%`,
+                  top: 0,
+                  bottom: 0,
+                  width: '1px',
+                  background: '#B388FF',
+                  pointerEvents: 'none',
+                }}
+              />
+            ) : (
+              <div
+                key={`sg-h-${gi}`}
+                style={{
+                  position: 'absolute',
+                  top: `${guide.pos}%`,
+                  left: 0,
+                  right: 0,
+                  height: '1px',
+                  background: '#B388FF',
+                  pointerEvents: 'none',
+                }}
+              />
+            )
+          )}
+          {smartSnap.alt && smartSnap.distances.length > 0 && (
+            <div
+              style={{
+                position: 'absolute',
+                left: '50%',
+                bottom: '8px',
+                transform: 'translateX(-50%)',
+                display: 'flex',
+                gap: '8px',
+                padding: '3px 10px',
+                borderRadius: '999px',
+                background: 'rgba(9, 11, 18, 0.78)',
+                color: '#E9E4FF',
+                fontSize: '10.5px',
+                fontFamily: 'var(--m2m-font-mono)',
+                pointerEvents: 'none',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {smartSnap.distances.map((d, di) => (
+                <span key={di}>{d.label}</span>
+              ))}
+            </div>
           )}
 
           {/* Free-Tier Platform M2 Corner Watermark */}

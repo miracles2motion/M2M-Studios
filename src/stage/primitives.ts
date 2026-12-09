@@ -154,8 +154,22 @@ export function duplicatorPoses(layer: StageLayer, timeSec: number): DuplicatorP
   const dist = layer.duplicatorDistribution ?? 'grid';
   if (dist === 'radial') return radialPoses(count, layer.duplicatorRadiusPct ?? 28, timeSec, 0);
   if (dist === 'orbitRing') {
+    /* Milestone B (Phase 5 item 9): elliptical orbitRing. Legacy path (no new
+       fields) is byte-identical: circular radius, turns/sec speed, authored
+       order. The extended path uses deg/sec angular speed, per-axis radii,
+       perspective depth from the vertical phase, and back-to-front Z-sort. */
+    const legacy =
+      layer.orbitAngularSpeedDegPerSec === undefined &&
+      layer.radiusXPct === undefined &&
+      layer.radiusYPct === undefined;
     const rad = (layer.duplicatorRadiusPct ?? 28) / 100;
+    const rx = ((legacy ? undefined : layer.radiusXPct) ?? layer.duplicatorRadiusPct ?? 28) / 100;
+    const ry = ((legacy ? undefined : layer.radiusYPct) ?? layer.duplicatorRadiusPct ?? 28) / 100;
     const speed = layer.duplicatorOrbitSpeed ?? 0.35;
+    const explicitOmega = layer.orbitAngularSpeedDegPerSec !== undefined;
+    const omega = explicitOmega
+      ? ((layer.orbitAngularSpeedDegPerSec ?? 0) * Math.PI) / 180
+      : speed * Math.PI * 2;
     const innerCount = Math.min(count, Math.max(4, Math.ceil(count * 0.4)));
     const poses: DuplicatorPose[] = [];
     for (let i = 0; i < count; i++) {
@@ -164,18 +178,34 @@ export function duplicatorPoses(layer: StageLayer, timeSec: number): DuplicatorP
       const ringIdx = isInner ? i : i - innerCount;
       const r = rad * (isInner ? 0.58 : 1.0);
       const dir = isInner ? 1 : -0.75;
-      const angle = (ringIdx / ringN) * Math.PI * 2 + timeSec * speed * dir;
-      poses.push({
-        index: i,
-        nx: Math.cos(angle) * r,
-        ny: Math.sin(angle) * r,
-        depth: isInner ? 1 : 0.7,
-        scale: isInner ? 0.92 : 1,
-        opacity: 1,
-        blurFactor: 0,
-      });
+      const baseAngle = (ringIdx / ringN) * Math.PI * 2;
+      const angle = legacy ? baseAngle + timeSec * speed * dir : baseAngle + timeSec * omega * dir;
+      const ex = Math.cos(angle) * (legacy ? r : rx * (isInner ? 0.58 : 1.0));
+      const ey = Math.sin(angle) * (legacy ? r : ry * (isInner ? 0.58 : 1.0));
+      if (legacy) {
+        poses.push({
+          index: i,
+          nx: ex,
+          ny: ey,
+          depth: isInner ? 1 : 0.7,
+          scale: isInner ? 0.92 : 1,
+          opacity: 1,
+          blurFactor: 0,
+        });
+      } else {
+        const depth = clamp(ey / Math.max(1e-6, ry) / 2 + 0.5, 0, 1);
+        poses.push({
+          index: i,
+          nx: ex,
+          ny: ey,
+          depth: isInner ? Math.min(1, depth + 0.15) : depth,
+          scale: (isInner ? 0.92 : 1) * lerp(0.55, 1, depth),
+          opacity: lerp(0.45, 1, depth),
+          blurFactor: (layer.duplicatorDepthBlur ?? true) ? (1 - depth) * 0.02 : 0,
+        });
+      }
     }
-    return poses;
+    return legacy ? poses : poses.sort((a, b) => a.depth - b.depth);
   }
   if (dist === 'masonryGrid') {
     const cols = Math.min(6, Math.max(2, layer.duplicatorColumns ?? 3));
@@ -385,4 +415,193 @@ export function connectorPoseFor(
 export function connectorPulsePhase(timeSec: number): number {
   const p = ((timeSec % 1.6) + 1.6) % 1.6;
   return p / 1.6;
+}
+
+/* ----------------------------------------------------------------------------
+ * Milestone B (Phase 5 item 9): commercial reveal + frame-decoration geometry.
+ * Stage (DOM/SVG) and export (Canvas2D) share these pure helpers, so the same
+ * document renders the same overlay on both surfaces. Deterministic in
+ * (seed, timeSec); no random state.
+ * -------------------------------------------------------------------------- */
+
+function revealRandom(seed: number): () => number {
+  let state = (Math.round(seed) || 1) + 0x6d2b79f5;
+  return () => {
+    state = Math.imul(state ^ (state >>> 15), state | 1);
+    state ^= state + Math.imul(state ^ (state >>> 7), state | 61);
+    return ((state ^ (state >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Stable numeric hash for a layer id (seed mixing). */
+export function hashLayerSeed(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export interface ThermalStippleDot {
+  /** Box-normalized centre, 0..1. */
+  u: number;
+  v: number;
+  /** Dot radius as a fraction of the box width. */
+  r: number;
+  /** 0..1 reveal weight (thermal ramp position). */
+  heat: number;
+  alpha: number;
+}
+
+/**
+ * Deterministic stipple-dot field for `revealEffect: 'thermalDiffusion'`.
+ * Dots ignite in heat order as `progress` (0..1) rises; color mapping
+ * (indigo -> magenta -> gold -> white) is applied by the renderer.
+ */
+export function thermalStippleDots(
+  layerId: string,
+  seed: number,
+  count: number,
+  progress: number
+): ThermalStippleDot[] {
+  const n = clamp(Math.round(count), 0, 420);
+  if (n === 0) return [];
+  const rand = revealRandom(hashLayerSeed(layerId) + Math.round(seed) * 1013904223);
+  const dots: ThermalStippleDot[] = Array.from({ length: n }, () => {
+    const u = rand();
+    const v = rand();
+    const edge = Math.min(u, 1 - u, v, 1 - v) * 2;
+    return {
+      u,
+      v,
+      r: 0.004 + rand() * 0.011,
+      heat: clamp(0.15 + edge * 0.85 + (rand() - 0.5) * 0.3, 0, 1),
+      alpha: 0,
+    };
+  });
+  const p = clamp(progress, 0, 1);
+  for (const dot of dots) dot.alpha = clamp((p * 1.25 - (1 - dot.heat) * 0.9) / 0.35, 0, 1);
+  return dots.sort((a, b) => a.heat - b.heat);
+}
+
+/** False-color thermal ramp shared by Stage and export. */
+export function thermalHeatColor(heat: number): string {
+  const h = clamp(heat, 0, 1);
+  const stops: Array<[number, [number, number, number]]> = [
+    [0, [49, 46, 129]],
+    [0.38, [192, 38, 211]],
+    [0.68, [251, 191, 36]],
+    [1, [255, 255, 255]],
+  ];
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [t0, c0] = stops[i];
+    const [t1, c1] = stops[i + 1];
+    if (h >= t0 && h <= t1) {
+      const u = (h - t0) / Math.max(1e-6, t1 - t0);
+      const mix = (a: number, b: number): number => Math.round(a + (b - a) * u);
+      return `rgb(${mix(c0[0], c1[0])},${mix(c0[1], c1[1])},${mix(c0[2], c1[2])})`;
+    }
+  }
+  return 'rgb(255,255,255)';
+}
+
+export interface ConvergeToken {
+  /** Box-normalized centre, 0..1 (may start outside the box while inbound). */
+  u: number;
+  v: number;
+  glyph: string;
+  /** 0 = at origin ring, 1 = converged on target. */
+  converge: number;
+  alpha: number;
+  size: number;
+}
+
+const CONVERGE_GLYPHS = ['12>', '*65', '</', '%%', '{;}', '0x', '#/'];
+
+/**
+ * Deterministic particle/token field for `revealEffect: 'convergeField'`.
+ * Monospace glyphs orbit at radius 0.75 of the box and implode toward the
+ * target point (`targetU`, `targetV`) as `progress` rises.
+ */
+export function convergeFieldTokens(
+  layerId: string,
+  seed: number,
+  count: number,
+  progress: number,
+  targetU = 0.5,
+  targetV = 0.42
+): ConvergeToken[] {
+  const n = clamp(Math.round(count), 0, 120);
+  if (n === 0) return [];
+  const p = clamp(progress, 0, 1);
+  const rand = revealRandom(hashLayerSeed(layerId) * 31 + Math.round(seed) * 733 + 7);
+  return Array.from({ length: n }, (_, i) => {
+    const a = rand() * Math.PI * 2 + i * 0.35;
+    const wobble = 0.06 * Math.sin(p * Math.PI * 2 + i);
+    const radius = 0.75 * (1 - p) + 0.02;
+    const u = 0.5 + Math.cos(a + p * 2.2) * radius + wobble;
+    const v = 0.5 + Math.sin(a + p * 2.2) * radius * 0.72 + wobble * 0.5;
+    return {
+      u: u + (targetU - u) * p * p,
+      v: v + (targetV - v) * p * p,
+      glyph: CONVERGE_GLYPHS[i % CONVERGE_GLYPHS.length],
+      converge: p,
+      alpha: clamp(1.2 - p * 1.1, 0.12, 1),
+      size: 0.028 + rand() * 0.03,
+    };
+  });
+}
+
+export type FrameDecoration = 'none' | 'selectionHandles' | 'cornerRegistrationDots' | 'crosshairTicks';
+
+export interface FrameDecorationGeometry {
+  kind: FrameDecoration;
+  /** Corner squares for `selectionHandles` (box-normalized 0..1 rects). */
+  handles: Array<{ u: number; v: number; size: number }>;
+  /** Corner dots for `cornerRegistrationDots` (box-normalized centres). */
+  dots: Array<{ u: number; v: number; r: number }>;
+  /** Tick segments for `crosshairTicks` (box-normalized endpoints). */
+  ticks: Array<{ x1: number; y1: number; x2: number; y2: number }>;
+}
+
+/** Pure frame-decoration geometry (corners + mid-edge ticks) shared by Stage and export. */
+export function frameDecorationGeometry(kind: FrameDecoration): FrameDecorationGeometry {
+  const empty: FrameDecorationGeometry = { kind, handles: [], dots: [], ticks: [] };
+  if (kind === 'none') return empty;
+  const corners: Array<[number, number]> = [
+    [0, 0],
+    [1, 0],
+    [0, 1],
+    [1, 1],
+  ];
+  if (kind === 'selectionHandles') {
+    return {
+      kind,
+      handles: corners.map(([u, v]) => ({ u, v, size: 0.035 })),
+      dots: [],
+      ticks: [],
+    };
+  }
+  if (kind === 'cornerRegistrationDots') {
+    return {
+      kind,
+      dots: corners.map(([u, v]) => ({ u, v, r: 0.016 })),
+      handles: [],
+      ticks: [],
+    };
+  }
+  const t = 0.045;
+  const ticks: FrameDecorationGeometry['ticks'] = [];
+  for (const [u, v] of corners) {
+    ticks.push({ x1: u - t, y1: v, x2: u + t, y2: v });
+    ticks.push({ x1: u, y1: v - t, x2: u, y2: v + t });
+  }
+  for (const edge of [0.5] as const) {
+    ticks.push({ x1: edge - t, y1: 0, x2: edge + t, y2: 0 });
+    ticks.push({ x1: edge - t, y1: 1, x2: edge + t, y2: 1 });
+    ticks.push({ x1: 0, y1: edge - t, x2: 0, y2: edge + t });
+    ticks.push({ x1: 1, y1: edge - t, x2: 1, y2: edge + t });
+  }
+  return { kind, handles: [], dots: [], ticks };
 }

@@ -238,6 +238,7 @@ export const cardWidgetKindSchema = z.enum([
   'PromptSearchBar',
   'CodeCollabWindow',
   'BrowserFrame',
+  'ComposerPromptCard',
 ]);
 export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
 
@@ -624,8 +625,37 @@ export const vectorPaintSchema = z.object({
   startY: z.number().min(-4).max(4).optional(),
   endX: z.number().min(-4).max(4).optional(),
   endY: z.number().min(-4).max(4).optional(),
+  /* Milestone B (Phase 5 item 10): perceptual interpolation. `undefined`
+     behaves exactly like `srgb` (legacy); `oklab` interpolates stops in
+     OKLab and materializes sRGB stops for SVG/Canvas. */
+  colorSpace: z.enum(['srgb', 'oklab']).optional(),
 });
 export type VectorPaint = z.infer<typeof vectorPaintSchema>;
+
+/* Milestone B (Phase 5 item 10): non-destructive ordered vector modifiers.
+   Evaluated at frame time from the untouched base path (`vectorPrimitive` /
+   `vectorPathData`); modifiers never mutate authored geometry. */
+export const vectorModifierSchema = z.object({
+  id: z.string().min(1).max(120),
+  kind: z.enum(['liveBoolean', 'mirror', 'roundCorners', 'offsetPath', 'sketchBoil']),
+  enabled: z.boolean().default(true),
+  /* liveBoolean: CSG op + operand path (operand transform hashed for cache). */
+  operation: z.enum(['union', 'subtract', 'intersect', 'exclude']).default('union'),
+  operandPathData: vectorPathDataSchema.optional(),
+  operandX: z.number().min(-100).max(200).default(50),
+  operandY: z.number().min(-100).max(200).default(50),
+  operandScale: z.number().min(0.05).max(8).default(1),
+  /* mirror: axis flip about the viewBox centre (`radial` doubles with a 180° turn). */
+  axis: z.enum(['x', 'y', 'radial']).default('x'),
+  /* roundCorners / offsetPath distances in viewBox units. */
+  radius: z.number().min(0).max(50).default(4),
+  distance: z.number().min(-100).max(100).default(3),
+  /* sketchBoil: deterministic stepped displacement (anidoodle-style). */
+  boilFps: z.number().min(1).max(24).default(8),
+  amount: z.number().min(0).max(20).default(1.2),
+  seed: z.number().int().min(0).max(999999).default(1),
+});
+export type VectorModifier = z.infer<typeof vectorModifierSchema>;
 
 export const widgetDataSchema = z.object({
   primaryText: z.string().max(180).optional(),
@@ -996,6 +1026,11 @@ export const stageLayerSchema = z.object({
     columns: z.number().int().min(1).max(6).default(2),
     fillWidth: z.boolean().default(false),
     sizing: z.enum(['fixed', 'hug']).default('fixed').optional(),
+    /* Milestone B (Phase 5 item 10): per-axis sizing. Absent = legacy behavior
+       (`sizing` applies to both axes). `fixed` keeps container bounds, `hug`
+       wraps content, `fill` stretches to the 96% stage cap. */
+    widthMode: z.enum(['fixed', 'hug', 'fill']).optional(),
+    heightMode: z.enum(['fixed', 'hug', 'fill']).optional(),
   }).optional(),
   layoutParentId: z.string().min(1).max(120).optional(),
   /** Derived, not authored: set by normalisation on a container whose children were shrunk to fit. */
@@ -1175,6 +1210,12 @@ export const stageLayerSchema = z.object({
   vectorRoughness: z.number().min(0).max(1).default(0),
   vectorSeed: z.number().int().min(0).max(999999).default(1),
   vectorSemanticParts: z.array(z.string().max(60)).max(80).default([]),
+  /* Milestone B (Phase 5 item 10): ordered non-destructive modifier stack. */
+  vectorModifiers: z
+    .array(vectorModifierSchema)
+    .max(8)
+    .refine((items) => new Set(items.map((item) => item.id)).size === items.length, 'Modifier IDs must be unique per layer.')
+    .default([]),
 
   // Kind === 'logo'
   logoDataUrl: z.string().optional(),
@@ -1300,6 +1341,14 @@ export const stageLayerSchema = z.object({
     gravity: z.number().min(-1).max(1).default(0.25),
   }).optional(),
   blendMode: layerBlendModeSchema.default('normal'),
+  /* Milestone B (Phase 5 item 9): design-selection bounding-box & corner
+     registration marks. `none` (default) preserves legacy output. */
+  frameDecoration: z.enum(['none', 'selectionHandles', 'cornerRegistrationDots', 'crosshairTicks']).default('none'),
+  /* Milestone B (Phase 5 item 9): deterministic reveal overlay. `none`
+     (default) preserves legacy output; both modes share seeded geometry
+     between Stage and export. */
+  revealEffect: z.enum(['none', 'thermalDiffusion', 'convergeField']).default('none'),
+  revealSeed: z.number().int().min(0).max(999999).default(1),
   // Optional cubic-bezier easing override [x1, y1, x2, y2] for entrances (CSS-style control points).
   easingBezier: z.tuple([z.number().min(0).max(1), z.number().min(-2).max(3), z.number().min(0).max(1), z.number().min(-2).max(3)]).optional(),
   // Sub-beat state machine (see layerStateSchema). Evaluated in the shared motion evaluator.
@@ -1324,6 +1373,13 @@ export const stageLayerSchema = z.object({
   duplicatorItemSizePct: z.number().min(1).max(20).default(7),
   duplicatorOrbitSpeed: z.number().min(-2).max(2).default(0.3),
   duplicatorDepthBlur: z.boolean().default(true),
+  /* Milestone B (Phase 5 item 9): elliptical orbitRing. Absent = legacy circular
+     ring driven by `duplicatorOrbitSpeed` (turns/sec). When
+     `orbitAngularSpeedDegPerSec` is set it takes precedence (deg/sec);
+     `radiusXPct`/`radiusYPct` override `duplicatorRadiusPct` per axis. */
+  orbitAngularSpeedDegPerSec: z.number().min(-720).max(720).optional(),
+  radiusXPct: z.number().min(2).max(48).optional(),
+  radiusYPct: z.number().min(2).max(48).optional(),
 
   // Kind === 'cursor' — glides from its own position to a target layer and clicks.
   cursorTargetLayerId: z.string().min(1).max(120).optional(),

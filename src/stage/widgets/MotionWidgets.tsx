@@ -123,6 +123,11 @@ export const WIDGET_FIELD_CONFIG: Record<Exclude<CardWidgetKind, 'none'>, Widget
     primaryLabel: 'Screen Headline',
     secondaryLabel: 'Top URL / App Bar Label',
   },
+  ComposerPromptCard: {
+    primaryLabel: 'Composer Prompt Text (types in)',
+    secondaryLabel: 'Send Action Label (↑ button)',
+    itemsLabel: 'Thread Messages (one per line, newest last)',
+  },
   FocusSpotlight: {
     primaryLabel: 'Highlighted Focal Signal',
     secondaryLabel: 'Blurred Background Line',
@@ -228,6 +233,13 @@ export function getDefaultWidgetData(
       return { primaryText: 'Active Layer', secondaryText: '', items: [], values: [] };
     case 'DeviceFrameCard':
       return { primaryText: 'Interactive Preview', secondaryText: 'app.yourdomain.com', items: [], values: [] };
+    case 'ComposerPromptCard':
+      return {
+        primaryText: 'Make the hero bolder with a dawn skyline',
+        secondaryText: '↑',
+        items: ['Ship hotfix to all edge nodes?', 'Deployed in 1.4s · 0 errors'],
+        values: [],
+      };
     case 'DonutRingChart':
       return {
         primaryText: '72%',
@@ -1531,6 +1543,75 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        );
+      }
+
+      case 'ComposerPromptCard': {
+        /* Milestone B (Phase 5 item 9): expanding composer prompt. Thread
+           bubbles fade in with the reveal clock; the input row types the
+           prompt deterministically (parity with export). Height is intrinsic
+           so an `autoLayout` hug container grows as lines type. */
+        const typedLen = Math.floor(clamp(localProgress * 1.35, 0, 1) * primaryText.length);
+        const shown = primaryText.slice(0, typedLen);
+        const thread = items.slice(0, 4);
+        const liveThumb = frameAsset && frameAsset.kind !== 'video' ? frameAsset.url : undefined;
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px`, minWidth: 0 }}>
+            {thread.map((msg, i) => (
+              <div
+                key={i}
+                style={{
+                  alignSelf: i % 2 === 0 ? 'flex-start' : 'flex-end',
+                  maxWidth: '88%',
+                  padding: `${mu * 0.8}px ${mu * 1.2}px`,
+                  borderRadius: `${mu * 1.2}px`,
+                  background: i % 2 === 0 ? trackBg : `${accent}26`,
+                  border: `1px solid ${i % 2 === 0 ? palette.cardBorder : `${accent}55`}`,
+                  color: palette.fgPrimary,
+                  fontSize: '0.78em',
+                  lineHeight: 1.32,
+                  opacity: clamp(eased * 1.6 - i * 0.18, 0, 1),
+                }}
+              >
+                {msg}
+              </div>
+            ))}
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: `${mu * 0.9}px` }}>
+              <div
+                aria-hidden="true"
+                style={{
+                  width: `${mu * 4.4}px`,
+                  height: `${mu * 4.4}px`,
+                  borderRadius: `${mu * 1}px`,
+                  flexShrink: 0,
+                  background: liveThumb ? undefined : trackBg,
+                  border: `1px dashed ${palette.cardBorder}`,
+                  overflow: 'hidden',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '1em',
+                  color: palette.fgSecondary,
+                }}
+              >
+                {liveThumb ? (
+                  <img src={liveThumb} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                ) : (
+                  <span>+</span>
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 0, padding: `${mu * 0.9}px ${mu * 1.2}px`, borderRadius: `${mu * 1.4}px`, background: trackBg, border: `1px solid ${palette.cardBorder}`, fontSize: '0.8em', color: palette.fgPrimary, lineHeight: 1.35, minHeight: `${mu * 2.6}px` }}>
+                {shown}
+                <span style={{ color: accent, fontWeight: 800 }}>|</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 0.5}px`, flexShrink: 0 }}>
+                <span style={{ fontSize: '0.8em', color: palette.fgSecondary, textAlign: 'center' }}>🎙</span>
+                <span style={{ width: `${mu * 3.4}px`, height: `${mu * 3.4}px`, borderRadius: '50%', background: accent, color: '#FFFFFF', fontSize: '0.9em', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {secondaryText || '↑'}
+                </span>
+              </div>
             </div>
           </div>
         );

@@ -199,6 +199,7 @@ const COMMON_LAYER_KEYS = new Set([
   'parentFollow', 'motionConstraints', 'pathMotion', 'motionModifiers', 'pathMorph', 'wordTimingsSec', 'wordTimingSource',
   'particleBurst', 'rig', 'rigJointId', 'rigPartId', 'rigClipTimeSec', 'componentId', 'componentSourceId',
   'shadow', 'blurPx', 'backdropBlurPx', 'glassmorphic', 'blendMode', 'easingBezier', 'states', 'isReplaceableSlot', 'componentRef',
+  'frameDecoration', 'revealEffect', 'revealSeed',
 ]);
 
 const KIND_LAYER_KEYS: Record<string, Set<string>> = {
@@ -213,12 +214,12 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
     'vectorDashOffset', 'vectorDashArray', 'vectorTrimStart', 'vectorTrimEnd', 'vectorTrimAnimated', 'vectorPoints',
     'vectorInnerRadius', 'vectorCornerRadius', 'vectorOuterRadius', 'vectorArcStart', 'vectorArcEnd', 'vectorTurns',
     'vectorWaves', 'vectorAmplitude', 'vectorRepeaterCopies', 'vectorRepeaterRotation', 'vectorRepeaterScale',
-    'vectorRepeaterOpacityEnd', 'vectorRoughness', 'vectorSeed', 'vectorSemanticParts', 'colorTone', 'customColor',
+    'vectorRepeaterOpacityEnd', 'vectorRoughness', 'vectorSeed', 'vectorSemanticParts', 'vectorModifiers', 'colorTone', 'customColor',
   ]),
   logo: new Set(['logoDataUrl', 'logoAspectRatio', 'logoCaption']),
   media: new Set(['mediaKind', 'mediaUrl', 'placeholderLabel', 'description', 'mediaShape', 'mediaCornerRadius', 'mediaFit', 'mediaAspectRatio', 'mediaZoom', 'mediaOffsetX', 'mediaOffsetY', 'mediaLoop', 'mediaMuted', 'mediaTrimStartSec', 'mediaPlaybackRate', 'mediaClipPathData']),
   icon: new Set(['iconSlug', 'colorTone', 'customColor']),
-  duplicator: new Set(['duplicatorDistribution', 'duplicatorItems', 'duplicatorColumns', 'duplicatorRadiusPct', 'duplicatorItemSizePct', 'duplicatorOrbitSpeed', 'duplicatorDepthBlur']),
+  duplicator: new Set(['duplicatorDistribution', 'duplicatorItems', 'duplicatorColumns', 'duplicatorRadiusPct', 'duplicatorItemSizePct', 'duplicatorOrbitSpeed', 'duplicatorDepthBlur', 'orbitAngularSpeedDegPerSec', 'radiusXPct', 'radiusYPct']),
   cursor: new Set(['cursorTargetLayerId', 'cursorArriveSec', 'cursorClick', 'colorTone', 'customColor']),
   connector: new Set(['connectorFromLayerId', 'connectorToLayerId', 'connectorPulse', 'connectorWidthPx', 'colorTone', 'customColor']),
   rig_anchor: new Set(['colorTone', 'customColor']),
