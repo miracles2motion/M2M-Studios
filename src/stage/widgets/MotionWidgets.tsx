@@ -1,6 +1,7 @@
 import React, { useId } from 'react';
 import type { AspectRatio, CardWidgetKind, TypographyArchetype, WidgetData } from '../../types/motionDoc';
 import { clamp, easeOutQuint, lerp, springEval } from '../physics';
+import type { FrameAsset } from '../frameAssets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../numericMotion';
 import type { AccessibleStagePalette } from '../stageContrast';
 import { ensureMinContrast } from '../stageContrast';
@@ -278,6 +279,8 @@ interface MotionWidgetProps {
   widgetBorderOpacity?: number;
   widgetAreaFill?: boolean;
   widgetArcSpanDeg?: number;
+  /** Milestone B: resolved live asset for BrowserFrame / DeviceFrameCard (undefined = legacy static mock). */
+  frameAsset?: FrameAsset;
 }
 
 export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
@@ -301,6 +304,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   widgetBorderOpacity,
   widgetAreaFill = true,
   widgetArcSpanDeg = 360,
+  frameAsset,
 }) => {
   const sparkUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   if (kind === 'none') return null;
@@ -346,6 +350,31 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       : palette.cardBorder;
 
   const baseFontPx = Math.max(10.5, mu * (isLandscapeCanvas ? 2.55 : 2.85));
+
+  // Milestone B: live-asset viewport shared by BrowserFrame / DeviceFrameCard.
+  const renderLiveFrameMedia = (heightPx: number | 'fill', radiusPx: number) => {
+    if (!frameAsset) return null;
+    const mediaStyle: React.CSSProperties =
+      heightPx === 'fill'
+        ? {
+            width: '100%',
+            height: '100%',
+            objectFit: frameAsset.fit === 'fill' ? 'fill' : frameAsset.fit,
+            borderRadius: `${Math.max(0, radiusPx)}px`,
+            display: 'block',
+          }
+        : {
+            width: '100%',
+            height: `${Math.max(24, heightPx)}px`,
+            objectFit: frameAsset.fit === 'fill' ? 'fill' : frameAsset.fit,
+            borderRadius: `${Math.max(0, radiusPx)}px`,
+            display: 'block',
+          };
+    if (frameAsset.kind === 'video') {
+      return <video src={frameAsset.url} autoPlay muted loop playsInline style={mediaStyle} />;
+    }
+    return <img src={frameAsset.url} alt="" draggable={false} style={mediaStyle} />;
+  };
 
   const shellStyle: React.CSSProperties =
     cardChrome === 'minimal' || cardChrome === 'none'
@@ -671,6 +700,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'BrowserFrame': {
+        const liveMedia = renderLiveFrameMedia(mu * 14 * hMul, mu * 1.2);
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${mu * 1.1 * hMul}px` }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: `${mu * 1.2}px`, paddingBottom: `${mu * 0.8}px`, borderBottom: `1px solid ${palette.cardBorder}` }}>
@@ -684,13 +714,15 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
               </span>
               <span style={{ fontSize: '0.7em', fontWeight: 700, color: '#10B981' }}>{secondaryText || 'Live'}</span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: `${mu * 1}px` }}>
-              {items.slice(0, 4).map((it, i) => (
-                <div key={i} style={{ padding: `${mu * 1.2}px`, borderRadius: `${mu * 1.2}px`, background: trackBg, fontSize: '0.78em', fontWeight: 600, color: palette.fgPrimary }}>
-                  {it}
-                </div>
-              ))}
-            </div>
+            {liveMedia ?? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: `${mu * 1}px` }}>
+                {items.slice(0, 4).map((it, i) => (
+                  <div key={i} style={{ padding: `${mu * 1.2}px`, borderRadius: `${mu * 1.2}px`, background: trackBg, fontSize: '0.78em', fontWeight: 600, color: palette.fgPrimary }}>
+                    {it}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         );
       }
@@ -1420,6 +1452,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
       }
 
       case 'DeviceFrameCard': {
+        const liveMedia = renderLiveFrameMedia('fill', mu * 1.3);
         return (
           <div
             style={{
@@ -1452,24 +1485,35 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
               style={{
                 minHeight: `${mu * (isWideCard ? 5.6 : 7.8) * hMul}px`,
                 borderRadius: `${mu * 1.3}px`,
-                background: `linear-gradient(135deg, ${accent}2E, ${accent2}1C)`,
+                background: liveMedia ? trackBg : `linear-gradient(135deg, ${accent}2E, ${accent2}1C)`,
+                overflow: 'hidden',
+                position: 'relative',
                 display: 'flex',
-                flexDirection: isWideCard && items.length > 0 ? 'row' : 'column',
-                flexWrap: 'wrap',
+                flexDirection: 'column',
                 alignItems: 'center',
-                justifyContent: isWideCard && items.length > 0 ? 'space-between' : 'center',
+                justifyContent: 'center',
                 gap: `${mu * 0.8}px`,
                 fontWeight: 700,
                 fontSize: '0.84em',
                 color: palette.fgPrimary,
-                textAlign: isWideCard && items.length > 0 ? 'left' : 'center',
+                textAlign: 'center',
                 padding: `${mu * 1.1}px ${mu * 1.4}px`,
                 lineHeight: 1.28,
               }}
             >
-              <span style={{ color: accent }}>{primaryText || 'Interactive Preview'}</span>
+              {liveMedia && (
+                <div aria-hidden="true" style={{ position: 'absolute', inset: 0 }}>
+                  {liveMedia}
+                </div>
+              )}
+              {liveMedia && (
+                <div aria-hidden="true" style={{ position: 'absolute', inset: 0 }}>
+                  {liveMedia}
+                </div>
+              )}
+              <span style={{ position: 'relative', color: liveMedia ? palette.fgPrimary : accent }}>{primaryText || 'Interactive Preview'}</span>
               {items.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: `${mu * 0.5}px` }}>
+                <div style={{ position: 'relative', display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: `${mu * 0.5}px` }}>
                   {items.slice(0, 3).map((chip, ci) => (
                     <span
                       key={ci}

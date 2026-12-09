@@ -606,8 +606,38 @@ export const widgetDataSchema = z.object({
   revealStartSec: z.number().min(0).max(30).optional(),
   revealDurationSec: z.number().min(0.1).max(15).optional(),
   itemStaggerSec: z.number().min(0).max(2).optional(),
+  // Milestone B (Phase 5 item 4): live-asset reference for BrowserFrame /
+  // DeviceFrameCard. `frameAssetLayerId` names a sibling media/logo layer in
+  // the same beat (single source of truth, stays listed in Slots); direct
+  // `frameMediaUrl` is user-upload bytes only (agents must never invent URLs).
+  frameAssetLayerId: z.string().min(1).max(120).optional(),
+  frameMediaUrl: z.string().max(12000000).optional(),
+  frameMediaKind: mediaKindSchema.optional(),
+  frameMediaFit: mediaFitSchema.optional(),
 });
 export type WidgetData = z.infer<typeof widgetDataSchema>;
+
+/* Milestone B (Phase 5 item 4): deterministic cursor choreography waypoints.
+   [tSec, xPct, yPct] with optional click ripple, floating label, keystroke
+   HUD hint (`keys`, e.g. "Enter") and per-waypoint camera zoom override. */
+export const cursorWaypointSchema = z.object({
+  tSec: z.number().min(0).max(30),
+  xPct: z.number().min(-30).max(130),
+  yPct: z.number().min(-30).max(130),
+  click: z.boolean().default(false),
+  label: z.string().max(40).optional(),
+  keys: z.string().max(24).optional(),
+  zoom: z.boolean().optional(),
+});
+export type CursorWaypoint = z.infer<typeof cursorWaypointSchema>;
+
+export const cursorChoreographySchema = z.object({
+  waypoints: z.array(cursorWaypointSchema).min(1).max(32),
+  style: z.enum(['arrow', 'dot', 'hand']).default('arrow'),
+  autoZoom: z.boolean().default(false),
+  labelVisible: z.boolean().default(true),
+});
+export type CursorChoreography = z.infer<typeof cursorChoreographySchema>;
 
 export const layerSoundCueSchema = z.enum([
   'auto',
@@ -1263,6 +1293,9 @@ export const stageLayerSchema = z.object({
   cursorTargetLayerId: z.string().min(1).max(120).optional(),
   cursorArriveSec: z.number().min(0).max(30).default(0.8),
   cursorClick: z.boolean().default(true),
+  // Milestone B (Phase 5 item 4): waypoint choreography replaces the single
+  // glide when present (evaluated deterministically in primitives.ts).
+  cursorChoreography: cursorChoreographySchema.optional(),
 
   // Kind === 'connector' — auto-routed line between two layer centres with optional pulse.
   connectorFromLayerId: z.string().min(1).max(120).optional(),
@@ -1335,6 +1368,14 @@ export const cameraRigSchema = z.object({
   focusAnchorB: z.string().max(120).optional(),
   focusRackSec: z.number().min(0).max(30).optional(),
   aperture: z.number().min(1.2).max(16).default(8),
+  // Milestone B (Phase 5 item 4): beat-level master switch for cursor
+  // follow-zoom. Off by default; per-waypoint `zoom` overrides
+  // choreography `autoZoom`, which overrides this flag. Bounded/subtle.
+  cursorFollowZoom: z.object({
+    enabled: z.boolean().default(false),
+    amount: z.number().min(0).max(0.6).default(0.18),
+    focusRadiusPct: z.number().min(4).max(40).default(14),
+  }).optional(),
   // Camera 2.2 (video-shotcraft parity): optional multi-stop 2D/2.5D focus pan-zoom keyframes.
   camera2dPath: z.array(z.object({
     atPct: z.number().min(0).max(1),
@@ -1546,6 +1587,9 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
     for (const [field, ref] of [['cursorTargetLayerId', layer.cursorTargetLayerId], ['connectorFromLayerId', layer.connectorFromLayerId], ['connectorToLayerId', layer.connectorToLayerId]] as const) {
       if (ref !== undefined && !ids.has(ref)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, field], message: `${field} ${ref} does not exist in this beat.` });
     }
+    // Milestone B: live-asset frame references must name a media/logo layer in the same beat.
+    const frameRef = layer.widgetData?.frameAssetLayerId;
+    if (frameRef !== undefined && !ids.has(frameRef)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'widgetData', 'frameAssetLayerId'], message: `frameAssetLayerId ${frameRef} does not exist in this beat.` });
     if (layer.pathMorph && !layer.pathMorph.targetPathData.trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'pathMorph'], message: 'Path morph needs a non-empty target path.' });
     const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
     if (hasExplicitLifetime) {

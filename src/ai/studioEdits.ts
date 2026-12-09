@@ -10,6 +10,7 @@ import { defineComponentFromGroup, replaceComponentEverywhere, stampComponent } 
 import { validateNewAuthoring } from '../ops/creationPolicy';
 import { studioCommandRegistry } from '../ops/studioCommandRegistry';
 import { applyLayoutBentoGrid, applyLayoutFan, applyLayoutRing, measureBeatTelemetry } from './layoutMacros';
+import { getShotRecipe, SHOT_GROUP_ID } from './shotRecipes';
 import { healLayout, healMusicBed, layoutNote, musicBedNote } from './valueAliases';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
@@ -820,6 +821,18 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         ? buildMascotLayers(beat.id, isPlainObject(options.mascot) ? options.mascot : options)
         : buildDeviceSceneLayers(beat.id, isPlainObject(options.device) ? options.device : options);
       beat.layers = [...beat.layers.filter((layer) => layer.groupId !== groupId), ...generated];
+    } else if (operation === 'stampShotRecipe') {
+      const beat = doc.beats.find((item) => item.id === targetIds[0]);
+      if (!beat) throw new Error('Select an existing destination beat.');
+      const rawRecipe =
+        (typeof options.recipeId === 'string' && options.recipeId.trim()) ||
+        (typeof options.recipe === 'string' && options.recipe.trim()) ||
+        'hookReveal';
+      const recipe = getShotRecipe(rawRecipe);
+      const stamp = recipe.build(beat.id, beat.durationSec);
+      beat.layers = [...beat.layers.filter((layer) => layer.groupId !== SHOT_GROUP_ID), ...stamp.layers];
+      if (stamp.cameraPatch) beat.camera = { ...beat.camera, ...stamp.cameraPatch };
+      notes?.push(`stampShotRecipe ${recipe.id} on ${beat.id}: ${stamp.summary}`);
     } else throw new Error(`Unknown studio operation: ${operation}`);
   }
   doc = parseOrDescribe('Edited document is invalid', () => motionDocSchema.parse(doc));
@@ -845,7 +858,7 @@ export interface BeatScopeFilterResult {
   filtered: { operation: string; reason: string }[];
 }
 
-const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent', 'measureBeatTelemetry']);
+const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent', 'measureBeatTelemetry', 'stampShotRecipe']);
 const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'duplicateLayer', 'arrangeCircular', 'groupLayers', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose']);
 const HYBRID_LAYOUT_OPS = new Set(['layoutRing', 'layoutFan', 'layoutBentoGrid']);
 const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig', 'setBrief', 'deleteAsset']);
@@ -1183,6 +1196,22 @@ function registerCoreStudioCommands(): void {
       const options = args.options ?? {};
       const next = applyStudioEdit(doc, { operation: 'layoutBentoGrid', targetIds, options }, notes);
       return { doc: next, summary: notes[0] ?? 'Arranged layers in bento grid.', notes };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'stampShotRecipe',
+    title: 'Stamp Shot Recipe Preset',
+    description: 'Stamp a 1-click choreographed demo sequence (frame + cursor choreography + labels) onto a beat. Re-stamping replaces the previous recipe.',
+    category: 'beat',
+    keywords: ['shot', 'recipe', 'preset', 'demo', 'cursor', 'choreography', 'hook', 'bento', 'tour', 'logo', 'clickthrough'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const options = args.options ?? {};
+      const next = applyStudioEdit(doc, { operation: 'stampShotRecipe', targetIds, options }, notes);
+      return { doc: next, summary: notes[0] ?? 'Stamped Shot Recipe preset.', notes };
     },
   });
 

@@ -221,6 +221,97 @@ export interface CursorPose {
   /** 0..1 progress of the click ripple (0 before the click). */
   clickProgress: number;
   arrived: boolean;
+  /** Active waypoint label / keystroke hint (choreography only). */
+  label?: string;
+  keys?: string;
+}
+
+/** Floating label hold after a labelled waypoint passes (deterministic). */
+export const CURSOR_LABEL_HOLD_SEC = 1.6;
+
+/** Waypoints sorted by time (stable for ties). Exported for tests. */
+export function sortedChoreographyWaypoints(layer: StageLayer): NonNullable<NonNullable<StageLayer['cursorChoreography']>['waypoints']> {
+  const wps = layer.cursorChoreography?.waypoints ?? [];
+  return [...wps].sort((a, b) => a.tSec - b.tSec);
+}
+
+/**
+ * Deterministic multi-waypoint cursor pose. Glides with eased interpolation
+ * between waypoints, holds the first/last pose outside the range, and emits
+ * a click ripple for every click waypoint during its ripple window.
+ */
+export function cursorChoreographyPoseAt(layer: StageLayer, timeSec: number): (CursorPose & { clickIndex: number }) | null {
+  const wps = sortedChoreographyWaypoints(layer);
+  if (wps.length === 0) return null;
+  const t = Math.max(0, timeSec);
+  let x: number;
+  let y: number;
+  if (t <= wps[0].tSec) {
+    x = wps[0].xPct;
+    y = wps[0].yPct;
+  } else if (t >= wps[wps.length - 1].tSec) {
+    x = wps[wps.length - 1].xPct;
+    y = wps[wps.length - 1].yPct;
+  } else {
+    let i = 0;
+    while (i < wps.length - 2 && t >= wps[i + 1].tSec) i++;
+    const a = wps[i];
+    const b = wps[i + 1];
+    const span = Math.max(1e-6, b.tSec - a.tSec);
+    const e = easeInOutCubic((t - a.tSec) / span);
+    x = lerp(a.xPct, b.xPct, e);
+    y = lerp(a.yPct, b.yPct, e);
+  }
+  let clickProgress = 0;
+  let clickIndex = -1;
+  for (let i = 0; i < wps.length; i++) {
+    const wp = wps[i];
+    if (!wp.click) continue;
+    if (t >= wp.tSec && t <= wp.tSec + CURSOR_CLICK_RIPPLE_SEC) {
+      const p = (t - wp.tSec) / CURSOR_CLICK_RIPPLE_SEC;
+      if (p >= clickProgress) {
+        clickProgress = p;
+        clickIndex = i;
+      }
+    }
+  }
+  // Label: the most recent labelled waypoint still inside its hold window;
+  // otherwise the next labelled waypoint when it starts within 0.25 s.
+  let label: string | undefined;
+  let keys: string | undefined;
+  for (let i = wps.length - 1; i >= 0; i--) {
+    const wp = wps[i];
+    if ((!wp.label && !wp.keys) || wp.tSec > t) continue;
+    if (t - wp.tSec <= CURSOR_LABEL_HOLD_SEC) {
+      label = wp.label;
+      keys = wp.keys;
+    }
+    break;
+  }
+  if (label === undefined && keys === undefined) {
+    const next = wps.find((wp) => (wp.label || wp.keys) && wp.tSec > t && wp.tSec - t <= 0.25);
+    if (next) {
+      label = next.label;
+      keys = next.keys;
+    }
+  }
+  return { x, y, clickProgress: clamp(clickProgress, 0, 1), arrived: t >= wps[wps.length - 1].tSec, clickIndex, label, keys };
+}
+
+/** Click waypoint times (sorted) for foley scheduling. */
+export function cursorChoreographyClicks(layer: StageLayer): number[] {
+  return sortedChoreographyWaypoints(layer)
+    .filter((wp) => wp.click)
+    .map((wp) => wp.tSec);
+}
+
+/**
+ * Maps a click index to the existing sprite-slice cue family: even clicks
+ * land as tactileTap, odd clicks as mechanicalClick (existing foley
+ * pipeline, no new audio path).
+ */
+export function cursorClickCueForIndex(index: number): 'tactileTap' | 'mechanicalClick' {
+  return index % 2 === 0 ? 'tactileTap' : 'mechanicalClick';
 }
 
 /**
@@ -231,12 +322,17 @@ export const CURSOR_CLICK_RIPPLE_SEC = 0.35;
 
 /** Click ripple progress 0..1 for a cursor layer at `timeSec` (0 before arrival or when clicks are off). */
 export function cursorClickProgress(layer: StageLayer, timeSec: number): number {
+  const choreo = cursorChoreographyPoseAt(layer, timeSec);
+  if (choreo) return choreo.clickProgress;
   if (layer.cursorClick === false || !layer.cursorTargetLayerId) return 0;
   const arrive = Math.max(0.05, layer.cursorArriveSec ?? 0.8);
   return clamp((Math.max(0, timeSec) - arrive) / CURSOR_CLICK_RIPPLE_SEC, 0, 1);
 }
 
 export function cursorPoseAt(layer: StageLayer, siblings: readonly StageLayer[], timeSec: number): CursorPose {
+  // Milestone B: waypoint choreography replaces the single glide when present.
+  const choreo = cursorChoreographyPoseAt(layer, timeSec);
+  if (choreo) return { x: choreo.x, y: choreo.y, clickProgress: choreo.clickProgress, arrived: choreo.arrived, label: choreo.label, keys: choreo.keys };
   const target = layer.cursorTargetLayerId ? siblings.find((s) => s.id === layer.cursorTargetLayerId) : undefined;
   const arrive = Math.max(0.05, layer.cursorArriveSec ?? 0.8);
   const t = Math.max(0, timeSec);

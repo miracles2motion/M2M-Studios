@@ -59,4 +59,23 @@ describe('In-App Agent Prompt Parity with Engine Capabilities', () => {
       expect(prompt).toContain(token);
     }
   });
+
+  it('exposes Milestone B demo choreography (live frames, cursor waypoints, follow-zoom, recipes)', () => {
+    const requiredFeatures = [
+      'CursorLayer',
+      'cursorChoreography',
+      'waypoints',
+      'keystroke',
+      'cursorFollowZoom',
+      'frameAssetLayerId',
+      'stampShotRecipe',
+      'hookReveal',
+      'bentoProof',
+      'uiZoomTour',
+      'logoResolve',
+    ];
+    for (const token of requiredFeatures) {
+      expect(prompt).toContain(token);
+    }
+  });
 });

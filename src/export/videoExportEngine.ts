@@ -57,11 +57,12 @@ import {
   sampleCatmullRomCurve,
   tabIndicatorState,
 } from '../stage/widgets/chartModel';
-import { connectorPulsePhase, cursorClickProgress, duplicatorItemAt, duplicatorPoses, resolveIconSlug } from '../stage/primitives';
+import { connectorPulsePhase, cursorClickProgress, cursorChoreographyPoseAt, duplicatorItemAt, duplicatorPoses, resolveIconSlug } from '../stage/primitives';
+import { resolveFrameAsset } from '../stage/frameAssets';
 import { canvasCompositeForBlend, hexToRgba, resolveLayerShadow } from '../stage/layerEffects';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { loadExportSafeImage, loadExportSafeVideo } from '../media/mediaUrlLoader';
-import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg } from '../stage/cameraEvaluator';
+import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames } from '../stage/cameraEvaluator';
 import { evaluateParticles } from '../stage/particleEvaluator';
 import { resolveTextLayerColor } from '../stage/stageContrast';
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
@@ -953,7 +954,12 @@ function paintWidgetLayerCanvas(
   mu: number,
   bw: number,
   localProgress: number,
-  localTimeSec: number
+  localTimeSec: number,
+  assetCtx?: {
+    siblings?: readonly StageLayer[];
+    loadedImages?: Map<string, HTMLImageElement>;
+    loadedVideos?: Map<string, HTMLVideoElement>;
+  }
 ): void {
   const kind = layer.widgetKind && layer.widgetKind !== 'none' ? layer.widgetKind : 'SparklineTrend';
   const defaults = getDefaultWidgetData(kind);
@@ -1009,6 +1015,50 @@ function paintWidgetLayerCanvas(
 
   const titleFontPx = Math.max(9.5, baseFontPx * 0.76);
   const titleBlockH = layer.widgetTitle ? titleFontPx * 1.25 + mu * 1.5 : 0;
+
+  // Milestone B: live-asset frame (parity with Stage MotionWidgetCard).
+  // Resolves the same widgetData reference; draws only when the asset was
+  // preloaded, otherwise the legacy static mock below renders unchanged.
+  const frameAsset =
+    kind === 'BrowserFrame' || kind === 'DeviceFrameCard'
+      ? resolveFrameAsset(layer.widgetData, assetCtx?.siblings)
+      : undefined;
+  const frameImg =
+    frameAsset && frameAsset.kind !== 'video' ? assetCtx?.loadedImages?.get(frameAsset.url) : undefined;
+  const frameVid =
+    frameAsset?.kind === 'video' ? assetCtx?.loadedVideos?.get(frameAsset.url) : undefined;
+  const frameSrc: CanvasImageSource | undefined =
+    frameImg && frameImg.width > 0 && frameImg.height > 0
+      ? frameImg
+      : frameVid && frameVid.videoWidth > 0 && frameVid.videoHeight > 0
+        ? frameVid
+        : undefined;
+  const frameSrcW = frameImg && frameImg.width > 0 ? frameImg.width : (frameVid?.videoWidth ?? 0);
+  const frameSrcH = frameImg && frameImg.height > 0 ? frameImg.height : (frameVid?.videoHeight ?? 0);
+  const paintFrameAssetCover = (dx: number, dy: number, dw: number, dh: number, radius: number): boolean => {
+    if (!frameAsset) return false;
+    ctx.save();
+    drawRoundedRect(ctx, dx, dy, dw, dh, radius);
+    ctx.clip();
+    ctx.fillStyle = trackBg;
+    ctx.fillRect(dx, dy, dw, dh);
+    if (frameSrc && frameSrcW > 0 && frameSrcH > 0) {
+      const fit = frameAsset.fit ?? 'cover';
+      if (fit === 'fill') {
+        ctx.drawImage(frameSrc, dx, dy, dw, dh);
+      } else {
+        const sc =
+          fit === 'contain'
+            ? Math.min(dw / frameSrcW, dh / frameSrcH)
+            : Math.max(dw / frameSrcW, dh / frameSrcH);
+        const w = frameSrcW * sc;
+        const h = frameSrcH * sc;
+        ctx.drawImage(frameSrc, dx + (dw - w) / 2, dy + (dh - h) / 2, w, h);
+      }
+    }
+    ctx.restore();
+    return true;
+  };
 
   // Two-pass layout: pass='measure' computes exact body height; pass='paint' draws inside centered shell!
   const runBody = (paint: boolean, startX: number, startY: number): number => {
@@ -1611,18 +1661,23 @@ function paintWidgetLayerCanvas(
           ctx.textBaseline = 'middle';
           ctx.fillText(urlText, startX + innerW * 0.5, urlY + urlBarH * 0.52, urlW - mu * 1.6);
 
-          // Inner Gradient Screen Banner
+          // Inner Gradient Screen Banner (or live asset viewport when referenced)
           const scrX = startX + framePad;
           const scrY = urlY + urlBarH + mu * 1.1;
-          const grad = ctx.createLinearGradient(scrX, scrY, scrX + frameInnerW, scrY + screenH);
-          grad.addColorStop(0, `${accent}2E`);
-          grad.addColorStop(1, `${accent2}1C`);
-          ctx.fillStyle = grad;
-          drawRoundedRect(ctx, scrX, scrY, frameInnerW, screenH, mu * 1.3);
-          ctx.fill();
+          const hasLiveScreen = Boolean(frameAsset && frameSrc);
+          if (!hasLiveScreen) {
+            const grad = ctx.createLinearGradient(scrX, scrY, scrX + frameInnerW, scrY + screenH);
+            grad.addColorStop(0, `${accent}2E`);
+            grad.addColorStop(1, `${accent2}1C`);
+            ctx.fillStyle = grad;
+            drawRoundedRect(ctx, scrX, scrY, frameInnerW, screenH, mu * 1.3);
+            ctx.fill();
+          } else {
+            paintFrameAssetCover(scrX, scrY, frameInnerW, screenH, mu * 1.3);
+          }
 
           ctx.font = `700 ${heroFontPx}px ${bodyFont}`;
-          ctx.fillStyle = accent;
+          ctx.fillStyle = hasLiveScreen ? palette.fgPrimary : accent;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
           let contentY = scrY + screenPadY;
@@ -2033,18 +2088,22 @@ function paintWidgetLayerCanvas(
       case 'BrowserFrame': {
         const boxH = mu * 14 * hMul;
         if (paint) {
-          ctx.fillStyle = trackBg;
-          drawRoundedRect(ctx, startX, y, innerW, boxH, mu * 1.8);
-          ctx.fill();
-          ctx.font = `600 ${Math.round(baseFontPx * 0.78)}px ${bodyFont}`;
-          ctx.fillStyle = palette.fgPrimary;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'top';
-          ctx.fillText(primaryText || (kind === 'CodeCollabWindow' ? 'scene.tsx' : 'app.m2m.studio'), startX + mu * 1.8, y + mu * 1.4, innerW - mu * 3.6);
-          items.slice(0, 3).forEach((line, idx) => {
-            ctx.fillStyle = palette.fgSecondary;
-            ctx.fillText(line, startX + mu * 1.8, y + mu * 5 + idx * mu * 2.8, innerW - mu * 3.6);
-          });
+          if (kind === 'BrowserFrame' && frameAsset && frameSrc && paintFrameAssetCover(startX, y, innerW, boxH, mu * 1.8)) {
+            // Live asset viewport (parity with Stage): media replaces the mock item grid.
+          } else {
+            ctx.fillStyle = trackBg;
+            drawRoundedRect(ctx, startX, y, innerW, boxH, mu * 1.8);
+            ctx.fill();
+            ctx.font = `600 ${Math.round(baseFontPx * 0.78)}px ${bodyFont}`;
+            ctx.fillStyle = palette.fgPrimary;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText(primaryText || (kind === 'CodeCollabWindow' ? 'scene.tsx' : 'app.m2m.studio'), startX + mu * 1.8, y + mu * 1.4, innerW - mu * 3.6);
+            items.slice(0, 3).forEach((line, idx) => {
+              ctx.fillStyle = palette.fgSecondary;
+              ctx.fillText(line, startX + mu * 1.8, y + mu * 5 + idx * mu * 2.8, innerW - mu * 3.6);
+            });
+          }
         }
         return boxH;
       }
@@ -2565,7 +2624,10 @@ export function renderMotionDocSubframeToCtx(params: {
   const camYaw = monotoneSpline(beatMidTimes, yaws, evalTimeSec);
   const camRoll = monotoneSpline(beatMidTimes, rolls, evalTimeSec);
   const camZoom = monotoneSpline(beatMidTimes, zooms, evalTimeSec);
-  const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
+  const camMoveFrame = combineCameraFrames(
+    evaluateCameraMove(currentBeat, localSec),
+    evaluateCursorFollowZoom(currentBeat, localSec)
+  );
   const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
 
   // 1. Background Pass (1:1 WYSIWYG shared with StageBackgroundRenderer)
@@ -3081,7 +3143,8 @@ export function renderMotionDocSubframeToCtx(params: {
           mu,
           bw,
           passLocalProgress,
-          passLocalSec
+          passLocalSec,
+          { siblings: passBeat.layers, loadedImages, loadedVideos }
         );
       } else if (effectiveLayer.kind === 'vector' || effectiveLayer.kind === 'rig_part') {
         const vectorLayer = resolveVectorSymbol(doc, effectiveLayer);
@@ -3299,6 +3362,36 @@ export function renderMotionDocSubframeToCtx(params: {
           ctx.stroke(tip);
         }
         ctx.restore();
+        // Milestone B: choreography label + keystroke HUD (parity with Stage).
+        const choreoPose = cursorChoreographyPoseAt(effectiveLayer, passLocalSec);
+        if (
+          choreoPose &&
+          effectiveLayer.cursorChoreography?.labelVisible !== false &&
+          (choreoPose.label || choreoPose.keys)
+        ) {
+          const hudText = [choreoPose.label, choreoPose.keys ? `[${choreoPose.keys}]` : '']
+            .filter(Boolean)
+            .join(' ');
+          ctx.save();
+          ctx.font = `600 ${Math.max(10, Math.round(mu * 1.9))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+          ctx.textBaseline = 'middle';
+          const padX = mu * 0.9;
+          const textW = ctx.measureText(hudText).width;
+          const pillW = textW + padX * 2;
+          const pillH = Math.max(10, Math.round(mu * 1.9)) + mu * 0.8;
+          const pillX = size * 0.5 + mu * 0.8;
+          const pillY = size * 0.1;
+          ctx.fillStyle = passPalette.cardBg;
+          ctx.strokeStyle = passPalette.cardBorder;
+          ctx.lineWidth = 1;
+          drawRoundedRect(ctx, pillX, pillY, pillW, pillH, mu);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = passPalette.fgPrimary;
+          ctx.textAlign = 'left';
+          ctx.fillText(hudText, pillX + padX, pillY + pillH * 0.54, pillW);
+          ctx.restore();
+        }
       } else if (effectiveLayer.kind === 'connector') {
         const h = clamp(effectiveLayer.connectorWidthPx ?? 3, 1, 12) * (mu / 8);
         const phase = connectorPulsePhase(passLocalSec);
@@ -3667,6 +3760,10 @@ export async function preloadDocImages(doc: MotionDoc): Promise<Map<string, HTML
       if (layer.kind === 'media' && (layer.mediaKind === 'image' || layer.mediaKind === 'gif') && layer.mediaUrl) {
         urls.add(layer.mediaUrl);
       }
+      // Milestone B: direct live-asset frame URLs (sibling refs are covered by the media/logo passes above).
+      if (layer.widgetData?.frameMediaUrl && layer.widgetData.frameMediaKind !== 'video') {
+        urls.add(layer.widgetData.frameMediaUrl);
+      }
     }
   }
   for (const gLayer of doc.globalLayers ?? []) {
@@ -3694,14 +3791,17 @@ async function preloadDocVideos(doc: MotionDoc): Promise<Map<string, HTMLVideoEl
   for (const beat of doc.beats) {
     for (const layer of beat.layers) {
       if (layer.kind === 'media' && layer.mediaKind === 'video' && layer.mediaUrl) urls.add(layer.mediaUrl);
+      // Milestone B: direct live-asset frame video URLs.
+      if (layer.widgetData?.frameMediaUrl && layer.widgetData.frameMediaKind === 'video') {
+        urls.add(layer.widgetData.frameMediaUrl);
+      }
     }
   }
   for (const gLayer of doc.globalLayers ?? []) {
     if (gLayer.kind === 'media' && gLayer.mediaKind === 'video' && gLayer.mediaUrl) urls.add(gLayer.mediaUrl);
   }
   const map = new Map<string, HTMLVideoElement>();
-  if (urls.size === 0) return map;
-  await Promise.all(
+  if (urls.size === 0) return map;  await Promise.all(
     Array.from(urls).map(async (u) => {
       const video = await loadExportSafeVideo(u);
       if (video) map.set(u, video);

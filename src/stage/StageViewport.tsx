@@ -64,7 +64,7 @@ import {
 import { evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
-import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg } from './cameraEvaluator';
+import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames } from './cameraEvaluator';
 import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
@@ -78,7 +78,8 @@ import {
 import { parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
 import { globalLayersForBeat, isGlobalOverlayLayerId } from './globalLayers';
 import { cssBackdropFilter, cssBlendMode, cssLayerFilter, resolveLayerShadow } from './layerEffects';
-import { cursorClickProgress, connectorPulsePhase, duplicatorItemAt, duplicatorPoses, resolveIconSlug } from './primitives';
+import { cursorClickProgress, connectorPulsePhase, duplicatorItemAt, duplicatorPoses, resolveIconSlug, cursorChoreographyPoseAt } from './primitives';
+import { resolveFrameAsset } from './frameAssets';
 import {
   interpolateMorphedLayer,
   resolveDualBeatComposition,
@@ -570,6 +571,7 @@ export function PassiveStageLayerView({
         isPlaying={isPlaying}
         isEditing={false}
         webGlActive={webGlActive}
+        siblings={siblings}
       />
     </div>
   );
@@ -585,6 +587,7 @@ export function StageLayerVisual({
   isPlaying,
   isEditing,
   webGlActive = false,
+  siblings = [],
   onPatchLayer,
   onEndInlineEdit,
 }: {
@@ -597,6 +600,7 @@ export function StageLayerVisual({
   isPlaying: boolean;
   isEditing: boolean;
   webGlActive?: boolean;
+  siblings?: StageLayer[];
   onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
 }) {
@@ -1188,6 +1192,7 @@ export function StageLayerVisual({
         widgetBorderOpacity={layer.widgetBorderOpacity}
         widgetAreaFill={layer.widgetAreaFill}
         widgetArcSpanDeg={layer.widgetArcSpanDeg}
+        frameAsset={resolveFrameAsset(layer.widgetData, siblings)}
       />
     );
   }
@@ -1285,6 +1290,9 @@ export function StageLayerVisual({
 
   if (layer.kind === 'cursor') {
     const ripple = cursorClickProgress(layer, localTimeSec);
+    const choreo = cursorChoreographyPoseAt(layer, localTimeSec);
+    const showLabel = choreo && layer.cursorChoreography?.labelVisible !== false && (choreo.label || choreo.keys);
+    const dotStyle = layer.cursorChoreography?.style === 'dot';
     return (
       <div style={{ position: 'relative', width: `${mu * 4}px`, height: `${mu * 4}px` }}>
         {ripple > 0 && ripple < 1 && (
@@ -1303,9 +1311,63 @@ export function StageLayerVisual({
             }}
           />
         )}
-        <svg viewBox="0 0 24 24" aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.35))' }}>
-          <path d="M3 2l16 8-7 2-3 7z" fill={toneColor} stroke={palette.isDarkStage ? '#000000' : '#FFFFFF'} strokeWidth={1.2} strokeLinejoin="round" />
-        </svg>
+        {dotStyle ? (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: '25%',
+              borderRadius: '50%',
+              background: toneColor,
+              border: `2px solid ${palette.isDarkStage ? '#000000' : '#FFFFFF'}`,
+              boxShadow: '0 2px 4px rgba(0,0,0,0.35)',
+            }}
+          />
+        ) : (
+          <svg viewBox="0 0 24 24" aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.35))' }}>
+            <path d="M3 2l16 8-7 2-3 7z" fill={toneColor} stroke={palette.isDarkStage ? '#000000' : '#FFFFFF'} strokeWidth={1.2} strokeLinejoin="round" />
+          </svg>
+        )}
+        {showLabel && (
+          <div
+            style={{
+              position: 'absolute',
+              left: '100%',
+              top: '60%',
+              marginLeft: `${mu * 0.8}px`,
+              display: 'flex',
+              alignItems: 'center',
+              gap: `${mu * 0.6}px`,
+              whiteSpace: 'nowrap',
+              background: palette.cardBg,
+              border: `1px solid ${palette.cardBorder}`,
+              borderRadius: `${mu * 1}px`,
+              padding: `${mu * 0.4}px ${mu * 0.9}px`,
+              fontSize: `${Math.max(10, mu * 1.9)}px`,
+              fontWeight: 600,
+              color: palette.fgPrimary,
+              boxShadow: palette.isDarkStage ? '0 8px 24px rgba(0,0,0,0.45)' : '0 6px 18px rgba(12,16,28,0.12)',
+            }}
+          >
+            {choreo.label && <span>{choreo.label}</span>}
+            {choreo.keys && (
+              <kbd
+                style={{
+                  fontFamily: 'var(--m2m-font-mono)',
+                  fontSize: '0.85em',
+                  background: palette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(11,13,20,0.08)',
+                  border: `1px solid ${palette.cardBorder}`,
+                  borderBottomWidth: '2px',
+                  borderRadius: '4px',
+                  padding: '0 4px',
+                  color: palette.fgSecondary,
+                }}
+              >
+                {choreo.keys}
+              </kbd>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -1964,7 +2026,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const camRoll = isMotionActive ? monotoneSpline(beatMidTimes, rolls, evalTimeSec) : currentBeat.camera.rollZ;
   const camZoom = isMotionActive ? monotoneSpline(beatMidTimes, zooms, evalTimeSec) : currentBeat.camera.zoom;
   // Camera 2.0: within-beat move + lens + focus, evaluated deterministically.
-  const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
+  // Milestone B: cursor follow-zoom layers over the base move (shared with export).
+  const camMoveFrame = combineCameraFrames(
+    evaluateCameraMove(currentBeat, localSec),
+    evaluateCursorFollowZoom(currentBeat, localSec)
+  );
   const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
   const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, Math.max(320, stageSize.w));
   const cameraWantsPlane = doc.renderMode === '2.5dSpatial' || currentBeat.camera.move !== 'static' || Math.abs(currentBeat.camera.focalLengthMm - 35) > 0.5 || Math.abs(camPitch) > 0.5 || Math.abs(camYaw) > 0.5 || Math.abs(camZoom - 1) > 0.005;
@@ -3022,6 +3088,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       isPlaying={isMotionActive}
                       isEditing={isEditing}
                       webGlActive={hasVolumetric3D}
+                      siblings={currentBeat.layers}
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />

@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.10.02 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.10.03 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.10.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -126,7 +126,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -268,6 +268,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 - `moveAmount` 0–1 (0.35–0.6 reads well).
 - Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target.
 - **Rack focus**: set `focusAnchorA` and `focusAnchorB` to two layer ids in the same beat plus `focusRackSec` (seconds) — focus travels from layer A's depth to layer B's across that window. Powerful on foreground/background pairs; use at most once per beat.
+- **Cursor follow-zoom**: `cursorFollowZoom: { enabled, amount 0–0.6 [0.18], focusRadiusPct 4–40 }` — off by default. When enabled, the camera eases toward each zoom-enabled cursor click and relaxes after ~0.9 s. Per-waypoint `zoom` overrides choreography `autoZoom`, which overrides this beat flag. Bounded and subtle by design; Stage and MP4 export evaluate the same frame.
 
 ---
 
@@ -297,6 +298,8 @@ Common fields (defaults in brackets):
 | `groupId` | string ≤64 | Groups layers into one component (card, pill). See design rules. |
 | `cardChrome` | enum | `glass` · `solid` · `minimal` (widget/card surface) |
 | `soundCue` | enum | `auto` `none` `tactileTap` `glassSelect` `mechanicalClick` `counterTicks` `softWhoosh` `riserUp` `dropDown` `successChime` `warningPulse` `notifyBell`; `soundVolume`, `soundPitch` |
+| `cursorChoreography` | object | Optional on `cursor` layers; replaces the single glide. `{ waypoints: [{ tSec, xPct, yPct, click?, label? (≤40), keys? (≤24, e.g. "Enter"), zoom? }] (1–32), style: arrow\|dot\|hand, autoZoom?, labelVisible? }`. Clicks fire the ripple + tactileTap/mechanicalClick foley. |
+| `frameAssetLayerId` etc. | widgetData | Optional on `BrowserFrame`/`DeviceFrameCard`: `frameAssetLayerId` (sibling media/logo layer id, same beat) or `frameMediaUrl` (user-upload bytes only) + `frameMediaKind` (image\|gif\|video) + `frameMediaFit` (cover\|contain\|fill) renders live media inside the frame in Stage and export. |
 | `morphId` | string ≤40 | Same `morphId` on layers in adjacent beats = magic-move morph. |
 | `motionTarget` | object | `{ dxPct, dyPct, dScale, dRotDeg }` drift across the beat. |
 | `motionKeyframes` | array | §5 advanced keyframes. |
@@ -473,8 +476,9 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 - Musical timing: beat `durationBeats` (0.25–128) sets `durationSec` from `audio.bpm`; layer `delayBeats` (0–64) sets `inSec` and is authoritative when present. Seconds remain the stored source of truth.
 - `iconSlug`: `lucide:<name>` (built-in glyphs: arrow, bolt, check, chart, cloud, globe, heart, lock, mail, play, search, send, shield, star, user), `ticker:<SYMBOL>` and `brand:<name>` (text badges; no logo bundle).
 - Duplicator layer: `duplicatorItems` (max 60, `{ label, icon?, bg?, color? }`), `duplicatorDistribution`: `grid` (uses `duplicatorColumns`) · `radial` · `sphere3D` (a bounded projection with depth scale and opacity; `duplicatorOrbitSpeed` turns per second, `duplicatorDepthBlur`). Size with `duplicatorItemSizePct`.
-- Cursor layer: `cursorTargetLayerId` (must be in the same beat), `cursorArriveSec` (0–30), `cursorClick`. It glides from its own `x`/`y` to the target's centre and clicks after arriving.
+- Cursor layer: `cursorTargetLayerId` (must be in the same beat), `cursorArriveSec` (0–30), `cursorClick`. It glides from its own `x`/`y` to the target's centre and clicks after arriving. With `cursorChoreography` it instead glides through timestamped waypoints with click ripples, floating labels, keystroke HUD hints, per-waypoint or choreography-level camera zoom, and alternating tactileTap/mechanicalClick foley — deterministic in Stage and MP4 export.
 - Connector layer: `connectorFromLayerId` and `connectorToLayerId` (same beat), `connectorPulse`, `connectorWidthPx` (1–12). It draws a straight line between the two layer centres and hides itself when an endpoint is missing.
+- Shot Recipe Presets (1-click demo choreography via the `stampShotRecipe` studio operation with `recipeId`): `hookReveal` `bentoProof` `uiZoomTour` `logoResolve` `clickthroughTour`. Each stamps a grouped (`groupId: "shot"`) frame + cursor choreography + labels sequence onto a beat (re-stamping replaces it); `uiZoomTour` also enables beat `cursorFollowZoom`, `logoResolve` adds a gentle `pushIn`.
 
 - `camera.splinePoints` (optional, per beat, 2–8 points `{ x, y, z }` each −12…12): the 3D camera follows a centripetal spline across the beat, from the first point at beat start to the last point at beat end. Without it the orbit pose (`pitchX`/`yawY`/`zoom`) applies unchanged. The camera always looks at the stage origin.
 

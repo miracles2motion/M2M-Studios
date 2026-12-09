@@ -9,6 +9,7 @@ import type {
   TransitionPreset,
 } from '../types/motionDoc';
 import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleySynth';
+import { cursorChoreographyClicks, cursorClickCueForIndex } from '../stage/primitives';
 import { computeBeatVoiceCadence, measureScriptSpeechTiming } from './voiceCatalog';
 
 /**
@@ -233,6 +234,32 @@ export function compileMotionEvents(doc: MotionDoc): MotionAudioEvent[] {
         if (hasExplicitLifetime && (event.t < beatStart + startOffset || event.t >= layerEndT)) return;
         events.push(event);
       };
+
+      // Milestone B: cursor choreography click foley. Each click waypoint
+      // fires a `ui.click` with alternating tactileTap / mechanicalClick
+      // sprite slices through the existing foley pipeline (no new audio
+      // path). `none` cues already returned early above; this respects the
+      // remaining SFX layer gates.
+      if (layer.kind === 'cursor' && volMul > 0.005 && (allowElementSfx || allowAutoSfx)) {
+        cursorChoreographyClicks(layer).forEach((tClick, ci) => {
+          const clickT = beatStart + tClick;
+          if (clickT < beatStart + 0.01 || clickT >= layerEndT - 0.02 || clickT > beatEnd - 0.05) return;
+          pushLayerEvent({
+            id: `evt_choreoclick_${beat.id}_${layer.id}_${ci}`,
+            name: 'ui.click',
+            t: quantizeEventTime(clickT, post),
+            beatId: beat.id,
+            beatIndex: bIdx,
+            layerId: layer.id,
+            align: 'peak',
+            pitch: Number(pitchMul.toFixed(3)),
+            gainDb: Number((-15 + volGainDbOffset).toFixed(2)),
+            spriteSlice: mapLayerSoundCueToSpriteSlice(cursorClickCueForIndex(ci), lIdx + ci),
+            explicitLayerCue: true,
+            customPitchRange: pitchMul !== 1,
+          });
+        });
+      }
 
       // Explicit per-element / per-widget sound FX (gated by `elementSfxEnabled`)
       if (cuePref !== 'auto') {

@@ -160,7 +160,7 @@ export const VoiceConfigComp = defineComponent({
 export const CameraShotComp = defineComponent({
   name: 'CameraShot',
   description:
-    'Virtual camera rig for a beat (pro model). Presets (9): \"frontClean\", \"gentleDrift\", \"isometricLeft\", \"isometricRight\", \"heroTiltReveal\", \"dutchEditorial\", \"macroCursorZoom\", \"topDownTabletop\", \"orbitSweep\". move is the within-beat camera move: \"static\"|\"pushIn\"|\"pullOut\"|\"panLeft\"|\"panRight\"|\"tiltUp\"|\"tiltDown\"|\"orbitLeft\"|\"orbitRight\"|\"handheld\"|\"dollyZoom\" with moveAmount 0..1. focalLengthMm 16..200 sets the lens (24 wide drama, 35 natural, 85 portrait compression). focusDistance 0..1 + aperture 1.2..16 + dof 0..1 render real depth of field. Vary direction and moves across beats; a film where every beat is static reads as slides. Keep |pitchX|<=24, |yawY|<=24 on 2D beats; final CTA usually frontClean with a gentle pushIn.',
+    'Virtual camera rig for a beat (pro model). Presets (9): \"frontClean\", \"gentleDrift\", \"isometricLeft\", \"isometricRight\", \"heroTiltReveal\", \"dutchEditorial\", \"macroCursorZoom\", \"topDownTabletop\", \"orbitSweep\". move is the within-beat camera move: \"static\"|\"pushIn\"|\"pullOut\"|\"panLeft\"|\"panRight\"|\"tiltUp\"|\"tiltDown\"|\"orbitLeft\"|\"orbitRight\"|\"handheld\"|\"dollyZoom\" with moveAmount 0..1. focalLengthMm 16..200 sets the lens (24 wide drama, 35 natural, 85 portrait compression). focusDistance 0..1 + aperture 1.2..16 + dof 0..1 render real depth of field. Vary direction and moves across beats; a film where every beat is static reads as slides. Keep |pitchX|<=24, |yawY|<=24 on 2D beats; final CTA usually frontClean with a gentle pushIn. cursorFollowZoom true eases the camera toward each zoom-enabled cursor click (pairs with CursorLayer autoZoom or per-waypoint zoom).',
   props: z.object({
     preset: z.string(),
     pitchX: z.number().optional(),
@@ -173,6 +173,7 @@ export const CameraShotComp = defineComponent({
     moveAmount: z.number().optional(),
     focusDistance: z.number().optional(),
     aperture: z.number().optional(),
+    cursorFollowZoom: z.boolean().optional(),
   }),
   component: noopRenderer,
 });
@@ -229,7 +230,7 @@ export const MetricLayerComp = defineComponent({
 export const WidgetLayerComp = defineComponent({
   name: 'WidgetLayer',
   description:
-    'Choreographed UI Metaphor Card. Exact widgetKind options include: "CodeDiffWindow", "DualRailEasing", "SparklineTrend", "LockSecurity", "ProcessFlow", "BeforeAfterWipe", "OdometerStat", "CountdownTimer", "StaggerBars", "TimelineKeyframes", "ChatSequence", "FocusSpotlight", "ToggleChoice", "BentoRevealGrid", "LayeredStackFan", "DeviceFrameCard", "BarGrowth", \"DonutRingChart\", \"CandlestickChart\", \"TabIndicator\", \"NotificationToast\". DonutRingChart: primaryText = centre value, values = non-negative segment sizes (normalized to shares), items = segment labels. CandlestickChart: values = flat OHLC groups [open,high,low,close,...] (max 16 candles; impossible candles are dropped), primaryText = badge. TabIndicator: items = tab labels, optional values = start seconds per tab. NotificationToast: primaryText = title, secondaryText = delta, items[0] = caption. CountdownTimer is the deadline feature: primaryText = countdown headline, secondaryText = target date, values = [days, hours, minutes, seconds] remaining at the beat start. OdometerStat counts a formatted target value. entrance: "slideRight"|"slideUp"|"popSpring"|"elasticPop"|"scaleSnapLock"|"focusPull". Optional cardChrome ("glass"|"solid"|"minimal"), easing, loopMotion, exitAnimation.',
+    'Choreographed UI Metaphor Card. Exact widgetKind options include: "CodeDiffWindow", "DualRailEasing", "SparklineTrend", "LockSecurity", "ProcessFlow", "BeforeAfterWipe", "OdometerStat", "CountdownTimer", "StaggerBars", "TimelineKeyframes", "ChatSequence", "FocusSpotlight", "ToggleChoice", "BentoRevealGrid", "LayeredStackFan", "DeviceFrameCard", "BarGrowth", \"DonutRingChart\", \"CandlestickChart\", \"TabIndicator\", \"NotificationToast\". DonutRingChart: primaryText = centre value, values = non-negative segment sizes (normalized to shares), items = segment labels. CandlestickChart: values = flat OHLC groups [open,high,low,close,...] (max 16 candles; impossible candles are dropped), primaryText = badge. TabIndicator: items = tab labels, optional values = start seconds per tab. NotificationToast: primaryText = title, secondaryText = delta, items[0] = caption. CountdownTimer is the deadline feature: primaryText = countdown headline, secondaryText = target date, values = [days, hours, minutes, seconds] remaining at the beat start. OdometerStat counts a formatted target value. entrance: "slideRight"|"slideUp"|"popSpring"|"elasticPop"|"scaleSnapLock"|"focusPull". Optional cardChrome ("glass"|"solid"|"minimal"), easing, loopMotion, exitAnimation. BrowserFrame and DeviceFrameCard render live user media inside the frame when frameAssetLayerId names an existing media/logo layer in the same beat (the Slots-friendly reference); frameMediaKind (image|gif|video) and frameMediaFit (cover|contain|fill) tune it. Never invent media URLs.',
   props: z.object({
     widgetKind: z.string(),
     title: z.string().optional(),
@@ -248,6 +249,9 @@ export const WidgetLayerComp = defineComponent({
     delaySec: z.number().optional(),
     inSec: z.number().optional(),
     outSec: z.number().optional(),
+    frameAssetLayerId: z.string().optional(),
+    frameMediaKind: z.string().optional(),
+    frameMediaFit: z.string().optional(),
   }),
   component: noopRenderer,
 });
@@ -283,6 +287,35 @@ export const LogoLayerComp = defineComponent({
   component: noopRenderer,
 });
 
+export const CursorLayerComp = defineComponent({
+  name: 'CursorLayer',
+  description:
+    'Demo cursor with deterministic waypoint choreography. waypoints is an array of {tSec, xPct, yPct, click, label, keys, zoom} in beat-local seconds: the cursor glides between them, click fires the ripple plus tactileTap/mechanicalClick foley, label shows a floating caption, keys shows a keystroke HUD (e.g. Enter, Tab), zoom eases the camera toward that click. style: arrow|dot|hand. autoZoom follows every click; labelVisible hides captions. Without waypoints the cursor glides to cursorTarget over arriveSec and clicks once. Keep every tSec inside the beat duration.',
+  props: z.object({
+    x: z.number().optional(),
+    y: z.number().optional(),
+    widthPct: z.number().optional(),
+    cursorTarget: z.string().optional(),
+    arriveSec: z.number().optional(),
+    click: z.boolean().optional(),
+    style: z.string().optional(),
+    autoZoom: z.boolean().optional(),
+    labelVisible: z.boolean().optional(),
+    waypoints: z.array(z.object({
+      tSec: z.number(),
+      xPct: z.number(),
+      yPct: z.number(),
+      click: z.boolean().optional(),
+      label: z.string().optional(),
+      keys: z.string().optional(),
+      zoom: z.boolean().optional(),
+    })).optional(),
+    inSec: z.number().optional(),
+    outSec: z.number().optional(),
+  }),
+  component: noopRenderer,
+});
+
 export const VectorLayerComp = defineComponent({
   name: 'VectorLayer',
   description: `Editable SVG-compatible geometry. primitive: ${vectorPrimitiveSchema.options.join('|')}. pathData is SVG geometry. The optional final settings string is authoritative StageLayer JSON: preserve exact persistent id, vectorViewBox, vectorFill/vectorStroke/vectorMaskPaint (kind, color, secondaryColor, angleDeg, opacity, stops [{offset,color,opacity}], startX/startY/endX/endY), vectorClipPathData, vectorMaskMode/Opacity, vectorNodeTypes, vectorFillRule, vectorStrokeWidth/Linecap/Linejoin, vectorMiterLimit, vectorDashArray/Offset, vectorTrimStart/End/Animated, vectorPoints/InnerRadius/OuterRadius/CornerRadius, vectorArcStart/End, vectorTurns/Waves/Amplitude, vectorRepeaterCopies/Rotation/Scale/OpacityEnd, vectorSymbolId/SourceId and layer transforms.`,
@@ -311,7 +344,7 @@ export const LayerComp = defineComponent({
 });
 
 export const StudioEditComp = defineComponent({
-  name: 'StudioEdit', description: 'Explicit, stable-ID operation: createFilm, patchProject, setBrief (creative brief statement; never changes the film), patchBeat, createBeat, deleteBeat, reorderBeats, patchLayer, createLayer, replaceLayer, deleteLayer, useUploadedModel, rejectCurrentAudio, setMascot, setDeviceScene, setMotionKeyframes, setMotionParent, setPathMotion, setMotionModifiers, setPathMorph, or vector:<VectorEdit operation>. COMPONENTS & PREFLIGHT (Phase 10): defineComponent targetIds [beatId] options {component:{groupId, id, name}} saves that beats layer group as a reusable component; stampComponent targetIds [beatId] options {component:{id, x, y, scale}} instances it (restamping replaces the instance); replaceComponent targetIds [sourceBeatId] options {component:{groupId, id, name}} re-authors the definition from that group and propagates it to every instance, preserving each instances placed position. The application runs media/rig preflight before export; missing rigs, GLB slots, images, components or focus anchors are reported with repair steps, never silently substituted. RIGS (Phase 8 — characters AND movable objects are rig data, never one hardcoded mascot): defineRig authors a new skeleton {rig:{id, name, kind (character|object), joints:[{id, parentId, restX, restY, restRotDeg, minDeg, maxDeg}], parts:[{id, jointId, shape2d, primitive3d, colorSlot, offsetX, offsetY, sizePct, heightScale}], poses:[{id, name, jointAngles}], clips:[{id, name, durationSec, loop, tracks:[{jointId, keys:[{timeSec, deg, easing}]}]}], body, belly, accent, ink}} into the project. setRig targets a beat ID and stamps a rig instance: options {rig:{rigId (built-ins soft-character|desk-lamp|robot-arm|quadruped or a defined custom rig), dimension (2d|3d — 2d stamps grouped jointed vector layers, 3d stamps one procedural Three.js anchor), poseId, clipId, jointAngles {jointId:deg}, x, y, widthPct, body, belly, accent, ink}}; restamping the same rig replaces its group. setRigPose targets the rig anchor layer ID and re-poses it: options {rig:{poseId, clipId, jointAngles}}. CASTING RULE: introduce a mascot or hero object ONLY when the owner explicitly asks for one (a mascot, a named character, a hero lamp/prop) or the story is unmistakably character-led; never as default decoration. setMascot is the legacy 2D compound and remains available. setMascot targets a beat ID and stamps a soft character compound: options {mascot:{name, pose (idle|wave|celebrate|hold|point), expression (happy|wow|calm), prop (none|sailorHat|chefHat|bouquet|giftBox), x, y, widthPct, body, belly, accent, ink}}; vary pose/expression/prop per beat instead of redrawing the character. setDeviceScene targets a beat ID and stamps a phone with live UI: options {device:{scene (approval|lockScreen|chat|call|booking|waveform), appName, title, body, price, primaryLabel, secondaryLabel, time, day, contact, caption, x, y, widthPct}}. Restamping either compound replaces its group. Any layer may carry particleBurst {kind (confetti|sparkle), count, startSec, durationSec, spreadPct, seed} for a celebration the owner asked for — never deal one by default — and narration text may carry wordTimingsSec (per-word seconds) with wordTimingSource estimated|provider. Motion operations target persistent layer IDs: setMotionKeyframes uses {keyframes:[{id,timeSec,channel (x|y|scale|rotationDeg|opacity|widthPct|vectorTrimStart|vectorTrimEnd|vectorRepeaterCopies|vectorStrokeWidth|morphProgress|rot3dX|rot3dY|zDepth|formationProgress),value,easing (linear|easeIn|easeOut|easeInOut|springGentle|springBouncy|overshootSnap|elasticBounce|hold)}]}; setMotionParent uses {parentLayerId (same beat, acyclic) or null, parentFollow:{rotation,scale}}; setPathMotion uses {pathMotion:{pathLayerId,startSec,durationSec,startProgress,endProgress,orientToPath,easing} or null}; setMotionModifiers uses {modifiers:[{id,kind (oscillate|pulse|spin|drift|bounce),channel,amplitude,frequencyHz,phaseDeg,seed}]}; setPathMorph uses {pathMorph:{targetPathData,progress,samplePoints} or null}. Keyframes are explicit retained poses at exact times, never entrance presets; do not claim voice/word timing you did not measure. targetIds are persistent IDs, not statement aliases. COMPOSITION INTELLIGENCE (measured, enforced by the layout guard — collisions will be fed back and then auto-repaired): (1) TEXT IS SACRED: nothing may cover or cross a text reading area — not artwork, not lines, not arrows, not text. Plan a grid first: title band y 12-24, artwork field y 30-62, supporting text y 68-84 (or mirror it); keep every layer inside x 8-92. (2) LABELS BELONG ON THEIR ARTWORK: a caption naming a shape must sit INSIDE the bounds of that shape, share its groupId, and render above it (higher z) — never floating next to it or underneath other artwork. (3) ILLUSTRATE WITH COMPOUND ARTWORK: build each illustration from 2-4 grouped layers (semantic icon via custom pathData, hub/starburst/kite/bold geometric primitives, connector arrows that stop BEFORE text), all sharing one groupId. A beat with only loose primitives reads as a soup of boxes — vary geometry across beats (path, arc, star, wave, ring, hexagon). (4) STROKE DISCIPLINE: never outline with near-black heavy strokes; use soft fills, tints, gradients and shadows. If a line/connector crosses text, reroute it around the text. (5) HIERARCHY: at least two text sizes per beat (title 5-7 MU, body 3-4.5 MU, caption 2.2-3 MU), and vary title placement/structure across beats instead of stamping the same layout on every beat. (6) Use the offered backgrounds, fonts and media richly: a strong background theme plus one composed illustration per beat beats bare primitives on black. (7) NUMBERS MOVE WITH REAL FEATURES: hero prizes/totals/percentages belong on MetricLayer (countUp) or OdometerStat, not plain text; a deadline belongs on CountdownTimer (values [days, hours, minutes, seconds]); a highlight bar/pill and its words are one grouped pair (artwork centred under the text, lower z, text higher z). options is a JSON string with these exact shapes: patchProject/patchBeat/patchLayer use {"patch":{...deep partial fields...}} — example: StudioEdit("patchProject", [], "{\\"patch\\":{\\"audio\\":{\\"musicVolume\\":0.2}}}"). A patchBeat patch may also include "layers":[{...complete layer objects...}] to create or replace layers inside that beat. createFilm uses {project:{title,background,typography,brandKit,audio,...},beats:[{id,role,durationSec,displayName?,layers:[{id,kind,name,x,y,widthPct,...}],voiceoverLine?,...}]}; beat role is exactly hook|premise|mechanism|rule|consequence|cta and durationSec is 1..30. createBeat uses {beat:{id,role,durationSec,...},afterId?}; createLayer uses destination beat ID in targetIds and {layer:{id,kind,...}}; useUploadedModel uses {assetLayerId,layer:{id,name,x,y,...}}. Canonical layer fields: paints are objects — vectorFill/vectorStroke: {"kind":"solid","color":"#RRGGBB"} or {"kind":"none"} (never a bare hex string); widthPct is 0.5..96 (full-bleed background: layerRole "background", x 50, y 50, widthPct 96); text layers use text, fontSizeMu (1.4..18), customColor with colorTone "custom", and align. rejectCurrentAudio records the current track in this project history when the owner dislikes it; combine with an intentional new musicSearchQuery, not a canned replacement. Destructive replacements require explicit owner confirmation, not a keyword in prose.',
+  name: 'StudioEdit', description: 'Explicit, stable-ID operation: createFilm, patchProject, setBrief (creative brief statement; never changes the film), patchBeat, createBeat, deleteBeat, reorderBeats, patchLayer, createLayer, replaceLayer, deleteLayer, useUploadedModel, rejectCurrentAudio, setMascot, setDeviceScene, stampShotRecipe, setMotionKeyframes, setMotionParent, setPathMotion, setMotionModifiers, setPathMorph, or vector:<VectorEdit operation>. COMPONENTS & PREFLIGHT (Phase 10): defineComponent targetIds [beatId] options {component:{groupId, id, name}} saves that beats layer group as a reusable component; stampComponent targetIds [beatId] options {component:{id, x, y, scale}} instances it (restamping replaces the instance); replaceComponent targetIds [sourceBeatId] options {component:{groupId, id, name}} re-authors the definition from that group and propagates it to every instance, preserving each instances placed position. The application runs media/rig preflight before export; missing rigs, GLB slots, images, components or focus anchors are reported with repair steps, never silently substituted. RIGS (Phase 8 — characters AND movable objects are rig data, never one hardcoded mascot): defineRig authors a new skeleton {rig:{id, name, kind (character|object), joints:[{id, parentId, restX, restY, restRotDeg, minDeg, maxDeg}], parts:[{id, jointId, shape2d, primitive3d, colorSlot, offsetX, offsetY, sizePct, heightScale}], poses:[{id, name, jointAngles}], clips:[{id, name, durationSec, loop, tracks:[{jointId, keys:[{timeSec, deg, easing}]}]}], body, belly, accent, ink}} into the project. setRig targets a beat ID and stamps a rig instance: options {rig:{rigId (built-ins soft-character|desk-lamp|robot-arm|quadruped or a defined custom rig), dimension (2d|3d — 2d stamps grouped jointed vector layers, 3d stamps one procedural Three.js anchor), poseId, clipId, jointAngles {jointId:deg}, x, y, widthPct, body, belly, accent, ink}}; restamping the same rig replaces its group. setRigPose targets the rig anchor layer ID and re-poses it: options {rig:{poseId, clipId, jointAngles}}. CASTING RULE: introduce a mascot or hero object ONLY when the owner explicitly asks for one (a mascot, a named character, a hero lamp/prop) or the story is unmistakably character-led; never as default decoration. setMascot is the legacy 2D compound and remains available. setMascot targets a beat ID and stamps a soft character compound: options {mascot:{name, pose (idle|wave|celebrate|hold|point), expression (happy|wow|calm), prop (none|sailorHat|chefHat|bouquet|giftBox), x, y, widthPct, body, belly, accent, ink}}; vary pose/expression/prop per beat instead of redrawing the character. setDeviceScene targets a beat ID and stamps a phone with live UI: options {device:{scene (approval|lockScreen|chat|call|booking|waveform), appName, title, body, price, primaryLabel, secondaryLabel, time, day, contact, caption, x, y, widthPct}}. Restamping a compound or recipe replaces its group. Any layer may carry particleBurst {kind (confetti|sparkle), count, startSec, durationSec, spreadPct, seed} for a celebration the owner asked for — never deal one by default — and narration text may carry wordTimingsSec (per-word seconds) with wordTimingSource estimated|provider. Motion operations target persistent layer IDs: setMotionKeyframes uses {keyframes:[{id,timeSec,channel (x|y|scale|rotationDeg|opacity|widthPct|vectorTrimStart|vectorTrimEnd|vectorRepeaterCopies|vectorStrokeWidth|morphProgress|rot3dX|rot3dY|zDepth|formationProgress),value,easing (linear|easeIn|easeOut|easeInOut|springGentle|springBouncy|overshootSnap|elasticBounce|hold)}]}; setMotionParent uses {parentLayerId (same beat, acyclic) or null, parentFollow:{rotation,scale}}; setPathMotion uses {pathMotion:{pathLayerId,startSec,durationSec,startProgress,endProgress,orientToPath,easing} or null}; setMotionModifiers uses {modifiers:[{id,kind (oscillate|pulse|spin|drift|bounce),channel,amplitude,frequencyHz,phaseDeg,seed}]}; setPathMorph uses {pathMorph:{targetPathData,progress,samplePoints} or null}. Keyframes are explicit retained poses at exact times, never entrance presets; do not claim voice/word timing you did not measure. targetIds are persistent IDs, not statement aliases. COMPOSITION INTELLIGENCE (measured, enforced by the layout guard — collisions will be fed back and then auto-repaired): (1) TEXT IS SACRED: nothing may cover or cross a text reading area — not artwork, not lines, not arrows, not text. Plan a grid first: title band y 12-24, artwork field y 30-62, supporting text y 68-84 (or mirror it); keep every layer inside x 8-92. (2) LABELS BELONG ON THEIR ARTWORK: a caption naming a shape must sit INSIDE the bounds of that shape, share its groupId, and render above it (higher z) — never floating next to it or underneath other artwork. (3) ILLUSTRATE WITH COMPOUND ARTWORK: build each illustration from 2-4 grouped layers (semantic icon via custom pathData, hub/starburst/kite/bold geometric primitives, connector arrows that stop BEFORE text), all sharing one groupId. A beat with only loose primitives reads as a soup of boxes — vary geometry across beats (path, arc, star, wave, ring, hexagon). (4) STROKE DISCIPLINE: never outline with near-black heavy strokes; use soft fills, tints, gradients and shadows. If a line/connector crosses text, reroute it around the text. (5) HIERARCHY: at least two text sizes per beat (title 5-7 MU, body 3-4.5 MU, caption 2.2-3 MU), and vary title placement/structure across beats instead of stamping the same layout on every beat. (6) Use the offered backgrounds, fonts and media richly: a strong background theme plus one composed illustration per beat beats bare primitives on black. (7) NUMBERS MOVE WITH REAL FEATURES: hero prizes/totals/percentages belong on MetricLayer (countUp) or OdometerStat, not plain text; a deadline belongs on CountdownTimer (values [days, hours, minutes, seconds]); a highlight bar/pill and its words are one grouped pair (artwork centred under the text, lower z, text higher z). options is a JSON string with these exact shapes: patchProject/patchBeat/patchLayer use {"patch":{...deep partial fields...}} — example: StudioEdit("patchProject", [], "{\\"patch\\":{\\"audio\\":{\\"musicVolume\\":0.2}}}"). A patchBeat patch may also include "layers":[{...complete layer objects...}] to create or replace layers inside that beat. createFilm uses {project:{title,background,typography,brandKit,audio,...},beats:[{id,role,durationSec,displayName?,layers:[{id,kind,name,x,y,widthPct,...}],voiceoverLine?,...}]}; beat role is exactly hook|premise|mechanism|rule|consequence|cta and durationSec is 1..30. createBeat uses {beat:{id,role,durationSec,...},afterId?}; createLayer uses destination beat ID in targetIds and {layer:{id,kind,...}}; useUploadedModel uses {assetLayerId,layer:{id,name,x,y,...}}. Canonical layer fields: paints are objects — vectorFill/vectorStroke: {"kind":"solid","color":"#RRGGBB"} or {"kind":"none"} (never a bare hex string); widthPct is 0.5..96 (full-bleed background: layerRole "background", x 50, y 50, widthPct 96); text layers use text, fontSizeMu (1.4..18), customColor with colorTone "custom", and align. rejectCurrentAudio records the current track in this project history when the owner dislikes it; combine with an intentional new musicSearchQuery, not a canned replacement. Destructive replacements require explicit owner confirmation, not a keyword in prose.',
   props: z.object({ operation: z.string(), targetIds: z.array(z.string()).max(128), options: z.string().max(250000) }), component: noopRenderer,
 });
 
@@ -327,6 +360,7 @@ const AnyStageLayerRef = z.union([
   WidgetLayerComp.ref,
   ShapeLayerComp.ref,
   LogoLayerComp.ref,
+  CursorLayerComp.ref,
   VectorLayerComp.ref,
 ]);
 
@@ -399,6 +433,7 @@ export const motionStageLibrary = createLibrary({
     WidgetLayerComp,
     ShapeLayerComp,
     LogoLayerComp,
+    CursorLayerComp,
     VectorLayerComp,
     VectorEditComp,
     LayerComp,
@@ -422,7 +457,7 @@ export const motionStageLibrary = createLibrary({
     },
     {
       name: 'Freeform Stage Layers',
-      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'ShapeLayer', 'LogoLayer', 'VectorLayer', 'VectorEdit'],
+      components: ['TextLayer', 'MetricLayer', 'WidgetLayer', 'ShapeLayer', 'LogoLayer', 'CursorLayer', 'VectorLayer', 'VectorEdit'],
     },
   ],
 });
@@ -459,7 +494,7 @@ export function buildMotionStageSystemPrompt(opts: {
         '3D ENGINE (full v0.09.68 parity — use renderMode "3dTactileClay" or "hybridCinema" for 3D subjects): model3d supports assembly3d = Group3D | Lathe3D | Tube3D | Extrude3D | CSG3D | Primitive3D | VoxelSwarm3D | ShaderStage3D | Asset3D | Scene3D | CustomGlb. IMPORTANT: assembly3d is ALWAYS a string (e.g. "Group3D") and parts3d is a sibling array on the layer (NEVER nest parts3d inside assembly3d). Use Group3D + parts3d (1..32 parts in shared 3D space, each part with id, kind Primitive3D|Lathe3D|Tube3D|Extrude3D|CSG3D, primitiveColor hex, emissiveIntensity 0..2, optional partTemplates3d + templateId, parentPartId, position [x,y,z], rotation in degrees [rx,ry,rz] e.g. [90,0,0] never radians, scale [sx,sy,sz], doubleSided, renderOrder -10..50, spinSpeed [sx,sy,sz], oscillate {ampY,ampScale,speed,phaseOffset}, radialArray {count 2..48, radius, phaseStep in radians 0..6.28, yOffset, tiltOutDeg, jitterSeed} with part position [0,y,0] centered at the ring origin) whenever building multi-part 3D creatures, products, or sculptures. Use Lathe3D (latheProfile [{r,y}]) for domes/bottles/vessels; Tube3D (tubePoints [{x,y,z}], tubeRadius, tubeTaper 0..1) for splines/tentacles/ribbons; Extrude3D (geometryPathData, extrudeDepth); CSG3D (csgOperation union|subtract|intersect, csgBaseShape, csgToolShape); ShaderStage3D (shaderPreset liquidChrome|liquidGlass|volumetricAurora|flutedGlass|causticsField|sdfMetaballs|particleRibbon|custom + customFragmentShader); VoxelSwarm3D (particleTier standard|massive 1..100000, particleShape3d cube|sphere|coin|dot, particleSize 0.004..0.15, swarmSource primitive|Extrude3D|Lathe3D|Tube3D|CSG3D|Group3D|earthContinents, colorGradient {stops, axis y|x|z|diagonal|normal}, depthFade 0..1, backfaceOpacity 0..1, swarmFormation wave|vortex|grid|sphere|explode|coalesceToTarget|physicsSettle|spiral|lissajous). CustomGlb requires an existing user GLB via useUploadedModel.',
         `3D MATERIALS, DEFORM & POSTFX: material3d = ${material3dPresetSchema.options.join('|')} (use fresnelGlass + tipFade 0..1 for translucent rim-lit shells, glass, and glowing ribbons; foliageSSS for backlit leaves/petals); primitiveShape = ${primitive3dShapeSchema.options.join('|')}; lightingRig = ${lightingRigSchema.options.join('|')}; postFx = {vignette, grain, bloom, ssao} 0..1. deform3d works on Primitive3D, Extrude3D, Lathe3D, Tube3D, CSG3D, and Group3D parts: {bend, cup, twist, windStrength, radialPulse, travelingWave 0..1, windSpeed 0.2..3, phaseOffset -6.28..6.28, anchor bottom|top|left|right}. Also supported: splinePath3dPoints + splinePath3dDurationSec, materialGraph ({emissive, roughness} BPM-synced pulses).`,
         'PURE-VISUAL / 3D CREATURE RULE: When the user asks for a 3D creature, product, sculpture, or pure visual without asking for narration, captions, or explainer text, set renderMode "3dTactileClay" or "hybridCinema", build the subject directly in 3D (Group3D/Lathe3D/Tube3D/ShaderStage3D), and DO NOT add explainer title/label/code-panel text boxes or clutter.',
-        `WIDGETS, MOTION & COMPONENTS: widget layers support cardChrome ("glass"|"solid"|"minimal"|"none"), boxStyle, and widgetReveal. motionKeyframes support cubic bezier [x1,y1,x2,y2] easing. componentDefinitions + componentInstances (up to 24 per beat) support slots for ${componentSlotSchema.shape.field.options.join('|')}.`,
+        'WIDGETS, MOTION & COMPONENTS: widget layers support cardChrome ("glass"|"solid"|"minimal"|"none") and boxStyle, and widgetReveal. Demo choreography: BrowserFrame/DeviceFrameCard take frameAssetLayerId (same-beat media), CursorLayer takes cursorChoreography waypoints (keystroke HUD, cursorFollowZoom), stampShotRecipe stamps hookReveal|bentoProof|uiZoomTour|logoResolve|clickthroughTour demos. motionKeyframes support cubic bezier [x1,y1,x2,y2] easing. componentDefinitions + componentInstances (up to 24 per beat) support slots for ' + componentSlotSchema.shape.field.options.join('|') + '.',
         'For original 2D artwork use canonical Layer settings: id, kind, vectorPrimitive, vectorPathData, vectorViewBox, vectorFill/vectorStroke, masks, gradients, symbols, text and motion properties. Do not replace a requested concept with a catalog stencil.',
         `Creation field values: layer kind = text|metric|widget|shape|vector|logo|model3d; model3d follows the 3D engine spec above; CustomGlb uses existing uploads only. Use setRig for supported character/object rigs. vectorPrimitive = ${vectorPrimitiveSchema.options.join('|')}; stageMood = ${stageMoodSchema.options.join('|')}; background family = ${backgroundFamilySchema.options.join('|')}; background preset = ${backgroundPresetSchema.options.join('|')}; type archetype = ${typographyArchetypeSchema.options.join('|')}. Use layerRole="background" for original full-bleed vector backgrounds, layerRole="component" and a shared groupId for intentional multi-part artwork. No preset is mandatory.`,
         'Background edits use patchProject {"patch":{"background":{...}}} (including lightingRig and postFx) or patchBeat {"patch":{"backgroundOverride":{...}}} with real family/preset/stageMood values. Preserve audio during existing non-audio edits. A new film may use a deliberate score or silence.',
@@ -899,6 +934,15 @@ function mapLayerNode(
           Array.isArray(p.values) && p.values.length > 0
             ? p.values.map((v) => Number(v)).filter((n) => !Number.isNaN(n))
             : defaults.values,
+        ...(typeof p.frameAssetLayerId === 'string' && p.frameAssetLayerId.trim()
+          ? { frameAssetLayerId: p.frameAssetLayerId.trim().slice(0, 120) }
+          : {}),
+        ...(typeof p.frameMediaKind === 'string' && ['image', 'gif', 'video', 'placeholder'].includes(p.frameMediaKind)
+          ? { frameMediaKind: p.frameMediaKind }
+          : {}),
+        ...(typeof p.frameMediaFit === 'string' && ['cover', 'contain', 'fill'].includes(p.frameMediaFit)
+          ? { frameMediaFit: p.frameMediaFit }
+          : {}),
       },
       x,
       y,
@@ -925,6 +969,56 @@ function mapLayerNode(
       rotationDeg: typeof p.rotationDeg === 'number' ? p.rotationDeg : 0,
       opacity: typeof p.opacity === 'number' ? p.opacity : 1,
       entrance: 'popSpring', easing: commonEasing, loopMotion: commonLoopMotion, exitAnimation: commonExitAnimation,
+      ...commonTiming,
+    });
+  }
+
+  if (node.typeName === 'CursorLayer') {
+    const clampPct = (v: unknown, fallback: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.min(130, Math.max(-30, v)) : fallback;
+    const clampSec = (v: unknown, fallback: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.min(30, Math.max(0, v)) : fallback;
+    const rawWps = Array.isArray(p.waypoints) ? p.waypoints.slice(0, 32) : [];
+    const waypoints = rawWps.map((w) => {
+      const o = (w ?? {}) as Record<string, unknown>;
+      const wp: Record<string, unknown> = {
+        tSec: clampSec(o.tSec, 0),
+        xPct: clampPct(o.xPct, 50),
+        yPct: clampPct(o.yPct, 50),
+      };
+      if (typeof o.click === 'boolean') wp.click = o.click;
+      if (typeof o.label === 'string' && o.label.trim()) wp.label = o.label.trim().slice(0, 40);
+      if (typeof o.keys === 'string' && o.keys.trim()) wp.keys = o.keys.trim().slice(0, 24);
+      if (typeof o.zoom === 'boolean') wp.zoom = o.zoom;
+      return wp;
+    });
+    return stageLayerSchema.parse({
+      id,
+      kind: 'cursor',
+      name: 'Cursor',
+      x,
+      y,
+      z,
+      widthPct: typeof p.widthPct === 'number' ? p.widthPct : 8,
+      ...(typeof p.cursorTarget === 'string' && p.cursorTarget.trim()
+        ? { cursorTargetLayerId: p.cursorTarget.trim().slice(0, 120) }
+        : {}),
+      ...(typeof p.arriveSec === 'number' && Number.isFinite(p.arriveSec)
+        ? { cursorArriveSec: clampSec(p.arriveSec, 0.8) }
+        : {}),
+      ...(typeof p.click === 'boolean' ? { cursorClick: p.click } : {}),
+      ...(waypoints.length > 0
+        ? {
+            cursorChoreography: {
+              waypoints,
+              style: pickEnum(['arrow', 'dot', 'hand'] as const, p.style, 'arrow'),
+              ...(typeof p.autoZoom === 'boolean' ? { autoZoom: p.autoZoom } : {}),
+              ...(typeof p.labelVisible === 'boolean' ? { labelVisible: p.labelVisible } : {}),
+            },
+          }
+        : {}),
+      entrance: 'none',
+      easing: commonEasing,
       ...commonTiming,
     });
   }
@@ -1644,6 +1738,10 @@ function compileOpenUILangToDocUnsafe(opts: {
         moveEasing: priorBeat?.camera.moveEasing ?? 'easeInOut',
         focusDistance: typeof cp.focusDistance === 'number' ? cp.focusDistance : priorBeat?.camera.focusDistance ?? 0.5,
         aperture: typeof cp.aperture === 'number' ? cp.aperture : priorBeat?.camera.aperture ?? 8,
+        cursorFollowZoom:
+          cp.cursorFollowZoom === true
+            ? { enabled: true, amount: 0.18, focusRadiusPct: 14 }
+            : priorBeat?.camera.cursorFollowZoom,
       },
       locked: priorBeat?.locked ?? false,
     };
