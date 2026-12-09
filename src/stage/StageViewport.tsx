@@ -831,7 +831,7 @@ export function StageLayerVisual({
                 const staggerSpan = inDurText * 0.68;
                 const syncedStart = layer.wordTimingsSec?.[idx];
                 const wordStart = syncedStart !== undefined ? syncedStart : wordCount > 1 ? (idx / (wordCount - 1)) * staggerSpan : 0;
-                const wordDur = Math.max(0.18, inDurText * 0.45);
+                const wordDur = clamp(inDurText * 0.35, 0.16, 0.42);
                 const wp = clamp((tRelText - wordStart) / wordDur, 0, 1);
                 const wEase = easeOutQuint(wp);
                 const focusOpacity = isFocusDim && wp >= 1 && tRelText > wordStart + wordDur * 1.3 && idx < wordCount - 1 ? 0.38 : wEase;

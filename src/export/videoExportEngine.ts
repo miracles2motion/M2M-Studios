@@ -2929,7 +2929,13 @@ export function renderMotionDocSubframeToCtx(params: {
               startY += lineH;
             }
           } else {
-            const allWordsCount = Math.max(1, lines.reduce((acc, ln) => acc + ln.length, 0));
+            const allWordsCount = Math.max(
+              1,
+              lines.reduce(
+                (acc, ln) => acc + ln.filter((tok) => !/^\s+$/.test(tok.text)).length,
+                0
+              )
+            );
             let globalWordIdx = 0;
             let lastLineEndX = 0;
             let lastLineY = startY;
@@ -2945,13 +2951,19 @@ export function renderMotionDocSubframeToCtx(params: {
                   : -bw * 0.5;
 
               ln.forEach((tok, ti) => {
-                const wIdx = globalWordIdx++;
+                const isWhitespace = /^\s+$/.test(tok.text);
+                const wIdx = isWhitespace ? -1 : globalWordIdx++;
                 let wordAlpha = 1;
                 let wordDy = 0;
-                if (effectiveLayer.entrance === 'wordStagger' || effectiveLayer.entrance === 'wordFocusDim') {
+                if (!isWhitespace && (effectiveLayer.entrance === 'wordStagger' || effectiveLayer.entrance === 'wordFocusDim')) {
                   const syncedStart = effectiveLayer.wordTimingsSec?.[wIdx];
-                  const wStart = syncedStart !== undefined ? syncedStart : (wIdx / allWordsCount) * (inDurText * 0.68);
-                  const wp = easeOutQuint(clamp((tRelText - wStart) / Math.max(0.16, inDurText * 0.42), 0, 1));
+                  const wStart = syncedStart !== undefined
+                    ? syncedStart
+                    : allWordsCount > 1
+                    ? (wIdx / (allWordsCount - 1)) * (inDurText * 0.68)
+                    : 0;
+                  const wordFadeDur = clamp(inDurText * 0.35, 0.16, 0.42);
+                  const wp = easeOutQuint(clamp((tRelText - wStart) / wordFadeDur, 0, 1));
                   wordAlpha = wp;
                   wordDy = (1 - wp) * fontPx * 0.35;
                 }
