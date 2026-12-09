@@ -37,6 +37,11 @@ export function VectorToolbar() {
   const fileRef = useRef<HTMLInputElement>(null);
   const doc = state.activeProject?.doc;
   const selected = doc?.beats.flatMap((b) => b.layers).find((l) => l.id === state.selectedLayerId);
+  const allLayers = doc?.beats.flatMap((b) => b.layers) ?? [];
+  const booleanIds = allLayers
+    .filter((l) => state.selectedLayerIds.includes(l.id) && l.kind === 'vector' && !l.locked)
+    .map((l) => l.id);
+  const booleanReady = booleanIds.length >= 2;
   return (
     <div className="m2m-vector-toolbar" aria-label="Vector tools">
       <button
@@ -103,6 +108,28 @@ export function VectorToolbar() {
               </button>
             </>
           )}
+          <div className="m2m-vector-toolgroup" role="group" aria-label="Boolean operations">
+            {(
+              [
+                { op: 'union', label: 'Unite', hint: 'Merge every selected vector into one path' },
+                { op: 'subtract', label: 'Subtract', hint: 'Cut every other selected vector out of the first' },
+                { op: 'intersect', label: 'Intersect', hint: 'Keep only the overlap shared by every selected vector' },
+                { op: 'exclude', label: 'Exclude', hint: 'Exclusive-or (XOR): keep the non-overlapping regions' },
+              ] as const
+            ).map(({ op, label, hint }) => (
+              <button
+                key={op}
+                type="button"
+                className="m2m-btn"
+                title={booleanReady ? hint : 'Select at least two unlocked vector layers'}
+                aria-label={`Boolean ${label}`}
+                disabled={!booleanReady}
+                onClick={() => state.executeVectorCommand(op, {}, booleanIds)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <button type="button" className="m2m-btn" onClick={() => fileRef.current?.click()}>
             Import SVG
           </button>

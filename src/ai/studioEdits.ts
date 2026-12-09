@@ -3,6 +3,8 @@ import { aspectRatioValue, beatNodeObjectSchema, beatNodeSchema, beatRoleSchema,
 import { inferMediaKindFromUrl } from '../media/mediaUrlLoader';
 import { parseAssetLibrary, resolveProjectAsset } from '../assets/projectAssetLibrary';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
+import { closeVectorPath } from '../vector/pathEditing';
+import { vectorPathError } from '../vector/pathValidation';
 import { assertDocumentLocks } from './changeReceipt';
 import { buildDeviceSceneLayers, buildMascotLayers } from './compounds';
 import { buildRigLayers, resolveRigDefinition, validateRigDefinition } from './rigLibrary';
@@ -833,6 +835,81 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       beat.layers = [...beat.layers.filter((layer) => layer.groupId !== SHOT_GROUP_ID), ...stamp.layers];
       if (stamp.cameraPatch) beat.camera = { ...beat.camera, ...stamp.cameraPatch };
       notes?.push(`stampShotRecipe ${recipe.id} on ${beat.id}: ${stamp.summary}`);
+    } else if (operation === 'liftVectorsToSheet3d') {
+      // Milestone B (Phase 5 item 8): lift 1..16 vector layers into Sheet3D
+      // relief model3d layers placed directly above their sources on the same
+      // beat. Sources are hidden (opacity 0), never deleted.
+      const first = targetIds.length ? findLayer(targetIds[0]) : undefined;
+      if (!first || first.isGlobal || !first.beat) throw new Error('liftVectorsToSheet3d targets vector layers on one beat.');
+      const beat = first.beat;
+      if (!targetIds.length) throw new Error('Select at least one vector layer to lift.');
+      if (targetIds.length > 16) throw new Error('Lift at most 16 vector layers at once.');
+      const sources = targetIds.map((id) => {
+        if (first.beat && !first.beat.layers.some((layer) => layer.id === id)) throw new Error(`Layer ${id} is not on beat ${beat.id}. Lift vectors from one beat at a time.`);
+        const { layer } = findLayer(id);
+        if (layer.kind !== 'vector') throw new Error(`Layer ${id} is not a vector. Trace or draw a vector first.`);
+        if (layer.locked) throw new Error(`Unlock ${layer.name} before lifting it to Sheet3D.`);
+        return layer;
+      });
+      const hideSource = options.hideSource !== false;
+      const extrudeDepth = clampNumber(Number(options.extrudeDepth ?? 0), 0, 2);
+      const material3d = typeof options.material3d === 'string' && options.material3d ? options.material3d : 'fresnelGlass';
+      const taken = new Set(doc.beats.flatMap((item) => item.layers.map((layer) => layer.id)));
+      const freshId = (stem: string): string => {
+        let id = stem;
+        let n = 2;
+        while (taken.has(id)) id = `${stem}-${n++}`;
+        taken.add(id);
+        return id;
+      };
+      const reliefBySource = new Map<string, StageLayer>();
+      for (const source of sources) {
+        const raw = (source.vectorPathData ?? '').trim();
+        if (!raw) throw new Error(`Layer ${source.id} has no path data to lift.`);
+        const pathError = vectorPathError(raw);
+        if (pathError) throw new Error(`Layer ${source.id} cannot lift to Sheet3D: ${pathError}`);
+        const closed = /Z\s*$/i.test(raw) ? raw : closeVectorPath(raw);
+        const closedError = vectorPathError(closed);
+        if (closedError) throw new Error(`Layer ${source.id} cannot lift to Sheet3D: ${closedError}`);
+        const fill = source.vectorFill;
+        const primitiveColor =
+          fill?.kind === 'solid' && typeof fill.color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(fill.color)
+            ? fill.color.toUpperCase()
+            : doc.brandKit.accent;
+        reliefBySource.set(
+          source.id,
+          parseOrDescribe(`Invalid Sheet3D relief for ${source.id}`, () =>
+            stageLayerSchema.parse({
+              id: freshId(`${source.id}-sheet3d`),
+              kind: 'model3d',
+              name: `${source.name.slice(0, 44)} Sheet3D Relief`,
+              assembly3d: 'Sheet3D',
+              geometryPathData: closed,
+              extrudeDepth,
+              material3d,
+              primitiveColor,
+              x: source.x,
+              y: source.y,
+              widthPct: source.widthPct,
+              heightScale: source.heightScale,
+              scale: source.scale,
+              rotationDeg: source.rotationDeg,
+              opacity: source.opacity,
+              ...(source.inSec !== undefined ? { inSec: source.inSec } : {}),
+              ...(source.outSec !== undefined ? { outSec: source.outSec } : {}),
+              ...(source.groupId ? { groupId: source.groupId } : {}),
+              entrance: 'none',
+            })
+          )
+        );
+      }
+      beat.layers = beat.layers.flatMap((layer) => {
+        const relief = reliefBySource.get(layer.id);
+        if (!relief) return [layer];
+        const kept = hideSource ? stageLayerSchema.parse({ ...layer, opacity: 0 }) : layer;
+        return [kept, relief];
+      });
+      notes?.push(`liftVectorsToSheet3d lifted ${reliefBySource.size} vector(s) to Sheet3D relief on ${beat.id}: ${[...reliefBySource.values()].map((layer) => layer.id).join(', ')}.`);
     } else throw new Error(`Unknown studio operation: ${operation}`);
   }
   doc = parseOrDescribe('Edited document is invalid', () => motionDocSchema.parse(doc));
@@ -859,7 +936,7 @@ export interface BeatScopeFilterResult {
 }
 
 const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent', 'measureBeatTelemetry', 'stampShotRecipe']);
-const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'duplicateLayer', 'arrangeCircular', 'groupLayers', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose']);
+const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'duplicateLayer', 'arrangeCircular', 'groupLayers', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose', 'liftVectorsToSheet3d']);
 const HYBRID_LAYOUT_OPS = new Set(['layoutRing', 'layoutFan', 'layoutBentoGrid']);
 const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig', 'setBrief', 'deleteAsset']);
 
@@ -1212,6 +1289,21 @@ function registerCoreStudioCommands(): void {
       const options = args.options ?? {};
       const next = applyStudioEdit(doc, { operation: 'stampShotRecipe', targetIds, options }, notes);
       return { doc: next, summary: notes[0] ?? 'Stamped Shot Recipe preset.', notes };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'liftVectorsToSheet3d',
+    title: 'Lift Vectors to Sheet3D Relief',
+    description: 'Lift 1-16 vector layers into Sheet3D relief model3d layers placed above their sources on the same beat. Sources are hidden, never deleted.',
+    category: 'layer',
+    keywords: ['vector', 'sheet3d', 'relief', 'lift', 'extrude', '3d', 'trace'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const next = applyStudioEdit(doc, { operation: 'liftVectorsToSheet3d', targetIds, options: args.options ?? {} }, notes);
+      return { doc: next, summary: notes[0] ?? 'Lifted vectors to Sheet3D relief.', notes };
     },
   });
 

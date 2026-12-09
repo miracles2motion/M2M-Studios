@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.05** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -250,6 +250,8 @@ source layers for boolean-built artwork); `vectorSemanticParts` (names of
 the artwork's meaningful parts — helps the app steer your art later);
 `vectorRoughness` 0–1 + `vectorSeed` (hand-drawn wobble). Path data must be
 valid SVG path within 24,000 chars using absolute commands for reliability.
+Connected-component tracing (opt-in, default stays merged): the Logo DNA trace emits one merged path per color unless connected-components mode splits each color into its regions (2–16 vector layers, area-ordered, specks dropped, each path within the 24,000-char / 2,048-node caps).
+Vector booleans + Sheet3D relief: `vector:union|subtract|intersect|exclude` fuse selected vectors (also toolbar buttons in Vector Studio); the `liftVectorsToSheet3d` studio operation lifts 1–16 vector layers into `Sheet3D` relief `model3d` layers directly above their sources on the same beat (options `hideSource` default true, `extrudeDepth` 0–2 default 0, `material3d` default `fresnelGlass`; sources hidden, never deleted).
 
 **`logo`** — `logoDataUrl` (data URL only — **never invent one**; if the human
 has not supplied a logo file, author the layer with `logoCaption` as a named
