@@ -4,16 +4,16 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Core Guide for AI Assistants — M2M Studio</title>
-<meta name="description" content="M2M Studio — Core Guide for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.10.22). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.10.22" />
+<meta name="description" content="M2M Studio — Core Guide for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.10.23). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.10.23" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-core-guide.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Core Guide for AI Assistants</h1>
-<p><strong>M2M AI Guide v0.10.22</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-core-guide.txt">/docs/m2m-core-guide.txt</a></p>
-<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.22
-Guide version: v0.10.22 · /version.json is optional hash verification, not an AI source · State this version first.
+<p><strong>M2M AI Guide v0.10.23</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-core-guide.txt">/docs/m2m-core-guide.txt</a></p>
+<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.23
+Guide version: v0.10.23 · /version.json is optional hash verification, not an AI source · State this version first.
 ========================================================================
 M2M Studio is a browser motion-graphics studio. A film is ONE MotionDoc JSON
 object: beats (scenes) holding layers on a 100x100 stage.
@@ -65,7 +65,7 @@ related parts. Kinds: text, metric, widget, shape, vector, logo, model3d, rig_an
   ocean.calm, space.nebula. Scene params go in params.
 - Primitive3D: primitiveShape (roundedCube, sphere, cylinder, coin, torus,
   capsule, plane, phone). Up to six decals.
-- deform3d (plane, Extrude3D): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3),
+- deform3d (plane and Extrude3D): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3),
   anchor (bottom, top, left, right). The anchored edge stays still; other shapes ignore it.
 - VoxelSwarm3D: 1 to 300 particles (standard tier).
 - Extrude3D (closed SVG path), Sheet3D (subdivided vector sheet), Lathe3D, Tube3D,
@@ -73,8 +73,8 @@ related parts. Kinds: text, metric, widget, shape, vector, logo, model3d, rig_an
 - thingDefinitions + thingInstance: compact declarative 3D objects with symmetry &amp; colorSlots.
 - background.floorMode: &quot;auto&quot; | &quot;none&quot; | &quot;shadowCatcher&quot; | &quot;reflectiveStudio&quot;.
 - CustomGlb: only a real GLB the human uploaded. Never invent model bytes.
-- Lathe3D/Tube3D/Extrude3D/CSG3D layers centre and scale to fit alone, unless they
-  share a `frameId`, which gives them one shared centre and scale.
+- Lathe3D/Tube3D/Extrude3D/CSG3D layers centre and scale to fit alone, unless layers with the
+  same `frameId` share one centre and scale.
 - material3d foliageSSS: backlit leaves and petals (an approximation, not subsurface scattering).
 - Retired and rejected: beveled 3D text, legacy foreground catalog, 3D widget
   lookalikes, generic duplicators.
@@ -105,7 +105,7 @@ SELF-CHECK BEFORE RETURNING
 [ ] Narration is speakable, or empty with voiceover disabled; lines fit beats.
 [ ] Camera moves vary; hero numbers count; groups are centred; text is in the safe area.
 [ ] 3D stays within the modes above; no retired assemblies or invented model data.
-END OF CORE GUIDE · Guide version: v0.10.22 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.10.23 · Missing this line = stale copy, re-fetch.
 </pre>
 </main>
 </body>
