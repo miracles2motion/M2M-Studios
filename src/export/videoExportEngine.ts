@@ -2811,8 +2811,14 @@ export function renderMotionDocSubframeToCtx(params: {
   threeRig?: OffscreenThreeExportRig | null;
   loadedImages?: Map<string, HTMLImageElement>;
   loadedVideos?: Map<string, HTMLVideoElement>;
+  /**
+   * Phase 7 (C4a) transparent-alpha WebM: skip the opaque stage background so
+   * the frame stays transparent wherever no layer paints. Opaque exports
+   * leave this `false` (1:1 WYSIWYG with Stage).
+   */
+  skipBackground?: boolean;
 }): void {
-  const { ctx, doc, width, height, threeRig = null, loadedImages = new Map(), loadedVideos = new Map() } = params;
+  const { ctx, doc, width, height, threeRig = null, loadedImages = new Map(), loadedVideos = new Map(), skipBackground = false } = params;
   const evalTimeSec = posterizeTime(params.timeSec, doc.format.posterizeFps);
 
   const beatMidTimes: number[] = [];
@@ -2856,25 +2862,31 @@ export function renderMotionDocSubframeToCtx(params: {
   );
   const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
 
-  // 1. Background Pass (1:1 WYSIWYG shared with StageBackgroundRenderer)
-  ctx.save();
-  if (camFocus.backgroundBlurPx > 0.4) {
-    try { ctx.filter = `blur(${camFocus.backgroundBlurPx}px)`; } catch { /* filter unsupported */ }
-    ctx.translate(width / 2, height / 2);
-    ctx.scale(1.03, 1.03);
-    ctx.translate(-width / 2, -height / 2);
+  // 1. Background Pass (1:1 WYSIWYG shared with StageBackgroundRenderer).
+  // Transparent-alpha exports skip the opaque stage fill entirely so the
+  // frame keeps its alpha channel (VP9 alpha WebM overlays for NLEs).
+  if (skipBackground) {
+    ctx.clearRect(0, 0, width, height);
+  } else {
+    ctx.save();
+    if (camFocus.backgroundBlurPx > 0.4) {
+      try { ctx.filter = `blur(${camFocus.backgroundBlurPx}px)`; } catch { /* filter unsupported */ }
+      ctx.translate(width / 2, height / 2);
+      ctx.scale(1.03, 1.03);
+      ctx.translate(-width / 2, -height / 2);
+    }
+    paintFullStageBackgroundToCanvas(
+      ctx,
+      effectiveBeatDoc,
+      palette,
+      evalTimeSec,
+      beatIndex,
+      width,
+      height,
+      loadedImages
+    );
+    ctx.restore();
   }
-  paintFullStageBackgroundToCanvas(
-    ctx,
-    effectiveBeatDoc,
-    palette,
-    evalTimeSec,
-    beatIndex,
-    width,
-    height,
-    loadedImages
-  );
-  ctx.restore();
 
   // 2. Volumetric Three.js 3D Pass (rendered to offscreen canvas, composited after belowGlobalLayers)
   const hasVolumetric3D =
@@ -4154,6 +4166,8 @@ export function renderMotionDocFrameWithShutter(params: {
   threeRig?: OffscreenThreeExportRig | null;
   loadedImages?: Map<string, HTMLImageElement>;
   loadedVideos?: Map<string, HTMLVideoElement>;
+  /** Phase 7 (C4a): forwarded to the subframe renderer (transparent WebM skips the opaque background). */
+  skipBackground?: boolean;
 }): void {
   const {
     targetCtx,
@@ -4168,6 +4182,7 @@ export function renderMotionDocFrameWithShutter(params: {
     threeRig,
     loadedImages,
     loadedVideos,
+    skipBackground = false,
   } = params;
 
   const baseTimeSec = frameIndex / Math.max(1, fps);
@@ -4181,6 +4196,7 @@ export function renderMotionDocFrameWithShutter(params: {
       threeRig,
       loadedImages,
       loadedVideos,
+      skipBackground,
     });
     return;
   }
@@ -4246,7 +4262,7 @@ export async function preloadDocImages(doc: MotionDoc): Promise<Map<string, HTML
   return map;
 }
 
-async function preloadDocVideos(doc: MotionDoc): Promise<Map<string, HTMLVideoElement>> {
+export async function preloadDocVideos(doc: MotionDoc): Promise<Map<string, HTMLVideoElement>> {
   const urls = new Set<string>();
   for (const beat of doc.beats) {
     for (const layer of beat.layers) {

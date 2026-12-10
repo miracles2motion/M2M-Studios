@@ -30,8 +30,10 @@ import {
   type VideoExportOutcome,
   type VideoExportProgress,
 } from '../export/videoExportEngine';
+import { exportAnimatedGif } from '../export/gifExport';
+import { exportTransparentWebm } from '../export/webmExport';
 
-type DeliverableFormatChoice = VideoExportFormat | 'slides_png' | 'storyboard_png';
+type DeliverableFormatChoice = VideoExportFormat | 'gif' | 'slides_png' | 'storyboard_png';
 import { useStudioStore } from '../store/studioStore';
 import {
   resolutionTierSchema,
@@ -56,6 +58,7 @@ export const ExportFlightModal: React.FC = () => {
   const [exportTier, setExportTier] = useState<ResolutionTier>('1080p');
   const [shutterSamples, setShutterSamples] = useState<ShutterBlurSamples>(4);
   const [includeAudio, setIncludeAudio] = useState(true);
+  const [webmAlpha, setWebmAlpha] = useState(true);
   const [slideFrameProgress, setSlideFrameProgress] = useState<number>(0.72);
   const [slideDeliveryMode, setSlideDeliveryMode] = useState<'zip' | 'individual'>('zip');
   const [storyboardDensity, setStoryboardDensity] = useState<StoryboardDensity>('3-frame');
@@ -254,7 +257,64 @@ export const ExportFlightModal: React.FC = () => {
       return;
     }
 
-    const outcome = await exportStudioDeliverable({
+    if (exportFormat === 'gif') {
+      try {
+        const gifOutcome = await exportAnimatedGif({
+          doc,
+          resolutionTier: exportTier,
+          signal: controller.signal,
+          onProgress: (p) => setProgress(p),
+        });
+        setLastOutcome(gifOutcome);
+        recordRenderDiagnostic(gifOutcome.diagnostic);
+        if (gifOutcome.ok && gifOutcome.blob) {
+          triggerBlobDownload(gifOutcome.filename, gifOutcome.blob);
+          setPreviewObjectUrl(URL.createObjectURL(gifOutcome.blob));
+        }
+      } catch (err) {
+        const aborted = controller.signal.aborted;
+        setLastOutcome({
+          ok: false,
+          aborted,
+          error: err instanceof Error ? err.message : 'GIF export failed.',
+          filename: '',
+          mimeType: 'image/gif',
+          blob: null,
+          durationSec: totalSec,
+          width: dims.width,
+          height: dims.height,
+          fps: doc.format.fps,
+          totalFrames,
+          elapsedMs: 0,
+          encoderLabel: 'GIF Export',
+          diagnostic: {
+            at: Date.now(),
+            kind: 'transition_contact_sheet',
+            resolution: `${dims.width}x${dims.height}`,
+            fps: doc.format.fps,
+            durationMs: 0,
+            warnings: [err instanceof Error ? err.message : 'GIF export failed.'],
+          },
+        });
+      } finally {
+        abortRef.current = null;
+        setIsRendering(false);
+      }
+      return;
+    }
+
+    const outcome =
+      exportFormat === 'webm' && webmAlpha
+        ? await exportTransparentWebm({
+            doc,
+            resolutionTier: exportTier,
+            alpha: true,
+            shutterSamples,
+            includeAudio,
+            signal: controller.signal,
+            onProgress: (p) => setProgress(p),
+          })
+        : await exportStudioDeliverable({
       doc,
       format: exportFormat,
       resolutionTier: exportTier,
@@ -429,6 +489,7 @@ export const ExportFlightModal: React.FC = () => {
                   >
                     <option value="mp4">.mp4 Video (H.264 + Audio)</option>
                     <option value="webm">.webm Video (Universal)</option>
+                    <option value="gif">.gif Animated Loop (256 colors)</option>
                     <option value="slides_png">
                       {doc.beats.length === 1
                         ? '.png Slide Image (1 Beat = 1 PNG)'
@@ -514,7 +575,7 @@ export const ExportFlightModal: React.FC = () => {
                 </div>
               )}
 
-              {exportFormat !== 'wav' && exportFormat !== 'slides_png' && exportFormat !== 'storyboard_png' && (
+              {exportFormat !== 'wav' && exportFormat !== 'gif' && exportFormat !== 'slides_png' && exportFormat !== 'storyboard_png' && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px', marginTop: '8px', alignItems: 'end' }}>
                   <div>
                     <label className="m2m-label">180° Shutter Motion Blur</label>
@@ -550,6 +611,31 @@ export const ExportFlightModal: React.FC = () => {
                     <Volume2 size={13} />
                     <span>48kHz Audio</span>
                   </label>
+                </div>
+              )}
+              {exportFormat === 'webm' && (
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                    marginTop: '8px',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={isRendering}
+                    checked={webmAlpha}
+                    onChange={(e) => setWebmAlpha(e.target.checked)}
+                  />
+                  <span>Transparent alpha (VP9 overlay for NLEs)</span>
+                </label>
+              )}
+              {exportFormat === 'gif' && (
+                <div style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', marginTop: '8px' }}>
+                  Silent looping GIF · capped at 15fps and 480px for small files.
                 </div>
               )}
             </div>
@@ -711,6 +797,8 @@ export const ExportFlightModal: React.FC = () => {
                       ? '.mp4'
                       : exportFormat === 'webm'
                       ? '.webm'
+                      : exportFormat === 'gif'
+                      ? 'Loop .gif'
                       : exportFormat === 'slides_png'
                       ? doc.beats.length === 1
                         ? 'Slide .png'

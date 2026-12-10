@@ -110,7 +110,7 @@ export default defineConfig({
           'spark-splats': ['@sparkjsdev/spark'],
           'rapier-physics': ['@dimforge/rapier3d-compat'],
           'csg-bvh': ['three-bvh-csg', 'three-mesh-bvh'],
-          'export-codecs': ['mp4-muxer', 'jszip'],
+          'export-codecs': ['mp4-muxer', 'jszip', 'gifenc'],
         },
       },
     },
