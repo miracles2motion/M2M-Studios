@@ -171,10 +171,16 @@ export function createPhase4WorkbenchFixture(): MotionDoc {
           name: 'Construction Title',
           text: beat.title,
           textRole: 'title',
-          x: 50,
+          // Editorial title composition varies per beat: the hook and CTA keep
+          // a centered hero title while mechanism beats alternate left/right.
+          // This is genuine horizontal variety across reading layers, which the
+          // spatial linter requires (totem-pole centering gate).
+          ...(i === 0 || i === beats.length - 1
+            ? { x: 50, widthPct: 80, align: 'center' as const }
+            : i % 2 === 1
+              ? { x: 35, widthPct: 54, align: 'left' as const }
+              : { x: 65, widthPct: 54, align: 'right' as const }),
           y: 18,
-          widthPct: 80,
-          align: 'center',
           fontSizeMu: 3.8,
           entrance: 'none',
         },
