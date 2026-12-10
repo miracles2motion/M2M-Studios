@@ -615,7 +615,7 @@ const vectorPathDataSchema = z.string().max(24000).refine((value) => !vectorPath
 export const vectorGradientStopSchema = z.object({ offset: z.number().min(0).max(1), color: vectorColorSchema, opacity: z.number().min(0).max(1).default(1) });
 
 export const vectorPaintSchema = z.object({
-  kind: z.enum(['none', 'solid', 'linearGradient', 'radialGradient']).default('solid'),
+  kind: z.enum(['none', 'solid', 'linearGradient', 'radialGradient', 'conicGradient']).default('solid'),
   color: vectorColorSchema.default('#FFFFFF'),
   secondaryColor: vectorColorSchema.default('#7BC5D8'),
   angleDeg: z.number().min(-360).max(360).default(0),
@@ -629,6 +629,12 @@ export const vectorPaintSchema = z.object({
      behaves exactly like `srgb` (legacy); `oklab` interpolates stops in
      OKLab and materializes sRGB stops for SVG/Canvas. */
   colorSpace: z.enum(['srgb', 'oklab']).optional(),
+  /* Phase 6 (C1b): variable-width stroke profile. Absent behaves exactly
+     like `none` (legacy constant-width stroke); `taperBoth`/`taperEnd`
+     narrow the ends, `calligraphy` varies width with tangent angle. Only
+     read from stroke paints (fill ignores it); `conicGradient` reuses
+     `angleDeg` as the conic start angle. */
+  strokeTaper: z.enum(['none', 'taperBoth', 'taperEnd', 'calligraphy']).optional(),
 });
 export type VectorPaint = z.infer<typeof vectorPaintSchema>;
 
@@ -637,7 +643,7 @@ export type VectorPaint = z.infer<typeof vectorPaintSchema>;
    `vectorPathData`); modifiers never mutate authored geometry. */
 export const vectorModifierSchema = z.object({
   id: z.string().min(1).max(120),
-  kind: z.enum(['liveBoolean', 'mirror', 'roundCorners', 'offsetPath', 'sketchBoil', 'liveBlend', 'copyToPoints']),
+  kind: z.enum(['liveBoolean', 'mirror', 'roundCorners', 'offsetPath', 'sketchBoil', 'liveBlend', 'copyToPoints', 'envelopeWarp']),
   enabled: z.boolean().default(true),
   /* liveBoolean: CSG op + operand path (operand transform hashed for cache). */
   operation: z.enum(['union', 'subtract', 'intersect', 'exclude']).default('union'),
@@ -669,6 +675,14 @@ export const vectorModifierSchema = z.object({
   count: z.number().int().min(2).max(256).default(12),
   spacing: z.number().min(0.25).max(4).default(1),
   jitter: z.number().min(0).max(1).default(0.2),
+  /* envelopeWarp (Phase 6 C1b): warp resampled path points through a
+     deterministic envelope — `arc` (single bow), `flag` (growing ripple),
+     `wave` (even ripple), `perspectiveQuad` (top-narrow trapezoid).
+     `warpAmplitude` 0..1 scales the deflection; `warpPeriods` counts
+     ripples for flag/wave. Non-destructive, hash-cached like the rest. */
+  warpMode: z.enum(['arc', 'flag', 'wave', 'perspectiveQuad']).default('arc'),
+  warpAmplitude: z.number().min(0).max(1).default(0.3),
+  warpPeriods: z.number().int().min(1).max(8).default(2),
 });
 export type VectorModifier = z.infer<typeof vectorModifierSchema>;
 
@@ -1231,6 +1245,33 @@ export const stageLayerSchema = z.object({
     .max(8)
     .refine((items) => new Set(items.map((item) => item.id)).size === items.length, 'Modifier IDs must be unique per layer.')
     .default([]),
+  /* Phase 6 (C1b): squircle corner smoothing for rect/superellipse-ish
+     primitives (`0` = legacy sharp path, byte-identical; `1` = full
+     superellipse). Only rect/roundedRectangle/superellipse read it. */
+  vectorCornerSmoothing: z.number().min(0).max(1).default(0),
+  /* Phase 6 (C1b): appearance stacks. Absent/empty = legacy single
+     `vectorFill`/`vectorStroke` rendering, byte-identical. When present,
+     entries render bottom-to-top (index 0 first) with per-entry opacity. */
+  vectorFills: z.array(vectorPaintSchema).max(8).optional(),
+  vectorStrokes: z.array(vectorPaintSchema).max(8).optional(),
+  /* Phase 6 (C1b): live paint effects. Absent = no filter, legacy markup.
+     Bounded params; SVG filter + canvas shadowBlur equivalents. */
+  vectorOuterGlow: z
+    .object({
+      color: vectorColorSchema.default('#FFFFFF'),
+      blur: z.number().min(0).max(24).default(8),
+      opacity: z.number().min(0).max(1).default(0.5),
+    })
+    .optional(),
+  vectorInnerShadow: z
+    .object({
+      color: vectorColorSchema.default('#000000'),
+      blur: z.number().min(0).max(24).default(6),
+      opacity: z.number().min(0).max(1).default(0.5),
+      offsetX: z.number().min(-24).max(24).default(0),
+      offsetY: z.number().min(-24).max(24).default(2),
+    })
+    .optional(),
 
   // Kind === 'logo'
   logoDataUrl: z.string().optional(),

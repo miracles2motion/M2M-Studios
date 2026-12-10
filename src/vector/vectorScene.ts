@@ -4,13 +4,49 @@ import {
   type StageLayer,
   type VectorPaint,
 } from '../types/motionDoc';
-import { parseVectorViewBox, roughenVectorPath, transformVectorPath, vectorPrimitiveToPath } from './pathEditing';
+import { parseVectorViewBox, pointsToCubicSvgPath, roughenVectorPath, transformVectorPath, vectorPrimitiveToPath } from './pathEditing';
+import type { VectorPoint } from './pathEditing';
 import { applyVectorModifiers } from './vectorModifiers';
 import { resolveGradientStops as resolveOklabStops } from './oklab';
 
 const roughPathCache = new Map<string, string>();
 
+/**
+ * Phase 6 (C1b): squircle for rect/roundedRectangle/superellipse primitives.
+ * `smoothing` 0..1 maps to a superellipse exponent 2..8 sampled at 40 points
+ * in the legacy rect footprint (x 10..90, y 15..85). `0` is never called —
+ * the legacy sharp path stays byte-identical.
+ */
+export function squirclePath(smoothing: number): string {
+  const s = Math.min(1, Math.max(0, smoothing));
+  const exponent = 2 + s * 6;
+  const power = 2 / exponent;
+  const pts: VectorPoint[] = [];
+  const N = 40;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const c = Math.cos(a);
+    const si = Math.sin(a);
+    pts.push({
+      x: 50 + 40 * Math.sign(c) * Math.pow(Math.abs(c), power),
+      y: 50 + 35 * Math.sign(si) * Math.pow(Math.abs(si), power),
+    });
+  }
+  return pointsToCubicSvgPath(pts, true);
+}
+
+const SQUIRCLE_PRIMITIVES = new Set(['rectangle', 'roundedRectangle', 'superellipse']);
+
 export function vectorPath(layer: StageLayer): string {
+  const fromPrimitive =
+    layer.vectorPrimitive !== 'path' && !layer.vectorPathData?.trim();
+  const smoothing = layer.vectorCornerSmoothing ?? 0;
+  if (fromPrimitive && smoothing > 0 && SQUIRCLE_PRIMITIVES.has(layer.vectorPrimitive ?? '')) {
+    const base = squirclePath(smoothing);
+    const roughness = layer.vectorRoughness ?? 0;
+    if (!base || roughness <= 0.001) return base;
+    return roughenVectorPath(base, roughness, layer.vectorSeed ?? 1, parseVectorViewBox(layer.vectorViewBox).width);
+  }
   const base =
     layer.vectorPrimitive === 'path'
       ? (layer.vectorPathData ?? '')

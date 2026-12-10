@@ -1,5 +1,8 @@
 import type { StageLayer, VectorPaint } from '../types/motionDoc';
-import { createVectorGeometry, parseVectorViewBox } from './pathEditing';
+import { compoundVectorPaths, createVectorGeometry, parseVectorViewBox, pointsToCubicSvgPath } from './pathEditing';
+import type { VectorPoint } from './pathEditing';
+import { MAX_VECTOR_NODES, MAX_VECTOR_PATH_LENGTH } from './pathValidation';
+import { cssToOklab, mixOklab, oklabToCss } from './oklab';
 import { applyVectorModifiers, liveBlendGhostFills, liveBlendGhosts } from './vectorModifiers';
 import {
   resolveVectorColor,
@@ -14,6 +17,178 @@ export const escapeSvg = (value: unknown): string =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!
   );
+
+/* ------------------------------------------------------------------ */
+/* Phase 6 (C1b): conic gradients — shared sampled-segment rendering.   */
+/* SVG has no native conic gradient, so both Stage SVG and canvas/MP4   */
+/* export render the SAME wedge segments (pie slices from the gradient  */
+/* center, colored by angular stop sampling). Strokes with a conic      */
+/* paint use the deterministic first-stop fallback in both renderers.   */
+/* ------------------------------------------------------------------ */
+
+export const CONIC_SEGMENTS = 24;
+
+export interface ConicSegment {
+  /** Wedge path in viewBox units (`M cx cy L … L … Z`). */
+  path: string;
+  color: string;
+  opacity: number;
+}
+
+/** Deterministic conic stop color: first sorted stop (stroke fallback). */
+export function conicFallbackColor(paint: VectorPaint): string {
+  const stops = vectorGradientStops(paint);
+  return stops.length > 0 ? stops[0].color : paint.color;
+}
+
+/**
+ * Sample a conic sweep (`angleDeg` = start angle, degrees clockwise from
+ * +x in viewBox space) into solid wedge segments. Center defaults to the
+ * paint's startX/startY (0.5 = viewBox center); radius covers the corners.
+ */
+export function conicGradientSegments(
+  paint: VectorPaint,
+  viewBox: string,
+  segments = CONIC_SEGMENTS
+): ConicSegment[] {
+  const box = parseVectorViewBox(viewBox);
+  const n = Math.min(72, Math.max(8, Math.round(segments)));
+  const cx = box.minX + (paint.startX ?? 0.5) * box.width;
+  const cy = box.minY + (paint.startY ?? 0.5) * box.height;
+  const corners = [
+    [box.minX, box.minY],
+    [box.minX + box.width, box.minY],
+    [box.minX, box.minY + box.height],
+    [box.minX + box.width, box.minY + box.height],
+  ];
+  const radius = Math.max(0.001, ...corners.map(([x, y]) => Math.hypot(x - cx, y - cy)));
+  const stops = vectorGradientStops(paint);
+  const sorted = [...stops].sort((a, b) => a.offset - b.offset);
+  const at = (f: number): { color: string; opacity: number } => {
+    const u = ((f % 1) + 1) % 1;
+    if (sorted.length === 0) return { color: paint.color, opacity: 1 };
+    if (sorted.length === 1 || u <= sorted[0].offset) return sorted[0];
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const a = sorted[i];
+      const b = sorted[i + 1];
+      if (u <= b.offset) {
+        const span = b.offset - a.offset;
+        const t = span <= 1e-9 ? 0 : (u - a.offset) / span;
+        return {
+          color: oklabToCss(mixOklab(cssToOklab(a.color), cssToOklab(b.color), t)),
+          opacity: a.opacity + (b.opacity - a.opacity) * t,
+        };
+      }
+    }
+    return sorted[sorted.length - 1];
+  };
+  const start = ((paint.angleDeg ?? 0) * Math.PI) / 180;
+  const segs: ConicSegment[] = [];
+  for (let i = 0; i < n; i++) {
+    const a0 = start + (i / n) * Math.PI * 2;
+    const a1 = start + ((i + 1) / n) * Math.PI * 2;
+    const mid = at((i + 0.5) / n);
+    segs.push({
+      path: `M ${cx.toFixed(2)} ${cy.toFixed(2)} L ${(cx + Math.cos(a0) * radius).toFixed(2)} ${(cy + Math.sin(a0) * radius).toFixed(2)} L ${(cx + Math.cos(a1) * radius).toFixed(2)} ${(cy + Math.sin(a1) * radius).toFixed(2)} Z`,
+      color: mid.color,
+      opacity: mid.opacity,
+    });
+  }
+  return segs;
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase 6 (C1b): tapered strokes — shared stroke-to-fill geometry.      */
+/* A tapered stroke renders as a filled outline (stroke-to-path) built   */
+/* from the centerline with a width profile, so Stage SVG and canvas/   */
+/* MP4 export agree by construction. `none` keeps the legacy constant-  */
+/* width stroke; callers fall back to the plain stroke when this returns */
+/* '' (degenerate input or over-budget output).                          */
+/* ------------------------------------------------------------------ */
+
+export type StrokeTaperMode = 'none' | 'taperBoth' | 'taperEnd' | 'calligraphy';
+
+export const TAPER_MAX_SAMPLES = 96;
+
+/** Width scale at arc position `u` in [0,1] (`angleRad` = tangent angle, calligraphy only). */
+export function taperWidthAt(taper: StrokeTaperMode, u: number, angleRad = 0): number {
+  const c = Math.min(1, Math.max(0, u));
+  switch (taper) {
+    case 'taperBoth':
+      // Narrow at both ends (6% floor keeps the outline valid), full amidships.
+      return 0.06 + 0.94 * Math.pow(Math.sin(Math.PI * c), 0.8);
+    case 'taperEnd': {
+      // Full at the start, smoothstep down to a 6% point at the end.
+      const s = c * c * (3 - 2 * c);
+      return 1 - 0.94 * s;
+    }
+    case 'calligraphy':
+      // Flat-nib feel: full width across one diagonal, 30% along the other.
+      return 0.3 + 0.7 * Math.abs(Math.sin(angleRad - Math.PI / 4));
+    case 'none':
+    default:
+      return 1;
+  }
+}
+
+/**
+ * Build a filled outline for a tapered stroke. Returns '' when there is
+ * nothing to taper (taper `none`, zero width, empty input) or the outline
+ * cannot fit the pathValidation caps — callers then keep the plain stroke.
+ */
+export function taperedStrokeOutline(
+  data: string,
+  width: number,
+  taper: StrokeTaperMode
+): string {
+  if (taper === 'none' || !(width > 0) || !data.trim()) return '';
+  try {
+    const geom = createVectorGeometry(data);
+    const children = geom.children as paper.Path[];
+    const build = (budget: number): string => {
+      const parts: string[] = [];
+      for (const child of children) {
+        const len = Number.isFinite(child.length) ? Math.max(0, child.length) : 0;
+        if (len <= 1e-9 || !child.segments || child.segments.length === 0) continue;
+        const n = Math.max(16, Math.min(budget, Math.round(len / 2)));
+        const left: VectorPoint[] = [];
+        const right: VectorPoint[] = [];
+        for (let i = 0; i < n; i++) {
+          const u = child.closed ? i / n : i / Math.max(1, n - 1);
+          const dist = Math.min(len, Math.max(0, u * len));
+          const pt = child.getPointAt(dist);
+          const tangent = child.getTangentAt(dist);
+          if (!pt) continue;
+          const angle = tangent ? Math.atan2(tangent.y, tangent.x) : 0;
+          const w = Math.max(0.01, width * taperWidthAt(taper, u, angle));
+          const tx = tangent?.x ?? 1;
+          const ty = tangent?.y ?? 0;
+          const tl = Math.hypot(tx, ty) || 1;
+          const nx = -ty / tl;
+          const ny = tx / tl;
+          left.push({ x: pt.x + (nx * w) / 2, y: pt.y + (ny * w) / 2 });
+          right.push({ x: pt.x - (nx * w) / 2, y: pt.y - (ny * w) / 2 });
+        }
+        if (left.length >= 2) parts.push(pointsToCubicSvgPath([...left, ...right.reverse()], true));
+      }
+      return compoundVectorPaths(parts);
+    };
+    let budget = TAPER_MAX_SAMPLES;
+    let out = build(budget);
+    while (budget > 16) {
+      if (!out) return '';
+      const segments = (out.match(/[Cc]/g) ?? []).length + budget;
+      if (out.length <= MAX_VECTOR_PATH_LENGTH && segments <= MAX_VECTOR_NODES) return out;
+      budget = Math.floor(budget / 2);
+      out = build(budget);
+    }
+    if (!out) return '';
+    const segments = (out.match(/[Cc]/g) ?? []).length + budget;
+    return out.length <= MAX_VECTOR_PATH_LENGTH && segments <= MAX_VECTOR_NODES ? out : '';
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Phase 6 (C1a): per-ghost geometry + OKLab fills for an enabled `liveBlend`
@@ -107,7 +282,7 @@ export function vectorSvgMarkup(
   if (!path) return '';
   const b = parseVectorViewBox(layer.vectorViewBox);
   const gradient = (paint: VectorPaint, name: string, forcedColor?: string) => {
-    if (!paint.kind.endsWith('Gradient')) return '';
+    if (!paint.kind.endsWith('Gradient') || paint.kind === 'conicGradient') return '';
     const p = vectorGradientPoints(paint, layer.vectorViewBox);
     const stops = vectorGradientStops(paint)
       .map(
@@ -122,9 +297,11 @@ export function vectorSvgMarkup(
   const paintValue = (paint: VectorPaint, name: string, forcedColor?: string) =>
     paint.kind === 'none' || paint.color === 'none'
       ? 'none'
-      : paint.kind.endsWith('Gradient')
-        ? `url(#${id}-${name})`
-        : escapeSvg(forcedColor ?? resolveVectorColor(paint.color, fallbackColor));
+      : paint.kind === 'conicGradient'
+        ? escapeSvg(forcedColor ?? resolveVectorColor(conicFallbackColor(paint), fallbackColor))
+        : paint.kind.endsWith('Gradient')
+          ? `url(#${id}-${name})`
+          : escapeSvg(forcedColor ?? resolveVectorColor(paint.color, fallbackColor));
   const masked = Boolean(layer.vectorClipPathData && layer.vectorMaskMode !== 'none');
   const maskColor =
     layer.vectorMaskMode === 'luminance'
@@ -141,7 +318,53 @@ export function vectorSvgMarkup(
       : `<mask id="${id}-mask" maskUnits="userSpaceOnUse" ${region} style="mask-type:${layer.vectorMaskMode === 'alpha' ? 'alpha' : 'luminance'}">${layer.vectorMaskMode === 'inverted' ? `<rect ${region} fill="white"/>` : ''}<path d="${escapeSvg(layer.vectorClipPathData)}" fill="${paintValue(layer.vectorMaskPaint, 'mask-paint', maskColor)}" fill-rule="${layer.vectorFillRule}" opacity="${layer.vectorMaskOpacity * layer.vectorMaskPaint.opacity}"/></mask>`;
   const dash = vectorDash(layer, progress);
   const nonScalingStroke = Math.abs((layer.heightScale ?? 1) - 1) > 1e-4 ? ' vector-effect="non-scaling-stroke"' : '';
+  /* Phase 6 (C1b): tapered strokes render the stroke as a filled outline
+     (shared `taperedStrokeOutline` geometry). Empty outline = fall back to
+     the legacy constant-width stroke, so degenerate input never breaks. */
+  const strokeTaper = (layer.vectorStroke.strokeTaper ?? 'none') as StrokeTaperMode;
+  const strokeVisible =
+    layer.vectorStroke.kind !== 'none' &&
+    layer.vectorStroke.color !== 'none' &&
+    layer.vectorStrokeWidth > 0;
+  const taperOutline =
+    strokeTaper !== 'none' && strokeVisible ? taperedStrokeOutline(path, layer.vectorStrokeWidth, strokeTaper) : '';
+  /* Phase 6 (C1b): appearance stacks + live paint effects. `vectorFills[]` /
+     `vectorStrokes[]` render bottom-to-top (index 0 first) with per-entry
+     opacity; absent/empty arrays keep the legacy single-paint path exactly.
+     liveBlend ghosts take precedence and bypass stacks (each ghost already
+     carries its own OKLab fill). Taper in stacked mode applies per stroke
+     entry; in legacy mode it uses `vectorStroke.strokeTaper`. */
+  const fillEntries = layer.vectorFills?.length ? layer.vectorFills : null;
+  const strokeEntries = layer.vectorStrokes?.length ? layer.vectorStrokes : null;
+  const stacked = (fillEntries !== null || strokeEntries !== null) && !overlay;
+  const fills = fillEntries ?? [layer.vectorFill];
+  const strokes = strokeEntries ?? [layer.vectorStroke];
+  const fillDefName = (idx: number): string => (fillEntries ? `fill-${idx}` : 'fill');
+  const strokeDefName = (idx: number): string => (strokeEntries ? `stroke-${idx}` : 'stroke');
+  const glowFx = layer.vectorOuterGlow;
+  const innerFx = layer.vectorInnerShadow;
+  const fxDef =
+    !glowFx && !innerFx
+      ? ''
+      : `<filter id="${id}-fx" x="-40%" y="-40%" width="180%" height="180%">${
+          innerFx
+            ? `<feComponentTransfer in="SourceAlpha" result="c1b-inv"><feFuncA type="table" tableValues="1 0"/></feComponentTransfer><feGaussianBlur in="c1b-inv" stdDeviation="${(innerFx.blur / 2).toFixed(2)}" result="c1b-bl"/><feOffset in="c1b-bl" dx="${innerFx.offsetX}" dy="${innerFx.offsetY}" result="c1b-off"/><feComposite in="c1b-off" in2="SourceAlpha" operator="in" result="c1b-clip"/><feFlood flood-color="${escapeSvg(resolveVectorColor(innerFx.color, fallbackColor))}" flood-opacity="${innerFx.opacity}" result="c1b-col"/><feComposite in="c1b-col" in2="c1b-clip" operator="in" result="c1b-sh"/><feMerge result="c1b-inner"><feMergeNode in="SourceGraphic"/><feMergeNode in="c1b-sh"/></feMerge>`
+            : ''
+        }${
+          glowFx
+            ? `<feDropShadow in="${innerFx ? 'c1b-inner' : 'SourceGraphic'}" dx="0" dy="0" stdDeviation="${(glowFx.blur / 2).toFixed(2)}" flood-color="${escapeSvg(resolveVectorColor(glowFx.color, fallbackColor))}" flood-opacity="${glowFx.opacity}"/>`
+            : ''
+        }</filter>`;
+  const fxAttr = fxDef ? ` filter="url(#${id}-fx)"` : '';
+  const taperDrawn = taperOutline !== '' && !stacked;
+  /* Phase 6 (C1b): conic fills render as shared sampled wedges (no native
+     SVG conic). liveBlend ghosts force solid fills and bypass conic. */
+  const fillConicSegs =
+    layer.vectorFill.kind === 'conicGradient' && !overlay
+      ? conicGradientSegments(layer.vectorFill, layer.vectorViewBox)
+      : null;
   const copies = Array.from({ length: layer.vectorRepeaterCopies }, (_, i) => {
+    const tr = `translate(${b.minX + b.width / 2} ${b.minY + b.height / 2}) rotate(${layer.vectorRepeaterRotation * i}) scale(${Math.pow(layer.vectorRepeaterScale, i)}) translate(${-b.minX - b.width / 2} ${-b.minY - b.height / 2})`;
     const opacity =
       1 +
       (layer.vectorRepeaterOpacityEnd - 1) *
@@ -151,14 +374,62 @@ export function vectorSvgMarkup(
         ? ` clip-path="url(#${id}-clip)"`
         : ` mask="url(#${id}-mask)"`
       : '';
-    const ghostFor = (ghost: string, ghostFill?: string) =>
-      `<path d="${escapeSvg(ghost)}"${effect}${nonScalingStroke} fill="${paintValue(layer.vectorFill, 'fill', ghostFill)}" fill-opacity="${layer.vectorFill.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="${paintValue(layer.vectorStroke, 'stroke')}" stroke-opacity="${layer.vectorStroke.opacity * opacity}" stroke-width="${layer.vectorStrokeWidth}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}" transform="translate(${b.minX + b.width / 2} ${b.minY + b.height / 2}) rotate(${layer.vectorRepeaterRotation * i}) scale(${Math.pow(layer.vectorRepeaterScale, i)}) translate(${-b.minX - b.width / 2} ${-b.minY - b.height / 2})"/>`;
+    const ghostFor = (ghost: string, ghostFill?: string) => {
+      const strokeAttrs = taperDrawn
+        ? ' stroke="none"'
+        : ` stroke="${paintValue(layer.vectorStroke, 'stroke')}" stroke-opacity="${layer.vectorStroke.opacity * opacity}" stroke-width="${layer.vectorStrokeWidth}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}"`;
+      return `<path d="${escapeSvg(ghost)}"${effect}${nonScalingStroke}${fxAttr} fill="${fillConicSegs ? 'none' : paintValue(layer.vectorFill, 'fill', ghostFill)}" fill-opacity="${layer.vectorFill.opacity * opacity}" fill-rule="${layer.vectorFillRule}"${strokeAttrs} transform="${tr}"/>`;
+    };
+    /* Conic wedges share the copy transform; opacity stacks per wedge. */
+    const conicSuffix = fillConicSegs
+      ? fillConicSegs
+          .map(
+            (seg) =>
+              `<path d="${escapeSvg(seg.path)}"${effect}${fxAttr} fill="${escapeSvg(resolveVectorColor(seg.color, fallbackColor))}" fill-opacity="${seg.opacity * layer.vectorFill.opacity * opacity}" stroke="none" transform="${tr}"/>`
+          )
+          .join('')
+      : '';
+    /* The taper outline is built from the combined render path, so one
+       filled outline covers every ghost/copy with the same transform. */
+    const taperFor = () =>
+      `<path d="${escapeSvg(taperOutline)}"${effect}${fxAttr} fill="${paintValue(layer.vectorStroke, 'stroke')}" fill-opacity="${layer.vectorStroke.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="none" transform="${tr}"/>`;
+    const taperSuffix = taperDrawn ? taperFor() : '';
+    /* Phase 6 (C1b): stacked appearance — fills bottom-to-top, then
+       strokes bottom-to-top, each entry carrying its own paint + opacity.
+       Conic fill entries emit sampled wedges; tapered stroke entries emit
+       filled outlines; anything degenerate falls back to its plain form. */
+    if (stacked) {
+      let out = '';
+      fills.forEach((entry, fi) => {
+        if (entry.kind === 'none' || entry.color === 'none') return;
+        if (entry.kind === 'conicGradient') {
+          for (const seg of conicGradientSegments(entry, layer.vectorViewBox)) {
+            out += `<path d="${escapeSvg(seg.path)}"${effect}${fxAttr} fill="${escapeSvg(resolveVectorColor(seg.color, fallbackColor))}" fill-opacity="${seg.opacity * entry.opacity * opacity}" stroke="none" transform="${tr}"/>`;
+          }
+          return;
+        }
+        out += `<path d="${escapeSvg(path)}"${effect}${nonScalingStroke}${fxAttr} fill="${paintValue(entry, fillDefName(fi))}" fill-opacity="${entry.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="none" transform="${tr}"/>`;
+      });
+      strokes.forEach((entry, si) => {
+        if (entry.kind === 'none' || entry.color === 'none' || layer.vectorStrokeWidth <= 0) return;
+        const entryTaper = (entry.strokeTaper ?? 'none') as StrokeTaperMode;
+        if (entryTaper !== 'none') {
+          const outline = taperedStrokeOutline(path, layer.vectorStrokeWidth, entryTaper);
+          if (outline) {
+            out += `<path d="${escapeSvg(outline)}"${effect}${fxAttr} fill="${paintValue(entry, strokeDefName(si))}" fill-opacity="${entry.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="none" transform="${tr}"/>`;
+            return;
+          }
+        }
+        out += `<path d="${escapeSvg(path)}"${effect}${nonScalingStroke}${fxAttr} fill="none" stroke="${paintValue(entry, strokeDefName(si))}" stroke-opacity="${entry.opacity * opacity}" stroke-width="${layer.vectorStrokeWidth}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}" transform="${tr}"/>`;
+      });
+      return out;
+    }
     /* Phase 6 (C1a): liveBlend ghosts render one path per step with its OKLab
        fill; without liveBlend this is exactly the legacy single path. */
-    if (!overlay) return ghostFor(path);
-    return overlay.paths.map((ghost, g) => ghostFor(ghost, overlay.fills[g])).join('');
+    if (!overlay) return ghostFor(path) + conicSuffix + taperSuffix;
+    return overlay.paths.map((ghost, g) => ghostFor(ghost, overlay.fills[g])).join('') + taperSuffix;
   }).join('');
-  return `<defs>${gradient(layer.vectorFill, 'fill')}${gradient(layer.vectorStroke, 'stroke')}${gradient(layer.vectorMaskPaint, 'mask-paint', maskColor)}${mask}</defs>${copies}`;
+  return `<defs>${fills.map((entry, fi) => gradient(entry, fillDefName(fi))).join('')}${strokes.map((entry, si) => gradient(entry, strokeDefName(si))).join('')}${gradient(layer.vectorMaskPaint, 'mask-paint', maskColor)}${fxDef}${mask}</defs>${copies}`;
 }
 
 function colorWithAlpha(
@@ -200,6 +471,9 @@ function canvasPaint(
   if (paint.kind === 'none' || paint.color === 'none') return 'transparent';
   const color = (value: string, opacity = 1) =>
     colorWithAlpha(ctx, mask ? '#FFFFFF' : value, opacity, fallback);
+  /* Phase 6 (C1b): conic strokes use the deterministic first-stop fallback
+     in both renderers (fills render sampled wedges instead). */
+  if (paint.kind === 'conicGradient') return color(conicFallbackColor(paint), paint.opacity);
   if (paint.kind === 'solid') return color(paint.color);
   const p = vectorGradientPoints(paint, viewBox);
   const gradient =
@@ -225,7 +499,27 @@ export function paintVectorCanvas(
   const data = overlay ? overlay.paths.join(' ') : vectorRenderPath(layer, timeSec);
   if (!data) return;
   const path = new Path2D(data);
-  const ghostPaths = overlay ? overlay.paths.map((ghost) => new Path2D(ghost)) : null;
+  /* Phase 6 (C1b): tapered strokes share `taperedStrokeOutline` with Stage
+     SVG; the outline is filled with the stroke paint (dash does not apply
+     to tapered outlines in either renderer). Null = legacy stroke. */
+  const canvasTaper = (layer.vectorStroke.strokeTaper ?? 'none') as StrokeTaperMode;
+  const canvasTaperData =
+    canvasTaper !== 'none' &&
+    layer.vectorStroke.kind !== 'none' &&
+    layer.vectorStroke.color !== 'none' &&
+    layer.vectorStrokeWidth > 0
+      ? taperedStrokeOutline(data, layer.vectorStrokeWidth, canvasTaper)
+      : '';
+  const canvasTaperPath = canvasTaperData ? new Path2D(canvasTaperData) : null;
+  /* Phase 6 (C1b): appearance stacks + paint effects share the SVG rules —
+     stacks bypassed by liveBlend ghosts; glow via shadowBlur; inner shadow
+     via a clipped shadowed stroke (documented approximation). */
+  const canvasFillEntries = layer.vectorFills?.length ? layer.vectorFills : null;
+  const canvasStrokeEntries = layer.vectorStrokes?.length ? layer.vectorStrokes : null;
+  const canvasStacked = (canvasFillEntries !== null || canvasStrokeEntries !== null) && !overlay;
+  const canvasTaperEffective = canvasStacked ? null : canvasTaperPath;
+  const canvasFills = canvasFillEntries ?? [layer.vectorFill];
+  const canvasStrokes = canvasStrokeEntries ?? [layer.vectorStroke];  const ghostPaths = overlay ? overlay.paths.map((ghost) => new Path2D(ghost)) : null;
   const box = parseVectorViewBox(layer.vectorViewBox);
   const scaleX = width / box.width;
   const scaleY = height / box.height;
@@ -251,6 +545,11 @@ export function paintVectorCanvas(
       (layer.vectorRepeaterOpacityEnd - 1) *
         (layer.vectorRepeaterCopies > 1 ? copy / (layer.vectorRepeaterCopies - 1) : 0);
     if (mask && layer.vectorMaskMode === 'clip') target.clip(mask, layer.vectorFillRule);
+    const glowC = layer.vectorOuterGlow;
+    if (glowC) {
+      target.shadowColor = colorWithAlpha(target, glowC.color, glowC.opacity, fallbackColor);
+      target.shadowBlur = glowC.blur * ((scaleX + scaleY) / 2);
+    }
     /* Phase 6 (C1a): liveBlend ghosts share geometry with Stage SVG and fill
        each step with its OKLab color; otherwise the legacy single path. */
     const passes =
@@ -260,18 +559,76 @@ export function paintVectorCanvas(
             fill: { ...layer.vectorFill, kind: 'solid', color: overlay.fills[g] } as VectorPaint,
           }))
         : [{ path, fill: layer.vectorFill }];
+    if (canvasStacked) {
+      for (const entry of canvasFills) {
+        if (entry.kind === 'none' || entry.color === 'none') continue;
+        if (entry.kind === 'conicGradient') {
+          for (const seg of conicGradientSegments(entry, layer.vectorViewBox)) {
+            target.save();
+            target.globalAlpha *= entry.opacity * seg.opacity;
+            target.fillStyle = colorWithAlpha(target, seg.color, 1, fallbackColor);
+            target.fill(new Path2D(seg.path), layer.vectorFillRule);
+            target.restore();
+          }
+          continue;
+        }
+        target.save();
+        target.globalAlpha *= entry.opacity;
+        target.fillStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor);
+        target.fill(path, layer.vectorFillRule);
+        target.restore();
+      }
+      for (const entry of canvasStrokes) {
+        if (entry.kind === 'none' || entry.color === 'none' || layer.vectorStrokeWidth <= 0) continue;
+        const entryTaper = (entry.strokeTaper ?? 'none') as StrokeTaperMode;
+        if (entryTaper !== 'none') {
+          const outline = taperedStrokeOutline(data, layer.vectorStrokeWidth, entryTaper);
+          if (outline) {
+            target.save();
+            target.globalAlpha *= entry.opacity;
+            target.fillStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor);
+            target.fill(new Path2D(outline), layer.vectorFillRule);
+            target.restore();
+            continue;
+          }
+        }
+        target.save();
+        target.globalAlpha *= entry.opacity;
+        target.strokeStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor);
+        target.lineWidth = layer.vectorStrokeWidth;
+        target.lineCap = layer.vectorStrokeLinecap;
+        target.lineJoin = layer.vectorStrokeLinejoin;
+        target.miterLimit = layer.vectorMiterLimit;
+        target.setLineDash(dash.array);
+        target.lineDashOffset = dash.offset;
+        target.stroke(path);
+        target.restore();
+      }
+    } else
     for (const pass of passes) {
       if (layer.vectorFill.kind !== 'none' && layer.vectorFill.color !== 'none') {
-        target.save();
-        target.globalAlpha *= layer.vectorFill.opacity;
-        target.fillStyle = canvasPaint(target, pass.fill, layer.vectorViewBox, fallbackColor);
-        target.fill(pass.path, layer.vectorFillRule);
-        target.restore();
+        if (pass.fill.kind === 'conicGradient') {
+          /* Phase 6 (C1b): same sampled wedges as Stage SVG (parity). */
+          for (const seg of conicGradientSegments(pass.fill, layer.vectorViewBox)) {
+            target.save();
+            target.globalAlpha *= layer.vectorFill.opacity * seg.opacity;
+            target.fillStyle = colorWithAlpha(target, seg.color, 1, fallbackColor);
+            target.fill(new Path2D(seg.path), layer.vectorFillRule);
+            target.restore();
+          }
+        } else {
+          target.save();
+          target.globalAlpha *= layer.vectorFill.opacity;
+          target.fillStyle = canvasPaint(target, pass.fill, layer.vectorViewBox, fallbackColor);
+          target.fill(pass.path, layer.vectorFillRule);
+          target.restore();
+        }
       }
       if (
         layer.vectorStroke.kind !== 'none' &&
         layer.vectorStroke.color !== 'none' &&
-        layer.vectorStrokeWidth > 0
+        layer.vectorStrokeWidth > 0 &&
+        !canvasTaperEffective
       ) {
         target.save();
         target.globalAlpha *= layer.vectorStroke.opacity;
@@ -290,6 +647,32 @@ export function paintVectorCanvas(
         target.stroke(pass.path);
         target.restore();
       }
+      if (canvasTaperEffective) {
+        target.save();
+        target.globalAlpha *= layer.vectorStroke.opacity;
+        target.fillStyle = canvasPaint(
+          target,
+          layer.vectorStroke,
+          layer.vectorViewBox,
+          fallbackColor
+        );
+        target.fill(canvasTaperEffective, layer.vectorFillRule);
+        target.restore();
+      }
+    }
+    const innerC = layer.vectorInnerShadow;
+    if (innerC) {
+      const avg = (scaleX + scaleY) / 2;
+      target.save();
+      target.clip(path, layer.vectorFillRule);
+      target.strokeStyle = colorWithAlpha(target, innerC.color, innerC.opacity, fallbackColor);
+      target.lineWidth = Math.max(0.5, innerC.blur * 2);
+      target.shadowColor = colorWithAlpha(target, innerC.color, innerC.opacity, fallbackColor);
+      target.shadowBlur = innerC.blur * avg;
+      target.shadowOffsetX = innerC.offsetX * avg;
+      target.shadowOffsetY = innerC.offsetY * avg;
+      target.stroke(path);
+      target.restore();
     }
     target.restore();
   };

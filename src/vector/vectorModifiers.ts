@@ -55,6 +55,8 @@ function hashModifier(mod: VectorModifier): string {
       return `blend:${mod.steps}:${mod.targetPathData ?? ''}:${mod.targetFill ?? ''}`;
     case 'copyToPoints':
       return `copy:${mod.stamp}:${mod.copyMode}:${mod.count}:${mod.spacing}:${mod.jitter}:${mod.seed}`;
+    case 'envelopeWarp':
+      return `warp:${mod.warpMode}:${mod.warpAmplitude}:${mod.warpPeriods}`;
     default:
       return `unknown:${(mod as { kind: string }).kind}`;
   }
@@ -372,6 +374,105 @@ export function copyToPointsPath(
   return compoundVectorPaths(stamps.map((s) => s.path));
 }
 
+/* ------------------------- envelopeWarp ------------------------- */
+
+/**
+ * Phase 6 (C1b): warp resampled path points through a deterministic envelope.
+ * `arc` bows the span upward, `flag` ripples with amplitude growing toward
+ * the fly end, `wave` ripples evenly, `perspectiveQuad` pinches the top edge
+ * into a trapezoid. Pure math on resampled points — no randomness, so the
+ * same inputs always yield the same output. Over-budget output halves its
+ * sample count until it fits the pathValidation caps (else returns base).
+ */
+export const ENVELOPE_WARP_MAX_SAMPLES = 128;
+
+export type EnvelopeWarpMode = 'arc' | 'flag' | 'wave' | 'perspectiveQuad';
+
+export interface EnvelopeWarpOptions {
+  warpMode?: EnvelopeWarpMode;
+  warpAmplitude?: number;
+  warpPeriods?: number;
+}
+
+function warpPoint(
+  x: number,
+  y: number,
+  box: { minX: number; minY: number; width: number; height: number },
+  mode: EnvelopeWarpMode,
+  amp: number,
+  periods: number
+): VectorPoint {
+  const u = (x - box.minX) / box.width;
+  const v = (y - box.minY) / box.height;
+  switch (mode) {
+    case 'arc':
+      return { x, y: y - Math.sin(Math.PI * u) * amp * box.height * 0.5 };
+    case 'flag': {
+      const grow = 0.25 + 0.75 * u;
+      return { x, y: y + Math.sin(u * periods * 2 * Math.PI) * amp * box.height * 0.5 * grow };
+    }
+    case 'wave':
+      return { x, y: y + Math.sin(u * periods * 2 * Math.PI) * amp * box.height * 0.35 };
+    case 'perspectiveQuad': {
+      const cx = box.minX + box.width / 2;
+      const sx = 1 - amp * 0.5 * (1 - v) + amp * 0.15 * v;
+      return { x: cx + (x - cx) * sx, y };
+    }
+  }
+}
+
+export function envelopeWarpPath(
+  base: string,
+  viewBox: string,
+  opts: EnvelopeWarpOptions = {}
+): string {
+  if (!base.trim()) return base;
+  const mode = opts.warpMode ?? 'arc';
+  const amp = Math.min(1, Math.max(0, opts.warpAmplitude ?? 0.3));
+  const periods = Math.min(8, Math.max(1, Math.round(opts.warpPeriods ?? 2)));
+  if (amp <= 0) return base;
+  try {
+    const box = parseVectorViewBox(viewBox);
+    if (!(box.width > 0) || !(box.height > 0)) return base;
+    const geom = createVectorGeometry(base);
+    const children = geom.children as paper.Path[];
+    const build = (budget: number): string => {
+      const parts: string[] = [];
+      for (const child of children) {
+        const len = Number.isFinite(child.length) ? Math.max(0, child.length) : 0;
+        if (len <= 1e-9) {
+          const seg = child.segments?.[0]?.point;
+          const origin = seg ? { x: seg.x, y: seg.y } : { x: box.minX, y: box.minY };
+          parts.push(pointsToCubicSvgPath([warpPoint(origin.x, origin.y, box, mode, amp, periods)], child.closed));
+          continue;
+        }
+        const n = Math.max(16, Math.min(budget, Math.round(len / 2)));
+        const pts: VectorPoint[] = [];
+        for (let i = 0; i < n; i++) {
+          const dist = child.closed ? (i / n) * len : (i / Math.max(1, n - 1)) * len;
+          const pt = child.getPointAt(Math.min(len, Math.max(0, dist)));
+          if (!pt) continue;
+          pts.push(warpPoint(pt.x, pt.y, box, mode, amp, periods));
+        }
+        if (pts.length >= 1) parts.push(pointsToCubicSvgPath(pts, child.closed));
+      }
+      return compoundVectorPaths(parts);
+    };
+    let budget = ENVELOPE_WARP_MAX_SAMPLES;
+    let out = build(budget);
+    while (budget > 16) {
+      const segments = (out.match(/[Cc]/g) ?? []).length + budget;
+      if (out.length <= MAX_VECTOR_PATH_LENGTH && segments <= MAX_VECTOR_NODES) return out;
+      budget = Math.floor(budget / 2);
+      out = build(budget);
+    }
+    const segments = (out.match(/[Cc]/g) ?? []).length + budget;
+    return out.length <= MAX_VECTOR_PATH_LENGTH && segments <= MAX_VECTOR_NODES ? out : base;
+  } catch {
+    return base;
+  }
+}
+
 function applyOne(base: string, mod: VectorModifier, viewBox: string, boilSeed: number): string {
   try {
     switch (mod.kind) {
@@ -408,6 +509,12 @@ function applyOne(base: string, mod: VectorModifier, viewBox: string, boilSeed: 
       }
       case 'copyToPoints':
         return copyToPointsPath(base, viewBox, mod);
+      case 'envelopeWarp':
+        return envelopeWarpPath(base, viewBox, {
+          warpMode: mod.warpMode ?? 'arc',
+          warpAmplitude: mod.warpAmplitude ?? 0.3,
+          warpPeriods: mod.warpPeriods ?? 2,
+        });
       default:
         return base;
     }
