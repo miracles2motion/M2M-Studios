@@ -637,7 +637,7 @@ export type VectorPaint = z.infer<typeof vectorPaintSchema>;
    `vectorPathData`); modifiers never mutate authored geometry. */
 export const vectorModifierSchema = z.object({
   id: z.string().min(1).max(120),
-  kind: z.enum(['liveBoolean', 'mirror', 'roundCorners', 'offsetPath', 'sketchBoil']),
+  kind: z.enum(['liveBoolean', 'mirror', 'roundCorners', 'offsetPath', 'sketchBoil', 'liveBlend', 'copyToPoints']),
   enabled: z.boolean().default(true),
   /* liveBoolean: CSG op + operand path (operand transform hashed for cache). */
   operation: z.enum(['union', 'subtract', 'intersect', 'exclude']).default('union'),
@@ -654,6 +654,21 @@ export const vectorModifierSchema = z.object({
   boilFps: z.number().min(1).max(24).default(8),
   amount: z.number().min(0).max(20).default(1.2),
   seed: z.number().int().min(0).max(999999).default(1),
+  /* liveBlend (Phase 6 C1a): smooth spline-ribbon interpolation between the
+     base path and a target path — `steps` ghost paths with an OKLab fill ramp
+     from the layer fill to `targetFill`. Over-budget step counts clamp down to
+     the 24k-char/2048-node pathValidation caps (see liveBlendGhosts). */
+  targetPathData: vectorPathDataSchema.optional(),
+  targetFill: vectorColorSchema.optional(),
+  steps: z.number().int().min(4).max(80).default(12),
+  /* copyToPoints (Phase 6 C1a): scatter a stamp shape along the base curve
+     (tangent-aligned) or a viewBox grid. Deterministic seeded jitter only —
+     never Math.random. Over-budget counts clamp to the pathValidation caps. */
+  stamp: z.enum(['tick', 'arrow', 'dot', 'diamond']).default('tick'),
+  copyMode: z.enum(['curve', 'grid']).default('curve'),
+  count: z.number().int().min(2).max(256).default(12),
+  spacing: z.number().min(0.25).max(4).default(1),
+  jitter: z.number().min(0).max(1).default(0.2),
 });
 export type VectorModifier = z.infer<typeof vectorModifierSchema>;
 

@@ -1,5 +1,6 @@
 import type { StageLayer, VectorPaint } from '../types/motionDoc';
 import { createVectorGeometry, parseVectorViewBox } from './pathEditing';
+import { applyVectorModifiers, liveBlendGhostFills, liveBlendGhosts } from './vectorModifiers';
 import {
   resolveVectorColor,
   vectorGradientPoints,
@@ -13,6 +14,45 @@ export const escapeSvg = (value: unknown): string =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!
   );
+
+/**
+ * Phase 6 (C1a): per-ghost geometry + OKLab fills for an enabled `liveBlend`
+ * modifier. Runs the other modifiers first, then replays the SAME shared
+ * `liveBlendGhosts` geometry for Stage SVG and canvas/MP4 export, so both
+ * render identical ghost ribbons. Null when no `liveBlend` is enabled —
+ * single-path rendering then behaves exactly as before.
+ */
+export function vectorBlendOverlay(
+  layer: StageLayer,
+  fallbackColor = '#FFFFFF',
+  timeSec = 0
+): { paths: string[]; fills: string[] } | null {
+  const blend = (layer.vectorModifiers ?? []).find(
+    (mod) => mod.kind === 'liveBlend' && mod.enabled !== false
+  );
+  if (!blend || blend.kind !== 'liveBlend') return null;
+  const others = (layer.vectorModifiers ?? []).filter((mod) => mod !== blend);
+  const basePrime = applyVectorModifiers(
+    vectorPath(layer),
+    { vectorModifiers: others },
+    layer.vectorViewBox,
+    timeSec
+  );
+  if (!basePrime.trim()) return null;
+  const { ghosts } = liveBlendGhosts(
+    basePrime,
+    blend.targetPathData?.trim() ? blend.targetPathData : undefined,
+    blend.steps ?? 12,
+    layer.vectorViewBox
+  );
+  if (ghosts.length === 0) return null;
+  const fills = liveBlendGhostFills(
+    resolveVectorColor(layer.vectorFill.color, fallbackColor),
+    blend.targetFill ? resolveVectorColor(blend.targetFill, fallbackColor) : undefined,
+    ghosts.length
+  );
+  return { paths: ghosts, fills };
+}
 const lengthCache = new Map<string, number>();
 
 export function vectorPathLength(data: string): number {
@@ -62,7 +102,8 @@ export function vectorSvgMarkup(
   fallbackColor = '#FFFFFF',
   timeSec = 0
 ): string {
-  const path = vectorRenderPath(layer, timeSec);
+  const overlay = vectorBlendOverlay(layer, fallbackColor, timeSec);
+  const path = overlay ? overlay.paths.join(' ') : vectorRenderPath(layer, timeSec);
   if (!path) return '';
   const b = parseVectorViewBox(layer.vectorViewBox);
   const gradient = (paint: VectorPaint, name: string, forcedColor?: string) => {
@@ -110,7 +151,12 @@ export function vectorSvgMarkup(
         ? ` clip-path="url(#${id}-clip)"`
         : ` mask="url(#${id}-mask)"`
       : '';
-    return `<path d="${escapeSvg(path)}"${effect}${nonScalingStroke} fill="${paintValue(layer.vectorFill, 'fill')}" fill-opacity="${layer.vectorFill.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="${paintValue(layer.vectorStroke, 'stroke')}" stroke-opacity="${layer.vectorStroke.opacity * opacity}" stroke-width="${layer.vectorStrokeWidth}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}" transform="translate(${b.minX + b.width / 2} ${b.minY + b.height / 2}) rotate(${layer.vectorRepeaterRotation * i}) scale(${Math.pow(layer.vectorRepeaterScale, i)}) translate(${-b.minX - b.width / 2} ${-b.minY - b.height / 2})"/>`;
+    const ghostFor = (ghost: string, ghostFill?: string) =>
+      `<path d="${escapeSvg(ghost)}"${effect}${nonScalingStroke} fill="${paintValue(layer.vectorFill, 'fill', ghostFill)}" fill-opacity="${layer.vectorFill.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="${paintValue(layer.vectorStroke, 'stroke')}" stroke-opacity="${layer.vectorStroke.opacity * opacity}" stroke-width="${layer.vectorStrokeWidth}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}" transform="translate(${b.minX + b.width / 2} ${b.minY + b.height / 2}) rotate(${layer.vectorRepeaterRotation * i}) scale(${Math.pow(layer.vectorRepeaterScale, i)}) translate(${-b.minX - b.width / 2} ${-b.minY - b.height / 2})"/>`;
+    /* Phase 6 (C1a): liveBlend ghosts render one path per step with its OKLab
+       fill; without liveBlend this is exactly the legacy single path. */
+    if (!overlay) return ghostFor(path);
+    return overlay.paths.map((ghost, g) => ghostFor(ghost, overlay.fills[g])).join('');
   }).join('');
   return `<defs>${gradient(layer.vectorFill, 'fill')}${gradient(layer.vectorStroke, 'stroke')}${gradient(layer.vectorMaskPaint, 'mask-paint', maskColor)}${mask}</defs>${copies}`;
 }
@@ -175,9 +221,11 @@ export function paintVectorCanvas(
   timeSec = 0
 ): void {
   if (typeof Path2D === 'undefined') return;
-  const data = vectorRenderPath(layer, timeSec);
+  const overlay = vectorBlendOverlay(layer, fallbackColor, timeSec);
+  const data = overlay ? overlay.paths.join(' ') : vectorRenderPath(layer, timeSec);
   if (!data) return;
   const path = new Path2D(data);
+  const ghostPaths = overlay ? overlay.paths.map((ghost) => new Path2D(ghost)) : null;
   const box = parseVectorViewBox(layer.vectorViewBox);
   const scaleX = width / box.width;
   const scaleY = height / box.height;
@@ -203,34 +251,45 @@ export function paintVectorCanvas(
       (layer.vectorRepeaterOpacityEnd - 1) *
         (layer.vectorRepeaterCopies > 1 ? copy / (layer.vectorRepeaterCopies - 1) : 0);
     if (mask && layer.vectorMaskMode === 'clip') target.clip(mask, layer.vectorFillRule);
-    if (layer.vectorFill.kind !== 'none' && layer.vectorFill.color !== 'none') {
-      target.save();
-      target.globalAlpha *= layer.vectorFill.opacity;
-      target.fillStyle = canvasPaint(target, layer.vectorFill, layer.vectorViewBox, fallbackColor);
-      target.fill(path, layer.vectorFillRule);
-      target.restore();
-    }
-    if (
-      layer.vectorStroke.kind !== 'none' &&
-      layer.vectorStroke.color !== 'none' &&
-      layer.vectorStrokeWidth > 0
-    ) {
-      target.save();
-      target.globalAlpha *= layer.vectorStroke.opacity;
-      target.strokeStyle = canvasPaint(
-        target,
-        layer.vectorStroke,
-        layer.vectorViewBox,
-        fallbackColor
-      );
-      target.lineWidth = layer.vectorStrokeWidth;
-      target.lineCap = layer.vectorStrokeLinecap;
-      target.lineJoin = layer.vectorStrokeLinejoin;
-      target.miterLimit = layer.vectorMiterLimit;
-      target.setLineDash(dash.array);
-      target.lineDashOffset = dash.offset;
-      target.stroke(path);
-      target.restore();
+    /* Phase 6 (C1a): liveBlend ghosts share geometry with Stage SVG and fill
+       each step with its OKLab color; otherwise the legacy single path. */
+    const passes =
+      ghostPaths && overlay
+        ? ghostPaths.map((ghost, g) => ({
+            path: ghost,
+            fill: { ...layer.vectorFill, kind: 'solid', color: overlay.fills[g] } as VectorPaint,
+          }))
+        : [{ path, fill: layer.vectorFill }];
+    for (const pass of passes) {
+      if (layer.vectorFill.kind !== 'none' && layer.vectorFill.color !== 'none') {
+        target.save();
+        target.globalAlpha *= layer.vectorFill.opacity;
+        target.fillStyle = canvasPaint(target, pass.fill, layer.vectorViewBox, fallbackColor);
+        target.fill(pass.path, layer.vectorFillRule);
+        target.restore();
+      }
+      if (
+        layer.vectorStroke.kind !== 'none' &&
+        layer.vectorStroke.color !== 'none' &&
+        layer.vectorStrokeWidth > 0
+      ) {
+        target.save();
+        target.globalAlpha *= layer.vectorStroke.opacity;
+        target.strokeStyle = canvasPaint(
+          target,
+          layer.vectorStroke,
+          layer.vectorViewBox,
+          fallbackColor
+        );
+        target.lineWidth = layer.vectorStrokeWidth;
+        target.lineCap = layer.vectorStrokeLinecap;
+        target.lineJoin = layer.vectorStrokeLinejoin;
+        target.miterLimit = layer.vectorMiterLimit;
+        target.setLineDash(dash.array);
+        target.lineDashOffset = dash.offset;
+        target.stroke(pass.path);
+        target.restore();
+      }
     }
     target.restore();
   };

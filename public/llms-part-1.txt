@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.10.07 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.10.08 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.10.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -126,7 +126,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -515,7 +515,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 - **Post-effect order (Stage and export).** Foreground 3D (with SSAO) → bloom → vignette → grain. Export never skips bloom. Where the canvas supports `filter` the glow is a blurred copy; where it does not (Safari before 18) export shrinks the frame and draws it back up to blur it by a similar radius. Stage uses a CSS backdrop filter. The two glows are close but not pixel-identical, and visual confirmation is still open.
 - **Duplicators.** `duplicatorDistribution: sphere3D` (shipped) places items on a rotating sphere, sorted back to front. `orbitRing` additionally supports `orbitAngularSpeedDegPerSec` (deg/sec, takes precedence over `duplicatorOrbitSpeed`), elliptical `radiusXPct`/`radiusYPct`, and perspective Z-sort/scale in Stage and export.
 - **Commercial primitives.** Widget kind `ComposerPromptCard` (expanding composer prompt: attachment slot, typed prompt, thread items, mic + send action; intrinsic hug height). Layer `frameDecoration: none|selectionHandles|cornerRegistrationDots|crosshairTicks` draws Figma-style boxes/corner dots/crosshair ticks in Stage and export. Layer `revealEffect: none|thermalDiffusion|convergeField` (plus `revealSeed`) plays a seeded thermal stipple reveal or an imploding monospace-token field identically in Stage and export.
-- **Vector modifiers, OKLab gradients, hug/fill.** `vectorModifiers[]` on vector layers is an ordered non-destructive stack (`liveBoolean|mirror|roundCorners|offsetPath|sketchBoil`), dirty-hash cached, evaluated at frame time in Stage and export without touching the base path. Gradient paints accept `colorSpace: srgb|oklab` (default `srgb` = legacy behavior); `oklab` interpolates stops perceptually. `autoLayout` accepts per-axis `widthMode|heightMode: fixed|hug|fill`; absent modes behave exactly as before.
+- **Vector modifiers, OKLab gradients, hug/fill.** `vectorModifiers[]` on vector layers is an ordered non-destructive stack (`liveBoolean|mirror|roundCorners|offsetPath|sketchBoil|liveBlend|copyToPoints`), dirty-hash cached, evaluated at frame time in Stage and export without touching the base path. `liveBlend` interpolates geometry plus an OKLab fill ramp between the base path/fill and `targetPathData`/`targetFill` over `steps` (4–80) ghost paths, clamping to the 24k-char/2048-node caps; `copyToPoints` scatters a `stamp` (`tick|arrow|dot|diamond`) along the base curve (tangent-aligned) or a `grid` with seeded `count`/`spacing`/`jitter`, likewise clamped. Gradient paints accept `colorSpace: srgb|oklab` (default `srgb` = legacy behavior); `oklab` interpolates stops perceptually. `autoLayout` accepts per-axis `widthMode|heightMode: fixed|hug|fill`; absent modes behave exactly as before.
 - **Export frame profile.** The MP4/WebM recording path records per-frame render milliseconds and adds a warning when frames exceed the 1000 ÷ fps budget. Reporting only; the output is unchanged.
 
 - **Rich-text highlights (`==word==`) and OS selection (`[[word]]`).** Wrap words in `==` to draw a highlight pill in the accent colour. The text on the pill is contrast-checked to 4.5:1. Wrap words in `[[ ]]` to draw a native OS text-selection box (translucent blue fill plus edge handles). Stage and export use the same parser and draw the same pill/selection box, including typewriter, word-stagger and letter-wave entrances. Visual confirmation of the rendered frame is still open.
