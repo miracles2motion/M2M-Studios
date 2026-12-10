@@ -26,9 +26,14 @@ export function disposeObject3dResources(root: THREE.Object3D): void {
     geo.dispose();
   }
   for (const mat of materials) {
-    const map = (mat as THREE.MeshBasicMaterial).map;
-    if (map instanceof THREE.CanvasTexture) {
-      map.dispose();
+    // Slice C2b: dispose owned procedural PBR CanvasTextures (map/roughness/bump)
+    // alongside the legacy decal map. Shared scene env maps are DataTextures,
+    // never CanvasTextures, so they are never touched here.
+    const physical = mat as THREE.MeshStandardMaterial;
+    for (const tex of [physical.map, physical.roughnessMap, physical.bumpMap]) {
+      if (tex instanceof THREE.CanvasTexture) {
+        tex.dispose();
+      }
     }
     mat.dispose();
   }

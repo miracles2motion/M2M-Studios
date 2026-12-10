@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { createFoliageSSSMaterial } from './foliageSSS';
 import { createFresnelGlassMaterial } from './fresnelGlass';
 import type { Material3DPreset, PbrOverrides } from '../../types/motionDoc';
+import {
+  getProceduralMaterialMaps,
+  isProceduralPbrPreset,
+  proceduralMapsToCanvas,
+  type ProceduralPbrPreset,
+} from '../../engine3d/proceduralMaterials';
 import { createToonMaterial } from './toon3d';
 
 export type ReflectionEnvPreset = 'studio' | 'city' | 'sunset' | 'neon' | 'none';
@@ -279,6 +285,65 @@ function applyPbrOverridesAndDarkCalibration(
   return mat;
 }
 
+/**
+ * Milestone C Slice C2b: deterministic seed for procedural PBR maps, derived from the
+ * layer color so the same color + preset always resolves to the same cached maps in
+ * both Stage and MP4 export (pure integer FNV-1a, no `Math.random`).
+ */
+function proceduralSeedForColor(colorHex: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < colorHex.length; i++) {
+    h ^= colorHex.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+const PROCEDURAL_BUMP_SCALE: Record<ProceduralPbrPreset, number> = {
+  brushedMetal: 0.011,
+  marble: 0.008,
+  woodGrain: 0.012,
+  concrete: 0.02,
+  wovenFabric: 0.018,
+  frostedCeramic: 0.005,
+  anodizedNoise: 0.01,
+};
+
+/**
+ * Attaches cached procedural albedo/roughness/bump maps (`Three.CanvasTexture`,
+ * repeat wrapping) to a physical material. No-ops outside a DOM runtime
+ * (`proceduralMapsToCanvas` returns null) so SSR/tests keep the base PBR params.
+ */
+function attachProceduralPbrMaps(
+  mat: THREE.MeshPhysicalMaterial,
+  preset: ProceduralPbrPreset,
+  colorHex: string,
+  size: number,
+): void {
+  const maps = getProceduralMaterialMaps(preset, proceduralSeedForColor(colorHex), size);
+  const albedoCanvas = proceduralMapsToCanvas(maps.albedo, maps.size);
+  const roughnessCanvas = proceduralMapsToCanvas(maps.roughness, maps.size);
+  const bumpCanvas = proceduralMapsToCanvas(maps.bump, maps.size);
+  if (!albedoCanvas || !roughnessCanvas || !bumpCanvas) return;
+  const map = new THREE.CanvasTexture(albedoCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2, 2);
+  const roughnessMap = new THREE.CanvasTexture(roughnessCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(2, 2);
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(2, 2);
+  mat.map = map;
+  mat.roughnessMap = roughnessMap;
+  mat.bumpMap = bumpMap;
+  mat.bumpScale = PROCEDURAL_BUMP_SCALE[preset];
+}
+
 export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Material {
   const sil = opts.silhouetteState ?? 'normal';
   if (sil === 'flashNegative') {
@@ -408,6 +473,99 @@ export function createStudio3DMaterial(opts: MaterialBuildOptions): THREE.Materi
         opacity,
       });
       break;
+
+    // Milestone C Slice C2b: procedural PBR presets. Base physical params below;
+    // cached albedo/roughness/bump maps are attached after the switch so Stage and
+    // export share the identical path (brushedMetal is upgraded in place — its base
+    // params are unchanged and the procedural bump supersedes the micro streaks).
+    case 'marble':
+      built = new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: opts.roughnessOverride ?? 0.3,
+        metalness: opts.metalnessOverride ?? 0.02,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.25,
+        envMap,
+        envMapIntensity: 0.8,
+        transparent: opacity < 1,
+        opacity,
+      });
+      break;
+
+    case 'woodGrain':
+      built = new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: opts.roughnessOverride ?? 0.5,
+        metalness: opts.metalnessOverride ?? 0.0,
+        clearcoat: 0.12,
+        clearcoatRoughness: 0.4,
+        sheen: 0.3,
+        sheenRoughness: 0.6,
+        sheenColor,
+        envMap,
+        envMapIntensity: 0.55,
+        transparent: opacity < 1,
+        opacity,
+      });
+      break;
+
+    case 'concrete':
+      built = new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: opts.roughnessOverride ?? 0.85,
+        metalness: opts.metalnessOverride ?? 0.0,
+        envMap,
+        envMapIntensity: 0.35,
+        transparent: opacity < 1,
+        opacity,
+      });
+      break;
+
+    case 'wovenFabric':
+      built = new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: opts.roughnessOverride ?? 0.9,
+        metalness: opts.metalnessOverride ?? 0.0,
+        sheen: 0.5,
+        sheenRoughness: 0.7,
+        sheenColor,
+        envMap,
+        envMapIntensity: 0.3,
+        transparent: opacity < 1,
+        opacity,
+      });
+      break;
+
+    case 'frostedCeramic':
+      built = new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: opts.roughnessOverride ?? 0.32,
+        metalness: opts.metalnessOverride ?? 0.0,
+        clearcoat: 0.6,
+        clearcoatRoughness: 0.3,
+        envMap,
+        envMapIntensity: 0.9,
+        transparent: opacity < 1,
+        opacity,
+      });
+      break;
+
+    case 'anodizedNoise':
+      built = new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: opts.roughnessOverride ?? 0.3,
+        metalness: opts.metalnessOverride ?? 0.8,
+        clearcoat: 0.25,
+        clearcoatRoughness: 0.3,
+        envMap,
+        envMapIntensity: 1.2,
+        transparent: opacity < 1,
+        opacity,
+      });
+      break;
+  }
+  if (built instanceof THREE.MeshPhysicalMaterial && isProceduralPbrPreset(opts.preset)) {
+    attachProceduralPbrMaps(built, opts.preset, opts.colorHex, (opts.tier ?? 'balanced') === 'low' ? 128 : 256);
   }
   return built instanceof THREE.MeshPhysicalMaterial
     ? applyPbrOverridesAndDarkCalibration(built, baseColor, opts.pbr)

@@ -1,6 +1,6 @@
 # M2M Studio — Taste Extractor (Reference → Reusable Skill)
 
-> **Guide version: v0.10.10** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.11** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Use this workflow to reverse-engineer **any reference video, storyboard, design system, or existing `.project.json`** into a standardized M2M Taste Skill (`SKILL.md` + `components.json`) that any AI assistant can reuse deterministically.
 

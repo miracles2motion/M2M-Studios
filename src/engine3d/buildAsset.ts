@@ -111,7 +111,7 @@ export function buildAsset(input: BuildAssetInput): BuildAssetResult {
   if (!withinLimits(budget, tier)) {
     lints.push({ level: 'warn', path: 'params', msg: 'Over budget for this tier.' });
   }
-  const preset = (['pixarSoftClay', 'glossyVinylToy', 'brushedMetal', 'frostedGlass', 'mattePaperCraft', 'toonCel', 'toonInk', 'anime'] as const)
+  const preset = (['pixarSoftClay', 'glossyVinylToy', 'brushedMetal', 'frostedGlass', 'mattePaperCraft', 'toonCel', 'toonInk', 'anime', 'marble', 'woodGrain', 'concrete', 'wovenFabric', 'frostedCeramic', 'anodizedNoise'] as const)
     .find((name) => name === input.material3d) ?? 'pixarSoftClay';
   const material = (colorHex: string) => createStudio3DMaterial({ preset, colorHex });
   const object = gen.build(p, { seed, tier, rng: mulberry32(seed), lint: (l) => lints.push(l), material });

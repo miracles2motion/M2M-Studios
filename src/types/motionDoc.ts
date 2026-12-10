@@ -274,6 +274,15 @@ export const material3dPresetSchema = z.enum([
   'toonCel',
   'toonInk',
   'anime',
+  // Milestone C Slice C2b: deterministic procedural PBR presets (engine3d/proceduralMaterials).
+  // Albedo/roughness/bump are generated + cached per (preset, seed, size); brushedMetal
+  // (above) is upgraded in place to use the same generator — existing values unchanged.
+  'marble',
+  'woodGrain',
+  'concrete',
+  'wovenFabric',
+  'frostedCeramic',
+  'anodizedNoise',
 ]);
 export type Material3DPreset = z.infer<typeof material3dPresetSchema>;
 
