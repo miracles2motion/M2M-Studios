@@ -72,9 +72,12 @@ describe('Foundation Sprint 1 — speed discipline (audit §4)', () => {
   });
 
   it('blank-build system prompt stays under the budget ceiling', () => {
+    // Fixed seed: the dealt-guidance text varies ~±20 chars with the project
+    // seed, so the ceiling must be measured deterministically.
+    const fixedId = 'proj_budget_ceiling_probe';
     const blank = createBlankProjectRecord();
-    const brief = draftCreativeBrief(blank.doc, 'in 6 beats explain what an API is to a complete beginner', blank.id);
-    const project = { ...blank, creativeBrief: brief };
+    const brief = draftCreativeBrief(blank.doc, 'in 6 beats explain what an API is to a complete beginner', fixedId);
+    const project = { ...blank, id: fixedId, creativeBrief: brief };
     const system = buildCoDirectorSystemPrompt({ project, selectedBeatId: 'beat-1', selectedLayerId: null, userPrompt: 'in 6 beats explain what an API is to a complete beginner' });
     // Measured 28,447 chars at audit time; the ceiling fails loudly if future
     // "one more instruction" additions inflate the per-round fare again.
