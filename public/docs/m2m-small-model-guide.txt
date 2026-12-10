@@ -1,5 +1,5 @@
-M2M STUDIO — SMALL-MODEL GUIDE (start here if you are a smaller model) · Guide v0.10.06
-Guide version: v0.10.06 · /version.json is optional hash verification, not an AI source · State this version first.
+M2M STUDIO — SMALL-MODEL GUIDE (start here if you are a smaller model) · Guide v0.10.07
+Guide version: v0.10.07 · /version.json is optional hash verification, not an AI source · State this version first.
 
 You write ONE JSON file: a film. Return raw JSON only. No code fences, no comments, no text before or after.
 
@@ -61,4 +61,4 @@ SELF-CHECK BEFORE RETURNING
 [ ] Output the file only.
 
 If the import lists problems, the Studio shows a "Copy fix prompt" button. Paste its lines back with the file and return the full corrected JSON.
-END OF SMALL-MODEL GUIDE · Guide version: v0.10.06 · Missing this line = stale copy, re-fetch.
+END OF SMALL-MODEL GUIDE · Guide version: v0.10.07 · Missing this line = stale copy, re-fetch.

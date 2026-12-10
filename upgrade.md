@@ -332,7 +332,9 @@ Includes all 8 core Taste Skills **plus** the 3 signature high-demand archetype 
 
 ---
 
-### Milestone Release B — Core Pro Dope Sheet, Demo Choreography, Kinetic Type & Core Procedural Vectors
+### Milestone Release B — Core Pro Dope Sheet, Demo Choreography, Kinetic Type & Core Procedural Vectors *(SHIPPED · `v0.10.03`–`v0.10.07`)*
+> **Status (2026-12-10): Milestone B complete.** Phase 4 (Slice B1) shipped in `v0.09.100`; Phase 5 shipped as B2 Demo Choreography `v0.10.03`, B3 OneTake Camera Splines + textRangeAnimator `v0.10.04`, B4 Connected-Component Trace + Sheet3D Lift `v0.10.05`, B5 Commercial Primitives + vectorModifiers + OKLab + Smart Guides `v0.10.06`; finalized in `v0.10.07` (agent prompt compacted 33,858 -> 30,683 chars, under the 32,000 budget). Full suite at finalize: 1,252 passed / 13 failed, of which 12 fail identically on the `v0.10.02` baseline (pre-existing) and 1 (prompt budget) fixed here.
+
 
 #### Phase 4 — Interactive Multi-Track Timeline Dope Sheet & Script-First Transcript Sync
 - **Interactive Dope Sheet (`src/timeline/TimelineDock.tsx`):**
