@@ -44,20 +44,42 @@ interface TemplateSpec {
   beats: BeatSpec[];
 }
 
-function titleLayer(id: string, text: string, y: number, widthPct: number): Record<string, unknown> {
-  return { id, kind: 'text', name: 'Title', text, textRole: 'hero', x: 50, y, z: 24, widthPct, align: 'center', fontSizeMu: 5.2, fontWeight: 800, colorTone: 'primary', entrance: 'editorialMaskSlide' };
+function titleLayer(id: string, text: string, y: number, widthPct: number, x = 50, align: 'left' | 'center' | 'right' = 'center'): Record<string, unknown> {
+  return { id, kind: 'text', name: 'Title', text, textRole: 'hero', x, y, z: 24, widthPct, align, fontSizeMu: 5.2, fontWeight: 800, colorTone: 'primary', entrance: 'editorialMaskSlide' };
 }
 
-function labelLayer(id: string, text: string, y: number): Record<string, unknown> {
-  return { id, kind: 'text', name: 'Label', text, textRole: 'monoLabel', x: 50, y, z: 20, widthPct: 74, align: 'center', fontSizeMu: 1.75, fontWeight: 500, colorTone: 'secondary', entrance: 'typewriter', delaySec: 0.2 };
+function labelLayer(id: string, text: string, y: number, x = 50, widthPct = 74, align: 'left' | 'center' | 'right' = 'center'): Record<string, unknown> {
+  return { id, kind: 'text', name: 'Label', text, textRole: 'monoLabel', x, y, z: 20, widthPct, align, fontSizeMu: 1.75, fontWeight: 500, colorTone: 'secondary', entrance: 'typewriter', delaySec: 0.2 };
 }
+
+/**
+ * 16:9 editorial rhythm for the reading block: the hero 3D object stays centered
+ * on every beat, but the title/caption block rotates left → center → right so the
+ * film's text composition varies beat to beat (hook states left, rule states right,
+ * CTA resolves center). Portrait and square templates keep centered text: their
+ * narrow canvas has no room for side blocks.
+ */
+const WIDE_READING_SLOTS = [
+  { x: 29, titleW: 44, labelW: 44, align: 'left' as const, titleY: 18 },
+  { x: 50, titleW: 80, labelW: 74, align: 'center' as const, titleY: 16 },
+  { x: 71, titleW: 44, labelW: 44, align: 'right' as const, titleY: 18 },
+  { x: 29, titleW: 44, labelW: 44, align: 'left' as const, titleY: 18 },
+  { x: 71, titleW: 44, labelW: 44, align: 'right' as const, titleY: 18 },
+  { x: 50, titleW: 80, labelW: 74, align: 'center' as const, titleY: 16 },
+];
 
 function buildTemplate(spec: TemplateSpec): Alien3DTemplate {
-  const titleY = 16;
   const labelY = spec.aspectRatio === '9:16' ? 80 : 84;
   const beats = spec.beats.map((beat, i) => {
     const role = ROLES[i];
     const final = role === 'cta';
+    const wideSlot = spec.aspectRatio === '16:9' ? WIDE_READING_SLOTS[i] ?? WIDE_READING_SLOTS[1] : null;
+    const titleY = wideSlot?.titleY ?? 16;
+    const titleX = wideSlot?.x ?? 50;
+    const titleW = wideSlot?.titleW ?? (spec.aspectRatio === '9:16' ? 84 : 80);
+    const titleAlign = wideSlot?.align ?? 'center';
+    const labelX = wideSlot?.x ?? 50;
+    const labelW = wideSlot?.labelW ?? 74;
     const modelLayer: Record<string, unknown> = {
       id: `${spec.id}-m${i + 1}`,
       kind: 'model3d',
@@ -90,8 +112,8 @@ function buildTemplate(spec: TemplateSpec): Alien3DTemplate {
       },
       layers: [
         modelLayer,
-        titleLayer(`${spec.id}-t${i + 1}`, beat.title, titleY, spec.aspectRatio === '9:16' ? 84 : 80),
-        labelLayer(`${spec.id}-l${i + 1}`, beat.label, labelY),
+        titleLayer(`${spec.id}-t${i + 1}`, beat.title, titleY, titleW, titleX, titleAlign),
+        labelLayer(`${spec.id}-l${i + 1}`, beat.label, labelY, labelX, labelW, titleAlign),
       ],
     };
   });

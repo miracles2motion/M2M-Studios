@@ -6,11 +6,11 @@ import { lintMotionDoc } from '../../ops/lintMotionDoc';
 
 const REF_DIR = path.resolve(__dirname, '../referenceProjects');
 
-describe('Phase 5: 10 Reference Project JSONs Validation', () => {
+describe('Phase 5: 11 Reference Project JSONs Validation', () => {
   const files = fs.readdirSync(REF_DIR).filter((f) => f.endsWith('.json'));
 
-  it('contains all 10 reference project JSON files', () => {
-    expect(files).toHaveLength(10);
+  it('contains all 11 reference project JSON files', () => {
+    expect(files).toHaveLength(11);
   });
 
   for (const file of files) {

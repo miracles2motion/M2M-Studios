@@ -2637,7 +2637,7 @@ function makeVectorShowcaseTemplate(opts: {
       id: `${opts.id}-b${i + 1}`,
       role: final ? 'cta' : i === 0 ? 'hook' : i < 4 ? 'premise' : i < 10 ? 'mechanism' : 'consequence',
       durationSec: final ? 4.4 : 3.8 + (i % 3) * 0.15,
-      transitionOut: final ? 'blurCrossfade' : i % 2 ? 'magicMoveMorph' : 'baselineMaskWipe',
+      transitionOut: final ? 'blurCrossfade' : 'magicMoveMorph',
       voiceoverLine: title,
       camera: { preset: final ? 'frontClean' : i % 3 === 0 ? 'gentleDrift' : 'frontClean', pitchX: 0, yawY: 0, rollZ: 0, zoom: 1, dof: 0.1 },
       layers: [

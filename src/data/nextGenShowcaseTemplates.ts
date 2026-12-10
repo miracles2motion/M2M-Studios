@@ -42,7 +42,7 @@ const flat2d = (id: string, title: string, beats: unknown[], extra: Record<strin
       name: 'Status pill',
       updatedAt: 0,
       layers: [
-        { id: 'pill-bg', kind: 'shape', name: 'Pill', shapeKind: 'highlightBlock', x: 0, y: 0, widthPct: 30, heightScale: 0.5, fillMode: 'solid', colorTone: 'accent' },
+        { id: 'pill-bg', kind: 'shape', name: 'Pill', shapeKind: 'highlightBlock', x: 0, y: 0, widthPct: 30, heightScale: 0.5, fillMode: 'solid', colorTone: 'accent', customColor: '#14231B' },
         { id: 'pill-text', kind: 'text', name: 'Pill text', text: 'Status', x: 0, y: 0, widthPct: 26, align: 'center', fontSizeMu: 2.2, fontWeight: 700, colorTone: 'primary' },
       ],
       slots: [
