@@ -10,7 +10,7 @@ import { enforceSkillRulesOnDoc, getSkillById } from '../marketplace/tasteSkills
 import { autoFixLowContrastText, hydrateDocSkillComponents } from '../ops/hydrateSkillComponents';
 import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildReferenceCloneDecompositionPrompt, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
-import { judgePasses, runBlindJudge, type JudgeTransport } from '../ai/designJudge';
+import { buildJudgeRevisionInstruction, describeChangedBeatsForJudge, judgeFixPolicy, judgePasses, runBlindJudge, type JudgeTransport } from '../ai/designJudge';
 import { generateOrthogonalBeatVariations, type OrthogonalBeatVariation } from '../ai/motionDna';
 import { buildVerificationTelemetryReport, renderVerificationContactSheetDataUrl } from '../ops/verificationContactSheet';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
@@ -597,6 +597,54 @@ export const AgentRailPanel: React.FC = () => {
     finish(receipt.status, `revised ${beatId}. ${receipt.message}`, compiled, receipt);
   };
 
+  // Auto judge-gate on commit (fix 2): after a build commits, a blind judge
+  // (text descriptions only — works for non-vision providers too) scores the
+  // changed beats. Fail → ONE builder revision round scoped to the changed
+  // beat(s); the committed work always stands if anything goes wrong.
+  const judgeGateCommitted = async (g: Generation, text: string, changedLayerIds: string[], mode: 'build' | 'patch', base: StreamOpenUIOutcome, system: string): Promise<void> => {
+    const fresh = state().activeProject;
+    if (!fresh || fresh.id !== g.project.id || !changedLayerIds.length) return;
+    const beatId = fresh.doc.beats.find((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id)))?.id ?? fresh.doc.beats[0]?.id;
+    if (!beatId) return;
+    const finish = (status: NonNullable<AIFlightEntry['execution']>['status'], message: string, compiled?: OpenUICompileResult) => {
+      if (!current(g, false)) return;
+      log(g, { ...base, requestId: `${base.requestId}:judge` }, system, mode, { status, message: `Judge gate: ${message}` }, compiled);
+    };
+    let verdict: Awaited<ReturnType<typeof runBlindJudge>>;
+    try {
+      setStatusLabel('Blind judge checking the build…');
+      const transport: JudgeTransport = async (sys, user) => {
+        const outcome = await streamByokOpenUI({ byok: state().byok, system: sys, userPrompt: user, temperature: 0.2, maxOutputTokens: 512, signal: g.controller.signal });
+        return outcome.rawText;
+      };
+      verdict = await runBlindJudge(transport, describeChangedBeatsForJudge(fresh.doc, changedLayerIds), fresh.creativeBrief);
+    } catch {
+      finish('failed', 'the judge did not answer, so the committed change stands.');
+      return;
+    }
+    if (!current(g, false)) return;
+    const intendedKind = fresh.creativeBrief?.subjectKind ?? 'general';
+    const policy = judgeFixPolicy(0, verdict, intendedKind);
+    if (policy === 'accept') { finish('reply', `passed (${verdict!.score}/10, subject recognized).`); return; }
+    if (!verdict) { finish('failed', 'no structured verdict, so the committed change stands.'); return; }
+    const revision = buildJudgeRevisionInstruction(verdict, beatId);
+    setStatusLabel('Judge asked for one revision…');
+    const outcome = await request(g, system, `${revision.instruction}\n\nOriginal request: ${text}`, undefined, true);
+    if (!outcome.ok) { finish('failed', `judge scored ${verdict.score}/10 but the revision request failed; the committed change stands.`); return; }
+    const parsed = parseCoDirectorStream(outcome.rawText);
+    if (!parsed.openUiCode) { finish('reply', `judge scored ${verdict.score}/10; no revision batch returned, committed change stands.`); return; }
+    const latest = state().activeProject;
+    if (!latest || latest.id !== g.project.id || !current(g)) return;
+    const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary });
+    if (!compiled.ok || !compiled.doc) { finish('rejected', `the judge revision was rejected (${compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable'}). The committed change stands.`, compiled); return; }
+    const allowed = new Set(describeChangedBeatsForJudge(latest.doc, changedLayerIds).length ? latest.doc.beats.filter((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id))).map((beat) => beat.id) : [beatId]);
+    const touchesOther = compiled.doc.beats.length !== latest.doc.beats.length
+      || latest.doc.beats.some((b) => !allowed.has(b.id) && JSON.stringify(b) !== JSON.stringify(compiled.doc!.beats.find((x) => x.id === b.id)));
+    if (touchesOther) { finish('rejected', 'the judge revision changed other beats, so it was not applied. The committed change stands.', compiled); return; }
+    const receipt = await apply(g, compiled.doc, `Judge revision: ${text}`, false, `Judge revision (was ${verdict.score}/10).`);
+    finish(receipt.status, `revised after judge ${verdict.score}/10. ${receipt.message}`, compiled);
+  };
+
   const run = async (text: string, mode: 'conversation' | 'storyboard' | 'build' = 'conversation', blueprint?: { code: string; count: number }, referenceImage?: string) => {
     // Structural conversation gate (plan §8): enforced here, at the runner's
     // entry, so no UI surface can route a greeting into a provider turn.
@@ -943,7 +991,7 @@ export const AgentRailPanel: React.FC = () => {
           // Self-check: one review of a committed change (not chunked builds, which continue themselves). A model that cannot take images says so in the log.
           if (result.status === 'committed' && result.changedLayerIds.length && !g.chunkedRebuild && !chunkCommit) {
             if (vision()) await reviewCommitted(g, text, result.changedLayerIds, mode === 'build' ? 'build' : 'patch', outcome, system);
-            else log(g, { ...outcome, requestId: `${outcome.requestId}:review` }, system, mode === 'build' ? 'build' : 'patch', { status: 'reply', message: 'Review pass skipped: the selected model does not accept images.' }, undefined, snapshot);
+            else await judgeGateCommitted(g, text, result.changedLayerIds, mode === 'build' ? 'build' : 'patch', outcome, system);
           }
           // Chunked builds continue themselves: the owner asked for a film, not a first beat.
           const freshProject = state().activeProject;
@@ -1220,6 +1268,7 @@ export const AgentRailPanel: React.FC = () => {
         return 'halted';
       }
       if (vision()) await reviewCommitted(g, beat.title, result.changedLayerIds, 'build', outcome, system);
+      else await judgeGateCommitted(g, beat.title, result.changedLayerIds, 'build', outcome, system);
       return 'committed';
     }
     pausePlanForBeat(n, 'pending', `Beat ${n} exceeded its correction budget. Plan paused.`);

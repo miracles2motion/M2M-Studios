@@ -1,4 +1,4 @@
-import type { CreativeBrief } from '../types/motionDoc';
+import type { CreativeBrief, MotionDoc } from '../types/motionDoc';
 
 /**
  * Phase 6 — Design Verification 2.0 blind judging (closes audit F20).
@@ -75,4 +75,49 @@ export async function runBlindJudge(transport: JudgeTransport, frameDescriptions
 export function judgeFixPolicy(round: number, verdict: JudgeVerdict | null, intendedKind: string): 'accept' | 'revise' | 'ask-owner' {
   if (verdict && judgePasses(verdict, intendedKind)) return 'accept';
   return round >= 2 ? 'ask-owner' : 'revise';
+}
+
+/* ==========================================================================
+   Auto judge-gate on commit (fix 2)
+   ========================================================================== */
+
+export interface JudgeRevisionRequest {
+  /** Concrete judge issues + score context, fed back to the builder model. */
+  instruction: string;
+  subjectGuess: string;
+  score: number;
+}
+
+/**
+ * Describe only the beats that changed (by layer-id overlap) for the blind
+ * judge. No project title and no builder claims leak in — same blindness
+ * contract as the manual critique, but scoped to what was just committed.
+ */
+export function describeChangedBeatsForJudge(doc: MotionDoc, changedLayerIds: string[]): string[] {
+  const changed = new Set(changedLayerIds);
+  return doc.beats
+    .filter((beat) => beat.layers.some((layer) => changed.has(layer.id)))
+    .map((beat, i) => {
+      const mood = beat.backgroundOverride?.enabled ? beat.backgroundOverride.stageMood : doc.background.stageMood;
+      const layerDesc = beat.layers
+        .slice(0, 8)
+        .map((layer) => (layer.kind === 'text' && layer.text ? `text("${layer.text.slice(0, 48)}")` : `${layer.kind}(${layer.name || layer.id})`))
+        .join(', ');
+      return `Beat ${i + 1} (${beat.role}, ${beat.durationSec}s, mood: ${mood}): ${layerDesc || 'empty canvas'}`;
+    });
+}
+
+/** Turn a failing verdict into one concrete revision instruction for the builder. */
+export function buildJudgeRevisionInstruction(verdict: JudgeVerdict, beatId: string): JudgeRevisionRequest {
+  const issues = verdict.issues.length ? verdict.issues : ['The composition reads as generic — strengthen hierarchy, grouping and subject clarity.'];
+  return {
+    subjectGuess: verdict.subjectGuess,
+    score: verdict.score,
+    instruction: [
+      `A blind design judge scored the beat you just built ${verdict.score}/10 and guessed the subject was "${verdict.subjectGuess || 'unclear'}".`,
+      `Fix these concrete issues on beat ${beatId} only, keeping existing layer IDs:`,
+      ...issues.map((issue) => `- ${issue}`),
+      'Re-emit ONE complete EditBatch revising only that beat (StudioEdit batch, root = EditBatch([...], 1)). Do not add beats or touch other beats.',
+    ].join('\n'),
+  };
 }
