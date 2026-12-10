@@ -6,23 +6,23 @@ import { encodeStyledCharLines, parseStyledTextLine, scrambleDecodeLines, SCRAMB
 describe('inline rich-text background highlights', () => {
   it('parses ==word== as a background token without changing existing accent and underline marks', () => {
     expect(parseStyledTextLine('Ship ==faster== with *clarity* and ~care~')).toEqual([
-      { text: 'Ship ', accent: false, underline: false, highlight: false },
-      { text: 'faster', accent: false, underline: false, highlight: true },
-      { text: ' with ', accent: false, underline: false, highlight: false },
-      { text: 'clarity', accent: true, underline: false, highlight: false },
-      { text: ' and ', accent: false, underline: false, highlight: false },
-      { text: 'care', accent: false, underline: true, highlight: false },
+      { text: 'Ship ', accent: false, underline: false, highlight: false, strikethrough: false, selection: false },
+      { text: 'faster', accent: false, underline: false, highlight: true, strikethrough: false, selection: false },
+      { text: ' with ', accent: false, underline: false, highlight: false, strikethrough: false, selection: false },
+      { text: 'clarity', accent: true, underline: false, highlight: false, strikethrough: false, selection: false },
+      { text: ' and ', accent: false, underline: false, highlight: false, strikethrough: false, selection: false },
+      { text: 'care', accent: false, underline: true, highlight: false, strikethrough: false, selection: false },
     ]);
     expect(stripStyledTextMarkup('Ship ==faster== with *clarity* and ~care~')).toBe('Ship faster with clarity and care');
   });
 
   it('retains highlight styling on word tokens and whitespace for staggered rendering', () => {
     expect(tokenizeStyledTextLine('==long tail== now')).toEqual([
-      { text: 'long', accent: false, underline: false, highlight: true },
-      { text: ' ', accent: false, underline: false, highlight: true },
-      { text: 'tail', accent: false, underline: false, highlight: true },
-      { text: ' ', accent: false, underline: false, highlight: false },
-      { text: 'now', accent: false, underline: false, highlight: false },
+      { text: 'long', accent: false, underline: false, highlight: true, strikethrough: false, selection: false },
+      { text: ' ', accent: false, underline: false, highlight: true, strikethrough: false, selection: false },
+      { text: 'tail', accent: false, underline: false, highlight: true, strikethrough: false, selection: false },
+      { text: ' ', accent: false, underline: false, highlight: false, strikethrough: false, selection: false },
+      { text: 'now', accent: false, underline: false, highlight: false, strikethrough: false, selection: false },
     ]);
   });
 

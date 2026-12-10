@@ -16,9 +16,14 @@ describe('Teach-any-AI popup', () => {
     expect(downloads.length).toBeGreaterThanOrEqual(7);
     expect(downloads.some((a) => a.getAttribute('href') === '/llms-full.txt')).toBe(true);
     // One-click complete pack: the whole knowledge pack is a single download,
-    // not nine individual file downloads.
-    expect(screen.getByText(/ONE CLICK · ONE FILE/i)).toBeTruthy();
-    const pack = screen.getByRole('link', { name: /Download complete knowledge pack/i });
+    // scoped by the dimension toggle (2D default; 2D + 3D Hybrid for the full
+    // guide — both packs stay offered via the toggle plus the Complete row below).
+    expect(screen.getByText(/ONE CLICK · llms-full.*\.txt/i)).toBeTruthy();
+    let pack = screen.getByRole('link', { name: /Download llms-full-2d\.txt \(one file\)/i });
+    expect(pack.getAttribute('href')).toBe('/llms-full-2d.txt');
+    expect(pack.getAttribute('download')).toBe('llms-full-2d.txt');
+    fireEvent.click(screen.getByRole('button', { name: /2D \+ 3D Hybrid/i }));
+    pack = screen.getByRole('link', { name: /Download llms-full\.txt \(one file\)/i });
     expect(pack.getAttribute('href')).toBe('/llms-full.txt');
     expect(pack.getAttribute('download')).toBe('llms-full.txt');
 

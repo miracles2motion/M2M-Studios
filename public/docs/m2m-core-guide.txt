@@ -1,5 +1,5 @@
-M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.18
-Guide version: v0.10.18 · /version.json is optional hash verification, not an AI source · State this version first.
+M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.19
+Guide version: v0.10.19 · /version.json is optional hash verification, not an AI source · State this version first.
 ========================================================================
 M2M Studio is a browser motion-graphics studio. A film is ONE MotionDoc JSON
 object: beats (scenes) holding layers on a 100x100 stage.
@@ -34,8 +34,8 @@ down), z (front-to-back order), widthPct (0.5 to 96), heightScale (0.1 to 3),
 inSec and outSec (beat-local seconds; outSec is exclusive), and groupId for
 related parts. Kinds: text, metric, widget, shape, vector, logo, model3d, rig_anchor.
 - text: text, textRole (hero, title, subtitle, caption, monoLabel), fontSizeMu,
-  fontWeight, align, colorTone (primary, secondary, accent, custom). For a literal
-  colour set colorTone "custom" and customColor "#RRGGBB". "/" is a line break.
+  fontWeight, align, colorTone (primary, secondary, accent, custom; "custom" needs
+  customColor "#RRGGBB"). "/" is a line break.
   *word* uses the accent colour.
 - metric: metricValue, metricLabel, countUp true. Use for hero numbers.
 - widget: widgetKind, widgetData, widgetTitle. Use CountdownTimer or OdometerStat
@@ -43,30 +43,28 @@ related parts. Kinds: text, metric, widget, shape, vector, logo, model3d, rig_an
 - logo: never invent image data. Without a supplied image, name the layer
   "LOGO SLOT — replace me" and tell the human where to add it.
 - rig_anchor: one per beat with rigId, poseId, clipId and jointAngles.
-- Layout: a container with autoLayout {mode: row, column, stack or grid, ...}
-  places each child whose layoutParentId names it. The container sets child x/y.
+- Layout: a container with autoLayout {mode: row|column|stack|grid} positions
+  children whose layoutParentId names it.
 
 3D (kind model3d, with assembly3d)
 - Scene3D with scene: forest.dawn, city.night, desert.noon, alpine.dusk,
   ocean.calm, space.nebula. Scene params go in params.
 - Primitive3D: primitiveShape (roundedCube, sphere, cylinder, coin, torus,
   capsule, plane, phone). Up to six decals.
-- deform3d (plane and Extrude3D): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3),
-  anchor (bottom, top, left, right). The anchored edge stays still. Deform turns toon ink off. Other shapes ignore it.
+- deform3d (plane, Extrude3D): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3),
+  anchor (bottom, top, left, right). The anchored edge stays still; other shapes ignore it.
 - VoxelSwarm3D: 1 to 300 particles (standard tier).
-- Extrude3D (closed SVG path), Sheet3D (zero-thickness subdivided vector sheet for wings/petals/paper),
-  Lathe3D, Tube3D, CSG3D (one boolean of fixed shapes), Group3D (multi-part hierarchy with Pivot3D hinges,
-  6-DOF oscillate, radialArray, surfaceMap SVG/pattern UV textures, per-part pbr overrides, and deformSpace: "parent").
-- thingDefinitions + thingInstance: compact declarative 3D objects with mirror/radial/grid symmetry & colorSlots.
-- background.floorMode: "auto" | "none" | "shadowCatcher" (seamless radial-faded contact shadow) | "reflectiveStudio".
+- Extrude3D (closed SVG path), Sheet3D (subdivided vector sheet), Lathe3D, Tube3D,
+  CSG3D (one boolean of fixed shapes), Group3D (Pivot3D hinges, radialArray, surfaceMap UVs, deformSpace: "parent").
+- thingDefinitions + thingInstance: compact declarative 3D objects with symmetry & colorSlots.
+- background.floorMode: "auto" | "none" | "shadowCatcher" | "reflectiveStudio".
 - CustomGlb: only a real GLB the human uploaded. Never invent model bytes.
-- Each Lathe3D, Tube3D, Extrude3D or CSG3D layer is centred and scaled to fit on its own unless it sets
-  `frameId`. Layers in the same beat with the same `frameId` share one centre and scale, so tentacles can
-  form a ring around a bell.
+- Lathe3D/Tube3D/Extrude3D/CSG3D layers centre and scale to fit alone, unless they
+  share a `frameId`, which gives them one shared centre and scale.
 - material3d foliageSSS: backlit leaves and petals (an approximation, not subsurface scattering).
 - Retired and rejected: beveled 3D text, legacy foreground catalog, 3D widget
   lookalikes, generic duplicators.
-- You cannot see 3D while authoring. Treat 3D as a claim to check in the render.
+- You cannot preview 3D while authoring; verify it in the render.
 
 CAMERA (one camera per beat)
 camera.move: static, pushIn, pullOut, panLeft, panRight, tiltUp, tiltDown,
@@ -93,6 +91,4 @@ SELF-CHECK BEFORE RETURNING
 [ ] Narration is speakable, or empty with voiceover disabled; lines fit beats.
 [ ] Camera moves vary; hero numbers count; groups are centred; text is in the safe area.
 [ ] 3D stays within the modes above; no retired assemblies or invented model data.
-Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
-Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
-END OF CORE GUIDE · Guide version: v0.10.18 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.10.19 · Missing this line = stale copy, re-fetch.
