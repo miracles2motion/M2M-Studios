@@ -32,7 +32,7 @@ Every M2M Taste Skill must define **6 parts**:
 4. **Single Motion Signature & Motion DNA**
    - Pick **ONE** consistent motion grammar per Skill (no random motion salad!):
      - \`entrance\`: e.g. \`editorialMaskSlide\`, \`wordBlurRise\`, \`popSpring\`, \`scaleSnapLock\`, \`slideUp\`
-     - \`easing\`: e.g. \`easeOutExpo\`, \`springSnappy\`, \`stepped12fps\`, \`smoothGlide\`
+     - \`easing\` (must be one of: \`auto\`, \`linear\`, \`easeIn\`, \`easeOut\`, \`easeInOut\`, \`springGentle\`, \`springBouncy\`, \`overshootSnap\`, \`elasticBounce\`)
      - \`transitionOut\`: e.g. \`baselineMaskWipe\`, \`magicMoveMorph\`, \`blurCrossfade\`, \`worldCameraContinuous\`
      - \`staggerCadenceMs\`: \`40\`–\`140\` ms
 5. **Anti-Slop Bans (3–5 explicit prohibitions)**
@@ -108,12 +108,13 @@ variableModes:
 - BAN: Never stamp centered x=50 totem-pole text stacks on every beat.
 
 ## Component Cheat-Sheet (6–8 Components)
-- \`your-skill-hero-title\` (text): Oversized display headline with kicker [slots: headline, kicker]
-- \`your-skill-card\` (card): Primary framed content card with 1px hairline border [slots: title, body, badge]
-- \`your-skill-callout\` (callout): Compact status/quote callout strip with left accent bar [slots: label, message]
+- \`your-skill-hero-title\` (text): Oversized display headline with kicker [slots: kicker, headline]
+- \`your-skill-card\` (card): Primary framed content card with 1px hairline border [slots: badge, title, body]
+- \`your-skill-callout\` (callout): Compact status/quote callout strip with left accent bar [slots: label]
 - \`your-skill-metric\` (hud): High-contrast tabular-nums stat readout [slots: value, label]
-- \`your-skill-pill\` (control): Compact status pill tag [slots: text]
+- \`your-skill-pill\` (control): Compact status pill tag [slots: label]
 - \`your-skill-cta\` (control): Primary action button with WCAG-checked ink [slots: cta]
+- Slot rule: every slot name MUST appear as its \`{{token}}\` inside the component's layers (e.g. slot \`headline\` → layer text \`{{headline}}\`). A slot with no matching token (or a token with no slot) is a defect that shows raw \`{{tokens}}\` on the stage.
 
 ## AI Component Extensibility Rule
 If a film needs a UI card, HUD, or prop not listed above, synthesize a new component that strictly inherits this Skill's Light/Dark variableModes, corner radius, typography pairing, WCAG AA contrast (>= 4.5:1), and Motion DNA.

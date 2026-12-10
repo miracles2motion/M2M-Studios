@@ -55,6 +55,7 @@ export const ComponentPalette: React.FC = () => {
   const [uploadStatus, setUploadStatus] = useState('');
   const [detailSkill, setDetailSkill] = useState<TasteSkillSpec | null>(null);
   const [skillRevision, setSkillRevision] = useState(0);
+  const [slotPrompt, setSlotPrompt] = useState<{ recipe: SkillComponentRecipe; slots: string[]; values: Record<string, string> } | null>(null);
   const activeProject = useStudioStore((s) => s.activeProject);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
@@ -97,15 +98,54 @@ export const ComponentPalette: React.FC = () => {
   };
   const savableComponentLayers = resolveSelectedGroupLayers();
 
-  const handleStampSkillRecipe = (recipe: SkillComponentRecipe) => {
+  const stampRecipeLayers = (recipe: SkillComponentRecipe, slotValues: Record<string, string>) => {
+    const fill = (value: unknown): unknown => {
+      if (typeof value === 'string') {
+        return value.replace(/\{\{\s*([a-zA-Z]+)\s*\}\}/g, (whole, slot: string) => slotValues[slot]?.trim() || whole);
+      }
+      if (Array.isArray(value)) return value.map(fill);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, fill(v)]));
+      }
+      return value;
+    };
     for (const layerSpec of recipe.layers) {
+      const filled = fill(layerSpec) as Partial<typeof layerSpec>;
       addLayerToSelectedBeat({
-        ...layerSpec,
-        kind: layerSpec.kind ?? 'text',
-        name: layerSpec.name || recipe.name,
+        ...filled,
+        kind: filled.kind ?? 'text',
+        name: (filled.name as string) || recipe.name,
       });
     }
     setInspectorTab('properties');
+  };
+
+  const handleStampSkillRecipe = (recipe: SkillComponentRecipe) => {
+    // Unresolved {{tokens}} on the stage read as slop (and the preview card
+    // shows styled sample text instead), so ask for slot values first when
+    // the recipe declares any.
+    const tokens = new Set<string>();
+    const scan = (value: unknown) => {
+      if (typeof value === 'string') for (const m of value.matchAll(/\{\{\s*([a-zA-Z]+)\s*\}\}/g)) tokens.add(m[1]);
+      else if (Array.isArray(value)) value.forEach(scan);
+      else if (value && typeof value === 'object') Object.values(value).forEach(scan);
+    };
+    recipe.layers.forEach(scan);
+    if (tokens.size === 0) {
+      stampRecipeLayers(recipe, {});
+      return;
+    }
+    setSlotPrompt({
+      recipe,
+      slots: [...tokens],
+      values: Object.fromEntries([...tokens].map((slot) => [slot, slot.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase())])),
+    });
+  };
+
+  const confirmSlotPrompt = () => {
+    if (!slotPrompt) return;
+    stampRecipeLayers(slotPrompt.recipe, slotPrompt.values);
+    setSlotPrompt(null);
   };
 
   const handleSaveSelectedAsComponent = () => {
@@ -1100,6 +1140,60 @@ export const ComponentPalette: React.FC = () => {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {slotPrompt && (
+        <div
+          role="dialog"
+          aria-label={`Fill slots for ${slotPrompt.recipe.name}`}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 1200,
+            background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}
+          onClick={() => setSlotPrompt(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(420px, 92vw)', background: 'var(--m2m-panel, #16181d)', border: '1px solid var(--m2m-border, #2b2f3a)',
+              borderRadius: 14, padding: 16, display: 'flex', flexDirection: 'column', gap: 10, color: 'var(--m2m-text, #e7e9ee)',
+            }}
+          >
+            <strong style={{ fontSize: 13 }}>Fill text for “{slotPrompt.recipe.name}”</strong>
+            <span style={{ fontSize: 11, opacity: 0.7 }}>
+              This component has {slotPrompt.slots.length} slot{slotPrompt.slots.length === 1 ? '' : 's'}. What you type lands on the stage — no leftover {'{{tokens}}'}.
+            </span>
+            {slotPrompt.slots.map((slot) => (
+              <label key={slot} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                <span style={{ textTransform: 'capitalize', opacity: 0.8 }}>{slot}</span>
+                <input
+                  value={slotPrompt.values[slot] ?? ''}
+                  onChange={(e) =>
+                    setSlotPrompt((p) => (p ? { ...p, values: { ...p.values, [slot]: e.target.value } } : p))
+                  }
+                  style={{
+                    background: 'var(--m2m-input, #0f1115)', border: '1px solid var(--m2m-border, #2b2f3a)',
+                    borderRadius: 8, padding: '7px 9px', fontSize: 12, color: 'inherit', outline: 'none',
+                  }}
+                  autoFocus={slot === slotPrompt.slots[0]}
+                />
+              </label>
+            ))}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+              <button type="button" className="m2m-btn" onClick={() => setSlotPrompt(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="m2m-btn"
+                style={{ background: 'var(--m2m-accent, #6d5efc)', color: '#fff', border: 'none' }}
+                onClick={confirmSlotPrompt}
+              >
+                Add to stage
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

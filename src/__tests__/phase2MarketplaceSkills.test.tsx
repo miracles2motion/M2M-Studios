@@ -7,7 +7,9 @@ import { ensureReadableTextAccent, pickReadableInk, wcagContrastRatio } from '..
 import {
   appendComponentToLibrarySkill,
   BUILTIN_TASTE_SKILLS,
+  importMarkdownSkill,
   listLibrarySkills,
+  parseSkillFrontmatter,
   removeSkillFromLibrary,
   resetLibrarySkillToDefault,
   saveSkillToLibrary,
@@ -220,5 +222,70 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     const { getByTestId } = render(<MarketplaceHubPane onUseInNewFilm={() => {}} />);
     expect(getByTestId('download-skill-authoring-guide')).toBeTruthy();
     expect(getByTestId('skill-card-star-vox-documentary-explainer')).toBeTruthy();
+  });
+
+  it('importMarkdownSkill honors the create-skill guide frontmatter (motion, fonts, palette, bans)', () => {
+    const md = [
+      '---',
+      'id: tokyo-noir-test',
+      'name: Tokyo Noir Test',
+      'dimensionProfile: 2d',
+      'tagline: Rain-slick neon with strict grid discipline.',
+      'fontPairing:',
+      'display: Space Grotesk',
+      'body: Inter',
+      'mono: JetBrains Mono',
+      'motionSignature:',
+      'entrance: editorialMaskSlide',
+      'easing: easeOutExpo',
+      'transitionOut: baselineMaskWipe',
+      'staggerSec: 0.12',
+      'palette:',
+      'surface: "#101014"',
+      'card: "#1A1A22"',
+      'ink: "#F4F4F5"',
+      'accent: "#E11D48"',
+      '---',
+      '',
+      '# Taste Skill: Tokyo Noir Test',
+      '',
+      '## Anti-Slop Bans',
+      '- BAN: Never use rainbow gradients.',
+      '- BAN: Never center every beat.',
+      '',
+    ].join('\n');
+
+    const front = parseSkillFrontmatter(md);
+    expect((front.motionSignature as Record<string, string>).entrance).toBe('editorialMaskSlide');
+
+    const skill = importMarkdownSkill(md);
+    expect(skill.name).toBe('Tokyo Noir Test');
+    expect(skill.tagline).toContain('Rain-slick neon');
+    expect(skill.motionSignature.entrance).toBe('editorialMaskSlide');
+    // easeOutExpo is not a real engine easing — it must fall back, not leak.
+    expect(skill.motionSignature.easing).toBe('springGentle');
+    expect(skill.motionSignature.transitionOut).toBe('baselineMaskWipe');
+    expect(skill.motionSignature.staggerSec).toBe(0.12);
+    expect(skill.palette.surface).toBe('#101014');
+    expect(skill.palette.accent).toBe('#E11D48');
+    expect(skill.antiSlopBans.some((b) => /rainbow gradients/i.test(b))).toBe(true);
+    // Stamped components carry the imported entrance, not a hardcoded one.
+    expect(skill.components[0].layers[0].entrance).toBe('editorialMaskSlide');
+    // Every component slot binds to a {{token}} in its layers (no unbound slots).
+    for (const comp of skill.components) {
+      const layerText = JSON.stringify(comp.layers);
+      for (const slot of comp.slots ?? []) {
+        expect(layerText).toContain(`{{${slot}}}`);
+      }
+      const used = [...new Set([...layerText.matchAll(/\{\{([a-zA-Z]+)\}\}/g)].map((m) => m[1]))];
+      for (const token of used) expect(comp.slots ?? []).toContain(token);
+    }
+  });
+
+  it('importMarkdownSkill without frontmatter keeps the legacy hex-scrub fallback', () => {
+    const skill = importMarkdownSkill('# Legacy Skill\nSome prose with #ABCDEF and #123456 colors.', 'legacy.md');
+    expect(skill.name).toBe('Legacy Skill');
+    expect(skill.palette.surface).toBe('#ABCDEF');
+    expect(skill.motionSignature.entrance).toBe('wordBlurRise');
   });
 });

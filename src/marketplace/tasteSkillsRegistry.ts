@@ -1,5 +1,7 @@
 import {
+  layerEntranceSchema,
   stageLayerSchema,
+  transitionPresetSchema,
   type AspectRatio,
   type BackgroundFamily,
   type BackgroundPreset,
@@ -246,7 +248,8 @@ function standard2dSeeds(
           shapeKind: 'frameBox',
           widthPct: 68,
           fillMode: cardFillMode,
-          colorTone: 'accent',
+          // 60-30-10: card frames stay neutral; only badges/CTAs carry accent.
+          colorTone: 'primary',
           entrance,
         },
         {
@@ -332,7 +335,7 @@ function standard2dSeeds(
       category: 'control',
       description: 'Tactile badge for states, timestamps, or category tags.',
       radiusPx: pillRadiusPx,
-      slots: ['text'],
+      slots: ['label'],
       layers: [
         {
           kind: 'text',
@@ -387,7 +390,7 @@ function standard2dSeeds(
       category: 'surface',
       description: 'Wide comparative widget band for timelines, bars, or process steps.',
       radiusPx,
-      slots: ['heading', 'items'],
+      slots: [],
       layers: [
         {
           kind: 'widget',
@@ -428,7 +431,7 @@ function hybrid3dSeeds(
       category: '3d',
       description: 'Hero procedural 3D hardware/object centerpiece with calibrated lighting.',
       radiusPx,
-      slots: ['color', 'angle'],
+      slots: [],
       layers: [
         {
           kind: 'model3d',
@@ -451,7 +454,7 @@ function hybrid3dSeeds(
       category: '3d',
       description: 'Procedural GLSL shader surface for atmospheric depth behind typography.',
       radiusPx,
-      slots: ['intensity', 'speed'],
+      slots: [],
       layers: [
         {
           kind: 'model3d',
@@ -473,7 +476,7 @@ function hybrid3dSeeds(
       category: 'card',
       description: 'Floating glass or anodized spec card paired with 3D subject.',
       radiusPx,
-      slots: ['title', 'specs'],
+      slots: ['title'],
       layers: [
         {
           kind: 'shape',
@@ -481,7 +484,8 @@ function hybrid3dSeeds(
           shapeKind: 'frameBox',
           widthPct: 62,
           fillMode: 'glass',
-          colorTone: 'accent',
+          // 60-30-10: frames stay neutral; accent belongs to badges/CTAs only.
+          colorTone: 'primary',
           entrance,
         },
         {
@@ -503,7 +507,7 @@ function hybrid3dSeeds(
       category: 'hud',
       description: 'Technical callout tag with hairline reticle and mono telemetry.',
       radiusPx: Math.min(radiusPx, 8),
-      slots: ['code', 'detail'],
+      slots: ['label'],
       layers: [
         {
           kind: 'text',
@@ -524,7 +528,7 @@ function hybrid3dSeeds(
       category: 'text',
       description: 'Display headline lockup balanced against the 3D focal point.',
       radiusPx,
-      slots: ['headline', 'subhead'],
+      slots: ['headline', 'body'],
       layers: [
         {
           kind: 'text',
@@ -2652,28 +2656,69 @@ export function appendComponentToLibrarySkill(
   return saveSkillToLibrary(updated);
 }
 
+/**
+ * Minimal tolerant parser for the `---` YAML frontmatter block that the
+ * Create-Your-Own-Skill guide emits (flat keys + one nesting level for
+ * fontPairing / motionSignature / motionDna / palette / variableModes).
+ * Returns empty object when no frontmatter is present, so callers fall
+ * back to the legacy hex-scrub heuristics.
+ */
+export function parseSkillFrontmatter(markdown: string): Record<string, unknown> {
+  const match = markdown.match(/^\s*---\r?\n([\s\S]*?)\r?\n---/);
+  if (!match) return {};
+  const root: Record<string, unknown> = {};
+  let current: Record<string, unknown> | null = null;
+  for (const rawLine of match[1].split(/\r?\n/)) {
+    if (!rawLine.trim() || rawLine.trim().startsWith('#')) continue;
+    const keyMatch = rawLine.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
+    if (!keyMatch) continue;
+    const [, key, rawValue] = keyMatch;
+    const value = rawValue.trim().replace(/^["']|["']$/g, '');
+    if (!value) {
+      current = {};
+      root[key] = current;
+    } else if (current) {
+      current[key] = value;
+    } else {
+      root[key] = value;
+    }
+  }
+  return root;
+}
+
 export function importMarkdownSkill(markdown: string, filename?: string): TasteSkillSpec {
   const trimmed = markdown.trim();
+  const front = parseSkillFrontmatter(trimmed);
+  const frontName = typeof front.name === 'string' ? front.name.trim() : '';
+  const frontId = typeof front.id === 'string' ? front.id.trim() : '';
   const titleMatch = trimmed.match(/^#\s+(?:Taste Skill:\s*)?(.+)$/m);
   const name =
+    frontName ||
     titleMatch?.[1]?.trim() ||
     (filename ? filename.replace(/\.(md|markdown|txt)$/i, '').replace(/[-_]+/g, ' ') : 'Imported Taste Skill');
   const slug =
-    name
+    (frontId || name)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || `imported-${Date.now().toString(36)}`;
 
   const is3d = /\b(2d\+3d|3d|three\.js|shader|pbr|mesh)\b/i.test(trimmed);
   const hexes = Array.from(new Set(trimmed.match(/#[0-9a-fA-F]{6}\b/g) ?? []));
+  const frontPalette = (front.palette ?? {}) as Record<string, string>;
+  const hex = (key: string, index: number, fallback: string): string => {
+    const fromFront = frontPalette[key];
+    if (typeof fromFront === 'string' && /^#[0-9a-fA-F]{6}$/.test(fromFront)) return fromFront;
+    if (index >= 0) return hexes[index] ?? fallback;
+    return fallback;
+  };
   const palette = {
-    surface: hexes[0] ?? '#0F111A',
-    card: hexes[1] ?? '#181C2A',
-    ink: hexes[2] ?? '#F8FAFC',
-    mutedInk: '#94A3B8',
-    accent: hexes[3] ?? hexes[0] ?? '#6366F1',
-    secondary: hexes[4] ?? '#22D3EE',
-    border: '#2B3245',
+    surface: hex('surface', 0, '#0F111A'),
+    card: hex('card', 1, '#181C2A'),
+    ink: hex('ink', 2, '#F8FAFC'),
+    mutedInk: hex('mutedInk', -1, '#94A3B8'),
+    accent: hex('accent', 3, hexes[0] ?? '#6366F1'),
+    secondary: hex('secondary', 4, '#22D3EE'),
+    border: hex('border', -1, '#2B3245'),
   };
 
   const variableModes: SkillVariableModes = {
@@ -2696,17 +2741,46 @@ export function importMarkdownSkill(markdown: string, filename?: string): TasteS
     },
   };
 
+  // Honor the guide's frontmatter (motionSignature / motionDna / fontPairing /
+  // tagline / dimensionProfile) when present; fall back to safe defaults.
+  const LAYER_EASINGS = new Set(['auto', 'linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce']);
+  const layerEntrances = new Set<string>(layerEntranceSchema.options);
+  const transitionPresets = new Set<string>(transitionPresetSchema.options);
+  const frontMotion = (front.motionSignature ?? {}) as Record<string, string>;
+  const frontDna = (front.motionDna ?? {}) as Record<string, string>;
+  const frontFonts = (front.fontPairing ?? {}) as Record<string, string>;
+  const frontTagline = typeof front.tagline === 'string' ? front.tagline.trim() : '';
+  const frontProfile = typeof front.dimensionProfile === 'string' && /^(2d|2d\+3d|3d)$/i.test(front.dimensionProfile.trim()) ? front.dimensionProfile.trim() : '';
+
+  const importedEntrance =
+    typeof frontMotion.entrance === 'string' && layerEntrances.has(frontMotion.entrance) ? frontMotion.entrance : 'wordBlurRise';
+  const importedEasing =
+    typeof frontMotion.easing === 'string' && LAYER_EASINGS.has(frontMotion.easing) ? frontMotion.easing : 'springGentle';
+  const importedTransition =
+    typeof frontMotion.transitionOut === 'string' && transitionPresets.has(frontMotion.transitionOut) ? frontMotion.transitionOut : 'blurCrossfade';
+  const frontStagger = Number(frontMotion.staggerSec);
+
   const motionDna: MotionDna = {
-    easingFamily: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    staggerCadenceMs: 70,
-    overshootRatio: 0.06,
-    velocityPeak: 1.65,
+    easingFamily: typeof frontDna.easingFamily === 'string' && frontDna.easingFamily ? frontDna.easingFamily : 'cubic-bezier(0.22, 1, 0.36, 1)',
+    staggerCadenceMs: Number.isFinite(Number(frontDna.staggerCadenceMs)) ? Math.min(200, Math.max(20, Number(frontDna.staggerCadenceMs))) : 70,
+    overshootRatio: Number.isFinite(Number(frontDna.overshootRatio)) ? Math.min(1, Math.max(0, Number(frontDna.overshootRatio))) : 0.06,
+    velocityPeak: Number.isFinite(Number(frontDna.velocityPeak)) ? Math.min(5, Math.max(0.5, Number(frontDna.velocityPeak))) : 1.65,
     spatialAxes: is3d ? ['x', 'y', 'z'] : ['x', 'y'],
   };
 
+  // Lift bullet-line prohibitions from the body so imported skills keep the
+  // author's actual Anti-Slop Bans instead of generic placeholders.
+  const banSection = trimmed.split(/##\s*Anti-Slop Bans/i)[1];
+  const banLines = banSection
+    ? [...banSection.matchAll(/^\s*-\s*(?:BAN:\s*)?(.+)$/gim)]
+        .map((m) => m[1].trim())
+        .filter((line) => line.length > 8 && !line.includes('{{') && !line.startsWith('#'))
+        .slice(0, 6)
+    : [];
+
   const components = buildRecipes(
     palette,
-    standard2dSeeds(slug, 'wordBlurRise', 10, {
+    standard2dSeeds(slug, importedEntrance as StageLayer['entrance'], 10, {
       heroTitle: `${name} Headline`,
       cardName: `${name} Card`,
       calloutName: `${name} Callout`,
@@ -2720,17 +2794,21 @@ export function importMarkdownSkill(markdown: string, filename?: string): TasteS
   const base: Omit<TasteSkillSpec, 'skillMarkdown'> = {
     id: `md-${slug}-${Date.now().toString(36).slice(-4)}`,
     name,
-    tagline: 'Imported custom Taste Skill from Markdown specification.',
-    dimensionProfile: is3d ? '2d+3d' : '2d',
+    tagline: frontTagline || 'Imported custom Taste Skill from Markdown specification.',
+    dimensionProfile: (frontProfile || (is3d ? '2d+3d' : '2d')) as TasteSkillSpec['dimensionProfile'],
     category: 'custom',
     autoinvoke: false,
     keywords: [slug, 'imported', 'custom'],
-    fontPairing: { display: 'Inter Display', body: 'Inter', mono: 'JetBrains Mono' },
+    fontPairing: {
+      display: frontFonts.display || 'Space Grotesk',
+      body: frontFonts.body || 'Inter',
+      mono: frontFonts.mono || 'JetBrains Mono',
+    },
     motionSignature: {
-      entrance: 'wordBlurRise',
-      easing: 'springGentle',
-      transitionOut: 'blurCrossfade',
-      staggerSec: 0.07,
+      entrance: importedEntrance,
+      easing: importedEasing,
+      transitionOut: importedTransition,
+      staggerSec: Number.isFinite(frontStagger) ? Math.min(0.3, Math.max(0.02, frontStagger)) : 0.07,
     },
     motionDna,
     tasteDials: { motionIntensity: 68, visualDensity: 58, spatialVariance: 45 },
@@ -2738,10 +2816,9 @@ export function importMarkdownSkill(markdown: string, filename?: string): TasteS
     variableModes,
     backgroundPreset: is3d ? 'flutedGlassRefraction' : 'swissHairlineGrid',
     stageMood: 'obsidianInk',
-    antiSlopBans: [
-      'Follow imported SKILL.md rules strictly',
-      'Maintain consistent typography and spacing rhythm',
-    ],
+    antiSlopBans: banLines.length > 0
+      ? banLines
+      : ['Follow imported SKILL.md rules strictly', 'Maintain consistent typography and spacing rhythm'],
     components,
     source: 'imported-md',
     starred: true,
