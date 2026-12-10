@@ -346,6 +346,8 @@ export function auditBeatSafeZone(
   const violations: LayerSafeViolation[] = [];
 
   for (const layer of beat.layers) {
+    if (layer.kind === 'adjustment') continue; // grade-only layer: occupies no visual box
+    if (layer.hideMatteSource && beat.layers.some((s) => s.trackMatte?.sourceLayerId === layer.id)) continue; // not rendered
     const box = measureLayerSafeBox(layer, aspectRatio);
     if (!box.isOutsideSafeZone) continue;
     if (isDeliberateBleed(layer, box)) continue; // scenery leaving the frame on purpose

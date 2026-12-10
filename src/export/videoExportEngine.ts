@@ -62,6 +62,14 @@ import { connectorPulsePhase, cursorClickProgress, cursorChoreographyPoseAt, dup
 import { paintFrameDecorationCanvas, paintRevealEffectCanvas } from '../stage/revealOverlayPaint';
 import { resolveFrameAsset } from '../stage/frameAssets';
 import { canvasCompositeForBlend, hexToRgba, resolveLayerShadow } from '../stage/layerEffects';
+import {
+  adjustmentCanvasFilter,
+  buildTrackMatteMask,
+  clampAdjustmentParams,
+  getPooledCanvas,
+  isIdentityAdjustment,
+  resolveTrackMatteSource,
+} from '../stage/matteAdjustment';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { loadExportSafeImage, loadExportSafeVideo } from '../media/mediaUrlLoader';
 import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from '../stage/cameraEvaluator';
@@ -2792,6 +2800,92 @@ export function renderMotionDocSubframeToCtx(params: {
       : null;
 
   // 3. Foreground 2D Layer Pass Renderer (reused across globals, outgoing/incoming transition beats, and morphId)
+  // Phase 6 (C2a): adjustment-grade + track-matte composites. Both isolate to
+  // pooled full-frame offscreen canvases at the adjustment z point / matte pair
+  // (bounded: full-frame snapshot), then paint back onto the frame. Deterministic.
+  const resetScratchTarget = (target: CanvasRenderingContext2D): void => {
+    target.setTransform(1, 0, 0, 1, 0, 0);
+    target.globalCompositeOperation = 'source-over';
+    target.globalAlpha = 1;
+    target.shadowBlur = 0;
+    target.shadowOffsetX = 0;
+    target.shadowOffsetY = 0;
+    if (typeof target.filter === 'string') target.filter = 'none';
+    target.clearRect(0, 0, width, height);
+  };
+  const paintAdjustmentGrade = (adjLayer: StageLayer, opacity: number): void => {
+    if (isIdentityAdjustment(adjLayer.adjustment)) return;
+    const snap = getPooledCanvas('c2a-grade', width, height);
+    if (!snap) return;
+    const snapCtx = snap.getContext('2d');
+    if (!snapCtx) return;
+    resetScratchTarget(snapCtx);
+    snapCtx.drawImage(ctx.canvas, 0, 0, width, height);
+    const effectScale = mu / 3.8;
+    const filt = adjustmentCanvasFilter(adjLayer.adjustment, effectScale);
+    ctx.save();
+    ctx.globalAlpha *= clamp(opacity, 0, 1);
+    if (filt && typeof ctx.filter === 'string') ctx.filter = filt;
+    ctx.drawImage(snap, 0, 0, width, height);
+    ctx.restore();
+    const glow = clampAdjustmentParams(adjLayer.adjustment).glow;
+    if (glow > 0.005 && typeof ctx.filter === 'string') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = clamp(opacity, 0, 1) * glow;
+      try {
+        ctx.filter = `blur(${Math.max(1, 8 * effectScale).toFixed(1)}px) brightness(1.5)`;
+      } catch { /* filter unsupported */ }
+      ctx.drawImage(snap, 0, 0, width, height);
+      ctx.restore();
+    }
+  };
+  const paintTrackMattedLayer = (args: {
+    passBeat: BeatNode;
+    passDoc: MotionDoc;
+    passPalette: AccessibleStagePalette;
+    passLocalSec: number;
+    passLocalProgress: number;
+    contentRaw: StageLayer;
+    sourceRaw: StageLayer;
+    blendMode: StageLayer['blendMode'];
+    opacity: number;
+  }): boolean => {
+    const mode = args.contentRaw.trackMatte?.mode ?? 'alpha';
+    const contentCanvas = getPooledCanvas('c2a-matte-content', width, height);
+    const matteCanvas = getPooledCanvas('c2a-matte-source', width, height);
+    const maskCanvas = getPooledCanvas('c2a-matte-mask', width, height);
+    if (!contentCanvas || !matteCanvas || !maskCanvas) return false;
+    const contentCtx = contentCanvas.getContext('2d');
+    const matteCtx = matteCanvas.getContext('2d');
+    const maskCtx = maskCanvas.getContext('2d');
+    if (!contentCtx || !matteCtx || !maskCtx) return false;
+    resetScratchTarget(contentCtx);
+    resetScratchTarget(matteCtx);
+    drawStageLayersPass(args.passBeat, args.passDoc, args.passPalette, args.passLocalSec, args.passLocalProgress, [args.contentRaw], false, contentCtx);
+    drawStageLayersPass(args.passBeat, args.passDoc, args.passPalette, args.passLocalSec, args.passLocalProgress, [args.sourceRaw], false, matteCtx);
+    try {
+      const srcPixels = matteCtx.getImageData(0, 0, width, height);
+      const maskPixels = buildTrackMatteMask(srcPixels.data, mode);
+      const out = maskCtx.createImageData(width, height);
+      out.data.set(maskPixels);
+      resetScratchTarget(maskCtx);
+      maskCtx.putImageData(out, 0, 0);
+    } catch {
+      // Tainted canvas (cross-origin media) or readback failure: matte ignored.
+      return false;
+    }
+    contentCtx.save();
+    contentCtx.globalCompositeOperation = 'destination-in';
+    contentCtx.drawImage(maskCanvas, 0, 0, width, height);
+    contentCtx.restore();
+    ctx.save();
+    ctx.globalAlpha *= clamp(args.opacity, 0, 1);
+    ctx.globalCompositeOperation = canvasCompositeForBlend(args.blendMode);
+    ctx.drawImage(contentCanvas, 0, 0, width, height);
+    ctx.restore();
+    return true;
+  };
   const particleBursts: Array<{ layer: StageLayer; cx: number; cy: number; localSec: number; palette: AccessibleStagePalette }> = [];
   const globalOverlays = globalLayersForBeat(doc, beatIndex);
 
@@ -2802,9 +2896,27 @@ export function renderMotionDocSubframeToCtx(params: {
     passLocalSec: number,
     passLocalProgress: number,
     passLayers: StageLayer[],
-    alreadyEvaluated = false
+    alreadyEvaluated = false,
+    target: CanvasRenderingContext2D | null = null
   ): void => {
+    // Phase 6 (C2a): per-layer paint targets `dst` so matte content/source can
+    // be isolated to pooled offscreen canvases; the main pass uses the frame ctx.
+    const dst: CanvasRenderingContext2D = target ?? ctx;
+    // Matte sources that opted into `hideMatteSource` sketch out of the normal
+    // pass but still render into their matte pair's offscreen isolation below.
+    const hiddenMatteSourceIds = new Set<string>();
+    if (!target) {
+      for (const candidate of passLayers) {
+        const src = candidate.trackMatte ? resolveTrackMatteSource(passLayers, candidate) : undefined;
+        if (src && src.hideMatteSource && src.kind !== 'model3d') hiddenMatteSourceIds.add(src.id);
+      }
+    }
     for (const rawLayer of passLayers) {
+      if (hiddenMatteSourceIds.has(rawLayer.id)) continue;
+      // Isolated matte/adjustment re-renders paint raw pixels: adjustment
+      // layers grade only the main below-composite, matte links resolve only
+      // in the main pass (avoids recursion).
+      if (target && rawLayer.kind === 'adjustment') continue;
       const effectiveLayer: StageLayer = alreadyEvaluated
         ? rawLayer
         : evaluateMotionLayer(
@@ -2820,6 +2932,26 @@ export function renderMotionDocSubframeToCtx(params: {
         ? { opacity: effectiveLayer.opacity, dxPx: 0, dyPx: 0, scaleMul: 1, rotAddDeg: 0, blurPx: 0, clipInsetPct: 0 }
         : computeLayerEntranceTransform(effectiveLayer, passLocalSec, true, passBeat.durationSec);
       if (ent.opacity <= 0.005) continue;
+
+      // Phase 6 (C2a): adjustment layers grade the full-frame below-composite
+      // snapshot at their z point, then subsequent layers paint over the grade.
+      if (!target && effectiveLayer.kind === 'adjustment') {
+        paintAdjustmentGrade(effectiveLayer, ent.opacity);
+        continue;
+      }
+
+      // Phase 6 (C2a): track matte — isolate content + source to pooled
+      // offscreen canvases, mask, composite. Invalid sources render normally.
+      if (!target && effectiveLayer.trackMatte) {
+        const matteSource = resolveTrackMatteSource(passLayers, effectiveLayer);
+        if (matteSource && matteSource.kind !== 'model3d') {
+          if (paintTrackMattedLayer({
+            passBeat, passDoc, passPalette, passLocalSec, passLocalProgress,
+            contentRaw: rawLayer, sourceRaw: matteSource,
+            blendMode: effectiveLayer.blendMode, opacity: ent.opacity,
+          })) continue;
+        }
+      }
 
       const driftCurve =
         !alreadyEvaluated && rawLayer.easing && rawLayer.easing !== 'auto'
@@ -2847,44 +2979,44 @@ export function renderMotionDocSubframeToCtx(params: {
       const box = estimateLayerBoxPct(effectiveLayer, doc.format.aspectRatio);
       const cx = ((effectiveLayer.x + driftDxPct) / 100) * width + ent.dxPx * (mu / 3.4);
       const cy = ((effectiveLayer.y + driftDyPct) / 100) * height + ent.dyPx * (mu / 3.4);
-      if (effectiveLayer.particleBurst) {
+      if (effectiveLayer.particleBurst && !target) {
         particleBursts.push({ layer: effectiveLayer, cx, cy, localSec: passLocalSec, palette: passPalette });
       }
       const bw = Math.max(1, (effectiveLayer.widthPct / 100) * width);
       const bh = Math.max(1, (box.heightPct / 100) * height);
 
-      ctx.save();
-      ctx.globalAlpha *= clamp(ent.opacity, 0, 1);
+      dst.save();
+      dst.globalAlpha *= clamp(ent.opacity, 0, 1);
       const effectScale = mu / 3.8;
-      // Backdrop blur MUST run before setting ctx.shadow* so drop shadows do not contaminate the frosted glass pass.
+      // Backdrop blur MUST run before setting dst.shadow* so drop shadows do not contaminate the frosted glass pass.
       const glassBlur = effectiveLayer.glassmorphic?.enabled ? effectiveLayer.glassmorphic.blurPx : 0;
       const effectiveBackdropBlur = Math.max(effectiveLayer.backdropBlurPx, glassBlur);
       if (effectiveBackdropBlur > 0.2) {
-        paintBackdropBlurRegion(ctx, cx, cy, bw * finalScale, bh * finalScale, effectiveBackdropBlur * effectScale);
+        paintBackdropBlurRegion(dst, cx, cy, bw * finalScale, bh * finalScale, effectiveBackdropBlur * effectScale);
       }
       const totalBlurPx = ent.blurPx + effectiveLayer.blurPx;
-      if (totalBlurPx > 0.35 && typeof ctx.filter === 'string') {
-        ctx.filter = `blur(${(totalBlurPx * effectScale).toFixed(1)}px)`;
+      if (totalBlurPx > 0.35 && typeof dst.filter === 'string') {
+        dst.filter = `blur(${(totalBlurPx * effectScale).toFixed(1)}px)`;
       }
-      ctx.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
+      dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
       const layerShadow = resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent);
       if (layerShadow) {
-        ctx.shadowColor = hexToRgba(layerShadow.color, layerShadow.opacity);
-        ctx.shadowBlur = layerShadow.blur * effectScale;
-        ctx.shadowOffsetX = layerShadow.x * effectScale;
-        ctx.shadowOffsetY = layerShadow.y * effectScale;
+        dst.shadowColor = hexToRgba(layerShadow.color, layerShadow.opacity);
+        dst.shadowBlur = layerShadow.blur * effectScale;
+        dst.shadowOffsetX = layerShadow.x * effectScale;
+        dst.shadowOffsetY = layerShadow.y * effectScale;
       }
-      ctx.translate(cx, cy);
+      dst.translate(cx, cy);
       if (Math.abs(finalRotDeg) > 0.05) {
-        ctx.rotate((finalRotDeg * Math.PI) / 180);
+        dst.rotate((finalRotDeg * Math.PI) / 180);
       }
-      ctx.scale(finalScale, finalScale);
+      dst.scale(finalScale, finalScale);
 
       if (ent.clipInsetPct > 0 && ent.clipInsetPct < 100) {
         const visRatio = 1 - ent.clipInsetPct / 100;
-        ctx.beginPath();
-        ctx.rect(-bw * 0.55, -bh * 0.55, bw * 1.1, bh * 1.1 * visRatio);
-        ctx.clip();
+        dst.beginPath();
+        dst.rect(-bw * 0.55, -bh * 0.55, bw * 1.1, bh * 1.1 * visRatio);
+        dst.clip();
       }
 
       const toneColor = resolveTextLayerColor(effectiveLayer, passPalette);
@@ -2902,13 +3034,13 @@ export function renderMotionDocSubframeToCtx(params: {
           passDoc.brandKit.customFontName
         );
         const fontPx = Math.max(11, effectiveLayer.fontSizeMu * mu);
-        ctx.font = `${effectiveLayer.fontWeight} ${Math.round(fontPx)}px ${stack.fontFamily}`;
+        dst.font = `${effectiveLayer.fontWeight} ${Math.round(fontPx)}px ${stack.fontFamily}`;
         // Milestone B item 6: keyframed extra tracking adds to the archetype spacing.
         const keyframedTrackingEm = effectiveLayer.letterSpacingEm ?? 0;
-        if ('letterSpacing' in ctx) {
-          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = addLetterSpacingEm(stack.letterSpacing, keyframedTrackingEm);
+        if ('letterSpacing' in dst) {
+          (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = addLetterSpacingEm(stack.letterSpacing, keyframedTrackingEm);
         }
-        ctx.textBaseline = 'middle';
+        dst.textBaseline = 'middle';
 
         const isMarquee =
           effectiveLayer.entrance === 'marqueeScroll' ||
@@ -2921,48 +3053,48 @@ export function renderMotionDocSubframeToCtx(params: {
           const speed = effectiveLayer.loopSpeed ?? 1.0;
           const tokens = tokenizeStyledTextLine(cleanStrip);
           const padPx = Math.max(18, fontPx * 0.85);
-          const starW = ctx.measureText('✦').width;
-          const stripW = tokens.reduce((sum, tk) => sum + ctx.measureText(tk.text).width, 0);
+          const starW = dst.measureText('✦').width;
+          const stripW = tokens.reduce((sum, tk) => sum + dst.measureText(tk.text).width, 0);
           const unitW = stripW + padPx * 2 + starW;
           const halfW = Math.max(1, unitW * 3);
           const cycleFrac = (((passLocalSec * 14 * speed) % 50) + 50) % 50 / 50;
           const shiftPx = (dirRight ? -1 + cycleFrac : -cycleFrac) * halfW;
 
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(-bw * 0.5, -fontPx * 0.85, bw, fontPx * 1.7);
-          ctx.clip();
+          dst.save();
+          dst.beginPath();
+          dst.rect(-bw * 0.5, -fontPx * 0.85, bw, fontPx * 1.7);
+          dst.clip();
           let runX = -bw * 0.5 + shiftPx;
           for (let halfIdx = 0; halfIdx < 2; halfIdx++) {
             for (let repIdx = 0; repIdx < 3; repIdx++) {
               let xPos = runX;
               for (const tok of tokens) {
-                const tw = ctx.measureText(tok.text).width;
+                const tw = dst.measureText(tok.text).width;
                 if (xPos + tw >= -bw * 0.6 && xPos <= bw * 0.6) {
                   if (tok.highlight && tok.text.trim()) {
                     const padX = Math.max(1.5, fontPx * 0.12);
                     const pillH = fontPx * 1.08;
-                    ctx.fillStyle = passPalette.fgAccent;
-                    drawRoundedRect(ctx, xPos - padX * 0.5, -pillH * 0.54, Math.max(1, tw + padX), pillH, pillH * 0.2);
-                    ctx.fill();
+                    dst.fillStyle = passPalette.fgAccent;
+                    drawRoundedRect(dst, xPos - padX * 0.5, -pillH * 0.54, Math.max(1, tw + padX), pillH, pillH * 0.2);
+                    dst.fill();
                   }
-                  if (tok.selection && tok.text.trim()) paintSelectionBox(ctx, xPos, 0, tw, fontPx);
-                  ctx.fillStyle = tok.highlight
+                  if (tok.selection && tok.text.trim()) paintSelectionBox(dst, xPos, 0, tw, fontPx);
+                  dst.fillStyle = tok.highlight
                     ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                     : tok.accent ? passPalette.fgAccent : toneColor;
-                  ctx.fillText(tok.text, xPos, 0);
+                  dst.fillText(tok.text, xPos, 0);
                 }
                 xPos += tw;
               }
-              ctx.save();
-              ctx.globalAlpha *= 0.45;
-              ctx.fillStyle = toneColor;
-              ctx.fillText('✦', xPos + padPx, 0);
-              ctx.restore();
+              dst.save();
+              dst.globalAlpha *= 0.45;
+              dst.fillStyle = toneColor;
+              dst.fillText('✦', xPos + padPx, 0);
+              dst.restore();
               runX += unitW;
             }
           }
-          ctx.restore();
+          dst.restore();
         } else {
           let displayRaw = effectiveLayer.text || '';
           const tRelText = Math.max(0, passLocalSec - layerStartSec(effectiveLayer));
@@ -3000,14 +3132,14 @@ export function renderMotionDocSubframeToCtx(params: {
             effectiveLayer.entrance !== 'typewriterCursor' &&
             effectiveLayer.entrance !== 'scrambleDecode' &&
             effectiveLayer.entrance !== 'highlightSweep';
-          if (rangeEval && 'letterSpacing' in ctx) {
-            (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = addLetterSpacingEm(
+          if (rangeEval && 'letterSpacing' in dst) {
+            (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = addLetterSpacingEm(
               addLetterSpacingEm(stack.letterSpacing, keyframedTrackingEm),
               rangeEval.letterSpacingEm
             );
           }
 
-          const lines = wrapRichLines(ctx, displayRaw, bw);
+          const lines = wrapRichLines(dst, displayRaw, bw);
           const lineH = fontPx * Number(stack.lineHeight) * clamp(effectiveLayer.heightScale ?? 1, 0.75, 1.65);
           const totalTextH = lines.length * lineH;
           let startY = -totalTextH * 0.5 + lineH * 0.5;
@@ -3017,7 +3149,7 @@ export function renderMotionDocSubframeToCtx(params: {
             const padX = (boxCfg.paddingXMu ?? 1.8) * mu;
             const padY = (boxCfg.paddingYMu ?? 0.9) * mu;
             const maxLineW = lines.reduce(
-              (mx, ln) => Math.max(mx, ln.reduce((s, tok) => s + ctx.measureText(tok.text).width, 0)),
+              (mx, ln) => Math.max(mx, ln.reduce((s, tok) => s + dst.measureText(tok.text).width, 0)),
               fontPx * 0.6
             );
             const boxW = boxCfg.hugContent !== false ? Math.min(bw, maxLineW + padX * 2) : bw;
@@ -3033,7 +3165,7 @@ export function renderMotionDocSubframeToCtx(params: {
               boxCfg.fill || (passPalette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.06)');
             if ((boxCfg.backdropBlurPx ?? 0) > 0) {
               paintBackdropBlurRegion(
-                ctx,
+                dst,
                 boxX,
                 boxY,
                 boxW,
@@ -3041,16 +3173,16 @@ export function renderMotionDocSubframeToCtx(params: {
                 boxCfg.radiusPx ?? 12
               );
             }
-            ctx.save();
-            ctx.fillStyle = boxFill;
-            drawRoundedRect(ctx, boxX, boxY, boxW, boxH, boxCfg.radiusPx ?? 12);
-            ctx.fill();
+            dst.save();
+            dst.fillStyle = boxFill;
+            drawRoundedRect(dst, boxX, boxY, boxW, boxH, boxCfg.radiusPx ?? 12);
+            dst.fill();
             if ((boxCfg.borderWidthPx ?? 1) > 0) {
-              ctx.strokeStyle = boxCfg.borderColor || passPalette.fgAccent;
-              ctx.lineWidth = boxCfg.borderWidthPx ?? 1;
-              ctx.stroke();
+              dst.strokeStyle = boxCfg.borderColor || passPalette.fgAccent;
+              dst.lineWidth = boxCfg.borderWidthPx ?? 1;
+              dst.stroke();
             }
-            ctx.restore();
+            dst.restore();
           }
 
           if (effectiveLayer.entrance === 'highlightSweep') {
@@ -3060,14 +3192,14 @@ export function renderMotionDocSubframeToCtx(params: {
             const bandY = totalTextH * 0.1;
             const bandX = -bw * 0.48;
             const markerFill = resolveHighlightMarker(passPalette).canvasFill;
-            const grad = ctx.createLinearGradient(bandX, bandY, bandX + sweepW, bandY + bandH * 0.27);
+            const grad = dst.createLinearGradient(bandX, bandY, bandX + sweepW, bandY + bandH * 0.27);
             grad.addColorStop(0, 'transparent');
             grad.addColorStop(0.06, markerFill);
             grad.addColorStop(0.94, markerFill);
             grad.addColorStop(1, 'transparent');
-            ctx.fillStyle = grad;
-            drawRoundedRect(ctx, bandX, bandY, sweepW, bandH, 4);
-            ctx.fill();
+            dst.fillStyle = grad;
+            drawRoundedRect(dst, bandX, bandY, sweepW, bandH, 4);
+            dst.fill();
           }
 
           // Milestone B item 6: unified range renderer. Walks the shared token
@@ -3085,7 +3217,7 @@ export function renderMotionDocSubframeToCtx(params: {
               for (const tok of aLine) {
                 const isWs = /^\s+$/.test(tok.text);
                 if (isWs && rows[rows.length - 1].length === 0) continue;
-                const w = ctx.measureText(tok.text).width;
+                const w = dst.measureText(tok.text).width;
                 if (rows[rows.length - 1].length > 0 && rowW + w > bw && !isWs) {
                   while (rows[rows.length - 1].length > 0 && /^\s+$/.test(rows[rows.length - 1][rows[rows.length - 1].length - 1].text)) {
                     rows[rows.length - 1].pop();
@@ -3098,7 +3230,7 @@ export function renderMotionDocSubframeToCtx(params: {
                 }
               }
               for (const row of rows) {
-                const widths = row.map((tok) => ctx.measureText(tok.text).width);
+                const widths = row.map((tok) => dst.measureText(tok.text).width);
                 const totalRowW = widths.reduce((a, b) => a + b, 0);
                 let curX =
                   effectiveLayer.align === 'center'
@@ -3110,29 +3242,29 @@ export function renderMotionDocSubframeToCtx(params: {
                   const pose = tok.unitIndex >= 0 ? rangeEval.poses[tok.unitIndex] : undefined;
                   const wordAlpha = pose ? pose.opacity : 1;
                   const wordDy = pose ? pose.dyEm * fontPx : 0;
-                  ctx.save();
-                  ctx.globalAlpha *= wordAlpha;
+                  dst.save();
+                  dst.globalAlpha *= wordAlpha;
                   if (tok.highlight && tok.text.trim()) {
                     const padX = Math.max(1.5, fontPx * 0.12);
                     const pillH = fontPx * 1.08;
-                    ctx.fillStyle = passPalette.fgAccent;
-                    drawRoundedRect(ctx, curX - padX * 0.5, startY + wordDy - pillH * 0.54, Math.max(1, widths[ti] + padX), pillH, pillH * 0.2);
-                    ctx.fill();
+                    dst.fillStyle = passPalette.fgAccent;
+                    drawRoundedRect(dst, curX - padX * 0.5, startY + wordDy - pillH * 0.54, Math.max(1, widths[ti] + padX), pillH, pillH * 0.2);
+                    dst.fill();
                   }
-                  if (tok.selection && tok.text.trim()) paintSelectionBox(ctx, curX, startY + wordDy, widths[ti], fontPx);
-                  ctx.fillStyle = tok.highlight
+                  if (tok.selection && tok.text.trim()) paintSelectionBox(dst, curX, startY + wordDy, widths[ti], fontPx);
+                  dst.fillStyle = tok.highlight
                     ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                     : tok.accent ? passPalette.fgAccent : toneColor;
-                  ctx.fillText(tok.text, curX, startY + wordDy);
+                  dst.fillText(tok.text, curX, startY + wordDy);
                   if (tok.underline) {
-                    ctx.fillStyle = passPalette.fgAccent;
-                    ctx.fillRect(curX, startY + wordDy + fontPx * 0.44, widths[ti], Math.max(1.5, fontPx * 0.08));
+                    dst.fillStyle = passPalette.fgAccent;
+                    dst.fillRect(curX, startY + wordDy + fontPx * 0.44, widths[ti], Math.max(1.5, fontPx * 0.08));
                   }
                   if (tok.strikethrough) {
-                    ctx.fillStyle = toneColor;
-                    ctx.fillRect(curX, startY + wordDy, widths[ti], Math.max(1.5, fontPx * 0.08));
+                    dst.fillStyle = toneColor;
+                    dst.fillRect(curX, startY + wordDy, widths[ti], Math.max(1.5, fontPx * 0.08));
                   }
-                  ctx.restore();
+                  dst.restore();
                   curX += widths[ti];
                 });
                 startY += lineH;
@@ -3156,7 +3288,7 @@ export function renderMotionDocSubframeToCtx(params: {
 
             for (const cLine of charLines) {
               const fullLineStr = cLine.map((c) => c.ch).join('');
-              const totalLineW = ctx.measureText(fullLineStr).width;
+              const totalLineW = dst.measureText(fullLineStr).width;
               const baseLineX =
                 effectiveLayer.align === 'center'
                   ? -totalLineW * 0.5
@@ -3170,33 +3302,33 @@ export function renderMotionDocSubframeToCtx(params: {
                 const charStart = (idx / totalChars) * (inDurText * 0.72);
                 const cp = clamp((tRelText - charStart) / Math.max(0.16, inDurText * 0.38), 0, 1);
                 const ce = easeOutQuint(cp);
-                const curAdvW = ctx.measureText(fullLineStr.slice(0, ci + 1)).width;
+                const curAdvW = dst.measureText(fullLineStr.slice(0, ci + 1)).width;
                 const chW = Math.max(0.5, curAdvW - prevAdvW);
                 const cxGlyph = baseLineX + prevAdvW;
                 prevAdvW = curAdvW;
                 const dyGlyph = c.ch === ' ' ? 0 : (1 - ce) * fontPx * 0.38;
 
-                ctx.save();
-                ctx.globalAlpha *= ce;
+                dst.save();
+                dst.globalAlpha *= ce;
                 if (c.highlight && c.ch.trim()) {
                   const pillH = fontPx * 1.08;
-                  ctx.fillStyle = passPalette.fgAccent;
-                  ctx.fillRect(cxGlyph, startY + dyGlyph - pillH * 0.54, chW + 0.5, pillH);
+                  dst.fillStyle = passPalette.fgAccent;
+                  dst.fillRect(cxGlyph, startY + dyGlyph - pillH * 0.54, chW + 0.5, pillH);
                 }
-                if (c.selection && c.ch.trim()) paintSelectionBox(ctx, cxGlyph, startY + dyGlyph, chW + 0.5, fontPx);
-                ctx.fillStyle = c.highlight
+                if (c.selection && c.ch.trim()) paintSelectionBox(dst, cxGlyph, startY + dyGlyph, chW + 0.5, fontPx);
+                dst.fillStyle = c.highlight
                   ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                   : c.accent ? passPalette.fgAccent : toneColor;
-                ctx.fillText(c.ch, cxGlyph, startY + dyGlyph);
+                dst.fillText(c.ch, cxGlyph, startY + dyGlyph);
                 if (c.underline) {
-                  ctx.fillStyle = passPalette.fgAccent;
-                  ctx.fillRect(cxGlyph, startY + dyGlyph + fontPx * 0.44, chW, Math.max(1.5, fontPx * 0.08));
+                  dst.fillStyle = passPalette.fgAccent;
+                  dst.fillRect(cxGlyph, startY + dyGlyph + fontPx * 0.44, chW, Math.max(1.5, fontPx * 0.08));
                 }
                 if (c.strikethrough) {
-                  ctx.fillStyle = toneColor;
-                  ctx.fillRect(cxGlyph, startY + dyGlyph, chW, Math.max(1.5, fontPx * 0.08));
+                  dst.fillStyle = toneColor;
+                  dst.fillRect(cxGlyph, startY + dyGlyph, chW, Math.max(1.5, fontPx * 0.08));
                 }
-                ctx.restore();
+                dst.restore();
               }
               startY += lineH;
             }
@@ -3213,7 +3345,7 @@ export function renderMotionDocSubframeToCtx(params: {
             let lastLineY = startY;
 
             lines.forEach((ln, lIdx) => {
-              const lineWidths = ln.map((tok) => ctx.measureText(tok.text).width);
+              const lineWidths = ln.map((tok) => dst.measureText(tok.text).width);
               const totalLineW = lineWidths.reduce((a, b) => a + b, 0);
               let curX =
                 effectiveLayer.align === 'center'
@@ -3240,36 +3372,36 @@ export function renderMotionDocSubframeToCtx(params: {
                   wordDy = (1 - wp) * fontPx * 0.35;
                 }
 
-                ctx.save();
-                ctx.globalAlpha *= wordAlpha;
+                dst.save();
+                dst.globalAlpha *= wordAlpha;
                 if (tok.highlight && tok.text.trim()) {
                   const padX = Math.max(1.5, fontPx * 0.12);
                   const pillH = fontPx * 1.08;
-                  ctx.fillStyle = passPalette.fgAccent;
+                  dst.fillStyle = passPalette.fgAccent;
                   drawRoundedRect(
-                    ctx,
+                    dst,
                     curX - padX * 0.5,
                     startY + wordDy - pillH * 0.54,
                     Math.max(1, lineWidths[ti] + padX),
                     pillH,
                     pillH * 0.2
                   );
-                  ctx.fill();
+                  dst.fill();
                 }
-                if (tok.selection && tok.text.trim()) paintSelectionBox(ctx, curX, startY + wordDy, lineWidths[ti], fontPx);
-                ctx.fillStyle = tok.highlight
+                if (tok.selection && tok.text.trim()) paintSelectionBox(dst, curX, startY + wordDy, lineWidths[ti], fontPx);
+                dst.fillStyle = tok.highlight
                   ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                   : tok.accent ? passPalette.fgAccent : toneColor;
-                ctx.fillText(tok.text, curX, startY + wordDy);
+                dst.fillText(tok.text, curX, startY + wordDy);
                 if (tok.underline) {
-                  ctx.fillStyle = passPalette.fgAccent;
-                  ctx.fillRect(curX, startY + wordDy + fontPx * 0.44, lineWidths[ti], Math.max(1.5, fontPx * 0.08));
+                  dst.fillStyle = passPalette.fgAccent;
+                  dst.fillRect(curX, startY + wordDy + fontPx * 0.44, lineWidths[ti], Math.max(1.5, fontPx * 0.08));
                 }
                 if (tok.strikethrough) {
-                  ctx.fillStyle = toneColor;
-                  ctx.fillRect(curX, startY + wordDy, lineWidths[ti], Math.max(1.5, fontPx * 0.08));
+                  dst.fillStyle = toneColor;
+                  dst.fillRect(curX, startY + wordDy, lineWidths[ti], Math.max(1.5, fontPx * 0.08));
                 }
-                ctx.restore();
+                dst.restore();
                 curX += lineWidths[ti];
               });
               if (lIdx === lines.length - 1) {
@@ -3286,16 +3418,16 @@ export function renderMotionDocSubframeToCtx(params: {
                   : effectiveLayer.cursorStyle === 'underscore'
                   ? '_'
                   : '▍';
-              ctx.save();
-              ctx.globalAlpha *= caretAlpha;
-              ctx.fillStyle = effectiveLayer.cursorColor || passPalette.fgAccent;
-              ctx.fillText(caretGlyph, lastLineEndX + 2, lastLineY);
-              ctx.restore();
+              dst.save();
+              dst.globalAlpha *= caretAlpha;
+              dst.fillStyle = effectiveLayer.cursorColor || passPalette.fgAccent;
+              dst.fillText(caretGlyph, lastLineEndX + 2, lastLineY);
+              dst.restore();
             }
           }
         }
-        if ('letterSpacing' in ctx) {
-          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
+        if ('letterSpacing' in dst) {
+          (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
         }
       } else if (effectiveLayer.kind === 'metric') {
         const valStr = effectiveLayer.metricValue || '94%';
@@ -3314,40 +3446,40 @@ export function renderMotionDocSubframeToCtx(params: {
           passDoc.brandKit.customFontName
         ).fontFamily;
         const statPx = Math.max(16, effectiveLayer.fontSizeMu * mu);
-        ctx.font = `800 ${Math.round(statPx)}px ${statDisplayFont}`;
-        if ('letterSpacing' in ctx) {
-          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '-0.04em';
+        dst.font = `800 ${Math.round(statPx)}px ${statDisplayFont}`;
+        if ('letterSpacing' in dst) {
+          (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '-0.04em';
         }
-        ctx.fillStyle =
+        dst.fillStyle =
           effectiveLayer.colorTone === 'custom' && effectiveLayer.customColor
             ? effectiveLayer.customColor
             : passPalette.fgAccent;
-        ctx.textAlign = effectiveLayer.align;
-        ctx.textBaseline = 'middle';
+        dst.textAlign = effectiveLayer.align;
+        dst.textBaseline = 'middle';
         const anchorX =
           effectiveLayer.align === 'center' ? 0 : effectiveLayer.align === 'right' ? bw * 0.5 : -bw * 0.5;
         const isSlotBlurring = effectiveLayer.countUp && effectiveLayer.rollStyle === 'slotBlur' && rollU < 0.96;
         const slotBlurPx = isSlotBlurring ? (1 - rollU / 0.96) * 3.5 * effectScale : 0;
         const slotJitterY = isSlotBlurring ? Math.sin(passLocalSec * 48) * (1 - rollU) * 3 * effectScale : 0;
 
-        ctx.save();
-        if (slotBlurPx > 0.25 && typeof ctx.filter === 'string') {
-          ctx.filter = `blur(${slotBlurPx.toFixed(1)}px)`;
+        dst.save();
+        if (slotBlurPx > 0.25 && typeof dst.filter === 'string') {
+          dst.filter = `blur(${slotBlurPx.toFixed(1)}px)`;
         }
-        ctx.fillText(displayVal, anchorX, (effectiveLayer.metricLabel ? -mu * 1.8 : 0) + slotJitterY);
-        ctx.restore();
+        dst.fillText(displayVal, anchorX, (effectiveLayer.metricLabel ? -mu * 1.8 : 0) + slotJitterY);
+        dst.restore();
 
-        if ('letterSpacing' in ctx) {
-          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
+        if ('letterSpacing' in dst) {
+          (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
         }
         if (effectiveLayer.metricLabel) {
-          ctx.font = `500 ${Math.max(10, Math.round(mu * 3.1))}px ${statBodyFont}`;
-          ctx.fillStyle = passPalette.fgSecondary;
-          ctx.fillText(effectiveLayer.metricLabel, anchorX, statPx * 0.52 + mu * 1.4);
+          dst.font = `500 ${Math.max(10, Math.round(mu * 3.1))}px ${statBodyFont}`;
+          dst.fillStyle = passPalette.fgSecondary;
+          dst.fillText(effectiveLayer.metricLabel, anchorX, statPx * 0.52 + mu * 1.4);
         }
       } else if (effectiveLayer.kind === 'widget') {
         paintWidgetLayerCanvas(
-          ctx,
+          dst,
           effectiveLayer,
           passDoc,
           passPalette,
@@ -3364,7 +3496,7 @@ export function renderMotionDocSubframeToCtx(params: {
         const vectorAspect = vectorViewBox.length === 4 && vectorViewBox.every(Number.isFinite) && vectorViewBox[2] > 0 && vectorViewBox[3] > 0
           ? vectorViewBox[3] / vectorViewBox[2]
           : 1;
-        paintVectorCanvas(ctx, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, passLocalProgress, passPalette.fgAccent, passLocalSec);
+        paintVectorCanvas(dst, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, passLocalProgress, passPalette.fgAccent, passLocalSec);
       } else if (effectiveLayer.kind === 'logo') {
         const url = effectiveLayer.logoDataUrl || passDoc.brandKit.customLogoDataUrl;
         const img = url ? loadedImages.get(url) : undefined;
@@ -3374,34 +3506,34 @@ export function renderMotionDocSubframeToCtx(params: {
           const ratio = effectiveLayer.logoAspectRatio || img.width / img.height;
           const drawW = bw;
           const drawH = (drawW / Math.max(0.05, ratio)) * hMul;
-          ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+          dst.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
           bottomY = drawH * 0.5;
         } else {
           const boxW = bw;
           const boxH = mu * 9 * hMul;
-          ctx.save();
-          ctx.strokeStyle = passPalette.fgAccent;
-          ctx.lineWidth = Math.max(1.2, mu * 0.2);
-          ctx.setLineDash([4, 3]);
-          drawRoundedRect(ctx, -boxW * 0.5, -boxH * 0.5, boxW, boxH, 10);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = passPalette.fgSecondary;
-          ctx.font = `500 ${Math.max(9, Math.round(mu * 2.6))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('Upload Your Logo in Style Tab', 0, 0, boxW * 0.9);
-          ctx.restore();
+          dst.save();
+          dst.strokeStyle = passPalette.fgAccent;
+          dst.lineWidth = Math.max(1.2, mu * 0.2);
+          dst.setLineDash([4, 3]);
+          drawRoundedRect(dst, -boxW * 0.5, -boxH * 0.5, boxW, boxH, 10);
+          dst.stroke();
+          dst.setLineDash([]);
+          dst.fillStyle = passPalette.fgSecondary;
+          dst.font = `500 ${Math.max(9, Math.round(mu * 2.6))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+          dst.textAlign = 'center';
+          dst.textBaseline = 'middle';
+          dst.fillText('Upload Your Logo in Style Tab', 0, 0, boxW * 0.9);
+          dst.restore();
           bottomY = boxH * 0.5;
         }
         if (effectiveLayer.logoCaption) {
-          ctx.save();
-          ctx.fillStyle = passPalette.fgPrimary;
-          ctx.font = `600 ${Math.max(10, Math.round(mu * 2.8))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'top';
-          ctx.fillText(effectiveLayer.logoCaption, 0, bottomY + 6, bw);
-          ctx.restore();
+          dst.save();
+          dst.fillStyle = passPalette.fgPrimary;
+          dst.font = `600 ${Math.max(10, Math.round(mu * 2.8))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+          dst.textAlign = 'center';
+          dst.textBaseline = 'top';
+          dst.fillText(effectiveLayer.logoCaption, 0, bottomY + 6, bw);
+          dst.restore();
         }
       } else if (effectiveLayer.kind === 'media') {
         const hMul = clamp(effectiveLayer.heightScale ?? 1, 0.1, 3.0);
@@ -3415,9 +3547,9 @@ export function renderMotionDocSubframeToCtx(params: {
           : shape === 'squircle' ? Math.min(Math.min(boxW, boxH) * 0.35, Math.max(18, (effectiveLayer.mediaCornerRadius ?? 16) * 1.4))
           : Math.min(Math.min(boxW, boxH) * 0.5, effectiveLayer.mediaCornerRadius ?? 16);
 
-        ctx.save();
+        dst.save();
         clipMediaShapeCanvas(
-          ctx,
+          dst,
           shape,
           boxW,
           boxH,
@@ -3448,7 +3580,7 @@ export function renderMotionDocSubframeToCtx(params: {
           dh *= zoom;
           const dx = -dw * 0.5 + (boxW - dw) * ox;
           const dy = -dh * 0.5 + (boxH - dh) * oy;
-          ctx.drawImage(src, dx, dy, dw, dh);
+          dst.drawImage(src, dx, dy, dw, dh);
         };
 
         const img = mediaUrl && (kind === 'image' || kind === 'gif') ? loadedImages.get(mediaUrl) : undefined;
@@ -3458,51 +3590,51 @@ export function renderMotionDocSubframeToCtx(params: {
         } else if (vid && vid.videoWidth > 0 && vid.videoHeight > 0) {
           drawFitted(vid, vid.videoWidth, vid.videoHeight);
         } else {
-          ctx.fillStyle = passPalette.isDarkStage ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.04)';
-          ctx.fillRect(-boxW * 0.5, -boxH * 0.5, boxW, boxH);
-          ctx.strokeStyle = passPalette.fgAccent;
-          ctx.lineWidth = Math.max(1.5, mu * 0.2);
-          ctx.setLineDash([5, 4]);
-          drawRoundedRect(ctx, -boxW * 0.5 + 1, -boxH * 0.5 + 1, boxW - 2, boxH - 2, r);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = passPalette.fgPrimary;
-          ctx.font = `700 ${Math.max(10, Math.round(mu * 2.5))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(effectiveLayer.placeholderLabel || 'Media Placeholder', 0, 0, boxW * 0.85);
+          dst.fillStyle = passPalette.isDarkStage ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.04)';
+          dst.fillRect(-boxW * 0.5, -boxH * 0.5, boxW, boxH);
+          dst.strokeStyle = passPalette.fgAccent;
+          dst.lineWidth = Math.max(1.5, mu * 0.2);
+          dst.setLineDash([5, 4]);
+          drawRoundedRect(dst, -boxW * 0.5 + 1, -boxH * 0.5 + 1, boxW - 2, boxH - 2, r);
+          dst.stroke();
+          dst.setLineDash([]);
+          dst.fillStyle = passPalette.fgPrimary;
+          dst.font = `700 ${Math.max(10, Math.round(mu * 2.5))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+          dst.textAlign = 'center';
+          dst.textBaseline = 'middle';
+          dst.fillText(effectiveLayer.placeholderLabel || 'Media Placeholder', 0, 0, boxW * 0.85);
         }
-        ctx.restore();
+        dst.restore();
       } else if (effectiveLayer.kind === 'icon') {
         const icon = resolveIconSlug(effectiveLayer.iconSlug);
         if (icon.kind === 'glyph' && typeof Path2D !== 'undefined') {
           const size = Math.min(bw, bh > 0 ? bh : bw);
-          ctx.save();
-          ctx.translate(-size / 2, -size / 2);
-          ctx.scale(size / 24, size / 24);
-          ctx.strokeStyle = toneColor;
-          ctx.lineWidth = 2;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.stroke(new Path2D(icon.d));
-          ctx.restore();
+          dst.save();
+          dst.translate(-size / 2, -size / 2);
+          dst.scale(size / 24, size / 24);
+          dst.strokeStyle = toneColor;
+          dst.lineWidth = 2;
+          dst.lineCap = 'round';
+          dst.lineJoin = 'round';
+          dst.stroke(new Path2D(icon.d));
+          dst.restore();
         } else {
           const label = icon.kind === 'badge' ? icon.text : '';
           const padX = mu * 1.1;
           const padY = mu * 0.6;
-          ctx.font = `800 ${Math.max(10, Math.round(mu * 2))}px ${resolveStageFontStack(passDoc.typography.archetype, 'mono', passDoc.brandKit.customFontName).fontFamily}`;
-          const textW = ctx.measureText(label).width;
+          dst.font = `800 ${Math.max(10, Math.round(mu * 2))}px ${resolveStageFontStack(passDoc.typography.archetype, 'mono', passDoc.brandKit.customFontName).fontFamily}`;
+          const textW = dst.measureText(label).width;
           const pillW = textW + padX * 2;
           const pillH = mu * 2 + padY * 2;
-          ctx.strokeStyle = toneColor;
-          ctx.lineWidth = Math.max(1, mu * 0.2);
-          drawRoundedRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
-          ctx.stroke();
-          ctx.fillStyle = toneColor;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, 0, 0);
-          ctx.textAlign = 'left';
+          dst.strokeStyle = toneColor;
+          dst.lineWidth = Math.max(1, mu * 0.2);
+          drawRoundedRect(dst, -pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
+          dst.stroke();
+          dst.fillStyle = toneColor;
+          dst.textAlign = 'center';
+          dst.textBaseline = 'middle';
+          dst.fillText(label, 0, 0);
+          dst.textAlign = 'left';
         }
       } else if (effectiveLayer.kind === 'duplicator') {
         const poses = duplicatorPoses(effectiveLayer, passLocalSec);
@@ -3515,64 +3647,64 @@ export function renderMotionDocSubframeToCtx(params: {
           const px = pose.nx * side;
           const py = pose.ny * side;
           const s = itemSide * pose.scale;
-          ctx.save();
-          ctx.globalAlpha *= clamp(pose.opacity, 0, 1);
-          if (pose.blurFactor > 0.001 && typeof ctx.filter === 'string') {
-            ctx.filter = `blur(${(pose.blurFactor * side * 0.18).toFixed(2)}px)`;
+          dst.save();
+          dst.globalAlpha *= clamp(pose.opacity, 0, 1);
+          if (pose.blurFactor > 0.001 && typeof dst.filter === 'string') {
+            dst.filter = `blur(${(pose.blurFactor * side * 0.18).toFixed(2)}px)`;
           }
-          ctx.fillStyle = item?.bg ?? passPalette.cardBg;
-          ctx.strokeStyle = passPalette.cardBorder;
-          ctx.lineWidth = 1;
-          drawRoundedRect(ctx, px - s / 2, py - s / 2, s, s, s * 0.24);
-          ctx.fill();
-          ctx.stroke();
+          dst.fillStyle = item?.bg ?? passPalette.cardBg;
+          dst.strokeStyle = passPalette.cardBorder;
+          dst.lineWidth = 1;
+          drawRoundedRect(dst, px - s / 2, py - s / 2, s, s, s * 0.24);
+          dst.fill();
+          dst.stroke();
           if (icon && icon.kind === 'glyph' && typeof Path2D !== 'undefined') {
             const g = s * 0.6;
-            ctx.save();
-            ctx.translate(px - g / 2, py - g / 2);
-            ctx.scale(g / 24, g / 24);
-            ctx.strokeStyle = chipColor;
-            ctx.lineWidth = 2;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.stroke(new Path2D(icon.d));
-            ctx.restore();
+            dst.save();
+            dst.translate(px - g / 2, py - g / 2);
+            dst.scale(g / 24, g / 24);
+            dst.strokeStyle = chipColor;
+            dst.lineWidth = 2;
+            dst.lineCap = 'round';
+            dst.lineJoin = 'round';
+            dst.stroke(new Path2D(icon.d));
+            dst.restore();
           } else {
-            ctx.fillStyle = chipColor;
-            ctx.font = `700 ${Math.max(8, Math.round(mu * 1.5))}px ${resolveStageFontStack(passDoc.typography.archetype, 'mono', passDoc.brandKit.customFontName).fontFamily}`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(icon?.kind === 'badge' ? icon.text : item?.label ?? '', px, py, s * 0.9);
-            ctx.textAlign = 'left';
+            dst.fillStyle = chipColor;
+            dst.font = `700 ${Math.max(8, Math.round(mu * 1.5))}px ${resolveStageFontStack(passDoc.typography.archetype, 'mono', passDoc.brandKit.customFontName).fontFamily}`;
+            dst.textAlign = 'center';
+            dst.textBaseline = 'middle';
+            dst.fillText(icon?.kind === 'badge' ? icon.text : item?.label ?? '', px, py, s * 0.9);
+            dst.textAlign = 'left';
           }
-          ctx.restore();
+          dst.restore();
         }
       } else if (effectiveLayer.kind === 'cursor') {
         const ripple = cursorClickProgress(effectiveLayer, passLocalSec);
         const size = mu * 4;
         if (ripple > 0 && ripple < 1) {
-          ctx.save();
-          ctx.globalAlpha *= 1 - ripple;
-          ctx.strokeStyle = toneColor;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, ((0.4 + ripple * 1.2) * size) / 2, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
+          dst.save();
+          dst.globalAlpha *= 1 - ripple;
+          dst.strokeStyle = toneColor;
+          dst.lineWidth = 2;
+          dst.beginPath();
+          dst.arc(0, 0, ((0.4 + ripple * 1.2) * size) / 2, 0, Math.PI * 2);
+          dst.stroke();
+          dst.restore();
         }
-        ctx.save();
-        ctx.translate(-size / 2, -size / 2);
-        ctx.scale(size / 24, size / 24);
+        dst.save();
+        dst.translate(-size / 2, -size / 2);
+        dst.scale(size / 24, size / 24);
         const tip = new Path2D('M3 2l16 8-7 2-3 7z');
-        ctx.fillStyle = toneColor;
-        ctx.strokeStyle = passPalette.isDarkStage ? '#000000' : '#FFFFFF';
-        ctx.lineWidth = 1.2;
-        ctx.lineJoin = 'round';
+        dst.fillStyle = toneColor;
+        dst.strokeStyle = passPalette.isDarkStage ? '#000000' : '#FFFFFF';
+        dst.lineWidth = 1.2;
+        dst.lineJoin = 'round';
         if (typeof Path2D !== 'undefined') {
-          ctx.fill(tip);
-          ctx.stroke(tip);
+          dst.fill(tip);
+          dst.stroke(tip);
         }
-        ctx.restore();
+        dst.restore();
         // Milestone B: choreography label + keystroke HUD (parity with Stage).
         const choreoPose = cursorChoreographyPoseAt(effectiveLayer, passLocalSec);
         if (
@@ -3583,146 +3715,146 @@ export function renderMotionDocSubframeToCtx(params: {
           const hudText = [choreoPose.label, choreoPose.keys ? `[${choreoPose.keys}]` : '']
             .filter(Boolean)
             .join(' ');
-          ctx.save();
-          ctx.font = `600 ${Math.max(10, Math.round(mu * 1.9))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
-          ctx.textBaseline = 'middle';
+          dst.save();
+          dst.font = `600 ${Math.max(10, Math.round(mu * 1.9))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+          dst.textBaseline = 'middle';
           const padX = mu * 0.9;
-          const textW = ctx.measureText(hudText).width;
+          const textW = dst.measureText(hudText).width;
           const pillW = textW + padX * 2;
           const pillH = Math.max(10, Math.round(mu * 1.9)) + mu * 0.8;
           const pillX = size * 0.5 + mu * 0.8;
           const pillY = size * 0.1;
-          ctx.fillStyle = passPalette.cardBg;
-          ctx.strokeStyle = passPalette.cardBorder;
-          ctx.lineWidth = 1;
-          drawRoundedRect(ctx, pillX, pillY, pillW, pillH, mu);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = passPalette.fgPrimary;
-          ctx.textAlign = 'left';
-          ctx.fillText(hudText, pillX + padX, pillY + pillH * 0.54, pillW);
-          ctx.restore();
+          dst.fillStyle = passPalette.cardBg;
+          dst.strokeStyle = passPalette.cardBorder;
+          dst.lineWidth = 1;
+          drawRoundedRect(dst, pillX, pillY, pillW, pillH, mu);
+          dst.fill();
+          dst.stroke();
+          dst.fillStyle = passPalette.fgPrimary;
+          dst.textAlign = 'left';
+          dst.fillText(hudText, pillX + padX, pillY + pillH * 0.54, pillW);
+          dst.restore();
         }
       } else if (effectiveLayer.kind === 'connector') {
         const h = clamp(effectiveLayer.connectorWidthPx ?? 3, 1, 12) * (mu / 8);
         const phase = connectorPulsePhase(passLocalSec);
-        ctx.save();
-        ctx.fillStyle = toneColor;
-        ctx.globalAlpha *= effectiveLayer.connectorPulse === false ? 1 : 0.45;
-        drawRoundedRect(ctx, -bw / 2, -h / 2, bw, h, h / 2);
-        ctx.fill();
+        dst.save();
+        dst.fillStyle = toneColor;
+        dst.globalAlpha *= effectiveLayer.connectorPulse === false ? 1 : 0.45;
+        drawRoundedRect(dst, -bw / 2, -h / 2, bw, h, h / 2);
+        dst.fill();
         if (effectiveLayer.connectorPulse !== false) {
           const seg = bw * 0.22;
           const x0 = -bw / 2 + (bw + seg) * phase - seg;
-          ctx.globalAlpha = 1;
-          ctx.beginPath();
-          ctx.rect(-bw / 2, -h / 2, bw, h);
-          ctx.clip();
-          ctx.fillStyle = toneColor;
-          drawRoundedRect(ctx, x0, -h / 2, seg, h, h / 2);
-          ctx.fill();
+          dst.globalAlpha = 1;
+          dst.beginPath();
+          dst.rect(-bw / 2, -h / 2, bw, h);
+          dst.clip();
+          dst.fillStyle = toneColor;
+          drawRoundedRect(dst, x0, -h / 2, seg, h, h / 2);
+          dst.fill();
         }
-        ctx.restore();
+        dst.restore();
       } else if (effectiveLayer.kind === 'shape') {
         const sk = effectiveLayer.shapeKind ?? 'pillLine';
         const hMul = clamp(effectiveLayer.heightScale ?? 1, 0.1, 2.8);
-        ctx.strokeStyle = toneColor;
-        ctx.fillStyle = toneColor;
-        ctx.lineWidth = Math.max(2, mu * 0.35);
+        dst.strokeStyle = toneColor;
+        dst.fillStyle = toneColor;
+        dst.lineWidth = Math.max(2, mu * 0.35);
         if (sk === 'pillLine') {
           const ph = mu * 1.15 * hMul;
-          drawRoundedRect(ctx, -bw * 0.5, -ph * 0.5, bw, ph, ph * 0.5);
-          ctx.fill();
+          drawRoundedRect(dst, -bw * 0.5, -ph * 0.5, bw, ph, ph * 0.5);
+          dst.fill();
         } else if (sk === 'circleOrb') {
           const r = mu * 8 * hMul;
           const orbTone = effectiveLayer.colorTone === 'primary' ? passPalette.fgAccent : toneColor;
           if (effectiveLayer.fillMode !== 'outline') {
-            const grad = ctx.createRadialGradient(-r * 0.36, -r * 0.44, r * 0.04, 0, 0, r);
+            const grad = dst.createRadialGradient(-r * 0.36, -r * 0.44, r * 0.04, 0, 0, r);
             grad.addColorStop(0, `${orbTone}55`);
             grad.addColorStop(0.68, `${orbTone}14`);
             grad.addColorStop(1, 'transparent');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(0, 0, r, 0, Math.PI * 2);
-            ctx.fill();
+            dst.fillStyle = grad;
+            dst.beginPath();
+            dst.arc(0, 0, r, 0, Math.PI * 2);
+            dst.fill();
           }
-          ctx.strokeStyle = `${orbTone}99`;
-          ctx.lineWidth = Math.max(1.5, mu * 0.25);
-          ctx.beginPath();
-          ctx.arc(0, 0, r, 0, Math.PI * 2);
-          ctx.stroke();
+          dst.strokeStyle = `${orbTone}99`;
+          dst.lineWidth = Math.max(1.5, mu * 0.25);
+          dst.beginPath();
+          dst.arc(0, 0, r, 0, Math.PI * 2);
+          dst.stroke();
         } else if (sk === 'arrowRight') {
           const ah = mu * 6 * hMul;
-          ctx.save();
-          ctx.translate(-bw * 0.5, -ah * 0.5);
-          ctx.scale(bw / 120, ah / 36);
-          ctx.strokeStyle = toneColor;
-          ctx.lineWidth = 4;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.beginPath();
-          ctx.moveTo(4, 18);
-          ctx.lineTo(104, 18);
-          ctx.moveTo(90, 6);
-          ctx.lineTo(108, 18);
-          ctx.lineTo(90, 30);
-          ctx.stroke();
-          ctx.restore();
+          dst.save();
+          dst.translate(-bw * 0.5, -ah * 0.5);
+          dst.scale(bw / 120, ah / 36);
+          dst.strokeStyle = toneColor;
+          dst.lineWidth = 4;
+          dst.lineCap = 'round';
+          dst.lineJoin = 'round';
+          dst.beginPath();
+          dst.moveTo(4, 18);
+          dst.lineTo(104, 18);
+          dst.moveTo(90, 6);
+          dst.lineTo(108, 18);
+          dst.lineTo(90, 30);
+          dst.stroke();
+          dst.restore();
         } else if (sk === 'crosshair') {
           const sz = mu * 8 * hMul;
-          ctx.save();
-          ctx.translate(-sz * 0.5, -sz * 0.5);
-          ctx.scale(sz / 40, sz / 40);
-          ctx.strokeStyle = toneColor;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(20, 20, 14, 0, Math.PI * 2);
-          ctx.moveTo(20, 2);
-          ctx.lineTo(20, 38);
-          ctx.moveTo(2, 20);
-          ctx.lineTo(38, 20);
-          ctx.stroke();
-          ctx.restore();
+          dst.save();
+          dst.translate(-sz * 0.5, -sz * 0.5);
+          dst.scale(sz / 40, sz / 40);
+          dst.strokeStyle = toneColor;
+          dst.lineWidth = 2;
+          dst.beginPath();
+          dst.arc(20, 20, 14, 0, Math.PI * 2);
+          dst.moveTo(20, 2);
+          dst.lineTo(20, 38);
+          dst.moveTo(2, 20);
+          dst.lineTo(38, 20);
+          dst.stroke();
+          dst.restore();
         } else if (sk === 'particleBurst') {
           const boxH = mu * 22 * hMul;
           const particles = computeParticles2D(effectiveLayer, passLocalSec, currentBeat.durationSec, bw, boxH);
           const accent = passPalette.fgAccent;
           for (const p of particles) {
-            ctx.save();
-            ctx.globalAlpha *= p.opacity;
-            ctx.translate(p.x, p.y);
-            if (p.rotDeg !== 0) ctx.rotate((p.rotDeg * Math.PI) / 180);
+            dst.save();
+            dst.globalAlpha *= p.opacity;
+            dst.translate(p.x, p.y);
+            if (p.rotDeg !== 0) dst.rotate((p.rotDeg * Math.PI) / 180);
             const fill = p.useAccent ? accent : toneColor;
-            ctx.fillStyle = fill;
-            ctx.strokeStyle = fill;
+            dst.fillStyle = fill;
+            dst.strokeStyle = fill;
             if (p.glyph === 'rect') {
               const s = p.r * 2.1;
-              drawRoundedRect(ctx, -s / 2, -s * 0.35, s, s * 0.7, s * 0.15);
-              ctx.fill();
+              drawRoundedRect(dst, -s / 2, -s * 0.35, s, s * 0.7, s * 0.15);
+              dst.fill();
             } else if (p.glyph === 'streak') {
-              ctx.lineWidth = Math.max(1.5, p.r * 0.65);
-              ctx.lineCap = 'round';
-              ctx.beginPath();
-              ctx.moveTo(-p.r * 1.8, 0);
-              ctx.lineTo(p.r * 1.8, 0);
-              ctx.stroke();
+              dst.lineWidth = Math.max(1.5, p.r * 0.65);
+              dst.lineCap = 'round';
+              dst.beginPath();
+              dst.moveTo(-p.r * 1.8, 0);
+              dst.lineTo(p.r * 1.8, 0);
+              dst.stroke();
             } else {
-              ctx.beginPath();
-              ctx.arc(0, 0, p.r, 0, Math.PI * 2);
-              ctx.fill();
+              dst.beginPath();
+              dst.arc(0, 0, p.r, 0, Math.PI * 2);
+              dst.fill();
             }
-            ctx.restore();
+            dst.restore();
           }
         } else {
-          drawRoundedRect(ctx, -bw * 0.5, -bh * 0.5, bw, bh, mu * 2.4);
+          drawRoundedRect(dst, -bw * 0.5, -bh * 0.5, bw, bh, mu * 2.4);
           if (effectiveLayer.fillMode === 'solid') {
-            ctx.save();
-            ctx.globalAlpha *= 0.22;
-            ctx.fill();
-            ctx.restore();
-            ctx.stroke();
+            dst.save();
+            dst.globalAlpha *= 0.22;
+            dst.fill();
+            dst.restore();
+            dst.stroke();
           } else {
-            ctx.stroke();
+            dst.stroke();
           }
         }
       }
@@ -3730,11 +3862,11 @@ export function renderMotionDocSubframeToCtx(params: {
       /* Milestone B (Phase 5 item 9): frame decoration + reveal overlays share
          the Stage geometry helpers, so export matches preview. */
       if ((effectiveLayer.frameDecoration ?? 'none') !== 'none') {
-        paintFrameDecorationCanvas(ctx, effectiveLayer.frameDecoration ?? 'none', bw, bh);
+        paintFrameDecorationCanvas(dst, effectiveLayer.frameDecoration ?? 'none', bw, bh);
       }
       if ((effectiveLayer.revealEffect ?? 'none') !== 'none') {
         paintRevealEffectCanvas(
-          ctx,
+          dst,
           effectiveLayer.revealEffect ?? 'none',
           effectiveLayer.id,
           effectiveLayer.revealSeed ?? 1,
@@ -3744,7 +3876,7 @@ export function renderMotionDocSubframeToCtx(params: {
         );
       }
 
-      ctx.restore();
+      dst.restore();
     }
   };
 

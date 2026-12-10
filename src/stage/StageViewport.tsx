@@ -40,6 +40,7 @@ import {
   auditBeatSafeZone,
   auditDocSafeZone,
   getSafeZoneEnvelope,
+  measureLayerSafeBox,
 } from '../ops/safeZoneEngine';
 import { useStudioStore } from '../store/studioStore';
 import { resolveMediaAspectRatio, resolveMediaClipCss } from './mediaShapeUtils';
@@ -49,6 +50,7 @@ import { VectorDrawingOverlay, VectorNodeOverlay, VectorToolbar } from '../vecto
 import {
   aspectRatioValue,
   resolvePixelDimensions,
+  type AspectRatio,
   type BeatNode,
   type MotionDoc,
   type StageLayer,
@@ -78,6 +80,13 @@ import {
 import { parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, SELECTION_EDGE, SELECTION_FILL, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
 import { addLetterSpacingEm, evaluateTextRange, resolveTextRangeParams, type TextRangeEvaluation } from '../text/textRangeAnimator';
 import { globalLayersForBeat, isGlobalOverlayLayerId } from './globalLayers';
+import {
+  adjustmentCssFilter,
+  clampAdjustmentParams,
+  hiddenMatteSourceIdsFor,
+  resolveTrackMatteSource,
+  trackMatteCssMask,
+} from './matteAdjustment';
 import { cssBackdropFilter, cssBlendMode, cssLayerFilter, resolveLayerShadow } from './layerEffects';
 import { cursorClickProgress, connectorPulsePhase, duplicatorItemAt, duplicatorPoses, resolveIconSlug, cursorChoreographyPoseAt } from './primitives';
 import { resolveFrameAsset } from './frameAssets';
@@ -565,6 +574,49 @@ export function bakeLayerPoseForMorph(
   };
 }
 
+/**
+ * Phase 6 (C2a): CSS mask approximating a text-source track matte. Non-text
+ * and 3D sources return undefined (matte ignored in preview; export still
+ * applies the exact canvas composite). See `trackMatteCssMask` for the
+ * documented approximations (estimated glyph layout, untransformed box).
+ */
+export function matteMaskStyleFor(
+  layer: StageLayer,
+  siblings: readonly StageLayer[],
+  aspectRatio: AspectRatio,
+  doc: MotionDoc,
+  palette: AccessibleStagePalette
+): React.CSSProperties | undefined {
+  if (!layer.trackMatte) return undefined;
+  const source = resolveTrackMatteSource(siblings, layer);
+  if (!source || source.kind !== 'text') return undefined;
+  const contentBox = measureLayerSafeBox(layer, aspectRatio);
+  const sourceBox = measureLayerSafeBox(source, aspectRatio);
+  const roleKind =
+    source.textRole === 'monoLabel'
+      ? 'mono'
+      : source.textRole === 'subtitle' || source.textRole === 'caption'
+        ? 'body'
+        : 'display';
+  const stack = resolveStageFontStack(doc.typography.archetype, roleKind, doc.brandKit.customFontName);
+  const mask = trackMatteCssMask(contentBox, sourceBox, source, layer.trackMatte.mode ?? 'alpha', {
+    fontFamily: stack.fontFamily,
+    fontWeight: source.fontWeight,
+    color: resolveTextLayerColor(source, palette),
+  });
+  if (!mask) return undefined;
+  return {
+    maskImage: mask.maskImage,
+    WebkitMaskImage: mask.maskImage,
+    maskSize: mask.maskSize,
+    WebkitMaskSize: mask.maskSize,
+    maskPosition: mask.maskPosition,
+    WebkitMaskPosition: mask.maskPosition,
+    maskRepeat: 'no-repeat',
+    WebkitMaskRepeat: 'no-repeat',
+  };
+}
+
 /** Shared non-interactive stage layer renderer used by globals, outgoing transitions, morph layers, and ShowcasePlayer. */
 export function PassiveStageLayerView({
   layer,
@@ -621,6 +673,49 @@ export function PassiveStageLayerView({
   const finalScale = motionLayer.scale * ent.scaleMul * driftScale;
   const finalRot = motionLayer.rotationDeg + driftRot + ent.rotAddDeg;
 
+  // Phase 6 (C2a): hidden matte sources never render (export skips them too).
+  if (motionLayer.hideMatteSource && hiddenMatteSourceIdsFor(siblings).has(motionLayer.id)) {
+    return null;
+  }
+  const isAdjustment = motionLayer.kind === 'adjustment';
+  const adjustmentCss = isAdjustment ? adjustmentCssFilter(motionLayer.adjustment) : undefined;
+  const adjustmentGlow = isAdjustment ? clampAdjustmentParams(motionLayer.adjustment).glow : 0;
+  const matteStyle = isAdjustment
+    ? undefined
+    : matteMaskStyleFor(motionLayer, siblings, doc.format.aspectRatio, doc, palette);
+
+  if (isAdjustment) {
+    // Grade-only layer: full-stage overlay grading the below-composite, mirroring export.
+    const glowBlurPx = Math.max(4, motionLayer.adjustment?.blurPx ?? 8);
+    return (
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          zIndex: zIndex ?? Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
+          backdropFilter: adjustmentCss,
+          WebkitBackdropFilter: adjustmentCss,
+          opacity: ent.opacity,
+          pointerEvents: 'none',
+        }}
+      >
+        {adjustmentGlow > 0.005 && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backdropFilter: `blur(${glowBlurPx.toFixed(1)}px) brightness(1.5)`,
+              WebkitBackdropFilter: `blur(${glowBlurPx.toFixed(1)}px) brightness(1.5)`,
+              mixBlendMode: 'screen',
+              opacity: adjustmentGlow,
+              pointerEvents: 'none',
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       style={{
@@ -650,6 +745,7 @@ export function PassiveStageLayerView({
           : {}),
         mixBlendMode: cssBlendMode(motionLayer.blendMode) as React.CSSProperties['mixBlendMode'],
         clipPath: ent.clipInsetPct > 0.2 ? `inset(0 0 ${ent.clipInsetPct.toFixed(1)}% 0)` : undefined,
+        ...matteStyle,
         pointerEvents: 'none',
       }}
     >
@@ -700,6 +796,8 @@ export function StageLayerVisual({
   onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
 }) {
+  // Phase 6 (C2a): adjustment layers paint no content; the wrapper grades the below-composite.
+  if (layer.kind === 'adjustment') return null;
   const toneColor = resolveTextLayerColor(layer, palette);
 
   const inlinePanelStyle: React.CSSProperties = {
@@ -2152,6 +2250,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const sortedBeatLayers = [...currentBeat.layers]
     .filter((l) => !(dualComp && dualComp.suppressedIncomingIds.has(l.id)))
     .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+  // Phase 6 (C2a): matte sources hidden from normal rendering (export parity).
+  const hiddenMatteIds = hiddenMatteSourceIdsFor(sortedBeatLayers);
 
   const effectiveBeatDoc = resolveBeatEffectiveDoc(doc, currentBeat);
   const palette = resolveAccessibleStagePalette(doc, currentBeat);
@@ -3146,6 +3246,48 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 // Counter-scale handle sizes so handles stay crisp regardless of layer.scale!
                 const invScale = 1 / Math.max(0.45, finalScale);
 
+                // Phase 6 (C2a): hidden matte sources never render (export skips them too).
+                if (hiddenMatteIds.has(motionLayer.id)) {
+                  return null;
+                }
+
+                // Phase 6 (C2a): adjustment layers grade the full-stage below-composite.
+                if (motionLayer.kind === 'adjustment') {
+                  const adjCss = adjustmentCssFilter(motionLayer.adjustment);
+                  const adjGlow = clampAdjustmentParams(motionLayer.adjustment).glow;
+                  const adjGlowBlurPx = Math.max(4, motionLayer.adjustment?.blurPx ?? 8);
+                  return (
+                    <div
+                      key={layer.id}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        zIndex: layer.layerRole === 'background' ? 1 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
+                        backdropFilter: adjCss,
+                        WebkitBackdropFilter: adjCss,
+                        opacity: ent.opacity,
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      {adjGlow > 0.005 && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            backdropFilter: `blur(${adjGlowBlurPx.toFixed(1)}px) brightness(1.5)`,
+                            WebkitBackdropFilter: `blur(${adjGlowBlurPx.toFixed(1)}px) brightness(1.5)`,
+                            mixBlendMode: 'screen',
+                            opacity: adjGlow,
+                            pointerEvents: 'none',
+                          }}
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
+                const matteStyleMain = matteMaskStyleFor(motionLayer, sortedBeatLayers, doc.format.aspectRatio, effectiveBeatDoc, palette);
+
                 return (
                   <div
                     key={layer.id}
@@ -3247,6 +3389,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                         : {}),
                       mixBlendMode: cssBlendMode(motionLayer.blendMode) as React.CSSProperties['mixBlendMode'],
                       clipPath: ent.clipInsetPct > 0 ? `inset(0 0 ${ent.clipInsetPct}% 0)` : undefined,
+                      ...matteStyleMain,
                       outline:
                         isSelected && !isEditing && !isOrbitMode
                           ? `${2 * invScale}px ${layer.locked ? 'dashed' : 'solid'} ${palette.fgAccent}`

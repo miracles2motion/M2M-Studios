@@ -246,7 +246,7 @@ export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
    3. Freeform 2D / 2.5D Spatial Scene-Graph Layer Schema (StageLayer)
       100% Spatial Autonomy for BOTH Direct User Dragging & AI Co-Director
    ========================================================================== */
-export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'media', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'icon', 'duplicator', 'cursor', 'connector']);
+export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'media', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'icon', 'duplicator', 'cursor', 'connector', 'adjustment']);
 export type LayerKind = z.infer<typeof layerKindSchema>;
 
 export const mediaKindSchema = z.enum(['placeholder', 'image', 'gif', 'video']);
@@ -793,6 +793,29 @@ export const layerShadowSchema = z.union([
   }),
 ]);
 export type LayerShadow = z.infer<typeof layerShadowSchema>;
+
+/* Phase 6 (C2a): track mattes + adjustment layers (EffectCraft).
+   - `trackMatte` gates a layer's visibility through a same-beat source layer's
+     alpha/luma. Invalid source ids are ignored at render (plus a lint warn).
+   - `kind: 'adjustment'` layers paint nothing; their `adjustment` params grade
+     the composite of layers below them in z (full-frame snapshot). */
+export const trackMatteModeSchema = z.enum(['alpha', 'alphaInverted', 'luma', 'lumaInverted']);
+export type TrackMatteMode = z.infer<typeof trackMatteModeSchema>;
+
+export const trackMatteSchema = z.object({
+  sourceLayerId: z.string().min(1).max(120),
+  mode: trackMatteModeSchema.default('alpha'),
+});
+export type TrackMatte = z.infer<typeof trackMatteSchema>;
+
+export const adjustmentParamsSchema = z.object({
+  blurPx: z.number().min(0).max(20).default(0),
+  glow: z.number().min(0).max(1).default(0),
+  brightness: z.number().min(0).max(3).default(1),
+  contrast: z.number().min(0).max(3).default(1),
+  saturation: z.number().min(0).max(3).default(1),
+});
+export type AdjustmentParams = z.infer<typeof adjustmentParamsSchema>;
 
 /**
  * One sub-beat state. Numeric fields interpolate from the previous state over
@@ -1397,6 +1420,14 @@ export const stageLayerSchema = z.object({
     gravity: z.number().min(-1).max(1).default(0.25),
   }).optional(),
   blendMode: layerBlendModeSchema.default('normal'),
+  /* Phase 6 (C2a): optional track matte + matte-source visibility. Absent =
+     legacy rendering, byte-identical. `hideMatteSource` hides the source layer
+     from normal rendering when true (default false keeps it visible). */
+  trackMatte: trackMatteSchema.optional(),
+  hideMatteSource: z.boolean().default(false),
+  /* Phase 6 (C2a): only read when `kind === 'adjustment'`. Grades the
+     below-composite; absent = identity (no-op adjustment layer). */
+  adjustment: adjustmentParamsSchema.optional(),
   /* Milestone B (Phase 5 item 9): design-selection bounding-box & corner
      registration marks. `none` (default) preserves legacy output. */
   frameDecoration: z.enum(['none', 'selectionHandles', 'cornerRegistrationDots', 'crosshairTicks']).default('none'),

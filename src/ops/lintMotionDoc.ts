@@ -159,6 +159,20 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
         penalty += 5;
       }
     }
+    // Phase 6 (C2a): track-matte source validation. Invalid sources render the
+    // content layer unmasked in both Stage and export.
+    for (const layer of beat.layers) {
+      if (!layer.trackMatte) continue;
+      const sourceId = layer.trackMatte.sourceLayerId;
+      const source = beat.layers.find((candidate) => candidate.id === sourceId);
+      if (!source || source.id === layer.id) {
+        checks.push({ id: `track-matte-${layer.id}`, severity: 'warn', category: 'spatial', beatId: beat.id, message: `Beat "${beat.displayName || beat.id}": "${layer.name || layer.id}" points at missing track-matte source "${sourceId ?? ''}"; matte ignored, layer renders unmasked.` });
+        penalty += 5;
+      } else if (source.kind === 'model3d') {
+        checks.push({ id: `track-matte-${layer.id}`, severity: 'warn', category: 'spatial', beatId: beat.id, message: `Beat "${beat.displayName || beat.id}": track-matte source "${source.name || source.id}" is 3D; matte ignored, layer renders unmasked.` });
+        penalty += 5;
+      }
+    }
   }
   const palette = resolveAccessibleStagePalette(doc);
   if (palette.primaryContrast < 4.5 || palette.accentContrast < 4.5) { checks.push({ id: 'stage-wcag', severity: 'warn', category: 'contrast', message: `Theme WCAG contrast warning (${palette.primaryContrast}:1 primary, ${palette.accentContrast}:1 accent). Inspect actual artwork and custom paints separately.` }); penalty += 10; }
@@ -237,7 +251,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
     if (beat.durationSec + 0.05 < floor) { checks.push({ id: `read-${beat.id}`, severity: 'warn', category: 'readTime', beatId: beat.id, message: `Beat ${index + 1}: ${beat.durationSec.toFixed(1)}s is below the estimated ${floor.toFixed(1)}s reading floor. Timing was not changed.` }); penalty += 7; }
     const audit = auditBeatSafeZone({ ...beat, layers: beat.layers.filter((layer) => layer.opacity > 0.005 && layer.layerRole !== 'background') }, doc.format.aspectRatio, index);
     for (const issue of audit.violations) { checks.push({ id: `safe-${issue.layerId}`, severity: 'warn', category: 'spatial', beatId: beat.id, message: `Beat ${index + 1}: "${issue.layerName}" exceeds the safe zone (${issue.reasons.join(', ')}).` }); penalty += 4; }
-    const layers = beat.layers.filter((layer) => layer.opacity > 0.005 && layer.kind !== 'shape' && layer.layerRole !== 'background');
+    const layers = beat.layers.filter((layer) => layer.opacity > 0.005 && layer.kind !== 'shape' && layer.kind !== 'adjustment' && layer.layerRole !== 'background' && !(layer.hideMatteSource && beat.layers.some((s) => s.trackMatte?.sourceLayerId === layer.id)));
     for (let a = 0; a < layers.length; a++) for (let b = a + 1; b < layers.length; b++) {
       const first = layers[a]; const second = layers[b];
       if (first.groupId && first.groupId === second.groupId) continue;
@@ -279,7 +293,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
 
     // 3. Motion-Salad Detector: flag beats mixing >= 4 distinct conflicting entrance families on simultaneous layers.
     const activeAnimLayers = beat.layers.filter(
-      (layer) => layer.opacity > 0.005 && layer.layerRole !== 'background' && entranceFamily(layer.entrance) !== null
+      (layer) => layer.opacity > 0.005 && layer.kind !== 'adjustment' && layer.layerRole !== 'background' && entranceFamily(layer.entrance) !== null
     );
     if (activeAnimLayers.length >= 4) {
       let saladFamilies: Set<string> | null = null;
