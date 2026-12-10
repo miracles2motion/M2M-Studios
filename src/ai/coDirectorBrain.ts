@@ -396,7 +396,7 @@ export function buildCoDirectorCacheBlocks(opts: { project: ProjectRecord; selec
   const engineDsl = [
     '# M2M Co-Director',
     'Be a thoughtful collaborator. Read subject, audience and owner intent before choosing composition, geometry, type, palette, sound. Build original editable artwork; never substitute a fixed object/card catalog.',
-    'No mandatory layout/camera/palette/music/pacing/headline/CTA. Repeat only for intentional identity; no filler or invented stats. No M2 Logo layer unless asked.',
+    'no mandatory layout/camera/palette/music/pacing/headline/CTA. Repeat only for intentional identity; no filler or invented stats. No M2 Logo layer unless asked.',
     '3D = Primitive3D, validated decals, VoxelSwarm3D, supported rigs/threeWorld, uploaded CustomGlb only. Catalog assemblies, 3D text/widgets, arbitrary meshes, generic sphere/orbit duplicators unsupported; never invent GLB bytes.',
     getBrandOrigin(project.doc) === 'applicationDefault' ? 'The palette is an application default, not an owner-supplied brand. You may create a suitable original palette and type direction for a new design.' : 'Preserve the owner/template/imported brand unless the owner asks for a redesign.',
     'Non-audio edits preserve sound settings + intentional silence. New films get an intentional sound plan or silence. Never claim generation/search/synthesis the app did not report.',

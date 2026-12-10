@@ -378,9 +378,9 @@ Includes all 8 core Taste Skills **plus** the 3 signature high-demand archetype 
 
 ---
 
-### Milestone Release C — Advanced Vector Artistry, Track Mattes, Cinema Film Looks, Multi-Format Export & Offline PWA
-
-#### Phase 6 — Advanced Vector Artistry (*VectorCraft* + *Graphite* + *FigCraft*) & Compositing Layers (*EffectCraft*)
+### Milestone Release C — Advanced Vector Artistry, Track Mattes, Cinema Film Looks, Multi-Format Export & Offline PWA *(SHIPPED · `v0.10.08`-`v0.10.17`)*
+> **Status (2026-12-10): Milestone C complete.** Phase 6 shipped as C1a liveBlend/copyToPoints `v0.10.08`, C1b envelopeWarp/tapers/conic/appearance `v0.10.09`, C2a track mattes + adjustment layers `v0.10.10`, C2b procedural PBR materials `v0.10.11`; Phase 7 as C3 film looks `v0.10.12`, C4a GIF + alpha WebM `v0.10.13`, C4b Lottie export `v0.10.14`, C5a offline PWA `v0.10.15`, C5b flagship showcases `v0.10.16`; finalized `v0.10.17`. Verification gate: full suite 1,358 passed / 13 failed (12 identical on pre-C baseline, 1 creativitySafety phrase regression fixed in finalize), production vite build + PWA service worker verified, motion-QA 100/100 on all 3 showcases. Playwright browser + WebM/GIF manual parity spot-checks remain owner-side confirmation.
+istry (*VectorCraft* + *Graphite* + *FigCraft*) & Compositing Layers (*EffectCraft*)
 - **Advanced Vector Modifiers & Stylized Vector Artistry (`src/vector/vectorModifiers.ts`, `vectorRendering.ts`, `videoExportEngine.ts`):**
   - **`liveBlend` & `copyToPoints` inside `vectorModifiers[]`:** Smooth spline-ribbon blending (`steps: 4..80`) interpolating geometry + OKLab color between key paths, plus scattering ticks/arrows/shapes with tangent alignment along any curve or grid (dirty-hash cached).
   - **`envelopeWarp` (`arc`, `flag`, `wave`, `perspectiveQuad`), Variable-Width Tapered Strokes (`taperBoth`, `taperEnd`, `calligraphy`), Conic Gradients & Squircles (`cornerSmoothing: 0..1`):** Full Stage SVG + Canvas2D export parity, plus multi-fill/multi-stroke appearance stacks with live `outerGlow` / `innerShadow`.
