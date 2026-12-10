@@ -18,6 +18,16 @@ import '@fontsource/ibm-plex-sans/700.css';
 import { App } from './App';
 import './design/shell.css';
 
+// Milestone C Slice C5a — offline-first PWA: register the service worker in
+// production only. registerType is 'autoUpdate' (see src/pwa/pwaConfig.ts), so
+// no "new version available" UI is needed: the SW refreshes on navigation and
+// project state stays local-first (IndexedDB) regardless.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void import('virtual:pwa-register').then(({ registerSW }) => {
+    registerSW({ immediate: true });
+  });
+}
+
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
     <App />

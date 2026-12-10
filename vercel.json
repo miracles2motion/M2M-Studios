@@ -49,7 +49,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|fonts/|brands/|sounds/|docs/|favicon\\.png|llms\\.txt|llms-full\\.txt|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/((?!api/|assets/|fonts/|brands/|sounds/|docs/|sw\\.js|manifest\\.webmanifest|workbox-.*|favicon\\.png|llms.*\\.txt|robots\\.txt|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ]

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
-// @ts-expect-error — plain ESM Vercel serverless handler shared with dev server
+import { VitePWA } from 'vite-plugin-pwa';
+import { pwaOptions } from './src/pwa/pwaConfig';// @ts-expect-error — plain ESM Vercel serverless handler shared with dev server
 import handleAiProxy from './api/ai/[...path].js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -84,7 +85,42 @@ function m2mSndSpritesPlugin(): Plugin {
 const versionInfo = resolveBuildVersionInfo();
 
 export default defineConfig({
-  plugins: [react(), m2mLocalAiProxyPlugin(), m2mSndSpritesPlugin()],
+  plugins: [
+    react(),
+    m2mLocalAiProxyPlugin(),
+    m2mSndSpritesPlugin(),
+    VitePWA({
+      registerType: pwaOptions.registerType,
+      injectRegister: pwaOptions.injectRegister,
+      manifest: { ...pwaOptions.manifest },
+      workbox: {
+        // Build assets are precached by default (generateSW).
+        navigateFallback: pwaOptions.workbox.navigateFallback,
+        navigateFallbackDenylist: pwaOptions.workbox.navigateFallbackDenylist.map(
+          (source) => new RegExp(source),
+        ),
+        // ~5MB spark-splats chunk must precache for offline use (default 2MiB).
+        maximumFileSizeToCacheInBytes:
+          pwaOptions.workbox.maximumFileSizeToCacheInBytes,
+        runtimeCaching: pwaOptions.workbox.runtimeCaching.map((rule) => ({
+          urlPattern: new RegExp(rule.urlPattern),
+          handler: rule.handler,
+          options:
+            rule.handler === 'NetworkOnly'
+              ? undefined
+              : {
+                  cacheName:
+                    rule.handler === 'NetworkFirst' ? 'm2m-guide' : 'm2m-static',
+                  ...(rule.handler === 'NetworkFirst'
+                    ? { networkTimeoutSeconds: 4 }
+                    : {}),
+                  expiration: { maxEntries: 64, maxAgeSeconds: 30 * 24 * 3600 },
+                },
+        })),
+      },
+      includeAssets: pwaOptions.includeAssets,
+    }),
+  ],
   define: {
     __M2M_RAW_VERSION__: JSON.stringify(versionInfo.rawVersion),
     __M2M_GIT_SHA__: JSON.stringify(versionInfo.gitSha),
