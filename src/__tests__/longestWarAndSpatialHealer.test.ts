@@ -148,7 +148,8 @@ describe('Milestone 5.3 — "The Longest War in Human History" Starter Template 
     expect(stageLayerSchema.parse({ id: 'owner-glb', kind: 'model3d', assembly3d: 'CustomGlb' }).assembly3d).toBe('CustomGlb');
     expect(stageLayerSchema.parse({ id: 'primitive', kind: 'model3d', assembly3d: 'Primitive3D' }).assembly3d).toBe('Primitive3D');
     expect(stageLayerSchema.parse({ id: 'swarm', kind: 'model3d', assembly3d: 'VoxelSwarm3D' }).assembly3d).toBe('VoxelSwarm3D');
-    // Only the owner-approved alien-3d test templates may use model3d layers; every other template stays 2D.
-    expect(STARTER_TEMPLATES.filter((template) => !template.id.startsWith('alien-3d-')).every((template) => template.doc.beats.every((beat) => beat.layers.every((layer) => layer.kind !== 'model3d')))).toBe(true);
+    // Only the owner-approved alien-3d test templates and the Milestone C5b
+    // hybrid-cinema flagship may use model3d layers; every other template stays 2D.
+    expect(STARTER_TEMPLATES.filter((template) => !template.id.startsWith('alien-3d-') && template.id !== 'showcase-hybrid-glass-sheet').every((template) => template.doc.beats.every((beat) => beat.layers.every((layer) => layer.kind !== 'model3d')))).toBe(true);
   });
 });

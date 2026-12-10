@@ -9,6 +9,7 @@ import { isRetiredAsset } from '../ops/creationPolicy';
 import { ALIEN_3D_TEMPLATES } from './alien3dTemplates';
 import { NEXT_GEN_SHOWCASE_TEMPLATES } from './nextGenShowcaseTemplates';
 import { createSingularityShowcaseTemplate } from './singularityShowcaseTemplate';
+import { PHASE7_SHOWCASE_TEMPLATES } from './phase7ShowcaseTemplates';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
   return fitDocToSafeZone(motionDocSchema.parse(raw), {
@@ -2603,7 +2604,7 @@ const CURATED_STARTER_TEMPLATES: StarterTemplate[] = [
  * Registry: curated films and labs, then the Alien-3D test fixtures and the next-gen showcase templates.
  * The gallery (GALLERY_TEMPLATES) filters this list, so every entry here is shown to owners.
  */
-export const STARTER_TEMPLATES: StarterTemplate[] = [...CURATED_STARTER_TEMPLATES, ...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES];
+export const STARTER_TEMPLATES: StarterTemplate[] = [...CURATED_STARTER_TEMPLATES, ...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES, ...PHASE7_SHOWCASE_TEMPLATES];
 
 /**
  * Test fixtures (Alien-3D and the next-gen showcase): they show capabilities, not finished six-beat films.

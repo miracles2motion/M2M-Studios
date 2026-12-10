@@ -43,8 +43,9 @@ describe('3D backgrounds, user-uploaded GLBs, and studio lighting', () => {
     expect(uploaded.assembly3d).toBe('CustomGlb');
     expect(() => stageLayerSchema.parse({ id: 'retired', kind: 'model3d', assembly3d: 'Vault3DSafe' })).toThrow();
     expect(buildUploadedGlbGroup(undefined).children).toHaveLength(0);
-    // Only the owner-approved alien-3d test templates may use model3d layers; every other template stays 2D.
-    expect(STARTER_TEMPLATES.filter((template) => !template.id.startsWith('alien-3d-')).every((template) => template.doc.beats.every((beat) => beat.layers.every((layer) => layer.kind !== 'model3d')))).toBe(true);
+    // Only the owner-approved alien-3d test templates and the Milestone C5b
+    // hybrid-cinema flagship may use model3d layers; every other template stays 2D.
+    expect(STARTER_TEMPLATES.filter((template) => !template.id.startsWith('alien-3d-') && template.id !== 'showcase-hybrid-glass-sheet').every((template) => template.doc.beats.every((beat) => beat.layers.every((layer) => layer.kind !== 'model3d')))).toBe(true);
   });
 
   it('builds and animates all GPU-instanced Three.js background worlds', () => {
