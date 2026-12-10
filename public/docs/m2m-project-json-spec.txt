@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.11** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.12** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -78,7 +78,7 @@ Companion files:
 - `stageMood`: `warmPaper` `alabasterGrid` `obsidianInk` `editorialIvory` `mineralSlate` `brandWash` `studioCyclorama` `studioCycloramaWhite` `studioCycloramaDark` `midnightNavy` `emeraldNocturne` `espressoVelvet` `cyberViolet` `crimsonNoir`
 - `lightingRig`: `softboxCyclorama` (default) · `macroKeyLight` · `neonEdge` (strong accent rim on a dark stage, low fill) · `flatCatalog` (even fill, soft key, no rim). Stage and export use the same numbers.
 - Extras: `textZoneClearMask` bool (keep the reading zone clear of ground detail), `counterLightTone`: `sand` `sky` `sage` `brand` `none`, `floorReflection` bool, `flatSilhouetteMode` bool + `silhouetteFlashAtPct` 0–1 (a silhouette flash moment).
-- `postFx` (optional): `{ vignette 0–1, grain 0–1, bloom 0–1, ssao 0–1 }`, all default 0. `vignette` and `grain` are a radial vignette and seeded film grain over the finished frame. `bloom` is a soft glow over the frame (blurred copy, screen-blended, drawn under the vignette and grain). `ssao` is screen-space ambient occlusion on the 3D foreground only; it has no effect on 2D films. Stage and export read the same plan values.
+- `postFx` (optional): `{ vignette 0–1, grain 0–1, bloom 0–1, ssao 0–1 }`, all default 0, plus Phase 7 optical fields (all optional): `filmLook` (`neutral` default = identity, `kodak2383Warm`, `fujiEternaSoft`, `bleachBypass`, `cyberHalation`), `halation` 0–1 (default 0, warm highlight fringe), `chromaticAberration` 0–1 (default 0, radial channel shift), `temperature`/`tint` -1–1 (default 0), `contrast` 0–2 (default 1), `overlayFx` (`none` default, `caustics`, `warmLightLeak`, `subtleScanlines`; seeded, time-animated, no wall-clock). `vignette` and `grain` are a radial vignette and seeded film grain over the finished frame. `bloom` is a soft glow over the frame (blurred copy, screen-blended, drawn under the vignette and grain). `ssao` is screen-space ambient occlusion on the 3D foreground only; it has no effect on 2D films. Stage and export read the same plan values; the film grade shares exact pixel math, while the Stage grade/halation CSS and the CA edge-fringe canvas are documented approximations of the export reference.
 - `splatBackground` (optional): a procedural Gaussian splat cloud behind the foreground, drawn with Spark. `{ count 200–20000 (default 4000), seed 0–999999 (default 7), spread 2–12 (default 6), opacity 0–1 (default 0.6) }`. The cloud is generated from the seed, with no file or URL load. It draws in any background family, and Stage and export build it from the same specs.
 
 ### 1.3 `typography`

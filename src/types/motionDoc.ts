@@ -1934,7 +1934,7 @@ export const motionDocSchema = z.object({
         spread: z.number().min(2).max(12).default(6),
         opacity: z.number().min(0).max(1).default(0.6),
       }).optional(),
-      postFx: z.object({ vignette: z.number().min(0).max(1).default(0), grain: z.number().min(0).max(1).default(0), bloom: z.number().min(0).max(1).default(0), ssao: z.number().min(0).max(1).default(0) }).optional(),
+      postFx: z.object({ vignette: z.number().min(0).max(1).default(0), grain: z.number().min(0).max(1).default(0), bloom: z.number().min(0).max(1).default(0), ssao: z.number().min(0).max(1).default(0), filmLook: z.enum(['neutral', 'kodak2383Warm', 'fujiEternaSoft', 'bleachBypass', 'cyberHalation']).optional(), halation: z.number().min(0).max(1).optional(), chromaticAberration: z.number().min(0).max(1).optional(), temperature: z.number().min(-1).max(1).optional(), tint: z.number().min(-1).max(1).optional(), contrast: z.number().min(0).max(2).optional(), overlayFx: z.enum(['none', 'caustics', 'warmLightLeak', 'subtleScanlines']).optional() }).optional(),
       textZoneClearMask: z.boolean().default(true),
       counterLightTone: z.enum(['sand', 'sky', 'sage', 'brand', 'none']).default('brand'),
       floorReflection: z.boolean().default(false),

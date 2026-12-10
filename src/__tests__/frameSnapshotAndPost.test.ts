@@ -59,8 +59,8 @@ describe('film camera and post effects (schema)', () => {
   });
 
   it('clamps post settings and defaults to off', () => {
-    expect(resolvePostFx(undefined)).toEqual({ vignette: 0, grain: 0, bloom: 0 });
-    expect(resolvePostFx({ vignette: 5, grain: -1 })).toEqual({ vignette: 1, grain: 0, bloom: 0 });
+    expect(resolvePostFx(undefined)).toEqual({ vignette: 0, grain: 0, bloom: 0, filmLook: 'neutral', halation: 0, chromaticAberration: 0, temperature: 0, tint: 0, contrast: 1, overlayFx: 'none' });
+    expect(resolvePostFx({ vignette: 5, grain: -1 })).toEqual({ vignette: 1, grain: 0, bloom: 0, filmLook: 'neutral', halation: 0, chromaticAberration: 0, temperature: 0, tint: 0, contrast: 1, overlayFx: 'none' });
   });
 
   it('builds the same grain tile bytes every time and scales alpha within its bound', () => {
