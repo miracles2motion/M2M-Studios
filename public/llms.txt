@@ -1,6 +1,6 @@
 # M2M Studio
 
-> **Guide version: v0.10.25** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.28** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > M2M Studio is a browser-based, cinema-grade motion graphics and explainer film studio at https://m2m-studios.vercel.app. A film is a structured JSON document (a "MotionDoc") of beats and animated layers. Any AI assistant can author a complete film as ONE JSON file, which the human imports via Projects → Import JSON and can then play, edit and export to MP4. To create a film: read the core guide (small, start there), imitate the sample project, run the self-check list, and return a single raw MotionDoc JSON object (no export envelope, no markdown fences inside the file). AI-facing links below use plain-text .txt first; .md sources and .html pages remain published as mirrors. If the AI cannot read a link, the human can upload llms-full.txt. The Guide version is printed in each text guide; /version.json is only an optional version/hash manifest, not a source needed to build a film.
 
