@@ -37,7 +37,7 @@ describe('foliageSSS preset', () => {
 
   it('the patch adds the uniforms and the backlight term, and throws if a chunk is missing', () => {
     const out = patchFoliageFragment('#include <common>\n#include <emissivemap_fragment>\n');
-    for (const u of ['uBackDir', 'uBackStrength', 'uBackTint', 'totalEmissiveRadiance', 'looking', 'facingAway']) expect(out).toContain(u);
+    for (const u of ['uBackDir', 'uBackStrength', 'uBackTint', 'totalEmissiveRadiance', 'looking', 'wrapAway']) expect(out).toContain(u);
     expect(() => patchFoliageFragment('#include <common>')).toThrow(/emissivemap_fragment/);
   });
 

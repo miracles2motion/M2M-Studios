@@ -78,10 +78,10 @@
           "kind": "text",
           "text": "city.night",
           "textRole": "title",
-          "x": 50,
+          "x": 30,
           "y": 16,
-          "widthPct": 84,
-          "align": "center",
+          "widthPct": 44,
+          "align": "left",
           "fontSizeMu": 4.6
         },
         {
@@ -164,10 +164,10 @@
           "kind": "text",
           "text": "alpine.dusk",
           "textRole": "title",
-          "x": 50,
+          "x": 30,
           "y": 16,
-          "widthPct": 84,
-          "align": "center",
+          "widthPct": 44,
+          "align": "left",
           "fontSizeMu": 4.6
         },
         {
@@ -250,10 +250,10 @@
           "kind": "text",
           "text": "space.nebula",
           "textRole": "title",
-          "x": 50,
+          "x": 30,
           "y": 16,
-          "widthPct": 84,
-          "align": "center",
+          "widthPct": 44,
+          "align": "left",
           "fontSizeMu": 4.6
         },
         {
