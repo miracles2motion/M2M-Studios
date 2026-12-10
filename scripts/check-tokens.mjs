@@ -72,12 +72,21 @@ function walk(dir) {
   return out;
 }
 
+// Data-file exemption: GOLD_EXAMPLES in motionStageLibrary are authoring
+// TRANSACTION STRINGS (example layer paints), not Studio chrome. Their hex
+// values are document content, validated by aiQualityFixes1and2 tests.
+const DATA_HEX_EXEMPT_FILES = new Set([join('src', 'openui', 'motionStageLibrary.ts')]);
+
 for (const relDir of GUARDED_DIRS) {
   for (const file of walk(join(ROOT, relDir))) {
     if (file.endsWith('.test.ts') || file.endsWith('.test.tsx')) continue;
     const text = readFileSync(file, 'utf8');
     const lines = text.split('\n');
+    let inGoldExamples = false;
     lines.forEach((line, idx) => {
+      if (inGoldExamples && line.includes('];')) inGoldExamples = false;
+      if (line.includes('export const GOLD_EXAMPLES')) inGoldExamples = true;
+      if (inGoldExamples) return;
       const hexMatches = line.match(HEX_RE);
       const fnMatches = line.match(FUNC_COLOR_RE);
       if (hexMatches || fnMatches) {

@@ -1145,19 +1145,17 @@ export const ComponentPalette: React.FC = () => {
 
       {slotPrompt && (
         <div
+          className="m2m-modal-backdrop"
           role="dialog"
           aria-label={`Fill slots for ${slotPrompt.recipe.name}`}
-          style={{
-            position: 'fixed', inset: 0, zIndex: 1200,
-            background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}
+          style={{ zIndex: 1200 }}
           onClick={() => setSlotPrompt(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: 'min(420px, 92vw)', background: 'var(--m2m-panel, #16181d)', border: '1px solid var(--m2m-border, #2b2f3a)',
-              borderRadius: 14, padding: 16, display: 'flex', flexDirection: 'column', gap: 10, color: 'var(--m2m-text, #e7e9ee)',
+              width: 'min(420px, 92vw)', background: 'var(--m2m-sunk)', border: '1px solid var(--m2m-border-subtle)',
+              borderRadius: 14, padding: 16, display: 'flex', flexDirection: 'column', gap: 10, color: 'var(--m2m-text-primary)',
             }}
           >
             <strong style={{ fontSize: 13 }}>Fill text for “{slotPrompt.recipe.name}”</strong>
@@ -1173,7 +1171,7 @@ export const ComponentPalette: React.FC = () => {
                     setSlotPrompt((p) => (p ? { ...p, values: { ...p.values, [slot]: e.target.value } } : p))
                   }
                   style={{
-                    background: 'var(--m2m-input, #0f1115)', border: '1px solid var(--m2m-border, #2b2f3a)',
+                    background: 'var(--m2m-sunk)', border: '1px solid var(--m2m-border-subtle)',
                     borderRadius: 8, padding: '7px 9px', fontSize: 12, color: 'inherit', outline: 'none',
                   }}
                   autoFocus={slot === slotPrompt.slots[0]}
@@ -1187,7 +1185,7 @@ export const ComponentPalette: React.FC = () => {
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ background: 'var(--m2m-accent, #6d5efc)', color: '#fff', border: 'none' }}
+                style={{ background: 'var(--m2m-brand)', color: 'var(--m2m-text-on-brand)', border: 'none' }}
                 onClick={confirmSlotPrompt}
               >
                 Add to stage
