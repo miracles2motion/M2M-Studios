@@ -31,9 +31,10 @@ import {
   type VideoExportProgress,
 } from '../export/videoExportEngine';
 import { exportAnimatedGif } from '../export/gifExport';
+import { exportDocToLottie, downloadLottieJson, type LottieDiagnostic } from '../export/lottieExport';
 import { exportTransparentWebm } from '../export/webmExport';
 
-type DeliverableFormatChoice = VideoExportFormat | 'gif' | 'slides_png' | 'storyboard_png';
+type DeliverableFormatChoice = VideoExportFormat | 'gif' | 'lottie' | 'slides_png' | 'storyboard_png';
 import { useStudioStore } from '../store/studioStore';
 import {
   resolutionTierSchema,
@@ -63,6 +64,11 @@ export const ExportFlightModal: React.FC = () => {
   const [slideDeliveryMode, setSlideDeliveryMode] = useState<'zip' | 'individual'>('zip');
   const [storyboardDensity, setStoryboardDensity] = useState<StoryboardDensity>('3-frame');
   const [lastSlides, setLastSlides] = useState<BeatSlideItem[]>([]);
+  const [lastLottie, setLastLottie] = useState<{
+    filename: string;
+    diagnostics: LottieDiagnostic[];
+    approximations: string[];
+  } | null>(null);
   const [isRendering, setIsRendering] = useState(false);
   const [progress, setProgress] = useState<VideoExportProgress | null>(null);
   const [lastOutcome, setLastOutcome] = useState<VideoExportOutcome | null>(null);
@@ -127,6 +133,7 @@ export const ExportFlightModal: React.FC = () => {
     setIsRendering(true);
     setLastOutcome(null);
     setLastSlides([]);
+    setLastLottie(null);
     if (previewObjectUrl) {
       URL.revokeObjectURL(previewObjectUrl);
       setPreviewObjectUrl(null);
@@ -294,6 +301,78 @@ export const ExportFlightModal: React.FC = () => {
             fps: doc.format.fps,
             durationMs: 0,
             warnings: [err instanceof Error ? err.message : 'GIF export failed.'],
+          },
+        });
+      } finally {
+        abortRef.current = null;
+        setIsRendering(false);
+      }
+      return;
+    }
+
+    if (exportFormat === 'lottie') {
+      try {
+        const lottieRes = exportDocToLottie(doc, { resolutionTier: exportTier });
+        const json = JSON.stringify(lottieRes.lottie, null, 2);
+        downloadLottieJson(lottieRes.filename, lottieRes.lottie);
+        setLastLottie({
+          filename: lottieRes.filename,
+          diagnostics: lottieRes.diagnostics,
+          approximations: lottieRes.approximations,
+        });
+        const lottieOutcome = {
+          ok: true as const,
+          filename: lottieRes.filename,
+          mimeType: 'application/json',
+          blob: new Blob([json], { type: 'application/json' }),
+          durationSec: totalSec,
+          width: dims.width,
+          height: dims.height,
+          fps: doc.format.fps,
+          totalFrames,
+          elapsedMs: 0,
+          encoderLabel: `Lottie 2D subset (${lottieRes.diagnostics.length} preflight notes)`,
+          diagnostic: {
+            at: Date.now(),
+            kind: 'transition_contact_sheet' as const,
+            resolution: `${dims.width}x${dims.height}`,
+            fps: doc.format.fps,
+            durationMs: 0,
+            warnings: [
+              ...(lottieRes.diagnostics.length === 0
+                ? ['All layers translated; no preflight notes.']
+                : [`${lottieRes.diagnostics.length} layer(s) need review (see preflight list below).`]),
+              ...lottieRes.approximations,
+            ],
+          },
+        };
+        setLastOutcome(lottieOutcome);
+        recordRenderDiagnostic(lottieOutcome.diagnostic);
+        recordUIEvent('export_lottie_json', {
+          resolutionTier: exportTier,
+          diagnostics: lottieRes.diagnostics.length,
+        });
+      } catch (err) {
+        setLastOutcome({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Lottie export failed.',
+          filename: '',
+          mimeType: 'application/json',
+          blob: null,
+          durationSec: totalSec,
+          width: dims.width,
+          height: dims.height,
+          fps: doc.format.fps,
+          totalFrames,
+          elapsedMs: 0,
+          encoderLabel: 'Lottie Export',
+          diagnostic: {
+            at: Date.now(),
+            kind: 'transition_contact_sheet',
+            resolution: `${dims.width}x${dims.height}`,
+            fps: doc.format.fps,
+            durationMs: 0,
+            warnings: [err instanceof Error ? err.message : 'Lottie export failed.'],
           },
         });
       } finally {
@@ -490,6 +569,7 @@ export const ExportFlightModal: React.FC = () => {
                     <option value="mp4">.mp4 Video (H.264 + Audio)</option>
                     <option value="webm">.webm Video (Universal)</option>
                     <option value="gif">.gif Animated Loop (256 colors)</option>
+                    <option value="lottie">.json Lottie 2D Subset (AE-ready + preflight notes)</option>
                     <option value="slides_png">
                       {doc.beats.length === 1
                         ? '.png Slide Image (1 Beat = 1 PNG)'
@@ -575,7 +655,7 @@ export const ExportFlightModal: React.FC = () => {
                 </div>
               )}
 
-              {exportFormat !== 'wav' && exportFormat !== 'gif' && exportFormat !== 'slides_png' && exportFormat !== 'storyboard_png' && (
+              {exportFormat !== 'wav' && exportFormat !== 'gif' && exportFormat !== 'lottie' && exportFormat !== 'slides_png' && exportFormat !== 'storyboard_png' && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px', marginTop: '8px', alignItems: 'end' }}>
                   <div>
                     <label className="m2m-label">180° Shutter Motion Blur</label>
@@ -636,6 +716,11 @@ export const ExportFlightModal: React.FC = () => {
               {exportFormat === 'gif' && (
                 <div style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', marginTop: '8px' }}>
                   Silent looping GIF · capped at 15fps and 480px for small files.
+                </div>
+              )}
+              {exportFormat === 'lottie' && (
+                <div style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', marginTop: '8px' }}>
+                  2D shape/text/transform subset as AE-ready JSON · 3D, mattes &amp; FX surface as preflight notes below.
                 </div>
               )}
             </div>
@@ -713,6 +798,22 @@ export const ExportFlightModal: React.FC = () => {
                         {lastOutcome.diagnostic.warnings.map((w, idx) => (
                           <span key={idx}>⚠ {w}</span>
                         ))}
+                      </div>
+                    )}
+                    {exportFormat === 'lottie' && lastLottie && lastLottie.diagnostics.length > 0 && (
+                      <div style={{ fontSize: '10.5px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <strong style={{ color: 'var(--m2m-text-primary)' }}>
+                          Preflight diagnostics ({lastLottie.diagnostics.length})
+                        </strong>
+                        <div className="m2m-scroll" style={{ maxHeight: '120px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                          {lastLottie.diagnostics.map((d) => (
+                            <div key={`${d.beatId ?? 'film'}-${d.layerId}`} style={{ color: 'var(--m2m-text-secondary)' }}>
+                              <span className="m2m-mono" style={{ color: 'var(--m2m-warn)' }}>{d.layerName}</span>
+                              {d.beatId ? <span className="m2m-mono"> · {d.beatId}</span> : null}
+                              <span> — {d.reason}</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                     {previewObjectUrl && lastOutcome.mimeType.startsWith('video/') && (
@@ -799,6 +900,8 @@ export const ExportFlightModal: React.FC = () => {
                       ? '.webm'
                       : exportFormat === 'gif'
                       ? 'Loop .gif'
+                      : exportFormat === 'lottie'
+                      ? 'Lottie .json'
                       : exportFormat === 'slides_png'
                       ? doc.beats.length === 1
                         ? 'Slide .png'
