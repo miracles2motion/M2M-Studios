@@ -1553,6 +1553,89 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
 
                 {selectedLayer.kind === 'vector' && <VectorInspector layer={selectedLayer} />}
 
+                {(selectedLayer.kind === 'duplicator' || selectedLayer.kind === 'icon' || selectedLayer.kind === 'cursor' || selectedLayer.kind === 'connector') && (
+                  <div data-testid="primitive-layer-inspector" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <span className="m2m-label">PRIMITIVE · {selectedLayer.kind.toUpperCase()}</span>
+                    {selectedLayer.kind === 'icon' && (
+                      <div>
+                        <label className="m2m-label">Icon Slug (lucide:name, ticker:SYM, brand:Name)</label>
+                        <input className="m2m-input m2m-mono" value={selectedLayer.iconSlug ?? ''} placeholder="lucide:sparkles" onChange={(e) => updateSelectedLayer('Changed icon slug', { iconSlug: e.target.value || undefined })} />
+                      </div>
+                    )}
+                    {selectedLayer.kind === 'duplicator' && (
+                      <>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div>
+                            <label className="m2m-label">Distribution</label>
+                            <select className="m2m-select" value={selectedLayer.duplicatorDistribution ?? 'grid'} onChange={(e) => updateSelectedLayer('Changed duplicator distribution', { duplicatorDistribution: e.target.value as typeof selectedLayer.duplicatorDistribution })}>
+                              {(['grid', 'radial', 'sphere3D', 'orbitRing', 'masonryGrid', 'path'] as const).map((d) => <option key={d} value={d}>{d}</option>)}
+                            </select>
+                          </div>
+                          <div><label className="m2m-label">Columns</label><DraftNumberInput ariaLabel="Duplicator columns" min={1} max={12} step={1} value={selectedLayer.duplicatorColumns ?? 5} onCommit={(v) => updateSelectedLayer('Changed duplicator columns', { duplicatorColumns: Math.round(v) })} /></div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div><label className="m2m-label">Ring Radius (%)</label><DraftNumberInput ariaLabel="Duplicator radius" min={2} max={48} step={1} value={selectedLayer.duplicatorRadiusPct ?? 28} onCommit={(v) => updateSelectedLayer('Changed duplicator radius', { duplicatorRadiusPct: v })} /></div>
+                          <div><label className="m2m-label">Item Size (%)</label><DraftNumberInput ariaLabel="Duplicator item size" min={1} max={20} step={0.5} value={selectedLayer.duplicatorItemSizePct ?? 7} onCommit={(v) => updateSelectedLayer('Changed duplicator item size', { duplicatorItemSizePct: v })} /></div>
+                        </div>
+                        <div><label className="m2m-label">Orbit Speed (turns/s)</label><DraftNumberInput ariaLabel="Duplicator orbit speed" min={-2} max={2} step={0.05} value={selectedLayer.duplicatorOrbitSpeed ?? 0.3} onCommit={(v) => updateSelectedLayer('Changed duplicator orbit speed', { duplicatorOrbitSpeed: v })} /></div>
+                        <label className="m2m-check"><input type="checkbox" checked={selectedLayer.duplicatorDepthBlur ?? true} onChange={(e) => updateSelectedLayer('Toggled duplicator depth blur', { duplicatorDepthBlur: e.target.checked })} /> Depth blur (sphere3D)</label>
+                        {selectedLayer.duplicatorDistribution === 'path' && (
+                          <>
+                            <div>
+                              <label className="m2m-label">Path Layer (vector sibling)</label>
+                              <select className="m2m-select" value={selectedLayer.duplicatorPathLayerId ?? ''} onChange={(e) => updateSelectedLayer('Set duplicator path layer', { duplicatorPathLayerId: e.target.value || undefined })}>
+                                <option value="">(none — grid fallback)</option>
+                                {selectedBeat.layers.filter((l) => l.kind === 'vector' && l.id !== selectedLayer.id).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                              </select>
+                            </div>
+                            <label className="m2m-check"><input type="checkbox" checked={Boolean(selectedLayer.duplicatorPathLoop)} onChange={(e) => updateSelectedLayer('Toggled path loop', { duplicatorPathLoop: e.target.checked })} /> Loop positions around the path</label>
+                            <label className="m2m-check"><input type="checkbox" checked={Boolean(selectedLayer.duplicatorPathOrient)} onChange={(e) => updateSelectedLayer('Toggled path orient', { duplicatorPathOrient: e.target.checked })} /> Orient items to path tangent</label>
+                          </>
+                        )}
+                        <div>
+                          <label className="m2m-label">Items (one label per line, max 60)</label>
+                          <textarea className="m2m-textarea m2m-mono" rows={4} value={(selectedLayer.duplicatorItems ?? []).map((it) => it.label).join('\n')} onChange={(e) => updateSelectedLayer('Edited duplicator items', { duplicatorItems: e.target.value.split('\n').slice(0, 60).map((label) => ({ label })) })} />
+                        </div>
+                      </>
+                    )}
+                    {selectedLayer.kind === 'cursor' && (
+                      <>
+                        <div>
+                          <label className="m2m-label">Target Layer</label>
+                          <select className="m2m-select" value={selectedLayer.cursorTargetLayerId ?? ''} onChange={(e) => updateSelectedLayer('Set cursor target', { cursorTargetLayerId: e.target.value || undefined })}>
+                            <option value="">(none)</option>
+                            {selectedBeat.layers.filter((l) => l.id !== selectedLayer.id).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                          </select>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          <div><label className="m2m-label">Arrive (s)</label><DraftNumberInput ariaLabel="Cursor arrive seconds" min={0.1} max={30} step={0.1} value={selectedLayer.cursorArriveSec ?? 0.8} onCommit={(v) => updateSelectedLayer('Changed cursor arrive', { cursorArriveSec: v })} /></div>
+                          <label className="m2m-check"><input type="checkbox" checked={selectedLayer.cursorClick ?? true} onChange={(e) => updateSelectedLayer('Toggled cursor click', { cursorClick: e.target.checked })} /> Click ripple</label>
+                        </div>
+                      </>
+                    )}
+                    {selectedLayer.kind === 'connector' && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div>
+                          <label className="m2m-label">From Layer</label>
+                          <select className="m2m-select" value={selectedLayer.connectorFromLayerId ?? ''} onChange={(e) => updateSelectedLayer('Set connector from', { connectorFromLayerId: e.target.value || undefined })}>
+                            <option value="">(none)</option>
+                            {selectedBeat.layers.filter((l) => l.id !== selectedLayer.id).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="m2m-label">To Layer</label>
+                          <select className="m2m-select" value={selectedLayer.connectorToLayerId ?? ''} onChange={(e) => updateSelectedLayer('Set connector to', { connectorToLayerId: e.target.value || undefined })}>
+                            <option value="">(none)</option>
+                            {selectedBeat.layers.filter((l) => l.id !== selectedLayer.id).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                          </select>
+                        </div>
+                        <label className="m2m-check"><input type="checkbox" checked={selectedLayer.connectorPulse ?? true} onChange={(e) => updateSelectedLayer('Toggled connector pulse', { connectorPulse: e.target.checked })} /> Pulse</label>
+                        <div><label className="m2m-label">Width (px)</label><DraftNumberInput ariaLabel="Connector width" min={1} max={12} step={0.5} value={selectedLayer.connectorWidthPx ?? 3} onCommit={(v) => updateSelectedLayer('Changed connector width', { connectorWidthPx: v })} /></div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {selectedLayer.kind === 'logo' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <input
@@ -1682,7 +1765,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                         <div><label className="m2m-label">Formation Progress · {Math.round(selectedLayer.formationProgress * 100)}%</label><input aria-label="Formation progress" type="range" min={0} max={1} step={0.01} value={selectedLayer.formationProgress} onChange={(e) => updateSelectedLayer('Adjusted swarm formation progress', { formationProgress: Number(e.target.value) })} style={{ width: '100%' }} /></div>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>{[0, 1].map((index) => <div key={index}><label className="m2m-label">Palette {index + 1}</label><input aria-label={`Swarm palette ${index + 1}`} type="color" value={selectedLayer.particlePalette[index] ?? selectedLayer.particlePalette[0] ?? DEFAULT_VOXEL_PARTICLE_PALETTE[0]} onChange={(e) => { const particlePalette = [...selectedLayer.particlePalette]; particlePalette[index] = e.target.value; updateSelectedLayer('Changed swarm palette', { particlePalette }); }} style={{ width: '100%', height: '30px', border: 'none', borderRadius: '6px' }} /></div>)}</div>
                       </>}
-                      {proMode && selectedLayer.assembly3d === 'ShaderStage3D' && (
+                      {selectedLayer.assembly3d === 'ShaderStage3D' && (
                         <div data-testid="pro-shader-stage-section" style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}>
                           <span className="m2m-label">GLSL SHADER STAGE</span>
                           <div>

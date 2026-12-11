@@ -36,6 +36,7 @@ import {
 } from '../marketplace/tasteSkillsRegistry';
 import { useStudioStore } from '../store/studioStore';
 import { readUserGlb } from '../ops/creationPolicy';
+import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
   cardWidgetKindSchema,
@@ -479,13 +480,18 @@ export const ComponentPalette: React.FC = () => {
   };
 
   const handleAddWidget = (widgetKind: CardWidgetKind) => {
+    // Editable-by-default: seed the widget's own data model up front (same
+    // defaults the Inspector edits) instead of relying on renderer fallbacks,
+    // and land on Properties so every field is immediately tweakable.
     addLayerToSelectedBeat({
       kind: 'widget',
       name: widgetKind,
       widgetKind,
+      widgetData: getDefaultWidgetData(widgetKind),
       widthPct: 80,
       entrance: 'slideUp',
     });
+    setInspectorTab('properties');
   };
 
   const handleAddShape = (shapeKind: ShapeKind, label: string) => {
@@ -944,6 +950,34 @@ export const ComponentPalette: React.FC = () => {
             </button>
           ))}
         </div>
+      </div>
+
+      {/* 6. Custom blank canvases: fully editable starting points (no preset slop) */}
+      <div data-testid="palette-custom-section">
+        <span className="m2m-label">
+          <Plus size={11} style={{ verticalAlign: 'middle' }} /> CUSTOM · BLANK &amp; EDITABLE
+        </span>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginTop: '6px' }}>
+          <button type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: 'var(--m2m-font-md)' }} onClick={() => { addLayerToSelectedBeat({ kind: 'duplicator', name: 'Custom Duplicator', duplicatorDistribution: 'grid', duplicatorColumns: 3, duplicatorItems: [{ label: 'One' }, { label: 'Two' }, { label: 'Three' }], widthPct: 60, entrance: 'popSpring' }); setInspectorTab('properties'); }}>
+            <Plus size={12} /> Duplicator
+          </button>
+          <button type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: 'var(--m2m-font-md)' }} onClick={() => { addLayerToSelectedBeat({ kind: 'icon', name: 'Custom Icon', iconSlug: 'lucide:sparkles', widthPct: 18, entrance: 'popSpring' }); setInspectorTab('properties'); }}>
+            <Plus size={12} /> Icon
+          </button>
+          <button type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: 'var(--m2m-font-md)' }} onClick={() => { addLayerToSelectedBeat({ kind: 'cursor', name: 'Custom Cursor', widthPct: 6, entrance: 'none' }); setInspectorTab('properties'); }}>
+            <Plus size={12} /> Cursor
+          </button>
+          <button type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: 'var(--m2m-font-md)' }} onClick={() => { addLayerToSelectedBeat({ kind: 'connector', name: 'Custom Connector', widthPct: 40, connectorPulse: true, connectorWidthPx: 3, entrance: 'none' }); setInspectorTab('properties'); }}>
+            <Plus size={12} /> Connector
+          </button>
+          <button type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: 'var(--m2m-font-md)' }} onClick={() => { addLayerToSelectedBeat({ kind: 'model3d', name: 'Custom Shader Stage', assembly3d: 'ShaderStage3D', shaderPreset: 'liquidChrome', shaderIntensity: 1, shaderSpeed: 1, widthPct: 50, entrance: 'focusPull' }); setInspectorTab('properties'); }}>
+            <Plus size={12} /> Shader Stage
+          </button>
+          <button type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: 'var(--m2m-font-md)' }} onClick={() => { addLayerToSelectedBeat({ kind: 'model3d', name: 'Custom Group 3D', assembly3d: 'Group3D', widthPct: 48, entrance: 'popSpring', parts3d: [{ id: 'custom-part-1', kind: 'Pivot3D', position: [0, 0, 0], pivot: [0, 0, 0] }, { id: 'custom-part-2', parentPartId: 'custom-part-1', kind: 'Sheet3D', geometryPathData: 'M 0 0 L 70 15 L 60 75 L 0 40 Z' }] }); setInspectorTab('properties'); }}>
+            <Plus size={12} /> Group 3D Rig
+          </button>
+        </div>
+        <p className="m2m-vector-hint">Blank starting points with every field editable in Properties — distribution, items, targets, shader and rig parts included. Save any selection as a reusable component above.</p>
       </div>
 
       {/* 5. Active Beat Scene-Graph Layer Stack */}
