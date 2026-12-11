@@ -11,10 +11,10 @@ const NEW_IDS = [...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES].map((t) 
 const allLayers = (doc: MotionDoc) => doc.beats.flatMap((b) => b.layers);
 
 describe('next-gen showcase templates (registered, lint and safe-zone checked)', () => {
-  it('every new template is registered once, shown in the gallery, and creatable', () => {
+  it('every fixture template is registered once, creatable, and retired from the owner gallery', () => {
     for (const id of NEW_IDS) {
       expect(STARTER_TEMPLATES.filter((t) => t.id === id)).toHaveLength(1);
-      expect(GALLERY_TEMPLATES.some((t) => t.id === id)).toBe(true);
+      expect(GALLERY_TEMPLATES.some((t) => t.id === id)).toBe(false); // retired from owner gallery, registry-kept
       expect(createStarterProjectRecord(id).doc.templateId).toBe(id);
     }
   });

@@ -11,13 +11,13 @@ import { resolveLightingRig } from '../stage/three/sceneRig3d';
 const ALLOWED = new Set(['Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D']);
 
 describe('Alien-3D test templates', () => {
-  it('ships four templates in the gallery, one per aspect family', () => {
+  it('ships four templates in the registry, one per aspect family (owner-gallery retired)', () => {
     expect(ALIEN_3D_TEMPLATES.map((t) => t.id)).toEqual([
       'alien-3d-turned-form-16x9', 'alien-3d-cut-stack-9x16', 'alien-3d-settle-1x1', 'alien-3d-path-of-light-16x9',
     ]);
     for (const t of ALIEN_3D_TEMPLATES) {
       expect(STARTER_TEMPLATES.map((s) => s.id)).toContain(t.id);
-      expect(GALLERY_TEMPLATES.map((s) => s.id)).toContain(t.id);
+      expect(GALLERY_TEMPLATES.map((s) => s.id)).not.toContain(t.id); // retired from owner gallery (template retirement), registry-kept
     }
   });
 

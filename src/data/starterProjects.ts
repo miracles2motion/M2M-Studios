@@ -9,6 +9,7 @@ import { ALIEN_3D_TEMPLATES } from './alien3dTemplates';
 import { NEXT_GEN_SHOWCASE_TEMPLATES } from './nextGenShowcaseTemplates';
 import { createSingularityShowcaseTemplate } from './singularityShowcaseTemplate';
 import { PHASE7_SHOWCASE_TEMPLATES } from './phase7ShowcaseTemplates';
+import { AURORA_SHOWCASE_TEMPLATES } from './auroraShowcaseTemplates';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
   return motionDocSchema.parse(raw);
@@ -2599,7 +2600,7 @@ const CURATED_STARTER_TEMPLATES: StarterTemplate[] = [
  * Registry: curated films and labs, then the Alien-3D test fixtures and the next-gen showcase templates.
  * The gallery (GALLERY_TEMPLATES) filters this list, so every entry here is shown to owners.
  */
-export const STARTER_TEMPLATES: StarterTemplate[] = [...CURATED_STARTER_TEMPLATES, ...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES, ...PHASE7_SHOWCASE_TEMPLATES];
+export const STARTER_TEMPLATES: StarterTemplate[] = [...CURATED_STARTER_TEMPLATES, ...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES, ...PHASE7_SHOWCASE_TEMPLATES, ...AURORA_SHOWCASE_TEMPLATES];
 
 /**
  * Test fixtures (Alien-3D and the next-gen showcase): they show capabilities, not finished six-beat films.
@@ -2723,7 +2724,21 @@ export const AUTHORING_TEMPLATES = STARTER_TEMPLATES.filter((template) => !templ
  * Mascot Welcome template failed on open and the set was judged not good
  * enough to face owners.
  */
-const PRUNED_GALLERY_TEMPLATE_IDS = new Set(['phase4-workbench-lab', 'phase5-motion-systems-lab', 'phase55-continuity-lab', 'phase6-creative-lab', 'editorial-pacing-9x16']);
+/**
+ * Owner directive (template retirement): the majority of the old gallery is
+ * retired from owner view. Everything below stays in STARTER_TEMPLATES (tests,
+ * motion QA and existing projects referencing them keep working) but no longer
+ * faces owners in either gallery section. Survivors are the flagships that
+ * actually show engine power: singularity, longest-war (documentary depth),
+ * the three Phase-7 showcases, and the three Aurora showcases.
+ */
+const PRUNED_GALLERY_TEMPLATE_IDS = new Set([
+  'phase4-workbench-lab', 'phase5-motion-systems-lab', 'phase55-continuity-lab', 'phase6-creative-lab', 'editorial-pacing-9x16',
+  'saas-launch-16x9', 'tactile-clay-1x1', 'sdf-hardware-3d-9x16', 'swiss-metric-4x5',
+  ...ALIEN_3D_TEMPLATES.map((t) => t.id),
+  ...NEXT_GEN_SHOWCASE_TEMPLATES.map((t) => t.id),
+  'm2-vector-signal-story-16x9', 'm2-vector-written-alive-9x16', 'm2-vector-data-orbit-1x1',
+]);
 export const GALLERY_TEMPLATES = AUTHORING_TEMPLATES.filter((template) => !PRUNED_GALLERY_TEMPLATE_IDS.has(template.id));
 
 const LAB_AND_VECTOR_SHOWCASE_IDS = new Set([
