@@ -21,13 +21,13 @@ beforeEach(() => {
 });
 
 describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
-  it('1. ships all 11 built-in Taste Skills (7 2D + 4 2D+3D) with 6+ component recipes and AI Extensibility Rule', () => {
-    expect(BUILTIN_TASTE_SKILLS).toHaveLength(11);
+  it('1. ships all 10 built-in Taste Skills (7 2D + 3 2D+3D) with 6+ component recipes and AI Extensibility Rule', () => {
+    expect(BUILTIN_TASTE_SKILLS).toHaveLength(10);
 
     const skills2d = BUILTIN_TASTE_SKILLS.filter((s) => s.dimensionProfile === '2d');
     const skillsHybrid = BUILTIN_TASTE_SKILLS.filter((s) => s.dimensionProfile === '2d+3d');
     expect(skills2d).toHaveLength(7);
-    expect(skillsHybrid).toHaveLength(4);
+    expect(skillsHybrid).toHaveLength(3);
 
     const expectedIds = [
       'swiss-brutalist-grid',
@@ -40,7 +40,6 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
       'editorial-daylight-glass',
       'obsidian-macro-hardware',
       'organic-bioluminescence-sheet3d',
-      'keynote-bento-hardware',
     ];
     expect(BUILTIN_TASTE_SKILLS.map((s) => s.id)).toEqual(expectedIds);
 
@@ -199,7 +198,7 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     expect(within(sheet).getByTestId('skill-mode-dark')).toBeTruthy();
   });
 
-  it('5. passes WCAG AA (>= 4.5:1) contrast audit across all 11 Taste Skills in Light & Dark modes and renders Skill Guide download + card Star shortcut', () => {
+  it('5. passes WCAG AA (>= 4.5:1) contrast audit across all 10 Taste Skills in Light & Dark modes and renders Skill Guide download + card Star shortcut', () => {
     for (const skill of BUILTIN_TASTE_SKILLS) {
       expect(skill.variableModes?.light).toBeTruthy();
       expect(skill.variableModes?.dark).toBeTruthy();

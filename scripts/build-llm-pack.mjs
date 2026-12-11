@@ -82,7 +82,7 @@ if (IS_CHECK) {
   }
 
   const skillsIndex = JSON.parse(readLf(path.join(SKILLS_DIR, 'index.json')));
-  if (skillsIndex.guideVersion !== GUIDE_TAG || !Array.isArray(skillsIndex.skills) || skillsIndex.skills.length < 11) {
+  if (skillsIndex.guideVersion !== GUIDE_TAG || !Array.isArray(skillsIndex.skills) || skillsIndex.skills.length < 10) {
     console.error(`[docs:check] public/docs/skills/index.json is stale or incomplete`);
     ok = false;
   }

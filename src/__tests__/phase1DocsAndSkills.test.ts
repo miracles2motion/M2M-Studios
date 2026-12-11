@@ -23,7 +23,6 @@ const EXPECTED_2D3D_SKILLS = [
   'editorial-daylight-glass',
   'obsidian-macro-hardware',
   'organic-bioluminescence-sheet3d',
-  'keynote-bento-hardware',
 ];
 
 const ALL_EXPECTED_SKILLS = [...EXPECTED_2D_SKILLS, ...EXPECTED_2D3D_SKILLS];
@@ -54,7 +53,7 @@ describe('Phase 1 — 3-Layer Anti-Slop Docs, 11 Taste Skills & Component Hydrat
     expect(parsed.beats.length).toBe(2);
   });
 
-  it('ships all 11 standardized Taste Skills with valid SKILL.md frontmatter and 6-8 components.json recipes', () => {
+  it('ships all 10 standardized Taste Skills with valid SKILL.md frontmatter and 6-8 components.json recipes', () => {
     for (const id of ALL_EXPECTED_SKILLS) {
       const skillMdPath = path.join(SKILLS_DIR, id, 'SKILL.md');
       const compPath = path.join(SKILLS_DIR, id, 'components.json');
@@ -98,7 +97,7 @@ describe('Phase 1 — 3-Layer Anti-Slop Docs, 11 Taste Skills & Component Hydrat
     }
   });
 
-  it('publishes public/docs/skills/index.json cataloging all 11 skills', () => {
+  it('publishes public/docs/skills/index.json cataloging all 10 skills', () => {
     const indexPath = path.join(SKILLS_DIR, 'index.json');
     expect(fs.existsSync(indexPath)).toBe(true);
     const index = JSON.parse(fs.readFileSync(indexPath, 'utf8')) as {
@@ -106,14 +105,14 @@ describe('Phase 1 — 3-Layer Anti-Slop Docs, 11 Taste Skills & Component Hydrat
       count: number;
       skills: Array<{ id: string; dimensionProfile: string; componentCount: number }>;
     };
-    expect(index.count).toBe(11);
-    expect(index.skills.length).toBe(11);
+    expect(index.count).toBe(10);
+    expect(index.skills.length).toBe(10);
     const ids = new Set(index.skills.map((s) => s.id));
     for (const expectedId of ALL_EXPECTED_SKILLS) {
       expect(ids.has(expectedId), `index.json includes ${expectedId}`).toBe(true);
     }
     expect(index.skills.filter((s) => s.dimensionProfile === '2d').length).toBe(7);
-    expect(index.skills.filter((s) => s.dimensionProfile === '2d+3d').length).toBe(4);
+    expect(index.skills.filter((s) => s.dimensionProfile === '2d+3d').length).toBe(3);
     for (const s of index.skills) {
       expect(s.componentCount).toBeGreaterThanOrEqual(6);
     }

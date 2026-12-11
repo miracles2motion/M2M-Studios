@@ -12,7 +12,7 @@ export interface SkillArtworkPreviewProps {
  * Distinct, unmistakable visual stage preview for each Taste Skill & OS Design System.
  * Renders authentic art-direction motifs (Swiss grid, kinetic baseline type, SaaS cursor demo,
  * editorial chart, sketch boil, Vox highlight cut-out, anime cel poster, daylight glass,
- * obsidian hardware, bioluminescent Sheet3D, keynote bento, or OS window) using the skill's
+ * obsidian hardware, bioluminescent Sheet3D, or OS window) using the skill's
  * actual palette and typography pairing.
  */
 export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
@@ -299,30 +299,6 @@ export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
             <circle cx="160" cy="52" r="5" fill={accent} />
             <circle cx="116" cy="76" r="3" fill={secondary} />
             <circle cx="204" cy="76" r="3" fill={secondary} />
-          </svg>
-        );
-
-      case 'keynote-bento-hardware':
-        return (
-          <svg viewBox="0 0 320 140" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
-            <rect width="320" height="140" fill={surface} />
-            {/* Modular keynote bento grid */}
-            <rect x="16" y="16" width="102" height="108" rx="14" fill={card} stroke={border} strokeWidth="1.2" />
-            <rect x="44" y="28" width="46" height="84" rx="10" fill={surface} stroke={ink} strokeWidth="2.5" />
-            <rect x="58" y="34" width="18" height="4" rx="2" fill={ink} />
-            <circle cx="67" cy="72" r="11" fill={accent} opacity="0.85" />
-            {/* Top-right metric tile */}
-            <rect x="128" y="16" width="176" height="50" rx="14" fill={accent} />
-            <text x="144" y="46" fill={inkOnAccent} fontFamily={displayFont} fontSize="20" fontWeight="800">
-              2.4× Faster
-            </text>
-            {/* Bottom-right split tiles */}
-            <rect x="128" y="76" width="84" height="48" rx="12" fill={card} stroke={border} strokeWidth="1.2" />
-            <text x="142" y="105" fill={ink} fontFamily={monoFont} fontSize="11" fontWeight="700">
-              BENTO
-            </text>
-            <rect x="220" y="76" width="84" height="48" rx="12" fill={card} stroke={border} strokeWidth="1.2" />
-            <circle cx="262" cy="100" r="12" fill={secondary} opacity="0.8" />
           </svg>
         );
 

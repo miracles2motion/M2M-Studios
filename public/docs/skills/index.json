@@ -1,6 +1,6 @@
 {
-  "guideVersion": "v0.10.38",
-  "count": 11,
+  "guideVersion": "v0.10.39",
+  "count": 10,
   "skills": [
     {
       "id": "anime-cel-motion-poster",
@@ -208,58 +208,6 @@
       ],
       "skillPath": "/docs/skills/hand-crafted-sketch-boil/SKILL.md",
       "componentsPath": "/docs/skills/hand-crafted-sketch-boil/components.json"
-    },
-    {
-      "id": "keynote-bento-hardware",
-      "name": "Keynote Bento Hardware",
-      "description": "Flagship Silicon Valley keynote summary grid combining tight rounded bento tiles, bold tabular stats, and clean studio 3D hardware callouts.",
-      "autoinvoke": true,
-      "dimensionProfile": "2d+3d",
-      "backgroundPreset": "brushedTitanium",
-      "stageMood": "obsidianInk",
-      "typographyArchetype": "precisionGrotesk",
-      "motionSignature": {
-        "entrance": "scaleSnapLock",
-        "easing": "springGentle",
-        "transitionOut": "softScaleThrough",
-        "staggerStepSec": 0.06
-      },
-      "fontPairing": {
-        "display": "Inter",
-        "body": "Plus Jakarta Sans",
-        "mono": "JetBrains Mono"
-      },
-      "motionDna": {
-        "easingFamily": "keynoteCrisp",
-        "staggerStepSec": 0.06,
-        "overshootRatio": 0.04,
-        "velocityPeak": 0.86,
-        "spatialAxes": [
-          "scale",
-          "y",
-          "opacity"
-        ]
-      },
-      "tokens": {
-        "surface": "#0B0C10",
-        "card": "#161821",
-        "ink": "#F8FAFC",
-        "mutedInk": "#94A3B8",
-        "accent": "#3B82F6",
-        "secondary": "#A855F7",
-        "border": "#272B38"
-      },
-      "componentCount": 6,
-      "componentIds": [
-        "bento-hero-tile",
-        "bento-stat-tile",
-        "bento-silicon-chip-3d",
-        "bento-pill-tag",
-        "bento-banner-strip",
-        "bento-cta-button"
-      ],
-      "skillPath": "/docs/skills/keynote-bento-hardware/SKILL.md",
-      "componentsPath": "/docs/skills/keynote-bento-hardware/components.json"
     },
     {
       "id": "kinetic-typography-manifesto",

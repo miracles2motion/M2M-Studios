@@ -105,8 +105,8 @@ describe('Skill v2 Compiled & Enforced Packages', () => {
     expect(serialized).not.toContain('Focused narrative beat');
   });
 
-  it('2. rolls Skill v2 docPatch, beatDefaults, rules, copyRules, and placeholder defaults across all 11 built-in Skills', () => {
-    expect(BUILTIN_TASTE_SKILLS).toHaveLength(11);
+  it('2. rolls Skill v2 docPatch, beatDefaults, rules, copyRules, and placeholder defaults across all 10 built-in Skills', () => {
+    expect(BUILTIN_TASTE_SKILLS).toHaveLength(10);
     for (const skill of BUILTIN_TASTE_SKILLS) {
       expect(skill.skillVersion).toBe('2.0');
       expect(skill.docPatch).toBeDefined();

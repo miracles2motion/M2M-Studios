@@ -225,8 +225,6 @@ function resolveSkillAnimation(
       return { name: 'm2m-skill-obsidian-tilt', durationMs: 2600, timing: 'cubic-bezier(0.37, 0, 0.63, 1)', iteration: 'infinite' };
     case 'organic-bioluminescence-sheet3d':
       return { name: 'm2m-skill-bio-breathe', durationMs: 2800, timing: 'ease-in-out', iteration: 'infinite' };
-    case 'keynote-bento-hardware':
-      return { name: 'm2m-skill-bento-tilt', durationMs: 760, timing: 'cubic-bezier(0.19, 1.18, 0.32, 1)', iteration: '1' };
     default: {
       const e = (entrance ?? 'slideUp').toLowerCase();
       if (e.includes('pop') || e.includes('spring')) {
