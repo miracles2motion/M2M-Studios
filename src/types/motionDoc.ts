@@ -2368,8 +2368,8 @@ export function strippedLocksDoc(doc: MotionDoc): MotionDoc {
   };
 }
 
-export function normalizeMotionDoc(rawDoc: MotionDoc): MotionDoc {
-  const rawUnlocked = strippedLocksDoc(rawDoc);
+export function normalizeMotionDoc(rawDoc: MotionDoc, opts?: { preserveLocks?: boolean }): MotionDoc {
+ const rawUnlocked = opts?.preserveLocks ? rawDoc : strippedLocksDoc(rawDoc);
   const healedDoc: MotionDoc = {
     ...rawUnlocked,
     globalLayers: rawUnlocked.globalLayers.map(promoteMisclassifiedShapeVectors),

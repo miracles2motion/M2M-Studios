@@ -16,7 +16,7 @@ import {
   Volume2,
   Wand2,
 } from 'lucide-react';
-import { GALLERY_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
+import { GALLERY_TEMPLATES, STARTER_TEMPLATES } from '../data/starterProjects';
 import { getReflowFrame } from '../ops/aspectTransform';
 import { LiveStageShowcasePlayer } from '../stage/LiveStageShowcasePlayer';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
@@ -57,8 +57,8 @@ export const LandingPage: React.FC = () => {
   const setDesktopLeftTab = useStudioStore((s) => s.setDesktopLeftTab);
   const setMobileTab = useStudioStore((s) => s.setMobileTab);
 
-  // Default hero stage showcases the 16:9 SaaS Silk Shader or Longest War film
-  const [heroTemplateId, setHeroTemplateId] = useState<string>('saas-launch-16x9');
+  // Default hero stage showcases the flagship Singularity film (gallery survivor)
+  const [heroTemplateId, setHeroTemplateId] = useState<string>('singularity-cognitive-spike');
   const [quickPrompt, setQuickPrompt] = useState<string>(HERO_PROMPT_SUGGESTIONS[0].prompt);
   const [quickAspect, setQuickAspect] = useState<AspectRatio>('9:16');
 
@@ -76,7 +76,7 @@ export const LandingPage: React.FC = () => {
 
   const templateMetrics = useMemo(
     () =>
-      STARTER_TEMPLATES.map((tpl) => {
+      GALLERY_TEMPLATES.map((tpl) => {
         const durationSec = tpl.doc.beats.reduce((sum, b) => sum + b.durationSec, 0);
         return {
           tpl,
@@ -167,7 +167,7 @@ export const LandingPage: React.FC = () => {
             className="m2m-btn m2m-btn-ghost"
             onClick={() => scrollToSection('showcase')}
           >
-            Showcase ({STARTER_TEMPLATES.length})
+            Showcase ({GALLERY_TEMPLATES.length})
           </button>
           <button
             type="button"
@@ -421,7 +421,7 @@ export const LandingPage: React.FC = () => {
                 gap: '6px',
               }}
             >
-              {STARTER_TEMPLATES.map((tpl) => {
+              {GALLERY_TEMPLATES.map((tpl) => {
                 const active = tpl.id === heroTemplate.id;
                 return (
                   <button

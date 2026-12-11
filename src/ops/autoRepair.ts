@@ -122,7 +122,7 @@ function separateOverlaps(doc: MotionDoc, notes: RepairNote[]): MotionDoc {
  */
 export function repairMotionDoc(input: MotionDoc): RepairResult {
   const notes: RepairNote[] = [];
-  let doc = normalizeMotionDoc(structuredClone(input));
+  let doc = normalizeMotionDoc(structuredClone(input), { preserveLocks: true });
   const flagged = (prefix: string) => lintMotionDoc(doc).checks.some((c) => c.severity !== 'pass' && c.id.startsWith(prefix));
   doc = resolveAssets(doc, notes);
   if (flagged('camera-monotony')) doc = breakCameraRuns(doc, notes);

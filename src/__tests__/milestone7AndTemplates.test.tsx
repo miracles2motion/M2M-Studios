@@ -62,8 +62,8 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
     const player = screen.getByTestId('live-stage-showcase-player');
     expect(player).toBeTruthy();
 
-    // Default hero film is Edge Release Pipeline ("Zero-Friction Edge Deploys") with 6 beats
-    expect(player.textContent).toContain('Zero-Friction Edge Deploys');
+    // Default hero film is the flagship Singularity showcase (first gallery film)
+    expect(player.textContent).toContain('Singularity');
     expect(player.textContent).toContain('Beat 1/6');
 
     // Jump to Beat 4 via scrubber tab
@@ -74,12 +74,12 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
     // New authoring advertises vector templates, not the archived 3D catalog.
     const switcherGroup = screen.getByRole('group', { name: /Switch live hero film/i });
     const longestWarPill = Array.from(switcherGroup.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Signal Becomes Story')
+      b.textContent?.includes('The Longest War in Human History')
     )!;
     fireEvent.click(longestWarPill);
 
-    expect(player.textContent).toContain('Signal Becomes Story');
-    expect(player.textContent).toContain('Beat 1/14');
+    expect(player.textContent).toContain('The Longest War');
+    expect(player.textContent).toContain('Beat 1/12');
   });
 
   it('3. launches a new project from the Landing Page prompt box directly into Studio Co-Director with prompt pre-filled', async () => {
