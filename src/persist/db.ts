@@ -48,12 +48,20 @@ export async function appendProjectFlight(projectId: string, entry: AIFlightEntr
 /**
  * Non-destructive recovery & M1 -> M2 freeform layer upgrader
  */
-export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
+export interface RecoverOptions {
+  /** List-view fast path: keep docs byte-identical to storage (no normalize).
+      normalizeMotionDoc is O(beats x layers) with auto-layout + instance
+      expansion; running it for every project on every hub load is the
+      90-project lag. Full normalization still runs on openProject/getProject. */
+  light?: boolean;
+}
+
+export function recoverProjectRecord(raw: unknown, opts?: RecoverOptions): ProjectRecord | null {
   const strict = projectRecordSchema.safeParse(raw);
   if (strict.success) {
     return {
       ...strict.data,
-      doc: normalizeMotionDoc(strict.data.doc),
+      doc: opts?.light ? strict.data.doc : normalizeMotionDoc(strict.data.doc),
     };
   }
 
@@ -75,7 +83,7 @@ export function recoverProjectRecord(raw: unknown): ProjectRecord | null {
         : candidate.trashedAt === null
         ? null
         : undefined,
-    doc: normalizeMotionDoc(docResult.data),
+    doc: opts?.light ? docResult.data : normalizeMotionDoc(docResult.data),
     ...(candidate.assetLibrary !== undefined ? { assetLibrary: parseAssetLibrary(candidate.assetLibrary) } : {}),
     rail: Array.isArray(candidate.rail) ? (candidate.rail as ProjectRecord['rail']) : [],
     opLog: Array.isArray(candidate.opLog) ? (candidate.opLog as ProjectRecord['opLog']) : [],
@@ -111,7 +119,7 @@ export async function purgeExpiredTrashProjects(nowMs = Date.now()): Promise<num
   const all = await db.getAll(STORE_PROJECTS);
   let purgedCount = 0;
   for (const item of all) {
-    const rec = recoverProjectRecord(item);
+    const rec = recoverProjectRecord(item, { light: true });
     if (
       rec &&
       typeof rec.trashedAt === 'number' &&
@@ -130,7 +138,7 @@ export async function listProjects(nowMs = Date.now()): Promise<ProjectRecord[]>
   const all = await db.getAll(STORE_PROJECTS);
   const recovered: ProjectRecord[] = [];
   for (const item of all) {
-    const rec = recoverProjectRecord(item);
+    const rec = recoverProjectRecord(item, { light: true });
     if (!rec) continue;
     if (typeof rec.trashedAt === 'number' && rec.trashedAt > 0 && nowMs - rec.trashedAt >= PROJECT_TRASH_RETENTION_MS) {
       await db.delete(STORE_PROJECTS, rec.id);
@@ -159,7 +167,7 @@ export async function listTrashedProjects(nowMs = Date.now()): Promise<ProjectRe
   const all = await db.getAll(STORE_PROJECTS);
   const trashed: ProjectRecord[] = [];
   for (const item of all) {
-    const rec = recoverProjectRecord(item);
+    const rec = recoverProjectRecord(item, { light: true });
     if (!rec || typeof rec.trashedAt !== 'number' || rec.trashedAt <= 0) continue;
     if (nowMs - rec.trashedAt >= PROJECT_TRASH_RETENTION_MS) {
       await db.delete(STORE_PROJECTS, rec.id);

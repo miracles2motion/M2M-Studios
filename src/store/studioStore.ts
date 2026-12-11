@@ -1273,7 +1273,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!proj) return;
     get().cancelAgentStageStream();
 
-    const prevSnapshot: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
+    // Perf: one deep clone per edit instead of two. prevSnapshot reuses the
+    // live doc reference: the updater only ever sees draftClone, and every
+    // updater in the codebase returns fresh objects, so proj.doc stays intact
+    // as the undo snapshot. (90-project machines felt the double stringify.)
+    const prevSnapshot: MotionDoc = proj.doc;
     const draftClone: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
     const parsedDraft = motionDocSchema.parse(updater(draftClone));
     const shrinkWarnings = autoLayoutShrinkReport(parsedDraft);
