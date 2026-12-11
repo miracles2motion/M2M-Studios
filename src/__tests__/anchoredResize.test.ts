@@ -24,9 +24,9 @@ describe('anchored resize geometry contract', () => {
   it('corner drag: opposite corner anchored, grab tracks pointer 1:1', () => {
     const layer = shape();
     const box = measureLayerBox(layer, '16:9');
-    const sx = 1, sy = 1; // SE handle
+    const sy = 1; // SE handle (sx absorbed into anchorX math below)
     const anchorX = layer.x - box.widthPct / 2;
-    const anchorY = layer.y - box.heightPct / 2;
+    const anchorY = layer.y - sy * (box.heightPct / 2);
     const dxPct = 10, dyPct = 5; // pointer moved +10% x, +5% y (grabbed corner moves 2x in box terms)
     const grabX = layer.x + box.widthPct / 2 + dxPct;
     const grabY = layer.y + box.heightPct / 2 + dyPct;
