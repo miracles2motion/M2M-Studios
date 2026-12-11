@@ -219,7 +219,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   logo: new Set(['logoDataUrl', 'logoAspectRatio', 'logoCaption']),
   media: new Set(['mediaKind', 'mediaUrl', 'placeholderLabel', 'description', 'mediaShape', 'mediaCornerRadius', 'mediaFit', 'mediaAspectRatio', 'mediaZoom', 'mediaOffsetX', 'mediaOffsetY', 'mediaLoop', 'mediaMuted', 'mediaTrimStartSec', 'mediaPlaybackRate', 'mediaClipPathData']),
   icon: new Set(['iconSlug', 'colorTone', 'customColor']),
-  duplicator: new Set(['duplicatorDistribution', 'duplicatorItems', 'duplicatorColumns', 'duplicatorRadiusPct', 'duplicatorItemSizePct', 'duplicatorOrbitSpeed', 'duplicatorDepthBlur', 'orbitAngularSpeedDegPerSec', 'radiusXPct', 'radiusYPct']),
+  duplicator: new Set(['duplicatorDistribution', 'duplicatorItems', 'duplicatorColumns', 'duplicatorRadiusPct', 'duplicatorItemSizePct', 'duplicatorOrbitSpeed', 'duplicatorDepthBlur', 'orbitAngularSpeedDegPerSec', 'radiusXPct', 'radiusYPct', 'duplicatorPathLayerId', 'duplicatorPathLoop', 'duplicatorPathOrient']),
   cursor: new Set(['cursorTargetLayerId', 'cursorArriveSec', 'cursorClick', 'colorTone', 'customColor']),
   connector: new Set(['connectorFromLayerId', 'connectorToLayerId', 'connectorPulse', 'connectorWidthPx', 'colorTone', 'customColor']),
   rig_anchor: new Set(['colorTone', 'customColor']),

@@ -78,7 +78,7 @@ import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVertic
 import { evaluateParticles } from '../stage/particleEvaluator';
 import { resolveTextLayerColor } from '../stage/stageContrast';
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
-import { evaluateMotionLayer } from '../stage/motionEvaluator';
+import { duplicatorPathContext, evaluateMotionLayer } from '../stage/motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
 import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploadedGlbState } from '../stage/three/uploadedGlb';
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
@@ -3762,7 +3762,8 @@ export function renderMotionDocSubframeToCtx(params: {
           dst.textAlign = 'left';
         }
       } else if (effectiveLayer.kind === 'duplicator') {
-        const poses = duplicatorPoses(effectiveLayer, passLocalSec);
+        const pathCtx = duplicatorPathContext(effectiveLayer, passLayers);
+        const poses = duplicatorPoses(effectiveLayer, passLocalSec, pathCtx?.samples, pathCtx?.bounds);
         const side = bw;
         const itemSide = side * (clamp(effectiveLayer.duplicatorItemSizePct ?? 7, 1, 20) / 100);
         for (const pose of poses) {

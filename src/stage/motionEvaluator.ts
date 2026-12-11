@@ -149,6 +149,26 @@ export function samplePathAtProgress(data: string, progress: number): { x: numbe
   return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), angleDeg: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI };
 }
 
+/** Phase H: arc-length-even samples WITH tangent angles, for path duplicators. */
+export function samplePathEvenly(data: string, count: number): { x: number; y: number; angleDeg: number }[] {
+  const n = Math.max(2, Math.min(256, Math.round(count)));
+  const out: { x: number; y: number; angleDeg: number }[] = [];
+  for (let k = 0; k < n; k++) {
+    const s = samplePathAtProgress(data, k / (n - 1));
+    if (s) out.push(s);
+  }
+  return out;
+}
+
+export function duplicatorPathContext(layer: StageLayer, siblings: readonly StageLayer[]): { samples: { x: number; y: number; angleDeg: number }[]; bounds: { minX: number; minY: number; w: number; h: number } } | undefined {
+  if (layer.duplicatorDistribution !== 'path') return undefined;
+  const pathLayer = siblings.find((candidate) => candidate.id === layer.duplicatorPathLayerId);
+  if (!pathLayer?.vectorPathData) return undefined;
+  const samples = samplePathEvenly(pathLayer.vectorPathData, 96);
+  if (!samples.length) return undefined;
+  return { samples, bounds: parseViewBox(pathLayer.vectorViewBox) };
+}
+
 /** Resample a path to exactly `count` arc-length-even points (topology normalization for morphs). */
 export function resamplePathPoints(data: string, count: number): Pt[] {
   const points = flattenPathPoints(data);

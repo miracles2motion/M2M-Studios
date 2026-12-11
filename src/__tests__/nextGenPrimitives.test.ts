@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { motionDocSchema, normalizeMotionDoc, resolveMusicalTiming, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { cubicBezierEase, evaluateLayerEasingCurve } from '../stage/physics';
-import { evaluateLayerStateValues, evaluateMotionLayer } from '../stage/motionEvaluator';
+import { duplicatorPathContext, evaluateLayerStateValues, evaluateMotionLayer } from '../stage/motionEvaluator';
 import { candleRevealProgress, candlestickModel, donutSegments, tabIndicatorState } from '../stage/widgets/chartModel';
 import { ICON_GLYPHS, connectorPoseFor, connectorPulsePhase, cursorClickProgress, cursorPoseAt, duplicatorPoses, resolveIconSlug } from '../stage/primitives';
 import { cssBackdropFilter, cssBlendMode, cssLayerFilter, canvasCompositeForBlend, hexToRgba, resolveLayerShadow } from '../stage/layerEffects';
@@ -221,6 +221,25 @@ describe('duplicator distributions (blueprint Pillar 3/4)', () => {
     const front = t1[t1.length - 1];
     expect(back.scale).toBeLessThan(front.scale);
     expect(back.opacity).toBeLessThan(front.opacity);
+  });
+
+
+  it('path (Phase H) spaces items arc-length-evenly along a sibling vector path, orients on request, and falls back to grid without one', () => {
+    const pathLayer = stageLayerSchema.parse({ id: 'route', kind: 'vector', vectorPathData: 'M 0 50 L 100 50', vectorViewBox: '0 0 100 100' });
+    const dup = layer({ id: 'dup', kind: 'duplicator', duplicatorItems: items, duplicatorDistribution: 'path', duplicatorPathLayerId: 'route', duplicatorPathOrient: true, duplicatorOrbitSpeed: 0 });
+    const ctx = duplicatorPathContext(dup, [pathLayer, dup]);
+    expect(ctx).toBeDefined();
+    const poses = duplicatorPoses(dup, 0, ctx!.samples, ctx!.bounds);
+    expect(poses).toHaveLength(6);
+    expect(poses[0].nx).toBeCloseTo(-0.5, 4);
+    expect(poses[5].nx).toBeCloseTo(0.5, 4);
+    for (const pose of poses) { expect(pose.ny).toBeCloseTo(0, 4); expect(pose.angleDeg).toBeCloseTo(0, 4); }
+    // No path context -> grid fallback keeps legacy behaviour deterministic.
+    const fallback = duplicatorPoses(dup, 0);
+    expect(fallback).toHaveLength(6);
+    // Schema: a dangling path reference is rejected.
+    expect(() => stageLayerSchema.parse({ id: 'x', kind: 'duplicator', duplicatorDistribution: 'path', duplicatorPathLayerId: 'nope' })).not.toThrow();
+    expect(() => motionDocSchema.parse({ title: 't', format: { aspectRatio: '16:9' }, beats: [{ id: 'b1', role: 'mechanism', durationSec: 2, layers: [{ id: 'x', kind: 'duplicator', duplicatorDistribution: 'path', duplicatorPathLayerId: 'nope', duplicatorItems: [] }] }] })).toThrow();
   });
 
   it('caps items at 60 and returns nothing for an empty list', () => {

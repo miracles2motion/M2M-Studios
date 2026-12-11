@@ -71,6 +71,8 @@ export interface DuplicatorPose {
   blurFactor: number;
   /** Depth 0 (back) .. 1 (front), used for z-ordering. */
   depth: number;
+  /** Path-distribution only: tangent angle in degrees (0 = east, clockwise). Absent elsewhere. */
+  angleDeg?: number;
 }
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -148,10 +150,44 @@ function sphereDuplicatorPoses(
   return poses.sort((a, b) => a.depth - b.depth);
 }
 
-export function duplicatorPoses(layer: StageLayer, timeSec: number): DuplicatorPose[] {
+export interface DuplicatorPathSample { x: number; y: number; angleDeg: number }
+
+/** Phase H: arc-length-even poses along a sampled path, normalized into the duplicator box.
+    Samples are in the path layer's viewBox space; mapping to -0.5..0.5 uses the viewBox bounds.
+    Loop mode wraps the last->first span; non-loop spreads items endpoint-to-endpoint.
+    Progress offset drifts with timeSec * duplicatorOrbitSpeed (turns/sec along the path). */
+export function pathDuplicatorPoses(layer: StageLayer, timeSec: number, samples: readonly DuplicatorPathSample[], bounds: { minX: number; minY: number; w: number; h: number }): DuplicatorPose[] {
+  const count = clamp(layer.duplicatorItems?.length ?? 0, 0, 60);
+  if (count === 0 || samples.length === 0) return [];
+  const loop = layer.duplicatorPathLoop ?? false;
+  const orient = layer.duplicatorPathOrient ?? false;
+  const drift = ((timeSec * (layer.duplicatorOrbitSpeed ?? 0)) % 1 + 1) % 1;
+  const at = (progress: number): DuplicatorPathSample => {
+    const p = progress >= 1 ? 1 : ((progress % 1) + 1) % 1;
+    const f = p * (samples.length - 1);
+    const i = Math.min(samples.length - 2, Math.floor(f));
+    const u = f - i;
+    const a = samples[i]; const b = samples[i + 1] ?? a;
+    return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), angleDeg: a.angleDeg };
+  };
+  return Array.from({ length: count }, (_, i) => {
+    const base = loop ? i / count : count === 1 ? 0.5 : i / (count - 1);
+    const s = at(base + drift);
+    return {
+      index: i,
+      nx: clamp((s.x - bounds.minX) / bounds.w - 0.5, -0.5, 0.5),
+      ny: clamp((s.y - bounds.minY) / bounds.h - 0.5, -0.5, 0.5),
+      scale: 1, opacity: 1, blurFactor: 0, depth: 1,
+      ...(orient ? { angleDeg: s.angleDeg } : {}),
+    };
+  });
+}
+
+export function duplicatorPoses(layer: StageLayer, timeSec: number, pathSamples?: readonly DuplicatorPathSample[], pathBounds?: { minX: number; minY: number; w: number; h: number }): DuplicatorPose[] {
   const count = clamp(layer.duplicatorItems?.length ?? 0, 0, 60);
   if (count === 0) return [];
   const dist = layer.duplicatorDistribution ?? 'grid';
+  if (dist === 'path' && pathSamples && pathBounds && pathSamples.length > 0) return pathDuplicatorPoses(layer, timeSec, pathSamples, pathBounds);
   if (dist === 'radial') return radialPoses(count, layer.duplicatorRadiusPct ?? 28, timeSec, 0);
   if (dist === 'orbitRing') {
     /* Milestone B (Phase 5 item 9): elliptical orbitRing. Legacy path (no new

@@ -59,7 +59,7 @@ import {
   posterizeTime,
   springEval,
 } from './physics';
-import { evaluateMotionLayer } from './motionEvaluator';
+import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
 import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from './cameraEvaluator';
@@ -1466,7 +1466,8 @@ export function StageLayerVisual({
   }
 
   if (layer.kind === 'duplicator') {
-    const poses = duplicatorPoses(layer, localTimeSec);
+    const pathCtx = duplicatorPathContext(layer, siblings);
+    const poses = duplicatorPoses(layer, localTimeSec, pathCtx?.samples, pathCtx?.bounds);
     const itemPct = clamp(layer.duplicatorItemSizePct ?? 7, 1, 20);
     return (
       <div style={{ position: 'relative', width: '100%', aspectRatio: '1 / 1' }}>
@@ -1484,7 +1485,7 @@ export function StageLayerVisual({
                 top: `${(pose.ny + 0.5) * 100}%`,
                 width: `${itemPct}%`,
                 aspectRatio: '1 / 1',
-                transform: `translate(-50%, -50%) scale(${pose.scale.toFixed(3)})`,
+                transform: `translate(-50%, -50%) scale(${pose.scale.toFixed(3)})${pose.angleDeg !== undefined ? ` rotate(${pose.angleDeg.toFixed(1)}deg)` : ''}`,
                 opacity: pose.opacity,
                 filter: pose.blurFactor > 0.001 ? `blur(${(pose.blurFactor * 100 * 0.18).toFixed(2)}px)` : undefined,
                 zIndex: Math.round(pose.depth * 100),

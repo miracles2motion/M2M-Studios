@@ -1466,7 +1466,13 @@ export const stageLayerSchema = z.object({
   iconSlug: z.string().max(60).optional(),
 
   // Kind === 'duplicator' — bounded item distribution (grid, radial, orbitRing, masonryGrid, or sphere3D).
-  duplicatorDistribution: z.enum(['grid', 'radial', 'sphere3D', 'orbitRing', 'masonryGrid']).default('grid'),
+  duplicatorDistribution: z.enum(['grid', 'radial', 'sphere3D', 'orbitRing', 'masonryGrid', 'path']).default('grid'),
+  /* Phase H (engine frontier): path-following distribution. Items are arc-length-spaced along the named sibling
+     vector layer's path (via its vectorViewBox). `duplicatorPathLoop` closes the loop; `duplicatorPathOrient`
+     rotates each item to the path tangent. Absent path layer = grid fallback (never a throw). */
+  duplicatorPathLayerId: z.string().min(1).max(120).optional(),
+  duplicatorPathLoop: z.boolean().default(false),
+  duplicatorPathOrient: z.boolean().default(false),
   duplicatorItems: z.array(duplicatorItemSchema).max(60).default([]),
   duplicatorColumns: z.number().int().min(1).max(12).default(5),
   duplicatorRadiusPct: z.number().min(2).max(48).default(28),
@@ -1785,7 +1791,7 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
       if (layer.particleTier === 'massive' && layer.swarmFormation === 'physicsSettle') ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'swarmFormation'], message: 'physicsSettle is limited to 300 particles and cannot use the massive tier.' });
     }
     // Blueprint Pillar 4: cursor targets and connector endpoints must name layers in the same beat.
-    for (const [field, ref] of [['cursorTargetLayerId', layer.cursorTargetLayerId], ['connectorFromLayerId', layer.connectorFromLayerId], ['connectorToLayerId', layer.connectorToLayerId]] as const) {
+    for (const [field, ref] of [['cursorTargetLayerId', layer.cursorTargetLayerId], ['connectorFromLayerId', layer.connectorFromLayerId], ['connectorToLayerId', layer.connectorToLayerId], ['duplicatorPathLayerId', layer.duplicatorPathLayerId]] as const) {
       if (ref !== undefined && !ids.has(ref)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, field], message: `${field} ${ref} does not exist in this beat.` });
     }
     // Milestone B: live-asset frame references must name a media/logo layer in the same beat.
