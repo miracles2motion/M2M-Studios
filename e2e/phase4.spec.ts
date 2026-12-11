@@ -93,6 +93,9 @@ async function select(page: Page, beat: string, layer: string, props = false) {
       s.selectLayer(layer);
       s.setInspectorTab('properties');
       if (props) {
+        // Desktop mounts the inspector in the left column gated by desktopLeftTab;
+        // mobile mounts it in the sheet gated by mobileActiveTab. Set both.
+        s.setDesktopLeftTab('properties');
         s.setMobileTab('properties');
         s.setMobileSheetSnap('half');
       }

@@ -1,0 +1,29 @@
+{
+  "$comment": "Token discipline for M2M Studio. Permissions deny reads of historical archive docs and build/test output; CLAUDE.md holds the behavioural rules. Deny is a hard stop, not a suggestion.",
+  "permissions": {
+    "deny": [
+      "Read(./*AUDIT*.md)",
+      "Read(./*DIAGNOSIS*.md)",
+      "Read(./*RESEARCH*.md)",
+      "Read(./*PROPOSAL*.md)",
+      "Read(./PHASE *.md)",
+      "Read(./NEXT-GEN*.md)",
+      "Read(./FOUNDATION*.md)",
+      "Read(./IMPLEMENTATION PLAN*.md)",
+      "Read(./upgrade.md)",
+      "Read(./CONTEXT RESEARCH*.md)",
+      "Read(./CREATIVITY *.md)",
+      "Read(./M2 VECTOR*.md)",
+      "Read(./TITANIUM LAMP*.md)",
+      "Read(./production ready.md)",
+      "Read(./AI QUALITY UPGRADE PLAN*.md)",
+      "Read(./AGENT OUTAGE FIX*.md)",
+      "Read(./docs/archive/**)",
+      "Read(./test-results/**)",
+      "Read(./playwright-report/**)",
+      "Read(./dist/**)",
+      "Read(./coverage/**)",
+      "Read(./.m2m/**)"
+    ]
+  }
+}
