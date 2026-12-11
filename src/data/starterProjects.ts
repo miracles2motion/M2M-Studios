@@ -2647,8 +2647,8 @@ function makeVectorShowcaseTemplate(opts: {
           vectorRepeaterRotation: opts.family === 'geometry' ? 17 : 11,
           vectorRepeaterScale: 0.96, vectorRepeaterOpacityEnd: 0.25,
           vectorSemanticParts: [opts.family, primitive, `beat-${i + 1}`],
-          x: isVertical ? 50 : i % 2 ? 72 : 28, y: isVertical ? 58 : 50, z: 12,
-          widthPct: isVertical ? 72 : 38, heightScale: 1.3, entrance: 'focusPull', morphId: `${opts.family}-signal`,
+          x: isVertical ? 50 : i % 2 ? 72 : 28, y: isVertical ? 68 : 50, z: 12,
+          widthPct: isVertical ? 60 : 38, heightScale: 1.3, entrance: 'focusPull', morphId: `${opts.family}-signal`,
           soundCue: i % 3 === 0 ? 'softWhoosh' : 'tactileTap',
         },
         {

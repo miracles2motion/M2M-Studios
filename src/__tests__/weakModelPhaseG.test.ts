@@ -108,11 +108,11 @@ describe('auto-repair pipeline (weak-model section 3)', () => {
     expect(lintMotionDoc(r.doc).checks.some((c) => c.id === 'camera-monotony')).toBe(false);
   });
 
-  it('moves a caption out of the bottom of the safe zone', () => {
+  it('leaves an off-stage caption at its authored position (safe-zone fit retired, Phase D)', () => {
     const r = repairMotionDoc(loadDoc('evals/fixtures/seed-safe-zone.json'));
     const cap = r.doc.beats[0].layers.find((l) => l.id === 'b1-cap')!;
-    expect(cap.y).toBeLessThan(90);
-    expect(lintMotionDoc(r.doc).checks.some((c) => c.id === 'safe-b1-cap')).toBe(false);
+    expect(cap.y).toBe(96);
+    expect(lintMotionDoc(r.doc).checks.some((c) => c.id.startsWith('safe-'))).toBe(false);
   });
 
   it('raises a short beat to its reading floor', () => {
@@ -251,7 +251,7 @@ describe('eval harness (weak-model section 5), dry run only', () => {
     const byId = Object.fromEntries(rows.map((r) => [r.prompt_id, r]));
     // repaired_layers counts layers (guide 5.3). A camera change is beat-level, so that seed is checked by its lint.
     expect(byId['seed-camera-run.json'].lint_count).toBeGreaterThan(0);
-    expect(byId['seed-safe-zone.json'].repaired_layers).toBeGreaterThan(0);
+    expect(byId['seed-safe-zone.json'].repaired_layers).toBe(0); // Phase D: safe-zone fit retired - caption is authored intent
     expect(byId['seed-asset-alias.json'].repaired_layers).toBeGreaterThan(0);
     // An unknown name is not fixable by design: nothing is repaired, and the lint stays.
     expect(byId['seed-unknown-asset.json'].repaired_layers).toBe(0);
