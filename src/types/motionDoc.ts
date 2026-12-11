@@ -2349,12 +2349,32 @@ function promoteMisclassifiedShapeVectors<T extends StageLayer>(layer: T): T {
   return layer;
 }
 
+// Owner directive (import unlock): normalize is the single chokepoint every
+// imported/template/agent-compiled doc passes through, so clearing locks
+// here guarantees externally-authored content opens fully editable.
+// Explicit in-editor padlock toggles mutate afterwards and still work.
+/** Returns a copy with every lock cleared: layer/beat/camera locks and doc.locks. Pure; idempotent. */
+export function strippedLocksDoc(doc: MotionDoc): MotionDoc {
+  return {
+    ...doc,
+    locks: {},
+    beats: doc.beats.map((beat) => ({
+      ...beat,
+      locked: false,
+      camera: { ...beat.camera, locked: false },
+      layers: beat.layers.map((layer) => (layer.locked ? { ...layer, locked: false } : layer)),
+    })),
+    globalLayers: doc.globalLayers.map((layer) => (layer.locked ? { ...layer, locked: false } : layer)),
+  };
+}
+
 export function normalizeMotionDoc(rawDoc: MotionDoc): MotionDoc {
+  const rawUnlocked = strippedLocksDoc(rawDoc);
   const healedDoc: MotionDoc = {
-    ...rawDoc,
-    globalLayers: rawDoc.globalLayers.map(promoteMisclassifiedShapeVectors),
-    beats: rawDoc.beats.map((b) => {
-      const upgraded = upgradeLegacyBeatIfNeeded(b, rawDoc.format.aspectRatio);
+    ...rawUnlocked,
+    globalLayers: rawUnlocked.globalLayers.map(promoteMisclassifiedShapeVectors),
+    beats: rawUnlocked.beats.map((b) => {
+      const upgraded = upgradeLegacyBeatIfNeeded(b, rawUnlocked.format.aspectRatio);
       return {
         ...upgraded,
         layers: upgraded.layers.map(promoteMisclassifiedShapeVectors),

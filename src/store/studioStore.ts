@@ -1277,7 +1277,40 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const draftClone: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
     const parsedDraft = motionDocSchema.parse(updater(draftClone));
     const shrinkWarnings = autoLayoutShrinkReport(parsedDraft);
-    const nextDoc = synchronizeVectorSymbols(normalizeMotionDoc(parsedDraft), proj.doc);
+    // Import-unlock follow-through: normalizeMotionDoc strips locks on the way
+    // in, which would also erase an explicit in-editor unlock toggle. Re-apply
+    // only the locks the user *intentionally* set in this mutation: a layer/
+    // beat/camera/doc lock that is true in the draft AND was false (or absent)
+    // in the previous doc is an intentional lock-on; everything else stays
+    // unlocked. Conversely a deliberate unlock (true->false) is preserved.
+    const withIntentionalLocks = (next: MotionDoc): MotionDoc => {
+      const prevByBeat = new Map(proj.doc.beats.map((b) => [b.id, b] as const));
+      const beats = next.beats.map((beat) => {
+        const prev = prevByBeat.get(beat.id);
+        const prevLayers = new Map((prev?.layers ?? []).map((l) => [l.id, l] as const));
+        const layersIntentional = beat.layers.map((layer) => {
+          const draftLayer = parsedDraft.beats.find((b) => b.id === beat.id)?.layers.find((l) => l.id === layer.id);
+          const intentional = draftLayer?.locked === true && prevLayers.get(layer.id)?.locked !== true;
+          return intentional ? { ...layer, locked: true } : layer;
+        });
+        const prevBeat = prev;
+        const draftBeat = parsedDraft.beats.find((b) => b.id === beat.id);
+        const beatIntentional = draftBeat?.locked === true && prevBeat?.locked !== true;
+        const cameraIntentional = draftBeat?.camera.locked === true && prevBeat?.camera.locked !== true;
+        return {
+          ...beat,
+          locked: beatIntentional,
+          camera: { ...beat.camera, locked: cameraIntentional },
+          layers: layersIntentional,
+        };
+      });
+      const locks: Record<string, boolean> = {};
+      for (const [key, value] of Object.entries(parsedDraft.locks ?? {})) {
+        if (value === true && proj.doc.locks[key] !== true) locks[key] = true;
+      }
+      return { ...next, beats, locks };
+    };
+    const nextDoc = withIntentionalLocks(synchronizeVectorSymbols(normalizeMotionDoc(parsedDraft), proj.doc));
     if (shrinkWarnings.length > 0) {
       get().recordUIEvent('autolayout_shrink', { count: shrinkWarnings.length, containers: shrinkWarnings.map((s: { containerName: string }) => s.containerName) });
     }
