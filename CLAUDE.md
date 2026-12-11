@@ -17,6 +17,8 @@ These are completed audits/proposals/diagnoses. They are **evidence archives, no
 
 When a historical claim matters, `REMAINING-WORK.md` (R0 gates) is the single source of truth — read its relevant section only. If a legacy doc contradicts code, code wins.
 
+**Phase E (v0.10.38+): all of the above archive docs were MOVED out of the repo to `../m2m-archive-2026-12-11/`** (sibling folder next to `M2M-Studios`, not tracked). They are not in this repo anymore — do not search for them, do not expect them in git history tips. If the owner explicitly names one, read it from that archive path. Repo root now contains only: `AGENTS.md`, `CLAUDE.md`, `DESIGN.md`, `README.md`, `REMAINING-WORK.md`, `ACCEPTANCE-CHECKLIST.md`. `docs/examples/*.json` are live test fixtures and stay.
+
 ## 3. Canonical entry points — start here, not by browsing
 | Question | Read (range only) |
 |---|---|

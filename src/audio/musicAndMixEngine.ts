@@ -559,7 +559,7 @@ export function verifyAudioSyncAudit(
 
 /**
  * Generates 3 BPM-matched Suno / Udio AI Music Prompts timed so the musical `[Drop]`
- * lands squarely on the film's Resolution / Hero Reveal beat (`docs/archive/master-implementation-plan-legacy.md` §5.2).
+ * lands squarely on the film's Resolution / Hero Reveal beat (legacy master plan §5.2, archived outside the repo in Phase E).
  */
 export function generateBpmMusicPrompts(doc: MotionDoc): SunoPromptOption[] {
   const bpm = doc.audio.bpm;

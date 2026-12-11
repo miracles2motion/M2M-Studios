@@ -31,3 +31,7 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 .config/
+
+# Phase E: local archives & scratch (never commit)
+.m2m/
+probe-*.mjs
