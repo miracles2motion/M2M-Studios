@@ -409,7 +409,7 @@ export const ByokSettingsPanel: React.FC<{
                     <span
                       className="m2m-mono"
                       style={{
-                        fontSize: '9.5px',
+                        fontSize: 'var(--m2m-font-xs)',
                         flexShrink: 0,
                         color: profileHasKey ? 'var(--m2m-ok)' : 'var(--m2m-text-muted)',
                       }}
@@ -519,7 +519,7 @@ export const ByokSettingsPanel: React.FC<{
                 display: 'flex',
                 alignItems: 'center',
                 gap: '7px',
-                fontSize: '11.5px',
+                fontSize: 'var(--m2m-font-md)',
                 height: '34px',
                 padding: '0 8px',
                 color: 'var(--m2m-text-secondary)',
@@ -586,7 +586,7 @@ export const ByokSettingsPanel: React.FC<{
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ height: '28px', padding: '0 10px', fontSize: '11.5px' }}
+                style={{ height: '28px', padding: '0 10px', fontSize: 'var(--m2m-font-md)' }}
                 onClick={() => void runModelDiscovery()}
                 disabled={discoveryState.loading}
               >
@@ -643,7 +643,7 @@ export const ByokSettingsPanel: React.FC<{
             {discoveryState.message && (
               <div
                 style={{
-                  fontSize: '11.5px',
+                  fontSize: 'var(--m2m-font-md)',
                   color: discoveryState.loading
                     ? 'var(--m2m-text-secondary)'
                     : discoveryState.ok
@@ -736,7 +736,7 @@ export const ByokSettingsPanel: React.FC<{
                         {m.label && m.label !== m.id && (
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: 'var(--m2m-font-sm)',
                               color: 'var(--m2m-text-muted)',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
@@ -777,7 +777,7 @@ export const ByokSettingsPanel: React.FC<{
                     border: 'none',
                     background: 'var(--m2m-bg-surface)',
                     color: 'var(--m2m-text-brand)',
-                    fontSize: '11.5px',
+                    fontSize: 'var(--m2m-font-md)',
                     fontWeight: 600,
                     cursor: 'pointer',
                     textAlign: 'left',

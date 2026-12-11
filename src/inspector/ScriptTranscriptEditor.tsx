@@ -337,7 +337,7 @@ export const ScriptTranscriptEditor: React.FC<ScriptTranscriptEditorProps> = ({
         <span
           className="m2m-mono"
           style={{
-            fontSize: '10.5px',
+            fontSize: 'var(--m2m-font-sm)',
             color: 'var(--m2m-text-secondary)',
           }}
         >
@@ -494,7 +494,7 @@ export const ScriptTranscriptEditor: React.FC<ScriptTranscriptEditorProps> = ({
                       key={`${beat.id}_w_${wIdx}`}
                       className="m2m-mono"
                       style={{
-                        fontSize: '9.5px',
+                        fontSize: 'var(--m2m-font-xs)',
                         padding: '1px 6px',
                         borderRadius: 'var(--m2m-radius-sm)',
                         background: 'var(--m2m-bg-inset)',

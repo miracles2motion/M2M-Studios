@@ -745,7 +745,7 @@ export const AudioStudioSection: React.FC = () => {
             <button
               type="button"
               className="m2m-btn m2m-btn-primary"
-              style={{ height: '24px', padding: '0 8px', fontSize: '10.5px' }}
+              style={{ height: '24px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)' }}
               onClick={() =>
                 mutateDoc('toggle_master_audio', 'Enabled real SND studio sound & CC0 loop', (d) => {
                   const mood = d.background.stageMood;
@@ -782,7 +782,7 @@ export const AudioStudioSection: React.FC = () => {
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
-              style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
+              style={{ height: '24px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-danger)' }}
               onClick={() => {
                 stopAnyAudioPreview();
                 mutateDoc('toggle_master_audio', 'Turned off all studio tracks (Foley, element cues, music & voiceover)', (d) => {
@@ -813,7 +813,7 @@ export const AudioStudioSection: React.FC = () => {
             aria-checked={Boolean(doc.audio.voiceoverEnabled)}
             aria-label="Voiceover Master Switch"
             className={doc.audio.voiceoverEnabled ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-mono'}
-            style={{ height: '24px', padding: '0 8px', fontSize: '10.5px' }}
+            style={{ height: '24px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)' }}
             onClick={() => handleToggleVoiceoverEnabled()}
             title="Toggle Track 3 Voiceover ON or OFF without deleting scripts or clips"
           >
@@ -824,7 +824,7 @@ export const AudioStudioSection: React.FC = () => {
             <button
               type="button"
               className="m2m-btn m2m-mono"
-              style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
+              style={{ height: '24px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-danger)' }}
               onClick={stopAnyAudioPreview}
               title="Stop active audio preview"
             >
@@ -834,7 +834,7 @@ export const AudioStudioSection: React.FC = () => {
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost m2m-mono"
-            style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-ok)' }}
+            style={{ height: '24px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-ok)' }}
             onClick={() => void handleRunSyncAudit()}
             title="Verify <1 frame peak envelope alignment & -1.0 dBFS ceiling into project.json"
           >
@@ -844,7 +844,7 @@ export const AudioStudioSection: React.FC = () => {
             type="button"
             aria-pressed={showScriptEditor}
             className={showScriptEditor ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-btn-ghost m2m-mono'}
-            style={{ height: '24px', padding: '0 8px', fontSize: '10.5px' }}
+            style={{ height: '24px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)' }}
             onClick={() => setShowScriptEditor((prev) => !prev)}
             title="Switch between Audio Mix controls and the whole-film Script-First Storyboard Editor"
           >
@@ -870,7 +870,7 @@ export const AudioStudioSection: React.FC = () => {
               aria-checked={doc.audio.sfxEnabled !== false}
               aria-label="Toggle Sound FX"
               className={doc.audio.sfxEnabled !== false ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-mono'}
-              style={{ height: '21px', padding: '0 7px', fontSize: '9.5px' }}
+              style={{ height: '21px', padding: '0 7px', fontSize: 'var(--m2m-font-xs)' }}
               onClick={() =>
                 mutateDoc(
                   'toggle_sfx_enabled',
@@ -948,7 +948,7 @@ export const AudioStudioSection: React.FC = () => {
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
+                style={{ height: '26px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                 onClick={() => {
                   if (playingClipKey === 'pack_test') {
                     stopAnyAudioPreview();
@@ -1109,7 +1109,7 @@ export const AudioStudioSection: React.FC = () => {
               <button
                 type="button"
                 className="m2m-btn m2m-btn-ghost m2m-mono"
-                style={{ height: '20px', padding: '0 6px', fontSize: '9.5px', color: 'var(--m2m-danger)' }}
+                style={{ height: '20px', padding: '0 6px', fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-danger)' }}
                 onClick={() =>
                   mutateDoc(
                     'clear_all_element_cues',
@@ -1185,7 +1185,7 @@ export const AudioStudioSection: React.FC = () => {
                         })
                       );
                     }}
-                    style={{ height: '22px', width: '112px', fontSize: '9.5px', padding: '0 4px' }}
+                    style={{ height: '22px', width: '112px', fontSize: 'var(--m2m-font-xs)', padding: '0 4px' }}
                   >
                     {(Object.keys(LAYER_SOUND_CUE_LABELS) as LayerSoundCue[]).map((cueKey) => (
                       <option key={cueKey} value={cueKey}>
@@ -1196,7 +1196,7 @@ export const AudioStudioSection: React.FC = () => {
                   <button
                     type="button"
                     className="m2m-btn m2m-mono"
-                    style={{ height: '22px', padding: '0 6px', fontSize: '9.5px' }}
+                    style={{ height: '22px', padding: '0 6px', fontSize: 'var(--m2m-font-xs)' }}
                     onClick={() => {
                       if (isPlayingThis) {
                         stopAnyAudioPreview();
@@ -1262,7 +1262,7 @@ export const AudioStudioSection: React.FC = () => {
             borderRadius: 'var(--m2m-radius-xs)',
             background: 'var(--m2m-bg-elevated)',
             border: '1px solid var(--m2m-border-subtle)',
-            fontSize: '10.5px',
+            fontSize: 'var(--m2m-font-sm)',
           }}
         >
           <span className="m2m-mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1305,7 +1305,7 @@ export const AudioStudioSection: React.FC = () => {
               aria-checked={doc.audio.musicEnabled !== false}
               aria-label="Toggle Music Bed"
               className={doc.audio.musicEnabled !== false ? 'm2m-btn m2m-btn-primary m2m-mono' : 'm2m-btn m2m-mono'}
-              style={{ height: '21px', padding: '0 7px', fontSize: '9.5px' }}
+              style={{ height: '21px', padding: '0 7px', fontSize: 'var(--m2m-font-xs)' }}
               onClick={() => {
                 if (doc.audio.musicEnabled !== false && playingClipKey === 'track2_loop') {
                   stopAnyAudioPreview();
@@ -1415,7 +1415,7 @@ export const AudioStudioSection: React.FC = () => {
           }}
         >
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)' }}>
               <span style={{ color: 'var(--m2m-text-secondary)' }}>Music Fade-In</span>
               <span className="m2m-mono">{(doc.audio.musicFadeInSec ?? 0.8).toFixed(1)}s</span>
             </div>
@@ -1436,7 +1436,7 @@ export const AudioStudioSection: React.FC = () => {
           </div>
 
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)' }}>
               <span style={{ color: 'var(--m2m-text-secondary)' }}>Music Fade-Out</span>
               <span className="m2m-mono">{(doc.audio.musicFadeOutSec ?? 1.6).toFixed(1)}s</span>
             </div>
@@ -1510,7 +1510,7 @@ export const AudioStudioSection: React.FC = () => {
               borderRadius: 'var(--m2m-radius-xs)',
               background: 'var(--m2m-accent-soft)',
               border: '1px solid var(--m2m-border-accent)',
-              fontSize: '10.5px',
+              fontSize: 'var(--m2m-font-sm)',
             }}
           >
             <span className="m2m-mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1538,7 +1538,7 @@ export const AudioStudioSection: React.FC = () => {
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)', minWidth: '68px' }}>
+          <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-muted)', minWidth: '68px' }}>
             Bed {Math.round(doc.audio.musicVolume * 100)}%
           </span>
           <input
@@ -1569,7 +1569,7 @@ export const AudioStudioSection: React.FC = () => {
           <button
             type="button"
             className="m2m-btn m2m-btn-primary"
-            style={{ height: '26px', padding: '0 9px', fontSize: '10.5px' }}
+            style={{ height: '26px', padding: '0 9px', fontSize: 'var(--m2m-font-sm)' }}
             onClick={() => {
               const next = !showFreeSoundBrowser;
               setShowFreeSoundBrowser(next);
@@ -1588,7 +1588,7 @@ export const AudioStudioSection: React.FC = () => {
           <button
             type="button"
             className="m2m-btn"
-            style={{ height: '26px', padding: '0 9px', fontSize: '10.5px' }}
+            style={{ height: '26px', padding: '0 9px', fontSize: 'var(--m2m-font-sm)' }}
             onClick={() => musicInputRef.current?.click()}
           >
             <Upload size={11} /> {doc.audio.customMusicName ? 'Swap File' : 'Upload File'}
@@ -1598,7 +1598,7 @@ export const AudioStudioSection: React.FC = () => {
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
-              style={{ height: '26px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
+              style={{ height: '26px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-danger)' }}
               onClick={() =>
                 mutateDoc('clear_custom_music', 'Removed custom uploaded soundtrack', (d) => ({
                   ...d,
@@ -1622,7 +1622,7 @@ export const AudioStudioSection: React.FC = () => {
             style={{
               height: '26px',
               padding: '0 8px',
-              fontSize: '10.5px',
+              fontSize: 'var(--m2m-font-sm)',
               borderColor: showSunoPrompts ? 'var(--m2m-border-accent)' : undefined,
             }}
             onClick={() => setShowSunoPrompts((v) => !v)}
@@ -1704,7 +1704,7 @@ export const AudioStudioSection: React.FC = () => {
                 type="submit"
                 className="m2m-btn"
                 disabled={ovLoading}
-                style={{ height: '28px', padding: '0 9px', fontSize: '10.5px' }}
+                style={{ height: '28px', padding: '0 9px', fontSize: 'var(--m2m-font-sm)' }}
               >
                 <Search size={11} /> {ovLoading ? '...' : 'Find'}
               </button>
@@ -1748,7 +1748,7 @@ export const AudioStudioSection: React.FC = () => {
                       </strong>
                       <span
                         className="m2m-badge m2m-mono"
-                        style={{ fontSize: '9.5px', padding: '1px 5px', flexShrink: 0, color: 'var(--m2m-ok)' }}
+                        style={{ fontSize: 'var(--m2m-font-xs)', padding: '1px 5px', flexShrink: 0, color: 'var(--m2m-ok)' }}
                         title="Exact audio download size (cached locally after 1st play)"
                       >
                         {hit.sizeLabel} · CC0
@@ -1927,7 +1927,7 @@ export const AudioStudioSection: React.FC = () => {
               <button
                 type="button"
                 className="m2m-btn m2m-mono"
-                style={{ height: '20px', padding: '0 7px', fontSize: '9.5px' }}
+                style={{ height: '20px', padding: '0 7px', fontSize: 'var(--m2m-font-xs)' }}
                 onClick={() => handleToggleVoiceoverEnabled(true)}
               >
                 Turn ON
@@ -2064,7 +2064,7 @@ export const AudioStudioSection: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
               <div>
-                <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-muted)', display: 'block', marginBottom: '2px' }}>
+                <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-muted)', display: 'block', marginBottom: '2px' }}>
                   Voice Engine
                 </span>
                 <select
@@ -2084,7 +2084,7 @@ export const AudioStudioSection: React.FC = () => {
                       })
                     )
                   }
-                  style={{ height: '25px', width: '100%', fontSize: '10.5px', padding: '0 5px' }}
+                  style={{ height: '25px', width: '100%', fontSize: 'var(--m2m-font-sm)', padding: '0 5px' }}
                 >
                   <option value="auto">Auto · Studio Neural</option>
                   <option value="studioNeural">Studio Neural (MP3)</option>
@@ -2094,7 +2094,7 @@ export const AudioStudioSection: React.FC = () => {
               </div>
 
               <div>
-                <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-muted)', display: 'block', marginBottom: '2px' }}>
+                <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-muted)', display: 'block', marginBottom: '2px' }}>
                   Delivery Style
                 </span>
                 <select
@@ -2118,7 +2118,7 @@ export const AudioStudioSection: React.FC = () => {
                       void syncMissingOrStaleNeuralVoicesInBackground();
                     }
                   }}
-                  style={{ height: '25px', width: '100%', fontSize: '10.5px', padding: '0 5px' }}
+                  style={{ height: '25px', width: '100%', fontSize: 'var(--m2m-font-sm)', padding: '0 5px' }}
                 >
                   <option value="natural">Natural Studio</option>
                   <option value="cinematic">Cinematic Trailer</option>
@@ -2271,7 +2271,7 @@ export const AudioStudioSection: React.FC = () => {
                 <button
                   type="button"
                   className="m2m-btn m2m-btn-ghost m2m-mono"
-                  style={{ height: '20px', padding: '0 6px', fontSize: '9.5px' }}
+                  style={{ height: '20px', padding: '0 6px', fontSize: 'var(--m2m-font-xs)' }}
                   onClick={() =>
                     mutateDoc('reset_voice_prosody', 'Reset voice speed, pitch & breath to neutral', (d) => {
                       const next = {
@@ -2298,7 +2298,7 @@ export const AudioStudioSection: React.FC = () => {
 
             {/* Optional Per-Beat Character / Narrator Override */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-              <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-muted)' }}>
+              <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-muted)' }}>
                 Beat {activeBeatIdx + 1} Narrator:
               </span>
               <select
@@ -2431,7 +2431,7 @@ export const AudioStudioSection: React.FC = () => {
                 <button
                   type="button"
                   className="m2m-btn m2m-mono"
-                  style={{ height: '26px', padding: '0 8px', fontSize: '10.5px' }}
+                  style={{ height: '26px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)' }}
                   onClick={() => {
                     const clipKey = `beat_vo_${activeBeat.id}`;
                     if (playingClipKey === clipKey) {
@@ -2490,7 +2490,7 @@ export const AudioStudioSection: React.FC = () => {
               <button
                 type="button"
                 className="m2m-btn m2m-btn-ghost"
-                style={{ height: '26px', padding: '0 8px', fontSize: '10.5px', color: 'var(--m2m-danger)' }}
+                style={{ height: '26px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-danger)' }}
                 onClick={() => {
                   stopAnyAudioPreview();
                   mutateDoc(
@@ -2531,7 +2531,7 @@ export const AudioStudioSection: React.FC = () => {
           <div className="m2m-label" style={{ marginBottom: '1px' }}>
             Track 4 · Beat-Grid Metronome Click
           </div>
-          <div className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-muted)' }}>
+          <div className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-muted)' }}>
             {doc.audio.bpm} BPM timing guide · Studio preview only (never exported)
           </div>
         </div>
@@ -2570,7 +2570,7 @@ export const AudioStudioSection: React.FC = () => {
             borderRadius: 'var(--m2m-radius-xs)',
             background: 'var(--m2m-bg-elevated)',
             border: '1px solid var(--m2m-border-subtle)',
-            fontSize: '10.5px',
+            fontSize: 'var(--m2m-font-sm)',
             color: 'var(--m2m-text-secondary)',
           }}
         >

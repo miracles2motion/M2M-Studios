@@ -799,7 +799,7 @@ export const ProjectsHub: React.FC = () => {
                         </h3>
                         <div
                           className="m2m-mono"
-                          style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)' }}
+                          style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-secondary)' }}
                         >
                           {dims.width}×{dims.height} · {proj.doc.background.preset}
                         </div>
@@ -1000,7 +1000,7 @@ export const ProjectsHub: React.FC = () => {
                             )}
                             <span
                               className="m2m-mono"
-                              style={{ fontSize: '10.5px', color: 'var(--m2m-accent-2)' }}
+                              style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-accent-2)' }}
                             >
                               {tpl.doc.typography.archetype}
                             </span>
@@ -1293,7 +1293,7 @@ export const ProjectsHub: React.FC = () => {
                   background: 'var(--m2m-danger-bg)',
                   border: '1px solid var(--m2m-danger-border)',
                   color: 'var(--m2m-danger-text)',
-                  fontSize: '12.5px',
+                  fontSize: 'var(--m2m-font-base)',
                   lineHeight: 1.5,
                 }}
               >

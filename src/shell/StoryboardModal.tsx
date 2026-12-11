@@ -237,7 +237,7 @@ export const StoryboardModal: React.FC<StoryboardModalProps> = ({ open, onClose 
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
-            style={{ padding: '5px 8px', fontSize: '11.5px' }}
+            style={{ padding: '5px 8px', fontSize: 'var(--m2m-font-md)' }}
             onClick={() => void buildBoard()}
             disabled={loading || exportingKind !== 'none'}
             title="Re-render storyboard frames"
@@ -248,7 +248,7 @@ export const StoryboardModal: React.FC<StoryboardModalProps> = ({ open, onClose 
           <button
             type="button"
             className="m2m-btn"
-            style={{ padding: '5px 10px', fontSize: '11.5px' }}
+            style={{ padding: '5px 10px', fontSize: 'var(--m2m-font-md)' }}
             onClick={() => void handleExportSlides(doc.beats.length === 1 ? 'individual' : 'zip')}
             disabled={loading || exportingKind !== 'none'}
             title={
@@ -270,7 +270,7 @@ export const StoryboardModal: React.FC<StoryboardModalProps> = ({ open, onClose 
           <button
             type="button"
             className="m2m-btn m2m-btn-brand"
-            style={{ padding: '5px 11px', fontSize: '11.5px' }}
+            style={{ padding: '5px 11px', fontSize: 'var(--m2m-font-md)' }}
             onClick={() => void handleExportSheet()}
             disabled={loading || exportingKind !== 'none'}
             title="Export the entire multi-column Storyboard as a single high-res PNG"
@@ -472,7 +472,7 @@ export const StoryboardModal: React.FC<StoryboardModalProps> = ({ open, onClose 
                           borderRadius: 'var(--m2m-radius-xs)',
                           background: 'var(--m2m-bg-surface)',
                           color: 'var(--m2m-text-primary)',
-                          fontSize: '9.5px',
+                          fontSize: 'var(--m2m-font-xs)',
                           fontWeight: 600,
                           opacity: 0.88,
                         }}

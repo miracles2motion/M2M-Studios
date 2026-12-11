@@ -142,7 +142,7 @@ export const TrashBinSection: React.FC<{ onRestoredOpen?: (projectId: string) =>
         )}
       </div>
 
-      <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--m2m-text-secondary)', lineHeight: 1.5 }}>
+      <p style={{ margin: 0, fontSize: 'var(--m2m-font-base)', color: 'var(--m2m-text-secondary)', lineHeight: 1.5 }}>
         Projects moved to Trash stay recoverable for{' '}
         <strong>{PROJECT_TRASH_RETENTION_DAYS} days</strong> before being permanently deleted
         automatically. Restore a project anytime or delete it forever below.
@@ -157,7 +157,7 @@ export const TrashBinSection: React.FC<{ onRestoredOpen?: (projectId: string) =>
             border: '1px dashed var(--m2m-border-subtle)',
             textAlign: 'center',
             color: 'var(--m2m-text-muted)',
-            fontSize: '12.5px',
+            fontSize: 'var(--m2m-font-base)',
           }}
         >
           Trash is empty. Deleted projects will appear here for {PROJECT_TRASH_RETENTION_DAYS} days
@@ -235,7 +235,7 @@ export const TrashBinSection: React.FC<{ onRestoredOpen?: (projectId: string) =>
                   </h3>
                   <div
                     className="m2m-mono"
-                    style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)' }}
+                    style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-secondary)' }}
                   >
                     {dims.width}×{dims.height} · {proj.doc.format.aspectRatio}
                   </div>
@@ -255,7 +255,7 @@ export const TrashBinSection: React.FC<{ onRestoredOpen?: (projectId: string) =>
                   >
                     <div
                       style={{
-                        fontSize: '11.5px',
+                        fontSize: 'var(--m2m-font-md)',
                         fontWeight: 600,
                         color: 'var(--m2m-danger-text)',
                       }}
@@ -555,7 +555,7 @@ export const SettingsScreen: React.FC = () => {
                   background: active ? 'var(--m2m-accent-soft)' : 'var(--m2m-bg-inset)',
                   color: active ? 'var(--m2m-text-primary)' : 'var(--m2m-text-secondary)',
                   fontWeight: active ? 700 : 600,
-                  fontSize: '12.5px',
+                  fontSize: 'var(--m2m-font-base)',
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
                   display: 'inline-flex',
@@ -674,7 +674,7 @@ export const SettingsScreen: React.FC = () => {
                       key={opt}
                       type="button"
                       className={perfPref === opt ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'}
-                      style={{ fontSize: '11.5px', padding: '6px 4px', textTransform: 'capitalize' }}
+                      style={{ fontSize: 'var(--m2m-font-md)', padding: '6px 4px', textTransform: 'capitalize' }}
                       onClick={() => {
                         setPerfPref(opt);
                         setChromePerfPreference(opt);
@@ -723,7 +723,7 @@ export const SettingsScreen: React.FC = () => {
                 {importStatus && (
                   <div
                     style={{
-                      fontSize: '11.5px',
+                      fontSize: 'var(--m2m-font-md)',
                       color: importStatus.ok ? 'var(--m2m-ok)' : 'var(--m2m-danger)',
                     }}
                   >
@@ -808,7 +808,7 @@ export const SettingsScreen: React.FC = () => {
             <p
               style={{
                 margin: 0,
-                fontSize: '12.5px',
+                fontSize: 'var(--m2m-font-base)',
                 color: 'var(--m2m-text-secondary)',
                 lineHeight: 1.5,
               }}
@@ -893,7 +893,7 @@ export const SettingsScreen: React.FC = () => {
                 )}
                 <div>
                   <div style={{ fontSize: '13px', fontWeight: 600 }}>Custom Brand Logo</div>
-                  <div style={{ fontSize: '11.5px', color: 'var(--m2m-text-secondary)' }}>
+                  <div style={{ fontSize: 'var(--m2m-font-md)', color: 'var(--m2m-text-secondary)' }}>
                     {draftLogo
                       ? 'Custom logo active for My Brand projects'
                       : 'Optional PNG, SVG, or WebP mark'}

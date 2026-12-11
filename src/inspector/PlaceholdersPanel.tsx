@@ -209,7 +209,7 @@ export const PlaceholdersPanel: React.FC = () => {
             borderRadius: 'var(--m2m-radius-md)',
             border: '1px dashed var(--m2m-border-strong)',
             color: 'var(--m2m-text-secondary)',
-            fontSize: '11.5px',
+            fontSize: 'var(--m2m-font-md)',
             lineHeight: 1.45,
           }}
         >
@@ -260,7 +260,7 @@ export const PlaceholdersPanel: React.FC = () => {
                 </span>
                 <label
                   className="m2m-check"
-                  style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)', cursor: 'pointer' }}
+                  style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-secondary)', cursor: 'pointer' }}
                   onClick={(e) => e.stopPropagation()}
                   title="Keep this media layer listed as a replaceable slot"
                 >
@@ -337,7 +337,7 @@ export const PlaceholdersPanel: React.FC = () => {
                       />
                     )
                   ) : (
-                    <span style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)', display: 'flex', alignItems: 'center', gap: '4px', padding: '0 6px', textAlign: 'center' }}>
+                    <span style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-secondary)', display: 'flex', alignItems: 'center', gap: '4px', padding: '0 6px', textAlign: 'center' }}>
                       {slot.layer.mediaKind === 'video' ? <Video size={13} /> : <ImageIcon size={13} />}
                       Empty {slot.layer.mediaShape ?? 'rounded'}
                     </span>
@@ -414,13 +414,13 @@ export const PlaceholdersPanel: React.FC = () => {
               </div>
 
               {slotErrors[slot.layerId] && (
-                <div style={{ fontSize: '10.5px', color: 'var(--m2m-danger)' }}>
+                <div style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-danger)' }}>
                   {slotErrors[slot.layerId]}
                 </div>
               )}
 
               {cors === 'cors-blocked' && (
-                <div style={{ fontSize: '10.5px', color: 'var(--m2m-warn)' }}>
+                <div style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-warn)' }}>
                   CORS-blocked for MP4 export (preview works; configure Cloudflare proxy or upload file to export).
                 </div>
               )}
@@ -489,7 +489,7 @@ export const PlaceholdersPanel: React.FC = () => {
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ fontSize: '10.5px', padding: '3px 7px', flexShrink: 0 }}
+                style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 7px', flexShrink: 0 }}
                 onClick={() => {
                   if (entry.beatId) selectBeat(entry.beatId);
                   selectLayer(entry.layer.id, { preserveTab: true });

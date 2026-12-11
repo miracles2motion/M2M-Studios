@@ -1305,7 +1305,7 @@ export function StageLayerVisual({
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10.5px', fontWeight: 700, color: palette.fgAccent }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 'var(--m2m-font-sm)', fontWeight: 700, color: palette.fgAccent }}>
             <span>EDIT {wk.toUpperCase()}</span>
             <button
               type="button"
@@ -1319,7 +1319,7 @@ export function StageLayerVisual({
                 border: 'none',
                 background: palette.fgAccent,
                 color: '#FFF',
-                fontSize: '10.5px',
+                fontSize: 'var(--m2m-font-sm)',
                 fontWeight: 700,
                 cursor: 'pointer',
               }}
@@ -2652,7 +2652,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             <button
               type="button"
               className="m2m-btn"
-              style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
+              style={{ height: '26px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
               onClick={() =>
                 mutateDoc('reset_orbit_camera', 'Reset 3D camera to front view', (d) => ({
                   ...d,
@@ -2802,7 +2802,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   <button
                     type="button"
                     className="m2m-btn"
-                    style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
+                    style={{ height: '26px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                     onClick={() => applyBeatChoreographyStagger('simultaneous')}
                     title="Animate all elements in this beat simultaneously (delay = 0s)"
                   >
@@ -2811,7 +2811,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   <button
                     type="button"
                     className="m2m-btn"
-                    style={{ height: '26px', padding: '0 7px', fontSize: '10.5px' }}
+                    style={{ height: '26px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                     onClick={() => applyBeatChoreographyStagger('staggerCascade', 0.22)}
                     title="Stagger elements sequentially one after another and preview live"
                   >
@@ -3396,7 +3396,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                           borderRadius: '999px',
                           background: palette.fgAccent,
                           color: '#FFFFFF',
-                          fontSize: '10.5px',
+                          fontSize: 'var(--m2m-font-sm)',
                           fontWeight: 800,
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -3432,7 +3432,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                           border: 'none',
                           background: palette.fgAccent,
                           color: '#FFFFFF',
-                          fontSize: '10.5px',
+                          fontSize: 'var(--m2m-font-sm)',
                           fontWeight: 700,
                           cursor: 'pointer',
                           zIndex: 35,
@@ -3711,7 +3711,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 borderRadius: '999px',
                 background: 'rgba(9, 11, 18, 0.78)',
                 color: '#E9E4FF',
-                fontSize: '10.5px',
+                fontSize: 'var(--m2m-font-sm)',
                 fontFamily: 'var(--m2m-font-mono)',
                 pointerEvents: 'none',
                 whiteSpace: 'nowrap',
@@ -3892,7 +3892,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             )}
           </button>
 
-          <span className="m2m-mono" style={{ fontSize: '11.5px', color: 'var(--m2m-text-primary)', minWidth: '84px' }}>
+          <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-md)', color: 'var(--m2m-text-primary)', minWidth: '84px' }}>
             {currentTimeSec.toFixed(1)}s / {totalDuration.toFixed(1)}s
           </span>
 

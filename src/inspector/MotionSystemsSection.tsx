@@ -164,7 +164,7 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
         </div>
         {/* Dedicated Beat Seek Bar */}
         <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)', minWidth: '28px' }}>0.0s</span>
+          <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-secondary)', minWidth: '28px' }}>0.0s</span>
           <input
             type="range"
             min={0}
@@ -175,14 +175,14 @@ export const MotionSystemsSection: React.FC<{ layer: StageLayer; beat: BeatNode 
             onChange={(e) => seekTo(beatStart + Number(e.target.value))}
             style={{ flex: 1, margin: 0, cursor: 'pointer', accentColor: 'var(--m2m-accent)' }}
           />
-          <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)', minWidth: '30px', textAlign: 'right' }}>{beat.durationSec.toFixed(1)}s</span>
+          <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-secondary)', minWidth: '30px', textAlign: 'right' }}>{beat.durationSec.toFixed(1)}s</span>
         </div>
 
         {/* Keyframe Channel Lanes (left label column + aligned right track) */}
         <div style={{ marginTop: '6px', background: 'var(--m2m-bg-panel)', borderRadius: '6px', border: '1px solid var(--m2m-border-subtle)', padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
           {(animatedChannels.length ? animatedChannels : [channel]).map((ch) => (
             <div key={ch} style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '20px' }}>
-              <span className="m2m-mono" style={{ width: '64px', flexShrink: 0, fontSize: '9.5px', color: 'var(--m2m-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ch}>{ch}</span>
+              <span className="m2m-mono" style={{ width: '64px', flexShrink: 0, fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ch}>{ch}</span>
               <div
                 ref={(el) => {
                   if (el) laneRefs.current.set(ch, el);

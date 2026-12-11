@@ -326,7 +326,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   justifyContent: 'center',
                   gap: '4px',
                   padding: '6px 3px',
-                  fontSize: '11.5px',
+                  fontSize: 'var(--m2m-font-md)',
                   fontWeight: 600,
                   minWidth: 0,
                   borderRadius: 'var(--m2m-radius-sm)',
@@ -382,7 +382,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                       </span>
                       <strong
                         style={{
-                          fontSize: '12.5px',
+                          fontSize: 'var(--m2m-font-base)',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -507,7 +507,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
 
                     {(selectedBeat.staggerMode ?? 'staggerCascade') !== 'simultaneous' && (
                       <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)' }}>
                           <span style={{ color: 'var(--m2m-text-secondary)' }}>Stagger Gap Between Elements</span>
                           <span className="m2m-mono">{(selectedBeat.staggerStepSec ?? 0.22).toFixed(2)}s</span>
                         </div>
@@ -548,7 +548,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                       <button
                         type="button"
                         className="m2m-btn"
-                        style={{ height: '23px', padding: '0 7px', fontSize: '10.5px' }}
+                        style={{ height: '23px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                         onClick={() => triggerMotionPreview('layerExit')}
                       >
                         <Play size={10} /> Preview Exit
@@ -646,7 +646,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                       <button
                         type="button"
                         className="m2m-btn"
-                        style={{ height: '23px', padding: '0 7px', fontSize: '10.5px' }}
+                        style={{ height: '23px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                         onClick={() => triggerMotionPreview('beatTransition')}
                       >
                         <Play size={10} /> Preview Cut
@@ -707,7 +707,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span className="m2m-label">BEAT BACKGROUND</span>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', cursor: 'pointer' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--m2m-font-md)', cursor: 'pointer' }}>
                         <input
                           type="checkbox"
                           checked={Boolean(selectedBeat.backgroundOverride?.enabled)}
@@ -812,7 +812,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                         <button
                           type="button"
                           className="m2m-btn m2m-btn-ghost"
-                          style={{ height: '22px', padding: '0 7px', fontSize: '10.5px' }}
+                          style={{ height: '22px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                           onClick={() => setInspectorTab('format')}
                           title="Open Global Audio Studio (Sound Packs, CC0 Music & TTS Voiceover)"
                         >
@@ -842,11 +842,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                             style={{
                               justifyContent: 'space-between',
                               padding: '7px 9px',
-                              fontSize: '11.5px',
+                              fontSize: 'var(--m2m-font-md)',
                             }}
                           >
                             <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                              <span className="m2m-badge m2m-mono" style={{ fontSize: '9.5px' }}>
+                              <span className="m2m-badge m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)' }}>
                                 {li + 1} · {ly.kind}
                               </span>
                               <span
@@ -941,7 +941,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                     </span>
                     <strong
                       style={{
-                        fontSize: '12.5px',
+                        fontSize: 'var(--m2m-font-base)',
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
@@ -1357,7 +1357,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                     <button
                       type="button"
                       className="m2m-btn"
-                      style={{ width: '100%', justifyContent: 'center', fontSize: '11.5px', fontWeight: 700 }}
+                      style={{ width: '100%', justifyContent: 'center', fontSize: 'var(--m2m-font-md)', fontWeight: 700 }}
                       onClick={() => {
                         const expanded = decomposeWidgetToLayers(selectedLayer);
                         if (expanded.length <= 1) return;
@@ -1584,7 +1584,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
 
                 {selectedLayer.kind === 'model3d' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
-                    <p style={{ margin: 0, color: 'var(--m2m-text-secondary)', fontSize: '11.5px', lineHeight: 1.5 }}>
+                    <p style={{ margin: 0, color: 'var(--m2m-text-secondary)', fontSize: 'var(--m2m-font-md)', lineHeight: 1.5 }}>
                       {selectedLayer.assembly3d === 'CustomGlb'
                         ? (selectedLayer.glbDataUrl ? 'Using a human-uploaded GLB. Procedural primitives and swarms remain fully editable.' : 'Upload a self-contained GLB supplied by a human.')
                         : selectedLayer.assembly3d === 'VoxelSwarm3D'
@@ -1727,7 +1727,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                               width: '100%',
                               justifyContent: 'space-between',
                               padding: '2px 0',
-                              fontSize: '10.5px',
+                              fontSize: 'var(--m2m-font-sm)',
                               fontWeight: 700,
                               letterSpacing: '0.05em',
                             }}
@@ -1736,7 +1736,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                               {partTreeExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                               3D PART TREE ({selectedLayer.parts3d.length})
                             </span>
-                            <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
+                            <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-secondary)' }}>
                               {partTreeExpanded ? 'HIDE' : 'EXPAND'}
                             </span>
                           </button>
@@ -1776,7 +1776,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                                         )}
                                       </div>
                                       <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-                                        <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
+                                        <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-secondary)' }}>
                                           {part.kind ?? 'Primitive3D'}{part.primitiveShape ? ` · ${part.primitiveShape}` : ''}{part.radialArray ? ` ×${part.radialArray.count}` : ''}
                                         </span>
                                         <button
@@ -1884,7 +1884,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                       ))}
                     </div>
 
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', cursor: 'pointer' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--m2m-font-md)', cursor: 'pointer' }}>
                       <input
                         type="checkbox"
                         checked={selectedLayer.castShadow3d}
@@ -1921,7 +1921,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                           width: '100%',
                           justifyContent: 'space-between',
                           padding: '2px 0',
-                          fontSize: '10.5px',
+                          fontSize: 'var(--m2m-font-sm)',
                           fontWeight: 700,
                           letterSpacing: '0.05em',
                         }}
@@ -1930,7 +1930,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                           {partTreeExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                           RIG PART TREE ({rigChildren.length})
                         </span>
-                        <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
+                        <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-secondary)' }}>
                           {selectedLayer.rig?.rigId ?? 'RIG'}
                         </span>
                       </button>
@@ -1963,7 +1963,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                                     {child.rigPartId ?? child.rigJointId ?? child.name}
                                   </button>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                    <span className="m2m-mono" style={{ fontSize: '9.5px', color: 'var(--m2m-text-secondary)' }}>
+                                    <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-secondary)' }}>
                                       {child.kind}
                                     </span>
                                     <button
@@ -2222,7 +2222,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                     <button
                       type="button"
                       className="m2m-btn"
-                      style={{ height: '22px', padding: '0 7px', fontSize: '10.5px' }}
+                      style={{ height: '22px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                       onClick={() => triggerMotionPreview('layerEntrance', selectedLayer.id)}
                       title="Preview entrance animation live on canvas"
                     >
@@ -2231,7 +2231,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                     <button
                       type="button"
                       className="m2m-btn"
-                      style={{ height: '22px', padding: '0 7px', fontSize: '10.5px' }}
+                      style={{ height: '22px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                       onClick={() => triggerMotionPreview('layerExit', selectedLayer.id)}
                       title="Preview exit animation live on canvas"
                     >
@@ -2314,7 +2314,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)' }}>
                       <span style={{ color: 'var(--m2m-text-secondary)' }}>In Duration</span>
                       <span className="m2m-mono">{(selectedLayer.entranceDurationSec ?? 0.55).toFixed(2)}s</span>
                     </div>
@@ -2344,7 +2344,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                         updateSelectedLayer('Adjusted layer start time', { inSec: value })
                       }
                     />
-                    <div style={{ color: 'var(--m2m-text-secondary)', fontSize: '9.5px', marginTop: '3px' }}>
+                    <div style={{ color: 'var(--m2m-text-secondary)', fontSize: 'var(--m2m-font-xs)', marginTop: '3px' }}>
                       inSec overrides legacy delaySec.
                     </div>
                   </div>
@@ -2422,7 +2422,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', marginTop: '2px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)', marginTop: '2px' }}>
                       <span style={{ color: 'var(--m2m-text-secondary)' }}>Loop Speed</span>
                       <span className="m2m-mono">{(selectedLayer.loopSpeed ?? 1).toFixed(1)}×</span>
                     </div>
@@ -2477,7 +2477,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', marginTop: '2px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)', marginTop: '2px' }}>
                       <span style={{ color: 'var(--m2m-text-secondary)' }}>Out Duration</span>
                       <span className="m2m-mono">{(selectedLayer.exitDurationSec ?? 0.42).toFixed(2)}s</span>
                     </div>
@@ -2499,7 +2499,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)' }}>
                       <span style={{ color: 'var(--m2m-text-secondary)' }}>Drift X</span>
                       <span className="m2m-mono">{selectedLayer.motionTarget?.dxPct ?? 0}%</span>
                     </div>
@@ -2524,7 +2524,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)' }}>
                       <span style={{ color: 'var(--m2m-text-secondary)' }}>Drift Y</span>
                       <span className="m2m-mono">{selectedLayer.motionTarget?.dyPct ?? 0}%</span>
                     </div>
@@ -2549,7 +2549,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)' }}>
                       <span style={{ color: 'var(--m2m-text-secondary)' }}>Zoom Drift</span>
                       <span className="m2m-mono">{selectedLayer.motionTarget?.dScale ?? 0}</span>
                     </div>
@@ -2608,7 +2608,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                       <button
                         type="button"
                         className="m2m-btn"
-                        style={{ height: '23px', padding: '0 8px', fontSize: '10.5px' }}
+                        style={{ height: '23px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)' }}
                         disabled={(selectedLayer.soundCue ?? 'auto') === 'none'}
                         onClick={() => {
                           void auditionLayerSoundCue({
@@ -2627,7 +2627,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                         <button
                           type="button"
                           className="m2m-btn m2m-btn-ghost"
-                          style={{ height: '23px', padding: '0 7px', fontSize: '10.5px' }}
+                          style={{ height: '23px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                           onClick={() => setInspectorTab('format')}
                           title="Open Global Audio Studio tab"
                         >
@@ -2693,7 +2693,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   {(selectedLayer.soundCue ?? 'auto') !== 'none' && (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                       <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)' }}>
                           <span style={{ color: 'var(--m2m-text-secondary)' }}>Element Vol</span>
                           <span className="m2m-mono">{Math.round((selectedLayer.soundVolume ?? 1) * 100)}%</span>
                         </div>
@@ -2713,7 +2713,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                       </div>
 
                       <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--m2m-font-sm)' }}>
                           <span style={{ color: 'var(--m2m-text-secondary)' }}>Pitch / Tone</span>
                           <span className="m2m-mono">{(selectedLayer.soundPitch ?? 1).toFixed(2)}×</span>
                         </div>
@@ -2734,7 +2734,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                     </div>
                   )}
 
-                  <div style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)', lineHeight: 1.4 }}>
+                  <div style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-muted)', lineHeight: 1.4 }}>
                     {(selectedLayer.soundCue ?? 'auto') === 'none'
                       ? 'Muted individually — this element stays silent even when a Global Sound Pack is active.'
                       : (selectedLayer.soundCue ?? 'auto') !== 'auto'
@@ -2784,7 +2784,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                 <button
                   type="button"
                   className="m2m-btn"
-                  style={{ flex: 1, fontSize: '11.5px' }}
+                  style={{ flex: 1, fontSize: 'var(--m2m-font-md)' }}
                   onClick={() => fontFileRef.current?.click()}
                 >
                   <Upload size={12} />{' '}
@@ -2819,7 +2819,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                 <button
                   type="button"
                   className="m2m-btn m2m-btn-primary"
-                  style={{ fontSize: '10.5px', padding: '3px 8px', whiteSpace: 'nowrap' }}
+                  style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 8px', whiteSpace: 'nowrap' }}
                   onClick={() => mutateDoc('unlock_all', 'Unlocked all project locks', (d) => ({ ...d, locks: {} }))}
                 >
                   Unlock All
@@ -2834,7 +2834,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                 <button
                   type="button"
                   className="m2m-btn"
-                  style={{ fontSize: '10.5px', padding: '3px 8px', whiteSpace: 'nowrap' }}
+                  style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 8px', whiteSpace: 'nowrap' }}
                   onClick={() =>
                     mutateDoc('clear_beat_bg_overrides', 'Synced all beats to global Stage background', (d) => ({
                       ...d,
@@ -2856,7 +2856,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                 <button
                   type="button"
                   className="m2m-btn"
-                  style={{ fontSize: '10.5px', padding: '3px 8px', whiteSpace: 'nowrap' }}
+                  style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 8px', whiteSpace: 'nowrap' }}
                   onClick={() =>
                     mutateDoc('clear_splat_bg', 'Cleared 3D splat background', (d) => ({
                       ...d,
@@ -2953,7 +2953,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                       style={{
                         padding: '7px 9px',
                         textAlign: 'left',
-                        fontSize: '11.5px',
+                        fontSize: 'var(--m2m-font-md)',
                         fontWeight: active ? 700 : 500,
                         borderRadius: 'var(--m2m-radius-sm)',
                         border: `1px solid ${active ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)'}`,
@@ -3029,7 +3029,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                 <option value="neon">Cyber Neon Rim</option>
                 <option value="none">None (No IBL Reflections)</option>
               </select>
-              <span style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)' }}>
+              <span style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-muted)' }}>
                 Decoupled from the 2D stage background — drives metallic &amp; glass 3D reflections.
               </span>
             </div>
@@ -3194,7 +3194,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
             >
               <div>
                 <div style={{ fontWeight: 600 }}>M2 Corner Watermark</div>
-                <div style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)' }}>
+                <div style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-muted)' }}>
                   Studio Corner Badge — Toggle or swap with your Brand Kit logo
                 </div>
               </div>
@@ -3366,7 +3366,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                 </select>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: '4px' }}>
-                <label className="m2m-check" style={{ fontSize: '11.5px' }}>
+                <label className="m2m-check" style={{ fontSize: 'var(--m2m-font-md)' }}>
                   <input
                     type="checkbox"
                     checked={Boolean(selectedBeat.camera.shutterBlur)}
@@ -3442,7 +3442,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   style={{ width: '100%' }}
                 />
               </div>
-              <label className="m2m-check" style={{ fontSize: '11.5px', paddingTop: '12px' }}>
+              <label className="m2m-check" style={{ fontSize: 'var(--m2m-font-md)', paddingTop: '12px' }}>
                 <input
                   type="checkbox"
                   checked={Boolean(selectedBeat.camera.locked)}

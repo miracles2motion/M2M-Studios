@@ -996,7 +996,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
               <button
                 type="button"
                 className="m2m-btn m2m-btn-primary"
-                style={{ height: '28px', padding: '0 10px', fontSize: '11.5px' }}
+                style={{ height: '28px', padding: '0 10px', fontSize: 'var(--m2m-font-md)' }}
                 onClick={() => setWorkshopOpen((v) => !v)}
               >
                 <Wand2 size={12} /> + Add Component with AI
@@ -1018,7 +1018,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                   gap: '10px',
                 }}
               >
-                <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--m2m-text-primary)' }}>
+                <div style={{ fontSize: 'var(--m2m-font-base)', fontWeight: 700, color: 'var(--m2m-text-primary)' }}>
                   Synthesize a new component matched to {skill.name}
                 </div>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1032,7 +1032,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') void handleGenerateComponent();
                     }}
-                    style={{ flex: '1 1 240px', height: '34px', fontSize: '12.5px' }}
+                    style={{ flex: '1 1 240px', height: '34px', fontSize: 'var(--m2m-font-base)' }}
                   />
                   <button
                     type="button"
@@ -1136,7 +1136,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ height: '28px', padding: '0 10px', fontSize: '11.5px' }}
+                style={{ height: '28px', padding: '0 10px', fontSize: 'var(--m2m-font-md)' }}
                 onClick={() => setShowMarkdown((v) => !v)}
               >
                 {showMarkdown ? <ChevronUp size={13} /> : <ChevronDown size={13} />}

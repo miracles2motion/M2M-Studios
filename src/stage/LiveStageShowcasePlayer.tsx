@@ -229,7 +229,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
           />
           <span
             style={{
-              fontSize: '12.5px',
+              fontSize: 'var(--m2m-font-base)',
               fontWeight: 700,
               color: 'var(--m2m-text-primary)',
               whiteSpace: 'nowrap',
@@ -239,7 +239,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
           >
             {doc.title}
           </span>
-          <span className="m2m-badge m2m-mono" style={{ fontSize: '10.5px' }}>
+          <span className="m2m-badge m2m-mono" style={{ fontSize: 'var(--m2m-font-sm)' }}>
             {doc.format.aspectRatio} · {doc.format.posterizeFps > 0 ? `${doc.format.posterizeFps}fps Clay` : `${doc.format.fps}fps`}
           </span>
         </div>
@@ -253,7 +253,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
             style={{
               height: '28px',
               padding: '0 10px',
-              fontSize: '11.5px',
+              fontSize: 'var(--m2m-font-md)',
               border: soundEnabled
                 ? '1px solid var(--m2m-border-accent)'
                 : '1px solid var(--m2m-border-subtle)',
@@ -270,7 +270,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
               type="button"
               className="m2m-btn m2m-btn-brand"
               onClick={onOpenInStudio}
-              style={{ height: '28px', padding: '0 11px', fontSize: '11.5px' }}
+              style={{ height: '28px', padding: '0 11px', fontSize: 'var(--m2m-font-md)' }}
             >
               Edit in Studio
             </button>
@@ -566,7 +566,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
               className="m2m-btn"
               aria-label={isPlaying ? 'Pause showcase film' : 'Play showcase film'}
               onClick={() => setIsPlaying((p) => !p)}
-              style={{ height: '28px', padding: '0 10px', fontSize: '11.5px' }}
+              style={{ height: '28px', padding: '0 10px', fontSize: 'var(--m2m-font-md)' }}
             >
               {isPlaying ? <Pause size={12} /> : <Play size={12} />}
               <span>{isPlaying ? 'Pause' : 'Play'}</span>
@@ -579,7 +579,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
                 setCurrentTimeSec(0);
                 setIsPlaying(true);
               }}
-              style={{ height: '28px', padding: '0 8px', fontSize: '11.5px' }}
+              style={{ height: '28px', padding: '0 8px', fontSize: 'var(--m2m-font-md)' }}
               title="Restart from Beat 1"
             >
               <RotateCcw size={12} />

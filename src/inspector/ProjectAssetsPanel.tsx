@@ -246,7 +246,7 @@ export function ProjectAssetsPanel() {
       )}
 
       {library.assets.length === 0 && (
-        <p className="m2m-muted" style={{ fontSize: '11.5px', lineHeight: 1.45 }}>
+        <p className="m2m-muted" style={{ fontSize: 'var(--m2m-font-md)', lineHeight: 1.45 }}>
           No uploaded assets are recorded for this project yet. Upload images, videos, or 3D GLBs here first, then add them to a beat or slot when ready.
         </p>
       )}
@@ -328,7 +328,7 @@ export function ProjectAssetsPanel() {
                   {renamingId === asset.id ? (
                     <input
                       className="m2m-input"
-                      style={{ fontSize: '11.5px', padding: '2px 6px', width: '100%' }}
+                      style={{ fontSize: 'var(--m2m-font-md)', padding: '2px 6px', width: '100%' }}
                       value={renameDraft}
                       autoFocus
                       onChange={(e) => setRenameDraft(e.target.value)}
@@ -350,7 +350,7 @@ export function ProjectAssetsPanel() {
                       {asset.name}
                     </span>
                   )}{' '}
-                  <span className="m2m-muted" style={{ fontSize: '10.5px' }}>
+                  <span className="m2m-muted" style={{ fontSize: 'var(--m2m-font-sm)' }}>
                     {asset.kind} · v{asset.currentVersion} · {asset.status}
                     {inUse ? ' · used' : ' · not used'}
                     {health === 'ok' ? ' · ✓ verified' : health === 'broken' ? ' · ⚠ failed to load' : ''}
@@ -363,7 +363,7 @@ export function ProjectAssetsPanel() {
                   <button
                     type="button"
                     className="m2m-btn m2m-btn-primary"
-                    style={{ fontSize: '10.5px', padding: '3px 7px' }}
+                    style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 7px' }}
                     onClick={() => handleAddAssetToBeat(asset)}
                   >
                     <Plus size={11} /> Add to Beat
@@ -376,7 +376,7 @@ export function ProjectAssetsPanel() {
                     onChange={(e) => {
                       if (e.target.value) handleAssignToSlot(asset, e.target.value);
                     }}
-                    style={{ fontSize: '10.5px', padding: '3px 6px', maxWidth: '140px' }}
+                    style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 6px', maxWidth: '140px' }}
                   >
                     <option value="">Assign to Slot...</option>
                     {slots.map((s) => (
@@ -388,18 +388,18 @@ export function ProjectAssetsPanel() {
                 )}
                 {asset.status === 'active' && (
                   <>
-                    <button type="button" className="m2m-btn" style={{ fontSize: '10.5px', padding: '3px 7px' }} onClick={() => change(asset, 'archived')}>Archive</button>{' '}
-                    <button type="button" className="m2m-btn" style={{ fontSize: '10.5px', padding: '3px 7px' }} onClick={() => change(asset, 'trashed')}>Move to trash</button>
+                    <button type="button" className="m2m-btn" style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 7px' }} onClick={() => change(asset, 'archived')}>Archive</button>{' '}
+                    <button type="button" className="m2m-btn" style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 7px' }} onClick={() => change(asset, 'trashed')}>Move to trash</button>
                   </>
                 )}
                 {asset.status !== 'active' && (
-                  <button type="button" className="m2m-btn" style={{ fontSize: '10.5px', padding: '3px 7px' }} onClick={() => change(asset, 'active')}>Restore</button>
+                  <button type="button" className="m2m-btn" style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 7px' }} onClick={() => change(asset, 'active')}>Restore</button>
                 )}
                 <button
                   type="button"
                   className="m2m-btn"
                   title="Delete asset permanently"
-                  style={{ fontSize: '10.5px', padding: '3px 7px', color: 'var(--m2m-danger)' }}
+                  style={{ fontSize: 'var(--m2m-font-sm)', padding: '3px 7px', color: 'var(--m2m-danger)' }}
                   onClick={() => deletePermanently(asset)}
                 >
                   <Trash2 size={11} /> Delete

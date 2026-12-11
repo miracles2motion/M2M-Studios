@@ -45,7 +45,7 @@ export function renderInlineChatMarkdown(raw: string): React.ReactNode[] {
           key={`code_${keyIdx++}`}
           style={{
             fontFamily: 'var(--m2m-font-mono)',
-            fontSize: '11.5px',
+            fontSize: 'var(--m2m-font-md)',
             padding: '1px 5px',
             borderRadius: 'var(--m2m-radius-xs)',
             background: 'var(--m2m-bg-inset)',
@@ -190,7 +190,7 @@ export const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ text }) => {
           style={{
             width: '100%',
             borderCollapse: 'collapse',
-            fontSize: '11.5px',
+            fontSize: 'var(--m2m-font-md)',
             lineHeight: 1.42,
           }}
         >
@@ -346,7 +346,7 @@ export const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ text }) => {
             background: 'var(--m2m-bg-inset)',
             border: '1px solid var(--m2m-border-subtle)',
             color: 'var(--m2m-ok)',
-            fontSize: '10.5px',
+            fontSize: 'var(--m2m-font-sm)',
             fontWeight: 600,
           }}
         >

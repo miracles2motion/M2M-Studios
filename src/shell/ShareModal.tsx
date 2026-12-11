@@ -94,7 +94,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, title, 
         </div>
 
         {modeLabel && (
-          <span className="m2m-badge m2m-mono" style={{ alignSelf: 'flex-start', fontSize: '10.5px' }}>
+          <span className="m2m-badge m2m-mono" style={{ alignSelf: 'flex-start', fontSize: 'var(--m2m-font-sm)' }}>
             {modeLabel}
           </span>
         )}
@@ -112,7 +112,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, title, 
             value={url}
             onFocus={(e) => e.currentTarget.select()}
             className="m2m-input m2m-mono"
-            style={{ flex: 1, fontSize: '11.5px', padding: '7px 10px' }}
+            style={{ flex: 1, fontSize: 'var(--m2m-font-md)', padding: '7px 10px' }}
           />
           <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => void handleCopy()} style={{ whiteSpace: 'nowrap' }}>
             {copied ? <Check size={14} /> : <Copy size={14} />}
@@ -121,7 +121,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, title, 
         </div>
 
         <div>
-          <div style={{ fontSize: '11.5px', color: 'var(--m2m-text-secondary)', marginBottom: '8px', fontWeight: 600 }}>
+          <div style={{ fontSize: 'var(--m2m-font-md)', color: 'var(--m2m-text-secondary)', marginBottom: '8px', fontWeight: 600 }}>
             Share to
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>

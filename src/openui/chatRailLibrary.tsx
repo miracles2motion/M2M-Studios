@@ -72,7 +72,7 @@ export const BeatRowComp = defineComponent({
           gap: '6px',
         }}
       >
-        <span className="m2m-mono" style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--m2m-text-brand)' }}>
+        <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-sm)', fontWeight: 700, color: 'var(--m2m-text-brand)' }}>
           SHOT {String(props.shotNumber).padStart(2, '0')} · {props.role.toUpperCase()}
         </span>
         <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
@@ -80,7 +80,7 @@ export const BeatRowComp = defineComponent({
         </span>
       </div>
 
-      <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--m2m-text-primary)', lineHeight: 1.35 }}>
+      <div style={{ fontSize: 'var(--m2m-font-base)', fontWeight: 700, color: 'var(--m2m-text-primary)', lineHeight: 1.35 }}>
         {props.headline}
       </div>
 
@@ -126,7 +126,7 @@ export const BeatRowComp = defineComponent({
             display: 'flex',
             alignItems: 'flex-start',
             gap: '5px',
-            fontSize: '10.5px',
+            fontSize: 'var(--m2m-font-sm)',
             color: 'var(--m2m-ok)',
             lineHeight: 1.35,
           }}
@@ -208,7 +208,7 @@ export const StoryboardBlueprintComp = defineComponent({
               >
                 Approved Storyboard · {props.title}
               </div>
-              <div className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)' }}>
+              <div className="m2m-mono" style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-muted)' }}>
                 {shotList.length} shots · {computedTotal.toFixed(1)}s · {props.aspectRatio} · {props.renderMode}
               </div>
             </div>
@@ -217,7 +217,7 @@ export const StoryboardBlueprintComp = defineComponent({
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
-            style={{ height: '24px', padding: '0 7px', fontSize: '10.5px' }}
+            style={{ height: '24px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
             onClick={() => setExpandedAfterApprove(true)}
           >
             <ChevronDown size={12} /> View
@@ -249,7 +249,7 @@ export const StoryboardBlueprintComp = defineComponent({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Film size={14} style={{ color: 'var(--m2m-text-brand)' }} />
-            <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--m2m-text-primary)' }}>
+            <span style={{ fontSize: 'var(--m2m-font-base)', fontWeight: 700, color: 'var(--m2m-text-primary)' }}>
               {props.title || 'Storyboard Blueprint'}
             </span>
           </div>
@@ -313,7 +313,7 @@ export const StoryboardBlueprintComp = defineComponent({
                 type="button"
                 className="m2m-btn"
                 disabled={isStreaming}
-                style={{ fontSize: '11.5px' }}
+                style={{ fontSize: 'var(--m2m-font-md)' }}
                 onClick={() => setShowNotesBox((v) => !v)}
               >
                 <Wand2 size={12} /> Revise
@@ -395,7 +395,7 @@ export const DirectionOptionComp = defineComponent({
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
           <span style={{ fontSize: '12px', fontWeight: 700 }}>{props.label}</span>
-          <span className="m2m-badge m2m-mono" style={{ fontSize: '9.5px' }}>
+          <span className="m2m-badge m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)' }}>
             {props.renderMode} · {props.stageMood}
           </span>
         </div>
@@ -452,7 +452,7 @@ export const ChoicePillComp = defineComponent({
       <button
         type="button"
         className="m2m-btn"
-        style={{ height: '27px', padding: '0 10px', fontSize: '11.5px', borderRadius: 'var(--m2m-radius-pill)' }}
+        style={{ height: '27px', padding: '0 10px', fontSize: 'var(--m2m-font-md)', borderRadius: 'var(--m2m-radius-pill)' }}
         onClick={() =>
           void triggerAction(props.label, undefined, {
             type: 'clarify_answer',
@@ -485,7 +485,7 @@ export const ClarifyChoiceComp = defineComponent({
         gap: '8px',
       }}
     >
-      <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--m2m-text-primary)' }}>
+      <div style={{ fontSize: 'var(--m2m-font-base)', fontWeight: 600, color: 'var(--m2m-text-primary)' }}>
         {props.question}
       </div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -551,7 +551,7 @@ export const QAReportCardComp = defineComponent({
           className="m2m-badge m2m-mono"
           style={{
             color: Number(props.score) >= 92 ? 'var(--m2m-ok)' : 'var(--m2m-warn)',
-            fontSize: '10.5px',
+            fontSize: 'var(--m2m-font-sm)',
           }}
         >
           QA {props.score}/100 · {Number(props.totalSeconds || 0).toFixed(1)}s

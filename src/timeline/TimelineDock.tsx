@@ -427,7 +427,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
               style={{
                 height: '24px',
                 padding: '0 7px',
-                fontSize: '10.5px',
+                fontSize: 'var(--m2m-font-sm)',
                 color: showLayerTracks ? 'var(--m2m-text-brand)' : 'var(--m2m-text-secondary)',
                 borderColor: showLayerTracks ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)',
               }}
@@ -473,7 +473,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
             style={{
               height: '27px',
               padding: '0 8px',
-              fontSize: '10.5px',
+              fontSize: 'var(--m2m-font-sm)',
               color: activeProject.doc.audio.metronomeEnabled
                 ? 'var(--m2m-text-brand)'
                 : 'var(--m2m-text-muted)',
@@ -782,14 +782,14 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
                   >
                     <span
                       className="m2m-mono"
-                      style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--m2m-text-brand)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                      style={{ fontSize: 'var(--m2m-font-sm)', fontWeight: 700, color: 'var(--m2m-text-brand)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
                     >
                       0{idx + 1} · {(beat.displayName || beat.role).toUpperCase()}
                     </span>
                     <span
                       className="m2m-mono"
                       style={{
-                        fontSize: '10.5px',
+                        fontSize: 'var(--m2m-font-sm)',
                         color: underFloor ? 'var(--m2m-warn)' : 'var(--m2m-text-secondary)',
                         whiteSpace: 'nowrap',
                         flexShrink: 0,
@@ -928,7 +928,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                <span className="m2m-mono" style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--m2m-text-muted)' }}>
+                <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', fontWeight: 700, color: 'var(--m2m-text-muted)' }}>
                   DOPE SHEET · B{activeSelectedIdx + 1} ({selectedBeatDurationSec.toFixed(1)}s)
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
@@ -944,7 +944,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
                         style={{
                           height: '20px',
                           padding: '0 6px',
-                          fontSize: '9.5px',
+                          fontSize: 'var(--m2m-font-xs)',
                           color: active ? 'var(--m2m-text-brand)' : 'var(--m2m-text-muted)',
                           borderColor: active ? 'var(--m2m-border-accent)' : 'var(--m2m-border-subtle)',
                           background: active ? 'var(--m2m-accent-soft)' : 'transparent',
@@ -1278,7 +1278,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
                   borderTop: '1px solid var(--m2m-border-subtle)',
                 }}
               >
-                <span className="m2m-mono" style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--m2m-text-muted)' }}>
+                <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', fontWeight: 700, color: 'var(--m2m-text-muted)' }}>
                   GLOBAL OVERLAYS ({globalLayers.length})
                 </span>
                 {globalLayers.map((gLayer) => {

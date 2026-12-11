@@ -263,7 +263,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                        <span className="m2m-badge m2m-mono" style={{ fontSize: '9.5px' }}>
+                        <span className="m2m-badge m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)' }}>
                           {skill.dimensionProfile.toUpperCase()}
                         </span>
                         <button
@@ -278,7 +278,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
                       </div>
                     </div>
 
-                    <div style={{ fontSize: '11.5px', color: 'var(--m2m-text-secondary)', lineHeight: 1.4 }}>
+                    <div style={{ fontSize: 'var(--m2m-font-md)', color: 'var(--m2m-text-secondary)', lineHeight: 1.4 }}>
                       {skill.tagline}
                     </div>
 

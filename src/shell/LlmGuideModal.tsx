@@ -316,7 +316,7 @@ export const LlmGuideModal: React.FC = () => {
                 <button
                   type="button"
                   className={`m2m-btn ${dimensionScope === '2d' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
-                  style={{ height: '26px', padding: '0 10px', fontSize: '11.5px' }}
+                  style={{ height: '26px', padding: '0 10px', fontSize: 'var(--m2m-font-md)' }}
                   onClick={() => setDimensionScope('2d')}
                 >
                   2D Only (Lightweight)
@@ -324,7 +324,7 @@ export const LlmGuideModal: React.FC = () => {
                 <button
                   type="button"
                   className={`m2m-btn ${dimensionScope === '2d+3d' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
-                  style={{ height: '26px', padding: '0 10px', fontSize: '11.5px' }}
+                  style={{ height: '26px', padding: '0 10px', fontSize: 'var(--m2m-font-md)' }}
                   onClick={() => setDimensionScope('2d+3d')}
                 >
                   2D + 3D Hybrid
@@ -396,7 +396,7 @@ export const LlmGuideModal: React.FC = () => {
                 {dimensionScope === '2d' ? 'Lightweight 2D M2M pack' : 'Complete 2D + 3D M2M pack'}{' '}
                 <span className="m2m-badge">ONE CLICK · {scopedGuideFilename}</span>
               </div>
-              <div style={{ fontSize: '12.5px', lineHeight: 1.55, color: 'var(--m2m-text-secondary)', marginTop: '4px' }}>
+              <div style={{ fontSize: 'var(--m2m-font-base)', lineHeight: 1.55, color: 'var(--m2m-text-secondary)', marginTop: '4px' }}>
                 {dimensionScope === '2d'
                   ? 'Lean 2D-only guide without Three.js/3D overhead — ideal for editorial, SaaS UI demos, and fast LLM turns.'
                   : 'Every guide in a single .txt — full 2D + 3D spec, design rules, recipes, import guide, sample project and capability map.'}
@@ -452,7 +452,7 @@ export const LlmGuideModal: React.FC = () => {
                 margin: 0,
                 whiteSpace: 'pre-wrap',
                 wordBreak: 'break-word',
-                fontSize: '11.5px',
+                fontSize: 'var(--m2m-font-md)',
                 lineHeight: 1.6,
                 padding: '12px 14px',
                 borderRadius: 'var(--m2m-radius-md)',
@@ -490,7 +490,7 @@ export const LlmGuideModal: React.FC = () => {
                     <div style={{ fontSize: '13px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       {f.title}
                       {f.recommended && <span className="m2m-badge">START HERE</span>}
-                      <span className="m2m-mono" style={{ fontSize: '10.5px', fontWeight: 400, color: 'var(--m2m-text-secondary)' }}>{f.filename}</span>
+                      <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-sm)', fontWeight: 400, color: 'var(--m2m-text-secondary)' }}>{f.filename}</span>
                     </div>
                     <div style={{ fontSize: '12px', lineHeight: 1.5, color: 'var(--m2m-text-secondary)' }}>{f.detail}</div>
                     <a

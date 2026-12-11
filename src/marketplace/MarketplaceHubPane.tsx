@@ -225,7 +225,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
             style={{
               height: '28px',
               padding: '0 11px',
-              fontSize: '11.5px',
+              fontSize: 'var(--m2m-font-md)',
               borderRadius: 'var(--m2m-radius-pill)',
               border:
                 filter === pill.id
@@ -258,7 +258,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
               importNotice.kind === 'error'
                 ? 'var(--m2m-danger-text)'
                 : 'var(--m2m-text-primary)',
-            fontSize: '12.5px',
+            fontSize: 'var(--m2m-font-base)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -297,7 +297,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
               ? 'Your Skill Library is empty'
               : 'No Taste Skills match this filter'}
           </div>
-          <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--m2m-text-secondary)', maxWidth: '420px' }}>
+          <p style={{ margin: 0, fontSize: 'var(--m2m-font-base)', color: 'var(--m2m-text-secondary)', maxWidth: '420px' }}>
             {subTab === 'library'
               ? 'Star any built-in Skill from Discover or import a SKILL.md / openui-1.0 JSON design system to build your reusable studio kit.'
               : 'Try switching to All or import a custom OpenUI 1.0 Design System JSON.'}
@@ -427,7 +427,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                     <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
                       {skill.components.length} Components
                     </span>
-                    <span className="m2m-mono" style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)' }}>
+                    <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-muted)' }}>
                       {skill.motionSignature.entrance} · {skill.motionDna.staggerCadenceMs}ms
                     </span>
                   </div>

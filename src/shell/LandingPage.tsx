@@ -176,7 +176,7 @@ export const LandingPage: React.FC = () => {
             title="Open Command Bar (⌘K / Ctrl+K)"
           >
             <Command size={13} />
-            <span className="m2m-mono" style={{ fontSize: '11.5px' }}>
+            <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-md)' }}>
               ⌘K
             </span>
           </button>
@@ -362,7 +362,7 @@ export const LandingPage: React.FC = () => {
                       setQuickPrompt(item.prompt);
                       setQuickAspect(item.aspect);
                     }}
-                    style={{ fontSize: '11.5px' }}
+                    style={{ fontSize: 'var(--m2m-font-md)' }}
                   >
                     {item.label}
                   </button>
@@ -430,7 +430,7 @@ export const LandingPage: React.FC = () => {
                     className="m2m-chip"
                     data-active={active ? 'true' : 'false'}
                     onClick={() => setHeroTemplateId(tpl.id)}
-                    style={{ height: '28px', fontSize: '11.5px' }}
+                    style={{ height: '28px', fontSize: 'var(--m2m-font-md)' }}
                   >
                     <span>{tpl.label}</span>
                     <span className="m2m-mono" style={{ opacity: 0.72, fontSize: '10px' }}>
@@ -504,7 +504,7 @@ export const LandingPage: React.FC = () => {
                   borderRadius: 'var(--m2m-radius-md)',
                   background: 'var(--m2m-sunk)',
                   border: '1px solid var(--m2m-border-subtle)',
-                  fontSize: '11.5px',
+                  fontSize: 'var(--m2m-font-md)',
                   lineHeight: 1.65,
                   color: 'var(--m2m-text-secondary)',
                 }}
@@ -554,7 +554,7 @@ export const LandingPage: React.FC = () => {
                     className="m2m-chip"
                     data-active={bentoRenderMode === modeId ? 'true' : 'false'}
                     onClick={() => setBentoRenderMode(modeId)}
-                    style={{ fontSize: '11.5px' }}
+                    style={{ fontSize: 'var(--m2m-font-md)' }}
                   >
                     {label}
                   </button>
@@ -568,7 +568,7 @@ export const LandingPage: React.FC = () => {
                   borderRadius: 'var(--m2m-radius-md)',
                   background: 'var(--m2m-sunk)',
                   border: '1px solid var(--m2m-border-subtle)',
-                  fontSize: '12.5px',
+                  fontSize: 'var(--m2m-font-base)',
                   color: 'var(--m2m-text-secondary)',
                 }}
               >
@@ -701,7 +701,7 @@ export const LandingPage: React.FC = () => {
                   justifyContent: 'space-between',
                   flexWrap: 'wrap',
                   gap: '8px',
-                  fontSize: '11.5px',
+                  fontSize: 'var(--m2m-font-md)',
                 }}
               >
                 <span style={{ color: 'var(--m2m-text-primary)' }}>
@@ -767,14 +767,14 @@ export const LandingPage: React.FC = () => {
                 <MiniStageThumbnail doc={tpl.doc} heightPx={236} />
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <span className="m2m-badge m2m-mono" style={{ fontSize: '10.5px' }}>
+                  <span className="m2m-badge m2m-mono" style={{ fontSize: 'var(--m2m-font-sm)' }}>
                     <Film size={11} /> {tpl.doc.format.aspectRatio} · {beatCount} Beats ·{' '}
                     {Math.round(durationSec)}s
                   </span>
                   <span
                     className="m2m-badge m2m-mono"
                     style={{
-                      fontSize: '10.5px',
+                      fontSize: 'var(--m2m-font-sm)',
                       color: 'var(--m2m-success-text)',
                       borderColor: 'var(--m2m-success-border)',
                       background: 'var(--m2m-success-bg)',
@@ -789,7 +789,7 @@ export const LandingPage: React.FC = () => {
                   <p
                     style={{
                       margin: 0,
-                      fontSize: '12.5px',
+                      fontSize: 'var(--m2m-font-base)',
                       lineHeight: 1.45,
                       color: 'var(--m2m-text-secondary)',
                     }}
@@ -843,7 +843,7 @@ export const LandingPage: React.FC = () => {
             justifyContent: 'space-between',
             gap: '12px',
             flexWrap: 'wrap',
-            fontSize: '12.5px',
+            fontSize: 'var(--m2m-font-base)',
             color: 'var(--m2m-text-secondary)',
           }}
         >

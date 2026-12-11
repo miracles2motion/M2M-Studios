@@ -178,12 +178,12 @@ export const NewFilmFromSkillModal: React.FC<NewFilmFromSkillModalProps> = ({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span className="m2m-mono" style={{ fontSize: '12.5px', fontWeight: 800 }}>
+                      <span className="m2m-mono" style={{ fontSize: 'var(--m2m-font-base)', fontWeight: 800 }}>
                         {opt.label}
                       </span>
                       {active && <Check size={13} style={{ color: 'var(--m2m-accent)' }} />}
                     </div>
-                    <span style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)' }}>
+                    <span style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-muted)' }}>
                       {opt.sub}
                     </span>
                   </button>
@@ -276,7 +276,7 @@ export const NewFilmFromSkillModal: React.FC<NewFilmFromSkillModalProps> = ({
                       display: 'inline-block',
                     }}
                   />
-                  <span style={{ fontSize: '10.5px', color: 'var(--m2m-text-muted)' }}>
+                  <span style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-muted)' }}>
                     {globalBrand.name || 'Custom Brand'}
                   </span>
                 </div>

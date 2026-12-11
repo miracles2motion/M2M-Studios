@@ -1786,7 +1786,7 @@ export const AgentRailPanel: React.FC = () => {
           value={brandUrlDraft}
           onChange={(e) => setBrandUrlDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') void fromUrl(); }}
-          style={{ flex: 1, fontSize: '11.5px', padding: '5px 8px' }}
+          style={{ flex: 1, fontSize: 'var(--m2m-font-md)', padding: '5px 8px' }}
         />
         <button type="button" className="m2m-btn m2m-btn-primary" style={{ fontSize: '11px', padding: '5px 9px' }} onClick={() => void fromUrl()}>Import</button>
       </div>

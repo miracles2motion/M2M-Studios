@@ -165,6 +165,15 @@
   --m2m-right-rail-w: 356px;
   --m2m-timeline-h: 224px;
 
+  /* Phase G UI sweep: type scale (UI chrome only; stage content uses mu units) */
+  --m2m-font-xs: 10px;
+  --m2m-font-sm: 11px;
+  --m2m-font-md: 12px;
+  --m2m-font-base: 13px;
+  --m2m-font-lg: 14px;
+  --m2m-font-xl: 16px;
+  --m2m-font-2xl: 20px;
+
   --m2m-ease-standard: cubic-bezier(0.24, 1, 0.4, 1);
   --m2m-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
   --m2m-dur-fast: 165ms;

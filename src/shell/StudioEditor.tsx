@@ -608,7 +608,7 @@ export const StudioEditor: React.FC = () => {
             <button
               type="button"
               className="m2m-btn"
-              style={{ padding: '5px 9px', fontSize: '11.5px' }}
+              style={{ padding: '5px 9px', fontSize: 'var(--m2m-font-md)' }}
               onClick={() => setStoryboardOpen(true)}
               title="Open Visual Storyboard & Slide Exporter"
             >
@@ -817,7 +817,7 @@ export const StudioEditor: React.FC = () => {
               <ArrowLeft size={14} /> Projects
             </button>
             <BrandLogo alt="M2" style={{ height: '19px' }} />
-            <span className="m2m-badge m2m-mono" style={{ fontSize: '9.5px', padding: '2px 6px', flexShrink: 0 }}>
+            <span className="m2m-badge m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', padding: '2px 6px', flexShrink: 0 }}>
               {M2M_ENGINE_VERSION}
             </span>
             <span
@@ -1177,7 +1177,7 @@ export const StudioEditor: React.FC = () => {
                       alignItems: 'center',
                       gap: '1px',
                       padding: '4px 1px',
-                      fontSize: '9.5px',
+                      fontSize: 'var(--m2m-font-xs)',
                       fontWeight: 600,
                       borderRadius: 'var(--m2m-radius-sm)',
                       border: `1px solid ${active ? 'var(--m2m-border-accent)' : 'transparent'}`,
@@ -1296,7 +1296,7 @@ export const StudioEditor: React.FC = () => {
           <span
             className="m2m-badge m2m-mono"
             title={M2M_VERSION_TOOLTIP}
-            style={{ fontSize: '9.5px', padding: '1px 5px', flexShrink: 0 }}
+            style={{ fontSize: 'var(--m2m-font-xs)', padding: '1px 5px', flexShrink: 0 }}
           >
             {M2M_ENGINE_VERSION}
           </span>
@@ -1355,7 +1355,7 @@ export const StudioEditor: React.FC = () => {
           <button
             type="button"
             className="m2m-btn m2m-btn-primary"
-            style={{ height: '28px', padding: '0 9px', fontSize: '11.5px' }}
+            style={{ height: '28px', padding: '0 9px', fontSize: 'var(--m2m-font-md)' }}
             onClick={() => setExportModalOpen(true)}
           >
             <Download size={12} /> Export

@@ -161,7 +161,7 @@ export const BrandSetupModal: React.FC<BrandSetupModalProps> = ({ onProjectCreat
 
         {isGlobalOnly ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--m2m-text-secondary)', lineHeight: 1.45 }}>
+            <p style={{ margin: 0, fontSize: 'var(--m2m-font-base)', color: 'var(--m2m-text-secondary)', lineHeight: 1.45 }}>
               Configure your default workspace brand colours once here. Every new project can inherit this palette,
               use custom per-project colours, or fall back to the default M2 Studio palette.
             </p>
@@ -266,7 +266,7 @@ export const BrandSetupModal: React.FC<BrandSetupModalProps> = ({ onProjectCreat
                       <strong className="m2m-mono" style={{ fontSize: '12px' }}>
                         {item.label}
                       </strong>
-                      <span style={{ fontSize: '9.5px', color: 'var(--m2m-text-muted)' }}>{item.hint}</span>
+                      <span style={{ fontSize: 'var(--m2m-font-xs)', color: 'var(--m2m-text-muted)' }}>{item.hint}</span>
                     </button>
                   );
                 })}
@@ -332,7 +332,7 @@ export const BrandSetupModal: React.FC<BrandSetupModalProps> = ({ onProjectCreat
                       }}
                     >
                       <div>
-                        <div style={{ fontSize: '12.5px', fontWeight: 700 }}>{opt.title}</div>
+                        <div style={{ fontSize: 'var(--m2m-font-base)', fontWeight: 700 }}>{opt.title}</div>
                         <div style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', marginTop: '2px' }}>
                           {opt.desc}
                         </div>

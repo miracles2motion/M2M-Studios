@@ -232,7 +232,7 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
           position: 'absolute',
           bottom: '7px',
           right: '8px',
-          fontSize: '9.5px',
+          fontSize: 'var(--m2m-font-xs)',
           padding: '2px 7px',
           borderRadius: '999px',
           background: 'var(--m2m-liquid-glass)',

@@ -571,7 +571,7 @@ export const ComponentPalette: React.FC = () => {
               <button
                 type="button"
                 className="m2m-btn"
-                style={{ height: '24px', padding: '0 7px', fontSize: '10.5px' }}
+                style={{ height: '24px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                 onClick={() => window.dispatchEvent(new CustomEvent('m2m:open-skill-picker'))}
                 title="Switch active Taste Skill"
               >
@@ -580,7 +580,7 @@ export const ComponentPalette: React.FC = () => {
               <button
                 type="button"
                 className="m2m-btn m2m-btn-primary"
-                style={{ height: '24px', padding: '0 7px', fontSize: '10.5px' }}
+                style={{ height: '24px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                 onClick={() => setDetailSkill(activeSkill)}
                 title="Inspect Skill Kit or add a new AI component"
               >
@@ -879,7 +879,7 @@ export const ComponentPalette: React.FC = () => {
               key={sh.id}
               type="button"
               className="m2m-btn"
-              style={{ justifyContent: 'flex-start', fontSize: '11.5px' }}
+              style={{ justifyContent: 'flex-start', fontSize: 'var(--m2m-font-md)' }}
               onClick={() => handleAddShape(sh.id, sh.label)}
             >
               <Box size={12} /> {sh.label}
@@ -893,7 +893,7 @@ export const ComponentPalette: React.FC = () => {
             ['path', 'Bezier Path'], ['circle', 'Vector Circle'], ['star', 'Parametric Star'],
             ['wave', 'Draw-on Wave'], ['spiral', 'Vector Spiral'], ['ring', 'Gradient Ring'],
           ].map(([id, label]) => (
-            <button key={id} type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: '11.5px' }} onClick={() => handleAddVector(id as 'path' | 'circle' | 'star' | 'wave' | 'spiral' | 'ring', label)}>
+            <button key={id} type="button" className="m2m-btn" style={{ justifyContent: 'flex-start', fontSize: 'var(--m2m-font-md)' }} onClick={() => handleAddVector(id as 'path' | 'circle' | 'star' | 'wave' | 'spiral' | 'ring', label)}>
               <Shapes size={12} /> {label}
             </button>
           ))}
@@ -971,7 +971,7 @@ export const ComponentPalette: React.FC = () => {
                   style={{
                     height: '24px',
                     padding: '0 7px',
-                    fontSize: '10.5px',
+                    fontSize: 'var(--m2m-font-sm)',
                     background: isMultiSelectMode ? 'var(--m2m-accent-soft)' : undefined,
                     borderColor: isMultiSelectMode ? 'var(--m2m-border-accent)' : undefined,
                   }}
@@ -984,7 +984,7 @@ export const ComponentPalette: React.FC = () => {
                   <button
                     type="button"
                     className="m2m-btn"
-                    style={{ height: '24px', padding: '0 7px', fontSize: '10.5px' }}
+                    style={{ height: '24px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                     onClick={selectAllSceneLayers}
                     title="Select all layers on this beat"
                   >
@@ -995,7 +995,7 @@ export const ComponentPalette: React.FC = () => {
                   <button
                     type="button"
                     className="m2m-btn"
-                    style={{ height: '24px', padding: '0 8px', fontSize: '10.5px', fontWeight: 700 }}
+                    style={{ height: '24px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)', fontWeight: 700 }}
                     onClick={centralizeSelectedLayers}
                     title="Centralise selected layers cleanly without overlap"
                   >
@@ -1026,7 +1026,7 @@ export const ComponentPalette: React.FC = () => {
                 <button
                   type="button"
                   className="m2m-btn"
-                  style={{ height: '22px', padding: '0 7px', fontSize: '10.5px' }}
+                  style={{ height: '22px', padding: '0 7px', fontSize: 'var(--m2m-font-sm)' }}
                   onClick={handleSaveSelectedAsComponent}
                 >
                   {savableComponentLayers.length > 1
@@ -1042,7 +1042,7 @@ export const ComponentPalette: React.FC = () => {
                     key={def.id}
                     type="button"
                     className="m2m-btn"
-                    style={{ height: '24px', padding: '0 8px', fontSize: '10.5px' }}
+                    style={{ height: '24px', padding: '0 8px', fontSize: 'var(--m2m-font-sm)' }}
                     onClick={() => handleInsertComponent(def.id)}
                     title={`Insert instance of ${def.name}`}
                   >
@@ -1054,7 +1054,7 @@ export const ComponentPalette: React.FC = () => {
           </div>
 
           {currentBeat.layers.length === 0 ? (
-            <div style={{ fontSize: '11.5px', color: 'var(--m2m-text-muted)' }}>
+            <div style={{ fontSize: 'var(--m2m-font-md)', color: 'var(--m2m-text-muted)' }}>
               No layers yet — tap any component above or double-tap the canvas.
             </div>
           ) : (

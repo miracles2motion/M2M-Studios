@@ -580,7 +580,7 @@ export const CommandPaletteModal: React.FC = () => {
           <span
             className="m2m-mono"
             style={{
-              fontSize: '10.5px',
+              fontSize: 'var(--m2m-font-sm)',
               padding: '2px 7px',
               borderRadius: '6px',
               background: 'var(--m2m-sunk)',
@@ -702,7 +702,7 @@ export const CommandPaletteModal: React.FC = () => {
                       </div>
                       <div
                         style={{
-                          fontSize: '11.5px',
+                          fontSize: 'var(--m2m-font-md)',
                           color: 'var(--m2m-text-secondary)',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
@@ -716,7 +716,7 @@ export const CommandPaletteModal: React.FC = () => {
                       <span
                         className="m2m-mono"
                         style={{
-                          fontSize: '10.5px',
+                          fontSize: 'var(--m2m-font-sm)',
                           padding: '2px 7px',
                           borderRadius: '6px',
                           background: 'var(--m2m-sunk)',

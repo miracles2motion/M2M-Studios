@@ -772,7 +772,7 @@ export const ExportFlightModal: React.FC = () => {
                   border: `1px solid ${
                     lastOutcome.ok ? 'var(--m2m-border-accent)' : 'var(--m2m-danger)'
                   }`,
-                  fontSize: '11.5px',
+                  fontSize: 'var(--m2m-font-md)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '6px',
@@ -789,19 +789,19 @@ export const ExportFlightModal: React.FC = () => {
                         {(lastOutcome.elapsedMs / 1000).toFixed(1)}s
                       </span>
                     </div>
-                    <div style={{ fontSize: '10.5px', color: 'var(--m2m-text-secondary)' }}>
+                    <div style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-text-secondary)' }}>
                       Encoder: {lastOutcome.encoderLabel}
                       {lastOutcome.frameProfile && ` · p95 ${lastOutcome.frameProfile.p95Ms}ms/frame`}
                     </div>
                     {lastOutcome.diagnostic?.warnings && lastOutcome.diagnostic.warnings.length > 0 && (
-                      <div style={{ fontSize: '10.5px', color: 'var(--m2m-warn)', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      <div style={{ fontSize: 'var(--m2m-font-sm)', color: 'var(--m2m-warn)', display: 'flex', flexDirection: 'column', gap: '2px' }}>
                         {lastOutcome.diagnostic.warnings.map((w, idx) => (
                           <span key={idx}>⚠ {w}</span>
                         ))}
                       </div>
                     )}
                     {exportFormat === 'lottie' && lastLottie && lastLottie.diagnostics.length > 0 && (
-                      <div style={{ fontSize: '10.5px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <div style={{ fontSize: 'var(--m2m-font-sm)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <strong style={{ color: 'var(--m2m-text-primary)' }}>
                           Preflight diagnostics ({lastLottie.diagnostics.length})
                         </strong>
@@ -1082,7 +1082,7 @@ export const ExportFlightModal: React.FC = () => {
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '5px',
-                      fontSize: '11.5px',
+                      fontSize: 'var(--m2m-font-md)',
                     }}
                   >
                     <div
@@ -1134,7 +1134,7 @@ export const ExportFlightModal: React.FC = () => {
                           padding: '6px 8px',
                           borderRadius: 'var(--m2m-radius-xs)',
                           background: 'var(--m2m-bg-inset)',
-                          fontSize: '10.5px',
+                          fontSize: 'var(--m2m-font-sm)',
                           color: 'var(--m2m-text-muted)',
                         }}
                       >
