@@ -308,7 +308,6 @@ export const SkillComponentPreviewCard: React.FC<{
   const accentColor = accent;
   const readableAccentOnSurface = ensureReadableTextAccent(accentColor, surfaceBg, 4.5);
   const readableAccentOnCard = ensureReadableTextAccent(accentColor, cardBg, 4.5);
-  const inkOnAccent = pickReadableInk(accentColor, surfaceBg, ink);
   const brd = border;
   const radius = recipe.previewRadiusPx ?? 10;
   const layer0 = recipe.layers[0];
@@ -324,279 +323,59 @@ export const SkillComponentPreviewCard: React.FC<{
     onClick?.();
   };
 
-  const renderSpecimen = () => {
-    const rawText = typeof layer0?.text === 'string' ? layer0.text.trim() : '';
-    const sampleText =
-      rawText && !/^\{\{[^}]+\}\}$/.test(rawText) ? rawText : recipe.name;
-    const rawMetric = typeof layer0?.metricValue === 'string' ? layer0.metricValue.trim() : '';
-    const sampleMetric =
-      rawMetric && !/^\{\{[^}]+\}\}$/.test(rawMetric) ? rawMetric : '+142%';
-    const rawMetricLabel = typeof layer0?.metricLabel === 'string' ? layer0.metricLabel.trim() : '';
-    const sampleMetricLabel =
-      rawMetricLabel && !/^\{\{[^}]+\}\}$/.test(rawMetricLabel) ? rawMetricLabel : recipe.name;
-
-    switch (recipe.category) {
-      case 'text':
+  const renderLayer = (layer: any, idx: number) => {
+    const sample = (v: unknown, fb: string) => (typeof v === 'string' && v.trim() && !/^\{\{[^}]+\}\}$/.test(v.trim()) ? v : fb);
+    const alignItems = layer?.align === 'center' ? 'center' : layer?.align === 'right' ? 'flex-end' : 'flex-start';
+    const textAlign = layer?.align === 'center' ? 'center' : layer?.align === 'right' ? 'right' : 'left';
+    const box = layer?.boxStyle as { radiusPx?: number } | undefined;
+    switch (layer?.kind) {
+      case 'text': {
+        const hero = layer.textRole === 'hero';
+        const title = layer.textRole === 'title';
         return (
-          <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <span
-              style={{
-                fontFamily: monoFont,
-                fontSize: compact ? '8px' : '8.5px',
-                fontWeight: 800,
-                letterSpacing: '0.1em',
-                color: readableAccentOnSurface,
-                textTransform: 'uppercase',
-              }}
-            >
-              {recipe.slots?.[1] ?? 'KICKER'}
-            </span>
-            <div
-              style={{
-                fontFamily: displayFont,
-                fontSize: compact ? '14px' : '18px',
-                fontWeight: 900,
-                lineHeight: 1.1,
-                letterSpacing: '-0.025em',
-                color: pickReadableInk(surfaceBg, ink),
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {renderInlineMarkup(sampleText, readableAccentOnSurface)}
-            </div>
-            <div style={{ width: '42%', height: '3px', background: accentColor, borderRadius: `${Math.min(radius, 4)}px` }} />
-          </div>
-        );
-
-      case 'control': {
-        const isPill = radius >= 20 || /pill|badge|tag|chip/i.test(recipe.name);
-        return (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: compact ? '5px 10px' : isPill ? '6px 14px' : '8px 16px',
-                borderRadius: isPill ? '999px' : `${Math.min(radius, 12)}px`,
-                background: bg,
-                color: fg,
-                border: `1.5px solid ${isPill ? readableAccentOnCard : brd}`,
-                boxShadow: cardShadow,
-                fontFamily: displayFont,
-                fontSize: compact ? '10.5px' : '12px',
-                fontWeight: 800,
-                letterSpacing: isPill ? '0.02em' : '-0.01em',
-              }}
-            >
-              <span
-                style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '999px',
-                  background: isAccentFilled ? fg : accentColor,
-                }}
-              />
-              {recipe.name.split(' ').slice(0, 2).join(' ')}
-            </span>
-          </div>
+          <span key={idx} style={{ alignSelf: alignItems, fontFamily: hero || title ? displayFont : monoFont, fontSize: hero ? (compact ? 15 : 19) : title ? (compact ? 11 : 13) : compact ? 8 : 9, fontWeight: layer.fontWeight ?? (hero ? 900 : 700), letterSpacing: hero ? '-0.02em' : '0.08em', textTransform: hero || title ? 'none' : 'uppercase', color: isAccentFilled ? fg : hero ? pickReadableInk(surfaceBg, ink) : readableAccentOnSurface, background: isAccentFilled ? 'transparent' : undefined, borderRadius: box?.radiusPx ? `${Math.min(box.radiusPx, 999)}px` : undefined, padding: box ? '3px 8px' : undefined, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign, lineHeight: 1.15 }}>
+            {renderInlineMarkup(sample(layer.text, recipe.name), readableAccentOnSurface)}
+          </span>
         );
       }
-
-      case 'callout':
+      case 'metric':
         return (
-          <div
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: compact ? '6px 8px' : '8px 11px',
-              borderRadius: `${Math.min(radius, 12)}px`,
-              background: bg,
-              color: fg,
-              border: `1px solid ${brd}`,
-              borderLeft: `4px solid ${fg}`,
-              boxShadow: cardShadow,
-            }}
-          >
-            <span
-              style={{
-                width: '7px',
-                height: '7px',
-                borderRadius: '999px',
-                background: fg,
-                flexShrink: 0,
-              }}
-            />
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div
-                style={{
-                  fontFamily: displayFont,
-                  fontSize: compact ? '10px' : '11.5px',
-                  fontWeight: 800,
-                  color: fg,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {recipe.name}
-              </div>
-              {!compact && (
-                <div style={{ fontFamily: monoFont, fontSize: '9px', color: fg, opacity: 0.85 }}>
-                  LIVE CALLOUT · {recipe.slots?.[0] ?? 'label'}
-                </div>
-              )}
-            </div>
-          </div>
+          <span key={idx} style={{ alignSelf: alignItems, display: 'flex', alignItems: 'baseline', gap: '8px', fontFamily: displayFont, maxWidth: '100%' }}>
+            <b style={{ fontSize: compact ? 17 : 23, fontWeight: 900, fontVariantNumeric: 'tabular-nums', color: readableAccentOnCard, lineHeight: 1 }}>{sample(layer.metricValue, '+142%')}</b>
+            <span style={{ fontFamily: monoFont, fontSize: compact ? 8 : 9, color: pickReadableInk(cardBg, mutedInk, ink), textTransform: 'uppercase', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sample(layer.metricLabel, recipe.name)}</span>
+          </span>
         );
-
-      case 'hud':
+      case 'shape': {
+        const outline = layer.fillMode === 'outline';
+        const glass = layer.fillMode === 'glass';
         return (
-          <div
-            style={{
-              width: '100%',
-              padding: compact ? '6px 8px' : '9px 12px',
-              borderRadius: `${Math.min(radius, 12)}px`,
-              background: cardBg,
-              border: `1px solid ${brd}`,
-              boxShadow: cardShadow,
-              display: 'flex',
-              alignItems: 'baseline',
-              justifyContent: 'space-between',
-              gap: '8px',
-            }}
-          >
-            <span
-              style={{
-                fontFamily: displayFont,
-                fontSize: compact ? '16px' : '22px',
-                fontWeight: 900,
-                fontVariantNumeric: 'tabular-nums',
-                color: readableAccentOnCard,
-                lineHeight: 1,
-              }}
-            >
-              {sampleMetric}
-            </span>
-            <span
-              style={{
-                fontFamily: monoFont,
-                fontSize: compact ? '8px' : '9px',
-                color: pickReadableInk(cardBg, mutedInk, ink),
-                textTransform: 'uppercase',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {sampleMetricLabel}
-            </span>
-          </div>
+          <span key={idx} style={{ alignSelf: 'stretch', height: compact ? 26 : 34, borderRadius: layer.shapeKind === 'circleOrb' ? '999px' : `${Math.min(radius, 16)}px`, background: outline ? 'transparent' : glass ? cardBg : accentColor, opacity: glass ? 0.65 : 1, border: `2px solid ${outline ? readableAccentOnSurface : brd}`, boxShadow: cardShadow }} />
         );
-
-      case 'surface':
+      }
+      case 'widget':
         return (
-          <div
-            style={{
-              width: '100%',
-              padding: compact ? '7px 8px' : '9px 11px',
-              borderRadius: `${Math.min(radius, 12)}px`,
-              background: cardBg,
-              border: `1px solid ${brd}`,
-              boxShadow: cardShadow,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontFamily: monoFont, fontSize: '8.5px', fontWeight: 700, color: pickReadableInk(cardBg, ink) }}>
-                {recipe.name.toUpperCase().slice(0, 18)}
-              </span>
-              <span style={{ fontFamily: monoFont, fontSize: '8.5px', color: readableAccentOnCard, fontWeight: 800 }}>
-                78%
-              </span>
-            </div>
-            <div style={{ width: '100%', height: '7px', borderRadius: '999px', background: surfaceBg, overflow: 'hidden', border: `1px solid ${brd}` }}>
-              <div style={{ width: '78%', height: '100%', background: accentColor, borderRadius: '999px' }} />
-            </div>
-            {!compact && (
-              <div style={{ display: 'flex', gap: '4px' }}>
-                <div style={{ flex: 2, height: '4px', borderRadius: '999px', background: accentColor, opacity: 0.7 }} />
-                <div style={{ flex: 1, height: '4px', borderRadius: '999px', background: mutedInk, opacity: 0.35 }} />
-              </div>
-            )}
-          </div>
+          <span key={idx} style={{ alignSelf: 'stretch', borderRadius: `${Math.min(layer.widgetCornerRadius ?? radius, 12)}px`, border: `1px solid ${brd}`, background: cardBg, padding: compact ? '6px 8px' : '8px 10px', display: 'flex', flexDirection: 'column', gap: '5px', boxShadow: cardShadow }}>
+            <span style={{ display: 'flex', justifyContent: 'space-between', fontFamily: monoFont, fontSize: 8.5, fontWeight: 700, color: pickReadableInk(cardBg, ink) }}><span>{String(layer.widgetKind ?? 'Widget').toUpperCase()}</span><span style={{ color: readableAccentOnCard, fontWeight: 800 }}>{layer.widthPct ? `${layer.widthPct}%` : ''}</span></span>
+            <span style={{ height: 7, borderRadius: 999, background: surfaceBg, border: `1px solid ${brd}`, overflow: 'hidden', display: 'block' }}><span style={{ display: 'block', width: '78%', height: '100%', background: accentColor }} /></span>
+          </span>
         );
-
-      case '3d':
+      case 'model3d':
         return (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
-            <svg viewBox="0 0 140 68" width="120" height={compact ? 48 : 62}>
-              <ellipse cx="70" cy="58" rx="34" ry="6" fill={ink} opacity="0.22" />
-              <polygon points="70,8 106,24 70,40 34,24" fill={cardBg} stroke={readableAccentOnSurface} strokeWidth="1.8" />
-              <polygon points="34,24 70,40 70,56 34,40" fill={surfaceBg} stroke={brd} strokeWidth="1.2" />
-              <polygon points="106,24 70,40 70,56 106,40" fill={accentColor} fillOpacity="0.28" stroke={readableAccentOnSurface} strokeWidth="1.5" />
-            </svg>
-          </div>
+          <span key={idx} style={{ alignSelf: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+            <svg viewBox="0 0 140 68" width="120" height={compact ? 48 : 62}><ellipse cx="70" cy="58" rx="34" ry="6" fill={ink} opacity="0.22" /><polygon points="70,8 106,24 70,40 34,24" fill={cardBg} stroke={readableAccentOnSurface} strokeWidth="1.8" /><polygon points="34,24 70,40 70,56 34,40" fill={surfaceBg} stroke={brd} strokeWidth="1.2" /><polygon points="106,24 70,40 70,56 106,40" fill={accentColor} fillOpacity="0.28" stroke={readableAccentOnSurface} strokeWidth="1.5" /></svg>
+            <span style={{ fontFamily: monoFont, fontSize: 8.5, color: readableAccentOnSurface, fontWeight: 700 }}>{sample(layer.primitiveShape ?? layer.shaderPreset, '3D')}</span>
+          </span>
         );
-
-      case 'card':
       default:
-        return (
-          <div
-            style={{
-              width: '100%',
-              background: cardBg,
-              color: pickReadableInk(cardBg, ink),
-              border: `1.5px solid ${brd}`,
-              borderRadius: `${Math.min(radius, 16)}px`,
-              padding: compact ? '7px 9px' : '10px 12px',
-              boxShadow: cardShadow,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '5px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-              <span
-                style={{
-                  fontFamily: displayFont,
-                  fontSize: compact ? '10.5px' : '12px',
-                  fontWeight: 800,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {recipe.name}
-              </span>
-              <span
-                style={{
-                  fontSize: '8.5px',
-                  fontWeight: 800,
-                  padding: '1px 6px',
-                  borderRadius: `${Math.min(radius, 999)}px`,
-                  background: accentColor,
-                  color: inkOnAccent,
-                  flexShrink: 0,
-                }}
-              >
-                {recipe.slots?.[0] ?? 'CARD'}
-              </span>
-            </div>
-            <div style={{ width: '82%', height: '4px', borderRadius: '2px', background: pickReadableInk(cardBg, ink), opacity: 0.28 }} />
-            {!compact && (
-              <div style={{ width: '58%', height: '4px', borderRadius: '2px', background: pickReadableInk(cardBg, ink), opacity: 0.16 }} />
-            )}
-          </div>
-        );
+        return <span key={idx} style={{ fontFamily: monoFont, fontSize: 9, color: mutedInk }}>{String(layer?.name ?? layer?.kind ?? '')}</span>;
     }
   };
+
+  const renderSpecimen = () => (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: compact ? 5 : 7, alignItems: 'stretch', borderRadius: isAccentFilled ? '12px' : undefined, background: isAccentFilled ? accent : undefined, padding: isAccentFilled ? (compact ? '6px 8px' : '8px 10px') : 0 }}>
+      {recipe.layers.map((layer, i) => renderLayer(layer, i))}
+    </div>
+  );
 
   return (
     <div

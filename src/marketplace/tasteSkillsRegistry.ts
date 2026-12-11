@@ -405,206 +405,7 @@ function standard2dSeeds(
   ];
 }
 
-function hybrid3dSeeds(
-  prefix: string,
-  entrance: StageLayer['entrance'],
-  radiusPx: number,
-  primitiveShape: NonNullable<StageLayer['primitiveShape']>,
-  material3d: NonNullable<StageLayer['material3d']>,
-  shaderPreset: NonNullable<StageLayer['shaderPreset']>,
-  accentHex: string,
-  secondaryHex: string,
-  labels: {
-    hero3d: string;
-    shaderBackdrop: string;
-    specCard: string;
-    hudTag: string;
-    titleLockup: string;
-    calloutChip: string;
-    metricBlock: string;
-  }
-): RecipeSeed[] {
-  return [
-    {
-      id: `${prefix}-hero-3d`,
-      name: labels.hero3d,
-      category: '3d',
-      description: 'Hero procedural 3D hardware/object centerpiece with calibrated lighting.',
-      radiusPx,
-      slots: [],
-      layers: [
-        {
-          kind: 'model3d',
-          name: labels.hero3d,
-          assembly3d: 'Primitive3D',
-          primitiveShape,
-          material3d,
-          primitiveColor: accentHex,
-          widthPct: 38,
-          rot3dX: 10,
-          rot3dY: -18,
-          spinSpeed: 0.14,
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-shader-stage`,
-      name: labels.shaderBackdrop,
-      category: '3d',
-      description: 'Procedural GLSL shader surface for atmospheric depth behind typography.',
-      radiusPx,
-      slots: [],
-      layers: [
-        {
-          kind: 'model3d',
-          name: labels.shaderBackdrop,
-          assembly3d: 'ShaderStage3D',
-          shaderPreset,
-          shaderIntensity: 0.9,
-          shaderSpeed: 0.85,
-          primitiveColor: accentHex,
-          emissiveColor: secondaryHex,
-          widthPct: 54,
-          entrance: 'focusPull',
-        },
-      ],
-    },
-    {
-      id: `${prefix}-spec-card`,
-      name: labels.specCard,
-      category: 'card',
-      description: 'Floating glass or anodized spec card paired with 3D subject.',
-      radiusPx,
-      slots: ['title'],
-      layers: [
-        {
-          kind: 'shape',
-          name: labels.specCard,
-          shapeKind: 'frameBox',
-          widthPct: 62,
-          fillMode: 'glass',
-          // 60-30-10: frames stay neutral; accent belongs to badges/CTAs only.
-          colorTone: 'primary',
-          entrance,
-        },
-        {
-          kind: 'text',
-          name: `${labels.specCard} Title`,
-          text: '{{title}}',
-          textRole: 'title',
-          fontSizeMu: 4.2,
-          fontWeight: 700,
-          widthPct: 54,
-          align: 'left',
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-hud-tag`,
-      name: labels.hudTag,
-      category: 'hud',
-      description: 'Technical callout tag with hairline reticle and mono telemetry.',
-      radiusPx: Math.min(radiusPx, 8),
-      slots: ['label'],
-      layers: [
-        {
-          kind: 'text',
-          name: labels.hudTag,
-          text: '{{label}}',
-          textRole: 'monoLabel',
-          fontSizeMu: 2.8,
-          fontWeight: 600,
-          widthPct: 48,
-          align: 'left',
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-title-lockup`,
-      name: labels.titleLockup,
-      category: 'text',
-      description: 'Display headline lockup balanced against the 3D focal point.',
-      radiusPx,
-      slots: ['headline', 'body'],
-      layers: [
-        {
-          kind: 'text',
-          name: labels.titleLockup,
-          text: '{{headline}}',
-          textRole: 'hero',
-          fontSizeMu: 6.6,
-          fontWeight: 800,
-          widthPct: 80,
-          align: 'left',
-          entrance,
-        },
-        {
-          kind: 'text',
-          name: `${labels.titleLockup} Subhead`,
-          text: '{{body}}',
-          textRole: 'subtitle',
-          fontSizeMu: 4.2,
-          fontWeight: 500,
-          widthPct: 68,
-          align: 'left',
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-callout-chip`,
-      name: labels.calloutChip,
-      category: 'callout',
-      description: 'Accent pill chip highlighting material or architectural breakthroughs.',
-      radiusPx: Math.min(radiusPx, 20),
-      slots: ['label'],
-      accentFill: true,
-      layers: [
-        {
-          kind: 'text',
-          name: labels.calloutChip,
-          text: '{{label}}',
-          textRole: 'monoLabel',
-          fontSizeMu: 2.8,
-          fontWeight: 700,
-          widthPct: 32,
-          align: 'left',
-          boxStyle: {
-            radiusPx: Math.min(radiusPx, 20),
-            paddingXMu: 1.4,
-            paddingYMu: 0.7,
-            hugContent: true,
-          },
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-metric-block`,
-      name: labels.metricBlock,
-      category: 'hud',
-      description: 'Keynote-grade KPI readout with crisp snap lock.',
-      radiusPx,
-      slots: ['value', 'label'],
-      layers: [
-        {
-          kind: 'metric',
-          name: labels.metricBlock,
-          metricValue: '{{value}}',
-          metricLabel: '{{label}}',
-          fontSizeMu: 10.5,
-          widthPct: 58,
-          align: 'left',
-          entrance: 'scaleSnapLock',
-        },
-      ],
-    },
-  ];
-}
-
+// Phase F: hybrid3dSeeds() factory retired - all builtin skills now carry hand-authored seeds.
 export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
   // 1. Swiss Brutalist Grid (2D) — Gold-Standard Skill v2
   makeBuiltinSkill(
@@ -1253,15 +1054,231 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         heroScale: 'oversized',
       },
     },
-    standard2dSeeds('kinetic', 'wordBlurRise', 6, {
-      heroTitle: 'Velocity Statement',
-      cardName: 'Punchline Frame',
-      calloutName: 'Acid Tempo Stamp',
-      metricName: 'Impact Counter',
-      pillName: 'Beat Marker Pill',
-      buttonName: 'Manifesto CTA Bar',
-      bannerName: 'Cadence Progress Rail',
-    }, { pillRadiusPx: 6 })
+    [
+      {
+        id: "kinetic-hero-title",
+        name: "Velocity Statement",
+        category: "text",
+        description: "Oversized velocity lockup: mono kicker over a 9.5mu hero headline with blur-rise entrances.",
+        radiusPx: 6,
+        slots: [
+          "kicker",
+          "headline"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Velocity Kicker",
+            text: "{{kicker}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 54,
+            align: "left",
+            entrance: "wordBlurRise"
+          },
+          {
+            kind: "text",
+            name: "Velocity Statement",
+            text: "{{headline}}",
+            textRole: "hero",
+            fontSizeMu: 9.5,
+            fontWeight: 800,
+            widthPct: 84,
+            align: "left",
+            entrance: "wordBlurRise"
+          }
+        ]
+      },
+      {
+        id: "kinetic-feature-card",
+        name: "Punchline Frame",
+        category: "card",
+        description: "Hard-edged pillLine frame with badge/title/body in kinetic cadence entrances.",
+        radiusPx: 6,
+        slots: [
+          "title",
+          "body",
+          "badge"
+        ],
+        layers: [
+          {
+            kind: "shape",
+            name: "Punchline Frame",
+            shapeKind: "pillLine",
+            widthPct: 68,
+            fillMode: "solid",
+            entrance: "wordStagger"
+          },
+          {
+            kind: "text",
+            name: "Punchline Badge",
+            text: "{{badge}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 38,
+            align: "left",
+            entrance: "wordStagger"
+          },
+          {
+            kind: "text",
+            name: "Punchline Title",
+            text: "{{title}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 60,
+            align: "left",
+            entrance: "wordStagger"
+          },
+          {
+            kind: "text",
+            name: "Punchline Body",
+            text: "{{body}}",
+            textRole: "caption",
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 60,
+            align: "left",
+            entrance: "wordStagger"
+          }
+        ]
+      },
+      {
+        id: "kinetic-callout-pill",
+        name: "Acid Tempo Stamp",
+        category: "callout",
+        description: "Acid-lime tempo stamp pill, snap-lock entrance.",
+        radiusPx: 6,
+        slots: [
+          "label"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Acid Tempo Stamp",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 44,
+            align: "left",
+            boxStyle: {
+              radiusPx: 6,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "scaleSnapLock"
+          }
+        ]
+      },
+      {
+        id: "kinetic-metric-stat",
+        name: "Impact Counter",
+        category: "hud",
+        description: "Typewriter-counted impact numeral matched to the manifesto voice.",
+        radiusPx: 6,
+        slots: [
+          "value",
+          "label"
+        ],
+        layers: [
+          {
+            kind: "metric",
+            name: "Impact Counter",
+            metricValue: "{{value}}",
+            metricLabel: "{{label}}",
+            fontSizeMu: 10.5,
+            widthPct: 62,
+            align: "left",
+            entrance: "typewriterCursor"
+          }
+        ]
+      },
+      {
+        id: "kinetic-status-chip",
+        name: "Beat Marker Pill",
+        category: "control",
+        description: "Focus-dim beat marker chip.",
+        radiusPx: 6,
+        slots: [
+          "label"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Beat Marker Pill",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 34,
+            align: "left",
+            boxStyle: {
+              radiusPx: 6,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "wordFocusDim"
+          }
+        ]
+      },
+      {
+        id: "kinetic-action-button",
+        name: "Manifesto CTA Bar",
+        category: "control",
+        description: "Acid CTA bar with pop-spring snap.",
+        radiusPx: 6,
+        slots: [
+          "cta"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Manifesto CTA",
+            text: "{{cta}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 42,
+            align: "left",
+            boxStyle: {
+              radiusPx: 6,
+              paddingXMu: 1.6,
+              paddingYMu: 0.8,
+              hugContent: true
+            },
+            entrance: "popSpring"
+          }
+        ]
+      },
+      {
+        id: "kinetic-signature-surface",
+        name: "Cadence Timeline Surface",
+        category: "surface",
+        description: "Skill-defining TimelineKeyframes surface, unique to Kinetic.",
+        radiusPx: 6,
+        slots: [
+          "heading",
+          "items"
+        ],
+        layers: [
+          {
+            kind: "widget",
+            name: "Cadence Timeline",
+            widgetKind: "TimelineKeyframes",
+            widgetCornerRadius: 6,
+            widthPct: 78,
+            entrance: "slideUp"
+          }
+        ]
+      }
+    ]
   ),
 
   // 3. Tactile SaaS Cursor Demo (2D)
@@ -1387,15 +1404,231 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         heroScale: 'standard',
       },
     },
-    standard2dSeeds('saas', 'popSpring', 12, {
-      heroTitle: 'Product Feature Header',
-      cardName: 'Interactive UI Window',
-      calloutName: 'Cursor Tooltip Pill',
-      metricName: 'Conversion Telemetry',
-      pillName: 'Live Status Badge',
-      buttonName: 'Primary Action Button',
-      bannerName: 'Workflow Bar Chart',
-    }, { pillRadiusPx: 12 })
+    [
+      {
+        id: "saas-hero-title",
+        name: "Signature Headline Lockup",
+        category: "text",
+        description: "Distinctive display lockup with kicker and hero headline in the skill's own entrance and scale.",
+        radiusPx: 12,
+        slots: [
+          "kicker",
+          "headline"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Kicker",
+            text: "{{kicker}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 54,
+            align: "left",
+            entrance: "popSpring"
+          },
+          {
+            kind: "text",
+            name: "Headline",
+            text: "{{headline}}",
+            textRole: "hero",
+            fontSizeMu: 6.2,
+            fontWeight: 800,
+            widthPct: 84,
+            align: "left",
+            entrance: "popSpring"
+          }
+        ]
+      },
+      {
+        id: "saas-feature-card",
+        name: "Feature Surface Card",
+        category: "card",
+        description: "Structured frameBox surface (glass) carrying badge, title and body.",
+        radiusPx: 12,
+        slots: [
+          "title",
+          "body",
+          "badge"
+        ],
+        layers: [
+          {
+            kind: "shape",
+            name: "Card Frame",
+            shapeKind: "frameBox",
+            widthPct: 68,
+            fillMode: "glass",
+            entrance: "elasticPop"
+          },
+          {
+            kind: "text",
+            name: "Card Badge",
+            text: "{{badge}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 38,
+            align: "left",
+            entrance: "elasticPop"
+          },
+          {
+            kind: "text",
+            name: "Card Title",
+            text: "{{title}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 60,
+            align: "left",
+            entrance: "elasticPop"
+          },
+          {
+            kind: "text",
+            name: "Card Body",
+            text: "{{body}}",
+            textRole: "caption",
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 60,
+            align: "left",
+            entrance: "elasticPop"
+          }
+        ]
+      },
+      {
+        id: "saas-callout-pill",
+        name: "Cursor Click Stamp",
+        category: "callout",
+        description: "Accent-filled annotation pill unique to this skill voice.",
+        radiusPx: 12,
+        slots: [
+          "label"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Cursor Click Stamp",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 44,
+            align: "left",
+            boxStyle: {
+              radiusPx: 12,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "scaleSnapLock"
+          }
+        ]
+      },
+      {
+        id: "saas-metric-stat",
+        name: "Signature Metric Block",
+        category: "hud",
+        description: "Hero counting metric with caption in this skill's numeral voice.",
+        radiusPx: 12,
+        slots: [
+          "value",
+          "label"
+        ],
+        layers: [
+          {
+            kind: "metric",
+            name: "Signature Metric",
+            metricValue: "{{value}}",
+            metricLabel: "{{label}}",
+            fontSizeMu: 10.5,
+            widthPct: 62,
+            align: "left",
+            entrance: "slideUp"
+          }
+        ]
+      },
+      {
+        id: "saas-status-chip",
+        name: "Status Chip",
+        category: "control",
+        description: "Hug-content status chip with the skill's corner language.",
+        radiusPx: 12,
+        slots: [
+          "label"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Status Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 34,
+            align: "left",
+            boxStyle: {
+              radiusPx: 12,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "popSpring"
+          }
+        ]
+      },
+      {
+        id: "saas-action-button",
+        name: "Primary Action",
+        category: "control",
+        description: "Primary CTA surface in accent fill with readable ink.",
+        radiusPx: 12,
+        slots: [
+          "cta"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Primary Action CTA",
+            text: "{{cta}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 42,
+            align: "left",
+            boxStyle: {
+              radiusPx: 12,
+              paddingXMu: 1.6,
+              paddingYMu: 0.8,
+              hugContent: true
+            },
+            entrance: "slideRight"
+          }
+        ]
+      },
+      {
+        id: "saas-signature-surface",
+        name: "Signature BeforeAfterWipe Surface",
+        category: "surface",
+        description: "Skill-defining widget: BeforeAfterWipe, unique to this builtin.",
+        radiusPx: 12,
+        slots: [
+          "heading",
+          "items"
+        ],
+        layers: [
+          {
+            kind: "widget",
+            name: "Signature BeforeAfterWipe",
+            widgetKind: "BeforeAfterWipe",
+            widgetCornerRadius: 12,
+            widthPct: 78,
+            entrance: "focusPull"
+          }
+        ]
+      }
+    ]
   ),
 
   // 4. Editorial Data Storytelling (2D)
@@ -1521,15 +1754,231 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         heroScale: 'standard',
       },
     },
-    standard2dSeeds('data', 'slideUp', 4, {
-      heroTitle: 'Editorial Deck Headline',
-      cardName: 'Footnote Analysis Card',
-      calloutName: 'Source Citation Tag',
-      metricName: 'Anchored Data Figure',
-      pillName: 'Series Legend Chip',
-      buttonName: 'Highlight Band',
-      bannerName: 'Comparative Bar Panel',
-    }, { pillRadiusPx: 4 })
+    [
+      {
+        id: "data-hero-title",
+        name: "Signature Headline Lockup",
+        category: "text",
+        description: "Distinctive display lockup with kicker and hero headline in the skill's own entrance and scale.",
+        radiusPx: 4,
+        slots: [
+          "kicker",
+          "headline"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Kicker",
+            text: "{{kicker}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 54,
+            align: "left",
+            entrance: "slideUp"
+          },
+          {
+            kind: "text",
+            name: "Headline",
+            text: "{{headline}}",
+            textRole: "hero",
+            fontSizeMu: 6.0,
+            fontWeight: 800,
+            widthPct: 84,
+            align: "left",
+            entrance: "slideUp"
+          }
+        ]
+      },
+      {
+        id: "data-feature-card",
+        name: "Feature Surface Card",
+        category: "card",
+        description: "Structured highlightBlock surface (solid) carrying badge, title and body.",
+        radiusPx: 4,
+        slots: [
+          "title",
+          "body",
+          "badge"
+        ],
+        layers: [
+          {
+            kind: "shape",
+            name: "Card Frame",
+            shapeKind: "highlightBlock",
+            widthPct: 68,
+            fillMode: "solid",
+            entrance: "editorialMaskSlide"
+          },
+          {
+            kind: "text",
+            name: "Card Badge",
+            text: "{{badge}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 38,
+            align: "left",
+            entrance: "editorialMaskSlide"
+          },
+          {
+            kind: "text",
+            name: "Card Title",
+            text: "{{title}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 60,
+            align: "left",
+            entrance: "editorialMaskSlide"
+          },
+          {
+            kind: "text",
+            name: "Card Body",
+            text: "{{body}}",
+            textRole: "caption",
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 60,
+            align: "left",
+            entrance: "editorialMaskSlide"
+          }
+        ]
+      },
+      {
+        id: "data-callout-pill",
+        name: "Finding Marker",
+        category: "callout",
+        description: "Accent-filled annotation pill unique to this skill voice.",
+        radiusPx: 4,
+        slots: [
+          "label"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Finding Marker",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 44,
+            align: "left",
+            boxStyle: {
+              radiusPx: 4,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "highlightSweep"
+          }
+        ]
+      },
+      {
+        id: "data-metric-stat",
+        name: "Signature Metric Block",
+        category: "hud",
+        description: "Hero counting metric with caption in this skill's numeral voice.",
+        radiusPx: 4,
+        slots: [
+          "value",
+          "label"
+        ],
+        layers: [
+          {
+            kind: "metric",
+            name: "Signature Metric",
+            metricValue: "{{value}}",
+            metricLabel: "{{label}}",
+            fontSizeMu: 10.5,
+            widthPct: 62,
+            align: "left",
+            entrance: "wordBlurRise"
+          }
+        ]
+      },
+      {
+        id: "data-status-chip",
+        name: "Status Chip",
+        category: "control",
+        description: "Hug-content status chip with the skill's corner language.",
+        radiusPx: 4,
+        slots: [
+          "label"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Status Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 34,
+            align: "left",
+            boxStyle: {
+              radiusPx: 4,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "slideLeft"
+          }
+        ]
+      },
+      {
+        id: "data-action-button",
+        name: "Primary Action",
+        category: "control",
+        description: "Primary CTA surface in accent fill with readable ink.",
+        radiusPx: 4,
+        slots: [
+          "cta"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Primary Action CTA",
+            text: "{{cta}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 42,
+            align: "left",
+            boxStyle: {
+              radiusPx: 4,
+              paddingXMu: 1.6,
+              paddingYMu: 0.8,
+              hugContent: true
+            },
+            entrance: "scaleSnapLock"
+          }
+        ]
+      },
+      {
+        id: "data-signature-surface",
+        name: "Signature DonutRingChart Surface",
+        category: "surface",
+        description: "Skill-defining widget: DonutRingChart, unique to this builtin.",
+        radiusPx: 4,
+        slots: [
+          "heading",
+          "items"
+        ],
+        layers: [
+          {
+            kind: "widget",
+            name: "Signature DonutRingChart",
+            widgetKind: "DonutRingChart",
+            widgetCornerRadius: 4,
+            widthPct: 78,
+            entrance: "wordStagger"
+          }
+        ]
+      }
+    ]
   ),
 
   // 5. Hand-Crafted Sketch Boil (2D)
@@ -1655,15 +2104,231 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         heroScale: 'standard',
       },
     },
-    standard2dSeeds('sketch', 'scaleSnapLock', 10, {
-      heroTitle: 'Storybook Display Title',
-      cardName: 'Index Note Card',
-      calloutName: 'Margin Sketch Tag',
-      metricName: 'Hand-Inked Stat',
-      pillName: 'Ochre Ribbon Chip',
-      buttonName: 'Stamp Action Block',
-      bannerName: 'Analog Tally Chart',
-    }, { pillRadiusPx: 10 })
+    [
+      {
+        id: "sketch-hero-title",
+        name: "Signature Headline Lockup",
+        category: "text",
+        description: "Distinctive display lockup with kicker and hero headline in the skill's own entrance and scale.",
+        radiusPx: 10,
+        slots: [
+          "kicker",
+          "headline"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Kicker",
+            text: "{{kicker}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 54,
+            align: "center",
+            entrance: "scaleSnapLock"
+          },
+          {
+            kind: "text",
+            name: "Headline",
+            text: "{{headline}}",
+            textRole: "hero",
+            fontSizeMu: 6.4,
+            fontWeight: 800,
+            widthPct: 84,
+            align: "center",
+            entrance: "scaleSnapLock"
+          }
+        ]
+      },
+      {
+        id: "sketch-feature-card",
+        name: "Feature Surface Card",
+        category: "card",
+        description: "Structured frameBox surface (outline) carrying badge, title and body.",
+        radiusPx: 10,
+        slots: [
+          "title",
+          "body",
+          "badge"
+        ],
+        layers: [
+          {
+            kind: "shape",
+            name: "Card Frame",
+            shapeKind: "frameBox",
+            widthPct: 68,
+            fillMode: "outline",
+            entrance: "popSpring"
+          },
+          {
+            kind: "text",
+            name: "Card Badge",
+            text: "{{badge}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 38,
+            align: "center",
+            entrance: "popSpring"
+          },
+          {
+            kind: "text",
+            name: "Card Title",
+            text: "{{title}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 60,
+            align: "center",
+            entrance: "popSpring"
+          },
+          {
+            kind: "text",
+            name: "Card Body",
+            text: "{{body}}",
+            textRole: "caption",
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 60,
+            align: "center",
+            entrance: "popSpring"
+          }
+        ]
+      },
+      {
+        id: "sketch-callout-pill",
+        name: "Pencil Margin Note",
+        category: "callout",
+        description: "Accent-filled annotation pill unique to this skill voice.",
+        radiusPx: 10,
+        slots: [
+          "label"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Pencil Margin Note",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 44,
+            align: "center",
+            boxStyle: {
+              radiusPx: 10,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "letterWave"
+          }
+        ]
+      },
+      {
+        id: "sketch-metric-stat",
+        name: "Signature Metric Block",
+        category: "hud",
+        description: "Hero counting metric with caption in this skill's numeral voice.",
+        radiusPx: 10,
+        slots: [
+          "value",
+          "label"
+        ],
+        layers: [
+          {
+            kind: "metric",
+            name: "Signature Metric",
+            metricValue: "{{value}}",
+            metricLabel: "{{label}}",
+            fontSizeMu: 10.5,
+            widthPct: 62,
+            align: "center",
+            entrance: "scrambleDecode"
+          }
+        ]
+      },
+      {
+        id: "sketch-status-chip",
+        name: "Status Chip",
+        category: "control",
+        description: "Hug-content status chip with the skill's corner language.",
+        radiusPx: 10,
+        slots: [
+          "label"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Status Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 34,
+            align: "center",
+            boxStyle: {
+              radiusPx: 10,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "wordBlurRise"
+          }
+        ]
+      },
+      {
+        id: "sketch-action-button",
+        name: "Primary Action",
+        category: "control",
+        description: "Primary CTA surface in accent fill with readable ink.",
+        radiusPx: 10,
+        slots: [
+          "cta"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Primary Action CTA",
+            text: "{{cta}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 42,
+            align: "center",
+            boxStyle: {
+              radiusPx: 10,
+              paddingXMu: 1.6,
+              paddingYMu: 0.8,
+              hugContent: true
+            },
+            entrance: "slideDown"
+          }
+        ]
+      },
+      {
+        id: "sketch-signature-surface",
+        name: "Signature StaggerBars Surface",
+        category: "surface",
+        description: "Skill-defining widget: StaggerBars, unique to this builtin.",
+        radiusPx: 10,
+        slots: [
+          "heading",
+          "items"
+        ],
+        layers: [
+          {
+            kind: "widget",
+            name: "Signature StaggerBars",
+            widgetKind: "StaggerBars",
+            widgetCornerRadius: 10,
+            widthPct: 78,
+            entrance: "wordStagger"
+          }
+        ]
+      }
+    ]
   ),
 
   // 6. Vox Documentary Explainer (2D)
@@ -1789,15 +2454,231 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         heroScale: 'standard',
       },
     },
-    standard2dSeeds('vox', 'highlightSweep', 4, {
-      heroTitle: 'Explainer Chapter Card',
-      cardName: 'Evidence Dossier Card',
-      calloutName: 'Highlighter Strip',
-      metricName: 'Documentary Figure',
-      pillName: 'Timeline Year Tag',
-      buttonName: 'Key Takeaway Bar',
-      bannerName: 'Historical Comparison',
-    }, { pillRadiusPx: 4 })
+    [
+      {
+        id: "vox-hero-title",
+        name: "Signature Headline Lockup",
+        category: "text",
+        description: "Distinctive display lockup with kicker and hero headline in the skill's own entrance and scale.",
+        radiusPx: 4,
+        slots: [
+          "kicker",
+          "headline"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Kicker",
+            text: "{{kicker}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 54,
+            align: "left",
+            entrance: "highlightSweep"
+          },
+          {
+            kind: "text",
+            name: "Headline",
+            text: "{{headline}}",
+            textRole: "hero",
+            fontSizeMu: 6.6,
+            fontWeight: 800,
+            widthPct: 84,
+            align: "left",
+            entrance: "highlightSweep"
+          }
+        ]
+      },
+      {
+        id: "vox-feature-card",
+        name: "Feature Surface Card",
+        category: "card",
+        description: "Structured highlightBlock surface (solid) carrying badge, title and body.",
+        radiusPx: 4,
+        slots: [
+          "title",
+          "body",
+          "badge"
+        ],
+        layers: [
+          {
+            kind: "shape",
+            name: "Card Frame",
+            shapeKind: "highlightBlock",
+            widthPct: 68,
+            fillMode: "solid",
+            entrance: "slideLeft"
+          },
+          {
+            kind: "text",
+            name: "Card Badge",
+            text: "{{badge}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 38,
+            align: "left",
+            entrance: "slideLeft"
+          },
+          {
+            kind: "text",
+            name: "Card Title",
+            text: "{{title}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 60,
+            align: "left",
+            entrance: "slideLeft"
+          },
+          {
+            kind: "text",
+            name: "Card Body",
+            text: "{{body}}",
+            textRole: "caption",
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 60,
+            align: "left",
+            entrance: "slideLeft"
+          }
+        ]
+      },
+      {
+        id: "vox-callout-pill",
+        name: "Explainer Highlight",
+        category: "callout",
+        description: "Accent-filled annotation pill unique to this skill voice.",
+        radiusPx: 4,
+        slots: [
+          "label"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Explainer Highlight",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 44,
+            align: "left",
+            boxStyle: {
+              radiusPx: 4,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "editorialMaskSlide"
+          }
+        ]
+      },
+      {
+        id: "vox-metric-stat",
+        name: "Signature Metric Block",
+        category: "hud",
+        description: "Hero counting metric with caption in this skill's numeral voice.",
+        radiusPx: 4,
+        slots: [
+          "value",
+          "label"
+        ],
+        layers: [
+          {
+            kind: "metric",
+            name: "Signature Metric",
+            metricValue: "{{value}}",
+            metricLabel: "{{label}}",
+            fontSizeMu: 10.5,
+            widthPct: 62,
+            align: "left",
+            entrance: "wordBlurRise"
+          }
+        ]
+      },
+      {
+        id: "vox-status-chip",
+        name: "Status Chip",
+        category: "control",
+        description: "Hug-content status chip with the skill's corner language.",
+        radiusPx: 4,
+        slots: [
+          "label"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Status Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 34,
+            align: "left",
+            boxStyle: {
+              radiusPx: 4,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "scaleSnapLock"
+          }
+        ]
+      },
+      {
+        id: "vox-action-button",
+        name: "Primary Action",
+        category: "control",
+        description: "Primary CTA surface in accent fill with readable ink.",
+        radiusPx: 4,
+        slots: [
+          "cta"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Primary Action CTA",
+            text: "{{cta}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 42,
+            align: "left",
+            boxStyle: {
+              radiusPx: 4,
+              paddingXMu: 1.6,
+              paddingYMu: 0.8,
+              hugContent: true
+            },
+            entrance: "slideUp"
+          }
+        ]
+      },
+      {
+        id: "vox-signature-surface",
+        name: "Signature TabIndicator Surface",
+        category: "surface",
+        description: "Skill-defining widget: TabIndicator, unique to this builtin.",
+        radiusPx: 4,
+        slots: [
+          "heading",
+          "items"
+        ],
+        layers: [
+          {
+            kind: "widget",
+            name: "Signature TabIndicator",
+            widgetKind: "TabIndicator",
+            widgetCornerRadius: 4,
+            widthPct: 78,
+            entrance: "focusPull"
+          }
+        ]
+      }
+    ]
   ),
 
   // 7. Anime Cel Motion Poster (2D)
@@ -1923,15 +2804,231 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         heroScale: 'oversized',
       },
     },
-    standard2dSeeds('anime', 'scaleSnapLock', 2, {
-      heroTitle: 'Poster Impact Title',
-      cardName: 'Manga Panel Frame',
-      calloutName: 'Episode Stamp Pill',
-      metricName: 'Power Stat Readout',
-      pillName: 'Kinetic Slash Badge',
-      buttonName: 'Action Trigger Plate',
-      bannerName: 'Energy Meter Strip',
-    }, { pillRadiusPx: 2 })
+    [
+      {
+        id: "anime-hero-title",
+        name: "Signature Headline Lockup",
+        category: "text",
+        description: "Distinctive display lockup with kicker and hero headline in the skill's own entrance and scale.",
+        radiusPx: 2,
+        slots: [
+          "kicker",
+          "headline"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Kicker",
+            text: "{{kicker}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 54,
+            align: "center",
+            entrance: "scaleSnapLock"
+          },
+          {
+            kind: "text",
+            name: "Headline",
+            text: "{{headline}}",
+            textRole: "hero",
+            fontSizeMu: 8.8,
+            fontWeight: 800,
+            widthPct: 84,
+            align: "center",
+            entrance: "scaleSnapLock"
+          }
+        ]
+      },
+      {
+        id: "anime-feature-card",
+        name: "Feature Surface Card",
+        category: "card",
+        description: "Structured crosshair surface (solid) carrying badge, title and body.",
+        radiusPx: 2,
+        slots: [
+          "title",
+          "body",
+          "badge"
+        ],
+        layers: [
+          {
+            kind: "shape",
+            name: "Card Frame",
+            shapeKind: "crosshair",
+            widthPct: 68,
+            fillMode: "solid",
+            entrance: "elasticPop"
+          },
+          {
+            kind: "text",
+            name: "Card Badge",
+            text: "{{badge}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 38,
+            align: "center",
+            entrance: "elasticPop"
+          },
+          {
+            kind: "text",
+            name: "Card Title",
+            text: "{{title}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 60,
+            align: "center",
+            entrance: "elasticPop"
+          },
+          {
+            kind: "text",
+            name: "Card Body",
+            text: "{{body}}",
+            textRole: "caption",
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 60,
+            align: "center",
+            entrance: "elasticPop"
+          }
+        ]
+      },
+      {
+        id: "anime-callout-pill",
+        name: "Speed-Line Burst Tag",
+        category: "callout",
+        description: "Accent-filled annotation pill unique to this skill voice.",
+        radiusPx: 2,
+        slots: [
+          "label"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Speed-Line Burst Tag",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 44,
+            align: "center",
+            boxStyle: {
+              radiusPx: 2,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "dropBounce"
+          }
+        ]
+      },
+      {
+        id: "anime-metric-stat",
+        name: "Signature Metric Block",
+        category: "hud",
+        description: "Hero counting metric with caption in this skill's numeral voice.",
+        radiusPx: 2,
+        slots: [
+          "value",
+          "label"
+        ],
+        layers: [
+          {
+            kind: "metric",
+            name: "Signature Metric",
+            metricValue: "{{value}}",
+            metricLabel: "{{label}}",
+            fontSizeMu: 10.5,
+            widthPct: 62,
+            align: "center",
+            entrance: "popSpring"
+          }
+        ]
+      },
+      {
+        id: "anime-status-chip",
+        name: "Status Chip",
+        category: "control",
+        description: "Hug-content status chip with the skill's corner language.",
+        radiusPx: 2,
+        slots: [
+          "label"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Status Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 34,
+            align: "center",
+            boxStyle: {
+              radiusPx: 2,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "focusPull"
+          }
+        ]
+      },
+      {
+        id: "anime-action-button",
+        name: "Primary Action",
+        category: "control",
+        description: "Primary CTA surface in accent fill with readable ink.",
+        radiusPx: 2,
+        slots: [
+          "cta"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Primary Action CTA",
+            text: "{{cta}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 42,
+            align: "center",
+            boxStyle: {
+              radiusPx: 2,
+              paddingXMu: 1.6,
+              paddingYMu: 0.8,
+              hugContent: true
+            },
+            entrance: "wordStagger"
+          }
+        ]
+      },
+      {
+        id: "anime-signature-surface",
+        name: "Signature CountdownTimer Surface",
+        category: "surface",
+        description: "Skill-defining widget: CountdownTimer, unique to this builtin.",
+        radiusPx: 2,
+        slots: [
+          "heading",
+          "items"
+        ],
+        layers: [
+          {
+            kind: "widget",
+            name: "Signature CountdownTimer",
+            widgetKind: "CountdownTimer",
+            widgetCornerRadius: 2,
+            widthPct: 78,
+            entrance: "scrambleDecode"
+          }
+        ]
+      }
+    ]
   ),
 
   // 8. Editorial Daylight Glass (2D+3D)
@@ -2057,25 +3154,242 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         heroScale: 'standard',
       },
     },
-    hybrid3dSeeds(
-      'daylight-glass',
-      'focusPull',
-      18,
-      'roundedCube',
-      'fresnelGlass',
-      'flutedGlass',
-      '#0284C7',
-      '#6366F1',
+    [
       {
-        hero3d: 'Refractive Glass Prism',
-        shaderBackdrop: 'Fluted Glass Field',
-        specCard: 'Frosted Spec Sheet',
-        hudTag: 'Optical Index Tag',
-        titleLockup: 'Daylight Hero Lockup',
-        calloutChip: 'Clarity Pill',
-        metricBlock: 'Luminescence Stat',
+        id: "daylight-glass-hero-3d",
+        name: "Hero 3D Centerpiece",
+        category: "3d",
+        description: "Procedural roundedCube centerpiece in fresnelGlass.",
+        radiusPx: 18,
+        slots: [
+
+        ],
+        layers: [
+          {
+            kind: "model3d",
+            name: "Hero 3D",
+            assembly3d: "Primitive3D",
+            primitiveShape: "roundedCube",
+            material3d: "fresnelGlass",
+            widthPct: 38,
+            rot3dX: 10,
+            rot3dY: -18,
+            spinSpeed: 0.14,
+            entrance: "focusPull"
+          }
+        ]
+      },
+      {
+        id: "daylight-glass-shader-stage",
+        name: "Shader Stage Backdrop",
+        category: "3d",
+        description: "Procedural flutedGlass shader surface.",
+        radiusPx: 18,
+        slots: [
+
+        ],
+        layers: [
+          {
+            kind: "model3d",
+            name: "Shader Stage",
+            assembly3d: "ShaderStage3D",
+            shaderPreset: "flutedGlass",
+            shaderIntensity: 0.9,
+            shaderSpeed: 0.85,
+            widthPct: 54,
+            entrance: "focusPull"
+          }
+        ]
+      },
+      {
+        id: "daylight-glass-feature-card",
+        name: "Feature Surface Card",
+        category: "card",
+        description: "Structured frameBox surface (glass) carrying badge, title and body.",
+        radiusPx: 18,
+        slots: [
+          "title",
+          "body",
+          "badge"
+        ],
+        layers: [
+          {
+            kind: "shape",
+            name: "Card Frame",
+            shapeKind: "frameBox",
+            widthPct: 68,
+            fillMode: "glass",
+            entrance: "focusPull"
+          },
+          {
+            kind: "text",
+            name: "Card Badge",
+            text: "{{badge}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 38,
+            align: "left",
+            entrance: "focusPull"
+          },
+          {
+            kind: "text",
+            name: "Card Title",
+            text: "{{title}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 60,
+            align: "left",
+            entrance: "focusPull"
+          },
+          {
+            kind: "text",
+            name: "Card Body",
+            text: "{{body}}",
+            textRole: "caption",
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 60,
+            align: "left",
+            entrance: "focusPull"
+          }
+        ]
+      },
+      {
+        id: "daylight-glass-callout-pill",
+        name: "Frosted Spec Chip",
+        category: "callout",
+        description: "Accent-filled annotation pill unique to this skill voice.",
+        radiusPx: 18,
+        slots: [
+          "label"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Frosted Spec Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 44,
+            align: "left",
+            boxStyle: {
+              radiusPx: 18,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "slideUp"
+          }
+        ]
+      },
+      {
+        id: "daylight-glass-metric-stat",
+        name: "Signature Metric Block",
+        category: "hud",
+        description: "Hero counting metric with caption in this skill's numeral voice.",
+        radiusPx: 18,
+        slots: [
+          "value",
+          "label"
+        ],
+        layers: [
+          {
+            kind: "metric",
+            name: "Signature Metric",
+            metricValue: "{{value}}",
+            metricLabel: "{{label}}",
+            fontSizeMu: 10.5,
+            widthPct: 62,
+            align: "left",
+            entrance: "wordBlurRise"
+          }
+        ]
+      },
+      {
+        id: "daylight-glass-status-chip",
+        name: "Status Chip",
+        category: "control",
+        description: "Hug-content status chip with the skill's corner language.",
+        radiusPx: 16,
+        slots: [
+          "label"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Status Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 34,
+            align: "left",
+            boxStyle: {
+              radiusPx: 16,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "scaleSnapLock"
+          }
+        ]
+      },
+      {
+        id: "daylight-glass-action-button",
+        name: "Primary Action",
+        category: "control",
+        description: "Primary CTA surface in accent fill with readable ink.",
+        radiusPx: 18,
+        slots: [
+          "cta"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Primary Action CTA",
+            text: "{{cta}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 42,
+            align: "left",
+            boxStyle: {
+              radiusPx: 18,
+              paddingXMu: 1.6,
+              paddingYMu: 0.8,
+              hugContent: true
+            },
+            entrance: "highlightSweep"
+          }
+        ]
+      },
+      {
+        id: "daylight-glass-signature-surface",
+        name: "Signature ProcessSteps Surface",
+        category: "surface",
+        description: "Skill-defining widget: ProcessSteps, unique to this builtin.",
+        radiusPx: 18,
+        slots: [
+          "heading",
+          "items"
+        ],
+        layers: [
+          {
+            kind: "widget",
+            name: "Signature ProcessSteps",
+            widgetKind: "ProcessFlow",
+            widgetCornerRadius: 18,
+            widthPct: 78,
+            entrance: "editorialMaskSlide"
+          }
+        ]
       }
-    )
+    ]
   ),
 
   // 9. Obsidian Macro Hardware (2D+3D)
@@ -2201,25 +3515,242 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         heroScale: 'standard',
       },
     },
-    hybrid3dSeeds(
-      'obsidian-hw',
-      'scaleSnapLock',
-      10,
-      'phone',
-      'brushedMetal',
-      'liquidChrome',
-      '#F59E0B',
-      '#94A3B8',
+    [
       {
-        hero3d: 'Machined Chassis 3D',
-        shaderBackdrop: 'Liquid Chrome Horizon',
-        specCard: 'Anodized Spec Card',
-        hudTag: 'Tolerance Telemetry',
-        titleLockup: 'Industrial Headline',
-        calloutChip: 'Amber Rim Tag',
-        metricBlock: 'Hardware Benchmark',
+        id: "obsidian-hw-hero-3d",
+        name: "Hero 3D Centerpiece",
+        category: "3d",
+        description: "Procedural phone centerpiece in brushedMetal.",
+        radiusPx: 10,
+        slots: [
+
+        ],
+        layers: [
+          {
+            kind: "model3d",
+            name: "Hero 3D",
+            assembly3d: "Primitive3D",
+            primitiveShape: "phone",
+            material3d: "brushedMetal",
+            widthPct: 38,
+            rot3dX: 10,
+            rot3dY: -18,
+            spinSpeed: 0.14,
+            entrance: "scaleSnapLock"
+          }
+        ]
+      },
+      {
+        id: "obsidian-hw-shader-stage",
+        name: "Shader Stage Backdrop",
+        category: "3d",
+        description: "Procedural liquidChrome shader surface.",
+        radiusPx: 10,
+        slots: [
+
+        ],
+        layers: [
+          {
+            kind: "model3d",
+            name: "Shader Stage",
+            assembly3d: "ShaderStage3D",
+            shaderPreset: "liquidChrome",
+            shaderIntensity: 0.9,
+            shaderSpeed: 0.85,
+            widthPct: 54,
+            entrance: "focusPull"
+          }
+        ]
+      },
+      {
+        id: "obsidian-hw-feature-card",
+        name: "Feature Surface Card",
+        category: "card",
+        description: "Structured frameBox surface (glass) carrying badge, title and body.",
+        radiusPx: 10,
+        slots: [
+          "title",
+          "body",
+          "badge"
+        ],
+        layers: [
+          {
+            kind: "shape",
+            name: "Card Frame",
+            shapeKind: "frameBox",
+            widthPct: 68,
+            fillMode: "glass",
+            entrance: "focusPull"
+          },
+          {
+            kind: "text",
+            name: "Card Badge",
+            text: "{{badge}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 38,
+            align: "left",
+            entrance: "focusPull"
+          },
+          {
+            kind: "text",
+            name: "Card Title",
+            text: "{{title}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 60,
+            align: "left",
+            entrance: "focusPull"
+          },
+          {
+            kind: "text",
+            name: "Card Body",
+            text: "{{body}}",
+            textRole: "caption",
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 60,
+            align: "left",
+            entrance: "focusPull"
+          }
+        ]
+      },
+      {
+        id: "obsidian-hw-callout-pill",
+        name: "Machined Edge Tag",
+        category: "callout",
+        description: "Accent-filled annotation pill unique to this skill voice.",
+        radiusPx: 10,
+        slots: [
+          "label"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Machined Edge Tag",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 44,
+            align: "left",
+            boxStyle: {
+              radiusPx: 10,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "slideUp"
+          }
+        ]
+      },
+      {
+        id: "obsidian-hw-metric-stat",
+        name: "Signature Metric Block",
+        category: "hud",
+        description: "Hero counting metric with caption in this skill's numeral voice.",
+        radiusPx: 10,
+        slots: [
+          "value",
+          "label"
+        ],
+        layers: [
+          {
+            kind: "metric",
+            name: "Signature Metric",
+            metricValue: "{{value}}",
+            metricLabel: "{{label}}",
+            fontSizeMu: 10.5,
+            widthPct: 62,
+            align: "left",
+            entrance: "wordBlurRise"
+          }
+        ]
+      },
+      {
+        id: "obsidian-hw-status-chip",
+        name: "Status Chip",
+        category: "control",
+        description: "Hug-content status chip with the skill's corner language.",
+        radiusPx: 10,
+        slots: [
+          "label"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Status Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 34,
+            align: "left",
+            boxStyle: {
+              radiusPx: 10,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "editorialMaskSlide"
+          }
+        ]
+      },
+      {
+        id: "obsidian-hw-action-button",
+        name: "Primary Action",
+        category: "control",
+        description: "Primary CTA surface in accent fill with readable ink.",
+        radiusPx: 10,
+        slots: [
+          "cta"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Primary Action CTA",
+            text: "{{cta}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 42,
+            align: "left",
+            boxStyle: {
+              radiusPx: 10,
+              paddingXMu: 1.6,
+              paddingYMu: 0.8,
+              hugContent: true
+            },
+            entrance: "highlightSweep"
+          }
+        ]
+      },
+      {
+        id: "obsidian-hw-signature-surface",
+        name: "Signature DualRailEasing Surface",
+        category: "surface",
+        description: "Skill-defining widget: DualRailEasing, unique to this builtin.",
+        radiusPx: 10,
+        slots: [
+          "heading",
+          "items"
+        ],
+        layers: [
+          {
+            kind: "widget",
+            name: "Signature DualRailEasing",
+            widgetKind: "DualRailEasing",
+            widgetCornerRadius: 10,
+            widthPct: 78,
+            entrance: "wordStagger"
+          }
+        ]
       }
-    )
+    ]
   ),
 
   // 10. Organic Bioluminescence Sheet3D (2D+3D)
@@ -2345,28 +3876,243 @@ export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
         heroScale: 'standard',
       },
     },
-    hybrid3dSeeds(
-      'biolum',
-      'wordBlurRise',
-      20,
-      'sphere',
-      'foliageSSS',
-      'volumetricAurora',
-      '#2DD4BF',
-      '#A3E635',
+    [
       {
-        hero3d: 'Bioluminescent Orb',
-        shaderBackdrop: 'Volumetric Aurora Curtain',
-        specCard: 'Translucent Reef Card',
-        hudTag: 'Depth Sensor Label',
-        titleLockup: 'Ethereal Display Title',
-        calloutChip: 'Luminous Pulse Pill',
-        metricBlock: 'Vitality Readout',
-      }
-    )
-  ),
+        id: "biolum-hero-3d",
+        name: "Hero 3D Centerpiece",
+        category: "3d",
+        description: "Procedural sphere centerpiece in foliageSSS.",
+        radiusPx: 20,
+        slots: [
 
-  // 11. Keynote Bento Hardware (2D+3D)
+        ],
+        layers: [
+          {
+            kind: "model3d",
+            name: "Hero 3D",
+            assembly3d: "Primitive3D",
+            primitiveShape: "sphere",
+            material3d: "foliageSSS",
+            widthPct: 38,
+            rot3dX: 10,
+            rot3dY: -18,
+            spinSpeed: 0.14,
+            entrance: "wordBlurRise"
+          }
+        ]
+      },
+      {
+        id: "biolum-shader-stage",
+        name: "Shader Stage Backdrop",
+        category: "3d",
+        description: "Procedural volumetricAurora shader surface.",
+        radiusPx: 20,
+        slots: [
+
+        ],
+        layers: [
+          {
+            kind: "model3d",
+            name: "Shader Stage",
+            assembly3d: "ShaderStage3D",
+            shaderPreset: "volumetricAurora",
+            shaderIntensity: 0.9,
+            shaderSpeed: 0.85,
+            widthPct: 54,
+            entrance: "focusPull"
+          }
+        ]
+      },
+      {
+        id: "biolum-feature-card",
+        name: "Feature Surface Card",
+        category: "card",
+        description: "Structured circleOrb surface (glass) carrying badge, title and body.",
+        radiusPx: 20,
+        slots: [
+          "title",
+          "body",
+          "badge"
+        ],
+        layers: [
+          {
+            kind: "shape",
+            name: "Card Frame",
+            shapeKind: "circleOrb",
+            widthPct: 68,
+            fillMode: "glass",
+            entrance: "focusPull"
+          },
+          {
+            kind: "text",
+            name: "Card Badge",
+            text: "{{badge}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 600,
+            widthPct: 38,
+            align: "center",
+            entrance: "focusPull"
+          },
+          {
+            kind: "text",
+            name: "Card Title",
+            text: "{{title}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 60,
+            align: "center",
+            entrance: "focusPull"
+          },
+          {
+            kind: "text",
+            name: "Card Body",
+            text: "{{body}}",
+            textRole: "caption",
+            fontSizeMu: 2.8,
+            fontWeight: 500,
+            widthPct: 60,
+            align: "center",
+            entrance: "focusPull"
+          }
+        ]
+      },
+      {
+        id: "biolum-callout-pill",
+        name: "Glow Spore Chip",
+        category: "callout",
+        description: "Accent-filled annotation pill unique to this skill voice.",
+        radiusPx: 20,
+        slots: [
+          "label"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Glow Spore Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 44,
+            align: "center",
+            boxStyle: {
+              radiusPx: 20,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "focusPull"
+          }
+        ]
+      },
+      {
+        id: "biolum-metric-stat",
+        name: "Signature Metric Block",
+        category: "hud",
+        description: "Hero counting metric with caption in this skill's numeral voice.",
+        radiusPx: 20,
+        slots: [
+          "value",
+          "label"
+        ],
+        layers: [
+          {
+            kind: "metric",
+            name: "Signature Metric",
+            metricValue: "{{value}}",
+            metricLabel: "{{label}}",
+            fontSizeMu: 10.5,
+            widthPct: 62,
+            align: "center",
+            entrance: "scaleSnapLock"
+          }
+        ]
+      },
+      {
+        id: "biolum-status-chip",
+        name: "Status Chip",
+        category: "control",
+        description: "Hug-content status chip with the skill's corner language.",
+        radiusPx: 16,
+        slots: [
+          "label"
+        ],
+        layers: [
+          {
+            kind: "text",
+            name: "Status Chip",
+            text: "{{label}}",
+            textRole: "monoLabel",
+            fontSizeMu: 2.8,
+            fontWeight: 700,
+            widthPct: 34,
+            align: "center",
+            boxStyle: {
+              radiusPx: 16,
+              paddingXMu: 1.4,
+              paddingYMu: 0.7,
+              hugContent: true
+            },
+            entrance: "slideUp"
+          }
+        ]
+      },
+      {
+        id: "biolum-action-button",
+        name: "Primary Action",
+        category: "control",
+        description: "Primary CTA surface in accent fill with readable ink.",
+        radiusPx: 20,
+        slots: [
+          "cta"
+        ],
+        accentFill: true,
+        layers: [
+          {
+            kind: "text",
+            name: "Primary Action CTA",
+            text: "{{cta}}",
+            textRole: "title",
+            fontSizeMu: 4.2,
+            fontWeight: 700,
+            widthPct: 42,
+            align: "center",
+            boxStyle: {
+              radiusPx: 20,
+              paddingXMu: 1.6,
+              paddingYMu: 0.8,
+              hugContent: true
+            },
+            entrance: "highlightSweep"
+          }
+        ]
+      },
+      {
+        id: "biolum-signature-surface",
+        name: "Signature OdometerStat Surface",
+        category: "surface",
+        description: "Skill-defining widget: OdometerStat, unique to this builtin.",
+        radiusPx: 20,
+        slots: [
+          "heading",
+          "items"
+        ],
+        layers: [
+          {
+            kind: "widget",
+            name: "Signature OdometerStat",
+            widgetKind: "OdometerStat",
+            widgetCornerRadius: 20,
+            widthPct: 78,
+            entrance: "popSpring"
+          }
+        ]
+      }
+    ]
+  ),
 ];
 
 // In-memory fallback when localStorage is unavailable
