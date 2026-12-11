@@ -52,6 +52,7 @@ import { SHEET_PEEK_PX, clampSheetHeight, nearestSheetSnap, sheetSnapHeightPx } 
 import { triggerCommandPaletteOpen } from './CommandPaletteModal';
 import { createShareLink } from '../persist/shareService';
 import { ShareModal } from './ShareModal';
+import { AppToastHost, showAppToast } from './appToast';
 import { BrandLogo } from './LlmGuideModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 import { InEditorSkillPicker } from '../marketplace/InEditorSkillPicker';
@@ -591,16 +592,11 @@ export const StudioEditor: React.FC = () => {
                 setIsCreatingShare(true);
                 try {
                   const res = await createShareLink(activeProject.doc, { projectId: activeProject.id });
-                  const modeLabel =
-                    res.mode === 'cloudflare-short' ? (res.cached ? 'Short Link (Cached)' : 'Cloudflare Short Link')
-                    : 'Compressed Link';
+                  const modeLabel = res.cached ? 'Short Link (Cached)' : 'Cloudflare Short Link';
                   setStudioShareState({ title: activeProject.doc.title, url: res.url, modeLabel });
                 } catch (err) {
-                  setStudioShareState({
-                    title: activeProject.doc.title,
-                    url: `${window.location.origin}/watch/${encodeURIComponent(activeProject.id)}`,
-                    modeLabel: err instanceof Error ? `Local Link (${err.message})` : 'Local Watch Link',
-                  });
+                  // Phase C: never mint fallback links - tell the user and stop.
+                  showAppToast(err instanceof Error ? err.message : "Can't generate a share link right now. Try again later.", 'error');
                 } finally {
                   setIsCreatingShare(false);
                 }
@@ -1570,6 +1566,7 @@ export const StudioEditor: React.FC = () => {
           <StoryboardModal open={storyboardOpen} onClose={() => setStoryboardOpen(false)} />
         </Suspense>
       )}
+      <AppToastHost />
       {studioShareState && (
         <ShareModal
           isOpen={true}

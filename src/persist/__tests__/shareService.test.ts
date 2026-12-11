@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createShareLink, decodeCompressedShareToken, encodeCompressedShareToken, setShareApiUrl } from '../shareService';
+import { createShareLink, decodeCompressedShareToken, encodeCompressedShareToken, setShareApiUrl, ShareUnavailableError } from '../shareService';
 import { motionDocSchema } from '../../types/motionDoc';
 
-describe('Cloudflare Share Service & Compressed Fallback', () => {
+describe('Cloudflare Share Service (Phase C: no mega-URL fallback)', () => {
   afterEach(() => {
     setShareApiUrl('');
     vi.restoreAllMocks();
@@ -43,7 +43,29 @@ describe('Cloudflare Share Service & Compressed Fallback', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('round-trips compressed share tokens when no Worker URL is configured', async () => {
+  it('rejects with ShareUnavailableError when no Worker URL is configured (never mints fallback)', async () => {
+    const doc = motionDocSchema.parse({
+      version: 1,
+      title: 'Offline Share',
+      format: { aspectRatio: '16:9', fps: 30 },
+      beats: [{ id: 'b1', durationSec: 2, layers: [] }],
+    });
+    await expect(createShareLink(doc, { origin: 'https://m2m.app', projectId: 'p1' })).rejects.toBeInstanceOf(ShareUnavailableError);
+  });
+
+  it('rejects when the Worker errors or returns no id (never mints fallback)', async () => {
+    setShareApiUrl('https://m2m-share.example.workers.dev');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    const doc = motionDocSchema.parse({
+      version: 1,
+      title: 'Down Worker',
+      format: { aspectRatio: '16:9', fps: 30 },
+      beats: [{ id: 'b1', durationSec: 2, layers: [] }],
+    });
+    await expect(createShareLink(doc, { origin: 'https://m2m.app', projectId: 'p2' })).rejects.toBeInstanceOf(ShareUnavailableError);
+  });
+
+  it('still round-trips legacy compressed tokens so already-shared links keep opening', async () => {
     const doc = motionDocSchema.parse({
       version: 1,
       title: 'Offline Share',

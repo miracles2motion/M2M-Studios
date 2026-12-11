@@ -76,8 +76,17 @@ export async function decodeCompressedShareToken(token: string): Promise<MotionD
 
 export interface ShareLinkResult {
   url: string;
-  mode: 'template' | 'cloudflare-short' | 'compressed-hash';
+  // Phase C: 'compressed-hash' minting is retired - only template + worker short links exist.
+  mode: 'template' | 'cloudflare-short';
   cached?: boolean;
+}
+
+/** Thrown when no short link can be minted (worker unconfigured/unreachable). Callers MUST surface this as a toast - never fall back to mega-URLs. */
+export class ShareUnavailableError extends Error {
+  constructor(message = "Can't generate a share link right now. Try again later.") {
+    super(message);
+    this.name = 'ShareUnavailableError';
+  }
 }
 
 const SHARE_CACHE_KEY = 'm2m_share_cache_v1';
@@ -162,11 +171,13 @@ export async function createShareLink(
         }
       }
     } catch {
-      // Fall back to client-side compressed hash URL
+      // Phase C: worker unreachable - fail loudly below, never mint a mega-URL.
     }
+    throw new ShareUnavailableError();
   }
-  const token = await encodeCompressedShareToken(doc);
-  return { url: `${origin}/watch/shared#z=${encodeURIComponent(token)}`, mode: 'compressed-hash' };
+  // Phase C: no share worker configured - fail loudly, never mint a mega-URL.
+  // (decodeCompressedShareToken stays so already-shared #z= links keep opening.)
+  throw new ShareUnavailableError();
 }
 
 export async function fetchSharedDocByShortId(shortId: string): Promise<MotionDoc | null> {

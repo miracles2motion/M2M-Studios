@@ -35,6 +35,7 @@ import { applyTasteSkillToDoc, BUILTIN_TASTE_SKILLS } from '../marketplace/taste
 import { BrandSetupModal } from './BrandSetupModal';
 import { BrandLogo } from './LlmGuideModal';
 import { ShareModal } from './ShareModal';
+import { AppToastHost, showAppToast } from './appToast';
 import { TrashBinSection } from './SettingsScreen';
 
 export type HubTabId = 'projects' | 'templates' | 'marketplace';
@@ -205,12 +206,16 @@ export const ProjectsHub: React.FC = () => {
   };
 
   const handleShareDoc = async (_key: string, doc: ProjectRecord['doc'], templateId?: string, projectId?: string) => {
-    const res = await createShareLink(doc, { templateId, projectId });
-    const modeLabel =
-      res.mode === 'template' ? 'Template Link'
-      : res.mode === 'cloudflare-short' ? (res.cached ? 'Short Link (Cached)' : 'Cloudflare Short Link')
-      : 'Compressed Link';
-    setShareModalState({ title: doc.title, url: res.url, modeLabel });
+    try {
+      const res = await createShareLink(doc, { templateId, projectId });
+      const modeLabel =
+        res.mode === 'template' ? 'Template Link'
+        : res.cached ? 'Short Link (Cached)' : 'Cloudflare Short Link';
+      setShareModalState({ title: doc.title, url: res.url, modeLabel });
+    } catch (err) {
+      // Phase C: never mint fallback links - tell the user and stop.
+      showAppToast(err instanceof Error ? err.message : "Can't generate a share link right now. Try again later.", 'error');
+    }
   };
 
   const handleConfirmMoveToTrash = async () => {
@@ -1193,6 +1198,7 @@ export const ProjectsHub: React.FC = () => {
         </button>
       </div>
 
+      <AppToastHost />
       {shareModalState && (
         <ShareModal
           isOpen={true}
