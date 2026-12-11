@@ -2013,6 +2013,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     startWidthPct: number;
     startHeightScale: number;
     startScale: number;
+    startBoxWidthPct?: number;
+    startBoxHeightPct?: number;
     moved: boolean;
   } | null>(null);
 
@@ -2323,6 +2325,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     const resizeMembers = layer.groupId
       ? currentBeat.layers.filter((member) => member.groupId === layer.groupId && !member.locked).map((member) => ({ id: member.id, startX: member.x, startY: member.y, startScale: member.scale, startWidthPct: member.widthPct, startHeightScale: member.heightScale ?? 1 }))
       : undefined;
+    const measuredBox = measureLayerBox(layer, doc.format.aspectRatio);
+    const startBoxWidthPct = Math.max(2, measuredBox.widthPct);
+    const startBoxHeightPct = Math.max(2, measuredBox.heightPct);
     dragStateRef.current = {
       mode: handle,
       beatId: currentBeat.id,
@@ -2340,6 +2345,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       startWidthPct: layer.widthPct,
       startHeightScale: layer.heightScale ?? 1,
       startScale: layer.scale,
+      startBoxWidthPct,
+      startBoxHeightPct,
       moved: false,
     };
   };
@@ -2450,28 +2457,65 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       return;
     }
 
-    // 4 Corner Handles (NW, NE, SW, SE) -> Proportional 2D Size Scaling!
+    // 4 Corner Handles (NW, NE, SW, SE) -> anchored box resize.
+    // Owner fix: corners previously scaled `scale` by pointer-radius ratio from the
+    // layer CENTER, so the box ballooned away from the grab point and the visible
+    // item (often much smaller than the widthPct wrapper) lagged behind the handle.
+    // Now the opposite corner stays fixed, the grabbed corner tracks the pointer 1:1
+    // in stage-% against the MEASURED rendered box (same source as the selection
+    // outline), and widthPct/heightScale/scale are derived from that ratio.
     if (drag.mode === 'nw' || drag.mode === 'ne' || drag.mode === 'sw' || drag.mode === 'se') {
-      const curRadius = Math.max(8, Math.hypot(e.clientX - drag.centerClientX, e.clientY - drag.centerClientY));
-      const ratio = curRadius / drag.startRadiusPx;
-      const nextScale = clamp(drag.startScale * ratio, 0.3, 3.2);
+      const boxW = drag.startBoxWidthPct ?? drag.startWidthPct;
+      const boxH = drag.startBoxHeightPct ?? 20;
+      const sx = drag.mode === 'ne' || drag.mode === 'se' ? 1 : -1;
+      const sy = drag.mode === 'sw' || drag.mode === 'se' ? 1 : -1;
+      const anchorX = drag.startX - sx * (boxW / 2);
+      const anchorY = drag.startY - sy * (boxH / 2);
+      const grabX = drag.startX + sx * (boxW / 2) + dxPct;
+      const grabY = drag.startY + sy * (boxH / 2) + dyPct;
+      const targetW = clamp(Math.abs(grabX - anchorX), 2, 120);
+      const targetH = clamp(Math.abs(grabY - anchorY), 2, 120);
+      const ratioX = targetW / Math.max(2, boxW);
+      const ratioY = targetH / Math.max(2, boxH);
+      const ratio = Math.max(ratioX, ratioY);
+      const lower = currentBeat.layers.find((l) => l.id === drag.layerId);
+      const kind = lower?.kind;
+      const applyRatio = (member: { id: string; startWidthPct: number; startHeightScale: number; startScale: number; startX: number; startY: number }) => {
+        if (kind === 'shape' || kind === 'widget' || kind === 'model3d' || kind === 'duplicator' || kind === 'vector') {
+          return {
+            x: Number((anchorX + sx * (targetW / 2)).toFixed(1)),
+            y: Number((anchorY + sy * (targetH / 2)).toFixed(1)),
+            widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, 96).toFixed(1)),
+            heightScale: Number(clamp(member.startHeightScale * ratio, 0.1, 3).toFixed(2)),
+            scale: Number(clamp(member.startScale, 0.3, 3.2).toFixed(2)),
+          };
+        }
+        // Text/metric/logo: proportional scale keeps glyphs crisp; width follows the box.
+        return {
+          x: Number((anchorX + sx * (targetW / 2)).toFixed(1)),
+          y: Number((anchorY + sy * (targetH / 2)).toFixed(1)),
+          widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, 96).toFixed(1)),
+          scale: Number(clamp(member.startScale * ratio, 0.3, 3.2).toFixed(2)),
+          heightScale: Number(clamp(member.startHeightScale, 0.1, 3).toFixed(2)),
+        };
+      };
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const patches: Record<string, Partial<StageLayer>> = {};
-        const ratioFromStart = nextScale / Math.max(0.01, drag.startScale);
-        for (const member of drag.groupMembers) patches[member.id] = {
-          x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratioFromStart).toFixed(1)),
-          y: Number(((drag.groupCenterY ?? drag.startY) + (member.startY - (drag.groupCenterY ?? drag.startY)) * ratioFromStart).toFixed(1)),
-          scale: Number(clamp(member.startScale * ratioFromStart, 0.3, 3.2).toFixed(2)),
-        };
+        for (const member of drag.groupMembers) patches[member.id] = applyRatio(member);
         updateLayersLive(drag.beatId, patches);
-      } else updateLayerLive(drag.beatId, drag.layerId, { scale: Number(nextScale.toFixed(2)) });
+      } else {
+        updateLayerLive(drag.beatId, drag.layerId, applyRatio({ id: drag.layerId, startWidthPct: drag.startWidthPct, startHeightScale: drag.startHeightScale, startScale: drag.startScale, startX: drag.startX, startY: drag.startY }));
+      }
       return;
     }
 
     // East / West Edge Handles -> Horizontal Width Reflow!
     if (drag.mode === 'e' || drag.mode === 'w') {
       const sign = drag.mode === 'e' ? 1 : -1;
-      const nextWidth = clamp(drag.startWidthPct + sign * dxPct * 1.8, 0.5, 96);
+      // 1:1 with the MEASURED box (drop the old 1.8x fudge that made width outrun the pointer).
+      const startBoxW = drag.startBoxWidthPct ?? drag.startWidthPct;
+      const targetBoxW = clamp(startBoxW + sign * dxPct * 2, 2, 120);
+      const nextWidth = clamp(drag.startWidthPct * (targetBoxW / Math.max(2, startBoxW)), 0.5, 96);
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const ratio = nextWidth / Math.max(1, drag.startWidthPct); const patches: Record<string, Partial<StageLayer>> = {};
         for (const member of drag.groupMembers) patches[member.id] = { x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 0.5, 96).toFixed(1)) };
@@ -2483,7 +2527,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     // North / South Edge Handles -> Vertical Height Stretch!
     if (drag.mode === 'n' || drag.mode === 's') {
       const sign = drag.mode === 's' ? 1 : -1;
-      const nextHeightScale = clamp(drag.startHeightScale + (sign * dyPct) / 28, 0.1, 2.8);
+      // 1:1 with the MEASURED box height (drop the old /28 crawl that made height lag the pointer).
+      const startBoxH = drag.startBoxHeightPct ?? 20;
+      const targetBoxH = clamp(startBoxH + sign * dyPct * 2, 2, 120);
+      const nextHeightScale = clamp(drag.startHeightScale * (targetBoxH / Math.max(2, startBoxH)), 0.1, 3);
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const ratio = nextHeightScale / Math.max(0.01, drag.startHeightScale); const patches: Record<string, Partial<StageLayer>> = {};
         for (const member of drag.groupMembers) patches[member.id] = { y: Number(((drag.groupCenterY ?? drag.startY) + (member.startY - (drag.groupCenterY ?? drag.startY)) * ratio).toFixed(1)), heightScale: Number(clamp(member.startHeightScale * ratio, 0.1, 2.8).toFixed(2)) };
