@@ -14,7 +14,7 @@ import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { expandRigAnchors } from '../export/projectJson';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
 import { repairMotionDoc } from '../ops/autoRepair';
-import { fitDocToSafeZone, transformDocAspectRatio } from '../ops/safeZoneEngine';
+import { transformDocAspectRatio } from '../ops/aspectTransform';
 import {
   deleteProject,
   appendProjectFlight,
@@ -413,7 +413,7 @@ export interface StudioState {
   isPlaying: boolean;
   currentTimeSec: number;
   motionPreview: MotionPreviewWindow | null;
-  safeZoneOverlay: 'none' | 'reels' | 'grid';
+  safeZoneOverlay: 'none' | 'grid';
   isOrbitMode: boolean;
 
   // Desktop rails + Mobile pocket studio sheet state
@@ -444,11 +444,6 @@ export interface StudioState {
   setBrandModalState: (state: BrandModalState) => void;
   updateGlobalBrand: (patch: Partial<GlobalBrandProfile>) => void;
   resetGlobalBrandToM2: () => void;
-  fitSafeZone: (
-    scope?: 'beat' | 'all',
-    allowResize?: boolean,
-    source?: 'user' | 'agent'
-  ) => { changedBeats: number; changedLayers: number; resizedLayers: number };
 
   hydrateProjects: () => Promise<void>;
   openProject: (id: string) => Promise<boolean>;
@@ -522,7 +517,7 @@ export interface StudioState {
     mode: 'simultaneous' | 'staggerCascade' | 'sequentialHold',
     stepSec?: number
   ) => void;
-  setSafeZoneOverlay: (mode: 'none' | 'reels' | 'grid') => void;
+  setSafeZoneOverlay: (mode: 'none' | 'grid') => void;
   liveWaveformPeaks: number[];
   setLiveWaveformPeaks: (peaks: number[]) => void;
 
@@ -692,45 +687,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   // for the project's lifetime (owner directive). No editor control, agent
   // compile, or local pathway may switch it — mid-project switches scatter
   // the composed layout. Do not re-add a switch action.
-
-  fitSafeZone: (scope = 'beat', allowResize = true, source = 'user') => {
-    const proj = get().activeProject;
-    if (!proj) return { changedBeats: 0, changedLayers: 0, resizedLayers: 0 };
-
-    const onlyBeatId = scope === 'beat' ? get().selectedBeatId ?? proj.doc.beats[0]?.id ?? null : null;
-    const previewRes = fitDocToSafeZone(proj.doc, {
-      onlyBeatId,
-      allowResize,
-      respectLocks: false,
-      decollide: true,
-    });
-
-    if (previewRes.changedLayers > 0) {
-      get().mutateDoc(
-        'fit_safe_zone',
-        scope === 'all'
-          ? `Fitted ${previewRes.changedLayers} layer(s) across ${previewRes.changedBeats} beat(s) into ${proj.doc.format.aspectRatio} Safe Zone`
-          : `Fitted ${previewRes.changedLayers} layer(s) into ${proj.doc.format.aspectRatio} Safe Zone`,
-        () => previewRes.doc,
-        source
-      );
-    }
-
-    get().recordUIEvent('fit_safe_zone', {
-      scope,
-      allowResize,
-      aspectRatio: proj.doc.format.aspectRatio,
-      changedBeats: previewRes.changedBeats,
-      changedLayers: previewRes.changedLayers,
-      resizedLayers: previewRes.resizedLayers,
-    });
-
-    return {
-      changedBeats: previewRes.changedBeats,
-      changedLayers: previewRes.changedLayers,
-      resizedLayers: previewRes.resizedLayers,
-    };
-  },
 
   hydrateProjects: async () => {
     const [list, trashed] = await Promise.all([listProjects(), listTrashedProjects()]);
@@ -915,14 +871,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       },
     };
 
+    // Phase D: safe-zone fit retired - same-aspect creation no longer shrinks/clamps layers.
     record.doc =
       targetAspect !== record.doc.format.aspectRatio
         ? transformDocAspectRatio(baseDocWithBrand, targetAspect)
-        : fitDocToSafeZone(baseDocWithBrand, {
-            allowResize: true,
-            respectLocks: false,
-            decollide: true,
-          }).doc;
+        : baseDocWithBrand;
 
     const saved = await saveProject(record);
     const prevList = get().projects;

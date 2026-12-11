@@ -10,7 +10,7 @@ import path from 'node:path';
 import { importProjectJson } from '../src/export/projectJson';
 import { lintMotionDoc } from '../src/ops/lintMotionDoc';
 import { repairMotionDoc } from '../src/ops/autoRepair';
-import { auditDocSafeZone } from '../src/ops/safeZoneEngine';
+import { measureLayerBox } from '../src/ops/layerBounds';
 import { buildAsset } from '../src/engine3d/buildAsset';
 import { buildScene } from '../src/engine3d/buildScene';
 import { withinLimits } from '../src/engine3d/budget';
@@ -50,7 +50,7 @@ export function evaluateOutput(raw: string, meta: { prompt_id: string; category:
   const before = lintMotionDoc(doc);
   const repaired = repairMotionDoc(doc);
   const changed = countChangedLayers(doc, repaired.doc);
-  const after = auditDocSafeZone(repaired.doc).violationCount;
+  const after = repaired.doc.beats.flatMap((b) => b.layers).filter((l) => measureLayerBox(l, repaired.doc.format.aspectRatio).isOutsideStage).length;
   return {
     ...base,
     import_ok: true,

@@ -1,4 +1,3 @@
-import { fitDocToSafeZone } from '../ops/safeZoneEngine';
 import { motionDocSchema, type MotionDoc } from '../types/motionDoc';
 import type { StarterTemplate } from './starterProjects';
 
@@ -84,9 +83,9 @@ export function createSingularityShowcaseTemplate(): StarterTemplate {
             textRole: 'hero',
             fontSizeMu: 7.4,
             fontWeight: 800,
-            x: 34,
+            x: 27,
             y: 44,
-            widthPct: 50,
+            widthPct: 38,
             colorTone: 'primary',
             entrance: 'wordBlurRise',
             highlightSweep: true,
@@ -99,9 +98,9 @@ export function createSingularityShowcaseTemplate(): StarterTemplate {
             textRole: 'subtitle',
             fontSizeMu: 2.6,
             fontWeight: 500,
-            x: 34,
+            x: 27,
             y: 62,
-            widthPct: 48,
+            widthPct: 38,
             colorTone: 'primary',
             entrance: 'editorialMaskSlide',
           },
@@ -385,11 +384,7 @@ export function createSingularityShowcaseTemplate(): StarterTemplate {
     ],
   };
 
-  const doc: MotionDoc = fitDocToSafeZone(motionDocSchema.parse(raw), {
-    allowResize: true,
-    respectLocks: false,
-    decollide: true,
-  }).doc;
+  const doc: MotionDoc = motionDocSchema.parse(raw);
 
   return {
     id: 'singularity-cognitive-spike',

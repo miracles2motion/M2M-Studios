@@ -18,10 +18,7 @@ import { synchronizeVectorSymbols } from '../vector/vectorScene';
 import { computeVoiceoverAutoSyncDoc } from '../audio/eventsBus';
 import { resolveStudioVoiceProfile } from '../audio/voiceCatalog';
 import { lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
-import {
-  fitDocToSafeZone,
-  transformBeatForAspectRatio,
-} from '../ops/safeZoneEngine';
+import { transformBeatForAspectRatio } from '../ops/aspectTransform';
 import { normalizeHexInput } from '../shell/HexColorField';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
@@ -390,28 +387,16 @@ export const SceneComp = defineComponent({
   props: z.object({ settings: z.string().max(100000), layers: z.array(AnyStageLayerRef), camera: z.optional(CameraShotComp.ref) }), component: noopRenderer,
 });
 
-export const SafeZoneFitComp = defineComponent({
-  name: 'SafeZoneFit',
-  description:
-    'First-class Safe-Zone Solver Tool! Automatically fits, de-collides, and proportionally resizes elements so every layer bounding box stays strictly inside the active orientation Safe Zone (9:16 Reels/TikTok: X 7%..93%, Y 11%..82%; 16:9 Widescreen: X 7%..93%, Y 10%..88%; 1:1 Square: X 8%..92%, Y 9%..89%; 4:5 Portrait: X 7%..93%, Y 9%..87%). Emit `sf = SafeZoneFit("all", true)` whenever the user asks to fix safe zones or pull elements inside safe margins. The project orientation itself is locked at creation and can never be converted.',
-  props: z.object({
-    scope: z.string().optional(),
-    allowResize: z.boolean().optional(),
-  }),
-  component: noopRenderer,
-});
-
 export const MotionVideoComp = defineComponent({
   name: 'MotionVideo',
   description:
-    'Root motion graphics film document containing StageConfig, ordered Beat[] shots, optional BrandPalette, optional AudioMix, optional SafeZoneFit, and optional VoiceConfig.',
+    'Root motion graphics film document containing StageConfig, ordered Beat[] shots, optional BrandPalette, optional AudioMix, and optional VoiceConfig.',
   props: z.object({
     title: z.string(),
     config: StageConfigComp.ref,
     beats: z.array(z.union([BeatComp.ref, SceneComp.ref])),
     brandPalette: z.optional(BrandPaletteComp.ref),
     audioMix: z.optional(AudioMixComp.ref),
-    safeZoneFit: z.optional(SafeZoneFitComp.ref),
     voiceConfig: z.optional(VoiceConfigComp.ref),
     vectorEdits: z.array(VectorEditComp.ref).max(32).optional(),
   }),
@@ -427,7 +412,6 @@ export const motionStageLibrary = createLibrary({
     BrandPaletteComp,
     AudioMixComp,
     VoiceConfigComp,
-    SafeZoneFitComp,
     BeatComp,
     CameraShotComp,
     TextLayerComp,
@@ -452,7 +436,6 @@ export const motionStageLibrary = createLibrary({
         'BrandPalette',
         'AudioMix',
         'VoiceConfig',
-        'SafeZoneFit',
         'Beat',
         'CameraShot',
       ],
@@ -1879,41 +1862,8 @@ function compileOpenUILangToDocUnsafe(opts: {
   }
   candidateDoc = synchronizeVectorSymbols(candidateDoc, opts.baseDoc);
 
-  // Check if AI explicitly invoked `SafeZoneFit(scope, allowResize)`
-  const safeFitNode = isElementNode(rootProps.safeZoneFit) ? rootProps.safeZoneFit : null;
-  let explicitSafeScope: string | null =
-    typeof safeFitNode?.props.scope === 'string' ? safeFitNode.props.scope : null;
-  let explicitSafeResize =
-    typeof safeFitNode?.props.allowResize === 'boolean' ? safeFitNode.props.allowResize : true;
-
-  if (!safeFitNode) {
-    const sfMatch = code.match(
-      /\bSafeZoneFit\(\s*(?:"([^"]*)")?(?:\s*,\s*(true|false))?\s*\)/
-    );
-    if (sfMatch) {
-      explicitSafeScope = sfMatch[1] || 'all';
-      explicitSafeResize = sfMatch[2] ? sfMatch[2] !== 'false' : true;
-    }
-  }
-
-  if (explicitSafeScope) {
-    let onlyBeatId: string | null = null;
-    if (explicitSafeScope !== 'all') {
-      const mBeatNum = explicitSafeScope.match(/^b(\d+)$/i);
-      if (mBeatNum) {
-        const bIdx = Number(mBeatNum[1]) - 1;
-        onlyBeatId = candidateDoc.beats[bIdx]?.id ?? null;
-      } else {
-        onlyBeatId = explicitSafeScope;
-      }
-    }
-    candidateDoc = fitDocToSafeZone(candidateDoc, {
-      onlyBeatId,
-      allowResize: explicitSafeResize,
-      respectLocks: false,
-      decollide: true,
-    }).doc;
-  }
+  // Phase D: SafeZoneFit retired. Legacy SafeZoneFit(...) invocations in model
+  // output are parsed and deliberately ignored (no shrink/clamp ever applied).
 
   if (!opts.streaming) {
     assertDocumentLocks(opts.baseDoc, candidateDoc);

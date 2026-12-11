@@ -9,7 +9,7 @@ import { motionDocSchema, type MotionDoc } from '../types/motionDoc';
  * Owner-facing fixtures for testing and export, not finished films. The 3D template id keeps the
  * `alien-3d-` prefix, because the model3d guard in the registry tests exempts only that prefix.
  * Every template is parsed through motionDocSchema when this module loads, and is checked for lint and
- * safe-zone results by `nextGenShowcase.test.ts`.
+ * lint results by `nextGenShowcase.test.ts`.
  */
 export interface ShowcaseTemplate {
   id: string;

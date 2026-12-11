@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlankProjectRecord } from '../data/starterProjects';
 import { compileOpenUILangToDoc } from '../openui/motionStageLibrary';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from '../stage/stageContrast';
-import { transformDocAspectRatio } from '../ops/safeZoneEngine';
+import { transformDocAspectRatio } from '../ops/aspectTransform';
 import { useStudioStore } from '../store/studioStore';
 import { layerEntranceSchema, layerExitSchema } from '../types/motionDoc';
 

@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.10.35 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.10.36 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.10.35** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.36** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -122,7 +122,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.35** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.36** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -148,8 +148,9 @@ Companion files:
    its beat**. Use readable ids: `beat-1`, `b1-hero`, `b3-pill-code-bg`.
 4. Coordinates are **stage percentages**: `x` 0–100 left→right, `y` 0–100
    top→bottom; `(50, 50)` is dead centre. `widthPct` is % of stage width.
-   Layers may range `x/y` −30…130 (Bleed) but keep reading content inside the
-   safe zone (roughly 8–92% both axes; see design rules).
+   Layers may range `x/y` −30…130 (bleed). Reading content should sit on
+   stage (roughly 5–95% both axes); full-bleed art may extend past the frame.
+   There is no safe-zone clamp/fit - layers are never auto-shrunk.
 5. `z` is stage depth/order: higher = closer to camera / in front. Background
    pieces get low `z`, labels above their backgrounds get higher `z`.
 6. Enums are exact and case-sensitive. Copy them verbatim from this spec.
@@ -552,7 +553,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.10.35** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.36** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -685,9 +686,9 @@ keep it from crossing *other* text (kickers, captions) — artwork crossing
 reading text is flagged as a layout error even when the hero stack itself
 is deliberate.
 
-## 7. Layout & safe zones
+## 7. Layout & stage bounds
 
-- Stage is 100×100 (%). Keep all reading content within x 8–92, y 8–92.
+- Stage is 100×100 (%). Keep reading content on stage (roughly x 5–95, y 5–95); artwork may bleed full-frame by design. There is no safe-zone fit/clamp - nothing auto-shrinks your layers.
 - Prefer `autoLayout` for a card, list or row of text. Put the children in the container with `layoutParentId`, and let the container set `mode` (row, column, stack or grid), `gapPct` and `paddingPct`. Do not hand-place those children, because the container sets their positions and widths. Overflow shrinks the children, so keep the text short enough to fit.
 - Put `==word==` on a single word or short phrase to get an accent pill. Use one or two per beat; the pill colour is chosen for contrast.
   Backgrounds/decoration may bleed (−30…130) — mark them
@@ -747,7 +748,7 @@ See the single canonical list in the Project JSON spec, section 5c (slash line-b
 7. Every pill/card/highlight: parts share `groupId`, label centred on
    background, label `z` above background.
 8. Narration is spoken words only — or empty with voiceover disabled.
-9. Reading content inside the safe zone; overlaps are only intended
+9. Reading content on stage; overlaps are only intended
    component stacks.
 10. Beat durations sum to the requested runtime; narrated lines and generated
     clips fit their beats; verify effective playback/export duration even when

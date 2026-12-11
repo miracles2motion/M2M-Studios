@@ -811,9 +811,9 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         doc.beats[0]?.id;
       if (!beatId) throw new Error('Supply a beatId to measureBeatTelemetry.');
       const report = measureBeatTelemetry(doc, beatId);
-      const outOfSafeCount = report.boxes.filter((b) => b.outOfSafeZone).length;
+      const outsideStageCount = report.boxes.filter((b) => b.outsideStage).length;
       notes?.push(
-        `measureBeatTelemetry(${report.beatId}): ${report.layerCount} layers, ${outOfSafeCount} outOfSafeZone, ${report.overlappingPairs.length} overlappingPairs, ${report.contrastWarnings.length} contrastWarnings | ${JSON.stringify(report)}`
+        `measureBeatTelemetry(${report.beatId}): ${report.layerCount} layers, ${outsideStageCount} outsideStage, ${report.overlappingPairs.length} overlappingPairs, ${report.contrastWarnings.length} contrastWarnings | ${JSON.stringify(report)}`
       );
     } else if (operation === 'setMascot' || operation === 'setDeviceScene') {
       const beat = doc.beats.find((item) => item.id === targetIds[0]);
@@ -1263,9 +1263,9 @@ function registerCoreStudioCommands(): void {
   studioCommandRegistry.register({
     id: 'layoutBentoGrid',
     title: 'Arrange Bento Grid',
-    description: 'Compute exact non-overlapping bento tile positions and widths inside platform safe zones.',
+    description: 'Compute exact non-overlapping bento tile positions and widths inside the stage frame.',
     category: 'layout',
-    keywords: ['bento', 'grid', 'tiles', 'columns', 'safe-zone', 'layout', 'macro'],
+    keywords: ['bento', 'grid', 'tiles', 'columns', 'layout', 'macro'],
     aiCallable: true,
     execute: (doc, args) => {
       const notes: string[] = [];
@@ -1310,9 +1310,9 @@ function registerCoreStudioCommands(): void {
   studioCommandRegistry.register({
     id: 'measureBeatTelemetry',
     title: 'Measure Beat Telemetry',
-    description: 'Inspect beat bounding boxes, safe-zone compliance, overlapping pairs, and WCAG text contrast without mutating the document.',
+    description: 'Inspect beat bounding boxes, stage bounds, overlapping pairs, and WCAG text contrast without mutating the document.',
     category: 'qa',
-    keywords: ['measure', 'telemetry', 'inspect', 'contrast', 'wcag', 'overlap', 'safe-zone', 'qa'],
+    keywords: ['measure', 'telemetry', 'inspect', 'contrast', 'wcag', 'overlap', 'qa'],
     aiCallable: true,
     execute: (doc, args) => {
       const beatId =
@@ -1321,8 +1321,8 @@ function registerCoreStudioCommands(): void {
         doc.beats[0]?.id;
       if (!beatId) throw new Error('Supply a beatId to measureBeatTelemetry.');
       const report = measureBeatTelemetry(doc, beatId);
-      const outOfSafeCount = report.boxes.filter((b) => b.outOfSafeZone).length;
-      const summary = `Measured ${report.beatId}: ${report.layerCount} layers, ${outOfSafeCount} out of safe zone, ${report.overlappingPairs.length} overlaps, ${report.contrastWarnings.length} contrast warnings.`;
+      const outsideStageCount = report.boxes.filter((b) => b.outsideStage).length;
+      const summary = `Measured ${report.beatId}: ${report.layerCount} layers, ${outsideStageCount} off stage, ${report.overlappingPairs.length} overlaps, ${report.contrastWarnings.length} contrast warnings.`;
       return {
         doc,
         summary,

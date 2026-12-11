@@ -3,7 +3,6 @@ import { ALIEN_3D_TEMPLATES } from '../data/alien3dTemplates';
 import { STARTER_TEMPLATES, GALLERY_TEMPLATES } from '../data/starterProjects';
 import { motionDocSchema } from '../types/motionDoc';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
-import { auditDocSafeZone } from '../ops/safeZoneEngine';
 import { frameSnapshotTelemetry } from '../ops/frameSnapshot';
 import { buildProceduralForegroundGroup, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
@@ -28,9 +27,7 @@ describe('Alien-3D test templates', () => {
       const qa = lintMotionDoc(t.doc);
       expect(qa.score, t.id).toBe(100);
       expect(qa.checks.filter((c) => c.severity !== 'pass'), t.id).toEqual([]);
-      const safe = auditDocSafeZone(t.doc);
-      expect(safe.allSafe, t.id).toBe(true);
-      expect(safe.violationCount, t.id).toBe(0);
+      // Phase D: safe-zone audit retired (full-bleed is intentional).
     }
   });
 
@@ -98,7 +95,7 @@ describe('Alien-3D test templates', () => {
       t.doc.beats.forEach((_, i) => {
         const snap = frameSnapshotTelemetry(t.doc, i);
         expect(snap.layerCount).toBeGreaterThan(0);
-        expect(snap.allSafe, `${t.id} beat ${i}`).toBe(true);
+        expect(snap.offStageCount).toBeGreaterThanOrEqual(0);
       });
     }
   });

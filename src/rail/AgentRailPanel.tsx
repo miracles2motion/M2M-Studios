@@ -1464,7 +1464,7 @@ export const AgentRailPanel: React.FC = () => {
     // mid-project scatters the composed layout, so chat switches are refused
     // in plain words — a different orientation means a new project.
     if (ratio) { state().appendRailMessage('user', text); state().appendRailMessage('agent', `This project is locked to ${state().activeProject!.doc.format.aspectRatio} — the orientation is chosen once when a project is created and can't be switched afterwards, so nothing you've composed gets scattered. For a different orientation, start a new project and pick it there.`); return; }
-    if (/^(?:fit safe zone|fit all into safe zone)$/i.test(text.trim())) { state().appendRailMessage('user', text); const result = state().fitSafeZone('all', true); state().appendRailMessage('agent', `Adjusted ${result.changedLayers} layer(s). Inspect reading areas and intentional overlaps.`); return; }
+    if (/^(?:fit safe zone|fit all into safe zone)$/i.test(text.trim())) { state().appendRailMessage('user', text); state().appendRailMessage('agent', 'Safe-zone fitting is retired - layers are never auto-shrunk into a margin. Move/resize layers manually, or ask me to reposition specific layers.'); return; }
     if (/\b(trace|vectori[sz]e)\b/i.test(text) && /\b(logo|image|raster|png|jpe?g|webp)\b/i.test(text)) {
       const g = begin(text);
       try {

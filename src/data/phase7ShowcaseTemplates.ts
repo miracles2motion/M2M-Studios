@@ -1,12 +1,11 @@
-import { fitDocToSafeZone } from '../ops/safeZoneEngine';
 import { motionDocSchema, type MotionDoc } from '../types/motionDoc';
 import type { StarterTemplate } from './starterProjects';
 
 /**
  * Milestone C Slice C5b (FINALE) — 3 Flagship Anti-Slop Showcase Films.
  *
- * Built strictly in code through `motionDocSchema.parse` + `fitDocToSafeZone`
- * (the same path as `parseStarterDoc`), so every film is safe-zone fitted
+ * Built strictly in code through `motionDocSchema.parse` (safe-zone fit retired, Phase D)
+ * (the same path as `parseStarterDoc`), so every film is parsed (safe-zone fit retired, Phase D)
  * before it reaches the gallery. Deterministic: no network assets, existing
  * `soundPack` / `musicBed` enums only.
  *
@@ -29,11 +28,7 @@ import type { StarterTemplate } from './starterProjects';
  */
 
 function parseShowcaseDoc(raw: unknown): MotionDoc {
-  return fitDocToSafeZone(motionDocSchema.parse(raw), {
-    allowResize: true,
-    respectLocks: false,
-    decollide: true,
-  }).doc;
+  return motionDocSchema.parse(raw);
 }
 
 // ---------------------------------------------------------------------------
@@ -518,7 +513,7 @@ function createKineticManifestoTemplate(): StarterTemplate {
             text: 'SPACE GROTESK + INTER · 6 BEATS · 28 SECONDS',
             textRole: 'monoLabel',
             x: 38,
-            y: 78,
+            y: 87,
             z: 18,
             widthPct: 62,
             align: 'left',

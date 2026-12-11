@@ -13,7 +13,6 @@ import {
   Eye,
   EyeOff,
   Lock,
-  Minimize2,
   Palette,
   Play,
   SlidersHorizontal,
@@ -29,11 +28,6 @@ import { MotionSystemsSection } from './MotionSystemsSection';
 import { MediaSlotControls } from './MediaSlotControls';
 import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES } from '../fonts/fontRegistry';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
-import {
-  auditBeatSafeZone,
-  auditDocSafeZone,
-  getSafeZoneEnvelope,
-} from '../ops/safeZoneEngine';
 import { BACKGROUND_PRESETS_BY_FAMILY } from '../stage/StageBackgroundRenderer';
 import { getDefaultWidgetData, WIDGET_FIELD_CONFIG } from '../stage/widgets/MotionWidgets';
 import { decomposeWidgetToLayers } from '../stage/widgets/widgetDecompose';
@@ -192,9 +186,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
   const reorderSelectedLayer = useStudioStore((s) => s.reorderSelectedLayer);
   const triggerMotionPreview = useStudioStore((s) => s.triggerMotionPreview);
   const applyBeatChoreographyStagger = useStudioStore((s) => s.applyBeatChoreographyStagger);
-  const fitSafeZone = useStudioStore((s) => s.fitSafeZone);
-  const safeZoneOverlay = useStudioStore((s) => s.safeZoneOverlay);
-  const setSafeZoneOverlay = useStudioStore((s) => s.setSafeZoneOverlay);
   const qaReport = useStudioStore((s) => s.qaReport);
 
   if (!activeProject) return null;
@@ -206,11 +197,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
   const selectedLayerStartSeconds = selectedLayer ? selectedLayer.inSec ?? selectedLayer.delaySec : 0;
   const canSetLayerOutTime = Boolean(selectedBeat && selectedLayer && selectedLayerStartSeconds < selectedBeat.durationSec - 0.01);
   const readFloor = selectedBeat ? computeBeatReadTimeFloorSec(selectedBeat) : 1.8;
-  const safeEnv = getSafeZoneEnvelope(doc.format.aspectRatio);
-  const beatSafeAudit = selectedBeat
-    ? auditBeatSafeZone(selectedBeat, doc.format.aspectRatio, Math.max(0, beatIdx))
-    : null;
-  const docSafeAudit = auditDocSafeZone(doc);
 
   const updateSelectedBeat = (summary: string, patch: Partial<typeof selectedBeat>) => {
     if (!selectedBeat) return;
@@ -3582,73 +3568,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                     </option>
                   ))}
                 </select>
-              </div>
-            </div>
-
-            {/* SAFE ZONE ENGINE & ONE-CLICK FIT CONTROLS */}
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: 'var(--m2m-radius-md)',
-                background: 'var(--m2m-bg-inset)',
-                border: `1px solid ${
-                  docSafeAudit.allSafe ? 'var(--m2m-border-subtle)' : 'var(--m2m-border-accent)'
-                }`,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                <span className="m2m-label" style={{ marginBottom: 0 }}>
-                  SAFE ZONE GUARD ({doc.format.aspectRatio})
-                </span>
-                <span
-                  className="m2m-mono"
-                  style={{
-                    fontSize: '10.5px',
-                    fontWeight: 700,
-                    color: docSafeAudit.allSafe ? 'var(--m2m-ok)' : 'var(--m2m-warn)',
-                  }}
-                >
-                  {docSafeAudit.allSafe
-                    ? 'ALL IN SAFE ZONE ✓'
-                    : `${docSafeAudit.violationCount} OUTSIDE`}
-                </span>
-              </div>
-
-              <div style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)', lineHeight: 1.4 }}>
-                <strong>{safeEnv.label}</strong> · X {safeEnv.left}%–{safeEnv.right}% · Y {safeEnv.top}%–{safeEnv.bottom}% ({safeEnv.platformHint})
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                <button
-                  type="button"
-                  className="m2m-btn"
-                  style={{ fontSize: '11px', padding: '5px 8px' }}
-                  onClick={() => {
-                    fitSafeZone('beat', true, 'user');
-                    if (safeZoneOverlay === 'none') setSafeZoneOverlay('reels');
-                  }}
-                >
-                  <Minimize2 size={12} />
-                  <span>
-                    Fit Beat{beatSafeAudit && beatSafeAudit.violationCount > 0 ? ` (${beatSafeAudit.violationCount})` : ''}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className="m2m-btn m2m-btn-primary"
-                  style={{ fontSize: '11px', padding: '5px 8px' }}
-                  onClick={() => {
-                    fitSafeZone('all', true, 'user');
-                    if (safeZoneOverlay === 'none') setSafeZoneOverlay('reels');
-                  }}
-                >
-                  <Minimize2 size={12} />
-                  <span>Fit All Beats ({doc.beats.length})</span>
-                </button>
               </div>
             </div>
 

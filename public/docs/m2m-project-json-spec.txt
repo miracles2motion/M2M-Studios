@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.35** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.36** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -26,8 +26,9 @@ Companion files:
    its beat**. Use readable ids: `beat-1`, `b1-hero`, `b3-pill-code-bg`.
 4. Coordinates are **stage percentages**: `x` 0–100 left→right, `y` 0–100
    top→bottom; `(50, 50)` is dead centre. `widthPct` is % of stage width.
-   Layers may range `x/y` −30…130 (Bleed) but keep reading content inside the
-   safe zone (roughly 8–92% both axes; see design rules).
+   Layers may range `x/y` −30…130 (bleed). Reading content should sit on
+   stage (roughly 5–95% both axes); full-bleed art may extend past the frame.
+   There is no safe-zone clamp/fit - layers are never auto-shrunk.
 5. `z` is stage depth/order: higher = closer to camera / in front. Background
    pieces get low `z`, labels above their backgrounds get higher `z`.
 6. Enums are exact and case-sensitive. Copy them verbatim from this spec.

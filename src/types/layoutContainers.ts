@@ -167,7 +167,7 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
     const available = Math.max(0, mainSpace - gapTotal);
 
     // Scale only the main axis. Scaling the cross axis too (the old code) made a short column shrink its
-    // widths below the 0.5% schema minimum, which broke the document on the next safe-zone fit.
+    // widths below the 0.5% schema minimum, which broke the document on the next bounds fit.
     const scaleMain = (scale: number) => { for (const item of sized) { if (isRow) item.w *= scale; else item.h *= scale; } };
     if (options.fillWidth && isRow && sumMain > EPS) {
       scaleMain(available / sumMain);
@@ -230,9 +230,9 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
 
 /**
  * Height estimate in stage percent for a child or container. It uses the same unscaled box model as the
- * safe-zone engine (`layerBoxModel.ts`), so a container's size matches what the safe-zone check measures.
+ * bounds module (`layerBoxModel.ts`), so a container's size matches what the bounds check measures.
  * Vector children fall back to the generic box here, because their ink path needs the paper module. The
- * safe-zone check still measures them from the real path.
+ * bounds check still measures them from the real path.
  */
 export function estimateLayoutHeightPct(
   layer: Pick<StageLayer, 'kind'> & Partial<StageLayer>,

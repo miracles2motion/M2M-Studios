@@ -10,7 +10,7 @@ export interface VerificationBeatSummary {
   durationSec: number;
   stageMood: string;
   layerCount: number;
-  outOfSafeZoneIds: string[];
+  offStageIds: string[];
   overlappingPairs: Array<[string, string]>;
   contrastWarnings: BeatContrastWarning[];
   lintMessages: string[];
@@ -70,19 +70,19 @@ export function buildVerificationTelemetryReport(doc: MotionDoc): VerificationTe
   let telemetryIssueCount = 0;
   const beatSummaries: VerificationBeatSummary[] = doc.beats.map((beat, index) => {
     const telemetry = measureBeatTelemetry(doc, beat.id);
-    const outOfSafeZoneIds = telemetry.boxes.filter((b) => b.outOfSafeZone).map((b) => b.id);
+    const offStageIds = telemetry.boxes.filter((b) => b.outsideStage).map((b) => b.id);
     const beatChecks = nonPassChecks.filter((c) => c.beatId === beat.id);
     const lintMessages = beatChecks.map((c) => `[${c.severity.toUpperCase()}:${c.category}] ${c.message}`);
 
     const hasErrors =
       beatChecks.some((c) => c.severity === 'error') ||
-      outOfSafeZoneIds.length > 0 ||
+      offStageIds.length > 0 ||
       telemetry.contrastWarnings.length > 0;
     const hasWarnings =
       !hasErrors && (beatChecks.some((c) => c.severity === 'warn') || telemetry.overlappingPairs.length > 0);
 
     telemetryIssueCount +=
-      outOfSafeZoneIds.length + telemetry.overlappingPairs.length + telemetry.contrastWarnings.length;
+      offStageIds.length + telemetry.overlappingPairs.length + telemetry.contrastWarnings.length;
 
     const stageMood = beat.backgroundOverride?.enabled
       ? beat.backgroundOverride.stageMood
@@ -95,7 +95,7 @@ export function buildVerificationTelemetryReport(doc: MotionDoc): VerificationTe
       durationSec: beat.durationSec,
       stageMood,
       layerCount: telemetry.layerCount,
-      outOfSafeZoneIds,
+      offStageIds,
       overlappingPairs: telemetry.overlappingPairs,
       contrastWarnings: telemetry.contrastWarnings,
       lintMessages,
@@ -127,10 +127,10 @@ export function buildVerificationTelemetryReport(doc: MotionDoc): VerificationTe
       `### Beat ${b.beatNumber} (\`${b.beatId}\`, ${b.role}, ${b.durationSec}s, mood: ${b.stageMood}) — **${badge}**`
     );
     lines.push(
-      `- Layers: ${b.layerCount} · Safe-zone overflows: ${b.outOfSafeZoneIds.length} · Overlaps: ${b.overlappingPairs.length} · Contrast warnings: ${b.contrastWarnings.length}`
+      `- Layers: ${b.layerCount} · Off-stage layers: ${b.offStageIds.length} · Overlaps: ${b.overlappingPairs.length} · Contrast warnings: ${b.contrastWarnings.length}`
     );
-    if (b.outOfSafeZoneIds.length > 0) {
-      lines.push(`  - Out of safe zone: ${b.outOfSafeZoneIds.map((id) => `\`${id}\``).join(', ')}`);
+    if (b.offStageIds.length > 0) {
+      lines.push(`  - Off stage: ${b.offStageIds.map((id) => `\`${id}\``).join(', ')}`);
     }
     if (b.overlappingPairs.length > 0) {
       lines.push(
@@ -152,7 +152,7 @@ export function buildVerificationTelemetryReport(doc: MotionDoc): VerificationTe
   lines.push('');
   lines.push(
     issueCount > 0
-      ? '## Self-Correction Instruction\nPatch only the failing beat/layer IDs listed above so every beat passes safe-zone bounds, overlap checks, and >= 4.5:1 WCAG contrast without rewriting passing beats.'
+      ? '## Self-Correction Instruction\nPatch only the failing beat/layer IDs listed above so every beat passes stage bounds, overlap checks, and >= 4.5:1 WCAG contrast without rewriting passing beats.'
       : '## Self-Correction Instruction\nAll technical telemetry and lint checks passed. Proceed to visual art-direction review.'
   );
 
@@ -209,8 +209,8 @@ function buildSvgContactSheetDataUrl(doc: MotionDoc, report: VerificationTelemet
       layerRows ||
         `<text x="${x + 14}" y="${y + 74}" fill="${palette.fgPrimary}" fill-opacity="0.6" font-family="system-ui, sans-serif" font-size="11">(Empty stage at t=50%)</text>`,
       `<text x="${x + 12}" y="${y + tileH - 12}" fill="${palette.fgPrimary}" fill-opacity="0.65" font-family="monospace" font-size="10">${beat.layers.length} layers · ${
-        summary?.outOfSafeZoneIds.length ?? 0
-      } safe · ${summary?.overlappingPairs.length ?? 0} ovl · ${summary?.contrastWarnings.length ?? 0} wcag</text>`,
+        summary?.offStageIds.length ?? 0
+      } off-stage · ${summary?.overlappingPairs.length ?? 0} ovl · ${summary?.contrastWarnings.length ?? 0} wcag</text>`,
       `</g>`,
     ].join('');
   });
@@ -324,7 +324,7 @@ export function renderVerificationContactSheetDataUrl(doc: MotionDoc): string {
           ctx.globalAlpha = 0.7;
           ctx.font = '10px monospace';
           ctx.fillText(
-            `${beat.layers.length} layers · ${summary?.outOfSafeZoneIds.length ?? 0} safe · ${
+            `${beat.layers.length} layers · ${summary?.offStageIds.length ?? 0} off-stage · ${
               summary?.overlappingPairs.length ?? 0
             } ovl · ${summary?.contrastWarnings.length ?? 0} wcag`,
             x + 12,

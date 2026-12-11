@@ -8,7 +8,7 @@ import { buildUploadedGlbGroup } from '../stage/three/uploadedGlb';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { createStudio3DMaterial, resolveSilhouetteState } from '../stage/three/materials3d';
 import { filterDiscoveredModels } from '../shell/ProviderSettingsModal';
-import { transformDocAspectRatio } from '../ops/safeZoneEngine';
+import { transformDocAspectRatio } from '../ops/aspectTransform';
 import { estimateLayerVisualHeightPct, useStudioStore } from '../store/studioStore';
 import { material3dPresetSchema, stageLayerSchema } from '../types/motionDoc';
 

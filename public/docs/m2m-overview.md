@@ -1,6 +1,6 @@
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.10.35** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.36** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -83,7 +83,7 @@ the spec). Rules:
    beat and a `kind`. Coordinates are stage percentages: `(50, 50)` is centre.
 4. Follow the design rules and Art Director Taste Skill laws (restrained camera
    grammar, single motion signature, narration-is-spoken-words-only, grouped
-   components, safe zones). They are quality gates, not suggestions.
+   components, stage bounds). They are quality gates, not suggestions.
 5. Before returning, run the self-check list in the design-rules document.
 
 If you cannot fetch the URLs above, the human can paste you the files

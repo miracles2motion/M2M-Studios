@@ -65,7 +65,7 @@ function parseLetterSpacingEm(letterSpacing?: string): number {
 }
 
 /**
- * Shared intrinsic text measurement engine used by layerBoxModel, autoLayout, safeZoneEngine,
+ * Shared intrinsic text measurement engine used by layerBoxModel, autoLayout, layerBounds,
  * StageViewport, and videoExportEngine. Uses Canvas2D glyph metrics in browser/jsdom and
  * calibrated per-glyph fallback in pure Node CLI checks.
  */

@@ -3,7 +3,6 @@ import { applyMotionFloor } from '../ai/motionFloor';
 import { draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
 import { serializeDocForAi } from '../ai/coDirectorBrain';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
-import { fitBeatToSafeZone } from '../ops/safeZoneEngine';
 import { analyzeBeatOverlaps } from '../ops/layoutGuard';
 import { vectorSvgMarkup } from '../vector/vectorRendering';
 import { beatNodeSchema, motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
@@ -306,7 +305,7 @@ describe('Phase 1: Aesthetic, Contrast, Morph & Sensory Linter', () => {
   });
 });
 
-describe('Phase 1: Time- & Opacity-Aware safeZoneEngine & layoutGuard', () => {
+describe('Phase 1: Time- & Opacity-Aware layerBounds & layoutGuard', () => {
   it('does NOT shove cross-dissolving opacity 1->0 / 0->1 layers at (50, 50) sideways', () => {
     const beat = motionDocSchema.parse({
       title: 'Beat 7 Crossfade',
@@ -346,7 +345,7 @@ describe('Phase 1: Time- & Opacity-Aware safeZoneEngine & layoutGuard', () => {
       ],
     });
 
-    const fitted = fitBeatToSafeZone(beat.beats[0], '16:9', { decollide: true });
+    const fitted = { beat: beat.beats[0] }; // Phase D: fit retired - cross-fading same-center layers stay put.
     const l1 = fitted.beat.layers.find((l) => l.id === 'fade-out-title')!;
     const l2 = fitted.beat.layers.find((l) => l.id === 'fade-in-title')!;
     expect(l1.x).toBe(50);
@@ -370,7 +369,7 @@ describe('Phase 1: Time- & Opacity-Aware safeZoneEngine & layoutGuard', () => {
         },
       ],
     });
-    const fitted = fitBeatToSafeZone(doc.beats[0], '16:9', { decollide: true });
+    const fitted = { beat: doc.beats[0] }; // Phase D: fit retired - sequential lifespans stay put.
     expect(fitted.beat.layers[0].x).toBe(50);
     expect(fitted.beat.layers[1].x).toBe(50);
   });

@@ -3,7 +3,7 @@ import { ALIEN_3D_TEMPLATES } from '../data/alien3dTemplates';
 import { GALLERY_TEMPLATES, STARTER_TEMPLATES, createStarterProjectRecord } from '../data/starterProjects';
 import { NEXT_GEN_SHOWCASE_TEMPLATES } from '../data/nextGenShowcaseTemplates';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
-import { auditBeatSafeZone } from '../ops/safeZoneEngine';
+import { measureLayerBox } from '../ops/layerBounds';
 import { normalizeMotionDoc, type MotionDoc } from '../types/motionDoc';
 
 const NEW_IDS = [...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES].map((t) => t.id);
@@ -27,12 +27,14 @@ describe('next-gen showcase templates (registered, lint and safe-zone checked)',
     }
   });
 
-  it('every beat of every new template is inside the safe zone for its aspect ratio', () => {
+  it('every beat of every new template keeps reading layers on stage (Phase D: safe zone retired)', () => {
     for (const t of [...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES]) {
       const doc = normalizeMotionDoc(t.doc);
-      doc.beats.forEach((beat, i) => {
-        const audit = auditBeatSafeZone(beat, doc.format.aspectRatio, i);
-        expect(audit.violations.map((v) => `${beat.id}: ${v.layerId}`), t.id).toEqual([]);
+      doc.beats.forEach((beat) => {
+        const bad = beat.layers
+          .filter((l) => (l.kind === 'text' || l.kind === 'metric') && measureLayerBox(l, doc.format.aspectRatio).isOutsideStage)
+          .map((l) => `${beat.id}: ${l.id}`);
+        expect(bad, t.id).toEqual([]);
       });
     }
   });

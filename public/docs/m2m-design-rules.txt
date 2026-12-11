@@ -1,6 +1,6 @@
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.10.35** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.36** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -133,9 +133,9 @@ keep it from crossing *other* text (kickers, captions) — artwork crossing
 reading text is flagged as a layout error even when the hero stack itself
 is deliberate.
 
-## 7. Layout & safe zones
+## 7. Layout & stage bounds
 
-- Stage is 100×100 (%). Keep all reading content within x 8–92, y 8–92.
+- Stage is 100×100 (%). Keep reading content on stage (roughly x 5–95, y 5–95); artwork may bleed full-frame by design. There is no safe-zone fit/clamp - nothing auto-shrinks your layers.
 - Prefer `autoLayout` for a card, list or row of text. Put the children in the container with `layoutParentId`, and let the container set `mode` (row, column, stack or grid), `gapPct` and `paddingPct`. Do not hand-place those children, because the container sets their positions and widths. Overflow shrinks the children, so keep the text short enough to fit.
 - Put `==word==` on a single word or short phrase to get an accent pill. Use one or two per beat; the pill colour is chosen for contrast.
   Backgrounds/decoration may bleed (−30…130) — mark them
@@ -208,7 +208,7 @@ See the single canonical list in the Project JSON spec, section 5c (slash line-b
 7. Every pill/card/highlight: parts share `groupId`, label centred on
    background, label `z` above background.
 8. Narration is spoken words only — or empty with voiceover disabled.
-9. Reading content inside the safe zone; overlaps are only intended
+9. Reading content on stage; overlaps are only intended
    component stacks.
 10. Beat durations sum to the requested runtime; narrated lines and generated
     clips fit their beats; verify effective playback/export duration even when

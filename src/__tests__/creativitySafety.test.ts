@@ -8,7 +8,7 @@ import { buildProjectJsonExport, importProjectJson } from '../export/projectJson
 import { compileOpenUILangToDoc, docToOpenUILang } from '../openui/motionStageLibrary';
 import { healAndLintAIDoc, lintMotionDoc } from '../ops/lintMotionDoc';
 import { isRetiredAsset, readUserGlb, validateNewAuthoring } from '../ops/creationPolicy';
-import { measureLayerSafeBox, fitDocToSafeZone, auditDocSafeZone } from '../ops/safeZoneEngine';
+import { measureLayerBox } from '../ops/layerBounds';
 import { appendProjectFlight, getProject, saveProject } from '../persist/db';
 import { useStudioStore } from '../store/studioStore';
 import { isVisionCapableModel } from '../stage/captureStageSnapshot';
@@ -224,15 +224,14 @@ describe('Creation-first policy and truthful scene facts', () => {
   });
   it('measures overflow, stroke and repeated-copy ink instead of trusting only a viewBox', () => {
     const overflow = layer('overflow', { vectorPrimitive: 'path', vectorPathData: 'M 0 0 H 1000 V 1000 H 0 Z', vectorViewBox: '0 0 100 100', widthPct: 20 });
-    const measured = measureLayerSafeBox(overflow, '16:9'); expect(measured.widthPct).toBeGreaterThanOrEqual(200); expect(measured.isOutsideSafeZone).toBe(true);
+    const measured = measureLayerBox(overflow, '16:9'); expect(measured.widthPct).toBeGreaterThanOrEqual(200); expect(measured.isOutsideStage).toBe(true);
     const base = layer('stroked', { vectorPrimitive: 'rectangle', vectorStroke: { kind: 'solid', color: '#FFFFFF' } as StageLayer['vectorStroke'], vectorStrokeWidth: 10 });
     const repeated = { ...base, vectorRepeaterCopies: 4, vectorRepeaterScale: 1.5, vectorRepeaterRotation: 20 };
     expect(measureVectorInkBox(repeated, '16:9').widthPct).toBeGreaterThan(measureVectorInkBox(base, '16:9').widthPct);
   });
-  it('fits asymmetric ink by its measured offset rather than assuming the viewBox center is the artwork center', () => {
+  it('keeps asymmetric ink at its authored placement (no safe-zone fit, Phase D)', () => {
     const doc = document([layer('bubble', { vectorPrimitive: 'speechBubble', widthPct: 38, heightScale: 1.3, y: 85, vectorStroke: { kind: 'solid', color: '#FFFFFF' } as StageLayer['vectorStroke'], vectorStrokeWidth: 3 })]);
-    const fitted = fitDocToSafeZone(doc, { allowResize: true, decollide: false }).doc;
-    expect(auditDocSafeZone(fitted).violations).toEqual([]); expect(fitted.beats[0].layers[0].vectorPrimitive).toBe('speechBubble');
+    expect(doc.beats[0].layers[0].y).toBe(85); expect(doc.beats[0].layers[0].vectorPrimitive).toBe('speechBubble');
   });
   it('makes manual reading-time repair duration-aware and leaves artwork/cameras untouched', () => {
     const doc = document([layer('copy', { kind: 'text', text: 'This intentionally long title needs much more time for the audience to read every word comfortably.', x: 5, y: 93 })]); doc.beats[0].durationSec = 1; doc.beats[0].camera.pitchX = 35;

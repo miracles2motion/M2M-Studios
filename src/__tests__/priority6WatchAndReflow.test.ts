@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { transformDocAspectRatio } from '../ops/safeZoneEngine';
+import { transformDocAspectRatio } from '../ops/aspectTransform';
 import { decodeShareDoc, encodeShareDoc } from '../shell/WatchPlayerPage';
 import { motionDocSchema, stageLayerSchema } from '../types/motionDoc';
 

@@ -48,8 +48,8 @@ function summarizeFormatBlock(doc: MotionDoc): string {
 
 function summarizeTasteSkillBlock(profile: DimensionProfile): string {
   const rules: Record<DimensionProfile, string> = {
-    '2d': '2D precision editorial: strong typographic hierarchy, safe-zone discipline, crisp motion curves, WCAG AA >= 4.5:1 text contrast.',
-    '2d+3d': 'Hybrid 2D+3D cinema: cohesive camera depth, clean foreground typography over 3D focal hero, safe-zone discipline, WCAG AA >= 4.5:1.',
+    '2d': '2D precision editorial: strong typographic hierarchy, stage-bound discipline, crisp motion curves, WCAG AA >= 4.5:1 text contrast.',
+    '2d+3d': 'Hybrid 2D+3D cinema: cohesive camera depth, clean foreground typography over 3D focal hero, stage-bound discipline, WCAG AA >= 4.5:1.',
     '3d': 'Spatial 3D tactile cinema: unified lighting rig, physically grounded silhouettes, clean focal separation, WCAG AA >= 4.5:1.',
   };
   return `profile=${profile} | ${rules[profile]}`;
@@ -102,7 +102,7 @@ function summarizeBeatBlock(beat: BeatNode, isActive: boolean): string {
 
 const STATIC_STABLE_PREFIX = [
   'M2M STUDIO SCENE CONTRACT (CACHE-LOCKED PREFIX):',
-  '- Coordinates are stage percentage (0..100), center (50, 50). Keep content within platform safe zones.',
+  '- Coordinates are stage percentage (0..100), center (50, 50). Full-bleed layers may extend past the frame by design; keep reading content legible.',
   '- Prefer deterministic layout macros (layoutRing, layoutFan, layoutBentoGrid) and measureBeatTelemetry over mental trigonometry.',
   '- Maintain WCAG AA contrast (>= 4.5:1) for all text/metric layers against their local surface or stage background.',
   '- Preserve persistent beat and layer IDs across edits; emit only minimal, schema-valid studio operations.',

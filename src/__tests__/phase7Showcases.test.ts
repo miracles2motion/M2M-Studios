@@ -7,7 +7,6 @@ import {
 } from '../data/starterProjects';
 import { motionDocSchema, normalizeMotionDoc, type MotionDoc } from '../types/motionDoc';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
-import { auditDocSafeZone } from '../ops/safeZoneEngine';
 
 const byId = Object.fromEntries(PHASE7_SHOWCASE_TEMPLATES.map((t) => [t.id, t.doc]));
 const allLayers = (doc: MotionDoc) => doc.beats.flatMap((b) => b.layers);
@@ -26,15 +25,13 @@ describe('Milestone C finale showcase films (C5b)', () => {
     }
   });
 
-  it('every showcase parses, lints 100/100 with zero warnings, and fits the safe zone', () => {
+  it('every showcase parses, lints 100/100 with zero warnings', () => {
     for (const t of PHASE7_SHOWCASE_TEMPLATES) {
       expect(motionDocSchema.parse(t.doc).beats.length, t.id).toBeGreaterThanOrEqual(6);
       const qa = lintMotionDoc(t.doc);
       expect(qa.score, t.id).toBe(100);
       expect(qa.checks.filter((c) => c.severity !== 'pass'), t.id).toEqual([]);
-      const safe = auditDocSafeZone(t.doc);
-      expect(safe.allSafe, t.id).toBe(true);
-      expect(safe.violationCount, t.id).toBe(0);
+      // Phase D: safe-zone audit retired.
     }
   });
 

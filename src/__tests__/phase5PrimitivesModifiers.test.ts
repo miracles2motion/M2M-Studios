@@ -454,10 +454,10 @@ describe('agent + prompt parity (Phase 5 items 9+10)', () => {
 describe('Phase B renderer bug fixes (§8)', () => {
   it('Bug1: export decoration box uses intrinsic size, not rotation-expanded AABB', async () => {
     const { unscaledLayerBoxPx } = await import('../types/layerBoxModel');
-    const { measureLayerSafeBox } = await import('../ops/safeZoneEngine');
+    const { measureLayerBox } = await import('../ops/layerBounds');
     const base = { id: 'x', kind: 'text' as const, name: 'X', x: 50, y: 50, widthPct: 40, fontSizeMu: 5, text: 'Hello', textRole: 'title' as const, align: 'center' as const, colorTone: 'primary' as const, fontWeight: 700 as const, rotationDeg: 30, frameDecoration: 'cornerRegistrationDots' as const };
     const intrinsic = unscaledLayerBoxPx(base as never, 1920, 1080);
-    const aabb = measureLayerSafeBox(base as never, '16:9');
+    const aabb = measureLayerBox(base as never, '16:9');
     // AABB height (rotation-expanded) must exceed intrinsic height at 30deg - the old bug sized dots by AABB.
     expect((aabb.heightPct / 100) * 1080).toBeGreaterThan(intrinsic.heightPx);
     expect(intrinsic.heightPx).toBeGreaterThan(0);

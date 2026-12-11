@@ -17,7 +17,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { GALLERY_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
-import { getSafeZoneEnvelope } from '../ops/safeZoneEngine';
+import { getReflowFrame } from '../ops/aspectTransform';
 import { LiveStageShowcasePlayer } from '../stage/LiveStageShowcasePlayer';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { useStudioStore } from '../store/studioStore';
@@ -88,7 +88,7 @@ export const LandingPage: React.FC = () => {
     []
   );
 
-  const safeEnv = getSafeZoneEnvelope(bentoAspect);
+  const safeEnv = getReflowFrame(bentoAspect); // reflow frame (display inset only)
   const bentoDims = resolvePixelDimensions(bentoAspect, '1080p');
 
   const handleOpenTemplate = async (templateId: string) => {

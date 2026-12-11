@@ -6,7 +6,7 @@ import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { buildMotionStageSystemPrompt, extractOpenUICodeAndReasoning } from '../openui/motionStageLibrary';
 import { buildStoryboardSystemPrompt } from '../openui/chatRailLibrary';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
-import { getSafeZoneEnvelope } from '../ops/safeZoneEngine';
+import { getReflowFrame } from '../ops/aspectTransform';
 import { compactProperties } from './studioEdits';
 import { parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { recommendStudioVoiceForDoc } from '../audio/voiceCatalog';
@@ -322,7 +322,7 @@ export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | nul
     return value;
   };
   return JSON.stringify({
-    project: { title: doc.title, format: doc.format, renderMode: doc.renderMode, safeZone: getSafeZoneEnvelope(doc.format.aspectRatio), brandOrigin: getBrandOrigin(doc), brand: unbrandedBlank ? { origin: 'applicationDefault', instruction: 'No owner brand has been supplied. Choose an intentional palette and typography for the brief.' } : sanitize(doc.brandKit), background: doc.background, typography: doc.typography, audio: sanitize(doc.audio), locks: doc.locks },
+    project: { title: doc.title, format: doc.format, renderMode: doc.renderMode, reflowFrame: getReflowFrame(doc.format.aspectRatio), brandOrigin: getBrandOrigin(doc), brand: unbrandedBlank ? { origin: 'applicationDefault', instruction: 'No owner brand has been supplied. Choose an intentional palette and typography for the brief.' } : sanitize(doc.brandKit), background: doc.background, typography: doc.typography, audio: sanitize(doc.audio), locks: doc.locks },
     selectedBeatId: beatId, selectedLayerId: layerId,
     geometryNotice: 'Bounds are measured SVG ink bounds where available and otherwise conservative layout estimates, not proof of visual quality. Intentional intra-object overlap is valid; keep artwork clear of reading areas.',
     uploadedAssets: library.assets.filter((a) => a.status === 'active').map((a) => ({ assetId: a.id, name: a.name, kind: a.kind, status: a.status })),
@@ -449,7 +449,7 @@ function classify(tag: string, code: string): CoDirectorActionKind {
   if (/inspect/i.test(tag)) return 'inspect';
   if (/storyboard/i.test(tag) || /\b(?:StoryboardBlueprint|BeatRow)\s*\(/.test(code)) return 'storyboard';
   if (/directions/i.test(tag) || /\b(?:DirectionPicker|DirectionOption)\s*\(/.test(code)) return 'directions';
-  return /stage|openui/i.test(tag) || /\b(?:EditBatch|StudioEdit|VectorEdit|MotionVideo|Scene|Layer|StageConfig|Beat|VectorLayer|LogoLayer|TextLayer|AudioMix|VoiceConfig|CameraShot|SafeZoneFit)\s*\(/.test(code) ? 'stage' : 'none';
+  return /stage|openui/i.test(tag) || /\b(?:EditBatch|StudioEdit|VectorEdit|MotionVideo|Scene|Layer|StageConfig|Beat|VectorLayer|LogoLayer|TextLayer|AudioMix|VoiceConfig|CameraShot)\s*\(/.test(code) ? 'stage' : 'none';
 }
 
 export function parseCoDirectorStream(raw: string): ParsedCoDirectorTurn {

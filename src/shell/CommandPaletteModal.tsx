@@ -10,7 +10,6 @@ import {
   KeyRound,
   Layers,
   LayoutGrid,
-  Minimize2,
   Moon,
   Pause,
   Play,
@@ -86,7 +85,6 @@ export const CommandPaletteModal: React.FC = () => {
   const selectLayer = useStudioStore((s) => s.selectLayer);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const openProject = useStudioStore((s) => s.openProject);
-  const fitSafeZone = useStudioStore((s) => s.fitSafeZone);
   const setExportModalOpen = useStudioStore((s) => s.setExportModalOpen);
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const undoStack = useStudioStore((s) => s.undoStack);
@@ -140,17 +138,6 @@ export const CommandPaletteModal: React.FC = () => {
           icon: isPlaying ? <Pause size={15} /> : <Play size={15} />,
           keywords: 'play pause preview timeline transport',
           run: () => togglePlaying(),
-        },
-        {
-          id: 'studio-fit-safe-zone',
-          group: 'Studio Director',
-          label: 'Fit All Beats Into Safe Zone',
-          subtitle: `Auto-clamp & resize layers inside ${activeProject.doc.format.aspectRatio} safe margins`,
-          icon: <Minimize2 size={15} />,
-          keywords: 'safe zone fit margin clamp resize',
-          run: () => {
-            fitSafeZone('all', true, 'user');
-          },
         },
         {
           id: 'studio-add-headline',
@@ -480,7 +467,6 @@ export const CommandPaletteModal: React.FC = () => {
     selectedLayerId,
     isPlaying,
     togglePlaying,
-    fitSafeZone,
     addLayerToSelectedBeat,
     addBeatAfterSelected,
     setExportModalOpen,

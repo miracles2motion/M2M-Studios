@@ -37,12 +37,12 @@ export const AGENT_PERSONAS: Record<AgentPersonaRole, AgentPersonaConfig> = {
   critic: {
     role: 'critic',
     label: 'Critic',
-    description: 'Calibrated blind art-director rubric evaluator — audits contrast, safe zones, hierarchy, and polish.',
+    description: 'Calibrated blind art-director rubric evaluator — audits contrast, stage bounds, hierarchy, and polish.',
     temperature: 0.15,
     reasoningEffort: 'medium',
     maxOutputTokens: 4096,
     systemDirective:
-      'Operate as Blind Art-Director Critic: score strictly against visual clarity, WCAG contrast, safe-zone discipline, motion pacing, and zero-overlap craft.',
+      'Operate as Blind Art-Director Critic: score strictly against visual clarity, WCAG contrast, stage-bound discipline, motion pacing, and zero-overlap craft.',
   },
 };
 

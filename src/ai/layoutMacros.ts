@@ -1,5 +1,6 @@
 import { aspectRatioValue, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
-import { getSafeZoneEnvelope, measureLayerSafeBox } from '../ops/safeZoneEngine';
+import { getReflowFrame } from '../ops/aspectTransform';
+import { measureLayerBox } from '../ops/layerBounds';
 import {
   contrastRatio,
   resolveAccessibleStagePalette,
@@ -71,7 +72,7 @@ export interface BeatLayerTelemetryBox {
   heightPct: number;
   inSec: number;
   outSec: number;
-  outOfSafeZone: boolean;
+  outsideStage: boolean;
 }
 
 export interface BeatContrastWarning {
@@ -156,7 +157,7 @@ export function applyLayoutRing(
 ): LayoutRingResult {
   const nextDoc = structuredClone(doc);
   const beat = requireBeat(nextDoc, beatId);
-  const env = getSafeZoneEnvelope(nextDoc.format.aspectRatio);
+  const env = getReflowFrame(nextDoc.format.aspectRatio);
   const centerX = clamp(opts.centerX ?? 50, env.left, env.right);
   const centerY = clamp(opts.centerY ?? 50, env.top, env.bottom);
   const aspect = aspectRatioValue(nextDoc.format.aspectRatio);
@@ -211,7 +212,7 @@ export function applyLayoutFan(
 ): LayoutFanResult {
   const nextDoc = structuredClone(doc);
   const beat = requireBeat(nextDoc, beatId);
-  const env = getSafeZoneEnvelope(nextDoc.format.aspectRatio);
+  const env = getReflowFrame(nextDoc.format.aspectRatio);
 
   const centerX = clamp(opts.centerX ?? 50, env.left, env.right);
   const centerY = clamp(opts.centerY ?? 54, env.top, env.bottom);
@@ -245,7 +246,7 @@ export function applyLayoutFan(
 }
 
 /**
- * Host-computed non-overlapping bento tile grid inside safe zones.
+ * Host-computed non-overlapping bento tile grid inside the reflow frame.
  */
 export function applyLayoutBentoGrid(
   doc: MotionDoc,
@@ -255,7 +256,7 @@ export function applyLayoutBentoGrid(
 ): LayoutBentoGridResult {
   const nextDoc = structuredClone(doc);
   const beat = requireBeat(nextDoc, beatId);
-  const env = getSafeZoneEnvelope(nextDoc.format.aspectRatio);
+  const env = getReflowFrame(nextDoc.format.aspectRatio);
 
   const targets = resolveTargetLayers(beat, layerIds);
   const n = targets.length;
@@ -369,7 +370,7 @@ function boxesOverlap(
 }
 
 /**
- * Pure deterministic inspection of a beat's layout bounds, safe zones, overlaps, and WCAG contrast.
+ * Pure deterministic inspection of a beat's layout bounds, the reflow frame, overlaps, and WCAG contrast.
  */
 export function measureBeatTelemetry(doc: MotionDoc, beatId: string): BeatTelemetryReport {
   const beat = requireBeat(doc, beatId);
@@ -377,28 +378,28 @@ export function measureBeatTelemetry(doc: MotionDoc, beatId: string): BeatTeleme
   const backgroundHex = palette.bgBaseHex;
 
   const measured = beat.layers.map((layer, index) => {
-    const safeBox = measureLayerSafeBox(layer, doc.format.aspectRatio);
+    const layerBox = measureLayerBox(layer, doc.format.aspectRatio);
     const inSec = round2(layer.inSec ?? layer.delaySec ?? 0);
     const outSec = round2(layer.outSec ?? beat.durationSec);
     return {
       index,
       layer,
-      safeBox,
+      layerBox,
       inSec,
       outSec,
     };
   });
 
-  const boxes: BeatLayerTelemetryBox[] = measured.map(({ layer, safeBox, inSec, outSec }) => ({
+  const boxes: BeatLayerTelemetryBox[] = measured.map(({ layer, layerBox, inSec, outSec }) => ({
     id: layer.id,
     kind: layer.kind,
     x: round2(layer.x),
     y: round2(layer.y),
-    widthPct: round2(safeBox.widthPct),
-    heightPct: round2(safeBox.heightPct),
+    widthPct: round2(layerBox.widthPct),
+    heightPct: round2(layerBox.heightPct),
     inSec,
     outSec,
-    outOfSafeZone: safeBox.isOutsideSafeZone,
+    outsideStage: layerBox.isOutsideStage,
   }));
 
   const overlappingPairs: Array<[string, string]> = [];
@@ -410,7 +411,7 @@ export function measureBeatTelemetry(doc: MotionDoc, beatId: string): BeatTeleme
       if (b.layer.layerRole === 'background') continue;
       const timeOverlaps = a.inSec < b.outSec && b.inSec < a.outSec;
       if (!timeOverlaps) continue;
-      if (boxesOverlap(a.safeBox, b.safeBox)) {
+      if (boxesOverlap(a.layerBox, b.layerBox)) {
         overlappingPairs.push([a.layer.id, b.layer.id]);
       }
     }
@@ -420,7 +421,7 @@ export function measureBeatTelemetry(doc: MotionDoc, beatId: string): BeatTeleme
   const WCAG_MIN_CONTRAST = 4.5;
 
   for (const entry of measured) {
-    const { layer, safeBox, inSec, outSec, index } = entry;
+    const { layer, layerBox, inSec, outSec, index } = entry;
     if (layer.kind !== 'text' && layer.kind !== 'metric') continue;
 
     const fgHex = extractHex(resolveTextLayerColor(layer, palette));
@@ -443,7 +444,7 @@ export function measureBeatTelemetry(doc: MotionDoc, beatId: string): BeatTeleme
         if (!isBehind) continue;
         const timeOverlaps = inSec < candidate.outSec && candidate.inSec < outSec;
         if (!timeOverlaps) continue;
-        if (!boxesOverlap(safeBox, candidate.safeBox)) continue;
+        if (!boxesOverlap(layerBox, candidate.layerBox)) continue;
 
         const surfaceHex = extractLayerSurfaceHex(candidate.layer);
         if (!surfaceHex) continue;

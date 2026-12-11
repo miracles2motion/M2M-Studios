@@ -2,8 +2,8 @@
  * Shared unscaled box model for non-vector stage layers.
  *
  * One source of truth for how big a layer is before its scale, drift and rotation are applied. The
- * safe-zone engine (`measureLayerSafeBox`) and auto-layout (`estimateLayoutHeightPct`) both use it, so
- * a container sized by auto-layout is the same box that the safe-zone check measures. Before this module,
+ * bounds module (`measureLayerBox`) and auto-layout (`estimateLayoutHeightPct`) both use it, so
+ * a container sized by auto-layout is the same box that the bounds check measures. Before this module,
  * auto-layout gave every non-text kind a square box, so a 0.34-high card was measured as 139% tall.
  *
  * Type-only imports keep this module free of runtime cycles with `motionDoc.ts`.

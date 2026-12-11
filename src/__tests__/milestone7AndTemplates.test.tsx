@@ -5,7 +5,6 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { App } from '../App';
 import { CURATED_FILM_TEMPLATES, STARTER_TEMPLATES } from '../data/starterProjects';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
-import { auditDocSafeZone } from '../ops/safeZoneEngine';
 import { CommandPaletteModal } from '../shell/CommandPaletteModal';
 import { LandingPage } from '../shell/LandingPage';
 import { ProjectsHub } from '../shell/ProjectsHub';
@@ -28,9 +27,7 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
       expect(qa.score).toBe(100);
       expect(qa.checks.filter((c) => c.severity !== 'pass')).toEqual([]);
 
-      const safe = auditDocSafeZone(tpl.doc);
-      expect(safe.allSafe).toBe(true);
-      expect(safe.violationCount).toBe(0);
+      // Phase D: safe-zone audit retired.
 
       for (const beat of tpl.doc.beats) {
         expect((beat.voiceoverLine ?? '').trim().length).toBeGreaterThanOrEqual(15);

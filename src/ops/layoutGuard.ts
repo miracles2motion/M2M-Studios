@@ -1,10 +1,10 @@
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
-import { layersOverlapInTime, measureLayerSafeBox } from './safeZoneEngine';
+import { layersOverlapInTime, measureLayerBox } from './layerBounds';
 
 /**
  * Layout Guard — deterministic reading-area protection for agent and human edits.
  *
- * Facts, not taste: measured layer boxes (ink-aware via measureLayerSafeBox) are checked
+ * Facts, not taste: measured layer boxes (ink-aware via measureLayerBox) are checked
  * for overlaps that threaten reading. Label-on-card composition (a text fully contained
  * in the artwork it labels, rendered above it, or sharing its groupId) is intentional and
  * exempt. Everything else — artwork covering text, artwork crossing text, text on text —
@@ -22,7 +22,7 @@ export interface LayoutOverlap {
   message: string;
 }
 
-type Box = ReturnType<typeof measureLayerSafeBox>;
+type Box = ReturnType<typeof measureLayerBox>;
 interface Placed { layer: StageLayer; box: Box; index: number }
 
 const isTextual = (layer: StageLayer) => layer.kind === 'text' || layer.kind === 'metric';
@@ -30,7 +30,7 @@ const overlap1d = (aMin: number, aMax: number, bMin: number, bMax: number) => Ma
 
 function placedLayers(doc: MotionDoc, beat: MotionDoc['beats'][number]): Placed[] {
   return beat.layers
-    .map((layer, index) => ({ layer, index, box: measureLayerSafeBox(layer, doc.format.aspectRatio) }))
+    .map((layer, index) => ({ layer, index, box: measureLayerBox(layer, doc.format.aspectRatio) }))
     .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && layer.kind !== 'model3d');
 }
 
@@ -130,7 +130,7 @@ function boxCenter(box: Box): { x: number; y: number } {
  * at an animation endpoint is a motion problem, while this guard judges the
  * composed component the author actually placed. */
 function authoredBox(doc: MotionDoc, layer: StageLayer): Box {
-  const measured = measureLayerSafeBox({ ...layer, motionTarget: undefined }, doc.format.aspectRatio);
+  const measured = measureLayerBox({ ...layer, motionTarget: undefined }, doc.format.aspectRatio);
   return {
     ...measured,
     left: layer.x - measured.widthPct / 2,
@@ -350,8 +350,8 @@ export function repairLayoutOverlaps(doc: MotionDoc): { doc: MotionDoc; movedLay
         continue;
       }
       const aspect = next.format.aspectRatio;
-      const moverBox = measureLayerSafeBox(mover, aspect);
-      const anchorBox = measureLayerSafeBox(anchor, aspect);
+      const moverBox = measureLayerBox(mover, aspect);
+      const anchorBox = measureLayerBox(anchor, aspect);
       const gap = 2;
       const shifts: Array<{ x: number; y: number }> = [
         { x: mover.x, y: mover.y + (anchorBox.bottom - moverBox.top) + gap },
@@ -387,7 +387,7 @@ export function repairLayoutOverlaps(doc: MotionDoc): { doc: MotionDoc; movedLay
         });
         const movedBoxes = trialLayers
           .filter((layer) => groupIds.has(layer.id))
-          .map((layer) => measureLayerSafeBox(layer, aspect));
+          .map((layer) => measureLayerBox(layer, aspect));
         if (movedBoxes.some((box) => box.left < -5 || box.right > 105 || box.top < -5 || box.bottom > 105)) continue;
         const trial = { ...beat, layers: trialLayers };
         const remaining = analyzeBeatOverlaps(next, trial).filter(

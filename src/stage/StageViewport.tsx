@@ -37,12 +37,7 @@ import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { HEIGHT_SCALE_RANGE, SHAPE_NATIVE_MU } from '../types/layerBoxModel';
 import { pickReadableInk } from '../marketplace/wcagContrast';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
-import {
-  auditBeatSafeZone,
-  auditDocSafeZone,
-  getSafeZoneEnvelope,
-  measureLayerSafeBox,
-} from '../ops/safeZoneEngine';
+import { measureLayerBox } from '../ops/layerBounds';
 import { useStudioStore } from '../store/studioStore';
 import { resolveMediaAspectRatio, resolveMediaClipCss } from './mediaShapeUtils';
 import { VectorGraphic } from '../vector/VectorGraphic';
@@ -591,8 +586,8 @@ export function matteMaskStyleFor(
   if (!layer.trackMatte) return undefined;
   const source = resolveTrackMatteSource(siblings, layer);
   if (!source || source.kind !== 'text') return undefined;
-  const contentBox = measureLayerSafeBox(layer, aspectRatio);
-  const sourceBox = measureLayerSafeBox(source, aspectRatio);
+  const contentBox = measureLayerBox(layer, aspectRatio);
+  const sourceBox = measureLayerBox(source, aspectRatio);
   const roleKind =
     source.textRole === 'monoLabel'
       ? 'mono'
@@ -1944,7 +1939,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const vectorTool = useStudioStore((s) => s.vectorTool);
   const vectorContinueLayerId = useStudioStore((s) => s.vectorContinueLayerId);
   const setOrbitMode = useStudioStore((s) => s.setOrbitMode);
-  const fitSafeZone = useStudioStore((s) => s.fitSafeZone);
 
   const selectLayer = useStudioStore((s) => s.selectLayer);
   const selectAllSceneLayers = useStudioStore((s) => s.selectAllSceneLayers);
@@ -2265,9 +2259,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   const effectiveBeatDoc = resolveBeatEffectiveDoc(doc, currentBeat);
   const palette = resolveAccessibleStagePalette(doc, currentBeat);
   const mu = Math.min(stageSize.w, stageSize.h) / 100;
-  const safeEnv = getSafeZoneEnvelope(doc.format.aspectRatio);
-  const currentSafeAudit = auditBeatSafeZone(currentBeat, doc.format.aspectRatio, beatIndex);
-  const docSafeAudit = auditDocSafeZone(doc);
 
   const camPitch = isMotionActive ? monotoneSpline(beatMidTimes, pitches, evalTimeSec) : currentBeat.camera.pitchX;
   const camYaw = isMotionActive ? monotoneSpline(beatMidTimes, yaws, evalTimeSec) : currentBeat.camera.yawY;
@@ -2867,62 +2858,18 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               fontSize: '11px',
               background: safeZoneOverlay !== 'none' ? 'var(--m2m-accent-soft)' : 'transparent',
             }}
-            title={`Toggle Safe Zone (${safeEnv.label}: X ${safeEnv.left}%–${safeEnv.right}%, Y ${safeEnv.top}%–${safeEnv.bottom}%) & Rule-of-Thirds Guides`}
+            title="Toggle Rule-of-Thirds Guides"
             onClick={() =>
-              setSafeZoneOverlay(safeZoneOverlay === 'none' ? 'reels' : safeZoneOverlay === 'reels' ? 'grid' : 'none')
+              setSafeZoneOverlay(safeZoneOverlay === 'none' ? 'grid' : 'none')
             }
           >
             {safeZoneOverlay === 'grid' ? <Grid size={12} /> : <Eye size={12} />}
             {!compact && (
-              <span>{safeZoneOverlay === 'none' ? 'Guides' : safeZoneOverlay === 'reels' ? 'Safe' : 'Thirds'}</span>
+              <span>{safeZoneOverlay === 'none' ? 'Guides' : 'Thirds'}</span>
             )}
           </button>
 
-          <button
-            type="button"
-            className="m2m-btn m2m-btn-ghost"
-            aria-label="One-Click Fit All Elements Into Safe Zone"
-            style={{
-              height: '26px',
-              padding: '0 8px',
-              fontSize: '11px',
-              fontWeight: docSafeAudit.violationCount > 0 ? 700 : 600,
-              color:
-                docSafeAudit.violationCount > 0
-                  ? 'var(--m2m-warn)'
-                  : 'var(--m2m-text-secondary)',
-              background:
-                docSafeAudit.violationCount > 0
-                  ? 'var(--m2m-accent-soft)'
-                  : 'transparent',
-              border:
-                docSafeAudit.violationCount > 0
-                  ? '1px solid var(--m2m-border-accent)'
-                  : undefined,
-            }}
-              title={
-              docSafeAudit.violationCount > 0
-                ? `${docSafeAudit.violationCount} element(s) outside the ${doc.format.aspectRatio} safe zone — click to gently nudge them inside. Scenery that bleeds off the frame edges on purpose is left alone.`
-                : `Everything readable sits inside the ${doc.format.aspectRatio} safe zone.`
-            }
-            onClick={() => {
-              fitSafeZone('all', true, 'user');
-              if (safeZoneOverlay === 'none') {
-                setSafeZoneOverlay('reels');
-              }
-            }}
-          >
-            <Minimize2 size={12} />
-            {!compact ? (
-              <span>
-                {docSafeAudit.violationCount > 0
-                  ? `Fit Safe (${docSafeAudit.violationCount})`
-                  : 'Fit Safe'}
-              </span>
-            ) : docSafeAudit.violationCount > 0 ? (
-              <span>{docSafeAudit.violationCount}</span>
-            ) : null}
-          </button>
+          
         </div>
       </div>
 
@@ -3789,38 +3736,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 pointerEvents: 'none',
               }}
             />
-          )}
-
-          {safeZoneOverlay === 'reels' && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: `${safeEnv.top}% ${100 - safeEnv.right}% ${100 - safeEnv.bottom}% ${safeEnv.left}%`,
-                border: currentSafeAudit.allSafe
-                  ? '1.5px dashed rgba(43, 184, 230, 0.85)'
-                  : '1.5px dashed rgba(245, 158, 11, 0.92)',
-                borderRadius: '8px',
-                pointerEvents: 'none',
-              }}
-            >
-              <span
-                style={{
-                  position: 'absolute',
-                  top: '4px',
-                  left: '6px',
-                  padding: '1px 5px',
-                  borderRadius: '4px',
-                  background: 'rgba(9, 11, 18, 0.62)',
-                  fontSize: '9.5px',
-                  fontFamily: 'var(--m2m-font-mono)',
-                  color: currentSafeAudit.allSafe ? '#2BB8E6' : '#FBBF24',
-                }}
-              >
-                {currentSafeAudit.allSafe
-                  ? `SAFE ZONE · ${doc.format.aspectRatio} ✓`
-                  : `SAFE ZONE · ${currentSafeAudit.violationCount} OUTSIDE`}
-              </span>
-            </div>
           )}
 
           {safeZoneOverlay === 'grid' && (

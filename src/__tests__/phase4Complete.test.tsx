@@ -407,7 +407,7 @@ describe('Phase 4 shared user and Co-Director transactions', () => {
 
   it('executes the same Boolean and symbol operations through the validated agent grammar', () => {
     const base = createPhase4WorkbenchFixture();
-    const source = `edit = VectorEdit("union", ["p4-square", "p4-circle"], "{}")\nnofit = SafeZoneFit("", false)\nroot = MotionVideo("Vector Workbench Lab", cfg, [b1, b2, b3, b4, b5, b6], palette, audio, nofit, voice, [edit])`;
+    const source = `edit = VectorEdit("union", ["p4-square", "p4-circle"], "{}")\nroot = MotionVideo("Vector Workbench Lab", cfg, [b1, b2, b3, b4, b5, b6], palette, audio, voice, [edit])`;
     const result = compileOpenUILangToDoc({ rawModelOutput: source, baseDoc: base, isPatch: true });
     expect(result.ok, JSON.stringify(result.telemetry)).toBe(true);
     expect(layerById(result.doc!, 'p4-circle')).toBeUndefined();

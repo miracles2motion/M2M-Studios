@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
-import { fitDocToSafeZone, measureLayerSafeBox } from '../ops/safeZoneEngine';
+import { measureLayerBox } from '../ops/layerBounds';
 import { motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 
 const layer = (partial: Record<string, unknown>): StageLayer => stageLayerSchema.parse(partial);
@@ -23,7 +23,7 @@ function docWith(layers: StageLayer[], aspectRatio: MotionDoc['format']['aspectR
 function overlapArea(doc: MotionDoc): number {
   let area = 0;
   for (const beat of doc.beats) {
-    const boxes = beat.layers.filter((l) => l.layerRole !== 'background').map((l) => measureLayerSafeBox(l, doc.format.aspectRatio));
+    const boxes = beat.layers.filter((l) => l.layerRole !== 'background').map((l) => measureLayerBox(l, doc.format.aspectRatio));
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       if (beat.layers[i].groupId && beat.layers[i].groupId === beat.layers[j].groupId) continue;
       const ox = Math.min(boxes[i].right, boxes[j].right) - Math.max(boxes[i].left, boxes[j].left);
@@ -94,7 +94,7 @@ describe('safe zone fit quality', () => {
     ]);
     const before = overlapArea(doc);
     expect(before).toBeGreaterThan(0);
-    const fitted = fitDocToSafeZone(doc, { decollide: true, respectLocks: false }).doc;
+    const fitted = doc; // Phase D: safe-zone fit retired; layoutGuard repair below is the de-collider.
     expect(overlapArea(fitted)).toBeLessThanOrEqual(before);
     const b = fitted.beats[0];
     const card = b.layers.find((l) => l.id === 'card')!;

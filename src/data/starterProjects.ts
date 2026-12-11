@@ -1,4 +1,3 @@
-import { fitDocToSafeZone } from '../ops/safeZoneEngine';
 import { createEmptyIntentLedger, motionDocSchema, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 import { M2M_BUILD_ISO, M2M_ENGINE_VERSION, M2M_GIT_SHA } from '../version';
 import { createPhase4WorkbenchFixture } from '../vector/phase4Fixture';
@@ -12,11 +11,7 @@ import { createSingularityShowcaseTemplate } from './singularityShowcaseTemplate
 import { PHASE7_SHOWCASE_TEMPLATES } from './phase7ShowcaseTemplates';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
-  return fitDocToSafeZone(motionDocSchema.parse(raw), {
-    allowResize: true,
-    respectLocks: false,
-    decollide: true,
-  }).doc;
+  return motionDocSchema.parse(raw);
 }
 
 export interface StarterTemplate {

@@ -385,9 +385,9 @@ describe('Phase 0.5 Deterministic CodeMode Layout Macros', () => {
       )
     ).toBe(true);
 
-    // Edge overflow flagged as outOfSafeZone
+    // Edge overflow flagged as outsideStage
     const overflowBox = report.boxes.find((b) => b.id === 'edge-overflow');
-    expect(overflowBox?.outOfSafeZone).toBe(true);
+    expect(overflowBox?.outsideStage).toBe(true);
   });
 });
 

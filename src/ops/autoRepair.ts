@@ -6,16 +6,15 @@
  * and its lint remain) because guessing a different asset would change the artwork.
  *
  * Steps run in a fixed order and each one reuses an existing engine: name resolution (Phase A), read-time floors
- * (lintMotionDoc), overlap repair (layoutGuard), and the safe-zone fitter (safeZoneEngine).
+ * (lintMotionDoc), overlap repair (layoutGuard), (safe-zone fitter retired in Phase D).
  */
 import { resolveAssetName } from '../engine3d/catalogue';
 import { normalizeMotionDoc, type MotionDoc, type BeatNode } from '../types/motionDoc';
 import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from './lintMotionDoc';
 import { repairLayoutOverlaps } from './layoutGuard';
-import { fitDocToSafeZone } from './safeZoneEngine';
 import { fitThinHighlights } from './highlightFit';
 
-export type RepairKind = 'asset' | 'camera' | 'timing' | 'layout' | 'safe-zone';
+export type RepairKind = 'asset' | 'camera' | 'timing' | 'layout';
 
 export interface RepairNote {
   kind: RepairKind;
@@ -117,13 +116,6 @@ function separateOverlaps(doc: MotionDoc, notes: RepairNote[]): MotionDoc {
   return repaired;
 }
 
-/** Step 5: fit reading content inside the safe zone (the same fitter as the Studio's Fit Safe Zone action). */
-function fitSafeZone(doc: MotionDoc, notes: RepairNote[]): MotionDoc {
-  const fitted = fitDocToSafeZone(doc, { respectLocks: true, allowResize: true });
-  for (const note of fitted.notes) notes.push({ kind: 'safe-zone', message: `Safe zone: ${note}` });
-  return fitted.doc;
-}
-
 /**
  * Runs the whole pipeline. Pure: the input is not mutated. Each structural step runs only when lintMotionDoc
  * reports the matching problem, so a clean film is returned unchanged. Running it twice adds no notes.
@@ -137,7 +129,7 @@ export function repairMotionDoc(input: MotionDoc): RepairResult {
   if (flagged('read-')) doc = raiseReadTimeFloors(doc, notes);
   if (flagged('highlight-')) doc = fitThinHighlights(doc, notes);
   if (flagged('overlap-')) doc = separateOverlaps(doc, notes);
-  if (flagged('safe-')) doc = fitSafeZone(doc, notes);
+  // Phase D: safe-zone fit step retired - full-bleed/off-stage layers are authored intent, not defects to shrink.
   return { doc, notes };
 }
 

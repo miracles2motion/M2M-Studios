@@ -2,7 +2,7 @@ import type { Mesh } from 'three';
 import { buildAsset } from '../engine3d/buildAsset';
 import { contrastRatio, resolveAccessibleStagePalette } from '../stage/stageContrast';
 import { layerStartSec } from '../stage/layerTiming';
-import { auditBeatSafeZone, layersOverlapInTime, measureLayerSafeBox } from './safeZoneEngine';
+import { layersOverlapInTime, measureLayerBox } from './layerBounds';
 import { normalizeMotionDoc, resolvePixelDimensions, validateComponentInstances, autoLayoutShrinkReport, type AspectRatio, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { sanitizeNarrationLine } from './narrationIntegrity';
 import { findThinHighlights } from './highlightFit';
@@ -10,7 +10,7 @@ import { assertDocumentLocks } from '../ai/changeReceipt';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 
 export function estimateLayerBoxPct(layer: StageLayer, aspectRatio: AspectRatio): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
-  const { left, right, top, bottom, widthPct, heightPct } = measureLayerSafeBox(layer, aspectRatio);
+  const { left, right, top, bottom, widthPct, heightPct } = measureLayerBox(layer, aspectRatio);
   return { left, right, top, bottom, widthPct, heightPct };
 }
 
@@ -249,8 +249,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
   for (const [index, beat] of doc.beats.entries()) {
     const floor = computeBeatReadTimeFloorSec(beat);
     if (beat.durationSec + 0.05 < floor) { checks.push({ id: `read-${beat.id}`, severity: 'warn', category: 'readTime', beatId: beat.id, message: `Beat ${index + 1}: ${beat.durationSec.toFixed(1)}s is below the estimated ${floor.toFixed(1)}s reading floor. Timing was not changed.` }); penalty += 7; }
-    const audit = auditBeatSafeZone({ ...beat, layers: beat.layers.filter((layer) => layer.opacity > 0.005 && layer.layerRole !== 'background') }, doc.format.aspectRatio, index);
-    for (const issue of audit.violations) { checks.push({ id: `safe-${issue.layerId}`, severity: 'warn', category: 'spatial', beatId: beat.id, message: `Beat ${index + 1}: "${issue.layerName}" exceeds the safe zone (${issue.reasons.join(', ')}).` }); penalty += 4; }
+    // Phase D: safe-zone audit retired. Off-stage geometry is still surfaced via overlap/QA checks; full-bleed layers are intentional.
     const layers = beat.layers.filter((layer) => layer.opacity > 0.005 && layer.kind !== 'shape' && layer.kind !== 'adjustment' && layer.layerRole !== 'background' && !(layer.hideMatteSource && beat.layers.some((s) => s.trackMatte?.sourceLayerId === layer.id)));
     for (let a = 0; a < layers.length; a++) for (let b = a + 1; b < layers.length; b++) {
       const first = layers[a]; const second = layers[b];
