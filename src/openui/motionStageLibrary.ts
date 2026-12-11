@@ -290,7 +290,7 @@ export const LogoLayerComp = defineComponent({
 export const CursorLayerComp = defineComponent({
   name: 'CursorLayer',
   description:
-    'Demo cursor with waypoint choreography: waypoints [{tSec,xPct,yPct,click,label,keys,zoom}] in beat-local sec; cursor glides between them, click fires ripple + tactileTap/mechanicalClick foley, label = floating caption, keys = keystroke HUD, zoom = camera ease to click. style arrow|dot|hand. autoZoom follows every click; labelVisible hides captions. No waypoints: glide to cursorTarget over arriveSec, click once. Keep tSec inside beat duration.',
+    'Demo cursor with waypoint choreography: waypoints [{tSec,xPct,yPct,click,label,keys,zoom}] in beat-local sec; cursor glides between them, click fires ripple + tactileTap/mechanicalClick foley, label = floating caption, keys = keystroke HUD, zoom = camera ease to click. style arrow|dot|hand. autoZoom follows every click; labelVisible hides captions; labelBgColor/labelTextColor (#hex) restyle the label pill (default: brand accent + WCAG ink). No waypoints: glide to cursorTarget over arriveSec, click once. Keep tSec inside beat duration.',
   props: z.object({
     x: z.number().optional(),
     y: z.number().optional(),
@@ -301,6 +301,8 @@ export const CursorLayerComp = defineComponent({
     style: z.string().optional(),
     autoZoom: z.boolean().optional(),
     labelVisible: z.boolean().optional(),
+    labelBgColor: z.string().optional(),
+    labelTextColor: z.string().optional(),
     waypoints: z.array(z.object({
       tSec: z.number(),
       xPct: z.number(),
@@ -1040,6 +1042,8 @@ function mapLayerNode(
               style: pickEnum(['arrow', 'dot', 'hand'] as const, p.style, 'arrow'),
               ...(typeof p.autoZoom === 'boolean' ? { autoZoom: p.autoZoom } : {}),
               ...(typeof p.labelVisible === 'boolean' ? { labelVisible: p.labelVisible } : {}),
+              ...(typeof p.labelBgColor === 'string' ? { labelBgColor: p.labelBgColor } : {}),
+              ...(typeof p.labelTextColor === 'string' ? { labelTextColor: p.labelTextColor } : {}),
             },
           }
         : {}),

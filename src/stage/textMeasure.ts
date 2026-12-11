@@ -139,7 +139,10 @@ export function measureTextBox(input: MeasureTextBoxInput): MeasuredTextBox {
   const contentHeightPx = lines.length * fontSizePx * lineHeight;
   const contentWidthPx = Math.min(innerMaxW, Math.max(fontSizePx * 0.6, maxLineW));
   const widthPx = input.hugContent ? contentWidthPx + padX * 2 : maxWidthPx;
-  const heightPx = contentHeightPx + padY * 2 + (padY === 0 ? mu * 0.6 : 0);
+  // Phase B (Bug 2): guarantee >=0.25em total ascender/descender headroom even when
+  // lineHeight is squeezed - previously only 0.6mu flat (~0.12em at 5mu) when no padding.
+  const headroomPx = Math.max(padY === 0 ? mu * 0.6 : 0, fontSizePx * 0.25 * lines.length);
+  const heightPx = contentHeightPx + padY * 2 + headroomPx;
 
   return {
     widthPx,

@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.10.32 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.10.33 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.33** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -126,7 +126,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.33** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -304,7 +304,7 @@ Common fields (defaults in brackets):
 | `groupId` | string ≤64 | Groups layers into one component (card, pill). See design rules. |
 | `cardChrome` | enum | `glass` · `solid` · `minimal` (widget/card surface) |
 | `soundCue` | enum | `auto` `none` `tactileTap` `glassSelect` `mechanicalClick` `counterTicks` `softWhoosh` `riserUp` `dropDown` `successChime` `warningPulse` `notifyBell`; `soundVolume`, `soundPitch` |
-| `cursorChoreography` | object | Optional on `cursor` layers; replaces the single glide. `{ waypoints: [{ tSec, xPct, yPct, click?, label? (≤40), keys? (≤24, e.g. "Enter"), zoom? }] (1–32), style: arrow\|dot\|hand, autoZoom?, labelVisible? }`. Clicks fire the ripple + tactileTap/mechanicalClick foley. |
+| `cursorChoreography` | object | Optional on `cursor` layers; replaces the single glide. `{ waypoints: [{ tSec, xPct, yPct, click?, label? (≤40), keys? (≤24, e.g. "Enter"), zoom? }] (1–32), style: arrow\|dot\|hand, autoZoom?, labelVisible?, labelBgColor? (#RRGGBB), labelTextColor? (#RRGGBB) }` — label colours default to brand-accent fill + WCAG-checked ink }`. Clicks fire the ripple + tactileTap/mechanicalClick foley. |
 | `frameAssetLayerId` etc. | widgetData | Optional on `BrowserFrame`/`DeviceFrameCard`: `frameAssetLayerId` (sibling media/logo layer id, same beat) or `frameMediaUrl` (user-upload bytes only) + `frameMediaKind` (image\|gif\|video) + `frameMediaFit` (cover\|contain\|fill) renders live media inside the frame in Stage and export. |
 | `morphId` | string ≤40 | Same `morphId` on layers in adjacent beats = magic-move morph. |
 | `motionTarget` | object | `{ dxPct, dyPct, dScale, dRotDeg }` drift across the beat. |

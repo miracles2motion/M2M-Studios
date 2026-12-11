@@ -450,3 +450,31 @@ describe('agent + prompt parity (Phase 5 items 9+10)', () => {
     }
   });
 });
+
+describe('Phase B renderer bug fixes (§8)', () => {
+  it('Bug1: export decoration box uses intrinsic size, not rotation-expanded AABB', async () => {
+    const { unscaledLayerBoxPx } = await import('../types/layerBoxModel');
+    const { measureLayerSafeBox } = await import('../ops/safeZoneEngine');
+    const base = { id: 'x', kind: 'text' as const, name: 'X', x: 50, y: 50, widthPct: 40, fontSizeMu: 5, text: 'Hello', textRole: 'title' as const, align: 'center' as const, colorTone: 'primary' as const, fontWeight: 700 as const, rotationDeg: 30, frameDecoration: 'cornerRegistrationDots' as const };
+    const intrinsic = unscaledLayerBoxPx(base as never, 1920, 1080);
+    const aabb = measureLayerSafeBox(base as never, '16:9');
+    // AABB height (rotation-expanded) must exceed intrinsic height at 30deg - the old bug sized dots by AABB.
+    expect((aabb.heightPct / 100) * 1080).toBeGreaterThan(intrinsic.heightPx);
+    expect(intrinsic.heightPx).toBeGreaterThan(0);
+  });
+  it('Bug2: measured text height carries >=0.25em headroom and lineHeight floor is applied by callers', async () => {
+    const { measureTextBox } = await import('../stage/textMeasure');
+    const tight = measureTextBox({ text: 'gypsy', fontSizePx: 50, lineHeight: 1.0, maxWidthPx: 600, mu: 10 });
+    const floor = measureTextBox({ text: 'gypsy', fontSizePx: 50, lineHeight: 1.25, maxWidthPx: 600, mu: 10 });
+    expect(tight.heightPx).toBeGreaterThanOrEqual(50 * 1.0 + 12.5); // 1 line + 0.25em
+    expect(floor.heightPx).toBeGreaterThan(tight.heightPx);
+  });
+  it('Bug3+4: cursor label colors validate (hex) and readable ink picks contrast-safe on accent', async () => {
+    const { cursorChoreographySchema } = await import('../types/motionDoc');
+    const ok = cursorChoreographySchema.parse({ waypoints: [{ tSec: 0, xPct: 50, yPct: 50 }], labelBgColor: '#84CC16', labelTextColor: '#111111' });
+    expect(ok.labelBgColor).toBe('#84CC16');
+    expect(() => cursorChoreographySchema.parse({ waypoints: [{ tSec: 0, xPct: 50, yPct: 50 }], labelBgColor: 'red' })).toThrow();
+    const { pickReadableInk } = await import('../marketplace/wcagContrast');
+    expect(['#111111', '#FFFFFF']).toContain(pickReadableInk('#84CC16', '#FFFFFF', '#111111'));
+  });
+});

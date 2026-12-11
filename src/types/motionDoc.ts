@@ -734,6 +734,10 @@ export const cursorChoreographySchema = z.object({
   style: z.enum(['arrow', 'dot', 'hand']).default('arrow'),
   autoZoom: z.boolean().default(false),
   labelVisible: z.boolean().default(true),
+  // Phase B: optional cursor-label pill colors. Absent = brand-accent fill with
+  // WCAG-checked ink (pickReadableInk). Six-digit hex only.
+  labelBgColor: hexColorSchema.optional(),
+  labelTextColor: hexColorSchema.optional(),
 });
 export type CursorChoreography = z.infer<typeof cursorChoreographySchema>;
 

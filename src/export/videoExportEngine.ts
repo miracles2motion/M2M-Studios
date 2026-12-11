@@ -24,6 +24,8 @@ import { computeVoiceClipSignature } from '../audio/voiceCatalog';
 import type { ByokConfig } from '../store/studioStore';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
+import { unscaledLayerBoxPx } from '../types/layerBoxModel';
+import { pickReadableInk } from '../marketplace/wcagContrast';
 import {
   clamp,
   easeOutQuint,
@@ -3096,6 +3098,12 @@ export function renderMotionDocSubframeToCtx(params: {
       }
       const bw = Math.max(1, (effectiveLayer.widthPct / 100) * width);
       const bh = Math.max(1, (box.heightPct / 100) * height);
+      // Phase B (Bug 1): frame decoration must hug the layer's intrinsic box, not the
+      // rotation-expanded AABB in `box` (which detached dots on rotated layers).
+      // Intrinsic = unscaledLayerBoxPx at this frame size; vectors keep ink-box bh via box when smaller.
+      const intrinsic = effectiveLayer.kind === 'vector' ? null : unscaledLayerBoxPx(effectiveLayer, width, height);
+      const decoBw = intrinsic ? Math.max(1, intrinsic.widthPx) : bw;
+      const decoBh = intrinsic ? Math.max(1, intrinsic.heightPx) : bh;
 
       dst.save();
       dst.globalAlpha *= clamp(ent.opacity, 0, 1);
@@ -3126,8 +3134,11 @@ export function renderMotionDocSubframeToCtx(params: {
 
       if (ent.clipInsetPct > 0 && ent.clipInsetPct < 100) {
         const visRatio = 1 - ent.clipInsetPct / 100;
+        // Phase B (Bug 2): +0.25em ascender/descender headroom above the reveal edge
+        // (1em ~= fontSizeMu*mu; text layers) so glyphs never slice mid-glyph.
+        const headroomPx = effectiveLayer.kind === 'text' ? 0.25 * (effectiveLayer.fontSizeMu || 4.8) * mu : bh * 0.08;
         dst.beginPath();
-        dst.rect(-bw * 0.55, -bh * 0.55, bw * 1.1, bh * 1.1 * visRatio);
+        dst.rect(-bw * 0.55, -bh * 0.55 - headroomPx, bw * 1.1, bh * 1.1 * visRatio + headroomPx);
         dst.clip();
       }
 
@@ -3252,7 +3263,8 @@ export function renderMotionDocSubframeToCtx(params: {
           }
 
           const lines = wrapRichLines(dst, displayRaw, bw);
-          const lineH = fontPx * Number(stack.lineHeight) * clamp(effectiveLayer.heightScale ?? 1, 0.75, 1.65);
+          // Phase B (Bug 2): line-height floor 1.25 (matches Stage baseTextStyle).
+        const lineH = fontPx * Math.max(1.25, Number(stack.lineHeight) * clamp(effectiveLayer.heightScale ?? 1, 0.75, 1.65));
           const totalTextH = lines.length * lineH;
           let startY = -totalTextH * 0.5 + lineH * 0.5;
 
@@ -3524,16 +3536,17 @@ export function renderMotionDocSubframeToCtx(params: {
             });
 
             if (showCaret) {
-              const caretGlyph =
-                effectiveLayer.cursorStyle === 'block'
-                  ? '█'
-                  : effectiveLayer.cursorStyle === 'underscore'
-                  ? '_'
-                  : '▍';
               dst.save();
               dst.globalAlpha *= caretAlpha;
               dst.fillStyle = effectiveLayer.cursorColor || passPalette.fgAccent;
-              dst.fillText(caretGlyph, lastLineEndX + 2, lastLineY);
+              if (effectiveLayer.cursorStyle === 'bar') {
+                // Phase B (Bug 3): crisp 2-3px vertical caret, never a block glyph.
+                const caretW = Math.max(2, Math.min(3, fontPx * 0.08));
+                dst.fillRect(lastLineEndX + 2, lastLineY - fontPx * 0.42, caretW, fontPx * 0.84);
+              } else {
+                const caretGlyph = effectiveLayer.cursorStyle === 'block' ? '█' : '_';
+                dst.fillText(caretGlyph, lastLineEndX + 2, lastLineY);
+              }
               dst.restore();
             }
           }
@@ -3836,13 +3849,15 @@ export function renderMotionDocSubframeToCtx(params: {
           const pillH = Math.max(10, Math.round(mu * 1.9)) + mu * 0.8;
           const pillX = size * 0.5 + mu * 0.8;
           const pillY = size * 0.1;
-          dst.fillStyle = passPalette.cardBg;
-          dst.strokeStyle = passPalette.cardBorder;
+          // Phase B (Bug 4): accent pill + WCAG-checked ink (matches Stage).
+          const pillBg = effectiveLayer.cursorChoreography?.labelBgColor ?? passPalette.fgAccent;
+          dst.fillStyle = pillBg;
+          dst.strokeStyle = pillBg;
           dst.lineWidth = 1;
           drawRoundedRect(dst, pillX, pillY, pillW, pillH, mu);
           dst.fill();
           dst.stroke();
-          dst.fillStyle = passPalette.fgPrimary;
+          dst.fillStyle = effectiveLayer.cursorChoreography?.labelTextColor ?? pickReadableInk(pillBg, '#FFFFFF', '#111111');
           dst.textAlign = 'left';
           dst.fillText(hudText, pillX + padX, pillY + pillH * 0.54, pillW);
           dst.restore();
@@ -3974,7 +3989,9 @@ export function renderMotionDocSubframeToCtx(params: {
       /* Milestone B (Phase 5 item 9): frame decoration + reveal overlays share
          the Stage geometry helpers, so export matches preview. */
       if ((effectiveLayer.frameDecoration ?? 'none') !== 'none') {
-        paintFrameDecorationCanvas(dst, effectiveLayer.frameDecoration ?? 'none', bw, bh);
+        // Phase B (Bug 1): drawn inside the layer's rotated/scaled canvas transform,
+        // sized to the intrinsic box so dots/handles/ticks track rotation exactly.
+        paintFrameDecorationCanvas(dst, effectiveLayer.frameDecoration ?? 'none', decoBw, decoBh);
       }
       if ((effectiveLayer.revealEffect ?? 'none') !== 'none') {
         paintRevealEffectCanvas(

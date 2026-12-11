@@ -35,6 +35,7 @@ import {
 import { computeVoiceClipSignature } from '../audio/voiceCatalog';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { HEIGHT_SCALE_RANGE, SHAPE_NATIVE_MU } from '../types/layerBoxModel';
+import { pickReadableInk } from '../marketplace/wcagContrast';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import {
   auditBeatSafeZone,
@@ -744,7 +745,8 @@ export function PassiveStageLayerView({
             }
           : {}),
         mixBlendMode: cssBlendMode(motionLayer.blendMode) as React.CSSProperties['mixBlendMode'],
-        clipPath: ent.clipInsetPct > 0.2 ? `inset(0 0 ${ent.clipInsetPct.toFixed(1)}% 0)` : undefined,
+        // Phase B (Bug 2): see main stage wrapper - 0.25em top headroom under the reveal clip.
+        clipPath: ent.clipInsetPct > 0.2 ? `inset(-0.25em 0 ${ent.clipInsetPct.toFixed(1)}% 0)` : undefined,
         ...matteStyle,
         pointerEvents: 'none',
       }}
@@ -761,7 +763,11 @@ export function PassiveStageLayerView({
         webGlActive={webGlActive}
         siblings={siblings}
       />
-      {(motionLayer.frameDecoration ?? 'none') !== 'none' && <FrameDecorationOverlay layer={motionLayer} />}
+      {(motionLayer.frameDecoration ?? 'none') !== 'none' && (
+        <div aria-hidden="true" style={{ position: 'absolute', inset: '-0.25em 0', pointerEvents: 'none' }}>
+          <FrameDecorationOverlay layer={motionLayer} />
+        </div>
+      )}
       {(motionLayer.revealEffect ?? 'none') !== 'none' && (
         <RevealEffectOverlay layer={motionLayer} progress={localProgress} />
       )}
@@ -953,7 +959,8 @@ export function StageLayerVisual({
       fontSize: `${fontPx}px`,
       fontWeight: layer.fontWeight,
       letterSpacing: baseLetterSpacing,
-      lineHeight: Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65),
+      // Phase B (Bug 2): floor line-height at 1.25 so ascender/descender headroom (>=0.25em total) survives the heightScale squeeze.
+      lineHeight: Math.max(1.25, Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65)),
       textAlign: layer.align,
       color: resolvedBoxTextColor,
       textWrap: textWrapMode,
@@ -987,7 +994,7 @@ export function StageLayerVisual({
       const charProgress = clamp(tRelText / inDurText, 0, 1);
       const shownCount = Math.floor(charProgress * totalChars);
       const showCursor = charProgress < 0.995 || Math.floor(localTimeSec * 3.2) % 2 === 0;
-      const caretGlyph = layer.cursorStyle === 'block' ? '█' : layer.cursorStyle === 'underscore' ? '_' : '▍';
+      const caretGlyph = layer.cursorStyle === 'block' ? '█' : layer.cursorStyle === 'underscore' ? '_' : '|';
       const caretColor = layer.cursorColor || palette.fgAccent;
 
       return (
@@ -1000,7 +1007,8 @@ export function StageLayerVisual({
                 display: 'inline-block',
                 marginLeft: '2px',
                 color: caretColor,
-                fontWeight: 800,
+                fontWeight: layer.cursorStyle === 'bar' ? 300 : 800,
+                fontSize: layer.cursorStyle === 'bar' ? '0.85em' : undefined,
                 opacity: charProgress < 0.995 ? 1 : 0.75,
               }}
             >
@@ -1570,13 +1578,14 @@ export function StageLayerVisual({
               alignItems: 'center',
               gap: `${mu * 0.6}px`,
               whiteSpace: 'nowrap',
-              background: palette.cardBg,
-              border: `1px solid ${palette.cardBorder}`,
+              // Phase B (Bug 4): accent pill, WCAG-checked ink (overridable via cursorChoreography label colors).
+              background: layer.cursorChoreography?.labelBgColor ?? palette.fgAccent,
+              border: `1px solid ${layer.cursorChoreography?.labelBgColor ?? palette.fgAccent}`,
               borderRadius: `${mu * 1}px`,
               padding: `${mu * 0.4}px ${mu * 0.9}px`,
               fontSize: `${Math.max(10, mu * 1.9)}px`,
               fontWeight: 600,
-              color: palette.fgPrimary,
+              color: layer.cursorChoreography?.labelTextColor ?? pickReadableInk(layer.cursorChoreography?.labelBgColor ?? palette.fgAccent, '#FFFFFF', '#111111'),
               boxShadow: palette.isDarkStage ? '0 8px 24px rgba(0,0,0,0.45)' : '0 6px 18px rgba(12,16,28,0.12)',
             }}
           >
@@ -1591,7 +1600,7 @@ export function StageLayerVisual({
                   borderBottomWidth: '2px',
                   borderRadius: '4px',
                   padding: '0 4px',
-                  color: palette.fgSecondary,
+                  color: 'inherit',
                 }}
               >
                 {choreo.keys}
@@ -3388,7 +3397,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                           }
                         : {}),
                       mixBlendMode: cssBlendMode(motionLayer.blendMode) as React.CSSProperties['mixBlendMode'],
-                      clipPath: ent.clipInsetPct > 0 ? `inset(0 0 ${ent.clipInsetPct}% 0)` : undefined,
+                      // Phase B (Bug 2): editorialMaskSlide bottom clip gets 0.25em headroom so descenders never slice mid-glyph.
+                      clipPath: ent.clipInsetPct > 0 ? `inset(-0.25em 0 ${ent.clipInsetPct}% 0)` : undefined,
                       ...matteStyleMain,
                       outline:
                         isSelected && !isEditing && !isOrbitMode
@@ -3413,7 +3423,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />
-                    {(motionLayer.frameDecoration ?? 'none') !== 'none' && <FrameDecorationOverlay layer={motionLayer} />}
+                    {(motionLayer.frameDecoration ?? 'none') !== 'none' && (
+        <div aria-hidden="true" style={{ position: 'absolute', inset: '-0.25em 0', pointerEvents: 'none' }}>
+          <FrameDecorationOverlay layer={motionLayer} />
+        </div>
+      )}
                     {(motionLayer.revealEffect ?? 'none') !== 'none' && (
                       <RevealEffectOverlay layer={motionLayer} progress={localProgress} />
                     )}
