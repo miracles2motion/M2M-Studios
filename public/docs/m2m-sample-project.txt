@@ -1,6 +1,7 @@
 {
   "title": "Pocket Launch — Sample Film",
   "templateId": "blank",
+  "tasteSkillId": "swiss-brutalist-grid",
   "dimensionProfile": "2d",
   "motionSignature": {
     "entrance": "editorialMaskSlide",
@@ -149,8 +150,8 @@
       "voiceoverLine": "Three passes turn a rough prompt into a finished cut.",
       "camera": {
         "preset": "gentleDrift",
-        "move": "panRight",
-        "moveAmount": 0.35
+        "move": "static",
+        "moveAmount": 0
       },
       "layers": [
         {
@@ -344,8 +345,8 @@
       "voiceoverLine": "Make yours tonight. The clock is already running.",
       "camera": {
         "preset": "frontClean",
-        "move": "pullOut",
-        "moveAmount": 0.35
+        "move": "pushIn",
+        "moveAmount": 0.2
       },
       "layers": [
         {

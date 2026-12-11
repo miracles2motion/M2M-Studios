@@ -49,3 +49,6 @@ Repo structure is known — do **not** re-survey (`ls`, `find`, `wc`, tree) unle
 - No preamble/restating/summaries of what was just read. Act, then report in ≤5 lines unless detail is asked.
 - If a task needs >~15 reads, stop and say why before continuing — that's the signal context is being burned, not spent.
 - New lessons go to the memory files, not into re-reading old docs.
+
+## Docs-drift hard rule (Phase A, enforced)
+Any commit touching `src/types/motionDoc.ts`, `src/openui/`, `src/ai/`, or `src/marketplace/` MUST in the same commit: (1) run `node scripts/build-llm-pack.mjs`, (2) stage the rebuilt `public/` pack, (3) keep `src/__tests__/agentPromptParity.test.ts` green. The pre-commit hook blocks otherwise when sources changed without staged pack files; CI `docs:check` (in `check:all`) fails on stale generated files and on any validator enum missing from the generated Appendix A enum index. Never hand-edit generated twins (`public/*.txt/.html`, `public/docs/*.txt/.html`) - edit the `.md`/core sources and rebuild.

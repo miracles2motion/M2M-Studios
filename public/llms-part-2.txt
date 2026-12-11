@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.10.31 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.10.32 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.10.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -197,14 +197,7 @@ is deliberate.
 
 ### Authoring mistakes from the render post-mortem (do not repeat)
 
-- A `/` in a text layer is always a line break. Write `site.com · path`, not `site.com/path`.
-- Do not pad text with spaces to make columns. Use two text layers, aligned left and right.
-- Keep an accessory on its parent. A floating badge reads as a bug. Anchor it inside the parent's box or group it with the parent.
-- Start a celebration (confetti, flash) on the beat's `inSec` or the event it marks, not after the payoff has landed.
-- `heightScale` multiplies the layer kind's native height; it is not a share of the stage. A wide button: `widthPct` 16–28 with `heightScale` 0.4. A device frame: `vectorCornerRadius` 8–10 (viewBox units, not percent).
-- Place accessories from the character's rendered bounds, not guessed coordinates.
-- A `particleBurst` needs `startSec` near 0.1 and `durationSec` of about 2.2 or more, or it is invisible during the hold.
-- `voiceAutoSyncEnabled: false` keeps authored beat durations exactly. Narration is clipped at each beat's end.
+See the single canonical list in the Project JSON spec, section 5c (slash line-breaks, no space-padded columns, anchor accessories to their parent, time celebrations to the cue, `heightScale` semantics, `particleBurst` hold duration, `voiceAutoSyncEnabled: false` clipping). It is not duplicated here so the two copies cannot drift.
 
 ## 9. Sound
 
@@ -237,7 +230,7 @@ PART 4 — ART DIRECTOR, ANTI-SLOP LAWS & SKILL V2 CONTRACT
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.10.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -339,7 +332,7 @@ PART 5 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.10.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -410,7 +403,7 @@ PART 6 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.10.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -471,6 +464,7 @@ PART 7 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
 {
   "title": "Pocket Launch — Sample Film",
   "templateId": "blank",
+  "tasteSkillId": "swiss-brutalist-grid",
   "dimensionProfile": "2d",
   "motionSignature": {
     "entrance": "editorialMaskSlide",
@@ -619,8 +613,8 @@ PART 7 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
       "voiceoverLine": "Three passes turn a rough prompt into a finished cut.",
       "camera": {
         "preset": "gentleDrift",
-        "move": "panRight",
-        "moveAmount": 0.35
+        "move": "static",
+        "moveAmount": 0
       },
       "layers": [
         {
@@ -814,8 +808,8 @@ PART 7 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
       "voiceoverLine": "Make yours tonight. The clock is already running.",
       "camera": {
         "preset": "frontClean",
-        "move": "pullOut",
-        "moveAmount": 0.35
+        "move": "pushIn",
+        "moveAmount": 0.2
       },
       "layers": [
         {
@@ -889,7 +883,7 @@ PART 8 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.10.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -932,7 +926,7 @@ title = `doc.title` (**JSON**).
 | Capability | Access |
 |---|---|
 | Text presets (hero/title/subtitle/caption/monoLabel) | **JSON** `text` layers |
-| Widget kinds (all 21) | **JSON** `widget` layers |
+| Widget kinds (full enum in spec section 3.2) | **JSON** `widget` layers |
 | Shapes, vector presets | **JSON** `shape` / `vector` layers |
 | Saved components library | **JSON** via `componentDefinitions` + grouped layers (spec §6) |
 | Upload brand image / logo file | HUMAN — leave a `logo` slot layer named "LOGO SLOT — replace me" |

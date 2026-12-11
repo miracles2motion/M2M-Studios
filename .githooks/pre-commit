@@ -1,3 +1,13 @@
 #!/usr/bin/env sh
 # Fail closed without silently staging unrelated manifest changes or bumping twice.
-node scripts/check-version.mjs --staged --base HEAD
+node scripts/check-version.mjs --staged --base HEAD || exit 1
+# Docs-drift gate: if schema/agent/marketplace sources changed, the LLM pack must be rebuilt in the same commit.
+# (Cheap content check; full rebuild freshness is enforced by docs:check in CI check:all.)
+if git diff --cached --name-only --diff-filter=ACM | grep -Eq '^(src/types/motionDoc\.ts|src/openui/|src/ai/|src/marketplace/|public/docs/)'; then
+  if git diff --cached --name-only | grep -Eq '^public/(llms|docs/)'; then
+    node scripts/build-llm-pack.mjs --check || { echo "Stale LLM pack: run node scripts/build-llm-pack.mjs and stage public/ before committing."; exit 1; }
+  else
+    echo "Schema/agent/marketplace changed but no public/ pack files staged: run node scripts/build-llm-pack.mjs and stage public/."
+    exit 1
+  fi
+fi

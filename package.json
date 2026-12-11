@@ -1,7 +1,7 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.10.31",
+  "version": "0.10.32",
   "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
   "type": "module",
   "engines": {
@@ -24,7 +24,7 @@
     "test:release": "node --test scripts/check-version.test.mjs",
     "test": "vitest run",
     "test:browser": "playwright test",
-    "check:all": "npm run check:version && npm run test:release && npm run typecheck && npm run check:tokens && npm run check:motion-qa && npm run test && vite build"
+    "check:all": "npm run check:version && npm run test:release && npm run typecheck && npm run check:tokens && npm run check:skills && npm run docs:check && npm run check:motion-qa && npm run test && vite build"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.12.0",

@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.10.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -43,7 +43,7 @@ title = `doc.title` (**JSON**).
 | Capability | Access |
 |---|---|
 | Text presets (hero/title/subtitle/caption/monoLabel) | **JSON** `text` layers |
-| Widget kinds (all 21) | **JSON** `widget` layers |
+| Widget kinds (full enum in spec section 3.2) | **JSON** `widget` layers |
 | Shapes, vector presets | **JSON** `shape` / `vector` layers |
 | Saved components library | **JSON** via `componentDefinitions` + grouped layers (spec §6) |
 | Upload brand image / logo file | HUMAN — leave a `logo` slot layer named "LOGO SLOT — replace me" |

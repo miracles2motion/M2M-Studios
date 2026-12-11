@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -59,6 +59,8 @@ Companion files:
 | `beats` | array (≥1) | The scenes, in playback order. See §2 |
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
+| `globalLayers` | array (≤16) | Optional document-level persistent overlays drawn over/under every beat. See §5b. |
+| `thingDefinitions` | array | Optional reusable 3D object definitions instantiated via `thingInstance` layers. See §11. |
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
 | `camera3dPath` | object `{ points }` | Optional film-wide 3D camera path: `points` is 2–8 `{ x, y, z }` each −12…12. Overrides the per-beat `camera.splinePoints` and the orbit. Progress is film time over total beat duration. Optional `lookAt` (2–8 `{ x, y, z }`) spline companion and `focalMm` (2–8 numbers 16–200) focal ramp; both default to the static lookAt / beat focal length. |
 
@@ -78,6 +80,7 @@ Companion files:
 - `stageMood`: `warmPaper` `alabasterGrid` `obsidianInk` `editorialIvory` `mineralSlate` `brandWash` `studioCyclorama` `studioCycloramaWhite` `studioCycloramaDark` `midnightNavy` `emeraldNocturne` `espressoVelvet` `cyberViolet` `crimsonNoir`
 - `lightingRig`: `softboxCyclorama` (default) · `macroKeyLight` · `neonEdge` (strong accent rim on a dark stage, low fill) · `flatCatalog` (even fill, soft key, no rim). Stage and export use the same numbers.
 - Extras: `textZoneClearMask` bool (keep the reading zone clear of ground detail), `counterLightTone`: `sand` `sky` `sage` `brand` `none`, `floorReflection` bool, `flatSilhouetteMode` bool + `silhouetteFlashAtPct` 0–1 (a silhouette flash moment).
+- `floorMode`: `auto` · `none` · `shadowCatcher` · `reflectiveStudio` (optional; see §11). `"shadowCatcher"` is a radial-alpha shadow-only catcher with zero visible plane edge over shader/splat backdrops.
 - `postFx` (optional): `{ vignette 0–1, grain 0–1, bloom 0–1, ssao 0–1 }`, all default 0, plus Phase 7 optical fields (all optional): `filmLook` (`neutral` default = identity, `kodak2383Warm`, `fujiEternaSoft`, `bleachBypass`, `cyberHalation`), `halation` 0–1 (default 0, warm highlight fringe), `chromaticAberration` 0–1 (default 0, radial channel shift), `temperature`/`tint` -1–1 (default 0), `contrast` 0–2 (default 1), `overlayFx` (`none` default, `caustics`, `warmLightLeak`, `subtleScanlines`; seeded, time-animated, no wall-clock). `vignette` and `grain` are a radial vignette and seeded film grain over the finished frame. `bloom` is a soft glow over the frame (blurred copy, screen-blended, drawn under the vignette and grain). `ssao` is screen-space ambient occlusion on the 3D foreground only; it has no effect on 2D films. Stage and export read the same plan values; the film grade shares exact pixel math, while the Stage grade/halation CSS and the CA edge-fringe canvas are documented approximations of the export reference.
 - `splatBackground` (optional): a procedural Gaussian splat cloud behind the foreground, drawn with Spark. `{ count 200–20000 (default 4000), seed 0–999999 (default 7), spread 2–12 (default 6), opacity 0–1 (default 0.6) }`. The cloud is generated from the seed, with no file or URL load. It draws in any background family, and Stage and export build it from the same specs.
 
@@ -144,6 +147,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 - Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target.
 - **Rack focus**: set `focusAnchorA` and `focusAnchorB` to two layer ids in the same beat plus `focusRackSec` (seconds) — focus travels from layer A's depth to layer B's across that window. Powerful on foreground/background pairs; use at most once per beat.
 - **Cursor follow-zoom**: `cursorFollowZoom: { enabled, amount 0–0.6 [0.18], focusRadiusPct 4–40 }` — off by default. When enabled, the camera eases toward each zoom-enabled cursor click and relaxes after ~0.9 s. Per-waypoint `zoom` overrides choreography `autoZoom`, which overrides this beat flag. Bounded and subtle by design; Stage and MP4 export evaluate the same frame.
+- **`camera2dPath`** (optional, 2–8 stops): `[{ atPct: 0..1, zoom: 0.6..3.2, panXPct: -60..60, panYPct: -60..60, rotYDeg: -24..24, easing }]` — choreographed pan-zoom UI moves in Stage and Export. See §10.
 - **OneTake continuous spline (C1 Catmull-Rom)**: per-beat `camera.splinePoints` (2–8 `{ x, y, z }`) rides a C1 spline across the beat; optional `camera.splineLookAt` (2–8 `{ x, y, z }`) and `camera.splineFocalMm` (2–8 numbers 16–200) ride with the same progress. A doc-level `camera3dPath` film spline overrides both. Stage preview and MP4 export sample the same spline math; without any path the frame is exactly the legacy move.
 
 ---
@@ -184,9 +188,11 @@ Common fields (defaults in brackets):
 | `textRangeAnimator` | object | Optional unified per-unit kinetic type animation (see §5): `{ preset: baselineMaskRise|trackingPull|wordStagger|charWave, unit: character|word|line, origin: leading|center|edges|randomSeeded, shape: rampUp|triangle|smooth, startPct 0–1, endPct 0–1, offsetPct −1–1, letterSpacingEm −0.2–0.5, seed }`. Explicit fields override the preset; absent = legacy entrance. |
 | `letterSpacingEm` | number −0.2–0.5 | Optional extra tracking (em) added to the archetype spacing in Stage and export; also a keyframeable `motionKeyframes` channel. |
 | `locked` | boolean | Leave false. |
+| `componentRef` | string ≤120 | Optional Taste Skill recipe id. The hydrator expands this layer into editable grouped layers from the skill's components (text/headline overrides honoured). See art-director §3. Absent/unknown id = layer kept as-is. |
+| `vectorModifiers` | array | Optional on `kind:"vector"` layers. Exact schema in §3.3. |
 
 ### 3.1 `entrance` enum
-`wordBlurRise` `editorialMaskSlide` `scaleSnapLock` `focusPull` `typewriter`
+`wordBlurRise` `wordFocusDim` `editorialMaskSlide` `scaleSnapLock` `focusPull` `typewriter` `typewriterCursor`
 `wordStagger` `letterWave` `scrambleDecode` `highlightSweep` `slideLeft`
 `slideRight` `slideUp` `slideDown` `dropBounce` `popSpring` `elasticPop`
 `marqueeScroll` `none`
@@ -220,11 +226,12 @@ Kinds: `TimelineKeyframes` `DualRailEasing` `StaggerBars` `JitterGrid`
 `BarGrowth` (`items` labels + `values` 0–100) `SparklineTrend` (`values`)
 `CodeDiffWindow` `BentoRevealGrid` `LayeredStackFan` `DeviceFrameCard`
 `DonutRingChart` (`values` = non-negative segment sizes, normalized to shares; `items` = segment labels; `primaryText` = centre value) `CandlestickChart` (`values` = flat OHLC groups `[open,high,low,close,…]`, up to 16 candles; impossible candles are skipped) `TabIndicator` (`items` = tabs; optional `values` = start seconds per tab) `NotificationToast` (`primaryText` title, `secondaryText` delta, `items[0]` caption)
+`PromptSearchBar` `CodeCollabWindow` `BrowserFrame` `ComposerPromptCard` (expanding composer prompt: attachment slot, typed prompt, thread items, mic + send; intrinsic hug height; see §5d)
 `none`. Optional style props: `widgetCornerRadius` (`0–48`), `widgetPadding` (`4–32`), `widgetBgColor` (`#hex`), `widgetBorderOpacity` (`0–1`), `widgetAreaFill` (bool for `SparklineTrend`), `widgetArcSpanDeg` (`90–360` for `DonutRingChart`). Legacy 3D widget presets are retired and rejected by import; do not author them.
 Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 
 **`shape`** — `shapeKind`: `pillLine` `circleOrb` `frameBox` `arrowRight`
-`crosshair` `highlightBlock` (marker bar behind a headline); `fillMode`: `solid` `outline` `glass`.
+`crosshair` `highlightBlock` (marker bar behind a headline) `particleBurst` (with `particleConfig` — see §5c timing note; also available as the layer-level `particleBurst` object in §3 common fields); `fillMode`: `solid` `outline` `glass`.
 
 **`vector`** — editable SVG artwork. `vectorPrimitive`:
 `path` `line` `rectangle` `roundedRectangle` `circle` `ellipse` `triangle`
@@ -252,6 +259,40 @@ the artwork's meaningful parts — helps the app steer your art later);
 valid SVG path within 24,000 chars using absolute commands for reliability.
 Connected-component tracing (opt-in, default stays merged): the Logo DNA trace emits one merged path per color unless connected-components mode splits each color into its regions (2–16 vector layers, area-ordered, specks dropped, each path within the 24,000-char / 2,048-node caps).
 Vector booleans + Sheet3D relief: `vector:union|subtract|intersect|exclude` fuse selected vectors (also toolbar buttons in Vector Studio); the `liftVectorsToSheet3d` studio operation lifts 1–16 vector layers into `Sheet3D` relief `model3d` layers directly above their sources on the same beat (options `hideSource` default true, `extrudeDepth` 0–2 default 0, `material3d` default `fresnelGlass`; sources hidden, never deleted).
+
+### 3.3 `vectorModifiers[]` — exact JSON schema (copy-pasteable)
+
+Ordered non-destructive stack on `kind:"vector"` layers. Discriminator field is **`kind`** (not `type`). Every modifier requires `id` (string 1-120); `enabled` defaults `true`. Only fields listed for that `kind` have any effect; unknown keys are rejected by the validator - author exactly these keys.
+
+```json
+{
+  "vectorModifiers": [
+    { "id": "m1", "kind": "liveBoolean", "operation": "union", "operandPathData": "M 60 10 L 90 50 L 30 50 Z", "operandX": 50, "operandY": 50, "operandScale": 1 },
+    { "id": "m2", "kind": "mirror", "axis": "x" },
+    { "id": "m3", "kind": "roundCorners", "radius": 6 },
+    { "id": "m4", "kind": "offsetPath", "distance": 3 },
+    { "id": "m5", "kind": "sketchBoil", "boilFps": 8, "amount": 1.2, "seed": 7 },
+    { "id": "m6", "kind": "liveBlend", "targetPathData": "M 10 90 C 30 10 70 10 90 90 Z", "targetFill": { "kind": "solid", "color": "#FF7A18" }, "steps": 12 },
+    { "id": "m7", "kind": "copyToPoints", "stamp": "dot", "copyMode": "curve", "count": 24, "spacing": 1, "jitter": 0.2 },
+    { "id": "m8", "kind": "envelopeWarp", "warpMode": "wave", "warpAmplitude": 0.3, "warpPeriods": 2 }
+  ]
+}
+```
+
+| `kind` | Fields (all optional except `id`+`kind`; defaults shown) |
+|---|---|
+| `liveBoolean` | `operation`: `union`/`subtract`/`intersect`/`exclude` [`union`]; `operandPathData` (SVG path, max 24000 chars); `operandX` -100..200 [50]; `operandY` -100..200 [50]; `operandScale` 0.05..8 [1] |
+| `mirror` | `axis`: `x`/`y`/`radial` [`x`] - flip about viewBox centre; `radial` doubles with a 180-degree turn |
+| `roundCorners` | `radius` 0..50 [4] (viewBox units) |
+| `offsetPath` | `distance` -100..100 [3] (viewBox units; negative = inward) |
+| `sketchBoil` | `boilFps` 1..24 [8]; `amount` 0..20 [1.2]; `seed` int 0..999999 [1] - deterministic stepped displacement |
+| `liveBlend` | `targetPathData`; `targetFill` (paint object, section 3.2); `steps` int 4..80 [12] ghost paths, OKLab fill ramp base to target |
+| `copyToPoints` | `stamp`: `tick`/`arrow`/`dot`/`diamond` [`tick`]; `copyMode`: `curve`/`grid` [`curve`]; `count` int 2..256 [12]; `spacing` 0.25..4 [1]; `jitter` 0..1 [0.2] (seeded, deterministic) |
+| `envelopeWarp` | `warpMode`: `arc`/`flag`/`wave`/`perspectiveQuad` [`arc`]; `warpAmplitude` 0..1 [0.3]; `warpPeriods` int 1..8 [2] |
+
+Related vector fields (exact):
+- `vectorMaskMode`: `none` (default), `clip`, `alpha`, `luminance`, `inverted`; with `vectorClipPathData` (SVG path), `vectorMaskPaint` (paint object), `vectorMaskOpacity` 0..1.
+- Gradient paints: `vectorFill`/`vectorStroke` accept `colorSpace: "srgb"|"oklab"` (default `srgb`); `oklab` interpolates stops perceptually. Paint shape: `{ kind: "none"|"solid"|"linearGradient"|"radialGradient", color, secondaryColor, angleDeg, opacity, stops: [{offset, color, opacity}] }`.
 
 **`logo`** — `logoDataUrl` (data URL only — **never invent one**; if the human
 has not supplied a logo file, author the layer with `logoCaption` as a named
@@ -289,7 +330,7 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 - `assembly3d: "CSG3D"`: a boolean of two fixed base and tool shapes (`box`, `sphere`, `cylinder`, `torus`). `csgOperation` is `union`, `subtract` or `intersect`. Base and tool shapes are `csgBaseShape` and `csgToolShape`. `csgToolOffset` is three values, each ±0.6, and `csgToolScale` is 0.2–1.2. An empty result is rejected at render time with `userData.geometryError`; it is never replaced by a fallback shape.
 - `frameId` (optional string on `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`): layers in the same beat sharing one `frameId` are centred and scaled together from their union bounds so multi-part 3D assemblies keep their relative placement.
 - Parametric geometry is bounded: at most 60,000 vertices, 24 extrude sub-shapes and 384 tube segments. Over-budget or invalid input is rejected when the document is parsed; it is never silently simplified. The surface uses `material3d`, `primitiveColor`, `emissive*`, `transmission` and `castShadow3d`. `bevelRadius` and `faceDecals` apply to `Primitive3D` only.
-- Auto-layout (optional): a container layer carries `autoLayout: { mode: row|column|stack|grid, gapPct 0–20 (default 2), paddingPct 0–20 (default 0), justify start|center|end|between (default start), align start|center|end (default center), columns 1–6 (grid, default 2), fillWidth bool (row, default false) }`. Each child names it with `layoutParentId` in the same beat. Normalization sets the children's `x`, `y` and (after a fill or shrink) `widthPct`; the container is the source of truth, so authored child positions are overwritten on load. Containers are fixed-size boxes. Children that do not fit shrink proportionally and never clip silently. Nesting works: a container can be a child of another. Rejected at parse: unknown or self parents, a parent without `autoLayout`, cycles, and more than 24 children.
+- Auto-layout (optional): a container layer carries `autoLayout` and children name it with `layoutParentId` in the same beat; the container is the source of truth and authored child positions are overwritten on load. Canonical definition (modes, `sizing: fixed|hug`, per-axis modes) is section 5d - follow 5d, not this summary.
 - `splinePath3dPoints` (optional, 2–8 points `{ x, y, z }` each −3…3) with `splinePath3dDurationSec` (0.5–30, default 4): the object rides a centripetal Catmull-Rom curve in its own 3D frame. Progress is layer-local time over the duration, then it holds at the last point. It works on procedural 3D layers only (`Primitive3D`, `VoxelSwarm3D` or a parametric geometry mode); on any other layer it is rejected. It is separate from `camera.splinePoints`, which moves the camera.
 - `materialGraph` (optional, any procedural 3D layer): a strict allow-list with two named nodes only. `emissive` `{ color hex, peak 0–2, rate: half|beat|bar }` pulses from 0 to `peak` on the musical grid (`audio.bpm`; `beat` = one pulse per beat, `half` = every two beats, `bar` = every four beats, peaking on the downbeat). `roughness` `{ base 0–1, depth 0–0.5, rate }` swings around `base`. Any other key is rejected. Presets without `materialGraph` render exactly as before.
 - `swarmFormation: "physicsSettle"`: particles start on a bounded grid and settle under a Rapier rigid-body bake (2–300 particles, 2.4 s, fixed seed). The bake is computed once per particle count and seed, then cached. Playback only samples it and never steps physics, so Stage and export read the same data. A floor guard lifts any particle that reaches the floor surface, so the result is bounded, not a converged simulation. Use `wave` for the simpler, unsimulated formation.
@@ -356,7 +397,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 - `easingBezier`: `[x1, y1, x2, y2]` cubic-bezier for entrance motion (overrides the named `easing` for the entrance). Drift curves still use the named easing.
 - Musical timing: beat `durationBeats` (0.25–128) sets `durationSec` from `audio.bpm`; layer `delayBeats` (0–64) sets `inSec` and is authoritative when present. Seconds remain the stored source of truth.
 - `iconSlug`: `lucide:<name>` (built-in glyphs: arrow, bolt, check, chart, cloud, globe, heart, lock, mail, play, search, send, shield, star, user), `ticker:<SYMBOL>` and `brand:<name>` (text badges; no logo bundle).
-- Duplicator layer: `duplicatorItems` (max 60, `{ label, icon?, bg?, color? }`), `duplicatorDistribution`: `grid` (uses `duplicatorColumns`) · `radial` · `sphere3D` (a bounded projection with depth scale and opacity; `duplicatorOrbitSpeed` turns per second, `duplicatorDepthBlur`). Size with `duplicatorItemSizePct`.
+- Duplicator layer: `duplicatorItems` (max 60, `{ label, icon?, bg?, color? }`), `duplicatorDistribution`: `grid` (uses `duplicatorColumns`) · `radial` · `sphere3D` (a bounded projection with depth scale and opacity; `duplicatorOrbitSpeed` turns per second, `duplicatorDepthBlur`) · `orbitRing` (elliptical orbit; `orbitAngularSpeedDegPerSec` takes precedence over `duplicatorOrbitSpeed`, `radiusXPct`/`radiusYPct`, perspective Z-sort/scale) · `masonryGrid`. Size with `duplicatorItemSizePct`.
 - Cursor layer: `cursorTargetLayerId` (must be in the same beat), `cursorArriveSec` (0–30), `cursorClick`. It glides from its own `x`/`y` to the target's centre and clicks after arriving. With `cursorChoreography` it instead glides through timestamped waypoints with click ripples, floating labels, keystroke HUD hints, per-waypoint or choreography-level camera zoom, and alternating tactileTap/mechanicalClick foley — deterministic in Stage and MP4 export.
 - Connector layer: `connectorFromLayerId` and `connectorToLayerId` (same beat), `connectorPulse`, `connectorWidthPx` (1–12). It draws a straight line between the two layer centres and hides itself when an endpoint is missing.
 - Shot Recipe Presets (1-click demo choreography via the `stampShotRecipe` studio operation with `recipeId`): `hookReveal` `bentoProof` `uiZoomTour` `logoResolve` `clickthroughTour`. Each stamps a grouped (`groupId: "shot"`) frame + cursor choreography + labels sequence onto a beat (re-stamping replaces it); `uiZoomTour` also enables beat `cursorFollowZoom`, `logoResolve` adds a gentle `pushIn`.
@@ -389,7 +430,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 - **Post-effect order (Stage and export).** Foreground 3D (with SSAO) → bloom → vignette → grain. Export never skips bloom. Where the canvas supports `filter` the glow is a blurred copy; where it does not (Safari before 18) export shrinks the frame and draws it back up to blur it by a similar radius. Stage uses a CSS backdrop filter. The two glows are close but not pixel-identical, and visual confirmation is still open.
 - **Duplicators.** `duplicatorDistribution: sphere3D` (shipped) places items on a rotating sphere, sorted back to front. `orbitRing` additionally supports `orbitAngularSpeedDegPerSec` (deg/sec, takes precedence over `duplicatorOrbitSpeed`), elliptical `radiusXPct`/`radiusYPct`, and perspective Z-sort/scale in Stage and export.
 - **Commercial primitives.** Widget kind `ComposerPromptCard` (expanding composer prompt: attachment slot, typed prompt, thread items, mic + send action; intrinsic hug height). Layer `frameDecoration: none|selectionHandles|cornerRegistrationDots|crosshairTicks` draws Figma-style boxes/corner dots/crosshair ticks in Stage and export. Layer `revealEffect: none|thermalDiffusion|convergeField` (plus `revealSeed`) plays a seeded thermal stipple reveal or an imploding monospace-token field identically in Stage and export.
-- **Vector modifiers, OKLab gradients, hug/fill.** `vectorModifiers[]` on vector layers is an ordered non-destructive stack (`liveBoolean|mirror|roundCorners|offsetPath|sketchBoil|liveBlend|copyToPoints`), dirty-hash cached, evaluated at frame time in Stage and export without touching the base path. `liveBlend` interpolates geometry plus an OKLab fill ramp between the base path/fill and `targetPathData`/`targetFill` over `steps` (4–80) ghost paths, clamping to the 24k-char/2048-node caps; `copyToPoints` scatters a `stamp` (`tick|arrow|dot|diamond`) along the base curve (tangent-aligned) or a `grid` with seeded `count`/`spacing`/`jitter`, likewise clamped. Gradient paints accept `colorSpace: srgb|oklab` (default `srgb` = legacy behavior); `oklab` interpolates stops perceptually. `autoLayout` accepts per-axis `widthMode|heightMode: fixed|hug|fill`; absent modes behave exactly as before.
+- **Vector modifiers, OKLab gradients, hug/fill.** `vectorModifiers[]` on vector layers is an ordered non-destructive stack (`liveBoolean|mirror|roundCorners|offsetPath|sketchBoil|liveBlend|copyToPoints|envelopeWarp`; exact JSON schema section 3.3), dirty-hash cached, evaluated at frame time in Stage and export without touching the base path. `liveBlend` interpolates geometry plus an OKLab fill ramp between the base path/fill and `targetPathData`/`targetFill` over `steps` (4–80) ghost paths, clamping to the 24k-char/2048-node caps; `copyToPoints` scatters a `stamp` (`tick|arrow|dot|diamond`) along the base curve (tangent-aligned) or a `grid` with seeded `count`/`spacing`/`jitter`, likewise clamped. Gradient paints accept `colorSpace: srgb|oklab` (default `srgb` = legacy behavior); `oklab` interpolates stops perceptually. `autoLayout` accepts per-axis `widthMode|heightMode: fixed|hug|fill`; absent modes behave exactly as before.
 - **Export frame profile.** The MP4/WebM recording path records per-frame render milliseconds and adds a warning when frames exceed the 1000 ÷ fps budget. Reporting only; the output is unchanged.
 
 - **Rich-text highlights (`==word==`) and OS selection (`[[word]]`).** Wrap words in `==` to draw a highlight pill in the accent colour. The text on the pill is contrast-checked to 4.5:1. Wrap words in `[[ ]]` to draw a native OS text-selection box (translucent blue fill plus edge handles). Stage and export use the same parser and draw the same pill/selection box, including typewriter, word-stagger and letter-wave entrances. Visual confirmation of the rendered frame is still open.

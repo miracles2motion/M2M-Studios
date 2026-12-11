@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Design Rules for AI Authors (quality gates) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Design Rules for AI Authors (quality gates) — part of the M2M Studio guide for AI assistants (Guide v0.10.31). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.10.31" />
+<meta name="description" content="M2M Studio — Design Rules for AI Authors (quality gates) — part of the M2M Studio guide for AI assistants (Guide v0.10.32). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.10.32" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-design-rules.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Design Rules for AI Authors (quality gates)</h1>
-<p><strong>M2M AI Guide v0.10.31</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-design-rules.txt">/docs/m2m-design-rules.txt</a></p>
+<p><strong>M2M AI Guide v0.10.32</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-design-rules.txt">/docs/m2m-design-rules.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Design Rules for AI Authors (quality gates)
 
-&gt; **Guide version: v0.10.31** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.10.32** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -202,14 +202,7 @@ is deliberate.
 
 ### Authoring mistakes from the render post-mortem (do not repeat)
 
-- A `/` in a text layer is always a line break. Write `site.com · path`, not `site.com/path`.
-- Do not pad text with spaces to make columns. Use two text layers, aligned left and right.
-- Keep an accessory on its parent. A floating badge reads as a bug. Anchor it inside the parent's box or group it with the parent.
-- Start a celebration (confetti, flash) on the beat's `inSec` or the event it marks, not after the payoff has landed.
-- `heightScale` multiplies the layer kind's native height; it is not a share of the stage. A wide button: `widthPct` 16–28 with `heightScale` 0.4. A device frame: `vectorCornerRadius` 8–10 (viewBox units, not percent).
-- Place accessories from the character's rendered bounds, not guessed coordinates.
-- A `particleBurst` needs `startSec` near 0.1 and `durationSec` of about 2.2 or more, or it is invisible during the hold.
-- `voiceAutoSyncEnabled: false` keeps authored beat durations exactly. Narration is clipped at each beat's end.
+See the single canonical list in the Project JSON spec, section 5c (slash line-breaks, no space-padded columns, anchor accessories to their parent, time celebrations to the cue, `heightScale` semantics, `particleBurst` hold duration, `voiceAutoSyncEnabled: false` clipping). It is not duplicated here so the two copies cannot drift.
 
 ## 9. Sound
 
