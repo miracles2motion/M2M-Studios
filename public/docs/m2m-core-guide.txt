@@ -1,5 +1,5 @@
-M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.33
-Guide version: v0.10.33 · /version.json is optional hash verification, not an AI source · State this version first.
+M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.34
+Guide version: v0.10.34 · /version.json is optional hash verification, not an AI source · State this version first.
 ========================================================================
 M2M Studio is a browser motion-graphics studio. A film is ONE MotionDoc JSON
 object: beats (scenes) holding layers on a 100x100 stage.
@@ -91,4 +91,4 @@ SELF-CHECK BEFORE RETURNING
 [ ] Narration is speakable, or empty with voiceover disabled; lines fit beats.
 [ ] Camera moves vary; hero numbers count; groups are centred; text is in the safe area.
 [ ] 3D stays within the modes above; no retired assemblies or invented model data.
-END OF CORE GUIDE · Guide version: v0.10.33 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.10.34 · Missing this line = stale copy, re-fetch.
