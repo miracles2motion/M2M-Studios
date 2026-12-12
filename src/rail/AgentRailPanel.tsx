@@ -381,7 +381,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     // live typing; commits/receipts land through apply() as before.
     let lastUiPushMs = 0;
     const uiPushDue = () => { const now = Date.now(); if (now - lastUiPushMs < 150) return false; lastUiPushMs = now; return true; };
-    const outcome: StreamOpenUIOutcome = available < 512 ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, cacheBlocks: resolvedCacheBlocks, reasoningEffort: activeByok.reasoningEffort ?? 'medium', temperature: creative ? 0.7 : 0.35, maxOutputTokens: Math.max(512, budget.maxOutputTokens), signal: g.controller.signal,
+    const outcome: StreamOpenUIOutcome = available < 512 ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, cacheBlocks: resolvedCacheBlocks, reasoningEffort: activeByok.reasoningEffort ?? 'medium', temperature: creative ? 0.7 : 0.35, maxOutputTokens: Math.max(512, (g as Generation & { outputBudgetBoost?: boolean }).outputBudgetBoost ? Math.min(16_384, Math.max(4_096, budget.maxOutputTokens * 3)) : budget.maxOutputTokens), signal: g.controller.signal,
     onProgress: (_ms) => { if (current(g) && uiPushDue()) setStatusLabel(`Waiting for ${activeProvider.name}…`); },
     onReasoning: (_chars) => { if (current(g) && uiPushDue()) setStatusLabel('Thinking…'); },
     onText: (text) => { if (!current(g) || !uiPushDue()) return; const parsed = parseCoDirectorStream(text); const activity = activityForStreamText(text); if (activity) setStatusLabel(activity); else if (parsed.actionKind !== 'none') setStatusLabel('Composing…'); // Live activity bar: what the stream is doing right now.
@@ -879,6 +879,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         }
         if (!outcome.ok && outcome.error?.code === 'output_truncated' && !truncationRetried && current(g)) {
           truncationRetried = true; scopedRound = round; g.chunkedRebuild = true;
+      (g as Generation & { outputBudgetBoost?: boolean }).outputBudgetBoost = true;
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider output hit its limit; retrying once with a scoped first-part instruction. Nothing was applied from the truncated response.' }, undefined, snapshot);
           if (current(g)) setStatusLabel('Retrying in smaller parts…');
           continue;

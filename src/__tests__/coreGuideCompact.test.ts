@@ -122,7 +122,8 @@ describe('core guide vocabulary matches the schema', () => {
     const ok = (schema: { safeParse: (v: unknown) => { success: boolean } }, v: number) => schema.safeParse(v).success;
     expect(ok(stageLayerSchema.shape.widthPct, 0.5)).toBe(true);
     expect(ok(stageLayerSchema.shape.widthPct, 96)).toBe(true);
-    expect(ok(stageLayerSchema.shape.widthPct, 96.5)).toBe(false);
+    expect(ok(stageLayerSchema.shape.widthPct, 500)).toBe(true);
+    expect(ok(stageLayerSchema.shape.widthPct, 500.5)).toBe(false);
     expect(ok(stageLayerSchema.shape.heightScale, 0.1)).toBe(true);
     expect(ok(stageLayerSchema.shape.heightScale, 3)).toBe(true);
     expect(ok(stageLayerSchema.shape.heightScale, 3.1)).toBe(false);

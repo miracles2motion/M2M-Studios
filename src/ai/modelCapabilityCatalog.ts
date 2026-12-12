@@ -250,6 +250,18 @@ const CAPABILITY_CATALOG: ModelCapabilityProfile[] = [
     contextLength: 128_000,
     maxOutputTokens: 8_192,
   },
+  // Meta Muse (api.meta.ai) - reasoning models whose hidden thinking
+  // shares the output budget. Measured max_tokens=2048 burns entirely on
+  // reasoning with zero visible text; the provider honours 8192+ (stop,
+  // ~3.8k completion tokens on a 600-word prose reply via dev proxy).
+  {
+    pattern: /^muse-(?:ember|spark|wonder)(?:[-._]|$)/i,
+    supportsVision: true,
+    supportsReasoning: true,
+    supportsStructuredOutput: true,
+    contextLength: 256_000,
+    maxOutputTokens: 16_384,
+  },
 
   // Qwen 2.5 VL
   {

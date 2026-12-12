@@ -1,5 +1,5 @@
-M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.72
-Guide version: v0.10.72 · /version.json is optional hash verification, not an AI source · State this version first.
+M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.73
+Guide version: v0.10.73 · /version.json is optional hash verification, not an AI source · State this version first.
 ========================================================================
 M2M Studio is a browser motion-graphics studio. A film is ONE MotionDoc JSON
 object: beats (scenes) holding layers on a 100x100 stage.
@@ -18,7 +18,7 @@ DOCUMENT (title and beats are required)
  "brandKit":{"id":"custom","accent":"#84CC16","secondary":"#FACC15","inkDark":"#111208","inkLight":"#FAFAF5","paperWarm":"#F6F4EC"},
  "beats":[ ... ]}
 aspectRatio: 9:16, 4:5, 1:1, 5:4, 4:3, 16:9. fps: 24, 30, 60.
-background.family: grid, materialStock, shader, threeWorld, morphIllustration, photo.
+background.family: grid, materialStock, shader, threeWorld, morphIllustration, photo, solid.
 
 BEATS
 Each beat: id (unique), role (hook, premise, mechanism, rule, consequence, cta),
@@ -30,7 +30,7 @@ durationSec (1 to 30), layers, and optionally voiceoverLine, camera, transitionO
 
 LAYERS
 Each layer: id (unique within its beat), kind, name, x and y (0-100, y goes
-down), z (front-to-back order), widthPct (0.5 to 96), heightScale (0.1 to 3),
+down), z (front-to-back order), widthPct (0.5 to 500, keep <=96 for on-stage layouts), heightScale (0.1 to 3),
 inSec and outSec (beat-local seconds; outSec is exclusive), and groupId for
 related parts. Kinds: text, metric, widget, shape, vector, logo, model3d, rig_anchor.
 - text: text, textRole (hero, title, subtitle, caption, monoLabel), fontSizeMu,
@@ -91,4 +91,4 @@ SELF-CHECK BEFORE RETURNING
 [ ] Narration is speakable, or empty with voiceover disabled; lines fit beats.
 [ ] Camera moves vary; hero numbers count; groups are centred; text is in the safe area.
 [ ] 3D stays within the modes above; no retired assemblies or invented model data.
-END OF CORE GUIDE · Guide version: v0.10.72 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.10.73 · Missing this line = stale copy, re-fetch.

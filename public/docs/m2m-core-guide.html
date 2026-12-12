@@ -4,16 +4,16 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Core Guide for AI Assistants — M2M Studio</title>
-<meta name="description" content="M2M Studio — Core Guide for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.10.72). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.10.72" />
+<meta name="description" content="M2M Studio — Core Guide for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.10.73). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.10.73" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-core-guide.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Core Guide for AI Assistants</h1>
-<p><strong>M2M AI Guide v0.10.72</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-core-guide.txt">/docs/m2m-core-guide.txt</a></p>
-<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.72
-Guide version: v0.10.72 · /version.json is optional hash verification, not an AI source · State this version first.
+<p><strong>M2M AI Guide v0.10.73</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-core-guide.txt">/docs/m2m-core-guide.txt</a></p>
+<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.10.73
+Guide version: v0.10.73 · /version.json is optional hash verification, not an AI source · State this version first.
 ========================================================================
 M2M Studio is a browser motion-graphics studio. A film is ONE MotionDoc JSON
 object: beats (scenes) holding layers on a 100x100 stage.
@@ -32,7 +32,7 @@ DOCUMENT (title and beats are required)
  &quot;brandKit&quot;:{&quot;id&quot;:&quot;custom&quot;,&quot;accent&quot;:&quot;#84CC16&quot;,&quot;secondary&quot;:&quot;#FACC15&quot;,&quot;inkDark&quot;:&quot;#111208&quot;,&quot;inkLight&quot;:&quot;#FAFAF5&quot;,&quot;paperWarm&quot;:&quot;#F6F4EC&quot;},
  &quot;beats&quot;:[ ... ]}
 aspectRatio: 9:16, 4:5, 1:1, 5:4, 4:3, 16:9. fps: 24, 30, 60.
-background.family: grid, materialStock, shader, threeWorld, morphIllustration, photo.
+background.family: grid, materialStock, shader, threeWorld, morphIllustration, photo, solid.
 
 BEATS
 Each beat: id (unique), role (hook, premise, mechanism, rule, consequence, cta),
@@ -44,7 +44,7 @@ durationSec (1 to 30), layers, and optionally voiceoverLine, camera, transitionO
 
 LAYERS
 Each layer: id (unique within its beat), kind, name, x and y (0-100, y goes
-down), z (front-to-back order), widthPct (0.5 to 96), heightScale (0.1 to 3),
+down), z (front-to-back order), widthPct (0.5 to 500, keep &lt;=96 for on-stage layouts), heightScale (0.1 to 3),
 inSec and outSec (beat-local seconds; outSec is exclusive), and groupId for
 related parts. Kinds: text, metric, widget, shape, vector, logo, model3d, rig_anchor.
 - text: text, textRole (hero, title, subtitle, caption, monoLabel), fontSizeMu,
@@ -105,7 +105,7 @@ SELF-CHECK BEFORE RETURNING
 [ ] Narration is speakable, or empty with voiceover disabled; lines fit beats.
 [ ] Camera moves vary; hero numbers count; groups are centred; text is in the safe area.
 [ ] 3D stays within the modes above; no retired assemblies or invented model data.
-END OF CORE GUIDE · Guide version: v0.10.72 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.10.73 · Missing this line = stale copy, re-fetch.
 </pre>
 </main>
 </body>
