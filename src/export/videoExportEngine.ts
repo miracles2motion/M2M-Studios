@@ -34,6 +34,9 @@ import {
   monotoneSpline,
   posterizeTime,
   springEval,
+  motionBlurAmountPx,
+  resolveMotionBlurSpec,
+  estimateVelocity2D,
 } from '../stage/physics';
 import {
   ensureMinContrast,
@@ -3114,7 +3117,19 @@ export function renderMotionDocSubframeToCtx(params: {
       if (effectiveBackdropBlur > 0.2) {
         paintBackdropBlurRegion(dst, cx, cy, bw * finalScale, bh * finalScale, effectiveBackdropBlur * effectScale);
       }
-      const totalBlurPx = ent.blurPx + effectiveLayer.blurPx;
+      // Phase 2a: velocity motion blur — same sampler math + value as Stage.
+      const motionBlurSpec = alreadyEvaluated ? undefined : resolveMotionBlurSpec(effectiveLayer.motionBlur, doc.motionBlur);
+      let motionBlurPx = 0;
+      if (motionBlurSpec && !alreadyEvaluated) {
+        const poseAt = (tt: number) => {
+          const ee = computeLayerEntranceTransform(effectiveLayer, Math.max(0, tt), true, passBeat.durationSec);
+          return { xPx: ee.dxPx * (mu / 3.4), yPx: ee.dyPx * (mu / 3.4), scale: ee.scaleMul, rotDeg: ee.rotAddDeg };
+        };
+        const shutterSec = (Math.min(360, Math.max(0, motionBlurSpec.shutterAngleDeg ?? 180)) / 360) * (1 / 30);
+        const vel = estimateVelocity2D(poseAt, passLocalSec, Math.max(shutterSec, 0.004));
+        motionBlurPx = motionBlurAmountPx(motionBlurSpec, vel) / Math.max(effectScale, 0.001);
+      }
+      const totalBlurPx = ent.blurPx + effectiveLayer.blurPx + motionBlurPx;
       if (totalBlurPx > 0.35 && typeof dst.filter === 'string') {
         dst.filter = `blur(${(totalBlurPx * effectScale).toFixed(1)}px)`;
       }

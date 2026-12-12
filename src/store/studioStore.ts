@@ -1734,6 +1734,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       cardWidget: 'none',
       isHero: false,
       transitionOut: 'blurCrossfade',
+      transitionOverlapSec: 0,
       camera: {
         preset: 'gentleDrift',
         pitchX: 4,

@@ -58,6 +58,9 @@ import {
   monotoneSpline,
   posterizeTime,
   springEval,
+  motionBlurAmountPx,
+  resolveMotionBlurSpec,
+  estimateVelocity2D,
 } from './physics';
 import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
@@ -722,7 +725,7 @@ export function PassiveStageLayerView({
         zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06)))),
         transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${layer.z}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg)`,
         opacity: ent.opacity,
-        filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx, resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+        filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + stageMotionBlurPx(motionLayer, doc.motionBlur, localTimeSec, isPlaying, beat.durationSec), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
         backdropFilter: motionLayer.glassmorphic?.enabled
           ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
           : cssBackdropFilter(motionLayer.backdropBlurPx),
@@ -768,6 +771,19 @@ export function PassiveStageLayerView({
       )}
     </div>
   );
+}
+
+function stageMotionBlurPx(layer: StageLayer, docMotionBlur: unknown, localTimeSec: number, isPlaying: boolean, beatDurationSec: number): number {
+  if (!isPlaying) return 0;
+  const spec = resolveMotionBlurSpec(layer.motionBlur, docMotionBlur as never);
+  if (!spec) return 0;
+  const pose = (t: number) => {
+    const e = computeLayerEntranceTransform(layer, Math.max(0, t), true, beatDurationSec);
+    return { xPx: e.dxPx, yPx: e.dyPx, scale: e.scaleMul, rotDeg: e.rotAddDeg };
+  };
+  const shutterSec = (Math.min(360, Math.max(0, spec.shutterAngleDeg ?? 180)) / 360) * (1 / 30);
+  const v = estimateVelocity2D(pose, localTimeSec, Math.max(shutterSec, 0.004));
+  return motionBlurAmountPx(spec, v);
 }
 
 export function StageLayerVisual({

@@ -57,9 +57,11 @@ export function sampleMotionChannel(layer: StageLayer, channel: MotionChannel, t
     if (timeSec >= a.timeSec && timeSec <= b.timeSec) {
       const span = Math.max(1e-6, b.timeSec - a.timeSec);
       const u = (timeSec - a.timeSec) / span;
-      const eased = a.bezier
-        ? solveCubicBezierY(a.bezier[0], a.bezier[1], a.bezier[2], a.bezier[3], u)
-        : applyMotionEasing(a.easing, u, span);
+      const eased = a.spring
+        ? evaluateLayerEasingCurve(a.easing, timeSec - a.timeSec, span, false, a.bezier, a.spring)
+        : a.bezier
+          ? solveCubicBezierY(a.bezier[0], a.bezier[1], a.bezier[2], a.bezier[3], u)
+          : applyMotionEasing(a.easing, u, span);
       return lerp(a.value, b.value, eased);
     }
   }
@@ -478,7 +480,7 @@ function lerpHex(a: string, b: string, u: number): string {
 function stateSegmentValues(from: LayerStateValues, state: LayerState, t: number): LayerStateValues {
   const dur = Math.max(0, state.durationSec ?? 0);
   const tRel = t - state.atSec;
-  const e = dur <= 0 || tRel >= dur ? 1 : evaluateLayerEasingCurve(state.easing, tRel, dur, false);
+  const e = dur <= 0 || tRel >= dur ? 1 : evaluateLayerEasingCurve(state.easing, tRel, dur, false, state.bezier, state.spring);
   const to: LayerStateValues = {
     scaleMul: state.scaleMul ?? from.scaleMul,
     opacity: state.opacity ?? from.opacity,

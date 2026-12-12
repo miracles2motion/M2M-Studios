@@ -2,7 +2,8 @@ import type React from 'react';
 import type { BeatNode, MotionDoc, StageLayer, TransitionPreset } from '../types/motionDoc';
 import { vectorPath } from '../vector/vectorScene';
 import { morphPathData } from './motionEvaluator';
-import { clamp, lerp } from './physics';
+import { clamp, cubicBezierEase, evaluateLayerEasingCurve, lerp } from './physics';
+import type { EasingBezier, LayerEasing } from '../types/motionDoc';
 
 export interface ClipInsetPct {
   top: number;
@@ -73,6 +74,29 @@ function easeTransition(t: number): number {
   return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 }
 
+export interface TransitionTimingSpec {
+  durationSec?: number;
+  easing?: LayerEasing;
+  bezier?: EasingBezier;
+}
+
+/** Phase 2a: named easing or cubic-bezier for a transition; legacy cubic when absent. */
+export function easeTransitionWithSpec(t: number, spec?: TransitionTimingSpec): number {
+  const u = clamp(t, 0, 1);
+  if (spec?.bezier) return cubicBezierEase(spec.bezier, u);
+  if (spec?.easing && spec.easing !== 'auto') return clamp(evaluateLayerEasingCurve(spec.easing, u, 1, false), 0, 1.15);
+  return easeTransition(u);
+}
+
+/** Resolve a beat's transition window (explicit duration wins; legacy formula otherwise). */
+export function resolveTransitionWindowSec(beat: { durationSec: number; transitionDurationSec?: number }): number {
+  const legacy = transitionWindowSec(beat.durationSec);
+  if (typeof beat.transitionDurationSec === 'number') {
+    return Math.max(0.08, Math.min(beat.transitionDurationSec, Math.max(0.08, beat.durationSec - 0.05)));
+  }
+  return legacy;
+}
+
 function mergeClip(a: ClipInsetPct | null, b: ClipInsetPct): ClipInsetPct {
   if (!a) return b;
   return {
@@ -83,8 +107,8 @@ function mergeClip(a: ClipInsetPct | null, b: ClipInsetPct): ClipInsetPct {
   };
 }
 
-function applyIncomingPreset(p: TransitionFrameParams, preset: TransitionPreset, enterU: number): void {
-  const e = easeTransition(enterU);
+function applyIncomingPreset(p: TransitionFrameParams, preset: TransitionPreset, enterU: number, spec?: TransitionTimingSpec): void {
+  const e = easeTransitionWithSpec(enterU, spec);
   const inv = 1 - e;
   if (inv <= 0.0001) return;
 
@@ -153,8 +177,8 @@ function applyIncomingPreset(p: TransitionFrameParams, preset: TransitionPreset,
   }
 }
 
-function applyOutgoingPreset(p: TransitionFrameParams, preset: TransitionPreset, exitU: number): void {
-  const e = easeTransition(exitU);
+function applyOutgoingPreset(p: TransitionFrameParams, preset: TransitionPreset, exitU: number, spec?: TransitionTimingSpec): void {
+  const e = easeTransitionWithSpec(exitU, spec);
   if (e <= 0.0001) return;
 
   switch (preset) {
@@ -230,24 +254,26 @@ export function computeBeatTransitionParams(
   incomingPreset: TransitionPreset | null,
   outgoingPreset: TransitionPreset | null,
   localTimeSec: number,
-  beatDurationSec: number
+  beatDurationSec: number,
+  spec?: TransitionTimingSpec & { windowSec?: number }
 ): TransitionFrameParams {
-  const win = Math.max(0.08, transitionWindowSec(beatDurationSec));
+  const win = Math.max(0.08, spec?.windowSec ?? transitionWindowSec(beatDurationSec));
   const enterU = incomingPreset ? clamp(localTimeSec / win, 0, 1) : 1;
   const exitU = outgoingPreset ? clamp((localTimeSec - (beatDurationSec - win)) / win, 0, 1) : 0;
   const params = identityParams();
-  if (incomingPreset && enterU < 1) applyIncomingPreset(params, incomingPreset, enterU);
-  if (outgoingPreset && exitU > 0) applyOutgoingPreset(params, outgoingPreset, exitU);
+  if (incomingPreset && enterU < 1) applyIncomingPreset(params, incomingPreset, enterU, spec);
+  if (outgoingPreset && exitU > 0) applyOutgoingPreset(params, outgoingPreset, exitU, spec);
   params.opacity = clamp(params.opacity, 0, 1);
   return params;
 }
 
 export function computeOutgoingBeatExitParams(
   preset: TransitionPreset,
-  transitionProgress01: number
+  transitionProgress01: number,
+  spec?: TransitionTimingSpec
 ): TransitionFrameParams {
   const params = identityParams();
-  applyOutgoingPreset(params, preset, clamp(transitionProgress01, 0, 1));
+  applyOutgoingPreset(params, preset, clamp(transitionProgress01, 0, 1), spec);
   params.opacity = clamp(params.opacity, 0, 1);
   return params;
 }
@@ -374,17 +400,28 @@ export function resolveDualBeatComposition(doc: MotionDoc, evalTimeSec: number):
   const localProgress = clamp(localSec / Math.max(0.1, activeBeat?.durationSec ?? 1), 0, 1);
 
   const hasPrevious = beats.length > 1 && (activeBeatIndex > 0 || doc.format.seamlessLoop);
-  const win = activeBeat ? Math.max(0.08, transitionWindowSec(activeBeat.durationSec)) : 0.08;
+  // Phase 2a: the OUTGOING beat owns this transition's timing (its transitionOut).
+  const prevBeatForTiming = hasPrevious && activeBeat ? beats[activeBeatIndex > 0 ? activeBeatIndex - 1 : beats.length - 1] : null;
+  const win = prevBeatForTiming ? Math.max(0.08, resolveTransitionWindowSec(prevBeatForTiming)) : activeBeat ? Math.max(0.08, transitionWindowSec(activeBeat.durationSec)) : 0.08;
+  const overlapSec = prevBeatForTiming ? Math.min(prevBeatForTiming.transitionOverlapSec ?? 0, Math.max(0, prevBeatForTiming.durationSec - 0.1)) : 0;
+  const timingSpec: TransitionTimingSpec & { windowSec: number } = {
+    durationSec: win,
+    windowSec: win,
+    easing: prevBeatForTiming?.transitionEasing,
+    bezier: prevBeatForTiming?.transitionBezier,
+  };
 
   if (hasPrevious && activeBeat && localSec < win) {
     const outgoingBeatIndex = activeBeatIndex > 0 ? activeBeatIndex - 1 : beats.length - 1;
     const outgoingBeat = beats[outgoingBeatIndex];
     const transitionProgress = clamp(localSec / win, 0, 1);
-    const outgoingLocalSec = Math.max(0, outgoingBeat.durationSec - 0.001);
+    // Overlap: the outgoing beat is sampled *before* its end while the incoming
+    // beat already plays — momentum carries across the cut, zero dead frames.
+    const outgoingLocalSec = Math.max(0, outgoingBeat.durationSec - overlapSec - 0.001 + localSec);
     const preset = outgoingBeat.transitionOut;
 
-    const incomingParams = computeBeatTransitionParams(preset, null, localSec, activeBeat.durationSec);
-    const outgoingParams = computeOutgoingBeatExitParams(preset, transitionProgress);
+    const incomingParams = computeBeatTransitionParams(preset, null, localSec, activeBeat.durationSec, timingSpec);
+    const outgoingParams = computeOutgoingBeatExitParams(preset, transitionProgress, timingSpec);
     const { pairs, suppressedOutgoingIds, suppressedIncomingIds } = matchMorphPairs(outgoingBeat, activeBeat);
 
     return {
@@ -438,7 +475,7 @@ export function interpolateMorphedLayer(
   incomingLayer: StageLayer,
   progress01: number
 ): StageLayer {
-  const e = easeTransition(progress01);
+  const e = clamp(progress01, 0, 1) < 0.5 ? easeTransition(progress01) : easeTransition(progress01);
   const base = e >= 0.5 ? incomingLayer : outgoingLayer;
   const out: StageLayer = {
     ...base,

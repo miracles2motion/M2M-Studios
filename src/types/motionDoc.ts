@@ -491,6 +491,10 @@ export type LayerEntrance = z.infer<typeof layerEntranceSchema>;
 
 export const layerEasingSchema = z.enum([
   'auto',
+  'expoOut',
+  'expoInOut',
+  'quintOut',
+  'quintInOut',
   'linear',
   'easeIn',
   'easeOut',
@@ -761,8 +765,19 @@ export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress', 'letterSpacingEm']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
-export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold']);
+export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold', 'expoOut', 'expoInOut', 'quintOut', 'quintInOut']);
 export type MotionEasing = z.infer<typeof motionEasingSchema>;
+
+export const springSpecSchema = z.object({
+  stiffness: z.number().min(1).max(2000).default(220),
+  damping: z.number().min(0).max(200).default(21),
+  mass: z.number().min(0.05).max(50).default(1),
+  initialVelocity: z.number().min(-50).max(50).optional(),
+});
+export type SpringSpec = z.infer<typeof springSpecSchema>;
+
+export const easingBezierSchema = z.tuple([z.number().min(0).max(1), z.number().min(-2).max(3), z.number().min(0).max(1), z.number().min(-2).max(3)]);
+export type EasingBezier = z.infer<typeof easingBezierSchema>;
 
 export const motionKeyframeSchema = z.object({
   id: z.string().min(1).max(120),
@@ -770,7 +785,8 @@ export const motionKeyframeSchema = z.object({
   channel: motionChannelSchema,
   value: z.number().min(-10000).max(10000),
   easing: motionEasingSchema.default('easeInOut'),
-  bezier: z.tuple([z.number().min(0).max(1), z.number().min(-1).max(2), z.number().min(0).max(1), z.number().min(-1).max(2)]).optional(),
+  bezier: easingBezierSchema.optional(),
+  spring: springSpecSchema.optional(),
 });
 export type MotionKeyframe = z.infer<typeof motionKeyframeSchema>;
 
@@ -841,6 +857,8 @@ export const layerStateSchema = z.object({
   atSec: z.number().min(0).max(30),
   durationSec: z.number().min(0).max(4).default(0.4),
   easing: layerEasingSchema.default('easeOut'),
+  bezier: easingBezierSchema.optional(),
+  spring: springSpecSchema.optional(),
   text: z.string().max(360).optional(),
   customColor: hexColorSchema.optional(),
   scaleMul: z.number().min(0.25).max(3.5).optional(),
@@ -1450,7 +1468,10 @@ export const stageLayerSchema = z.object({
   revealEffect: z.enum(['none', 'thermalDiffusion', 'convergeField']).default('none'),
   revealSeed: z.number().int().min(0).max(999999).default(1),
   // Optional cubic-bezier easing override [x1, y1, x2, y2] for entrances (CSS-style control points).
-  easingBezier: z.tuple([z.number().min(0).max(1), z.number().min(-2).max(3), z.number().min(0).max(1), z.number().min(-2).max(3)]).optional(),
+  easingBezier: easingBezierSchema.optional(),
+  spring: springSpecSchema.optional(),
+  /** Phase 2a: deterministic 2D velocity motion blur (Stage = Export). */
+  motionBlur: z.object({ enabled: z.boolean().default(false), shutterAngleDeg: z.number().min(0).max(360).default(180), samples: z.number().int().min(4).max(16).default(8) }).optional(),
   // Sub-beat state machine (see layerStateSchema). Evaluated in the shared motion evaluator.
   states: z.array(layerStateSchema).max(8).default([]),
   // Musical timing: beats are converted to seconds from doc.audio.bpm during normalization.
@@ -1582,6 +1603,8 @@ export const cameraRigSchema = z.object({
     panYPct: z.number().min(-60).max(60).default(0),
     rotYDeg: z.number().min(-24).max(24).default(0),
     easing: layerEasingSchema.default('easeInOut'),
+    bezier: easingBezierSchema.optional(),
+    spring: springSpecSchema.optional(),
   })).min(2).max(8).optional(),
   // Milestone B (Phase 5 item 5): OneTake C1 spline lookAt + focal companions.
   // Sampled with the same Catmull-Rom progress as `splinePoints` (lookAt) or
@@ -1718,6 +1741,11 @@ export const beatNodeObjectSchema = z.object({
   isHero: z.boolean().default(false),
   morphId: z.string().max(40).optional(),
   transitionOut: transitionPresetSchema.default('blurCrossfade'),
+  /** Phase 2a cross-beat controls: window length, overlap lead-in, easing. Defaults reproduce legacy timing exactly. */
+  transitionDurationSec: z.number().min(0.1).max(2.0).optional(),
+  transitionOverlapSec: z.number().min(0).max(1.5).default(0),
+  transitionEasing: layerEasingSchema.optional(),
+  transitionBezier: easingBezierSchema.optional(),
   childEntrance: layerEntranceSchema.optional(),
   childExit: layerExitSchema.optional(),
   staggerMode: beatStaggerModeSchema.optional(),
@@ -1921,6 +1949,8 @@ export const motionDocSchema = z.object({
   thingDefinitions: z.array(thingDefinitionSchema).max(32).default([]),
   componentDefinitions: z.array(componentDefinitionSchema).max(32).default([]),
   renderMode: renderModeSchema.default('2.5dSpatial'),
+  /** Phase 2a: document-wide 2D velocity motion blur default; per-layer motionBlur overrides. */
+  motionBlur: z.object({ enabled: z.boolean().default(false), shutterAngleDeg: z.number().min(0).max(360).default(180), samples: z.number().int().min(4).max(16).default(8) }).optional(),
   format: z
     .object({
       aspectRatio: aspectRatioSchema.default('9:16'),

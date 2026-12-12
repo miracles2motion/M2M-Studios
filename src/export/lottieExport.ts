@@ -101,6 +101,10 @@ const EASING_BEZIER: Record<MotionEasing, [number, number, number, number]> = {
   overshootSnap: [0.3, 1.4, 0.6, 1],
   elasticBounce: [0.3, 1.6, 0.6, 1],
   hold: [0, 0, 1, 1],
+  expoOut: [0.16, 1, 0.3, 1],
+  expoInOut: [0.87, 0, 0.13, 1],
+  quintOut: [0.22, 1, 0.36, 1],
+  quintInOut: [0.83, 0, 0.17, 1],
 };
 
 function tangentsFor(easing: MotionEasing, bezier?: readonly [number, number, number, number]): { i: { x: number[]; y: number[] }; o: { x: number[]; y: number[] } } {

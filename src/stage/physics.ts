@@ -172,16 +172,29 @@ export function evaluateLayerEasingCurve(
     | 'springBouncy'
     | 'overshootSnap'
     | 'elasticBounce'
+    | 'expoOut'
+    | 'expoInOut'
+    | 'quintOut'
+    | 'quintInOut'
+    | 'hold'
     | undefined,
   tRel: number,
   durationSec = 0.55,
   fallbackSpring = false,
-  bezier?: readonly [number, number, number, number]
+  bezier?: readonly [number, number, number, number],
+  spring?: { stiffness?: number; damping?: number; mass?: number; initialVelocity?: number }
 ): number {
   if (tRel <= 0) return 0;
+  if (easing === 'hold') return tRel >= Math.max(0.1, durationSec) ? 1 : 0;
   const dur = Math.max(0.1, durationSec);
   const u = clamp(tRel / dur, 0, 1);
+  if (spring) return springEval(tRel, spring);
   if (bezier) return cubicBezierEase(bezier, u);
+  // Cinema speed-graph presets (Phase 2a): steep commercial whip-and-glide.
+  if (easing === 'expoOut') return cubicBezierEase([0.16, 1, 0.3, 1], u);
+  if (easing === 'expoInOut') return cubicBezierEase([0.87, 0, 0.13, 1], u);
+  if (easing === 'quintOut') return cubicBezierEase([0.22, 1, 0.36, 1], u);
+  if (easing === 'quintInOut') return cubicBezierEase([0.83, 0, 0.17, 1], u);
   const scaledT = tRel * (0.55 / dur);
 
   switch (easing) {
@@ -215,3 +228,98 @@ export function evaluateLayerEasingCurve(
   }
 }
 
+
+/* ==========================================================================
+   Phase 2a — 2D velocity motion blur (deterministic, Stage = Export)
+   ========================================================================== */
+
+export interface MotionBlurSpec {
+  enabled: boolean;
+  shutterAngleDeg?: number;
+  samples?: number;
+}
+
+export interface LayerPose2D {
+  xPx: number;
+  yPx: number;
+  scale: number;
+  rotDeg: number;
+}
+
+/**
+ * Finite-difference velocity of a pose sampler over one shutter window.
+ * Pure function of the sampler — identical in Stage and Export.
+ */
+export function estimateVelocity2D(
+  poseAt: (t: number) => LayerPose2D,
+  t: number,
+  shutterSec: number,
+): { dxPxPerSec: number; dyPxPerSec: number; dScalePerSec: number; dRotDegPerSec: number } {
+  const h = Math.max(1e-4, shutterSec);
+  const a = poseAt(Math.max(0, t - h / 2));
+  const b = poseAt(t + h / 2);
+  return {
+    dxPxPerSec: (b.xPx - a.xPx) / h,
+    dyPxPerSec: (b.yPx - a.yPx) / h,
+    dScalePerSec: (b.scale - a.scale) / h,
+    dRotDegPerSec: (b.rotDeg - a.rotDeg) / h,
+  };
+}
+
+/**
+ * Ghost offsets for shutter samples: N poses spread across the shutter window
+ * centered on `t`, weighted by a trapezoidal shutter (center-heavy).
+ * Returns [] when blur is disabled or the layer is effectively still.
+ */
+export function motionBlurGhostOffsets(
+  poseAt: (t: number) => LayerPose2D,
+  t: number,
+  spec: MotionBlurSpec | undefined,
+  fps = 30,
+): Array<{ dtSec: number; weight: number }> {
+  if (!spec?.enabled) return [];
+  const angle = clamp(spec.shutterAngleDeg ?? 180, 0, 360);
+  if (angle <= 0) return [];
+  const shutterSec = (angle / 360) * (1 / Math.max(1, fps));
+  const samples = Math.round(clamp(spec.samples ?? 8, 4, 16));
+  const v = estimateVelocity2D(poseAt, t, shutterSec);
+  const speed = Math.hypot(v.dxPxPerSec, v.dyPxPerSec);
+  if (speed < 8 && Math.abs(v.dScalePerSec) < 0.05 && Math.abs(v.dRotDegPerSec) < 2) return [];
+  const out: Array<{ dtSec: number; weight: number }> = [];
+  for (let i = 0; i < samples; i++) {
+    const f = samples === 1 ? 0 : i / (samples - 1) - 0.5;
+    const dtSec = f * shutterSec;
+    const weight = 1 - Math.abs(f) * 1.2;
+    if (weight > 0.05) out.push({ dtSec, weight });
+  }
+  return out;
+}
+
+/**
+ * Directional blur magnitude (px) from a velocity estimate.
+ * Speed → px along the motion direction, capped so text stays legible.
+ * Stage maps this to CSS `filter: blur()`; Export maps it to ctx.filter
+ * with the identical value — same number, both renderers.
+ */
+export function motionBlurAmountPx(
+  spec: MotionBlurSpec | undefined,
+  velocity: { dxPxPerSec: number; dyPxPerSec: number; dScalePerSec: number; dRotDegPerSec: number },
+  capPx = 9,
+): number {
+  if (!spec?.enabled) return 0;
+  const angle = clamp(spec.shutterAngleDeg ?? 180, 0, 360);
+  if (angle <= 0) return 0;
+  const speed = Math.hypot(velocity.dxPxPerSec, velocity.dyPxPerSec);
+  const rotSpeed = Math.abs(velocity.dRotDegPerSec);
+  const raw = (angle / 360) * (speed / 30 + rotSpeed * 0.35);
+  return clamp(raw * 0.45, 0, capPx);
+}
+
+/** Resolve layer spec over document default; undefined when both absent/off. */
+export function resolveMotionBlurSpec(
+  layerSpec: MotionBlurSpec | undefined,
+  docSpec: MotionBlurSpec | undefined,
+): MotionBlurSpec | undefined {
+  if (layerSpec) return layerSpec.enabled ? layerSpec : undefined;
+  return docSpec?.enabled ? docSpec : undefined;
+}

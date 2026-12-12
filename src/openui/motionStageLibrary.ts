@@ -1657,6 +1657,16 @@ function compileOpenUILangToDocUnsafe(opts: {
       bp.transitionOut,
       priorBeat?.transitionOut ?? 'blurCrossfade'
     );
+    // Phase 2a cross-beat controls pass through from the model statement when present.
+    const transitionDurationSec = typeof bp.transitionDurationSec === 'number' ? bp.transitionDurationSec : priorBeat?.transitionDurationSec;
+    const transitionOverlapSec = typeof bp.transitionOverlapSec === 'number' ? bp.transitionOverlapSec : priorBeat?.transitionOverlapSec ?? 0;
+    const transitionEasing = (layerEasingSchema.options as readonly string[]).includes(bp.transitionEasing as string)
+      ? (bp.transitionEasing as (typeof layerEasingSchema.options)[number])
+      : priorBeat?.transitionEasing;
+    const transitionBezier: [number, number, number, number] | undefined =
+      Array.isArray(bp.transitionBezier) && bp.transitionBezier.length === 4 && bp.transitionBezier.every((n) => typeof n === 'number')
+        ? (bp.transitionBezier as [number, number, number, number])
+        : priorBeat?.transitionBezier;
 
     const camEl = isElementNode(bp.camera) ? bp.camera : null;
     const cp = camEl?.props ?? {};
@@ -1731,6 +1741,10 @@ function compileOpenUILangToDocUnsafe(opts: {
       isHero: role === 'hook',
       morphId: typeof bp.morphId === 'string' && bp.morphId.trim() ? bp.morphId : priorBeat?.morphId,
       transitionOut,
+      transitionDurationSec,
+      transitionOverlapSec,
+      transitionEasing,
+      transitionBezier,
       childEntrance: priorBeat?.childEntrance,
       childExit,
       staggerMode,

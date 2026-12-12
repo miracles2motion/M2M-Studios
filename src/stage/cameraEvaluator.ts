@@ -1,5 +1,6 @@
 import type { BeatNode } from '../types/motionDoc';
 import { applyMotionEasing } from './motionEvaluator';
+import { evaluateLayerEasingCurve } from './physics';
 import { hashSeed } from '../ai/designDealers';
 
 /**
@@ -51,7 +52,10 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
         const span = Math.max(0.0001, b.atPct - a.atPct);
         const segRaw = clamp01((raw - a.atPct) / span);
         const segEase = b.easing === 'auto' ? 'easeInOut' : b.easing;
-        const t = applyMotionEasing(segEase as never, segRaw, span * duration);
+        // Phase 2a: per-stop bezier/spring win over the named curve.
+        const t = b.spring || b.bezier
+          ? evaluateLayerEasingCurve(segEase as never, segRaw * span * duration, span * duration, false, b.bezier, b.spring)
+          : applyMotionEasing(segEase as never, segRaw, span * duration);
         return {
           scaleMul: a.zoom + (b.zoom - a.zoom) * t,
           txPct: a.panXPct + (b.panXPct - a.panXPct) * t,
