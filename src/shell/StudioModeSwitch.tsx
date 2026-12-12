@@ -7,13 +7,12 @@ export const STUDIO_MODE_STORAGE_KEY = 'm2m:studio-mode';
 
 export function resolveInitialStudioMode(projectMode?: string | null, projectBeatsBuilt?: number): StudioMode {
   if (projectMode === 'build' || projectMode === 'editor' || projectMode === 'plan') return projectMode;
-  // Fresh/empty project starts in Plan (brief); a project with built beats and no
-  // explicit preference resumes in Build so returning owners land on their film.
-  if ((projectBeatsBuilt ?? 0) > 0) {
-    const stored = readStoredStudioMode();
-    return stored === 'plan' ? 'build' : stored;
-  }
-  return readStoredStudioMode();
+  // Owner rule (v0.10.67): a project with no explicit mode ALWAYS opens in
+  // Plan (chat) — never inherit the last-used global mode. The old global
+  // fallback made every new project open in Build/Editor, which read as
+  // "there is no way back to chat".
+  void projectBeatsBuilt;
+  return 'plan';
 }
 
 export function readStoredStudioMode(): StudioMode {
@@ -35,7 +34,7 @@ const MODES: Array<{ id: StudioMode; label: string; title: string }> = [
 ];
 
 export const StudioModeSwitch: React.FC<{ mode: StudioMode; onChange: (m: StudioMode) => void }> = ({ mode, onChange }) => (
-  <div role="tablist" aria-label="Studio mode" style={{ display: 'inline-flex', gap: '2px', padding: '2px', borderRadius: '999px', border: '1px solid var(--m2m-border-subtle)', background: 'var(--m2m-bg-inset)', flexShrink: 0 }}>
+  <div role="tablist" aria-label="Studio mode" className="m2m-mode-switch" style={{ display: 'inline-flex', gap: '2px', padding: '2px', borderRadius: '999px', border: '1px solid var(--m2m-border-subtle)', background: 'var(--m2m-bg-inset)', flexShrink: 0 }}>
     {MODES.map((m) => {
       const Icon = m.id === 'plan' ? MessageSquareText : m.id === 'build' ? Hammer : SlidersHorizontal;
       const active = mode === m.id;
@@ -43,7 +42,7 @@ export const StudioModeSwitch: React.FC<{ mode: StudioMode; onChange: (m: Studio
         <button key={m.id} type="button" role="tab" aria-selected={active} data-studio-mode={m.id} title={m.title}
           onClick={() => onChange(m.id)}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px', borderRadius: '999px', border: 0, cursor: 'pointer', fontSize: '11px', fontWeight: active ? 700 : 500, color: active ? 'var(--m2m-text-on-accent)' : 'var(--m2m-text-secondary)', background: active ? 'var(--m2m-accent)' : 'transparent' }}>
-          <Icon size={13} /> {m.label}
+          <Icon size={13} /> <span>{m.label}</span>
         </button>
       );
     })}

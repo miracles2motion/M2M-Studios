@@ -926,4 +926,14 @@ button {
   .m2m-build-body { grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
   .m2m-build-body > aside { border-top: 0; border-left: 1px solid var(--m2m-border-subtle); }
 }
-.m2m-plan-studio .m2m-studio-topbar, .m2m-build-studio .m2m-studio-topbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.m2m-plan-studio .m2m-studio-topbar, .m2m-build-studio .m2m-studio-topbar { flex-wrap: wrap; overflow-x: visible; padding: 6px 12px; row-gap: 6px; }
+.m2m-mode-switch { position: sticky; right: 0; z-index: 5; }
+@media (max-width: 720px) {
+  .m2m-studio-topbar { padding: 6px 8px; row-gap: 6px; }
+  .m2m-topbar-hint { display: none !important; }
+  .m2m-mode-switch button { padding: 6px 9px !important; min-height: 32px; }
+}
+@media (max-width: 420px) {
+  .m2m-mode-switch button span { display: none; }
+  .m2m-mode-switch button { padding: 6px 10px !important; }
+}

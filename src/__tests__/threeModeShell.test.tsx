@@ -27,8 +27,10 @@ describe('resolveInitialStudioMode (per-project default)', () => {
     expect(resolveInitialStudioMode('plan', 5)).toBe('plan');
     expect(resolveInitialStudioMode('build', 0)).toBe('build');
   });
-  it('invalid/absent falls back without throwing', () => {
-    expect(['plan','build','editor']).toContain(resolveInitialStudioMode(undefined, 0));
-    expect(['plan','build','editor']).toContain(resolveInitialStudioMode('bogus', 3));
+  it('invalid/absent ALWAYS opens in Plan/chat (owner rule v0.10.67 — new projects never inherit last-used mode)', () => {
+    expect(resolveInitialStudioMode(undefined, 0)).toBe('plan');
+    expect(resolveInitialStudioMode(undefined, 5)).toBe('plan');
+    expect(resolveInitialStudioMode(null, 3)).toBe('plan');
+    expect(resolveInitialStudioMode('bogus', 3)).toBe('plan');
   });
 });

@@ -57,7 +57,7 @@ import { BrandLogo } from './LlmGuideModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 import { InEditorSkillPicker } from '../marketplace/InEditorSkillPicker';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
-import { StudioModeSwitch, readStoredStudioMode, writeStoredStudioMode, resolveInitialStudioMode, type StudioMode } from './StudioModeSwitch';
+import { StudioModeSwitch, writeStoredStudioMode, resolveInitialStudioMode, type StudioMode } from './StudioModeSwitch';
 import { BuildBeatStrip } from './BuildBeatStrip';
 
 const ExportFlightModal = lazy(() =>
@@ -190,7 +190,7 @@ export const StudioEditor: React.FC = () => {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [proMode, setProMode] = useState<boolean>(() => readStoredProMode());
   // Three-mode shell: Plan (default, whole-page chat) / Build (canvas+chat) / Editor (full desk).
-  const [studioMode, setStudioMode] = useState<StudioMode>(() => readStoredStudioMode());
+  const [studioMode, setStudioMode] = useState<StudioMode>('plan'); // new projects always open in Plan/chat
   const changeStudioMode = (m: StudioMode) => {
     setStudioMode(m); writeStoredStudioMode(m); if (m === 'editor') setProMode(true);
     // Persist per project so reopening this film returns to the same mode (store action below).
@@ -431,7 +431,7 @@ export const StudioEditor: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 9px', flexShrink: 0 }} onClick={() => navigate('/projects')} title="Back to Projects Hub"><ArrowLeft size={14} /> Projects</button>
             <BrandLogo alt="M2" style={{ height: '21px' }} />
-            <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Plan — chat &amp; storyboard. Nothing builds until you switch to Build.</span>
+            <span className="m2m-mono m2m-topbar-hint" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Plan — chat &amp; storyboard. Nothing builds until you switch to Build.</span>
           </div>
           <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
         </header>
@@ -448,7 +448,7 @@ export const StudioEditor: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 9px', flexShrink: 0 }} onClick={() => navigate('/projects')} title="Back to Projects Hub"><ArrowLeft size={14} /> Projects</button>
             <BrandLogo alt="M2" style={{ height: '21px' }} />
-            <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Build — canvas + director. Everything incl. export works here; Editor is optional.</span>
+            <span className="m2m-mono m2m-topbar-hint" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Build — canvas + director. Everything incl. export works here; Editor is optional.</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
