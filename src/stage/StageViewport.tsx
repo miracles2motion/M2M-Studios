@@ -679,7 +679,14 @@ export function PassiveStageLayerView({
   const isAdjustment = motionLayer.kind === 'adjustment';
   const adjustmentCss = isAdjustment ? adjustmentCssFilter(motionLayer.adjustment) : undefined;
   const adjustmentGlow = isAdjustment ? clampAdjustmentParams(motionLayer.adjustment).glow : 0;
-  const matteStyle = isAdjustment
+  // Flat layers ignore legacy baked rot3d defaults (schema used to default
+// rot3dX 6 / rot3dY -14 on every layer); only true 3D kinds or an explicit
+// rot3d keyframe may tilt a layer.
+const isTrue3dLayer = motionLayer.kind === 'model3d' || motionLayer.kind === 'rig_anchor' || (motionLayer.motionKeyframes||[]).some((k) => k.channel === 'rot3dX' || k.channel === 'rot3dY' || k.channel === 'rot3dZ');
+const rotXDeg = isTrue3dLayer ? (motionLayer.rot3dX ?? 0) : 0;
+const rotYDeg = isTrue3dLayer ? (motionLayer.rot3dY ?? 0) : 0;
+const rotZDeg = isTrue3dLayer ? (motionLayer.rot3dZ ?? 0) : 0;
+const matteStyle = isAdjustment
     ? undefined
     : matteMaskStyleFor(motionLayer, siblings, doc.format.aspectRatio, doc, palette);
 
@@ -723,7 +730,7 @@ export function PassiveStageLayerView({
         top: `${motionLayer.y + driftDy}%`,
         width: `${motionLayer.widthPct}%`,
         zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06)))),
-        transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${((motionLayer.rot3dX ?? 0)).toFixed(1)}deg) rotateY(${((motionLayer.rot3dY ?? 0)).toFixed(1)}deg) rotateZ(${((motionLayer.rot3dZ ?? 0)).toFixed(1)}deg)`,
+        transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${rotXDeg.toFixed(1)}deg) rotateY(${rotYDeg.toFixed(1)}deg) rotateZ(${rotZDeg.toFixed(1)}deg)`,
         perspective: (motionLayer.perspectivePx ?? 960) + 'px',
         ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${motionLayer.glassmorphic?.cornerRadius ?? 0}px` } : {}),
         opacity: ent.opacity,
@@ -2080,8 +2087,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
     if (!el) return;
     const computeFit = () => {
       const rect = el.getBoundingClientRect();
-      const padX = compact ? 20 : 44;
-      const padY = compact ? 14 : 26;
+      const padX = compact ? 8 : 44;
+      const padY = compact ? 6 : 26;
       const availW = Math.max(140, rect.width - padX);
       const availH = Math.max(140, rect.height - padY);
       const targetRatio = dims.width / dims.height;
@@ -2655,17 +2662,18 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       {/* Top Non-Overlapping Stage Selection & Guides Bar */}
       <div
         style={{
-          minHeight: compact ? '36px' : '40px',
-          padding: compact ? '4px 8px' : '4px 16px',
+          minHeight: compact ? '30px' : '40px',
+          padding: compact ? '2px 8px' : '4px 16px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '6px',
+          flexWrap: compact ? 'nowrap' : 'wrap',
+          gap: compact ? '4px' : '6px',
+          overflow: compact ? 'hidden' : undefined,
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: compact ? 'nowrap' : 'wrap', minWidth: 0, overflow: compact ? 'hidden' : undefined, flexShrink: compact ? 1 : undefined }}>
           {!compact && <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px' }} aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))}><Layers size={14} /></button>}
           <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px', fontSize: '11px', background: vectorMode ? 'var(--m2m-accent-soft)' : 'transparent', border: vectorMode ? '1px solid var(--m2m-border-accent)' : undefined }} aria-pressed={vectorMode} title="Vector Studio — pen, node editing, gradients and boolean path operations" onClick={() => useStudioStore.getState().setVectorMode(!vectorMode)}>Vector Studio</button>
 
@@ -3267,6 +3275,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                   isMotionActive && layer.motionTarget ? layer.motionTarget.dRotDeg * driftCurve : 0;
 
                 const finalScale = isEditing ? 1 : motionLayer.scale * ent.scaleMul * driftScale;
+const interactiveIsTrue3d = motionLayer.kind === 'model3d' || motionLayer.kind === 'rig_anchor' || (motionLayer.motionKeyframes||[]).some((k) => k.channel === 'rot3dX' || k.channel === 'rot3dY' || k.channel === 'rot3dZ');
+const interactiveRotXDeg = interactiveIsTrue3d ? (motionLayer.rot3dX ?? 0) : 0;
+const interactiveRotYDeg = interactiveIsTrue3d ? (motionLayer.rot3dY ?? 0) : 0;
+const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                 const finalRot = isEditing ? 0 : motionLayer.rotationDeg + driftRot + ent.rotAddDeg;
 
                 // Counter-scale handle sizes so handles stay crisp regardless of layer.scale!
@@ -3393,7 +3405,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
                       transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(
                         1
-                      )}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${((motionLayer.rot3dX ?? 0)).toFixed(1)}deg) rotateY(${((motionLayer.rot3dY ?? 0)).toFixed(1)}deg) rotateZ(${((motionLayer.rot3dZ ?? 0)).toFixed(1)}deg)`,
+                      )}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${interactiveRotXDeg.toFixed(1)}deg) rotateY(${interactiveRotYDeg.toFixed(1)}deg) rotateZ(${interactiveRotZDeg.toFixed(1)}deg)`,
                       perspective: (motionLayer.perspectivePx ?? 960) + 'px',
                       ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${motionLayer.glassmorphic?.cornerRadius ?? 0}px` } : {}),
                       opacity: ent.opacity,

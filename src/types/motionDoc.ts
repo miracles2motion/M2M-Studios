@@ -1401,8 +1401,8 @@ export const stageLayerSchema = z.object({
   asset: z.string().max(200).optional().catch(undefined),
   params: z.record(z.string(), z.unknown()).optional().catch(undefined),
   material3d: material3dPresetSchema.default('pixarSoftClay'),
-  rot3dX: z.number().min(-180).max(180).default(6),
-  rot3dY: z.number().min(-180).max(180).default(-14),
+  rot3dX: z.number().min(-180).max(180).default(0),
+  rot3dY: z.number().min(-180).max(180).default(0),
   // Phase 2b 2.5D channels (single definitions; keyframeable):
   rot3dZ: z.number().min(-180).max(180).default(0),
   zDepth: z.number().min(-240).max(240).default(0),

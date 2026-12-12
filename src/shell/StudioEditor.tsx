@@ -459,7 +459,7 @@ export const StudioEditor: React.FC = () => {
           </div>
         </header>
         <div className="m2m-build-body" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0,1.35fr) minmax(300px,0.65fr)', gap: '1px', background: 'var(--m2m-bg-cinema)' }}>
-          <main style={{ position: 'relative', minWidth: 0, minHeight: 0, overflow: 'hidden' }}><StageViewport /></main>
+          <main style={{ position: 'relative', minWidth: 0, minHeight: 0, overflow: 'hidden' }}><StageViewport compact={viewportMode === 'mobilePortrait' || viewportMode === 'compactLandscape'} /></main>
           <aside style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--m2m-bg-panel)' }}><AgentRailPanel /></aside>
         </div>
         <BuildBeatStrip />
