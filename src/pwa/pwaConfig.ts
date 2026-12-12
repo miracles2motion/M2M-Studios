@@ -133,6 +133,9 @@ export interface PwaOptions {
     navigateFallbackDenylist: string[];
     maximumFileSizeToCacheInBytes: number;
     runtimeCaching: PwaRuntimeCacheRule[];
+    /** Phase 0 fix: without these the new SW waits forever and phones never update. */
+    skipWaiting: boolean;
+    clientsClaim: boolean;
   };
   includeAssets: string[];
 }
@@ -148,6 +151,8 @@ export const pwaOptions: PwaOptions = {
     navigateFallbackDenylist: pwaNavigateFallbackDenylist,
     maximumFileSizeToCacheInBytes: PWA_MAX_PRECACHE_BYTES,
     runtimeCaching: pwaRuntimeCacheRules,
+    skipWaiting: true,
+    clientsClaim: true,
   },
   includeAssets: ['favicon.png', 'robots.txt', 'sitemap.xml'],
 };

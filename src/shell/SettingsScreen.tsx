@@ -32,6 +32,7 @@ import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { HexColorField } from './HexColorField';
 import { BrandLogo } from './LlmGuideModal';
 import { ByokSettingsPanel } from './ProviderSettingsModal';
+import { AppUpdatePanel } from './AppUpdatePanel';
 
 export function formatTrashCountdown(trashedAt?: number | null, nowMs = Date.now()): string {
   if (!trashedAt) return `${PROJECT_TRASH_RETENTION_DAYS}d left`;
@@ -587,7 +588,10 @@ export const SettingsScreen: React.FC = () => {
           gap: '22px',
         }}
       >
-        {/* 1. WORKSPACE, APPEARANCE & BACKUP (First section on Settings) */}
+        {/* 0. APP UPDATE (first item — how an installed PWA pulls a new release) */}
+        {(activeTab === 'all' || activeTab === 'workspace') && <AppUpdatePanel />}
+
+        {/* 1. WORKSPACE, APPEARANCE & BACKUP */}
         {(activeTab === 'all' || activeTab === 'workspace') && (
           <section
             aria-label="Workspace Preferences"

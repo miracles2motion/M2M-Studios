@@ -24,7 +24,22 @@ import './design/shell.css';
 // project state stays local-first (IndexedDB) regardless.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void import('virtual:pwa-register').then(({ registerSW }) => {
-    registerSW({ immediate: true });
+    registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        // autoUpdate + skipWaiting: the new worker activates itself; the
+        // controllerchange handler below reloads into the fresh shell.
+      },
+      onOfflineReady() {},
+    });
+  });
+  // Phase 0: reload once when a new SW takes control, and re-check hourly /
+  // on focus so an installed PWA never sits on a stale build.
+  void import('./pwa/updateCheck').then(({ reloadOnControllerChange, scheduleUpdateChecks }) => {
+    reloadOnControllerChange();
+    scheduleUpdateChecks(() => {
+      window.setTimeout(() => window.location.reload(), 1500);
+    });
   });
 }
 

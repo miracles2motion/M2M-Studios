@@ -94,6 +94,8 @@ export default defineConfig({
       injectRegister: pwaOptions.injectRegister,
       manifest: { ...pwaOptions.manifest },
       workbox: {
+        skipWaiting: pwaOptions.workbox.skipWaiting,
+        clientsClaim: pwaOptions.workbox.clientsClaim,
         // Build assets are precached by default (generateSW).
         navigateFallback: pwaOptions.workbox.navigateFallback,
         navigateFallbackDenylist: pwaOptions.workbox.navigateFallbackDenylist.map(

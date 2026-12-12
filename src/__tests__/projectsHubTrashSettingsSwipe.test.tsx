@@ -44,7 +44,7 @@ describe('ProjectsHub Redesign: Clean Header, FAB, Swipeable Tabs, Settings Scre
     expect(screen.getByRole('menuitem', { name: /\+ New Motion Film/i })).toBeTruthy();
   });
 
-  it('2. navigates to /settings with Workspace & Appearance first, followed by My Brand Kit, BYOK AI Vault, and Trash', async () => {
+  it('2. navigates to /settings with App Update first, followed by Workspace & Appearance, My Brand Kit, BYOK AI Vault, and Trash', async () => {
     renderHubWithSettings('/projects');
 
     fireEvent.click(screen.getByLabelText('Open Studio Settings'));
@@ -57,10 +57,11 @@ describe('ProjectsHub Redesign: Clean Header, FAB, Swipeable Tabs, Settings Scre
     const headings = within(mainEl)
       .getAllByRole('heading', { level: 2 })
       .map((h) => h.textContent?.trim() ?? '');
-    expect(headings[0]).toBe('Workspace & Appearance');
-    expect(headings[1]).toBe('My Brand Kit');
-    expect(headings[2]).toBe('Multi-Provider BYOK Vault');
-    expect(headings[3]).toMatch(/^Trash/);
+    expect(headings[0]).toBe('App Update');
+    expect(headings[1]).toBe('Workspace & Appearance');
+    expect(headings[2]).toBe('My Brand Kit');
+    expect(headings[3]).toBe('Multi-Provider BYOK Vault');
+    expect(headings[4]).toMatch(/^Trash/);
   });
 
   it('3. switches between Your Projects (x) and Templates with independent scroll containers via clicks & touch swipes', async () => {
