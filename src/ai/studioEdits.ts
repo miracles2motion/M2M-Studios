@@ -404,6 +404,18 @@ export function normalizeProjectPatchDialect(value: unknown, notes?: string[]): 
     const requested = patch.audio.bpm;
     patch.audio = { ...patch.audio, bpm: BPM_CHOICES.reduce((best, candidate) => (Math.abs(candidate - requested) < Math.abs(best - requested) ? candidate : best), BPM_CHOICES[0]) };
   }
+  // Mood-name-in-family-slot heal (flight replay export (8) attempt 1): models
+  // emit background.family="obsidianInk" (a stageMood) and the whole batch died
+  // on the enum. Map moods to their curated [family, preset] ground instead.
+  const MOOD_GROUND_HEAL: Record<string, [string, string]> = { warmPaper: ['materialStock', 'warmPaperClassic'], alabasterGrid: ['grid', 'swissHairlineGrid'], editorialIvory: ['grid', 'dotMatrixMargin'], mineralSlate: ['grid', 'crosshairLedger'], midnightNavy: ['shader', 'volumetricGodRays'], obsidianInk: ['shader', 'lineEngraving'], emeraldNocturne: ['shader', 'auroraCurtains'], espressoVelvet: ['materialStock', 'wovenBookcloth'], studioCyclorama: ['grid', 'concentricArcs'], studioCycloramaWhite: ['grid', 'concentricArcs'], studioCycloramaDark: ['shader', 'halftoneScreen'], brandWash: ['shader', 'silkFolds'], cyberViolet: ['shader', 'auroraCurtains'], crimsonNoir: ['shader', 'halftoneScreen'] };
+  const healBg = (bg: Record<string, any>) => {
+    const fam = typeof bg.family === 'string' ? bg.family : '';
+    const ground = MOOD_GROUND_HEAL[fam];
+    if (ground) { bg.family = ground[0]; if (typeof bg.preset !== 'string' || MOOD_GROUND_HEAL[bg.preset]) bg.preset = ground[1]; if (typeof bg.stageMood !== 'string') bg.stageMood = fam; notes?.push(`background.family "${fam}" is a stage mood, not a ground family — mapped to ${ground[0]}/${ground[1]}.`); }
+    return bg;
+  };
+  if (isPlainObject(patch.background)) patch.background = healBg({ ...patch.background });
+  if (isPlainObject(patch.beatBackground)) patch.beatBackground = healBg({ ...patch.beatBackground });
   if (isPlainObject(patch.audio) && typeof patch.audio.musicBed === 'string') {
     const healed = healMusicBed(patch.audio.musicBed);
     if (!healed.known) notes?.push(musicBedNote(patch.audio.musicBed, healed.value));

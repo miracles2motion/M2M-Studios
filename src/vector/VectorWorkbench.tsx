@@ -42,6 +42,7 @@ export function VectorToolbar() {
     .filter((l) => state.selectedLayerIds.includes(l.id) && l.kind === 'vector' && !l.locked)
     .map((l) => l.id);
   const booleanReady = booleanIds.length >= 2;
+  if (!state.vectorMode) return null;
   return (
     <div className="m2m-vector-toolbar" aria-label="Vector tools">
       <button

@@ -2667,6 +2667,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       >
         <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
           {!compact && <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px' }} aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))}><Layers size={14} /></button>}
+          <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px', fontSize: '11px', background: vectorMode ? 'var(--m2m-accent-soft)' : 'transparent', border: vectorMode ? '1px solid var(--m2m-border-accent)' : undefined }} aria-pressed={vectorMode} title="Vector Studio — pen, node editing, gradients and boolean path operations" onClick={() => useStudioStore.getState().setVectorMode(!vectorMode)}>Vector Studio</button>
 
           {!compact && (
             <span className="m2m-badge">
