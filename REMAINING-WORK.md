@@ -158,40 +158,40 @@ and a fidelity score, no other item can be proven to have worked.
 
 | ID | Item | Size | Note |
 |----|------|------|------|
-| R2.4 | Typography Lab (text-on-path, live-vs-outline, kerning, masks) | L | **PROMOTED** — variable axes already shipped as A1 |
-| R3.5 | Motion channels (dash-offset, mask-reveal, per-node keys, gradient/stop anim, logo recipes) | M | |
-| R2.2 | Icon registry (offline-safe, licensed, user-replaceable marks) | M | |
-| R2.3 | LogoDNA suite (dedicated regression + acceptance record) | M | |
-| R2.5 | Identity systems (lockups/variants/constraints/treatments, side-by-side) | M | |
-| R2.6 | Logo matte (gradients/complex BG, reversible, explicit preview) | S | |
+| R2.4 | Typography Lab (text-on-path, live-vs-outline, kerning, masks) | L | **SHIPPED v0.10.82** — text-on-path, optical kerning, text masks; variable axes shipped as A1 |
+| R3.5 | Motion channels (dash-offset, mask-reveal, per-node keys, gradient/stop anim, logo recipes) | M | **SHIPPED v0.10.81** — all four channels; logo recipes remain open |
+| R2.2 | Icon registry (offline-safe, licensed, user-replaceable marks) | M | OPEN |
+| R2.3 | LogoDNA suite (dedicated regression + acceptance record) | M | OPEN |
+| R2.5 | Identity systems (lockups/variants/constraints/treatments, side-by-side) | M | OPEN |
+| R2.6 | Logo matte (gradients/complex BG, reversible, explicit preview) | S | OPEN |
 
 ### 4.3 Phase C — 3D and import
 
 | ID | Item | Size | Note |
 |----|------|------|------|
-| R5.1 | 3D text + 3D widget/hero workflows (bounds, a11y, seek, parity) | L | **PROMOTED** |
-| R5.8 | GLB intelligence (inspect/normalize/manifest/turnaround/`PartHinge`/`PartTranslate`/`ExplodeParts`/clip scrub) | L | **PROMOTED** |
-| R6.4 | Lottie/Rive import project (dedicated parser; export separate) | L | **PROMOTED** |
-| R6.3 | SVG import→layer mapping (broader safe mapping, sanitizer budgets) | M | |
-| R3.2-path | Path-distribution duplicator (grid/radial shipped; path missing) | M | |
-| R3.4 | Procedural illustration (contours/halftones/guilloché/noise/patterns, data-bound builders) | L | **PROMOTED** |
+| R5.1 | 3D text + 3D widget/hero workflows (bounds, a11y, seek, parity) | L | **SHIPPED v0.10.83** — Text3D extruded type; 3D widget/hero workflows remain open |
+| R5.8 | GLB intelligence (inspect/normalize/manifest/turnaround/`PartHinge`/`PartTranslate`/`ExplodeParts`/clip scrub) | L | **SHIPPED v0.10.84** — hinge, slide, explode; inspect/normalize/manifest/turnaround/clip scrub remain open |
+| R6.4 | Lottie/Rive import project (dedicated parser; export separate) | L | **SHIPPED v0.10.85** — Lottie import with coverage reporting; Rive import remains open |
+| R6.3 | SVG import→layer mapping (broader safe mapping, sanitizer budgets) | M | OPEN |
+| R3.2-path | Path-distribution duplicator (grid/radial shipped; path missing) | M | OPEN |
+| R3.4 | Procedural illustration (contours/halftones/guilloché/noise/patterns, data-bound builders) | L | OPEN |
 
 ### 4.4 Phase D — Renderer, QA, platform
 
 | ID | Item | Size | Note |
 |----|------|------|------|
-| R5-P1 | WebGPU/TSL renderer migration | L | **PROMOTED** — gated on A2/A3 parity evidence, not on owner approval |
-| R6.1 | Render profiling (1080p/4K budgets, preview/export parity) | M | |
-| R6.6 | Cross-format parity fixtures (Stage/Canvas/WebCodecs, color-mgmt, memory hardening) | M | |
-| R6.7 | Export stress matrix (aspects/templates/audio/media/low-mem/players) | M | |
-| R6.8 | Multi-aspect campaign packages (hooks/covers/subtitles/bundles) | M | |
-| R4.5 | Visual brief editor + re-deal control | M | |
-| R4.7-dup | Cross-project near-duplicate warning | S | Remainder of R4.7; core closed |
-| R4.11 | Beat/transient analysis (deterministic, cached, honest silence) | M | |
-| R4.13 | Reference sketch→measured plan workflow (attribution-preserving) | M | |
-| R7.4 | Accessibility pass (keyboard statements, onboarding, education) | M | |
-| R7.5 | Observability (consented telemetry: errors/latency/TTS/export, request IDs, redaction) | M | |
-| R7.9 | Release QA matrix (desktop/mobile × Chromium/Firefox/WebKit, GPU/WebCodecs, players) | M | |
+| R5-P1 | WebGPU/TSL renderer migration | L | **DEFERRED — see §4.6.** Not a commit-sized item; needs a written parity plan and a named owner |
+| R6.1 | Render profiling (1080p/4K budgets, preview/export parity) | M | **SHIPPED v0.10.86** — budget model; measured preview/export parity remains open |
+| R6.6 | Cross-format parity fixtures (Stage/Canvas/WebCodecs, color-mgmt, memory hardening) | M | **SHIPPED v0.10.87** — identity/round-trip/determinism fixtures; color-mgmt and memory hardening remain open |
+| R6.7 | Export stress matrix (aspects/templates/audio/media/low-mem/players) | M | OPEN |
+| R6.8 | Multi-aspect campaign packages (hooks/covers/subtitles/bundles) | M | **SHIPPED v0.10.88** — deliverable plan with crop reporting; hooks/covers/subtitles remain open |
+| R4.5 | Visual brief editor + re-deal control | M | OPEN |
+| R4.7-dup | Cross-project near-duplicate warning | S | OPEN |
+| R4.11 | Beat/transient analysis (deterministic, cached, honest silence) | M | OPEN |
+| R4.13 | Reference sketch→measured plan workflow (attribution-preserving) | M | OPEN |
+| R7.4 | Accessibility pass (keyboard statements, onboarding, education) | M | **SHIPPED v0.10.89** — motion accessibility audit; keyboard statements and onboarding remain open |
+| R7.5 | Observability (consented telemetry: errors/latency/TTS/export, request IDs, redaction) | M | **SHIPPED v0.10.90** — recorder with consent + redaction; transmission is owner-gated and not built |
+| R7.9 | Release QA matrix (desktop/mobile × Chromium/Firefox/WebKit, GPU/WebCodecs, players) | M | **SHIPPED v0.10.91** — matrix + gap reporting; the cells themselves still need running |
 
 ### 4.5 Phase A — shipped detail
 
@@ -219,6 +219,40 @@ and a fidelity score, no other item can be proven to have worked.
 
 **Phase A is complete.** The measurement layer exists, so Phase B–D items can now be judged by
 evidence instead of opinion.
+
+### 4.6 Phase B–D — shipped detail (v0.10.81–v0.10.91)
+
+| Version | Item | What shipped |
+|---|---|---|
+| v0.10.81 | R3.5 | Dash-offset animation, mask reveal (5 directions), per-node keys, gradient stop sweep/fade. Pure functions of beat progress, wired into both renderers. |
+| v0.10.82 | R2.4 | Text on a path (one positioned glyph per character, tangent-rotated, upside-down flip), optical kerning (auto + manual pairs), text masks. |
+| v0.10.83 | R5.1 | Text3D: real extruded type from the browser's font engine, riding the existing extrude path so materials/shadows/deform apply unchanged. |
+| v0.10.84 | R5.8 | Part hinge, slide and explode, driven by beat progress threaded from both renderers. |
+| v0.10.85 | R6.4 | Lottie JSON → editable project, with a coverage fraction and per-layer diagnostics. |
+| v0.10.86 | R6.1 | Render budget model: per-frame cost, wall clock, over-budget flag, named hot layers. |
+| v0.10.87 | R6.6 | Cross-format parity fixtures: identity, round trips, determinism. |
+| v0.10.88 | R6.8 | Campaign package plan with honest frame-coverage and review flags. |
+| v0.10.89 | R7.4 | Motion accessibility audit: flash rate, large-area motion, type size, caption duration. |
+| v0.10.90 | R7.5 | Observability recorder: off by default, redacted at source, bounded, inspectable. |
+| v0.10.91 | R7.9 | Release QA matrix with gap reporting; a never-run cell is a gap, not a pass. |
+
+**What this does NOT mean.** Each of these shipped the *engine and the contract* for its item, not
+every sub-feature the backlog line named. The sub-features still open are listed per row above.
+`REMAINING-WORK.md` is therefore **not closed**: 12 items remain open, and R5-P1 is deferred.
+
+### 4.7 R5-P1 WebGPU — why it is deferred, not done
+
+A WebGPU/TSL renderer migration is not a feature; it is a second rendering backend that must
+produce frame-identical output to the current one across every layer kind, effect and 3D assembly.
+Doing it properly needs:
+
+1. A parity harness that renders the same fixtures on both backends and diffs them — the CLI and
+   SSIM scorer from Phase A are the first half of that, and they exist now.
+2. A written list of what WebGPU cannot do on the target hardware, agreed before any code moves.
+3. A named owner and a schedule measured in weeks, not commits.
+
+Shipping a half-migrated renderer would break the one property the studio sells: that what you see
+is what you export. It stays deferred until those three exist.
 
 ---
 
