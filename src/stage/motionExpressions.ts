@@ -332,6 +332,14 @@ function evalFollow(
   return typeof resolved === 'number' && Number.isFinite(resolved) ? resolved : ctx.baseValue;
 }
 
+export function evalNoise1D(ctx: MotionExpressionContext, x: number, seedArg?: number): number {
+  const seed = typeof seedArg === 'number' && Number.isFinite(seedArg) ? Math.round(seedArg) : hashStringSeed(ctx.channel);
+  const i = Math.floor(x); const f = x - i;
+  const p0 = hash1D(i - 1, seed), p1 = hash1D(i, seed), p2 = hash1D(i + 1, seed), p3 = hash1D(i + 2, seed);
+  const f2 = f * f, f3 = f2 * f;
+  return clamp(0.5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f2 + (-p0 + 3 * p1 - 3 * p2 + p3) * f3), -1, 1);
+}
+
 function evalTracker(ctx: MotionExpressionContext, trackerId: string): number {
   if (!trackerId || !ctx.beat?.valueTrackers?.length) return ctx.baseValue;
   const found = ctx.beat.valueTrackers.find((t) => t.id === trackerId);
@@ -630,6 +638,24 @@ class ExpressionParser {
         const trackerId = strArg(0);
         if (!trackerId) return this.ctx.baseValue;
         return evalTracker(this.ctx, trackerId);
+      }
+      case 'signal': {
+        const id = strArg(0); if (!id) return this.ctx.baseValue;
+        return evalTracker(this.ctx, id);
+      }
+      case 'lerp2':
+        return lerp(numArg(0, 0)!, numArg(1, 0)!, clamp(numArg(2, 0)!, 0, 1));
+      case 'mapRange': {
+        const v = numArg(0, 0)!, a0 = numArg(1, 0)!, a1 = numArg(2, 1)!, b0 = numArg(3, 0)!, b1 = numArg(4, 1)!;
+        if (Math.abs(a1 - a0) < 1e-9) return b0;
+        return b0 + ((v - a0) / (a1 - a0)) * (b1 - b0);
+      }
+      case 'noise1d':
+        return evalNoise1D(this.ctx, numArg(0, this.ctx.timeSec)!, numArg(1));
+      case 'pulse': {
+        const t = numArg(0, this.ctx.timeSec)!, c = numArg(1, 0)!, w = Math.max(1e-6, numArg(2, 0.25)!);
+        const d = Math.max(0, 1 - Math.abs(t - c) / w);
+        return d * d;
       }
       case 'sin':
         return Math.sin(numArg(0, 0)!);

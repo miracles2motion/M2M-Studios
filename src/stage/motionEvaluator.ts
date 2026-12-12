@@ -2,7 +2,7 @@ import { audioReactiveScale } from '../audio/audioEnvelope';
 import svgpath from 'svgpath';
 import type { BeatNode, LayerState, MotionChannel, MotionEasing, StageLayer } from '../types/motionDoc';
 import { evaluateLayerTimeRemap, evaluateMotionExpression, evaluateRovingPosition } from './motionExpressions';
-import { clamp, evaluateLayerEasingCurve, evaluatePhysics2D, lerp } from './physics';
+import { clamp, evaluateLayerEasingCurve, evaluatePhysics2D, lerp, seededScatterPoint } from './physics';
 import { connectorPoseFor, cursorPoseAt } from './primitives';
 
 /**
@@ -452,6 +452,27 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
     out.rotationDeg = clamp(out.rotationDeg + pose.vxPctPerSec * 0.05, -180, 180);
   }
 
+  // Phase 4: seeded generative placement (deterministic; applied before constraints/physics clamp).
+  if (layer.generative) {
+    const g = layer.generative;
+    if (g.mode === 'grid') {
+      const cols = Math.max(1, g.gridCols ?? 4);
+      const col = g.instanceIndex % cols, row = Math.floor(g.instanceIndex / cols);
+      out.x += (col - (cols - 1) / 2) * Math.max(1, g.spreadPct / Math.max(1, cols));
+      out.y += (row - Math.floor(g.instanceIndex / cols) + (row % 1)) * 0 + row * Math.max(1, g.spreadPct / Math.max(1, cols)) * 0.75;
+    } else if (g.mode === 'ring') {
+      const pt = seededScatterPoint(g.seed, g.instanceIndex, g.spreadPct);
+      const ang = (g.instanceIndex / 24) * Math.PI * 2;
+      out.x += Math.cos(ang) * g.spreadPct; out.y += Math.sin(ang) * g.spreadPct;
+      out.rotationDeg = clamp(out.rotationDeg + pt.angleDeg * 0, -180, 180);
+    } else {
+      const pt = seededScatterPoint(g.seed, g.instanceIndex, g.spreadPct);
+      out.x += pt.xPct; out.y += pt.yPct;
+      out.rotationDeg = clamp(out.rotationDeg + pt.angleDeg * 0.25, -180, 180);
+      out.scale = clamp(out.scale * pt.scale, 0.25, 3.5);
+    }
+  }
+
   const constraints = layer.motionConstraints;
   if (constraints) {
     if (constraints.minX !== undefined) out.x = Math.max(constraints.minX, out.x);
@@ -461,8 +482,8 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
     if (constraints.minScale !== undefined) out.scale = Math.max(constraints.minScale, out.scale);
     if (constraints.maxScale !== undefined) out.scale = Math.min(constraints.maxScale, out.scale);
   }
-  out.x = clamp(out.x, -30, 130);
-  out.y = clamp(out.y, -30, 130);
+  out.x = clamp(out.x, -500, 600);
+  out.y = clamp(out.y, -500, 600);
 
   if (layer.pathMorph && layer.vectorPathData) {
     const keyed = sampleMotionChannel(layer, 'morphProgress', time);

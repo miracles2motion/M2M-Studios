@@ -353,3 +353,18 @@ export function evaluatePhysics2D(start: { xPct: number; yPct: number }, cfg: Ph
   if (steps === 0 && cfg.collideFloor && y >= cfg.floorYPct && Math.abs(vy) < cfg.settleEpsilonPctPerSec) settled = true;
   return { xPct: x, yPct: y, vxPctPerSec: vx, vyPctPerSec: vy, settled };
 }
+
+
+/** Phase 4: seeded generative scatter (pure/deterministic — same seed+index = same point everywhere). */
+export function seededScatterPoint(seed: number, index: number, spreadPct: number): { xPct: number; yPct: number; angleDeg: number; scale: number } {
+  const h1 = hashSeeded(seed, index * 3 + 1), h2 = hashSeeded(seed, index * 3 + 2), h3 = hashSeeded(seed, index * 3 + 3), h4 = hashSeeded(seed, index * 3 + 4);
+  const ang = h1 * Math.PI * 2;
+  const rad = Math.sqrt(Math.abs(h2)) * spreadPct;
+  return { xPct: Math.cos(ang) * rad, yPct: Math.sin(ang) * rad, angleDeg: h3 * 180, scale: 0.5 + Math.abs(h4) * 0.9 };
+}
+function hashSeeded(seed: number, n: number): number {
+  let h = (Math.imul(n | 0, 374761393) + Math.imul(seed | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) | 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 2147483647.5 - 1;
+}

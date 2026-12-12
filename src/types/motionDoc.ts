@@ -1204,6 +1204,14 @@ export const stageLayerSchema = z.object({
   lineHeightOverride: z.number().min(0.8).max(2.5).optional(),
   fontStyleOverride: z.enum(['normal', 'italic']).optional(),
   textCaseOverride: z.enum(['none', 'uppercase', 'lowercase', 'capitalize']).optional(),
+  // Phase 4 seeded generative system: deterministic scatter offsets applied in the evaluator.
+  generative: z.object({
+    seed: z.number().int().min(0).max(999999).default(1),
+    instanceIndex: z.number().int().min(0).max(512).default(0),
+    spreadPct: z.number().min(0).max(120).default(12),
+    mode: z.enum(['scatter', 'ring', 'grid']).default('scatter'),
+    gridCols: z.number().int().min(1).max(32).default(4),
+  }).optional(),
   // Phase 2c deterministic 2D physics (analytic semi-implicit integration; same code both renderers):
   physics2d: z.object({
     gravityPctPerSec2: z.number().min(-300).max(300).default(60),
