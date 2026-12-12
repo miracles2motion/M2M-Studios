@@ -1,5 +1,6 @@
 import { creativeBriefSchema, type CreativeBrief, type MotionDoc } from '../types/motionDoc';
 import { CREATIVE_SKILLS, hashSeed, packForBrief, skillForKind, type CreativeSkillPack } from './designDealers';
+import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { lintCopy } from './copyLint';
 
 /**
@@ -64,8 +65,24 @@ function buildBrief(doc: MotionDoc, pack: CreativeSkillPack, seed: number, state
 /** A new brief on the general pack. The subject and visual plan stay empty until the model states them. */
 export function draftCreativeBrief(doc: MotionDoc, ownerText = '', entropy = ''): CreativeBrief {
   const subjectText = `${doc.title} ${ownerText} ${doc.beats.map((beat) => beat.headline ?? '').join(' ')}`;
-  const seed = hashSeed(`${doc.title}:general:${entropy}`) % 100000;
-  return buildBrief(doc, skillForKind('general'), seed, { subject: '', visualThesis: '' }, subjectText);
+  // H5: the chosen taste skill seeds the brief — its pack (matched deterministically)
+  // and a visual-thesis seed from its tagline — instead of always starting on general-craft.
+  const tasteSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
+  let pack = skillForKind('general');
+  let thesisSeed = '';
+  if (tasteSkill) {
+    const byId = CREATIVE_SKILLS.find((p) => p.id === tasteSkill.id);
+    if (byId) pack = byId;
+    else {
+      const hay = `${tasteSkill.id} ${tasteSkill.name} ${(tasteSkill.keywords ?? []).join(' ')}`.toLowerCase();
+      const scored = CREATIVE_SKILLS.map((p) => ({ p, score: p.kinds.filter((k) => hay.includes(k)).length + (hay.includes(p.id.split('-')[0]) ? 1 : 0) }))
+        .sort((a, b) => b.score - a.score);
+      if (scored[0] && scored[0].score > 0) pack = scored[0].p;
+    }
+    thesisSeed = tasteSkill.tagline ? `Skill direction (${tasteSkill.name}): ${tasteSkill.tagline}` : '';
+  }
+  const seed = hashSeed(`${doc.title}:${pack.id}:${entropy}`) % 100000;
+  return buildBrief(doc, pack, seed, { subject: '', visualThesis: thesisSeed }, subjectText);
 }
 
 /**

@@ -532,7 +532,17 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         Object.assign(beat, mergeProperties(beat, patch));
         // Models commonly attach a beat's full layer list to patchBeat; upsert those layers by persistent ID.
         if (upsertLayers) for (const rawLayer of upsertLayers) {
-          const layer = decodeCanonicalLayer(rawLayer, base);
+          let layer: StageLayer;
+          try {
+            layer = decodeCanonicalLayer(rawLayer, base);
+          } catch (err) {
+            // H7 per-layer salvage: one unfixable layer must not reject the whole beat.
+            // Strictness kept for enums/structure (decode already healed near-miss numerics);
+            // the drop is disclosed in notes so nothing vanishes silently.
+            const lid = isPlainObject(rawLayer) && typeof rawLayer.id === 'string' ? rawLayer.id : '(unknown id)';
+            notes?.push(`Dropped invalid layer "${lid}" in beat ${beat.id} (${err instanceof Error ? err.message : 'invalid layer'}). The rest of the beat was kept — re-send this layer corrected if it is still wanted.`);
+            continue;
+          }
           const index = beat.layers.findIndex((item) => item.id === layer.id);
           if (index >= 0) beat.layers[index] = layer; else beat.layers.push(layer);
         }

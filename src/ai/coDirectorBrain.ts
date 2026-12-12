@@ -436,6 +436,7 @@ export function buildCoDirectorCacheBlocks(opts: { project: ProjectRecord; selec
     parseRequestedBeatCount(userPrompt, project.doc.beats.length) ? `Expected final beat count: ${parseRequestedBeatCount(userPrompt, project.doc.beats.length)}. Complete every referenced beat; do not report partial content as fulfilled.` : '',
     buildFailureDigest(project.aiFlightLog),
     isContinueRequest(userPrompt) ? (() => { const target = resumeTarget(ensureIntentLedger(project.intentLedger), project.doc); return target ? `RESUME PROTOCOL: the owner said "continue". Resume beat "${target.beatName}" (${target.beatId}, status ${target.status}) — the first unfinished beat. Do not restart finished beats; if everything is done, say so and ask what to change.` : 'RESUME PROTOCOL: the owner said "continue" but every beat is done or owner-approved. Do not rebuild anything; summarize status and ask what to change.'; })() : '',
+    formatCommittedBeatsSummary(project.doc),
     buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: buildSceneAwarenessSnapshot(project.doc, selectedBeatId, selectedLayerId, userPrompt, project.assetLibrary), lockedSummary: [], withGoldExamples: true }),
     /\b(storyboard|plan|blueprint)\b/i.test(userPrompt) ? buildStoryboardSystemPrompt({ aspectRatio: project.doc.format.aspectRatio, renderMode: project.doc.renderMode }) : '',
     /\b(style|direction|vibe|option|mood|clarify|choose)\b/i.test(userPrompt)

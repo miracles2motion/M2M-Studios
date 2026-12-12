@@ -2532,10 +2532,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const ledger = ensureIntentLedger(proj.intentLedger);
     const beats = [...ledger.beats];
     for (const beatId of changedBeatIds) {
+      // H10: attribute per beat — a shared commit summary ("Plan beat 5: …")
+      // stamped on every changed beat made beats 3/4/5 all read "Plan beat 5".
+      const docBeat = proj.doc.beats.find((b) => b.id === beatId);
+      const beatNote = docBeat ? `${docBeat.displayName || docBeat.role}: ${docBeat.layers.length} layer(s) committed (${note.slice(0, 160)})` : note;
       const idx = beats.findIndex((entry) => entry.beatId === beatId);
       if (idx >= 0) {
-        if (beats[idx].status !== 'owner-approved') beats[idx] = { ...beats[idx], status: 'done', note: note.slice(0, 300) };
-      } else beats.push({ beatId, status: 'done', note: note.slice(0, 300) });
+        if (beats[idx].status !== 'owner-approved') beats[idx] = { ...beats[idx], status: 'done', note: beatNote.slice(0, 300) };
+      } else beats.push({ beatId, status: 'done', note: beatNote.slice(0, 300) });
     }
     const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), intentLedger: { ...ledger, beats, updatedAt: Date.now() } };
     set({ activeProject: updated });
