@@ -3021,6 +3021,8 @@ export const projectRecordSchema = z.object({
   implementationPlan: implementationPlanSchema.optional(),
   /** Director build mode; undefined means Manual (the default). Optional so pre-plan records and literals stay valid. */
   buildMode: buildModeSchema.optional(),
+  /** Three-mode shell preference for THIS project (Plan default on new projects). Absent = global pref. */
+  studioMode: z.enum(['plan', 'build', 'editor']).optional(),
   /**
    * Blueprint R7: project asset library (uploaded GLB, image and font versions). Stored as its own key, not in `doc`,
    * so the motion schema, export and AI edits are unchanged. Shape is checked by `parseAssetLibrary` in src/assets.

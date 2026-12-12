@@ -5,6 +5,17 @@ import { MessageSquareText, Hammer, SlidersHorizontal } from 'lucide-react';
 export type StudioMode = 'plan' | 'build' | 'editor';
 export const STUDIO_MODE_STORAGE_KEY = 'm2m:studio-mode';
 
+export function resolveInitialStudioMode(projectMode?: string | null, projectBeatsBuilt?: number): StudioMode {
+  if (projectMode === 'build' || projectMode === 'editor' || projectMode === 'plan') return projectMode;
+  // Fresh/empty project starts in Plan (brief); a project with built beats and no
+  // explicit preference resumes in Build so returning owners land on their film.
+  if ((projectBeatsBuilt ?? 0) > 0) {
+    const stored = readStoredStudioMode();
+    return stored === 'plan' ? 'build' : stored;
+  }
+  return readStoredStudioMode();
+}
+
 export function readStoredStudioMode(): StudioMode {
   if (typeof window === 'undefined') return 'plan';
   try {

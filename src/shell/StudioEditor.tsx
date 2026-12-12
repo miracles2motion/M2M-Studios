@@ -57,7 +57,7 @@ import { BrandLogo } from './LlmGuideModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 import { InEditorSkillPicker } from '../marketplace/InEditorSkillPicker';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
-import { StudioModeSwitch, readStoredStudioMode, writeStoredStudioMode, type StudioMode } from './StudioModeSwitch';
+import { StudioModeSwitch, readStoredStudioMode, writeStoredStudioMode, resolveInitialStudioMode, type StudioMode } from './StudioModeSwitch';
 
 const ExportFlightModal = lazy(() =>
   import('./ExportFlightModal').then((m) => ({ default: m.ExportFlightModal }))
@@ -190,7 +190,11 @@ export const StudioEditor: React.FC = () => {
   const [proMode, setProMode] = useState<boolean>(() => readStoredProMode());
   // Three-mode shell: Plan (default, whole-page chat) / Build (canvas+chat) / Editor (full desk).
   const [studioMode, setStudioMode] = useState<StudioMode>(() => readStoredStudioMode());
-  const changeStudioMode = (m: StudioMode) => { setStudioMode(m); writeStoredStudioMode(m); if (m === 'editor') setProMode(true); };
+  const changeStudioMode = (m: StudioMode) => {
+    setStudioMode(m); writeStoredStudioMode(m); if (m === 'editor') setProMode(true);
+    // Persist per project so reopening this film returns to the same mode (store action below).
+    useStudioStore.getState().setProjectStudioMode?.(m);
+  };
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
 
@@ -212,6 +216,13 @@ export const StudioEditor: React.FC = () => {
     const load = async () => {
       if (id) {
         const ok = await openProject(id);
+        if (!cancelled) {
+          const proj = useStudioStore.getState().activeProject;
+          if (proj) {
+            const built = proj.doc.beats.reduce((n, b) => n + (b.layers.length ? 1 : 0), 0);
+            setStudioMode(resolveInitialStudioMode(proj.studioMode, built));
+          }
+        }
         if (!ok && !cancelled) {
           const fallback = await createBlankProject();
           navigate(`/studio/${fallback.id}`, { replace: true });
@@ -443,7 +454,7 @@ export const StudioEditor: React.FC = () => {
             <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => setExportModalOpen(true)}><Download size={14} /> Export</button>
           </div>
         </header>
-        <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0,1.35fr) minmax(300px,0.65fr)', gap: '1px', background: 'var(--m2m-bg-cinema)' }}>
+        <div className="m2m-build-body" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0,1.35fr) minmax(300px,0.65fr)', gap: '1px', background: 'var(--m2m-bg-cinema)' }}>
           <main style={{ position: 'relative', minWidth: 0, minHeight: 0, overflow: 'hidden' }}><StageViewport /></main>
           <aside style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--m2m-bg-panel)' }}><AgentRailPanel /></aside>
         </div>
@@ -865,6 +876,7 @@ export const StudioEditor: React.FC = () => {
             >
               <ArrowLeft size={14} /> Projects
             </button>
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
             <BrandLogo alt="M2" style={{ height: '19px' }} />
             <span className="m2m-badge m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', padding: '2px 6px', flexShrink: 0 }}>
               {M2M_ENGINE_VERSION}
@@ -1117,6 +1129,7 @@ export const StudioEditor: React.FC = () => {
             >
               <ArrowLeft size={14} />
             </button>
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
             <BrandLogo alt="M2" style={{ height: '16px' }} />
             <span className="m2m-badge m2m-mono" style={{ fontSize: '9px', padding: '1px 5px', flexShrink: 0 }}>
               {M2M_ENGINE_VERSION}

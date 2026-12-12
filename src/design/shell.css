@@ -916,6 +916,14 @@ button {
 /* Three-mode studio shell (Plan / Build / Editor) */
 .m2m-plan-studio .m2m-agent-feed, .m2m-build-studio .m2m-agent-feed { max-width: 980px; width: 100%; margin: 0 auto; }
 .m2m-plan-studio .m2m-agent-message, .m2m-build-studio .m2m-agent-message { font-size: 13px; line-height: 1.55; }
+.m2m-build-body { min-height: 0; }
 @media (max-width: 899px) {
-  .m2m-build-studio > div[style*="grid-template-columns"] { grid-template-columns: 1fr !important; grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr) !important; }
+  .m2m-build-body { grid-template-columns: 1fr !important; grid-template-rows: minmax(0, 1.05fr) minmax(0, 1fr) !important; }
+  .m2m-build-body > main { min-height: 0; }
+  .m2m-build-body > aside { min-height: 0; border-top: 1px solid var(--m2m-border-subtle); }
 }
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 540px) {
+  .m2m-build-body { grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
+  .m2m-build-body > aside { border-top: 0; border-left: 1px solid var(--m2m-border-subtle); }
+}
+.m2m-plan-studio .m2m-studio-topbar, .m2m-build-studio .m2m-studio-topbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

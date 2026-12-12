@@ -19,3 +19,16 @@ describe('Three-mode shell switch', () => {
     expect(build?.getAttribute('aria-selected')).toBe('true');
   });
 });
+
+import { resolveInitialStudioMode } from '../shell/StudioModeSwitch';
+describe('resolveInitialStudioMode (per-project default)', () => {
+  it('explicit project mode always wins', () => {
+    expect(resolveInitialStudioMode('editor', 0)).toBe('editor');
+    expect(resolveInitialStudioMode('plan', 5)).toBe('plan');
+    expect(resolveInitialStudioMode('build', 0)).toBe('build');
+  });
+  it('invalid/absent falls back without throwing', () => {
+    expect(['plan','build','editor']).toContain(resolveInitialStudioMode(undefined, 0));
+    expect(['plan','build','editor']).toContain(resolveInitialStudioMode('bogus', 3));
+  });
+});

@@ -566,6 +566,7 @@ export interface StudioState {
   setBeatProgress: (beatId: string, status: BeatProgressStatus, note?: string) => void;
   recordIntentDecision: (summary: string, rejected?: string) => void;
   syncIntentAfterCommit: (changedBeatIds: string[], note: string) => void;
+  setProjectStudioMode: (mode: 'plan' | 'build' | 'editor') => void;
   setCreativeBrief: (brief: CreativeBrief) => void;
   /** Implementation Plan (app-held): set/clear the plan, optionally recording an op-log event. */
   setImplementationPlan: (plan: ImplementationPlan | undefined, event?: { summary: string; source?: 'user' | 'agent' | 'system' }) => void;
@@ -2499,6 +2500,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!proj) return;
     const ledger = ensureIntentLedger(proj.intentLedger);
     const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), intentLedger: { ...ledger, ...patch, updatedAt: Date.now() } };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  setProjectStudioMode: (mode) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const updated: ProjectRecord = { ...proj, studioMode: mode, updatedAt: Date.now() };
     set({ activeProject: updated });
     void saveProject(updated);
   },
