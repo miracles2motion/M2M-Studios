@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.10.49 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.10.50 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.10.49** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.50** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -122,7 +122,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.49** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.50** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -553,7 +553,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.10.49** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.50** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of

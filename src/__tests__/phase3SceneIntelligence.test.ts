@@ -6,7 +6,7 @@ import { enforceNonDestructivePatch, verifyAgentGeometryFulfillment } from '../r
 import { motionDocSchema, stageLayerSchema, type MotionDoc } from '../types/motionDoc';
 
 function logoDoc(): MotionDoc {
-  const source = structuredClone(STARTER_TEMPLATES[0].doc);
+  const source = structuredClone(STARTER_TEMPLATES.find((t) => t.id === 'longest-war-335-years')!.doc);
   const logo = stageLayerSchema.parse({
     id: 'persistent-logo-asset', kind: 'logo', name: 'square-logo.png', logoDataUrl: 'data:image/png;base64,AAAA',
     logoAspectRatio: 1, x: 50, y: 50, widthPct: 36, scale: 1, rotationDeg: 0, opacity: 1,

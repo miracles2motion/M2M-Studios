@@ -57,8 +57,8 @@ export const LandingPage: React.FC = () => {
   const setDesktopLeftTab = useStudioStore((s) => s.setDesktopLeftTab);
   const setMobileTab = useStudioStore((s) => s.setMobileTab);
 
-  // Default hero stage showcases the flagship Singularity film (gallery survivor)
-  const [heroTemplateId, setHeroTemplateId] = useState<string>('singularity-cognitive-spike');
+  // Default hero stage showcases the flagship Stroke & Stone film (first gallery film)
+  const [heroTemplateId, setHeroTemplateId] = useState<string>('flagship-stroke-and-stone');
   const [quickPrompt, setQuickPrompt] = useState<string>(HERO_PROMPT_SUGGESTIONS[0].prompt);
   const [quickAspect, setQuickAspect] = useState<AspectRatio>('9:16');
 

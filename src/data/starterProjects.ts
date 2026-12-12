@@ -7,9 +7,7 @@ import { createCreativeLabFixture } from '../stage/creativeLabFixture';
 import { isRetiredAsset } from '../ops/creationPolicy';
 import { ALIEN_3D_TEMPLATES } from './alien3dTemplates';
 import { NEXT_GEN_SHOWCASE_TEMPLATES } from './nextGenShowcaseTemplates';
-import { createSingularityShowcaseTemplate } from './singularityShowcaseTemplate';
-import { PHASE7_SHOWCASE_TEMPLATES } from './phase7ShowcaseTemplates';
-import { AURORA_SHOWCASE_TEMPLATES } from './auroraShowcaseTemplates';
+import { FLAGSHIP_TEMPLATES } from './flagshipTemplates';
 
 function parseStarterDoc(raw: unknown): MotionDoc {
   return motionDocSchema.parse(raw);
@@ -29,7 +27,7 @@ export interface StarterTemplate {
  *  - Varied freeform `StageLayer[]` spatial placements across all 6 Typography Archetypes & 5 Ground Families
  */
 const CURATED_STARTER_TEMPLATES: StarterTemplate[] = [
-  createSingularityShowcaseTemplate(),
+  ...FLAGSHIP_TEMPLATES,
   {
     id: 'longest-war-335-years',
     label: 'The Longest War in Human History',
@@ -2600,7 +2598,7 @@ const CURATED_STARTER_TEMPLATES: StarterTemplate[] = [
  * Registry: curated films and labs, then the Alien-3D test fixtures and the next-gen showcase templates.
  * The gallery (GALLERY_TEMPLATES) filters this list, so every entry here is shown to owners.
  */
-export const STARTER_TEMPLATES: StarterTemplate[] = [...CURATED_STARTER_TEMPLATES, ...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES, ...PHASE7_SHOWCASE_TEMPLATES, ...AURORA_SHOWCASE_TEMPLATES];
+export const STARTER_TEMPLATES: StarterTemplate[] = [...CURATED_STARTER_TEMPLATES, ...ALIEN_3D_TEMPLATES, ...NEXT_GEN_SHOWCASE_TEMPLATES];
 
 /**
  * Test fixtures (Alien-3D and the next-gen showcase): they show capabilities, not finished six-beat films.
@@ -2725,16 +2723,19 @@ export const AUTHORING_TEMPLATES = STARTER_TEMPLATES.filter((template) => !templ
  * enough to face owners.
  */
 /**
- * Owner directive (template retirement): the majority of the old gallery is
- * retired from owner view. Everything below stays in STARTER_TEMPLATES (tests,
- * motion QA and existing projects referencing them keep working) but no longer
- * faces owners in either gallery section. Survivors are the flagships that
- * actually show engine power: singularity, longest-war (documentary depth),
- * the three Phase-7 showcases, and the three Aurora showcases.
+ * Owner directive (delete all example templates, rebuild): the owner gallery
+ * is EXACTLY the six flagship films in flagshipTemplates.ts. Every older
+ * example (singularity, longest-war, Phase-7, Aurora, alien fixtures,
+ * next-gen, vector families, labs) is pruned from owner view but remains in
+ * STARTER_TEMPLATES so tests, motion QA, and existing projects keep working.
+ * Sources archived outside the repo (m2m-archive-2026-12-11).
  */
 const PRUNED_GALLERY_TEMPLATE_IDS = new Set([
   'phase4-workbench-lab', 'phase5-motion-systems-lab', 'phase55-continuity-lab', 'phase6-creative-lab', 'editorial-pacing-9x16',
   'saas-launch-16x9', 'tactile-clay-1x1', 'sdf-hardware-3d-9x16', 'swiss-metric-4x5',
+  'singularity-cognitive-spike', 'longest-war-335-years',
+  'showcase-kinetic-manifesto', 'showcase-saas-cursor-demo', 'showcase-hybrid-glass-sheet',
+  'aurora-path-duplicator-16x9', 'aurora-kinetic-type-lab-9x16', 'aurora-glass-observatory-1x1',
   ...ALIEN_3D_TEMPLATES.map((t) => t.id),
   ...NEXT_GEN_SHOWCASE_TEMPLATES.map((t) => t.id),
   'm2-vector-signal-story-16x9', 'm2-vector-written-alive-9x16', 'm2-vector-data-orbit-1x1',

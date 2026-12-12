@@ -45,7 +45,7 @@ describe('3D backgrounds, user-uploaded GLBs, and studio lighting', () => {
     expect(buildUploadedGlbGroup(undefined).children).toHaveLength(0);
     // Only the owner-approved alien-3d test templates and the hybrid-cinema flagships
     // hybrid-cinema flagships (Phase-7 glass sheet + Aurora observatory) may use model3d layers; every other template stays 2D.
-    expect(STARTER_TEMPLATES.filter((template) => !template.id.startsWith('alien-3d-') && template.id !== 'showcase-hybrid-glass-sheet' && template.id !== 'aurora-glass-observatory-1x1').every((template) => template.doc.beats.every((beat) => beat.layers.every((layer) => layer.kind !== 'model3d')))).toBe(true);
+    expect(STARTER_TEMPLATES.filter((template) => !template.id.startsWith('alien-3d-') && template.id !== 'flagship-glass-observatory' && template.id !== 'flagship-route-of-light').every((template) => template.doc.beats.every((beat) => beat.layers.every((layer) => layer.kind !== 'model3d')))).toBe(true);
   });
 
   it('builds and animates all GPU-instanced Three.js background worlds', () => {
