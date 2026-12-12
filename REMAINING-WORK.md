@@ -195,17 +195,30 @@ and a fidelity score, no other item can be proven to have worked.
 
 ### 4.5 Phase A — shipped detail
 
-- **A1 variable font axes** — `fontAxisWeight` / `fontAxisWidth` / `fontAxisSlant` on text layers,
-  resolved through `src/fonts/fontAxes.ts` into CSS `font-variation-settings` on Stage and into the
-  canvas font shorthand on export. Fonts without axes fall back to the nearest static instance, so
-  existing projects decode unchanged.
-- **A2 CLI render** — `npm run render -- <project.json> --out <file.mp4> --report <hashes.json>`.
+- **A1 variable font axes** (v0.10.76) — `fontAxisWeight` / `fontAxisWidth` / `fontAxisSlant` on text
+  layers and on sub-beat `states`, resolved through `src/fonts/fontAxes.ts`. Uses standard CSS
+  properties (`font-weight`, `font-stretch`, `font-style: oblique`) rather than
+  `font-variation-settings`, because Canvas 2D has no equivalent — browsers map all three onto the
+  matching variable axis, so Stage and export agree by construction. Fonts without an axis report no
+  support and fall back to the nearest static instance, so existing projects decode unchanged.
+  Verified: 14 unit tests, typecheck clean.
+- **A2 CLI render** (v0.10.77) — `npm run render -- <project.json> --out <file.mp4> --report <hashes.json>`.
   Drives the real app in headless Chromium via Playwright, so a CLI pass predicts an export pass.
-  Emits a per-frame hash manifest and exits non-zero on an invalid project.
-- **A3 SSIM scorer** — `npm run fidelity -- --reference <ref.mp4> --candidate <out.mp4>`. Pure-JS
-  SSIM, no model weights, no network. Reports per-frame score, whole-film mean and the worst ten
-  frames. Deliberately excludes CLIP: it needs downloaded weights and a network call, which the
+  Validates through `motionDocSchema`, encodes through `exportStudioDeliverable`, then hashes every
+  rendered frame. Verified on `evals/fixtures/seed-short-beat.json`: 132 frames at 1280×720, 123
+  unique hashes (9 static holds), 0.72 MB mp4.
+- **A3 SSIM scorer** (v0.10.78) — `npm run fidelity -- --reference <ref.mp4> --candidate <out.mp4>`.
+  Pure-JS SSIM, no model weights, no network. Reports per-frame score, whole-film mean and the worst
+  ten frames. Deliberately excludes CLIP: it needs downloaded weights and a network call, which the
   offline-safe policy forbids.
+  **Content weighting is load-bearing.** The first implementation scored two completely different
+  films at 0.976 and passed them — motion-graphics frames are mostly flat background, and a flat
+  window scores ~1 against any other flat window. Weighting each window by local variance fixed it:
+  the same pair now scores 0.059 and fails. Caught by running the negative case, not by unit tests.
+  Verified: identical film 1.0000 PASS, two different fixtures 0.0590 FAIL, 14 unit tests.
+
+**Phase A is complete.** The measurement layer exists, so Phase B–D items can now be judged by
+evidence instead of opinion.
 
 ---
 

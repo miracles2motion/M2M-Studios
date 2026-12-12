@@ -27,6 +27,30 @@ npm run dev
 
 The development server binds to `0.0.0.0:5173`. AI provider keys are entered in the app's BYOK settings, not committed to the repository. A GitHub token is not an AI provider key.
 
+## Headless render and fidelity scoring
+
+Two CLI tools drive the shipped export engine in headless Chromium. There is no
+second renderer: a CLI pass has to predict an export pass, or the tool is
+worthless for CI.
+
+```sh
+# Render a project to a film, with a per-frame hash report
+npm run render -- project.json --out film.mp4 --report hashes.json
+
+# Score a render against a reference at matching timestamps
+npm run fidelity -- --reference ref.mp4 --candidate film.mp4
+```
+
+`render` validates through the same schema the editor uses, encodes through
+`exportStudioDeliverable`, and hashes every rendered frame so two machines can be
+proven identical or the first divergent frame named. `fidelity` reports per-frame
+SSIM, a whole-film mean and the worst frames, and exits non-zero when the contract
+fails (mean ≥ 0.90 and ≥ 90% of frames passing).
+
+Both need `npx playwright install chromium` once. Software GL means roughly 100s
+per 4s of 720p film on a box with no GPU — that is the cost of headless
+determinism, not a bug.
+
 ## Verification
 
 ```sh

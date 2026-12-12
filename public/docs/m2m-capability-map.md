@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.10.76** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.79** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -56,7 +56,9 @@ entrance/exit, stagger (**JSON**) · transition + morph link (**JSON**
 `transitionOut`, `morphId`) · per-beat background (**JSON**
 `backgroundOverride`) · narration script + per-beat voice (**JSON**
 `voiceoverLine`, `beatVoice`) · text copy with inline markup (**JSON** —
-`*accent*`, `~underline~`, `==highlight pill==`, `/` line break) · size/weight/align, stat
+`*accent*`, `~underline~`, `==highlight pill==`, `/` line break) · size/weight/align,
+variable font axes (`fontAxisWeight` 100–900, `fontAxisWidth` 50–200,
+`fontAxisSlant` −15–15; keyframeable through `states` like scale/opacity), stat
 value/caption (**JSON**) · widget content & data (**JSON**) · shape/vector
 editing incl. gradient stops, dash, trim, node editor (**JSON** vector
 fields; node edits land in `vectorPathData` + `vectorNodeTypes`) · size &
@@ -133,3 +135,21 @@ Trash (HUMAN).
    import; component definitions; search *queries* as intent).
 5. **Anything not in the spec**: if a field is not in the MotionDoc JSON
    specification (`m2m-project-json-spec.txt`), it does not exist. Inventing fields fails validation.
+
+---
+
+## Headless render and fidelity scoring (CLI)
+
+Two commands drive the shipped export engine in headless Chromium. Neither is a
+second renderer: both run the same code the browser runs, so a CLI result
+predicts an in-app result.
+
+| Command | What it does |
+|---|---|
+| `npm run render -- project.json --out film.mp4 --report hashes.json` | Validates through `motionDocSchema`, encodes through `exportStudioDeliverable`, and hashes every rendered frame. Exits non-zero on an invalid project. |
+| `npm run fidelity -- --reference ref.mp4 --candidate film.mp4` | Per-frame SSIM against a reference at matching timestamps, whole-film mean, worst frames. Exits non-zero when the contract fails (mean ≥ 0.90 and ≥ 90% of frames passing). |
+
+The fidelity score is content-weighted: windows are weighted by local variance so
+a mostly-empty background cannot make two different films look identical. SSIM
+only — CLIP and LPIPS need downloaded weights and a network call, which the
+offline-safe policy forbids.
