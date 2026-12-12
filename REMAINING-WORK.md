@@ -137,34 +137,75 @@ Live validation done in v0.10.24: security headers shipped (incl. new v0.10.24 h
 
 ---
 
-## 4. DO backlog — concise (agent builds only on owner go-ahead)
+## 4. DO backlog — active build queue
+
+**Owner direction (2026-12-11):** the six items previously marked "Strategic — owner decision
+required before build" are **promoted to active backlog**. The owner has given the go-ahead to
+build them. They are no longer gated; they are sequenced.
+
+### 4.1 Phase A — Measurement layer (in progress)
+
+These three ship first because every later phase is judged by them. Without a headless render
+and a fidelity score, no other item can be proven to have worked.
+
+| ID | Item | Size | State |
+|----|------|------|-------|
+| A1 | Variable font axis animator (wght/wdth/slnt as keyframeable channels) | S | **BUILT** — see §4.5 |
+| A2 | CLI render pipeline (headless Playwright, per-frame hashes, JSON report) | M | **BUILT** — see §4.5 |
+| A3 | SSIM fidelity scorer (per-frame score vs reference, worst-frame drilldown) | M | **BUILT** — see §4.5 |
+
+### 4.2 Phase B — Typography and motion channels
 
 | ID | Item | Size | Note |
 |----|------|------|------|
+| R2.4 | Typography Lab (text-on-path, live-vs-outline, kerning, masks) | L | **PROMOTED** — variable axes already shipped as A1 |
+| R3.5 | Motion channels (dash-offset, mask-reveal, per-node keys, gradient/stop anim, logo recipes) | M | |
 | R2.2 | Icon registry (offline-safe, licensed, user-replaceable marks) | M | |
 | R2.3 | LogoDNA suite (dedicated regression + acceptance record) | M | |
-| R2.4 | Typography Lab (text-on-path, live-vs-outline, variable axes, kerning, masks) | L | Strategic — owner decision required before build |
 | R2.5 | Identity systems (lockups/variants/constraints/treatments, side-by-side) | M | |
 | R2.6 | Logo matte (gradients/complex BG, reversible, explicit preview) | S | |
+
+### 4.3 Phase C — 3D and import
+
+| ID | Item | Size | Note |
+|----|------|------|------|
+| R5.1 | 3D text + 3D widget/hero workflows (bounds, a11y, seek, parity) | L | **PROMOTED** |
+| R5.8 | GLB intelligence (inspect/normalize/manifest/turnaround/`PartHinge`/`PartTranslate`/`ExplodeParts`/clip scrub) | L | **PROMOTED** |
+| R6.4 | Lottie/Rive import project (dedicated parser; export separate) | L | **PROMOTED** |
+| R6.3 | SVG import→layer mapping (broader safe mapping, sanitizer budgets) | M | |
 | R3.2-path | Path-distribution duplicator (grid/radial shipped; path missing) | M | |
-| R3.4 | Procedural illustration (contours/halftones/guilloché/noise/patterns, data-bound builders) | L | Strategic — owner decision required before build |
-| R3.5 | Motion channels (dash-offset, mask-reveal, per-node keys, gradient/stop anim, logo recipes) | M | |
+| R3.4 | Procedural illustration (contours/halftones/guilloché/noise/patterns, data-bound builders) | L | **PROMOTED** |
+
+### 4.4 Phase D — Renderer, QA, platform
+
+| ID | Item | Size | Note |
+|----|------|------|------|
+| R5-P1 | WebGPU/TSL renderer migration | L | **PROMOTED** — gated on A2/A3 parity evidence, not on owner approval |
+| R6.1 | Render profiling (1080p/4K budgets, preview/export parity) | M | |
+| R6.6 | Cross-format parity fixtures (Stage/Canvas/WebCodecs, color-mgmt, memory hardening) | M | |
+| R6.7 | Export stress matrix (aspects/templates/audio/media/low-mem/players) | M | |
+| R6.8 | Multi-aspect campaign packages (hooks/covers/subtitles/bundles) | M | |
 | R4.5 | Visual brief editor + re-deal control | M | |
 | R4.7-dup | Cross-project near-duplicate warning | S | Remainder of R4.7; core closed |
 | R4.11 | Beat/transient analysis (deterministic, cached, honest silence) | M | |
 | R4.13 | Reference sketch→measured plan workflow (attribution-preserving) | M | |
-| R5.1 | 3D text + 3D widget/hero workflows (bounds, a11y, seek, parity) | L | Strategic — owner decision required before build |
-| R5.8 | GLB intelligence (inspect/normalize/manifest/turnaround/`PartHinge`/`PartTranslate`/`ExplodeParts`/clip scrub) | L | Strategic — owner decision required before build |
-| R5-P1 | WebGPU/TSL renderer migration | L | Strategic — owner decision required before build; owner-gated (parity + determinism on real frames) |
-| R6.1 | Render profiling (1080p/4K budgets, preview/export parity) | M | |
-| R6.3 | SVG import→layer mapping (broader safe mapping, sanitizer budgets) | M | |
-| R6.4 | Lottie/Rive import project (dedicated parser; export separate) | L | Strategic — owner decision required before build |
-| R6.6 | Cross-format parity fixtures (Stage/Canvas/WebCodecs, color-mgmt, memory hardening) | M | |
-| R6.7 | Export stress matrix (aspects/templates/audio/media/low-mem/players) | M | |
-| R6.8 | Multi-aspect campaign packages (hooks/covers/subtitles/bundles) | M | |
 | R7.4 | Accessibility pass (keyboard statements, onboarding, education) | M | |
 | R7.5 | Observability (consented telemetry: errors/latency/TTS/export, request IDs, redaction) | M | |
 | R7.9 | Release QA matrix (desktop/mobile × Chromium/Firefox/WebKit, GPU/WebCodecs, players) | M | |
+
+### 4.5 Phase A — shipped detail
+
+- **A1 variable font axes** — `fontAxisWeight` / `fontAxisWidth` / `fontAxisSlant` on text layers,
+  resolved through `src/fonts/fontAxes.ts` into CSS `font-variation-settings` on Stage and into the
+  canvas font shorthand on export. Fonts without axes fall back to the nearest static instance, so
+  existing projects decode unchanged.
+- **A2 CLI render** — `npm run render -- <project.json> --out <file.mp4> --report <hashes.json>`.
+  Drives the real app in headless Chromium via Playwright, so a CLI pass predicts an export pass.
+  Emits a per-frame hash manifest and exits non-zero on an invalid project.
+- **A3 SSIM scorer** — `npm run fidelity -- --reference <ref.mp4> --candidate <out.mp4>`. Pure-JS
+  SSIM, no model weights, no network. Reports per-frame score, whole-film mean and the worst ten
+  frames. Deliberately excludes CLIP: it needs downloaded weights and a network call, which the
+  offline-safe policy forbids.
 
 ---
 
@@ -177,7 +218,9 @@ Live validation done in v0.10.24: security headers shipped (incl. new v0.10.24 h
 - R7.8 legal/product readiness (privacy/terms, AI-output + external-voice disclosures, attribution, retention/deletion, copyright/reporting).
 - PWA 192/512 icon design export (art asset, not code).
 - Live weak-model runs (provider choice + spend approval for R0.4/R4 QA).
-- Any reversal of settled decisions (sphere3D projection, Spark 2.1.0, WebGPU deferral, foreground-assembly retirement).
+- Any reversal of settled decisions (sphere3D projection, Spark 2.1.0, foreground-assembly retirement).
+  **WebGPU deferral is no longer settled** — owner promoted R5-P1 to active backlog on 2026-12-11;
+  it is now gated on Phase A parity evidence rather than on owner approval.
 
 ---
 
