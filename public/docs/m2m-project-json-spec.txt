@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.79** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.80** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -204,6 +204,15 @@ Common fields (defaults in brackets):
 `align`: `left` `center` `right`; `fontSizeMu` 1.4–18 (hero ≈ 7–9, title ≈ 5.5–7,
 subtitle ≈ 3–3.8, caption ≈ 2.6–3.2, monoLabel ≈ 2–2.8); `fontWeight` 300–900;
 `colorTone`: `primary` `secondary` `accent` `custom` (+ `customColor` hex).
+**Variable font axes** (optional, animate the typeface itself): `fontAxisWeight`
+100–900, `fontAxisWidth` 50–200 (percent), `fontAxisSlant` −15–15 (degrees).
+Unset means "use `fontWeight` / the static instance", so omitting them is always
+safe. Only the bundled variable families honour them — Inter, Plus Jakarta Sans,
+Figtree, Space Grotesk, Bricolage Grotesque and JetBrains Mono; Bricolage is the
+only one with a width axis and Figtree the only one with a slant axis. Static
+faces (Instrument Serif, IBM Plex Sans) ignore the fields. The same three fields
+are accepted on `states` entries, so weight can punch on a stressed syllable
+through the same sub-beat state machine that drives scale, opacity and rotation.
 For explicit `custom` text, the authored hex is preserved literally. The
 engine does not sample the local card/phone fill, so the author is responsible
 for choosing a color that contrasts with the actual surface.
