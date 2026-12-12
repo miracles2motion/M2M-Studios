@@ -29,6 +29,7 @@ import { advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, 
 import { applyModelBrief, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
 import { extractModelBriefStatement } from '../ai/modelBrief';
 import { REVIEW_SYSTEM_PROMPT, buildReviewInstruction, reviewVerdict } from '../ai/beatReview';
+import { auditDocQuality, buildRepairInstruction, formatAuditSummary } from '../ai/qualityLoop';
 import { dealMusicBed, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
@@ -472,6 +473,14 @@ export const AgentRailPanel: React.FC = () => {
       doc = enforceSkillRulesOnDoc(doc, activeSkill).doc;
     }
     doc = autoFixLowContrastText(doc).doc;
+    // Phase 1 quality loop: deterministic audit of the exact doc about to
+    // commit (heal+lint+design+overlaps). Advisory at this layer — the
+    // repair round runs in reviewCommitted — but the summary is recorded
+    // on the flight receipt extraNote so diagnostics always show the audit.
+    try {
+      const preCommitAudit = auditDocQuality(doc, { base: g.project.doc, brief });
+      note = note ? `${note} Quality audit: ${formatAuditSummary(preCommitAudit)}.` : `Quality audit: ${formatAuditSummary(preCommitAudit)}.`;
+    } catch { /* audit is advisory; never block a commit */ }
     doc = ensureSoundPlan(doc, g.project.doc).doc;
     // The one sound fact the owner needs in plain words: narration exists but
     // the voice clips are still generating.
@@ -578,7 +587,14 @@ export const AgentRailPanel: React.FC = () => {
     const reviewSystem = `${buildCoDirectorSystemPrompt({ project: fresh, selectedBeatId: beatId, selectedLayerId: null, userPrompt: text, hasVisionImageAttached: true })}\n\n${REVIEW_SYSTEM_PROMPT}`;
     setStatusLabel('Reviewing 3-frame contact sheet…');
     const designNote = `Design audit score ${designScore.score}/100${designScore.notes.length ? ` (${designScore.notes.slice(0, 3).join('; ')})` : ''}. The attached image is a 3-frame contact sheet (in 15%, mid 55%, out 88%).`;
-    const outcome = await request(g, reviewSystem, `${buildReviewInstruction({ request: text, subject: brief?.subject ?? '', visualPlan: brief?.visualThesis ?? '', beatId })}\n\n${designNote}`, image, true);
+    // Phase 1: deterministic audit findings ride along with the contact
+    // sheet so the reviewing model fixes measured defects, not vibes.
+    let auditNote = '';
+    try {
+      const audit = auditDocQuality(fresh.doc, { brief });
+      if (!audit.pass) auditNote = `\nDeterministic audit findings to fix in your revision (if any):\n${audit.issues.slice(0, 10).map((i) => `- ${i}`).join('\n')}`;
+    } catch { /* advisory */ }
+    const outcome = await request(g, reviewSystem, `${buildReviewInstruction({ request: text, subject: brief?.subject ?? '', visualPlan: brief?.visualThesis ?? '', beatId })}\n\n${designNote}${auditNote}`, image, true);
     last = outcome;
     if (!outcome.ok) { finish('failed', 'the provider did not answer, so the committed change stands.'); return; }
     const parsed = parseCoDirectorStream(outcome.rawText);
@@ -628,8 +644,15 @@ export const AgentRailPanel: React.FC = () => {
     if (policy === 'accept') { finish('reply', `passed (${verdict!.score}/10, subject recognized).`); return; }
     if (!verdict) { finish('failed', 'no structured verdict, so the committed change stands.'); return; }
     const revision = buildJudgeRevisionInstruction(verdict, beatId);
+    // Phase 1: when the deterministic audit also fails, hand the builder
+    // the measured repair lines alongside the judge's creative notes.
+    let auditRepair = '';
+    try {
+      const audit = auditDocQuality(fresh.doc, { brief: fresh.creativeBrief });
+      if (!audit.pass) auditRepair = `\n\n${buildRepairInstruction(audit, { beatId, request: text })}`;
+    } catch { /* advisory */ }
     setStatusLabel('Judge asked for one revision…');
-    const outcome = await request(g, system, `${revision.instruction}\n\nOriginal request: ${text}`, undefined, true);
+    const outcome = await request(g, system, `${revision.instruction}${auditRepair}\n\nOriginal request: ${text}`, undefined, true);
     if (!outcome.ok) { finish('failed', `judge scored ${verdict.score}/10 but the revision request failed; the committed change stands.`); return; }
     const parsed = parseCoDirectorStream(outcome.rawText);
     if (!parsed.openUiCode) { finish('reply', `judge scored ${verdict.score}/10; no revision batch returned, committed change stands.`); return; }
