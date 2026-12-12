@@ -862,11 +862,14 @@ export const StudioEditor: React.FC = () => {
         <header
           className="m2m-studio-topbar"
           style={{
-            height: '50px',
-            padding: '0 12px',
+            minHeight: '50px',
+            height: 'auto',
+            flexWrap: 'wrap',
+            padding: '6px 12px',
             justifyContent: 'space-between',
             gap: '8px',
-            overflowX: 'auto',
+            overflowX: 'visible',
+            overflowY: 'visible',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
@@ -1111,8 +1114,10 @@ export const StudioEditor: React.FC = () => {
       <div className="m2m-landscape-phone-studio">
         <header
           style={{
-            height: '40px',
-            padding: '0 10px',
+            minHeight: '40px',
+            height: 'auto',
+            flexWrap: 'wrap',
+            padding: '4px 10px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -1336,17 +1341,21 @@ export const StudioEditor: React.FC = () => {
     <div className="m2m-mobile-studio">
       <header
         style={{
-          height: '48px',
-          padding: '0 10px',
+          minHeight: '48px',
+          height: 'auto',
+          flexWrap: 'wrap',
+          padding: '4px 10px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: '6px',
           background: 'var(--m2m-bg-surface)',
           borderBottom: '1px solid var(--m2m-border-subtle)',
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0, flexWrap: 'wrap' }}>
+          <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"

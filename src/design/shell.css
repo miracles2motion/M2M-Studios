@@ -927,7 +927,10 @@ button {
   .m2m-build-body > aside { border-top: 0; border-left: 1px solid var(--m2m-border-subtle); }
 }
 .m2m-plan-studio .m2m-studio-topbar, .m2m-build-studio .m2m-studio-topbar { flex-wrap: wrap; overflow-x: visible; padding: 6px 12px; row-gap: 6px; }
-.m2m-mode-switch { position: sticky; right: 0; z-index: 5; }
+.m2m-mode-switch { position: sticky; right: 0; z-index: 5; flex-shrink: 0; }
+.m2m-desktop-studio, .m2m-desktop-portrait-studio, .m2m-landscape-phone-studio, .m2m-mobile-studio { min-width: 0; max-width: 100%; }
+.m2m-zone-rail, .m2m-zone-inspector { min-width: 0; }
+html, body { overflow-x: hidden; }
 @media (max-width: 720px) {
   .m2m-studio-topbar { padding: 6px 8px; row-gap: 6px; }
   .m2m-topbar-hint { display: none !important; }
