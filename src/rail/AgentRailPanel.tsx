@@ -1237,7 +1237,7 @@ export const AgentRailPanel: React.FC = () => {
         const reason = compiled?.telemetry.rejectedOps.join('; ') || compiled?.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
         log(g, outcome, system, 'build', { status: 'rejected', message: `Plan beat ${n} rejected: ${reason}` }, compiled);
         if (round < 2 && current(g)) {
-          inspection = `Your previous EditBatch for beat ${n} was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit ONLY beat ${n}, complete and valid: paints are objects {"kind":"solid","color":"#RRGGBB"}; widthPct 0.5..96; beat role hook|premise|mechanism|rule|consequence|cta; target only beat ${n}${docBeatId ? ` ("${docBeatId}")` : ' via createBeat with a fresh ID'}.`;
+          inspection = `Your previous EditBatch for beat ${n} was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit ONLY beat ${n}, complete and valid: paints are objects {"kind":"solid","color":"#RRGGBB"}; widthPct 0.5..96; vertical size is heightScale 0.1..3 (multiplier of native height) — heightPct does NOT exist; convert any % height you planned via heightScale ≈ (heightPct/widthPct) x (stageH/stageW), clamped 0.1..3; beat role hook|premise|mechanism|rule|consequence|cta; target only beat ${n}${docBeatId ? ` ("${docBeatId}")` : ' via createBeat with a fresh ID'}.`;
           setStatusLabel('Correcting the draft…');
           continue;
         }

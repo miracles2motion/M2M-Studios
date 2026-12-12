@@ -165,7 +165,7 @@ function normalizeGroup3dPartDialect(rawPart: unknown, idx: number): unknown {
   return p;
 }
 
-export function normalizeLayerDialect(value: unknown): unknown {
+export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9): unknown {
   if (!isPlainObject(value)) return value;
   const layer: Record<string, any> = { ...value };
   // Coerce numeric text / metricValue (e.g. metricValue: 3.4 -> "3.4") so a generation is never rejected for type mismatch.
@@ -221,11 +221,38 @@ export function normalizeLayerDialect(value: unknown): unknown {
   delete layer.textAlign;
   if (typeof layer.rotation === 'number' && Number.isFinite(layer.rotation) && layer.rotationDeg === undefined) layer.rotationDeg = clampNumber(layer.rotation, -180, 180);
   delete layer.rotation;
-  // Models routinely express bar/pill/card geometry as heightPct alongside widthPct;
-  // deleting heightPct without converting it turns 70%×8% pills into giant 70%×70% squares.
+  // H1+H3: models express vertical size as heightPct (% of stage HEIGHT) beside widthPct (% of stage WIDTH).
+  // Rendered height differs per kind (box model src/types/layerBoxModel.ts):
+  //  - vector: heightPx = widthPx * (vbH/vbW) * heightScale  =>  heightScale = (heightPct/100*H) / (widthPx * vbH/vbW)
+  //  - shape (generic): heightPx = 14.5 * mu * heightScale, mu = min(W,H)/100
+  //  - text/metric/widget/model3d/logo: height is font/content-driven; heightScale is a multiplier —
+  //    map heightPct onto the same generic-mu branch so the authored share is honored approximately.
+  // Always clamped into the STRICT schema range 0.1..3.0 (H1: was 0.06..4, below floor → whole-beat reject).
   if (typeof layer.heightPct === 'number' && Number.isFinite(layer.heightPct) && layer.heightPct > 0 && layer.heightScale === undefined) {
-    const w = typeof layer.widthPct === 'number' && Number.isFinite(layer.widthPct) && layer.widthPct > 0 ? layer.widthPct : 50;
-    layer.heightScale = clampNumber(layer.heightPct / w, 0.06, 4);
+    const wPct = typeof layer.widthPct === 'number' && Number.isFinite(layer.widthPct) && layer.widthPct > 0 ? layer.widthPct : 50;
+    const aspectWH = stageAspectWH > 0 ? stageAspectWH : 16 / 9; // W/H
+    let hs: number;
+    if (layer.kind === 'vector') {
+      const vb = String(layer.vectorViewBox ?? '0 0 100 100').trim().split(/[\s,]+/).map(Number);
+      const vbW = vb.length >= 4 && vb[2] > 0 ? vb[2] : 100;
+      const vbH = vb.length >= 4 && vb[3] > 0 ? vb[3] : 100;
+      // heightPct% of H = heightScale * (widthPct% of W) * (vbH/vbW)  =>  hs = heightPct/widthPct * (H/W) * (vbW/vbH)
+      hs = (layer.heightPct / wPct) * (1 / aspectWH) * (vbW / vbH);
+    } else if (layer.kind === 'pillLine-group') {
+      hs = layer.heightPct / wPct;
+    } else {
+      // Generic mu branch: target heightPx = heightPct% of H; native = 14.5*mu.
+      // mu = min(W,H)/100; with H=100 units: W = aspectWH*100, mu = min(aspectWH,1)*100/100 = min(aspectWH,1).
+      // heightPct% of H(=100) = heightPct px-units; hs = heightPct / (14.5 * min(1, aspectWH)).
+      // For vector-like full-bleed shapes this matches H3's aspect correction on square-ish boxes.
+      const muUnits = Math.min(1, aspectWH);
+      // Square-ish authored boxes (heightPct ≈ widthPct) should keep hs ≈ heightPct/widthPct on 1:1;
+      // the mu formula gives hs=heightPct/14.5 at 1:1 which is wrong for wide boxes — blend by using
+      // the vector formula with square viewBox for non-text kinds, mu formula only for pillLine-scale shapes.
+      const isThinShape = layer.kind === 'shape' && layer.heightPct < 12;
+      hs = isThinShape ? layer.heightPct / (14.5 * muUnits) : (layer.heightPct / wPct) * (1 / aspectWH);
+    }
+    layer.heightScale = clampNumber(hs, 0.1, 3.0);
   }
   delete layer.heightPct;
   if (typeof layer.entrance === 'string' && !(layerEntranceSchema.options as readonly string[]).includes(layer.entrance)) {
@@ -555,7 +582,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         if (isPlainObject(withAsset) && typeof withAsset.glbDataUrl === 'string') {
           directDataPatch.glbDataUrl = withAsset.glbDataUrl;
         }
-        const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(withAsset), notes, 'layer');
+        const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(withAsset, aspectRatioValue(doc.format.aspectRatio)), notes, 'layer');
         const updated = parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse({ ...mergeProperties(layer, patch), ...directDataPatch }));
         if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(updated, isPlainObject(rawPatchObj) ? rawPatchObj : {}, globalLayer) : item));
         else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? updated : item));
@@ -580,7 +607,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       properties = resolveLayerAssetFields(properties);
       const layer =
         operation === 'useUploadedModel' || (hadAssetId && (properties.glbDataUrl || properties.logoDataUrl))
-          ? parseOrDescribe('Invalid layer', () => stageLayerSchema.parse(normalizeLayerDialect(properties)))
+          ? parseOrDescribe('Invalid layer', () => stageLayerSchema.parse(normalizeLayerDialect(properties, aspectRatioValue(doc.format.aspectRatio))))
           : decodeCanonicalLayer(properties, base);
       if (doc.beats.some((item) => item.layers.some((candidate) => candidate.id === layer.id)) || (doc.globalLayers ?? []).some((candidate) => candidate.id === layer.id)) {
         throw new Error(`Layer ${layer.id} already exists. Use patchLayer.`);
@@ -603,7 +630,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
             nextId = `${requestedId}_${suffix++}`;
           }
           const rawCopyPatch = isPlainObject(patches[c]) ? resolveLayerAssetFields(patches[c], layer.kind) : {};
-          const parsedPatch = Object.keys(rawCopyPatch).length > 0 ? parsePatch(layerPatchSchema, normalizeLayerDialect(rawCopyPatch), notes, 'layer') : {};
+          const parsedPatch = Object.keys(rawCopyPatch).length > 0 ? parsePatch(layerPatchSchema, normalizeLayerDialect(rawCopyPatch, aspectRatioValue(doc.format.aspectRatio)), notes, 'layer') : {};
           const cloned = stageLayerSchema.parse({
             ...structuredClone(layer),
             ...parsedPatch,
@@ -686,7 +713,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       const rawRep = resolveLayerAssetFields(isPlainObject(options.layer) ? options.layer : options, layer.kind);
       const replacement =
         rawRep.glbDataUrl || rawRep.logoDataUrl
-          ? parseOrDescribe('Invalid replacement layer', () => stageLayerSchema.parse(normalizeLayerDialect({ ...rawRep, id: layer.id })))
+          ? parseOrDescribe('Invalid replacement layer', () => stageLayerSchema.parse(normalizeLayerDialect({ ...rawRep, id: layer.id }, aspectRatioValue(doc.format.aspectRatio))))
           : decodeCanonicalLayer({ ...rawRep, id: layer.id }, base);
       if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(replacement, rawRep, globalLayer) : item));
       else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? replacement : item));
@@ -1025,7 +1052,7 @@ export function decodeCanonicalLayer(value: unknown, base: MotionDoc): StageLaye
   if (assetRef !== undefined && typeof assetRef !== 'string') throw new Error('Use a persistent uploaded asset reference.');
   const asset = assetRef ? base.beats.flatMap((beat) => beat.layers).find((layer) => layer.id === assetRef) : undefined;
   if (assetRef && !asset) throw new Error(`Uploaded asset ${assetRef} does not exist in this project.`);
-  const normalized = normalizeLayerDialect(properties) as Record<string, unknown>;
+  const normalized = normalizeLayerDialect(properties, aspectRatioValue(base.format.aspectRatio)) as Record<string, unknown>;
   return parseOrDescribe(`Invalid layer ${String(normalized.id ?? '')}`.trim(), () => stageLayerSchema.parse({ ...(asset ? { logoDataUrl: asset.logoDataUrl, glbDataUrl: asset.glbDataUrl } : {}), ...normalized }));
 }
 
