@@ -629,7 +629,16 @@ export type MaterialGraphSpec = z.infer<typeof materialGraphSchema>;
 export type MaterialGraphRate = 'half' | 'beat' | 'bar';
 
 const vectorPathDataSchema = z.string().max(24000).refine((value) => !vectorPathError(value), 'Invalid or over-budget SVG path.');
-export const vectorGradientStopSchema = z.object({ offset: z.number().min(0).max(1), color: vectorColorSchema, opacity: z.number().min(0).max(1).default(1) });
+export const vectorGradientStopSchema = z.object({
+  offset: z.number().min(0).max(1),
+  color: vectorColorSchema,
+  opacity: z.number().min(0).max(1).default(1),
+  /* Phase B (R3.5): per-stop animation. `offsetTo` sweeps the stop across the
+     gradient and `opacityTo` fades it, both eased over the beat. Absent means
+     the stop is static, so every existing gradient decodes unchanged. */
+  offsetTo: z.number().min(0).max(1).optional(),
+  opacityTo: z.number().min(0).max(1).optional(),
+});
 
 export const vectorPaintSchema = z.object({
   kind: z.enum(['none', 'solid', 'linearGradient', 'radialGradient', 'conicGradient']).default('solid'),
@@ -1303,6 +1312,24 @@ export const stageLayerSchema = z.object({
   vectorClipPathData: vectorPathDataSchema.optional(),
   vectorFillRule: z.enum(['evenodd', 'nonzero']).default('evenodd'),
   vectorNodeTypes: z.record(z.enum(['corner', 'smooth', 'symmetric'])).refine((nodes) => Object.keys(nodes).length <= 2048 && Object.keys(nodes).every((key) => /^\d+$/.test(key) && Number(key) < 2048), 'Invalid vector node indexes.').default({}),
+  /* Phase B (R3.5): per-node keyframes. Each entry nudges one path node by a
+     delta that eases in over the beat, so a single corner can lift, sag or
+     breathe while the rest of the path holds. Keyed by node index (same
+     numbering as `vectorNodeTypes`). Absent = static geometry (legacy). */
+  vectorNodeKeys: z
+    .record(
+      z.object({
+        dx: z.number().min(-200).max(200).default(0),
+        dy: z.number().min(-200).max(200).default(0),
+        dxTo: z.number().min(-200).max(200).optional(),
+        dyTo: z.number().min(-200).max(200).optional(),
+      })
+    )
+    .refine(
+      (keys) => Object.keys(keys).length <= 256 && Object.keys(keys).every((key) => /^\d+$/.test(key) && Number(key) < 2048),
+      'Invalid vector node key indexes.'
+    )
+    .default({}),
   vectorMaskMode: z.enum(['none', 'clip', 'alpha', 'luminance', 'inverted']).default('none'),
   vectorMaskOpacity: z.number().min(0).max(1).default(1),
   vectorMaskPaint: vectorPaintSchema.default({ color: '#FFFFFF' }),
@@ -1318,6 +1345,14 @@ export const stageLayerSchema = z.object({
   vectorMiterLimit: z.number().min(1).max(100).default(10),
   vectorDashOffset: z.number().min(-10000).max(10000).default(0),
   vectorDashArray: z.string().max(80).default(''),
+  /* Phase B (R3.5): animate the dash offset across the beat, so a dashed path
+     can march, flow or draw itself. Absent = static offset (legacy). */
+  vectorDashOffsetTo: z.number().min(-10000).max(10000).optional(),
+  /* Phase B (R3.5): mask-reveal. The clip path is revealed by a moving edge
+     instead of appearing whole. `none` = legacy behaviour. */
+  vectorMaskReveal: z.enum(['none', 'left', 'right', 'up', 'down', 'wipe']).default('none'),
+  vectorMaskRevealStart: z.number().min(0).max(1).default(0),
+  vectorMaskRevealEnd: z.number().min(0).max(1).default(1),
   vectorTrimStart: z.number().min(0).max(1).default(0),
   vectorTrimEnd: z.number().min(0).max(1).default(1),
   vectorTrimAnimated: z.boolean().default(false),

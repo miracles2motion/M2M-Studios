@@ -5,6 +5,13 @@ import { MAX_VECTOR_NODES, MAX_VECTOR_PATH_LENGTH } from './pathValidation';
 import { cssToOklab, mixOklab, oklabToCss } from './oklab';
 import { applyVectorModifiers, liveBlendGhostFills, liveBlendGhosts } from './vectorModifiers';
 import {
+  applyNodeKeys,
+  maskRevealRect,
+  resolveAnimatedStops,
+  resolveDashOffset,
+  resolveNodeKeys,
+} from './motionChannels';
+import {
   resolveVectorColor,
   vectorGradientPoints,
   vectorGradientStops,
@@ -266,7 +273,9 @@ export function vectorDash(
       : start > 0 || end < 1 || layer.vectorTrimAnimated
         ? [Math.max(0.00001, (end - start) * length), Math.max(0.00001, (1 - end + start) * length)]
         : [],
-    offset: -start * length + layer.vectorDashOffset,
+    // Phase B (R3.5): the offset can animate across the beat, so a dashed path
+    // marches or flows. Static layers return the authored offset unchanged.
+    offset: -start * length + resolveDashOffset(layer, progress),
   };
 }
 
@@ -278,13 +287,17 @@ export function vectorSvgMarkup(
   timeSec = 0
 ): string {
   const overlay = vectorBlendOverlay(layer, fallbackColor, timeSec);
-  const path = overlay ? overlay.paths.join(' ') : vectorRenderPath(layer, timeSec);
+  // Phase B (R3.5): per-node keys displace individual path nodes before any
+  // modifier or paint runs, so the rest of the pipeline is unchanged.
+  const basePath = overlay ? overlay.paths.join(' ') : vectorRenderPath(layer, timeSec);
+  const path = applyNodeKeys(basePath, resolveNodeKeys(layer, progress));
   if (!path) return '';
   const b = parseVectorViewBox(layer.vectorViewBox);
   const gradient = (paint: VectorPaint, name: string, forcedColor?: string) => {
     if (!paint.kind.endsWith('Gradient') || paint.kind === 'conicGradient') return '';
     const p = vectorGradientPoints(paint, layer.vectorViewBox);
-    const stops = vectorGradientStops(paint)
+    // Phase B (R3.5): stops can sweep and fade across the beat.
+    const stops = resolveAnimatedStops(paint, progress)
       .map(
         (stop) =>
           `<stop offset="${stop.offset}" stop-color="${escapeSvg(forcedColor ?? resolveVectorColor(stop.color, fallbackColor))}" stop-opacity="${stop.opacity}"/>`
@@ -311,11 +324,19 @@ export function vectorSvgMarkup(
         : '#FFFFFF';
   const padding = Math.max(b.width, b.height) * 8;
   const region = `x="${b.minX - padding}" y="${b.minY - padding}" width="${b.width + padding * 2}" height="${b.height + padding * 2}"`;
+  // Phase B (R3.5): a mask reveal uncovers the clip path with a moving edge
+  // instead of showing it whole. The reveal rect is intersected with the mask
+  // by wrapping the mask content in a clipPath, so both mask modes keep working.
+  const revealRect = maskRevealRect(layer, progress);
+  const revealClip = revealRect
+    ? `<clipPath id="${id}-reveal" clipPathUnits="userSpaceOnUse"><rect x="${revealRect.x}" y="${revealRect.y}" width="${Math.max(0, revealRect.width)}" height="${Math.max(0, revealRect.height)}"/></clipPath>`
+    : '';
+  const revealAttr = revealRect ? ` clip-path="url(#${id}-reveal)"` : '';
   const mask = !masked
     ? ''
     : layer.vectorMaskMode === 'clip'
-      ? `<clipPath id="${id}-clip" clipPathUnits="userSpaceOnUse"><path d="${escapeSvg(layer.vectorClipPathData)}" clip-rule="${layer.vectorFillRule}"/></clipPath>`
-      : `<mask id="${id}-mask" maskUnits="userSpaceOnUse" ${region} style="mask-type:${layer.vectorMaskMode === 'alpha' ? 'alpha' : 'luminance'}">${layer.vectorMaskMode === 'inverted' ? `<rect ${region} fill="white"/>` : ''}<path d="${escapeSvg(layer.vectorClipPathData)}" fill="${paintValue(layer.vectorMaskPaint, 'mask-paint', maskColor)}" fill-rule="${layer.vectorFillRule}" opacity="${layer.vectorMaskOpacity * layer.vectorMaskPaint.opacity}"/></mask>`;
+      ? `${revealClip}<clipPath id="${id}-clip" clipPathUnits="userSpaceOnUse"${revealAttr}><path d="${escapeSvg(layer.vectorClipPathData)}" clip-rule="${layer.vectorFillRule}"/></clipPath>`
+      : `${revealClip}<mask id="${id}-mask" maskUnits="userSpaceOnUse" ${region} style="mask-type:${layer.vectorMaskMode === 'alpha' ? 'alpha' : 'luminance'}">${layer.vectorMaskMode === 'inverted' ? `<rect ${region} fill="white"/>` : ''}<g${revealAttr}><path d="${escapeSvg(layer.vectorClipPathData)}" fill="${paintValue(layer.vectorMaskPaint, 'mask-paint', maskColor)}" fill-rule="${layer.vectorFillRule}" opacity="${layer.vectorMaskOpacity * layer.vectorMaskPaint.opacity}"/></g></mask>`;
   const dash = vectorDash(layer, progress);
   const nonScalingStroke = Math.abs((layer.heightScale ?? 1) - 1) > 1e-4 ? ' vector-effect="non-scaling-stroke"' : '';
   /* Phase 6 (C1b): tapered strokes render the stroke as a filled outline
@@ -466,7 +487,8 @@ function canvasPaint(
   paint: VectorPaint,
   viewBox: string,
   fallback: string,
-  mask = false
+  mask = false,
+  progress = 1
 ): string | CanvasGradient {
   if (paint.kind === 'none' || paint.color === 'none') return 'transparent';
   const color = (value: string, opacity = 1) =>
@@ -480,7 +502,7 @@ function canvasPaint(
     paint.kind === 'radialGradient'
       ? ctx.createRadialGradient(p.x1, p.y1, 0, p.x1, p.y1, p.radius)
       : ctx.createLinearGradient(p.x1, p.y1, p.x2, p.y2);
-  for (const stop of vectorGradientStops(paint))
+  for (const stop of resolveAnimatedStops(paint, progress))
     gradient.addColorStop(stop.offset, color(stop.color, stop.opacity));
   return gradient;
 }
@@ -496,7 +518,11 @@ export function paintVectorCanvas(
 ): void {
   if (typeof Path2D === 'undefined') return;
   const overlay = vectorBlendOverlay(layer, fallbackColor, timeSec);
-  const data = overlay ? overlay.paths.join(' ') : vectorRenderPath(layer, timeSec);
+  // Phase B (R3.5): per-node keys, same as the SVG path, so Stage and export agree.
+  const data = applyNodeKeys(
+    overlay ? overlay.paths.join(' ') : vectorRenderPath(layer, timeSec),
+    resolveNodeKeys(layer, progress)
+  );
   if (!data) return;
   const path = new Path2D(data);
   /* Phase 6 (C1b): tapered strokes share `taperedStrokeOutline` with Stage
@@ -574,7 +600,7 @@ export function paintVectorCanvas(
         }
         target.save();
         target.globalAlpha *= entry.opacity;
-        target.fillStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor);
+        target.fillStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor, false, progress);
         target.fill(path, layer.vectorFillRule);
         target.restore();
       }
@@ -586,7 +612,7 @@ export function paintVectorCanvas(
           if (outline) {
             target.save();
             target.globalAlpha *= entry.opacity;
-            target.fillStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor);
+            target.fillStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor, false, progress);
             target.fill(new Path2D(outline), layer.vectorFillRule);
             target.restore();
             continue;
@@ -594,7 +620,7 @@ export function paintVectorCanvas(
         }
         target.save();
         target.globalAlpha *= entry.opacity;
-        target.strokeStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor);
+        target.strokeStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor, false, progress);
         target.lineWidth = layer.vectorStrokeWidth;
         target.lineCap = layer.vectorStrokeLinecap;
         target.lineJoin = layer.vectorStrokeLinejoin;
@@ -619,7 +645,7 @@ export function paintVectorCanvas(
         } else {
           target.save();
           target.globalAlpha *= layer.vectorFill.opacity;
-          target.fillStyle = canvasPaint(target, pass.fill, layer.vectorViewBox, fallbackColor);
+          target.fillStyle = canvasPaint(target, pass.fill, layer.vectorViewBox, fallbackColor, false, progress);
           target.fill(pass.path, layer.vectorFillRule);
           target.restore();
         }
@@ -636,7 +662,9 @@ export function paintVectorCanvas(
           target,
           layer.vectorStroke,
           layer.vectorViewBox,
-          fallbackColor
+          fallbackColor,
+          false,
+          progress
         );
         target.lineWidth = layer.vectorStrokeWidth;
         target.lineCap = layer.vectorStrokeLinecap;
@@ -654,7 +682,9 @@ export function paintVectorCanvas(
           target,
           layer.vectorStroke,
           layer.vectorViewBox,
-          fallbackColor
+          fallbackColor,
+          false,
+          progress
         );
         target.fill(canvasTaperEffective, layer.vectorFillRule);
         target.restore();
@@ -707,7 +737,8 @@ export function paintVectorCanvas(
       layer.vectorMaskPaint,
       layer.vectorViewBox,
       fallbackColor,
-      layer.vectorMaskMode !== 'luminance'
+      layer.vectorMaskMode !== 'luminance',
+      progress
     );
     maskCtx.fill(mask, layer.vectorFillRule);
     maskCtx.restore();
