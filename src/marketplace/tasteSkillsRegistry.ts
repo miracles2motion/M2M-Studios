@@ -26,7 +26,7 @@ import type {
   SkillVariableModes,
   TasteSkillSpec,
 } from './tasteSkillTypes';
-import { pickReadableInk } from './wcagContrast';
+import { pickReadableInk, wcagContrastRatio } from './wcagContrast';
 
 const LIBRARY_STORAGE_KEY = 'm2m_taste_skill_library_v1';
 
@@ -4847,6 +4847,25 @@ export function enforceSkillRulesOnDoc(
         layerChanged = true;
       }
 
+      // Phase 2c visual quality: contrast floor for custom-colored text/metric layers.
+      if (rules?.minContrast && (updated.kind === 'text' || updated.kind === 'metric') && updated.colorTone === 'custom' && updated.customColor && /^#[0-9A-Fa-f]{6}$/.test(updated.customColor)) {
+        const baseHex = (skill.palette?.surface || '#FFFFFF');
+        const need = (updated.fontSizeMu ?? 5) >= 6 ? rules.minContrast.largeText : rules.minContrast.smallText;
+        const ratioNow = wcagContrastRatio(updated.customColor, baseHex);
+        if (ratioNow < need) {
+          const fixed = pickReadableInk(baseHex, skill.palette?.ink);
+          fixes.push(`Layer ${updated.id}: raised customColor contrast ${ratioNow.toFixed(2)}:1 -> ${wcagContrastRatio(fixed, baseHex).toFixed(2)}:1 (skill palette ink).`);
+          updated.customColor = fixed;
+          layerChanged = true;
+        }
+      }
+      // Phase 2c: accent min size — tiny accent text reads as noise; bump to floor.
+      if (typeof rules?.accentTextMinFontSizeMu === 'number' && updated.colorTone === 'accent' && updated.kind === 'text' && (updated.fontSizeMu ?? 99) < rules.accentTextMinFontSizeMu) {
+        fixes.push(`Layer ${updated.id}: raised accent text fontSizeMu ${updated.fontSizeMu} -> ${rules.accentTextMinFontSizeMu}.`);
+        updated.fontSizeMu = rules.accentTextMinFontSizeMu;
+        layerChanged = true;
+      }
+
       if (rules?.shadow === 'none' && updated.shadow && updated.shadow !== 'none') {
         fixes.push(`Layer ${updated.id}: cleared forbidden shadow "${updated.shadow}".`);
         updated.shadow = 'none';
@@ -4857,12 +4876,51 @@ export function enforceSkillRulesOnDoc(
       return layerChanged ? updated : layer;
     });
 
+    // Phase 2c/3 visual quality: per-beat caps (accent layers, total layers, distinct left edges are report-only via fixes when over).
+    let cappedLayers = nextLayers;
+    if (typeof rules?.maxAccentLayersPerBeat === 'number') {
+      const accents = cappedLayers.map((l, i) => ({ l, i })).filter(({ l }) => l.colorTone === 'accent');
+      if (accents.length > rules.maxAccentLayersPerBeat) {
+        const demote = new Set(accents.slice(rules.maxAccentLayersPerBeat).map(({ i }) => i));
+        cappedLayers = cappedLayers.map((l, i) => {
+          if (!demote.has(i)) return l;
+          fixes.push(`Beat ${beat.id}: demoted excess accent layer ${l.id} to primary (maxAccentLayersPerBeat=${rules.maxAccentLayersPerBeat}).`);
+          beatChanged = true;
+          return { ...l, colorTone: 'primary' as const };
+        });
+      }
+    }
+    if (typeof rules?.maxLayersPerBeat === 'number' && cappedLayers.length > rules.maxLayersPerBeat) {
+      fixes.push(`Beat ${beat.id}: ${cappedLayers.length} layers exceeds maxLayersPerBeat=${rules.maxLayersPerBeat} (density warning; layers kept).`);
+    }
+    if (typeof rules?.maxDistinctLeftEdgesPerBeat === 'number') {
+      const edges = new Set(cappedLayers.map((l) => Math.round(l.x)));
+      if (edges.size > rules.maxDistinctLeftEdgesPerBeat) {
+        fixes.push(`Beat ${beat.id}: ${edges.size} distinct left edges exceeds maxDistinctLeftEdgesPerBeat=${rules.maxDistinctLeftEdgesPerBeat} (alignment warning).`);
+      }
+    }
+    // Copy-length discipline (headline/body char budgets).
+    const copyRules = (skill as { copyRules?: { maxHeadlineChars?: number; maxBodyChars?: number } }).copyRules;
+    if (copyRules?.maxHeadlineChars || copyRules?.maxBodyChars) {
+      cappedLayers = cappedLayers.map((l) => {
+        if (l.kind !== 'text' || !l.text) return l;
+        const isHeadline = (l.textRole ?? 'title') === 'title' || (l.fontSizeMu ?? 0) >= 6;
+        const cap = isHeadline ? copyRules.maxHeadlineChars : copyRules.maxBodyChars;
+        if (cap && l.text.length > cap) {
+          fixes.push(`Layer ${l.id}: truncated text ${l.text.length} -> ${cap} chars (skill copy budget).`);
+          beatChanged = true;
+          return { ...l, text: l.text.slice(0, cap) };
+        }
+        return l;
+      });
+    }
+
     if (!beatChanged) return beat;
     return {
       ...beat,
       transitionOut: nextTransitionOut,
       childEntrance: nextChildEntrance,
-      layers: nextLayers,
+      layers: cappedLayers,
     };
   });
 
