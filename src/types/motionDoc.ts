@@ -2852,6 +2852,16 @@ export const aiFlightEntrySchema = z.object({
       upstreamBody: z.string().optional(),
     })
     .optional(),
+  // H6/H12 diagnostics (optional; logging-only, never alters behavior):
+  judgeRawText: z.string().max(8000).optional(),
+  judgeOutcome: z.enum(['parsed-pass', 'parsed-fail', 'unparseable', 'call-failed', 'truncated']).optional(),
+  judgeScore: z.number().optional(),
+  effectiveConfig: z.object({
+    temperature: z.number().optional(),
+    maxOutputTokens: z.number().optional(),
+    reasoningEffort: z.string().optional(),
+    transport: z.enum(['proxy', 'local-direct']).optional(),
+  }).optional(),
 });
 export type AIFlightEntry = z.infer<typeof aiFlightEntrySchema>;
 

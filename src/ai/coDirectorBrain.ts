@@ -77,6 +77,11 @@ export function isConversationOnlyPrompt(prompt: string): boolean {
     'who are you', 'what are you', 'what can you do', 'how can you help', 'help',
   ]);
   if (pure.has(bare)) return true;
+  // H11: greeting with a name/filler tail ("hey ember", "hi there bot") and
+  // "let's talk/chat" variants are conversation, never build orders.
+  if (/^(?:hey|hi|hello|yo|hiya|howdy|sup)\b(?:\s+\w+){0,3}$/.test(bare) && !/\b(?:build|make|create|delete|remove|change|add|fix)\b/.test(bare)) return true;
+  if (/^(?:hmm|uh|um|well|so|ok|okay)(?:\s+\w+){0,2}\s+(?:let'?s|lets|wanna|want to)\s+(?:talk|chat)\b/.test(normalized)) return true;
+  if (/\blet'?s\s+(?:talk|chat)\b/.test(normalized) && bare.length <= 40 && !/\b(?:build|make|create|delete|remove|change|add|fix|edit)\b/.test(normalized)) return true;
   // "Don't build / just talk" is an explicit stop order, even though it names building.
   if (/\b(?:don'?t|do not|never)\s+(?:build|make|change|edit)\b/.test(normalized) || /\bstop building\b/.test(normalized)) return true;
   const sceneQuestion =

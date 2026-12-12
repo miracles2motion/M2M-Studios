@@ -338,7 +338,7 @@ export const AgentRailPanel: React.FC = () => {
     if (state().activeProject?.id === g.project.id) state().updateRailCard(g.replyId, { text: safeMessage, openUiCode: '', cardState: 'notes_requested' });
     if (originalPrompt && generationRef.current?.id === g.id) setRetryPrompt(originalPrompt);
   };
-  const log = (g: Generation, outcome: StreamOpenUIOutcome, system: string, phase: AIFlightEntry['phase'], execution: NonNullable<AIFlightEntry['execution']>, compiled?: OpenUICompileResult, snapshot?: AIFlightEntry['snapshot'], retried = false) => {
+  const log = (g: Generation, outcome: StreamOpenUIOutcome, system: string, phase: AIFlightEntry['phase'], execution: NonNullable<AIFlightEntry['execution']>, compiled?: OpenUICompileResult, snapshot?: AIFlightEntry['snapshot'], retried = false, diagnostics?: Pick<AIFlightEntry, 'judgeRawText' | 'judgeOutcome' | 'judgeScore' | 'effectiveConfig'>) => {
     if (g.loggedRequests.has(outcome.requestId)) return;
     g.loggedRequests.add(outcome.requestId);
     if (g.lastAttempt?.outcome.requestId === outcome.requestId) system = g.lastAttempt.system;
@@ -350,7 +350,7 @@ export const AgentRailPanel: React.FC = () => {
       timing: { ttftMs: outcome.ttftMs, totalMs: outcome.totalMs, streamChunks: outcome.streamChunks, aborted: outcome.aborted }, usage: { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, reasoningCharsStripped: outcome.reasoningCharsStripped },
       promptDigest: { systemPromptHash: digest(system), aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, beatCount: g.project.doc.beats.length, lockedPaths: Object.keys(g.project.doc.locks).filter((key) => g.project.doc.locks[key]) }, rawModelOutput: outcome.rawText,
       openUiParse: { validStatements: compiled?.telemetry.validStatements ?? 0, recoveredStatements: compiled?.telemetry.recoveredStatements ?? 0, syntaxWarnings: compiled?.telemetry.syntaxWarnings ?? [], unknownComponents: compiled?.telemetry.unknownComponents ?? [] },
-      linterReactions: { autoHealed: compiled?.telemetry.autoHealed ?? [], rejectedOps: compiled?.telemetry.rejectedOps ?? [], autoRetryTriggered: retried }, error: outcome.error, execution }, g.project.id);
+      linterReactions: { autoHealed: compiled?.telemetry.autoHealed ?? [], rejectedOps: compiled?.telemetry.rejectedOps ?? [], autoRetryTriggered: retried }, error: outcome.error, execution, ...diagnostics }, g.project.id);
   };
   const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }, cacheBlocks?: PromptCacheBlock[]) => {
     const activeByok = override?.byok ?? byok;
@@ -624,19 +624,27 @@ export const AgentRailPanel: React.FC = () => {
     if (!fresh || fresh.id !== g.project.id || !changedLayerIds.length) return;
     const beatId = fresh.doc.beats.find((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id)))?.id ?? fresh.doc.beats[0]?.id;
     if (!beatId) return;
+    let judgeDiag: Pick<AIFlightEntry, 'judgeRawText' | 'judgeOutcome' | 'judgeScore' | 'effectiveConfig'> | undefined;
     const finish = (status: NonNullable<AIFlightEntry['execution']>['status'], message: string, compiled?: OpenUICompileResult) => {
       if (!current(g, false)) return;
-      log(g, { ...base, requestId: `${base.requestId}:judge` }, system, mode, { status, message: `Judge gate: ${message}` }, compiled);
+      log(g, { ...base, requestId: `${base.requestId}:judge` }, system, mode, { status, message: `Judge gate: ${message}` }, compiled, undefined, false, judgeDiag);
     };
     let verdict: Awaited<ReturnType<typeof runBlindJudge>>;
     try {
       setStatusLabel('Blind judge checking the build…');
       const transport: JudgeTransport = async (sys, user) => {
         const outcome = await streamByokOpenUI({ byok: state().byok, system: sys, userPrompt: user, temperature: 0.2, maxOutputTokens: 512, signal: g.controller.signal });
+        judgeDiag = {
+          judgeRawText: outcome.rawText.slice(0, 8000),
+          effectiveConfig: { temperature: 0.2, maxOutputTokens: 512, transport: /localhost|127\.0\.0\.1/.test(state().byok.baseUrl) ? 'local-direct' : 'proxy' },
+          ...(outcome.finishReason && /length|max_tokens/i.test(outcome.finishReason) ? { judgeOutcome: 'truncated' as const } : {}),
+        };
+        if (!outcome.ok) judgeDiag.judgeOutcome = 'call-failed';
         return outcome.rawText;
       };
       verdict = await runBlindJudge(transport, describeChangedBeatsForJudge(fresh.doc, changedLayerIds), fresh.creativeBrief);
     } catch {
+      judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'call-failed' };
       finish('failed', 'the judge did not answer, so the committed change stands.');
       return;
     }
@@ -644,7 +652,8 @@ export const AgentRailPanel: React.FC = () => {
     const intendedKind = fresh.creativeBrief?.subjectKind ?? 'general';
     const policy = judgeFixPolicy(0, verdict, intendedKind);
     if (policy === 'accept') { finish('reply', `passed (${verdict!.score}/10, subject recognized).`); return; }
-    if (!verdict) { finish('failed', 'no structured verdict, so the committed change stands.'); return; }
+    if (!verdict) { if (!judgeDiag?.judgeOutcome) judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'unparseable' }; finish('failed', 'no structured verdict, so the committed change stands.'); return; }
+    judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: (policy as string) === 'accept' ? 'parsed-pass' : 'parsed-fail', judgeScore: verdict.score };
     const revision = buildJudgeRevisionInstruction(verdict, beatId);
     // Phase 1: when the deterministic audit also fails, hand the builder
     // the measured repair lines alongside the judge's creative notes.

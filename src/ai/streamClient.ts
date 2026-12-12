@@ -193,7 +193,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', ...(opts.byok.apiKey.trim() ? local ? { Authorization: `Bearer ${opts.byok.apiKey.trim()}` } : { 'x-m2m-key': opts.byok.apiKey.trim() } : {}) },
-      body: JSON.stringify(local ? { model: opts.byok.model, messages: [...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []), { role: 'user', content }], ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }), max_tokens: opts.maxOutputTokens ?? 16384, stream: true }
+      body: JSON.stringify(local ? { model: opts.byok.model, messages: [...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []), { role: 'user', content }], ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }), ...(reasoningEffort ? { reasoningEffort } : {}), max_tokens: opts.maxOutputTokens ?? 16384, stream: true }
         : {
             requestId,
             providerId: opts.byok.providerId,

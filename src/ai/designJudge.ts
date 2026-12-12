@@ -30,18 +30,52 @@ export function buildBlindJudgeRequest(frameDescriptions: string[], brief?: Crea
 
 export interface JudgeVerdict { score: number; subjectGuess: string; issues: string[] }
 
+function coerceScore(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string') { const n = Number(v.replace(/[^0-9.]/g, '')); return Number.isFinite(n) && v.trim() !== '' ? n : null; }
+  return null;
+}
+
+/** Tolerant ladder (H6): strip fences -> balanced {...} -> loose key extraction. Never throws. */
 export function parseJudgeVerdict(raw: string): JudgeVerdict | null {
-  const match = /\{[\s\S]*\}/.exec(raw);
-  if (!match) return null;
-  try {
-    const parsed = JSON.parse(match[0]) as { score?: unknown; subjectGuess?: unknown; issues?: unknown };
-    if (typeof parsed.score !== 'number') return null;
-    return {
-      score: Math.max(0, Math.min(10, parsed.score)),
-      subjectGuess: typeof parsed.subjectGuess === 'string' ? parsed.subjectGuess : '',
-      issues: Array.isArray(parsed.issues) ? parsed.issues.filter((i): i is string => typeof i === 'string').slice(0, 4) : [],
-    };
-  } catch { return null; }
+  if (!raw || typeof raw !== 'string') return null;
+  const unfenced = raw.replace(/```(?:json)?/gi, '');
+  const candidates: string[] = [];
+  const greedy = /\{[\s\S]*\}/.exec(unfenced);
+  if (greedy) candidates.push(greedy[0]);
+  // First balanced object (handles trailing prose with braces better than greedy).
+  const start = unfenced.indexOf('{');
+  if (start >= 0) {
+    let depth = 0; let inStr = false; let esc = false;
+    for (let i = start; i < unfenced.length; i++) {
+      const c = unfenced[i];
+      if (esc) { esc = false; continue; }
+      if (c === '\\') { esc = true; continue; }
+      if (c === '"') inStr = !inStr;
+      if (inStr) continue;
+      if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) { candidates.push(unfenced.slice(start, i + 1)); break; }
+    }
+  }
+  for (const text of candidates) {
+    try {
+      const parsed = JSON.parse(text) as { score?: unknown; subjectGuess?: unknown; issues?: unknown };
+      const score = coerceScore(parsed.score);
+      if (score === null) continue;
+      return {
+        score: Math.max(0, Math.min(10, score)),
+        subjectGuess: typeof parsed.subjectGuess === 'string' ? parsed.subjectGuess : '',
+        issues: Array.isArray(parsed.issues) ? parsed.issues.filter((i): i is string => typeof i === 'string').slice(0, 4) : [],
+      };
+    } catch { /* try next candidate */ }
+  }
+  // Last resort: loose score extraction ("score: 8", "8/10").
+  const loose = /(?:score\D{0,8})(\d+(?:\.\d+)?)|"score"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)/i.exec(unfenced);
+  if (loose) {
+    const n = Number(loose[1] ?? loose[2]);
+    if (Number.isFinite(n)) return { score: Math.max(0, Math.min(10, n)), subjectGuess: '', issues: [] };
+  }
+  return null;
 }
 
 /** Pass requires BOTH score ≥ threshold AND the judge recognizing the intended subject. */
