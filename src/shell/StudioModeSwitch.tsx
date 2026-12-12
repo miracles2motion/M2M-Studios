@@ -34,7 +34,7 @@ const MODES: Array<{ id: StudioMode; label: string; title: string }> = [
 ];
 
 export const StudioModeSwitch: React.FC<{ mode: StudioMode; onChange: (m: StudioMode) => void }> = ({ mode, onChange }) => (
-  <div role="tablist" aria-label="Studio mode" className="m2m-mode-switch" style={{ display: 'inline-flex', gap: '2px', padding: '2px', borderRadius: '999px', border: '1px solid var(--m2m-border-subtle)', background: 'var(--m2m-bg-inset)', flexShrink: 0 }}>
+  <div role="tablist" aria-label="Studio mode" className="m2m-mode-switch" style={{ display: 'inline-flex', gap: '2px', padding: '2px', borderRadius: '999px', border: '1px solid var(--m2m-border-subtle)', background: 'var(--m2m-bg-inset)', flexShrink: 0, marginLeft: 'auto' }}>
     {MODES.map((m) => {
       const Icon = m.id === 'plan' ? MessageSquareText : m.id === 'build' ? Hammer : SlidersHorizontal;
       const active = mode === m.id;

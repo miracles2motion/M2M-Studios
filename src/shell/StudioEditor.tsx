@@ -1388,7 +1388,7 @@ export const StudioEditor: React.FC = () => {
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: 'auto' }}>
           <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
           <button
             type="button"
