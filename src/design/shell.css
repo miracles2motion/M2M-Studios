@@ -861,7 +861,12 @@ button {
 .m2m-agent-header { justify-content: space-between; min-width: 0; flex-wrap: wrap; gap: 6px; }
 .m2m-agent-header > span, .m2m-agent-message > small { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .m2m-agent-header .m2m-btn { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 10px; }
-.m2m-agent-actions { flex-wrap: wrap; padding: 7px 10px; }
+.m2m-agent-actions { flex-wrap: wrap; padding: 7px 10px; min-width: 0; }
+@media (max-width: 899px) {
+  /* declutter: secondary director actions scroll horizontally instead of wrapping into tall stacks that crush the chat feed */
+  .m2m-agent-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .m2m-agent-actions .m2m-btn { flex-shrink: 0; }
+}
 .m2m-agent-actions .m2m-btn { font-size: 11px; padding: 5px 8px; min-height: 30px; }
 .m2m-agent-status { justify-content: space-between; background: var(--m2m-accent-soft); font-size: 11px; line-height: 1.5; }
 .m2m-agent-confirm { padding: 10px; border: 1px solid var(--m2m-border-accent); background: var(--m2m-accent-soft); font-size: 12px; }
