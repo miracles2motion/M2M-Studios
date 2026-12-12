@@ -14,6 +14,8 @@ import { buildJudgeRevisionInstruction, describeChangedBeatsForJudge, judgeFixPo
 import { generateOrthogonalBeatVariations, type OrthogonalBeatVariation } from '../ai/motionDna';
 import { buildVerificationTelemetryReport, renderVerificationContactSheetDataUrl } from '../ops/verificationContactSheet';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
+import { JUDGE_VERDICT_CONTRACT, noteStructuredOutputRejected, structuredOutputRejected } from '../ai/structuredOutput';
+import { enrichDiscoveredModel } from '../ai/modelCapabilityCatalog';
 import { computeMessageBudget } from '../ai/messageBudget';
 import { chatRailLibrary, buildStoryboardSystemPrompt, OpenUIRailCardRenderer } from '../openui/chatRailLibrary';
 import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/motionStageLibrary';
@@ -633,10 +635,21 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     try {
       setStatusLabel('Blind judge checking the build…');
       const transport: JudgeTransport = async (sys, user) => {
-        const outcome = await streamByokOpenUI({ byok: state().byok, system: sys, userPrompt: user, temperature: 0.2, maxOutputTokens: 512, signal: g.controller.signal });
+        const liveByok = state().byok;
+        const enriched = enrichDiscoveredModel(liveByok.providerId, { id: liveByok.model, label: liveByok.model, supportsStructuredOutput: discovered?.supportsStructuredOutput });
+        const wantStructured = enriched.supportsStructuredOutput === true && !structuredOutputRejected(liveByok.providerId, liveByok.model);
+        let outcome = await streamByokOpenUI({ byok: liveByok, system: sys, userPrompt: user, temperature: 0.2, maxOutputTokens: 512, signal: g.controller.signal, ...(wantStructured ? { structuredContract: JUDGE_VERDICT_CONTRACT } : {}) });
+        let modeUsed: 'structured' | 'prompted-fallback' | 'none' = wantStructured ? 'structured' : 'none';
+        if (wantStructured && !outcome.ok) {
+          // H8: one demotion + prompted retry — a capability guess must never
+          // cost the verdict (or the committed build) outright.
+          noteStructuredOutputRejected(liveByok.providerId, liveByok.model);
+          outcome = await streamByokOpenUI({ byok: liveByok, system: sys, userPrompt: user, temperature: 0.2, maxOutputTokens: 512, signal: g.controller.signal });
+          modeUsed = 'prompted-fallback';
+        }
         judgeDiag = {
           judgeRawText: outcome.rawText.slice(0, 8000),
-          effectiveConfig: { temperature: 0.2, maxOutputTokens: 512, transport: /localhost|127\.0\.0\.1/.test(state().byok.baseUrl) ? 'local-direct' : 'proxy' },
+          effectiveConfig: { temperature: 0.2, maxOutputTokens: 512, transport: /localhost|127\.0\.0\.1/.test(liveByok.baseUrl) ? 'local-direct' : 'proxy', structuredMode: modeUsed },
           ...(outcome.finishReason && /length|max_tokens/i.test(outcome.finishReason) ? { judgeOutcome: 'truncated' as const } : {}),
         };
         if (!outcome.ok) judgeDiag.judgeOutcome = 'call-failed';
@@ -1701,13 +1714,14 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     setStatusLabel('Running blind Art-Director critique…');
     try {
       const transport: JudgeTransport = async (system, user) => {
-        const outcome = await streamByokOpenUI({
-          byok: state().byok,
-          system,
-          userPrompt: user,
-          temperature: 0.2,
-          maxOutputTokens: 512,
-        });
+        const liveByok = state().byok;
+        const enriched = enrichDiscoveredModel(liveByok.providerId, { id: liveByok.model, label: liveByok.model, supportsStructuredOutput: discovered?.supportsStructuredOutput });
+        const wantStructured = enriched.supportsStructuredOutput === true && !structuredOutputRejected(liveByok.providerId, liveByok.model);
+        let outcome = await streamByokOpenUI({ byok: liveByok, system, userPrompt: user, temperature: 0.2, maxOutputTokens: 512, ...(wantStructured ? { structuredContract: JUDGE_VERDICT_CONTRACT } : {}) });
+        if (wantStructured && !outcome.ok) {
+          noteStructuredOutputRejected(liveByok.providerId, liveByok.model);
+          outcome = await streamByokOpenUI({ byok: liveByok, system, userPrompt: user, temperature: 0.2, maxOutputTokens: 512 });
+        }
         return outcome.rawText;
       };
       const verdict = await runBlindJudge(transport, frameDescriptions, project.creativeBrief);

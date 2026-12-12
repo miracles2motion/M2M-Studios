@@ -2861,6 +2861,7 @@ export const aiFlightEntrySchema = z.object({
     maxOutputTokens: z.number().optional(),
     reasoningEffort: z.string().optional(),
     transport: z.enum(['proxy', 'local-direct']).optional(),
+    structuredMode: z.enum(['structured', 'prompted-fallback', 'none']).optional(),
   }).optional(),
 });
 export type AIFlightEntry = z.infer<typeof aiFlightEntrySchema>;

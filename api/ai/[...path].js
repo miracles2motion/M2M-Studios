@@ -201,6 +201,10 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
       } else if (parsed.type === 'content_block_delta') {
         if (parsed.delta?.type === 'text_delta' && parsed.delta.text) {
           writeSseEvent(res, { type: 'delta', text: parsed.delta.text });
+        } else if (parsed.delta?.type === 'input_json_delta' && parsed.delta.partial_json) {
+          // H8 Anthropic forced-tool verdicts stream as tool input fragments;
+          // forward them as text so the client accumulates the JSON payload.
+          writeSseEvent(res, { type: 'delta', text: parsed.delta.partial_json });
         } else if (parsed.delta?.type === 'thinking_delta' && parsed.delta.thinking) {
           writeSseEvent(res, { type: 'reasoning', chars: String(parsed.delta.thinking).length });
         }
@@ -484,6 +488,19 @@ export async function handleAiProxy(req, res) {
       body.reasoningEffort === 'high'
         ? body.reasoningEffort
         : undefined;
+    // H8: strict structured-output contract (judge verdicts only). Sanitized:
+    // name is a slug, schema must be a plain object; anything else is ignored
+    // so a malformed client payload can never widen the upstream request.
+    const structuredContract =
+      body.structuredContract && typeof body.structuredContract === 'object' &&
+      typeof body.structuredContract.name === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(body.structuredContract.name) &&
+      body.structuredContract.schema && typeof body.structuredContract.schema === 'object' && !Array.isArray(body.structuredContract.schema)
+        ? {
+            name: body.structuredContract.name,
+            description: typeof body.structuredContract.description === 'string' ? body.structuredContract.description.slice(0, 300) : undefined,
+            schema: body.structuredContract.schema,
+          }
+        : undefined;
 
     if (!model) {
       return sendJson(res, 400, {
@@ -551,11 +568,19 @@ export async function handleAiProxy(req, res) {
       upstreamPayload = {
         model,
         max_tokens: resolvedMaxTokens,
-        ...(thinkingBudget !== undefined
+        ...(structuredContract
+          ? { temperature: body.temperature ?? 0.3 }
+          : thinkingBudget !== undefined
           ? { thinking: { type: 'enabled', budget_tokens: thinkingBudget } }
           : { temperature: body.temperature ?? 0.3 }),
         ...(systemPayload ? { system: systemPayload } : {}),
         messages: body.messages ?? [{ role: 'user', content: userContent }],
+        ...(structuredContract
+          ? {
+              tools: [{ name: structuredContract.name, description: structuredContract.description || 'Return the structured result.', input_schema: structuredContract.schema }],
+              tool_choice: { type: 'tool', name: structuredContract.name },
+            }
+          : {}),
         stream: true,
       };
     } else if (providerId === 'gemini' || baseUrl.includes('generativelanguage.googleapis.com')) {
@@ -587,7 +612,9 @@ export async function handleAiProxy(req, res) {
         generationConfig: {
           temperature: body.temperature ?? 0.3,
           maxOutputTokens: body.max_tokens ?? 16384,
-          ...(geminiThinkingBudget !== undefined
+          ...(structuredContract
+            ? { responseMimeType: 'application/json', responseSchema: structuredContract.schema }
+            : geminiThinkingBudget !== undefined
             ? { thinkingConfig: { thinkingBudget: geminiThinkingBudget } }
             : {}),
         },
@@ -638,6 +665,19 @@ export async function handleAiProxy(req, res) {
           ? isReasoningSeries
             ? { max_completion_tokens: body.max_tokens }
             : { max_tokens: body.max_tokens }
+          : {}),
+        ...(structuredContract
+          ? {
+              response_format: {
+                type: 'json_schema',
+                json_schema: {
+                  name: structuredContract.name,
+                  description: structuredContract.description,
+                  strict: true,
+                  schema: structuredContract.schema,
+                },
+              },
+            }
           : {}),
         stream: true,
       };
