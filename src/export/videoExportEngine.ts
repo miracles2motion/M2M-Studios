@@ -395,7 +395,7 @@ export class OffscreenThreeExportRig {
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06;
+      renderer.toneMappingExposure = 1.06; // per-doc exposure applied at render (see below)
       renderer.autoClear = false;
 
       const aspect = Math.max(0.2, width / Math.max(1, height));
@@ -527,6 +527,11 @@ export class OffscreenThreeExportRig {
     const lighting = resolveLightingRig(doc.background.lightingRig);
     this.fillLight.intensity = lighting.fillIntensity;
     this.keyLight.intensity = lighting.keyIntensity;
+    // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
+    const fidLayer = beat.layers.find((l) => l.kind === 'model3d' && (l.exposure3d !== undefined || l.keyLightIntensity3d !== undefined || l.shadowSoftness3d !== undefined));
+    this.renderer.toneMappingExposure = fidLayer?.exposure3d ?? 1.06;
+    if (fidLayer?.keyLightIntensity3d !== undefined) this.keyLight.intensity = fidLayer.keyLightIntensity3d;
+    if (fidLayer?.shadowSoftness3d !== undefined) { this.keyLight.shadow.radius = fidLayer.shadowSoftness3d; }
     this.keyLight.position.set(lighting.keyPosition[0], lighting.keyPosition[1], lighting.keyPosition[2]);
     this.rimLight.intensity = lighting.rimIntensity;
     this.rimLight.color.set(lighting.rimTint === 'accent' ? palette.fgAccent : palette.fgAccent2);
@@ -3192,7 +3197,8 @@ export function renderMotionDocSubframeToCtx(params: {
           passDoc.brandKit.customFontName
         );
         const fontPx = Math.max(11, effectiveLayer.fontSizeMu * mu);
-        dst.font = `${effectiveLayer.fontWeight} ${Math.round(fontPx)}px ${stack.fontFamily}`;
+        const effFontFamily = effectiveLayer.fontFamilyOverride ?? stack.fontFamily;
+        dst.font = `${effectiveLayer.fontStyleOverride === 'italic' ? 'italic ' : ''}${effectiveLayer.fontWeight} ${Math.round(fontPx)}px ${effFontFamily}`;
         // Milestone B item 6: keyframed extra tracking adds to the archetype spacing.
         const keyframedTrackingEm = effectiveLayer.letterSpacingEm ?? 0;
         if ('letterSpacing' in dst) {
@@ -3255,6 +3261,9 @@ export function renderMotionDocSubframeToCtx(params: {
           dst.restore();
         } else {
           let displayRaw = effectiveLayer.text || '';
+          if (effectiveLayer.textCaseOverride === 'uppercase') displayRaw = displayRaw.toUpperCase();
+          else if (effectiveLayer.textCaseOverride === 'lowercase') displayRaw = displayRaw.toLowerCase();
+          else if (effectiveLayer.textCaseOverride === 'capitalize') displayRaw = displayRaw.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1));
           const tRelText = Math.max(0, passLocalSec - layerStartSec(effectiveLayer));
           const inDurText = Math.max(0.2, effectiveLayer.entranceDurationSec ?? 0.65);
 
@@ -3299,7 +3308,7 @@ export function renderMotionDocSubframeToCtx(params: {
 
           const lines = wrapRichLines(dst, displayRaw, bw);
           // Phase B (Bug 2): line-height floor 1.25 (matches Stage baseTextStyle).
-        const lineH = fontPx * Math.max(1.25, Number(stack.lineHeight) * clamp(effectiveLayer.heightScale ?? 1, 0.75, 1.65));
+        const lineH = fontPx * Math.max(1.25, Number(effectiveLayer.lineHeightOverride ?? stack.lineHeight) * clamp(effectiveLayer.heightScale ?? 1, 0.75, 1.65));
           const totalTextH = lines.length * lineH;
           let startY = -totalTextH * 0.5 + lineH * 0.5;
 

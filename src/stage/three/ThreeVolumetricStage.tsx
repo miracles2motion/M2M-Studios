@@ -371,6 +371,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     bgCamera.lookAt(0, 0, -2.5);
 
     const lighting = resolveLightingRig(doc.background.lightingRig);
+    // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
+    const fidLayer = beat.layers.find((l) => l.kind === 'model3d' && (l.exposure3d !== undefined || l.keyLightIntensity3d !== undefined || l.shadowSoftness3d !== undefined));
+    renderer.toneMappingExposure = fidLayer?.exposure3d ?? 1.06;
+    if (fidLayer?.keyLightIntensity3d !== undefined) keyLight.intensity = fidLayer.keyLightIntensity3d;
+    if (fidLayer?.shadowSoftness3d !== undefined) keyLight.shadow.radius = fidLayer.shadowSoftness3d;
     fillLight.intensity = lighting.fillIntensity;
     keyLight.intensity = lighting.keyIntensity;
     keyLight.position.set(lighting.keyPosition[0], lighting.keyPosition[1], lighting.keyPosition[2]);

@@ -851,6 +851,7 @@ export function StageLayerVisual({
         ? 'body'
         : 'display';
     const stack = resolveStageFontStack(doc.typography.archetype, roleKind, doc.brandKit.customFontName);
+    const effStack = { ...stack, fontFamily: layer.fontFamilyOverride ?? stack.fontFamily };
     const fontPx = layer.fontSizeMu * mu;
     // Milestone B item 6: keyframed extra tracking adds to the archetype spacing.
     const baseLetterSpacing = addLetterSpacingEm(stack.letterSpacing, layer.letterSpacingEm ?? 0);
@@ -968,12 +969,14 @@ export function StageLayerVisual({
           ? '0 0 0 auto'
           : undefined
         : undefined,
-      fontFamily: stack.fontFamily,
+      fontFamily: effStack.fontFamily,
       fontSize: `${fontPx}px`,
       fontWeight: layer.fontWeight,
+      fontStyle: layer.fontStyleOverride ?? 'normal',
+      textTransform: layer.textCaseOverride ?? 'none',
       letterSpacing: baseLetterSpacing,
       // Phase B (Bug 2): floor line-height at 1.25 so ascender/descender headroom (>=0.25em total) survives the heightScale squeeze.
-      lineHeight: Math.max(1.25, Number(stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65)),
+      lineHeight: Math.max(1.25, Number(layer.lineHeightOverride ?? stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65)),
       textAlign: layer.align,
       color: resolvedBoxTextColor,
       textWrap: textWrapMode,

@@ -2,7 +2,7 @@ import { audioReactiveScale } from '../audio/audioEnvelope';
 import svgpath from 'svgpath';
 import type { BeatNode, LayerState, MotionChannel, MotionEasing, StageLayer } from '../types/motionDoc';
 import { evaluateLayerTimeRemap, evaluateMotionExpression, evaluateRovingPosition } from './motionExpressions';
-import { clamp, evaluateLayerEasingCurve, lerp } from './physics';
+import { clamp, evaluateLayerEasingCurve, evaluatePhysics2D, lerp } from './physics';
 import { connectorPoseFor, cursorPoseAt } from './primitives';
 
 /**
@@ -443,6 +443,13 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
       });
       applyNamedChannel(out, exprSpec.channel, evaluated);
     }
+  }
+
+  // Phase 2c: deterministic 2D physics integrates from the authored (pre-physics) pose.
+  if (layer.physics2d) {
+    const pose = evaluatePhysics2D({ xPct: layer.x, yPct: layer.y }, layer.physics2d, time);
+    out.x = pose.xPct; out.y = pose.yPct;
+    out.rotationDeg = clamp(out.rotationDeg + pose.vxPctPerSec * 0.05, -180, 180);
   }
 
   const constraints = layer.motionConstraints;

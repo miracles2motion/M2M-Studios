@@ -1199,6 +1199,22 @@ export const stageLayerSchema = z.object({
   // Milestone B (Phase 5 item 6): keyframeable extra tracking (em) added on top
   // of the archetype letter-spacing in Stage and export. Undefined = archetype.
   letterSpacingEm: z.number().min(-0.2).max(0.5).optional(),
+  // Phase 2c per-layer typography overrides (absent = archetype/doc defaults):
+  fontFamilyOverride: z.string().max(80).optional(),
+  lineHeightOverride: z.number().min(0.8).max(2.5).optional(),
+  fontStyleOverride: z.enum(['normal', 'italic']).optional(),
+  textCaseOverride: z.enum(['none', 'uppercase', 'lowercase', 'capitalize']).optional(),
+  // Phase 2c deterministic 2D physics (analytic semi-implicit integration; same code both renderers):
+  physics2d: z.object({
+    gravityPctPerSec2: z.number().min(-300).max(300).default(60),
+    bounce: z.number().min(0).max(0.95).default(0.45),
+    friction: z.number().min(0).max(0.99).default(0.02),
+    floorYPct: z.number().min(0).max(100).default(92),
+    initialVxPctPerSec: z.number().min(-200).max(200).default(0),
+    initialVyPctPerSec: z.number().min(-200).max(200).default(0),
+    collideFloor: z.boolean().default(true),
+    settleEpsilonPctPerSec: z.number().min(0.1).max(50).default(2),
+  }).optional(),
   // Milestone B (Phase 5 item 6): unified per-unit kinetic type animation.
   // Absent = legacy entrance behavior unchanged.
   textRangeAnimator: textRangeAnimatorSchema.optional(),
@@ -1385,6 +1401,10 @@ export const stageLayerSchema = z.object({
   perspectivePx: z.number().min(120).max(4000).default(960),
   spinSpeed: z.number().min(-3).max(3).default(0),
   castShadow3d: z.boolean().default(true),
+  // Phase 2c 3D fidelity (absent = legacy 1.06 exposure / 2.15 key):
+  exposure3d: z.number().min(0.4).max(2.2).optional(),
+  keyLightIntensity3d: z.number().min(0).max(5).optional(),
+  shadowSoftness3d: z.number().min(1).max(12).optional(),
   glbDataUrl: z.string().optional(),
   primitiveShape: primitive3dShapeSchema.default('roundedCube'),
   primitiveColor: hexColorSchema.default(DEFAULT_PRIMITIVE_3D_COLOR),

@@ -323,3 +323,33 @@ export function resolveMotionBlurSpec(
   if (layerSpec) return layerSpec.enabled ? layerSpec : undefined;
   return docSpec?.enabled ? docSpec : undefined;
 }
+
+/** Phase 2c: deterministic analytic 2D physics for one layer pose (identical in Stage & Export).
+ * Semi-implicit Euler at fixed 240Hz substeps internally, sampled at `tSec` from the layer's
+ * authored x/y. Floor bounce with restitution + friction; settles (velocity zeroed) below epsilon. */
+export interface Physics2DConfig {
+  gravityPctPerSec2: number; bounce: number; friction: number; floorYPct: number;
+  initialVxPctPerSec: number; initialVyPctPerSec: number; collideFloor: boolean; settleEpsilonPctPerSec: number;
+}
+export interface Physics2DPose { xPct: number; yPct: number; vxPctPerSec: number; vyPctPerSec: number; settled: boolean }
+export function evaluatePhysics2D(start: { xPct: number; yPct: number }, cfg: Physics2DConfig, tSec: number): Physics2DPose {
+  const t = Math.max(0, tSec);
+  let x = start.xPct, y = start.yPct, vx = cfg.initialVxPctPerSec, vy = cfg.initialVyPctPerSec;
+  const h = 1 / 240;
+  const steps = Math.min(240 * 30, Math.floor(t / h));
+  let settled = false;
+  for (let i = 0; i < steps; i++) {
+    vy += cfg.gravityPctPerSec2 * h;
+    const drag = Math.pow(Math.max(0, 1 - cfg.friction), h); // friction = per-second velocity retention
+    vx *= drag; vy *= drag;
+    x += vx * h; y += vy * h;
+    if (cfg.collideFloor && y >= cfg.floorYPct) {
+      y = cfg.floorYPct;
+      vy = Math.abs(vy) >= cfg.settleEpsilonPctPerSec ? -vy * cfg.bounce : 0;
+      vx *= Math.pow(Math.max(0, 1 - cfg.friction), h * 60);
+      if (vy === 0 && Math.abs(vx) < cfg.settleEpsilonPctPerSec) { vx = 0; settled = true; break; }
+    }
+  }
+  if (steps === 0 && cfg.collideFloor && y >= cfg.floorYPct && Math.abs(vy) < cfg.settleEpsilonPctPerSec) settled = true;
+  return { xPct: x, yPct: y, vxPctPerSec: vx, vyPctPerSec: vy, settled };
+}
