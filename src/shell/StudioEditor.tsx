@@ -57,6 +57,7 @@ import { BrandLogo } from './LlmGuideModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 import { InEditorSkillPicker } from '../marketplace/InEditorSkillPicker';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
+import { StudioModeSwitch, readStoredStudioMode, writeStoredStudioMode, type StudioMode } from './StudioModeSwitch';
 
 const ExportFlightModal = lazy(() =>
   import('./ExportFlightModal').then((m) => ({ default: m.ExportFlightModal }))
@@ -187,6 +188,9 @@ export const StudioEditor: React.FC = () => {
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [proMode, setProMode] = useState<boolean>(() => readStoredProMode());
+  // Three-mode shell: Plan (default, whole-page chat) / Build (canvas+chat) / Editor (full desk).
+  const [studioMode, setStudioMode] = useState<StudioMode>(() => readStoredStudioMode());
+  const changeStudioMode = (m: StudioMode) => { setStudioMode(m); writeStoredStudioMode(m); if (m === 'editor') setProMode(true); };
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
 
@@ -406,6 +410,50 @@ export const StudioEditor: React.FC = () => {
     ? getSkillById(activeProject.doc.tasteSkillId)
     : undefined;
 
+  // Three-mode shell gates (Plan default / Build / Editor) — render before the
+  // viewport layouts so every form factor shares the same mode semantics.
+  if (studioMode === 'plan') {
+    return (
+      <div className="m2m-plan-studio" style={{ display: 'flex', flexDirection: 'column', height: '100dvh', minHeight: 0, background: 'var(--m2m-bg-cinema)' }}>
+        <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 9px', flexShrink: 0 }} onClick={() => navigate('/projects')} title="Back to Projects Hub"><ArrowLeft size={14} /> Projects</button>
+            <BrandLogo alt="M2" style={{ height: '21px' }} />
+            <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Plan — chat &amp; storyboard. Nothing builds until you switch to Build.</span>
+          </div>
+          <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
+        </header>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', maxWidth: '980px', width: '100%', margin: '0 auto' }}>
+          <AgentRailPanel planOnly />
+        </div>
+      </div>
+    );
+  }
+  if (studioMode === 'build') {
+    return (
+      <div className="m2m-build-studio" style={{ display: 'flex', flexDirection: 'column', height: '100dvh', minHeight: 0, background: 'var(--m2m-bg-cinema)' }}>
+        <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 9px', flexShrink: 0 }} onClick={() => navigate('/projects')} title="Back to Projects Hub"><ArrowLeft size={14} /> Projects</button>
+            <BrandLogo alt="M2" style={{ height: '21px' }} />
+            <span className="m2m-mono" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Build — canvas + director. Everything incl. export works here; Editor is optional.</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
+            <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => setExportModalOpen(true)}><Download size={14} /> Export</button>
+          </div>
+        </header>
+        <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0,1.35fr) minmax(300px,0.65fr)', gap: '1px', background: 'var(--m2m-bg-cinema)' }}>
+          <main style={{ position: 'relative', minWidth: 0, minHeight: 0, overflow: 'hidden' }}><StageViewport /></main>
+          <aside style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--m2m-bg-panel)' }}><AgentRailPanel /></aside>
+        </div>
+        <ProviderSettingsModal />
+        {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
+        <AppToastHost />
+      </div>
+    );
+  }
+
   /* ========================================================================
      LAYOUT A: DESKTOP & TABLETS (>=900px, non-tall-phone) — 4-ZONE CINEMA DESK
      ======================================================================== */
@@ -414,6 +462,7 @@ export const StudioEditor: React.FC = () => {
       <div className="m2m-desktop-studio" data-pro-mode={proMode}>
         <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"

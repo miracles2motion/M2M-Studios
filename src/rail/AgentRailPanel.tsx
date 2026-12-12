@@ -212,7 +212,7 @@ const RailEntryView = React.memo(function RailEntryView({
 const inspectSchema = z.object({ beatId: z.string(), frameProgress: z.number().min(0).max(1).default(0.55) }).strict();
 const digest = (value: string) => { let hash = 2166136261; for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619); return `fnv1a_${(hash >>> 0).toString(16)}`; };
 
-export const AgentRailPanel: React.FC = () => {
+export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = false }) => {
   const [prompt, setPrompt] = useState(() => typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('prompt') ?? '');
   const [isStreaming, setIsStreaming] = useState(false);
   const [statusLabel, setStatusLabel] = useState('');
@@ -1488,6 +1488,26 @@ export const AgentRailPanel: React.FC = () => {
   };
 
   const runDirectorTurn = async (text: string) => {
+    // Plan mode (three-mode shell): conversation, storyboard and plan drafting
+    // only — NOTHING builds here, whatever the wording. Build intent is
+    // answered with direction to switch to Build mode.
+    if (planOnly) {
+      if (isConversationOnlyPrompt(text)) { state().appendRailMessage('user', text); state().appendRailMessage('agent', conversationOnlyReply(text)); return; }
+      if (planInputMode === 'paste') { setPlanInputMode(null); await draftPlan(text, { ownerPlanText: text, displayPrompt: 'Here is my own plan — structure it, don\'t build yet.' }); return; }
+      if (planInputMode === 'revise') { setPlanInputMode(null); await reviseCurrentPlan(text, true); return; }
+      if (/\b(storyboard|blueprint)\b/i.test(text)) { await run(text, 'storyboard'); return; }
+      const buildIntent = /\b(build|make|create|render|animate)(?:\s+\w+){0,6}\s+(film|beat|video|animation|movie|scene|it|this)\b/i.test(text) || /^(make|build|create)\b/i.test(text.trim());
+      if (buildIntent) {
+        state().appendRailMessage('user', text);
+        state().appendRailMessage('agent', 'We\'re in Plan mode — I can brainstorm the film, draft and revise the implementation plan, pick visual directions and skills, and review uploads here, but I don\'t build anything in Plan mode. When the plan feels right, switch to Build (top of screen) and say "build it" — or tell me what to adjust in the plan first.');
+        return;
+      }
+      // Default Plan behavior: draft/revise a plan from the brief, or converse.
+      const projectNow = state().activeProject!;
+      if (!projectNow.implementationPlan || projectNow.implementationPlan.status === 'complete') { await draftPlan(text); return; }
+      await run(text, 'conversation');
+      return;
+    }
     const pending = state().agentStageTransaction;
     if (pending?.pending && isPendingEditConfirmation(text)) { state().appendRailMessage('user', text); const result = state().confirmAgentStageStream(pending.id); state().appendRailMessage('agent', result ? plainCommitMessage(result) : 'The proposal expired; please request it again.'); return; }
     if (isClearScreenCommand(text)) { const g = begin(text); try { await apply(g, applyClearScreenReset(g.project.doc), text); } finally { finish(g); } return; }
