@@ -19,6 +19,7 @@ import { buildScene } from '../../engine3d/buildScene';
 import { disposeObject3dResources } from './dispose3d';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
 import { buildShaderStageGroup3d, updateShaderStageGroup3d } from './shaderStage3d';
+import { explodeOffset, hingeAngleRad, translateOffset } from './partKinematics';
 import {
   computePointCloudColors,
   createPointCloudDotMaterial,
@@ -695,6 +696,9 @@ interface ResolvedGroup3DPart {
   oscillate?: Group3DPart['oscillate'];
   deform3d?: StageLayer['deform3d'];
   spinSpeed?: [number, number, number];
+  /** Phase C (R5.8): progress-driven part channels. */
+  hinge?: Group3DPart['hinge'];
+  translate?: Group3DPart['translate'];
   alphaMaskSvgPath?: string;
   surfaceRelief?: StageLayer['surfaceRelief'];
   surfaceGradient?: StageLayer['surfaceGradient'];
@@ -768,6 +772,8 @@ function resolveGroup3dPart(
     oscillate: m.oscillate,
     deform3d: m.deform3d ?? layerDefaults?.deform3d,
     spinSpeed: m.spinSpeed,
+    hinge: m.hinge,
+    translate: m.translate,
     alphaMaskSvgPath: m.alphaMaskSvgPath,
     surfaceRelief: m.surfaceRelief,
     surfaceGradient: m.surfaceGradient,
@@ -815,7 +821,7 @@ function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry | nu
 function buildGroup3dAssembly(
   layer: StageLayer,
   silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'
-): { assemblyGroup: THREE.Group; updaters: Array<(timeSec: number) => void>; hasDeform: boolean } {
+): { assemblyGroup: THREE.Group; updaters: Array<(timeSec: number, bpm?: number, progress?: number) => void>; hasDeform: boolean } {
   const assemblyGroup = new THREE.Group();
   assemblyGroup.name = 'group3d-assembly';
   const rawParts = layer.parts3d ?? [];
@@ -823,7 +829,7 @@ function buildGroup3dAssembly(
   const partGroups = new Map<string, THREE.Group>();
   const partDeforms = new Map<string, { box: DeformBox; deform: NonNullable<StageLayer['deform3d']> }>();
   const resolvedById = new Map<string, ResolvedGroup3DPart>();
-  const updaters: Array<(timeSec: number) => void> = [];
+  const updaters: Array<(timeSec: number, bpm?: number, progress?: number) => void> = [];
   let hasDeform = false;
 
   // Order parts so parents resolve their DeformBox before children using deformSpace: 'parent'
@@ -886,22 +892,37 @@ function buildGroup3dAssembly(
         osc &&
         ((osc.ampX ?? 0) !== 0 || osc.ampY !== 0 || (osc.ampZ ?? 0) !== 0 || (osc.ampRotX ?? 0) !== 0 || (osc.ampRotY ?? 0) !== 0 || (osc.ampRotZ ?? 0) !== 0 || osc.ampScale !== 0)
       );
-      if (spin || hasOsc) {
+      // Phase C (R5.8): hinge, slide and explode. Progress-driven, so they are
+      // evaluated from the beat clock rather than accumulated per frame.
+      const hinge = part.hinge;
+      const slide = part.translate;
+      const explode = layer.explode3d;
+      const hasKinematics = Boolean(hinge || slide || explode);
+      if (spin || hasOsc || hasKinematics) {
         const totalPhase = (osc?.phaseOffset ?? 0) + instancePhaseOffset;
-        updaters.push((timeSec) => {
+        updaters.push((timeSec, _bpm, progress = 0) => {
           const w = hasOsc && osc ? evaluateOscillateWave(timeSec * osc.speed + totalPhase, osc.waveShape ?? 'sine', osc.powerRatio ?? 0.35) : 0;
+          const slideOffset = translateOffset(slide, progress);
+          const explodeDelta = explodeOffset(explode, progress, basePos);
           if (hasOsc && osc) {
             targetGroup.position.set(
-              basePos[0] + w * (osc.ampX ?? 0),
-              basePos[1] + w * (osc.ampY ?? 0),
-              basePos[2] + w * (osc.ampZ ?? 0),
+              basePos[0] + w * (osc.ampX ?? 0) + slideOffset[0] + explodeDelta[0],
+              basePos[1] + w * (osc.ampY ?? 0) + slideOffset[1] + explodeDelta[1],
+              basePos[2] + w * (osc.ampZ ?? 0) + slideOffset[2] + explodeDelta[2],
             );
             const sMul = 1 + w * (osc.ampScale ?? 0);
             targetGroup.scale.set(baseScale[0] * sMul, baseScale[1] * sMul, baseScale[2] * sMul);
+          } else if (slide || explode) {
+            targetGroup.position.set(
+              basePos[0] + slideOffset[0] + explodeDelta[0],
+              basePos[1] + slideOffset[1] + explodeDelta[1],
+              basePos[2] + slideOffset[2] + explodeDelta[2],
+            );
           }
-          const rx = baseRot[0] + (spin ? timeSec * spin[0] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotX ?? 0)) : 0);
-          const ry = baseRot[1] + (spin ? timeSec * spin[1] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotY ?? 0)) : 0);
-          const rz = baseRot[2] + (spin ? timeSec * spin[2] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotZ ?? 0)) : 0);
+          const hingeRad = hingeAngleRad(hinge, progress);
+          const rx = baseRot[0] + (spin ? timeSec * spin[0] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotX ?? 0)) : 0) + (hinge?.axis === 'x' ? hingeRad : 0);
+          const ry = baseRot[1] + (spin ? timeSec * spin[1] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotY ?? 0)) : 0) + (hinge?.axis === 'y' ? hingeRad : 0);
+          const rz = baseRot[2] + (spin ? timeSec * spin[2] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotZ ?? 0)) : 0) + (hinge?.axis === 'z' ? hingeRad : 0);
           targetGroup.rotation.set(rx, ry, rz);
         });
       }
@@ -1160,11 +1181,13 @@ export function updateProceduralForegroundGroup(
   group: THREE.Group,
   layer: StageLayer,
   localTimeSec: number,
-  musical?: { filmTimeSec: number; bpm: number }
+  musical?: { filmTimeSec: number; bpm: number },
+  /** Beat progress in [0, 1]; drives the progress-based part channels (R5.8). */
+  beatProgress = 0
 ): void {
   // Engine-driven time (wind, poses, pulses) is film time and BPM, so Stage and Export agree and clips stay in sync
   // with the score. Falls back to local time only when no musical context is passed.
-  group.userData.update?.(musical?.filmTimeSec ?? localTimeSec, musical?.bpm ?? 120);
+  group.userData.update?.(musical?.filmTimeSec ?? localTimeSec, musical?.bpm ?? 120, beatProgress);
   const pivot = group.getObjectByName('procedural-foreground-pivot');
   if (!pivot) return;
   pivot.rotation.y = localTimeSec * layer.spinSpeed;

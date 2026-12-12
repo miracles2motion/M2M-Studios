@@ -544,7 +544,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
-      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm });
+      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
 

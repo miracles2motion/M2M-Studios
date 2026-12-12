@@ -1032,6 +1032,25 @@ export const group3dPartSchema = z.object({
   oscillate: group3dOscillateSchema.optional(),
   deform3d: deform3dSchema.optional(),
   spinSpeed: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
+  /* Phase C (R5.8): GLB intelligence. A hinge swings a part about its own pivot
+     by an angle that eases in over the beat; a translate slides it along an
+     axis. Both are pure functions of beat progress, so Stage and export agree. */
+  hinge: z
+    .object({
+      axis: z.enum(['x', 'y', 'z']).default('y'),
+      angleDeg: z.number().min(-360).max(360).default(90),
+      startProgress: z.number().min(0).max(1).default(0),
+      endProgress: z.number().min(0).max(1).default(1),
+    })
+    .optional(),
+  translate: z
+    .object({
+      axis: z.enum(['x', 'y', 'z']).default('y'),
+      distance: z.number().min(-5).max(5).default(0.5),
+      startProgress: z.number().min(0).max(1).default(0),
+      endProgress: z.number().min(0).max(1).default(1),
+    })
+    .optional(),
   alphaMaskSvgPath: z.string().max(4000).optional(),
   surfaceRelief: surfaceReliefSchema.optional(),
   surfaceGradient: surfaceGradientSchema.optional(),
@@ -1460,6 +1479,15 @@ export const stageLayerSchema = z.object({
   thingInstance: thingInstanceSchema.optional(),
   partTemplates3d: z.record(z.string().min(1).max(60), group3dPartTemplateSchema).optional(),
   parts3d: z.array(group3dPartSchema).min(1).max(64).optional(),
+  /* Phase C (R5.8): explode a Group3D. Every part slides outward from the group
+     centre by `distance` times its own direction, eased over the beat. */
+  explode3d: z
+    .object({
+      distance: z.number().min(0).max(3).default(0.6),
+      startProgress: z.number().min(0).max(1).default(0),
+      endProgress: z.number().min(0).max(1).default(1),
+    })
+    .optional(),
   shaderPreset: z.enum(['liquidChrome', 'liquidGlass', 'volumetricAurora', 'flutedGlass', 'causticsField', 'sdfMetaballs', 'particleRibbon', 'custom']).optional(),
   customVertexShader: z.string().max(4000).optional(),
   customFragmentShader: z.string().max(4000).optional(),
