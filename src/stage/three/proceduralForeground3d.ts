@@ -595,6 +595,18 @@ export function geometrySpecFor(layer: StageLayer): ProceduralGeometrySpec {
   // Callers pass only procedural geometry layers (see isProceduralGeometryAssembly).
   return {
     assembly3d: layer.assembly3d as ProceduralGeometrySpec['assembly3d'],
+    // Phase C (R5.1): Text3D carries its own type settings; the font stack is
+    // resolved by the caller so Stage and export use the same face.
+    text3d: layer.assembly3d === 'Text3D'
+      ? {
+          text: layer.text3dString ?? layer.text ?? '',
+          fontFamily: layer.text3dFontFamily ?? '"Inter Variable", "Inter", system-ui, sans-serif',
+          fontSize: layer.text3dFontSize ?? 120,
+          fontWeight: layer.fontAxisWeight ?? layer.fontWeight ?? 700,
+          letterSpacingEm: layer.letterSpacingEm,
+          fontStyle: layer.fontStyleOverride,
+        }
+      : undefined,
     geometryPathData: layer.geometryPathData,
     extrudeDepth: layer.extrudeDepth,
     bevelSize: layer.bevelSize,

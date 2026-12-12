@@ -1451,7 +1451,12 @@ export const stageLayerSchema = z.object({
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
-  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D']).optional(),
+  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D']).optional(),
+  /* Phase C (R5.1): Text3D — real extruded type in the 3D scene. The glyph
+     outline comes from the browser's font engine, so 3D text matches 2D text. */
+  text3dString: z.string().max(48).optional(),
+  text3dFontFamily: z.string().max(120).optional(),
+  text3dFontSize: z.number().min(16).max(400).default(120),
   thingInstance: thingInstanceSchema.optional(),
   partTemplates3d: z.record(z.string().min(1).max(60), group3dPartTemplateSchema).optional(),
   parts3d: z.array(group3dPartSchema).min(1).max(64).optional(),

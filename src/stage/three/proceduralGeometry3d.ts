@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
+import { textToSvgPath } from './text3d';
 
 /**
  * Bounded parametric geometry for the alien-3D roadmap (Phase 3): SVG extrusion, lathe and spline
@@ -46,8 +47,10 @@ export interface CsgSpec {
 }
 
 export interface ProceduralGeometrySpec {
-  assembly3d: 'Extrude3D' | 'Sheet3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D';
+  assembly3d: 'Extrude3D' | 'Sheet3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D' | 'Text3D';
   csg?: CsgSpec;
+  /** Text3D only: the string, its resolved font stack and its type settings. */
+  text3d?: { text: string; fontFamily: string; fontSize: number; fontWeight: number; letterSpacingEm?: number; fontStyle?: 'normal' | 'italic' };
   geometryPathData?: string;
   extrudeDepth?: number;
   bevelSize?: number;
@@ -384,6 +387,22 @@ export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: {
   const finish = options.finish ?? fitGeometryToUnitBox;
   const segments = Math.min(96, Math.max(8, Math.round(spec.geometrySegments ?? 32)));
   switch (spec.assembly3d) {
+    case 'Text3D': {
+      // Phase C (R5.1): real extruded type. The glyph outline comes from the
+      // browser's font engine, then rides the same extrude path as any other
+      // procedural part, so materials, shadows and deform all apply unchanged.
+      if (!spec.text3d) throw new Error('Text3D needs text3d settings.');
+      const outline = textToSvgPath(spec.text3d);
+      if (!outline) throw new Error('Text3D could not trace an outline for this string.');
+      return buildExtrudeGeometry(
+        outline,
+        spec.extrudeDepth ?? 0.25,
+        segments,
+        finish,
+        options.capSubdivision === true,
+        { bevelSize: spec.bevelSize, bevelThickness: spec.bevelThickness, bevelSegments: spec.bevelSegments, subdivisions: spec.subdivisions }
+      );
+    }
     case 'Sheet3D':
       if (!spec.geometryPathData) throw new Error('Sheet3D needs geometryPathData.');
       return buildSheetGeometry(spec.geometryPathData, spec.subdivisions ?? 2, segments, finish);
@@ -415,7 +434,7 @@ export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: {
 }
 
 export function isProceduralGeometryAssembly(assembly: string | undefined): assembly is ProceduralGeometrySpec['assembly3d'] {
-  return assembly === 'Extrude3D' || assembly === 'Sheet3D' || assembly === 'Lathe3D' || assembly === 'Tube3D' || assembly === 'CSG3D';
+  return assembly === 'Extrude3D' || assembly === 'Sheet3D' || assembly === 'Lathe3D' || assembly === 'Tube3D' || assembly === 'CSG3D' || assembly === 'Text3D';
 }
 
 const CSG_OPERATIONS = { union: ADDITION, subtract: SUBTRACTION, intersect: INTERSECTION } as const;
