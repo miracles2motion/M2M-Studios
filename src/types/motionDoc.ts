@@ -868,6 +868,11 @@ export const layerStateSchema = z.object({
   scaleMul: z.number().min(0.25).max(3.5).optional(),
   opacity: z.number().min(0).max(1).optional(),
   rotateDeg: z.number().min(-180).max(180).optional(),
+  // Phase A (A1): font axes are keyframeable through the same sub-beat state machine
+  // as scale/opacity/rotation, so weight can punch on a stressed syllable.
+  fontAxisWeight: z.number().min(100).max(900).optional(),
+  fontAxisWidth: z.number().min(50).max(200).optional(),
+  fontAxisSlant: z.number().min(-15).max(15).optional(),
 });
 export type LayerState = z.infer<typeof layerStateSchema>;
 
@@ -1253,6 +1258,12 @@ export const stageLayerSchema = z.object({
   align: z.enum(['left', 'center', 'right']).default('left'),
   fontSizeMu: z.number().min(1.4).max(18).default(5.4),
   fontWeight: z.number().min(300).max(900).default(700),
+  // Phase A (A1): variable font axis channels. Unset means "use fontWeight / static
+  // instance", so every project authored before this shipped decodes unchanged.
+  // Resolved by src/fonts/fontAxes.ts into CSS on Stage and the canvas shorthand on export.
+  fontAxisWeight: z.number().min(100).max(900).optional(),
+  fontAxisWidth: z.number().min(50).max(200).optional(),
+  fontAxisSlant: z.number().min(-15).max(15).optional(),
   colorTone: z.enum(['primary', 'secondary', 'accent', 'custom']).default('primary'),
   customColor: z.string().optional(),
   boxStyle: z.object({

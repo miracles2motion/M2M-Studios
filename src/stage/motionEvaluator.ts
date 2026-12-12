@@ -341,7 +341,16 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
 
   if (layer.states && layer.states.length > 0) {
     const sv = evaluateLayerStateValues(
-      { scaleMul: 1, opacity: out.opacity, rotateDeg: 0, customColor: layer.customColor, text: layer.text },
+      {
+        scaleMul: 1,
+        opacity: out.opacity,
+        rotateDeg: 0,
+        customColor: layer.customColor,
+        text: layer.text,
+        fontAxisWeight: layer.fontAxisWeight,
+        fontAxisWidth: layer.fontAxisWidth,
+        fontAxisSlant: layer.fontAxisSlant,
+      },
       layer.states,
       time
     );
@@ -353,6 +362,10 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
       out.customColor = sv.customColor;
       out.colorTone = 'custom';
     }
+    // Phase A (A1): axis channels ride the same state machine as scale/opacity.
+    if (sv.fontAxisWeight !== undefined) out.fontAxisWeight = sv.fontAxisWeight;
+    if (sv.fontAxisWidth !== undefined) out.fontAxisWidth = sv.fontAxisWidth;
+    if (sv.fontAxisSlant !== undefined) out.fontAxisSlant = sv.fontAxisSlant;
   }
 
   // Blueprint Pillar 4: cursor and connector poses are derived from sibling layers (deterministic
@@ -517,6 +530,10 @@ export interface LayerStateValues {
   rotateDeg: number;
   customColor?: string;
   text?: string;
+  /** Phase A (A1): variable font axis channels, interpolated like scale/opacity. */
+  fontAxisWeight?: number;
+  fontAxisWidth?: number;
+  fontAxisSlant?: number;
 }
 
 const HEX6 = /^#[0-9a-fA-F]{6}$/;
@@ -538,12 +555,22 @@ function stateSegmentValues(from: LayerStateValues, state: LayerState, t: number
     rotateDeg: state.rotateDeg ?? from.rotateDeg,
     customColor: state.customColor ?? from.customColor,
     text: state.text ?? from.text,
+    fontAxisWeight: state.fontAxisWeight ?? from.fontAxisWeight,
+    fontAxisWidth: state.fontAxisWidth ?? from.fontAxisWidth,
+    fontAxisSlant: state.fontAxisSlant ?? from.fontAxisSlant,
   };
   const bothHex = from.customColor && to.customColor && HEX6.test(from.customColor) && HEX6.test(to.customColor);
+  // Axis channels interpolate only when both ends define them; otherwise the state's
+  // value takes over at its start, matching how colour behaves.
+  const axis = (fromV: number | undefined, toV: number | undefined) =>
+    fromV !== undefined && toV !== undefined ? lerp(fromV, toV, e) : toV;
   return {
     scaleMul: lerp(from.scaleMul, to.scaleMul, e),
     opacity: lerp(from.opacity, to.opacity, e),
     rotateDeg: lerp(from.rotateDeg, to.rotateDeg, e),
+    fontAxisWeight: axis(from.fontAxisWeight, to.fontAxisWeight),
+    fontAxisWidth: axis(from.fontAxisWidth, to.fontAxisWidth),
+    fontAxisSlant: axis(from.fontAxisSlant, to.fontAxisSlant),
     // Colour interpolates only between two hex values; otherwise it switches when the state starts.
     customColor: bothHex && from.customColor !== to.customColor ? lerpHex(from.customColor!, to.customColor!, e) : to.customColor,
     // Text is discrete: it swaps the moment the state starts.

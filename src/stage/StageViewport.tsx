@@ -37,6 +37,7 @@ import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { HEIGHT_SCALE_RANGE, SHAPE_NATIVE_MU } from '../types/layerBoxModel';
 import { pickReadableInk } from '../marketplace/wcagContrast';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
+import { fontAxisCss, resolveFontAxes } from '../fonts/fontAxes';
 import { measureLayerBox } from '../ops/layerBounds';
 import { useStudioStore } from '../store/studioStore';
 import { resolveMediaAspectRatio, resolveMediaClipCss } from './mediaShapeUtils';
@@ -860,6 +861,8 @@ export function StageLayerVisual({
     const stack = resolveStageFontStack(doc.typography.archetype, roleKind, doc.brandKit.customFontName);
     const effStack = { ...stack, fontFamily: layer.fontFamilyOverride ?? stack.fontFamily };
     const fontPx = layer.fontSizeMu * mu;
+    // Phase A (A1): variable font axes resolve once per layer and feed every text site below.
+    const axisCss = fontAxisCss(resolveFontAxes(layer), effStack.fontFamily, layer.fontStyleOverride);
     // Milestone B item 6: keyframed extra tracking adds to the archetype spacing.
     const baseLetterSpacing = addLetterSpacingEm(stack.letterSpacing, layer.letterSpacingEm ?? 0);
 
@@ -886,7 +889,7 @@ export function StageLayerVisual({
             color: toneColor,
             fontFamily: stack.fontFamily,
             fontSize: `${Math.max(12, fontPx)}px`,
-            fontWeight: layer.fontWeight,
+            ...axisCss,
             letterSpacing: stack.letterSpacing,
             lineHeight: stack.lineHeight,
             textAlign: layer.align,
@@ -931,7 +934,7 @@ export function StageLayerVisual({
               transform: `translate3d(${shiftPct.toFixed(2)}%, 0, 0)`,
               fontFamily: stack.fontFamily,
               fontSize: `${fontPx}px`,
-              fontWeight: layer.fontWeight,
+              ...axisCss,
               letterSpacing: stack.letterSpacing,
               lineHeight: 1.2,
               color: toneColor,
@@ -978,8 +981,7 @@ export function StageLayerVisual({
         : undefined,
       fontFamily: effStack.fontFamily,
       fontSize: `${fontPx}px`,
-      fontWeight: layer.fontWeight,
-      fontStyle: layer.fontStyleOverride ?? 'normal',
+      ...axisCss,
       textTransform: layer.textCaseOverride ?? 'none',
       letterSpacing: baseLetterSpacing,
       // Phase B (Bug 2): floor line-height at 1.25 so ascender/descender headroom (>=0.25em total) survives the heightScale squeeze.

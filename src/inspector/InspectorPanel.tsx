@@ -26,7 +26,8 @@ import {
 import { auditionLayerSoundCue } from '../audio/liveStudioAudioPlayer';
 import { MotionSystemsSection } from './MotionSystemsSection';
 import { MediaSlotControls } from './MediaSlotControls';
-import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES } from '../fonts/fontRegistry';
+import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES, resolveStageFontStack } from '../fonts/fontRegistry';
+import { FONT_AXIS_BOUNDS, fontAxisSupport, resolveFontAxes } from '../fonts/fontAxes';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import { BACKGROUND_PRESETS_BY_FAMILY } from '../stage/StageBackgroundRenderer';
 import { getDefaultWidgetData, WIDGET_FIELD_CONFIG } from '../stage/widgets/MotionWidgets';
@@ -1092,6 +1093,99 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                         </select>
                       </div>
                     </div>
+
+                    {/* Phase A (A1): variable font axis channels. Only the axes the
+                        resolved family actually exposes are offered, so a static face
+                        never shows a control it cannot honour. */}
+                    {(() => {
+                      const roleKind =
+                        selectedLayer.textRole === 'monoLabel'
+                          ? 'mono'
+                          : selectedLayer.textRole === 'subtitle' || selectedLayer.textRole === 'caption'
+                            ? 'body'
+                            : 'display';
+                      const stack = resolveStageFontStack(
+                        doc.typography.archetype,
+                        roleKind,
+                        doc.brandKit.customFontName
+                      );
+                      const family = selectedLayer.fontFamilyOverride ?? stack.fontFamily;
+                      const support = fontAxisSupport(family);
+                      if (!support.wght && !support.wdth && !support.slnt) return null;
+                      const axes = resolveFontAxes(selectedLayer);
+                      return (
+                        <div style={{ display: 'grid', gap: '8px' }}>
+                          <label className="m2m-label">Variable axes</label>
+                          {support.wght && (
+                            <div>
+                              <label className="m2m-label">Weight axis ({Math.round(axes.weight)})</label>
+                              <input
+                                type="range"
+                                min={FONT_AXIS_BOUNDS.weight.min}
+                                max={FONT_AXIS_BOUNDS.weight.max}
+                                step={1}
+                                value={axes.weight}
+                                onChange={(e) =>
+                                  updateSelectedLayer('Adjusted font weight axis', {
+                                    fontAxisWeight: Number(e.target.value),
+                                  })
+                                }
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                          )}
+                          {support.wdth && (
+                            <div>
+                              <label className="m2m-label">Width axis ({axes.widthPct.toFixed(0)}%)</label>
+                              <input
+                                type="range"
+                                min={FONT_AXIS_BOUNDS.widthPct.min}
+                                max={FONT_AXIS_BOUNDS.widthPct.max}
+                                step={1}
+                                value={axes.widthPct}
+                                onChange={(e) =>
+                                  updateSelectedLayer('Adjusted font width axis', {
+                                    fontAxisWidth: Number(e.target.value),
+                                  })
+                                }
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                          )}
+                          {support.slnt && (
+                            <div>
+                              <label className="m2m-label">Slant axis ({axes.slantDeg.toFixed(1)}°)</label>
+                              <input
+                                type="range"
+                                min={FONT_AXIS_BOUNDS.slantDeg.min}
+                                max={FONT_AXIS_BOUNDS.slantDeg.max}
+                                step={0.5}
+                                value={axes.slantDeg}
+                                onChange={(e) =>
+                                  updateSelectedLayer('Adjusted font slant axis', {
+                                    fontAxisSlant: Number(e.target.value),
+                                  })
+                                }
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                          )}
+                          <button
+                            className="m2m-btn"
+                            style={{ fontSize: '11px', padding: '4px 8px' }}
+                            onClick={() =>
+                              updateSelectedLayer('Reset font axes', {
+                                fontAxisWeight: undefined,
+                                fontAxisWidth: undefined,
+                                fontAxisSlant: undefined,
+                              })
+                            }
+                          >
+                            Reset axes
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </>
                 )}
 

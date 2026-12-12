@@ -23,6 +23,7 @@ import {
 import { computeVoiceClipSignature } from '../audio/voiceCatalog';
 import type { ByokConfig } from '../store/studioStore';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
+import { canvasFontShorthand, canvasFontStretch, resolveFontAxes } from '../fonts/fontAxes';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import { unscaledLayerBoxPx } from '../types/layerBoxModel';
 import { pickReadableInk } from '../marketplace/wcagContrast';
@@ -3198,7 +3199,17 @@ export function renderMotionDocSubframeToCtx(params: {
         );
         const fontPx = Math.max(11, effectiveLayer.fontSizeMu * mu);
         const effFontFamily = effectiveLayer.fontFamilyOverride ?? stack.fontFamily;
-        dst.font = `${effectiveLayer.fontStyleOverride === 'italic' ? 'italic ' : ''}${effectiveLayer.fontWeight} ${Math.round(fontPx)}px ${effFontFamily}`;
+        // Phase A (A1): variable font axes. Weight rides the shorthand (variable faces
+        // interpolate it); stretch is a separate context property. Both mirror the CSS
+        // that Stage applies, so preview and export agree.
+        const axes = resolveFontAxes(effectiveLayer);
+        dst.font = canvasFontShorthand(axes, effFontFamily, fontPx, effectiveLayer.fontStyleOverride);
+        const stretch = canvasFontStretch(axes, effFontFamily, dst);
+        if (stretch && 'fontStretch' in dst) {
+          // Canvas fontStretch is typed as the CSS keyword enum, but browsers accept a
+          // percentage for variable faces; the cast is the documented escape hatch.
+          (dst as unknown as { fontStretch: string }).fontStretch = stretch;
+        }
         // Milestone B item 6: keyframed extra tracking adds to the archetype spacing.
         const keyframedTrackingEm = effectiveLayer.letterSpacingEm ?? 0;
         if ('letterSpacing' in dst) {
