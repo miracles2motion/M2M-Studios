@@ -438,6 +438,9 @@ export const StudioEditor: React.FC = () => {
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', maxWidth: '980px', width: '100%', margin: '0 auto' }}>
           <AgentRailPanel planOnly />
         </div>
+        <ProviderSettingsModal />
+        {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
+        <AppToastHost />
       </div>
     );
   }
@@ -475,7 +478,6 @@ export const StudioEditor: React.FC = () => {
       <div className="m2m-desktop-studio" data-pro-mode={proMode}>
         <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
@@ -546,6 +548,7 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexShrink: 0 }}>
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
             <button
               type="button"
               data-testid="pro-mode-toggle"
@@ -881,7 +884,6 @@ export const StudioEditor: React.FC = () => {
             >
               <ArrowLeft size={14} /> Projects
             </button>
-            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
             <BrandLogo alt="M2" style={{ height: '19px' }} />
             <span className="m2m-badge m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)', padding: '2px 6px', flexShrink: 0 }}>
               {M2M_ENGINE_VERSION}
@@ -935,6 +937,7 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
             <button
               type="button"
               className="m2m-btn"
@@ -1136,7 +1139,6 @@ export const StudioEditor: React.FC = () => {
             >
               <ArrowLeft size={14} />
             </button>
-            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
             <BrandLogo alt="M2" style={{ height: '16px' }} />
             <span className="m2m-badge m2m-mono" style={{ fontSize: '9px', padding: '1px 5px', flexShrink: 0 }}>
               {M2M_ENGINE_VERSION}
@@ -1155,6 +1157,7 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
@@ -1355,7 +1358,6 @@ export const StudioEditor: React.FC = () => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0, flexWrap: 'wrap' }}>
-          <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
@@ -1387,6 +1389,7 @@ export const StudioEditor: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"
