@@ -24,6 +24,7 @@ import { computeVoiceClipSignature } from '../audio/voiceCatalog';
 import type { ByokConfig } from '../store/studioStore';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { canvasFontShorthand, canvasFontStretch, resolveFontAxes } from '../fonts/fontAxes';
+import { layoutTextOnPath } from '../text/textOnPath';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import { unscaledLayerBoxPx } from '../types/layerBoxModel';
 import { pickReadableInk } from '../marketplace/wcagContrast';
@@ -3216,6 +3217,47 @@ export function renderMotionDocSubframeToCtx(params: {
           (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = addLetterSpacingEm(stack.letterSpacing, keyframedTrackingEm);
         }
         dst.textBaseline = 'middle';
+
+        // Phase B (R2.4): text on a path. Same layout function as Stage, so the
+        // glyph positions match; only the measuring context differs.
+        if (effectiveLayer.textPathData) {
+          const pathText = stripStyledTextMarkup(effectiveLayer.text || '').replace(/\s*\/\s*/g, ' ');
+          const glyphs = layoutTextOnPath(
+            pathText,
+            effectiveLayer.textPathData,
+            (char) => dst.measureText(char).width,
+            {
+              startOffset: effectiveLayer.textPathStart ?? 0,
+              tracking: effectiveLayer.textPathTracking ?? 0,
+              align: effectiveLayer.textPathAlign ?? 'start',
+              flipUpsideDown: effectiveLayer.textPathFlip !== false,
+            }
+          );
+          const vb = (effectiveLayer.vectorViewBox ?? '0 0 100 100').trim().split(/[ ,]+/).map(Number);
+          const vbW = vb.length === 4 && vb[2] > 0 ? vb[2] : 100;
+          const vbH = vb.length === 4 && vb[3] > 0 ? vb[3] : 100;
+          const vbX = vb.length === 4 ? vb[0] : 0;
+          const vbY = vb.length === 4 ? vb[1] : 0;
+          // Map viewBox units onto the layer box, then centre each glyph on its
+          // own point with the tangent rotation applied.
+          const scaleX = bw / vbW;
+          const scaleY = (bw * (vbH / vbW)) / vbH;
+          dst.save();
+          dst.fillStyle = toneColor;
+          dst.textAlign = 'center';
+          for (const glyph of glyphs) {
+            const px = (glyph.x - vbX) * scaleX - bw / 2;
+            const py = (glyph.y - vbY) * scaleY - (bw * (vbH / vbW)) / 2;
+            dst.save();
+            dst.translate(px, py);
+            dst.rotate((glyph.angleDeg * Math.PI) / 180);
+            dst.fillText(glyph.char, 0, 0);
+            dst.restore();
+          }
+          dst.restore();
+          dst.textAlign = 'left';
+          return;
+        }
 
         const isMarquee =
           effectiveLayer.entrance === 'marqueeScroll' ||

@@ -38,6 +38,8 @@ import { HEIGHT_SCALE_RANGE, SHAPE_NATIVE_MU } from '../types/layerBoxModel';
 import { pickReadableInk } from '../marketplace/wcagContrast';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { fontAxisCss, resolveFontAxes } from '../fonts/fontAxes';
+import { layoutTextOnPath } from '../text/textOnPath';
+import { parseVectorViewBox } from '../vector/pathEditing';
 import { measureLayerBox } from '../ops/layerBounds';
 import { useStudioStore } from '../store/studioStore';
 import { resolveMediaAspectRatio, resolveMediaClipCss } from './mediaShapeUtils';
@@ -1008,6 +1010,59 @@ export function StageLayerVisual({
           }
         : {}),
     };
+
+    // Phase B (R2.4): text on a path. Rendered as one positioned glyph per
+    // character, so the string follows the curve and rotates with its tangent.
+    // Glyph widths are measured in a hidden span using the layer's own font, so
+    // the layout matches what the browser will actually paint.
+    if (layer.textPathData) {
+      const pathText = stripStyledTextMarkup(rawText).replace(/\s*\/\s*/g, ' ');
+      const measureCtx = document.createElement('canvas').getContext('2d');
+      const fontShorthand = `${axisCss.fontStyle ?? 'normal'} ${axisCss.fontWeight} ${fontPx}px ${effStack.fontFamily}`;
+      if (measureCtx) measureCtx.font = fontShorthand;
+      const glyphs = layoutTextOnPath(
+        pathText,
+        layer.textPathData,
+        (char) => (measureCtx ? measureCtx.measureText(char).width : fontPx * 0.55),
+        {
+          startOffset: layer.textPathStart ?? 0,
+          tracking: layer.textPathTracking ?? 0,
+          align: layer.textPathAlign ?? 'start',
+          flipUpsideDown: layer.textPathFlip !== false,
+        }
+      );
+      const box = parseVectorViewBox(layer.vectorViewBox);
+      return (
+        <div style={{ position: 'relative', width: '100%', aspectRatio: `${box.width} / ${box.height}` }}>
+          <svg
+            viewBox={layer.vectorViewBox}
+            preserveAspectRatio="none"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }}
+            role="img"
+            aria-label={pathText}
+          >
+            {glyphs.map((glyph, index) => (
+              <text
+                key={`${index}-${glyph.char}`}
+                x={glyph.x}
+                y={glyph.y}
+                transform={`rotate(${glyph.angleDeg.toFixed(2)} ${glyph.x} ${glyph.y})`}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                style={{
+                  fontFamily: effStack.fontFamily,
+                  fontSize: `${fontPx}px`,
+                  ...axisCss,
+                  fill: toneColor,
+                }}
+              >
+                {glyph.char}
+              </text>
+            ))}
+          </svg>
+        </div>
+      );
+    }
 
     const tRelText = Math.max(0, localTimeSec - layerStartSec(layer));
     const inDurText = Math.max(0.2, layer.entranceDurationSec ?? 0.65);

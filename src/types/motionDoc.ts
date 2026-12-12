@@ -1213,6 +1213,26 @@ export const stageLayerSchema = z.object({
   // Milestone B (Phase 5 item 6): keyframeable extra tracking (em) added on top
   // of the archetype letter-spacing in Stage and export. Undefined = archetype.
   letterSpacingEm: z.number().min(-0.2).max(0.5).optional(),
+  /* Phase B (R2.4): text on a path. When `textPathData` is set the string is
+     laid out along that path, one positioned glyph per character, and the
+     layer's own box is ignored. Absent = ordinary flat text (legacy). */
+  textPathData: vectorPathDataSchema.optional(),
+  textPathStart: z.number().min(-10000).max(10000).default(0),
+  textPathTracking: z.number().min(-20).max(200).default(0),
+  textPathAlign: z.enum(['start', 'center', 'end']).default('start'),
+  textPathFlip: z.boolean().default(true),
+  /* Phase B (R2.4): optical kerning. `auto` tightens the pairs that read loose
+     at display sizes; `manual` applies `kerningPairs` (character-pair -> em
+     delta) on top of the archetype tracking. */
+  kerningMode: z.enum(['none', 'auto', 'manual']).default('none'),
+  kerningPairs: z
+    .record(z.number().min(-0.2).max(0.2))
+    .refine((pairs) => Object.keys(pairs).length <= 256, 'Too many kerning pairs.')
+    .default({}),
+  /* Phase B (R2.4): text mask. The glyphs become a mask over the layer's fill
+     instead of painted text, so a gradient or image shows through the letters. */
+  textMaskMode: z.enum(['none', 'fill', 'outline']).default('none'),
+  textMaskPaint: vectorPaintSchema.optional(),
   // Phase 2c per-layer typography overrides (absent = archetype/doc defaults):
   fontFamilyOverride: z.string().max(80).optional(),
   lineHeightOverride: z.number().min(0.8).max(2.5).optional(),
