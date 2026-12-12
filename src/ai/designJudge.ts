@@ -134,8 +134,12 @@ export function describeChangedBeatsForJudge(doc: MotionDoc, changedLayerIds: st
     .map((beat, i) => {
       const mood = beat.backgroundOverride?.enabled ? beat.backgroundOverride.stageMood : doc.background.stageMood;
       const layerDesc = beat.layers
-        .slice(0, 8)
-        .map((layer) => (layer.kind === 'text' && layer.text ? `text("${layer.text.slice(0, 48)}")` : `${layer.kind}(${layer.name || layer.id})`))
+        .slice(0, 12)
+        .map((layer) => {
+          const geo = `@x${Math.round(layer.x)},y${Math.round(layer.y)} w${Math.round(layer.widthPct)} z${layer.z ?? 0}`;
+          const tone = layer.colorTone === 'custom' && layer.customColor ? ` ${layer.customColor}` : layer.colorTone === 'accent' ? ' ACCENT' : '';
+          return layer.kind === 'text' && layer.text ? `text("${layer.text.slice(0, 48)}" ${geo}${tone})` : `${layer.kind}(${layer.name || layer.id} ${geo}${tone})`;
+        })
         .join(', ');
       return `Beat ${i + 1} (${beat.role}, ${beat.durationSec}s, mood: ${mood}): ${layerDesc || 'empty canvas'}`;
     });
