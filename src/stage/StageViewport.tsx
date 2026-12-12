@@ -723,7 +723,9 @@ export function PassiveStageLayerView({
         top: `${motionLayer.y + driftDy}%`,
         width: `${motionLayer.widthPct}%`,
         zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06)))),
-        transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${layer.z}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg)`,
+        transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${((motionLayer.rot3dX ?? 0)).toFixed(1)}deg) rotateY(${((motionLayer.rot3dY ?? 0)).toFixed(1)}deg) rotateZ(${((motionLayer.rot3dZ ?? 0)).toFixed(1)}deg)`,
+        perspective: (motionLayer.perspectivePx ?? 960) + 'px',
+        ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${motionLayer.glassmorphic?.cornerRadius ?? 0}px` } : {}),
         opacity: ent.opacity,
         filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + stageMotionBlurPx(motionLayer, doc.motionBlur, localTimeSec, isPlaying, beat.durationSec), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
         backdropFilter: motionLayer.glassmorphic?.enabled
@@ -3387,7 +3389,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                       zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
                       transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(
                         1
-                      )}px, ${layer.z}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg)`,
+                      )}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${((motionLayer.rot3dX ?? 0)).toFixed(1)}deg) rotateY(${((motionLayer.rot3dY ?? 0)).toFixed(1)}deg) rotateZ(${((motionLayer.rot3dZ ?? 0)).toFixed(1)}deg)`,
+                      perspective: (motionLayer.perspectivePx ?? 960) + 'px',
+                      ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${motionLayer.glassmorphic?.cornerRadius ?? 0}px` } : {}),
                       opacity: ent.opacity,
                       filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx, resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
                       backdropFilter: motionLayer.glassmorphic?.enabled
@@ -3786,18 +3790,21 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             </div>
           )}
 
-          {/* Free-Tier Platform M2 Corner Watermark */}
+          {/* Phase 2b: watermark glued above every layer incl. adjustment overlays; no filter inheritance */}
           {doc.watermark.enabled && doc.watermark.tier === 'free' && (
             <img
               src={m2WatermarkSrc}
               alt="M2 Watermark"
               style={{
                 position: 'absolute',
+                zIndex: 2147483647,
                 ...watermarkPosStyle,
                 height: `${Math.max(13, Math.round(stageSize.h * 0.026))}px`,
                 width: 'auto',
                 opacity: doc.watermark.opacity,
                 pointerEvents: 'none',
+                filter: 'none',
+                transform: 'none',
               }}
             />
           )}

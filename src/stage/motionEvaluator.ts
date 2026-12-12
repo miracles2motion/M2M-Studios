@@ -207,12 +207,20 @@ function parseViewBox(value: string | undefined): { minX: number; minY: number; 
 
 function applyChannel(layer: StageLayer, channel: MotionChannel, value: number): void {
   switch (channel) {
-    case 'x': layer.x = clamp(value, -30, 130); break;
-    case 'y': layer.y = clamp(value, -30, 130); break;
+    case 'x': layer.x = clamp(value, -500, 600); break;
+    case 'y': layer.y = clamp(value, -500, 600); break;
     case 'scale': layer.scale = clamp(value, 0.25, 3.5); break;
     case 'rotationDeg': layer.rotationDeg = clamp(value, -180, 180); break;
     case 'opacity': layer.opacity = clamp(value, 0, 1); break;
-    case 'widthPct': layer.widthPct = clamp(value, 0.5, 96); break;
+    case 'widthPct': layer.widthPct = clamp(value, 0.5, 500); break;
+    case 'scrollX': layer.scrollX = clamp(value, -10000, 10000); break;
+    case 'scrollY': layer.scrollY = clamp(value, -10000, 10000); break;
+    case 'heightPct': layer.heightScale = clamp(value / 100, 0.1, 3); break;
+    case 'cornerRadiusPx': {
+      const cr = clamp(value, 0, 256);
+      layer.glassmorphic = { ...(layer.glassmorphic ?? { enabled: false, blurPx: 16, tintOpacity: 0.18, borderOpacity: 0.35, cornerRadius: 18 }), cornerRadius: cr };
+      break;
+    }
     case 'blurPx': layer.blurPx = clamp(value, 0, 60); break;
     case 'vectorTrimStart': layer.vectorTrimStart = clamp(value, 0, 1); break;
     case 'vectorTrimEnd': layer.vectorTrimEnd = clamp(value, 0, 1); break;
@@ -224,12 +232,13 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
     // Phase 9: 3D transform channels for model3d/rig layers (Stage+export parity).
     case 'rot3dX': layer.rot3dX = clamp(value, -180, 180); break;
     case 'rot3dY': layer.rot3dY = clamp(value, -180, 180); break;
-    case 'zDepth': layer.z = clamp(value, -240, 240); break;
+    case 'rot3dZ': layer.rot3dZ = clamp(value, -180, 180); break;
+    case 'zDepth': layer.zDepth = clamp(value, -240, 240); layer.z = layer.zDepth; break;
     case 'formationProgress': layer.formationProgress = clamp(value, 0, 1); break;
   }
 }
 
-const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress', 'letterSpacingEm'];
+const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx'];
 
 function readNumericChannel(layer: StageLayer, channel: string): number | undefined {
   switch (channel) {
@@ -248,6 +257,11 @@ function readNumericChannel(layer: StageLayer, channel: string): number | undefi
     case 'rot3dY': return layer.rot3dY ?? 0;
     case 'z':
     case 'zDepth': return layer.z;
+    case 'scrollX': return layer.scrollX ?? 0;
+    case 'scrollY': return layer.scrollY ?? 0;
+    case 'heightPct': return (layer.heightScale ?? 1) * 100;
+    case 'cornerRadiusPx': return layer.glassmorphic?.cornerRadius ?? 0;
+    case 'rot3dZ': return layer.rot3dZ ?? 0;
     case 'formationProgress': return layer.formationProgress ?? 1;
     case 'letterSpacingEm': return layer.letterSpacingEm ?? 0;
     default: return undefined;
@@ -378,6 +392,15 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
       out.y = parent.y + rotatedY * scaleRatio + (out.y - layer.y);
       if (layer.parentFollow?.scale !== false) out.scale = clamp(out.scale * scaleRatio, 0.25, 3.5);
       if (layer.parentFollow?.rotation !== false) out.rotationDeg = clamp(out.rotationDeg + rotationDelta, -180, 180);
+      // Phase 2b: full parent inheritance delta (opacity + 2.5D), container scroll, sticky pinning.
+      out.opacity = clamp(out.opacity * parent.opacity, 0, 1);
+      out.rot3dX = clamp((out.rot3dX ?? 0) + ((parent.rot3dX ?? 0) - (parentBase.rot3dX ?? 0)), -180, 180);
+      out.rot3dY = clamp((out.rot3dY ?? 0) + ((parent.rot3dY ?? 0) - (parentBase.rot3dY ?? 0)), -180, 180);
+      out.rot3dZ = clamp((out.rot3dZ ?? 0) + ((parent.rot3dZ ?? 0) - (parentBase.rot3dZ ?? 0) + rotationDelta), -180, 180);
+      out.z = clamp(out.z + ((parent.z ?? 0) - (parentBase.z ?? 0)), -240, 240);
+      out.zDepth = out.z;
+      if (layer.stickyEdge !== 'left') out.x -= (parent.scrollX ?? 0);
+      if (layer.stickyEdge !== 'top') out.y -= (parent.scrollY ?? 0);
     }
   }
 

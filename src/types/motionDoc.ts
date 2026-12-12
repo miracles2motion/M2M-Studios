@@ -84,6 +84,7 @@ export const renderModeSchema = z.enum(['2dMinimal', '2.5dSpatial', '3dTactileCl
 export type RenderMode = z.infer<typeof renderModeSchema>;
 
 export const backgroundFamilySchema = z.enum([
+  'solid',
   'grid',
   'materialStock',
   'shader',
@@ -94,6 +95,8 @@ export const backgroundFamilySchema = z.enum([
 export type BackgroundFamily = z.infer<typeof backgroundFamilySchema>;
 
 export const backgroundPresetSchema = z.enum([
+  // Family 0: Flat solid ground (Phase 2b) — pure color, zero texture bleed
+  'solidColor',
   // Family A: Architectural Grids
   'swissHairlineGrid',
   'crosshairLedger',
@@ -560,6 +563,7 @@ export const beatBackgroundOverrideSchema = z.object({
   stageMood: stageMoodSchema.default('obsidianInk'),
   family: backgroundFamilySchema.default('shader'),
   preset: backgroundPresetSchema.default('volumetricGodRays'),
+  customBgColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
 });
 export type BeatBackgroundOverride = z.infer<typeof beatBackgroundOverrideSchema>;
 
@@ -762,7 +766,7 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 /* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
-export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'zDepth', 'formationProgress', 'letterSpacingEm']);
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
 export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold', 'expoOut', 'expoInOut', 'quintOut', 'quintInOut']);
@@ -1072,10 +1076,10 @@ export const stageLayerSchema = z.object({
   kind: layerKindSchema,
   name: z.string().max(60).default('Layer'),
   // Normalized freeform stage coordinates: (50, 50) = dead center of frame
-  x: z.number().min(-30).max(130).default(50),
-  y: z.number().min(-30).max(130).default(50),
+  x: z.number().min(-500).max(600).default(50),
+  y: z.number().min(-500).max(600).default(50),
   z: z.number().min(-240).max(240).default(0),
-  widthPct: z.number().min(0.5).max(96).default(82),
+  widthPct: z.number().min(0.5).max(500).default(82),
   heightScale: z.number().min(0.1).max(3.0).default(1),
   scale: z.number().min(0.25).max(3.5).default(1),
   rotationDeg: z.number().min(-180).max(180).default(0),
@@ -1141,6 +1145,11 @@ export const stageLayerSchema = z.object({
     .refine((keys) => new Set(keys.map((key) => key.id)).size === keys.length, 'Keyframe IDs must be unique per layer.')
     .default([]),
   parentLayerId: z.string().min(1).max(120).optional(),
+  // Phase 2b frame-container controls (composited in Stage & Export):
+  clipContent: z.boolean().default(false),
+  scrollX: z.number().min(-10000).max(10000).default(0),
+  scrollY: z.number().min(-10000).max(10000).default(0),
+  stickyEdge: z.enum(['none', 'top', 'left']).default('none'),
   parentFollow: z
     .object({
       rotation: z.boolean().default(true),
@@ -1370,6 +1379,10 @@ export const stageLayerSchema = z.object({
   material3d: material3dPresetSchema.default('pixarSoftClay'),
   rot3dX: z.number().min(-180).max(180).default(6),
   rot3dY: z.number().min(-180).max(180).default(-14),
+  // Phase 2b 2.5D channels (single definitions; keyframeable):
+  rot3dZ: z.number().min(-180).max(180).default(0),
+  zDepth: z.number().min(-240).max(240).default(0),
+  perspectivePx: z.number().min(120).max(4000).default(960),
   spinSpeed: z.number().min(-3).max(3).default(0),
   castShadow3d: z.boolean().default(true),
   glbDataUrl: z.string().optional(),
@@ -1773,6 +1786,16 @@ export const beatNodeObjectSchema = z.object({
 export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
   // Phase 5 rig/path references must resolve inside the same beat and parent chains must be acyclic.
   const ids = new Set(beat.layers.map((layer) => layer.id));
+  // Phase 2b unbounded world: legacy bounds (-30..130 / widthPct<=96) still
+  // apply to ordinary content layers; background/decoration layers and any
+  // layer inside a camera2dPath-panned beat may use the wide world.
+  const worldBeat = (beat.camera?.camera2dPath?.length ?? 0) >= 2;
+  for (const layer of beat.layers) {
+    const wideOk = worldBeat || layer.layerRole === 'background' || layer.layerRole === 'decoration';
+    if (!wideOk && (layer.x < -30 || layer.x > 130 || layer.y < -30 || layer.y > 130 || layer.widthPct > 96)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id], message: `Layer ${layer.id} exceeds legacy stage bounds; mark it background/decoration or use a camera2dPath beat for unbounded world placement.` });
+    }
+  }
   for (const layer of beat.layers) {
     if (layer.parentLayerId !== undefined) {
       if (layer.parentLayerId === layer.id) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parentLayerId'], message: 'A layer cannot be its own parent.' });
@@ -1979,6 +2002,7 @@ export const motionDocSchema = z.object({
       counterLightTone: z.enum(['sand', 'sky', 'sage', 'brand', 'none']).default('brand'),
       floorReflection: z.boolean().default(false),
       floorMode: z.enum(['auto', 'none', 'shadowCatcher', 'reflectiveStudio']).optional(),
+      customBgColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
       reflectionEnv: z.enum(['studio', 'city', 'sunset', 'neon', 'none']).optional(),
       flatSilhouetteMode: z.boolean().default(false),
       silhouetteFlashAtPct: z.number().min(0).max(1).default(0),

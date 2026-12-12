@@ -297,6 +297,8 @@ describe('Milestone 2 Stage↔Export Parity & Craft Upgrades', () => {
       for (const entry of family) {
         const rec = createRecordingCtx();
         paintBackgroundPatternLayer(rec.ctx, entry.id, palette, 1.25, 0, 640, 360);
+        // Phase 2b: solidColor is flat ground painted by the base layer — pattern pass is a deliberate no-op.
+        if (entry.id === 'solidColor') continue;
         expect(rec.ops.length).toBeGreaterThan(0);
       }
     }

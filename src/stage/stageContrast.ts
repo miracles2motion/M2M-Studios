@@ -140,6 +140,7 @@ export function resolveBeatEffectiveDoc(doc: MotionDoc, beat?: BeatNode | null):
       stageMood: beat.backgroundOverride.stageMood,
       family: beat.backgroundOverride.family,
       preset: beat.backgroundOverride.preset,
+      customBgColor: beat.backgroundOverride.customBgColor ?? doc.background.customBgColor,
     },
   };
 }

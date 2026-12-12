@@ -489,6 +489,18 @@ export function interpolateMorphedLayer(
     rotationDeg: lerp(outgoingLayer.rotationDeg, incomingLayer.rotationDeg, e),
     opacity: clamp(lerp(outgoingLayer.opacity, incomingLayer.opacity, e), 0, 1),
     fontSizeMu: lerp(outgoingLayer.fontSizeMu, incomingLayer.fontSizeMu, e),
+    // Phase 2b parametric box: 2.5D + scroll + corner radius ride the morph.
+    rot3dX: lerp(outgoingLayer.rot3dX ?? 0, incomingLayer.rot3dX ?? 0, e),
+    rot3dY: lerp(outgoingLayer.rot3dY ?? 0, incomingLayer.rot3dY ?? 0, e),
+    rot3dZ: lerp(outgoingLayer.rot3dZ ?? 0, incomingLayer.rot3dZ ?? 0, e),
+    zDepth: lerp(outgoingLayer.zDepth ?? outgoingLayer.z ?? 0, incomingLayer.zDepth ?? incomingLayer.z ?? 0, e),
+    perspectivePx: lerp(outgoingLayer.perspectivePx ?? 960, incomingLayer.perspectivePx ?? 960, e),
+    scrollX: lerp(outgoingLayer.scrollX ?? 0, incomingLayer.scrollX ?? 0, e),
+    scrollY: lerp(outgoingLayer.scrollY ?? 0, incomingLayer.scrollY ?? 0, e),
+    glassmorphic: {
+      ...(base.glassmorphic ?? { enabled: false, blurPx: 16, tintOpacity: 0.18, borderOpacity: 0.35, cornerRadius: 18 }),
+      cornerRadius: lerp(outgoingLayer.glassmorphic?.cornerRadius ?? 0, incomingLayer.glassmorphic?.cornerRadius ?? 0, e),
+    },
   };
 
   if (

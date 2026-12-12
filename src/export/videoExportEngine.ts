@@ -3142,6 +3142,26 @@ export function renderMotionDocSubframeToCtx(params: {
         dst.shadowOffsetY = layerShadow.y * effectScale;
       }
       dst.translate(cx, cy);
+      // Phase 2b 2.5D tilt approximating CSS rotateX/Y/Z (orthographic foreshortening + shear)
+      if (typeof dst.transform === 'function' && ((effectiveLayer.rot3dX ?? 0) !== 0 || (effectiveLayer.rot3dY ?? 0) !== 0 || (effectiveLayer.rot3dZ ?? 0) !== 0 || (effectiveLayer.zDepth ?? effectiveLayer.z ?? 0) !== 0)) {
+        const rx = ((effectiveLayer.rot3dX ?? 0) * Math.PI) / 180;
+        const ry = ((effectiveLayer.rot3dY ?? 0) * Math.PI) / 180;
+        const rz = ((effectiveLayer.rot3dZ ?? 0) * Math.PI) / 180;
+        const persp = Math.max(120, effectiveLayer.perspectivePx ?? 960);
+        const zd = effectiveLayer.zDepth ?? effectiveLayer.z ?? 0;
+        dst.transform(
+          Math.cos(ry) + zd * Math.sin(ry) * Math.sin(rz) / persp,
+          Math.sin(rz) * Math.cos(ry) + zd * Math.sin(ry) * Math.sin(rx) * Math.cos(rz) / persp,
+          -Math.sin(ry) + zd * Math.cos(ry) * Math.sin(rz) / persp,
+          Math.cos(rx) * Math.cos(rz) + zd * (-Math.sin(rx) * Math.sin(ry) * Math.cos(rz) + Math.cos(rx) * Math.sin(rz)) / persp,
+          0, 0
+        );
+      }
+      if (effectiveLayer.clipContent) {
+        dst.beginPath();
+        drawRoundedRect(dst, -bw / 2, -bh / 2, bw, bh, Math.min(bw / 2, bh / 2, effectiveLayer.glassmorphic?.cornerRadius ?? 0));
+        dst.clip();
+      }
       if (Math.abs(finalRotDeg) > 0.05) {
         dst.rotate((finalRotDeg * Math.PI) / 180);
       }
@@ -4148,8 +4168,9 @@ export function renderMotionDocSubframeToCtx(params: {
     ctx.restore();
   }
 
-  // Optional Free-Tier M2 Corner Brand Mark (1:1 parity with StageViewport)
-  if (doc.watermark.enabled) {
+  applyPostFxToCtx(ctx, width, height, evalTimeSec, resolvePostFx(effectiveDocPostFx(doc)));
+  // Phase 2b: watermark painted LAST (post-postFx) — glued on top, never blurred/washed.
+  if (doc.watermark.enabled && doc.watermark.tier === 'free') {
     ctx.save();
     ctx.globalAlpha = clamp(doc.watermark.opacity, 0.2, 1);
     const wmSrc = palette.isDarkStage ? doc.brandKit.logos.white : doc.brandKit.logos.gradient;
@@ -4179,7 +4200,6 @@ export function renderMotionDocSubframeToCtx(params: {
     }
     ctx.restore();
   }
-  applyPostFxToCtx(ctx, width, height, evalTimeSec, resolvePostFx(effectiveDocPostFx(doc)));
 }
 
 /**

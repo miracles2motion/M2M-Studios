@@ -4,6 +4,7 @@ import { getChromeTierProfile, resolveChromePerfTier } from './chromePerfTier';
 import type { AccessibleStagePalette } from './stageContrast';
 
 export const BACKGROUND_PRESETS_BY_FAMILY: Record<BackgroundFamily, { id: BackgroundPreset; label: string }[]> = {
+  solid: [{ id: 'solidColor', label: 'Solid Color' }],
   grid: [
     { id: 'swissHairlineGrid', label: 'Swiss Hairline Grid' },
     { id: 'crosshairLedger', label: 'Crosshair Ledger (+)' },
@@ -149,6 +150,11 @@ function paintMoodBaseGradient(
   width: number,
   height: number
 ): void {
+  if (doc.background.family === 'solid' || doc.background.preset === 'solidColor') {
+    ctx.fillStyle = doc.background.customBgColor ?? palette.bgBaseHex;
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
   const stockOverride = getStockBgOverride(doc.background.preset, palette.isDarkStage);
   if (stockOverride) {
     ctx.fillStyle = stockOverride;
@@ -283,6 +289,8 @@ export function paintBackgroundPatternLayer(
   const t = timeSec;
 
   switch (preset) {
+    case 'solidColor':
+      break; // Phase 2b: flat ground painted by paintMoodBaseGradient; zero texture.
     /* ---------------- FAMILY A: ARCHITECTURAL GRIDS ---------------- */
     case 'swissHairlineGrid': {
       const step = Math.max(18, mu * 7.5);
@@ -923,6 +931,7 @@ export function paintFullStageBackgroundToCanvas(
 
   // 1. Exact Mood Base Gradient / Stock Override
   paintMoodBaseGradient(ctx, doc, palette, width, height);
+  if (doc.background.family === 'solid' || preset === 'solidColor') return;
 
   // 2. Optional Uploaded / AI Background Photo at 0.42 opacity
   if ((preset === 'customPhoto' || preset === 'aiGeneratedPhoto') && doc.brandKit.customBgPhotoDataUrl) {
@@ -1027,7 +1036,7 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
       style={{
         position: 'absolute',
         inset: 0,
-        background: stockBgOverride ?? palette.bgGradient,
+        background: (doc.background.family === 'solid' || preset === 'solidColor') ? (doc.background.customBgColor ?? palette.bgBaseHex) : (stockBgOverride ?? palette.bgGradient),
         overflow: 'hidden',
         pointerEvents: 'none',
       }}

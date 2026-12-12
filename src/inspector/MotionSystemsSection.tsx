@@ -44,6 +44,11 @@ function baseValue(layer: StageLayer, channel: MotionChannel): number {
     case 'zDepth': return layer.z ?? 0;
     case 'formationProgress': return layer.formationProgress ?? 0;
     case 'letterSpacingEm': return layer.letterSpacingEm ?? 0;
+    case 'rot3dZ': return layer.rot3dZ ?? 0;
+    case 'scrollX': return layer.scrollX ?? 0;
+    case 'scrollY': return layer.scrollY ?? 0;
+    case 'heightPct': return (layer.heightScale ?? 1) * 100;
+    case 'cornerRadiusPx': return layer.glassmorphic?.cornerRadius ?? 0;
   }
 }
 

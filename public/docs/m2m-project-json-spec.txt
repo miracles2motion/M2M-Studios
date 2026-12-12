@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.53** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.10.54** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -590,8 +590,8 @@ Every value below is accepted by the live validator. If a value you need is abse
 - entrance (20): `wordBlurRise` `wordFocusDim` `editorialMaskSlide` `scaleSnapLock` `focusPull` `typewriter` `typewriterCursor` `wordStagger` `letterWave` `scrambleDecode` `highlightSweep` `slideLeft` `slideRight` `slideUp` `slideDown` `dropBounce` `popSpring` `elasticPop` `marqueeScroll` `none`
 - widgetKind (27): `none` `TimelineKeyframes` `DualRailEasing` `StaggerBars` `JitterGrid` `OdometerStat` `CountdownTimer` `BeforeAfterWipe` `ProcessFlow` `LockSecurity` `ChatSequence` `FocusSpotlight` `ToggleChoice` `BarGrowth` `SparklineTrend` `CodeDiffWindow` `BentoRevealGrid` `LayeredStackFan` `DeviceFrameCard` `DonutRingChart` `CandlestickChart` `TabIndicator` `NotificationToast` `PromptSearchBar` `CodeCollabWindow` `BrowserFrame` `ComposerPromptCard`
 - shapeKind (7): `pillLine` `circleOrb` `frameBox` `arrowRight` `crosshair` `highlightBlock` `particleBurst`
-- backgroundFamily (6): `grid` `materialStock` `shader` `threeWorld` `morphIllustration` `photo`
-- backgroundPreset (35): `swissHairlineGrid` `crosshairLedger` `dotMatrixMargin` `isometricBlueprint` `perspectiveHorizonGrid` `gridPulseBeams` `concentricArcs` `warmPaperClassic` `corrugatedCardboard` `cottonRagWatercolor` `japaneseWashiBacklit` `risographPrint` `wovenBookcloth` `obsidianAnodized` `brushedTitanium` `silkFolds` `auroraCurtains` `softAuroraEdge` `topographicSeismic` `flutedGlassRefraction` `volumetricGodRays` `waterCaustics` `bayerOrderedDither` `halftoneScreen` `lineEngraving` `dotTerrainWave` `dottedGlobe3D` `architecturalSunlitBlinds` `painterlyRidgelines` `kineticMonoliths3D` `orbitalRings3D` `voxelSteps` `morphStoryHorizon` `customPhoto` `aiGeneratedPhoto`
+- backgroundFamily (7): `solid` `grid` `materialStock` `shader` `threeWorld` `morphIllustration` `photo`
+- backgroundPreset (36): `solidColor` `swissHairlineGrid` `crosshairLedger` `dotMatrixMargin` `isometricBlueprint` `perspectiveHorizonGrid` `gridPulseBeams` `concentricArcs` `warmPaperClassic` `corrugatedCardboard` `cottonRagWatercolor` `japaneseWashiBacklit` `risographPrint` `wovenBookcloth` `obsidianAnodized` `brushedTitanium` `silkFolds` `auroraCurtains` `softAuroraEdge` `topographicSeismic` `flutedGlassRefraction` `volumetricGodRays` `waterCaustics` `bayerOrderedDither` `halftoneScreen` `lineEngraving` `dotTerrainWave` `dottedGlobe3D` `architecturalSunlitBlinds` `painterlyRidgelines` `kineticMonoliths3D` `orbitalRings3D` `voxelSteps` `morphStoryHorizon` `customPhoto` `aiGeneratedPhoto`
 - duplicatorDistribution (6): `grid` `radial` `sphere3D` `orbitRing` `masonryGrid` `path`
 - floorMode (4): `auto` `none` `shadowCatcher` `reflectiveStudio`
 - vectorModifierKind (8): `liveBoolean` `mirror` `roundCorners` `offsetPath` `sketchBoil` `liveBlend` `copyToPoints` `envelopeWarp`
