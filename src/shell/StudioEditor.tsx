@@ -58,6 +58,7 @@ import { ProviderSettingsModal } from './ProviderSettingsModal';
 import { InEditorSkillPicker } from '../marketplace/InEditorSkillPicker';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { StudioModeSwitch, readStoredStudioMode, writeStoredStudioMode, resolveInitialStudioMode, type StudioMode } from './StudioModeSwitch';
+import { BuildBeatStrip } from './BuildBeatStrip';
 
 const ExportFlightModal = lazy(() =>
   import('./ExportFlightModal').then((m) => ({ default: m.ExportFlightModal }))
@@ -458,6 +459,7 @@ export const StudioEditor: React.FC = () => {
           <main style={{ position: 'relative', minWidth: 0, minHeight: 0, overflow: 'hidden' }}><StageViewport /></main>
           <aside style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--m2m-bg-panel)' }}><AgentRailPanel /></aside>
         </div>
+        <BuildBeatStrip />
         <ProviderSettingsModal />
         {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
         <AppToastHost />

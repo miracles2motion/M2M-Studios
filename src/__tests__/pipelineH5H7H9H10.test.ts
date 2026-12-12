@@ -37,3 +37,17 @@ describe('H7 per-layer heal-then-drop', () => {
     expect(notes.some((n) => n.includes('Dropped invalid layer'))).toBe(true);
   });
 });
+
+import { formatRecentManualEdits } from '../ai/coDirectorBrain';
+describe('Diff awareness: manual editor edits reach the director', () => {
+  it('lists user/system ops, excludes agent ops, empty when none', () => {
+    const proj = { opLog: [
+      { id: '1', at: 1, source: 'agent', action: 'x', summary: 'Agent built beat', qaScoreAfter: 80 },
+      { id: '2', at: 2, source: 'user', action: 'move_layer', summary: 'Moved title layer', qaScoreAfter: 91 },
+    ] } as never;
+    const text = formatRecentManualEdits(proj);
+    expect(text).toContain('Moved title layer');
+    expect(text).not.toContain('Agent built beat');
+    expect(formatRecentManualEdits({ opLog: [] } as never)).toBe('');
+  });
+});

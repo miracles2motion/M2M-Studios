@@ -353,6 +353,15 @@ export function formatCommittedBeatsSummary(doc: MotionDoc): string {
   return text.length > 2600 ? `${text.slice(0, 2600)}…` : text;
 }
 
+/** Owner/editor manual edits since the agent last acted — so Plan/Build never
+ * overwrites or contradicts hand work. Reads opLog (source 'user'/'system'). */
+export function formatRecentManualEdits(project: ProjectRecord, maxEntries = 12): string {
+  const ops = (project.opLog ?? []).filter((e) => e.source === 'user' || e.source === 'system').slice(-maxEntries);
+  if (!ops.length) return '';
+  const lines = ops.map((e) => `- ${e.summary} (${e.action}, QA ${Math.round(e.qaScoreAfter)}/100)`);
+  return ['OWNER MANUAL EDITS (made by hand in the Editor — treat as ground truth; do not undo, rebuild or contradict them):', ...lines].join('\n');
+}
+
 export function formatRecentRailHistory(project: ProjectRecord, maxTurns = 20): string {
   void maxTurns;
   // Phase 5.5: structured compaction instead of raw truncation. Approvals and
@@ -438,6 +447,7 @@ export function buildCoDirectorCacheBlocks(opts: { project: ProjectRecord; selec
     buildFailureDigest(project.aiFlightLog),
     isContinueRequest(userPrompt) ? (() => { const target = resumeTarget(ensureIntentLedger(project.intentLedger), project.doc); return target ? `RESUME PROTOCOL: the owner said "continue". Resume beat "${target.beatName}" (${target.beatId}, status ${target.status}) — the first unfinished beat. Do not restart finished beats; if everything is done, say so and ask what to change.` : 'RESUME PROTOCOL: the owner said "continue" but every beat is done or owner-approved. Do not rebuild anything; summarize status and ask what to change.'; })() : '',
     formatCommittedBeatsSummary(project.doc),
+    formatRecentManualEdits(project),
     buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: buildSceneAwarenessSnapshot(project.doc, selectedBeatId, selectedLayerId, userPrompt, project.assetLibrary), lockedSummary: [], withGoldExamples: true }),
     /\b(storyboard|plan|blueprint)\b/i.test(userPrompt) ? buildStoryboardSystemPrompt({ aspectRatio: project.doc.format.aspectRatio, renderMode: project.doc.renderMode }) : '',
     /\b(style|direction|vibe|option|mood|clarify|choose)\b/i.test(userPrompt)
