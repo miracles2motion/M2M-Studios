@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
+import { DEFAULT_M2_BRAND } from '../store/studioStore';
 import { beatsNeedingRehandover } from '../ai/implementationPlan';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { BrandSetupModal } from '../shell/BrandSetupModal';
@@ -18,7 +19,7 @@ const ASPECTS: Array<{ id: AspectRatio; label: string; hint: string }> = [
 
 const ColourRow: React.FC<{ name: string; value: string; disabled: boolean; onChange: (hex: string) => void }> = ({ name, value, disabled, onChange }) => (
   <div className="m2m-agreements-colour-row">
-    <input type="color" className="m2m-agreements-swatch" value={normalizeHexInput(value) ?? '#000000'} disabled={disabled} aria-label={`${name} swatch`} onChange={(e) => onChange(e.target.value.toUpperCase())} />
+    <input type="color" className="m2m-agreements-swatch" value={normalizeHexInput(value) ?? DEFAULT_M2_BRAND.accent} disabled={disabled} aria-label={`${name} swatch`} onChange={(e) => onChange(e.target.value.toUpperCase())} />
     <span className="m2m-agreements-colour-name">{name}</span>
     <input className="m2m-input m2m-agreements-hex" defaultValue={value.toUpperCase()} key={value} disabled={disabled} aria-label={`${name} hex`}
       onBlur={(e) => { const parsed = normalizeHexInput(e.target.value); if (parsed && parsed !== value.toUpperCase()) onChange(parsed); else e.target.value = value.toUpperCase(); }}

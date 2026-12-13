@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Palette, X } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
+import { DEFAULT_M2_BRAND } from '../store/studioStore';
 import { HexColorField } from './HexColorField';
 
 /**
@@ -14,8 +15,8 @@ export const BrandSetupModal: React.FC = () => {
   const setOpen = useStudioStore((s) => s.setBrandEditorOpen);
   const brandKit = useStudioStore((s) => s.activeProject?.doc.brandKit);
   const [name, setName] = useState('');
-  const [accent, setAccent] = useState('#7C5CFF');
-  const [secondary, setSecondary] = useState('#23B5D3');
+  const [accent, setAccent] = useState(DEFAULT_M2_BRAND.accent);
+  const [secondary, setSecondary] = useState(DEFAULT_M2_BRAND.secondary);
 
   useEffect(() => {
     if (!open || !brandKit) return;
