@@ -118,6 +118,9 @@ import { resolveAudioLevelForLayer } from '../audio/audioReactiveLevels';
 
 interface StageViewportProps {
   compact?: boolean;
+  /** Phase 2 watch-only canvas (Build mode): suppresses all editing pointer
+      interactions while playback/scrub/viewing stay live. Defaults to false. */
+  readOnly?: boolean;
 }
 
 type HandleDirection = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w';
@@ -2007,7 +2010,7 @@ export function StageLayerVisual({
   return null;
 }
 
-export const StageViewport: React.FC<StageViewportProps> = ({ compact = false }) => {
+export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, readOnly = false }) => {
   const activeProject = useStudioStore((s) => s.activeProject);
   const agentPreviewDoc = useStudioStore((s) => s.agentPreviewDoc);
   const agentStageTransaction = useStudioStore((s) => s.agentStageTransaction);
@@ -2657,7 +2660,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
   };
 
   const handleCanvasDoubleClick = (e: React.MouseEvent) => {
-    if (isOrbitMode) return;
+    if (readOnly || isOrbitMode) return;
     const stageEl = stageCanvasRef.current;
     if (!stageEl) return;
     const rect = stageEl.getBoundingClientRect();
@@ -2732,7 +2735,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       >
         <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: compact ? 'nowrap' : 'wrap', minWidth: 0, overflow: compact ? 'hidden' : undefined, flexShrink: compact ? 1 : undefined }}>
           {!compact && <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px' }} aria-label="Open Layers" title="Show all layers" onClick={() => window.dispatchEvent(new Event('m2m:open-layers'))}><Layers size={14} /></button>}
-          <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px', fontSize: '11px', background: vectorMode ? 'var(--m2m-accent-soft)' : 'transparent', border: vectorMode ? '1px solid var(--m2m-border-accent)' : undefined }} aria-pressed={vectorMode} title="Vector Studio — pen, node editing, gradients and boolean path operations" onClick={() => useStudioStore.getState().setVectorMode(!vectorMode)}>Vector Studio</button>
+          {!readOnly && <button type="button" className="m2m-btn m2m-btn-ghost" style={{ height: '26px', padding: '0 8px', fontSize: '11px', background: vectorMode ? 'var(--m2m-accent-soft)' : 'transparent', border: vectorMode ? '1px solid var(--m2m-border-accent)' : undefined }} aria-pressed={vectorMode} title="Vector Studio — pen, node editing, gradients and boolean path operations" onClick={() => useStudioStore.getState().setVectorMode(!vectorMode)}>Vector Studio</button>}
 
           {!compact && (
             <span className="m2m-badge">
@@ -2747,7 +2750,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
         </div>
 
         <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
-          {hasVolumetric3D && !compact && (
+          {!readOnly && hasVolumetric3D && !compact && (
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
@@ -2774,6 +2777,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               fontSize: '11px',
               background: isOrbitMode ? 'var(--m2m-accent-soft)' : 'transparent',
               border: isOrbitMode ? '1px solid var(--m2m-border-accent)' : undefined,
+              display: readOnly ? 'none' : undefined,
             }}
             onClick={() => setOrbitMode(!isOrbitMode)}
             title="Full 360° 3D Camera Orbit — locks all elements in place while orbiting"
@@ -2782,7 +2786,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             <span>{isOrbitMode ? '360° Orbit (Locked)' : 'Orbit'}</span>
           </button>
 
-          {isOrbitMode && (
+          {!readOnly && isOrbitMode && (
             <button
               type="button"
               className="m2m-btn"
@@ -2801,7 +2805,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             </button>
           )}
 
-          {!isPlaying && !isOrbitMode && currentBeat.layers.length > 0 && (
+          {!readOnly && !isPlaying && !isOrbitMode && currentBeat.layers.length > 0 && (
             <>
               <button
                 type="button"
@@ -2842,7 +2846,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             </>
           )}
 
-          {(selectedLayerIds.length > 0 || selectedLayer) && !isPlaying && !isOrbitMode && (
+          {!readOnly && (selectedLayerIds.length > 0 || selectedLayer) && !isPlaying && !isOrbitMode && (
             <>
               {selectedLayerIds.length <= 1 && selectedLayer && (
                 <>
@@ -3009,7 +3013,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
       </div>
 
       {agentPreviewDoc && <div className="m2m-agent-status" role="status" data-agent-preview="true">Preview only. Your saved document is unchanged.{agentStageTransaction?.pending && <><button type="button" className="m2m-btn" onClick={() => useStudioStore.getState().confirmAgentStageStream(agentStageTransaction.id)}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => useStudioStore.getState().cancelAgentStageStream(agentStageTransaction.id)}>Keep Current</button></>}</div>}
-      <VectorToolbar />
+      {!readOnly && <VectorToolbar />}
       {/* Center Stage Well */}
       <div
         ref={stageWellRef}
@@ -3022,6 +3026,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
           position: 'relative',
         }}
         onPointerDown={(e) => {
+          if (readOnly) return;
           if (e.target === e.currentTarget) {
             selectLayer(null);
           }
@@ -3035,6 +3040,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
           }}
           onDrop={(e) => {
+            if (readOnly) return;
             const file = e.dataTransfer?.files?.[0];
             if (!file || !/^image\/(png|jpeg|webp|svg\+xml)$/i.test(file.type)) return;
             e.preventDefault();
@@ -3058,6 +3064,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
             reader.readAsDataURL(file);
           }}
           onPointerDown={(e) => {
+            if (readOnly) return;
             if (isOrbitMode || e.altKey) {
               e.stopPropagation();
               beginLayerDrag();
@@ -3171,8 +3178,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
                 Blank Motion Canvas
               </div>
               <div style={{ fontSize: `${Math.max(10.5, mu * 2.8)}px`, maxWidth: '240px', lineHeight: 1.4 }}>
-                Double-tap anywhere to type, or drop Headlines, Metrics, Widgets & Shapes.
+                {readOnly ? 'Use Prev / Next below to review each beat.' : 'Double-tap anywhere to type, or drop Headlines, Metrics, Widgets & Shapes.'}
               </div>
+              {!readOnly && (
               <button
                 type="button"
                 onClick={() => {
@@ -3205,6 +3213,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false })
               >
                 <Plus size={13} /> Add Headline on Stage
               </button>
+              )}
             </div>
           )}
 
@@ -3389,6 +3398,7 @@ const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                     draggable={false}
                     onDragStart={(e) => e.preventDefault()}
                     onPointerDown={(e) => {
+                      if (readOnly) return;
                       if (isPlaying || isEditing || isOrbitMode || isGlobalOverlayLayerId(layer.id) || vectorMode && layer.id === selectedLayerId && layer.kind === 'vector' && (vectorTool === 'node' || vectorTool === 'gradient')) return;
                       e.stopPropagation();
 
@@ -3441,7 +3451,7 @@ const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                       };
                     }}
                     onDoubleClick={(e) => {
-                      if (isOrbitMode || layer.locked || isMultiSelectMode) return;
+                      if (readOnly || isOrbitMode || layer.locked || isMultiSelectMode) return;
                       e.stopPropagation();
                       if (layer.kind === 'text' || layer.kind === 'metric' || layer.kind === 'widget') {
                         setEditingLayerId(layer.id);
@@ -3493,7 +3503,7 @@ const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                           ? `${2 * invScale}px ${layer.locked ? 'dashed' : 'solid'} ${palette.fgAccent}`
                           : undefined,
                       outlineOffset: `${5 * invScale}px`,
-                      cursor: isPlaying || isOrbitMode ? 'default' : layer.locked ? 'not-allowed' : 'grab',
+                      cursor: isPlaying || isOrbitMode || readOnly ? 'default' : layer.locked ? 'not-allowed' : 'grab',
                       pointerEvents: isOrbitMode || isGlobalOverlayLayerId(layer.id) ? 'none' : 'auto',
                     }}
                   >
@@ -3585,7 +3595,7 @@ const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                     )}
 
                     {/* FULL 8-HANDLE BOUNDING BOX: 4 Corners (Scale Size) + 4 Edges (Width & Height)! */}
-                    {isSelected && !isMultiGroup && !isEditing && !isOrbitMode && !layer.locked && !(vectorMode && layer.kind === 'vector' && vectorTool !== 'select') && (
+                    {!readOnly && isSelected && !isMultiGroup && !isEditing && !isOrbitMode && !layer.locked && !(vectorMode && layer.kind === 'vector' && vectorTool !== 'select') && (
                       <>
                         {(
                           [

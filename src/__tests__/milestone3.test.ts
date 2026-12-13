@@ -140,14 +140,16 @@ describe('3D backgrounds, user-uploaded GLBs, and studio lighting', () => {
     });
     expect(projM2.doc.brandKit.accent).toBe('#7C5CFF');
 
-    // 5. Orientation is locked after creation (owner directive): every ratio
-    // is available AT CREATION (incl. 5:4 & 1:1), and the store exposes no
-    // switch action any editor control, agent, or local path could call.
+    // 5. Orientation is stamped at creation (incl. 5:4 & 1:1) and finalized
+    // in Plan: the ONLY store switch is the Plan setter (lock-at-handover);
+    // the agent compiler still never switches it.
     for (const ar of ['16:9', '1:1', '4:5', '5:4', '9:16'] as const) {
       const stamped = await useStudioStore.getState().createBlankProject({ title: `Stamped ${ar}`, aspectRatio: ar });
       expect(stamped.doc.format.aspectRatio).toBe(ar);
     }
-    expect((useStudioStore.getState() as unknown as Record<string, unknown>).setProjectAspectRatio).toBeUndefined();
+    expect(typeof (useStudioStore.getState() as unknown as Record<string, unknown>).setProjectAspectRatio).toBe('function');
+    expect(useStudioStore.getState().setProjectAspectRatio('1:1')).toBe(true);
+    expect(useStudioStore.getState().activeProject?.doc.format.aspectRatio).toBe('1:1');
 
     useStudioStore.getState().setOrbitMode(true);
     expect(useStudioStore.getState().isOrbitMode).toBe(true);

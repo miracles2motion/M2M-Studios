@@ -16,7 +16,8 @@ import { motionDocSchema, type ImplementationPlan, type MotionDoc } from '../typ
  *  2. "Complete all beats" reads as finish-the-plan intent.
  *  3. Chat commit wording is plain (no jargon, no internals).
  *  4. The plan + build mode survive export/import.
- *  5. Orientation is locked at creation: the agent compiler can never
+ *  5. Orientation is finalized in Plan and locks at handover: the Plan
+ *     setter reflows pre-handover, and the agent compiler can never
  *     switch it, and the exported CameraShot line carries the camera move
  *     so rebuilds stop resetting moves to static.
  */
@@ -57,39 +58,38 @@ describe('plan vs canvas reconciliation (never disagree again)', () => {
   it('ticks a pending beat only when THIS commit built into it', () => {
     const plan = buildingPlan();
     const changed = new Set(['l-b']); // the second beat's new layer
-    const rec = reconcilePlanWithDoc(plan, filledDoc(), 'manual', changed);
+    const rec = reconcilePlanWithDoc(plan, filledDoc(), changed);
     expect(rec.changed).toBe(1);
     expect(rec.plan.beats[1].status).toBe('done'); // visible ✓, not ▶/○ forever
   });
 
   it('never auto-ticks from layers an unrelated commit did not touch', () => {
-    const rec = reconcilePlanWithDoc(buildingPlan(), filledDoc(), 'manual', new Set(['someone-else']));
+    const rec = reconcilePlanWithDoc(buildingPlan(), filledDoc(), new Set(['someone-else']));
     expect(rec.changed).toBe(0);
     expect(rec.plan.beats[1].status).toBe('pending');
   });
 
   it('does not tick a pending beat whose doc beat is still empty', () => {
-    const rec = reconcilePlanWithDoc(buildingPlan(), doc(), 'manual', new Set(['l-a']));
+    const rec = reconcilePlanWithDoc(buildingPlan(), doc(), new Set(['l-a']));
     expect(rec.changed).toBe(0);
   });
 
-  it('un-wedges an interrupted building beat: awaiting in Manual, done in Auto', () => {
+  it('un-wedges an interrupted building beat to done (Auto-only)', () => {
     const wedged: ImplementationPlan = { ...buildingPlan(), beats: buildingPlan().beats.map((b, i) => (i === 1 ? { ...b, status: 'building' as const } : b)) };
-    expect(reconcilePlanWithDoc(wedged, filledDoc(), 'manual').plan.beats[1].status).toBe('awaiting-owner');
-    expect(reconcilePlanWithDoc(wedged, filledDoc(), 'auto').plan.beats[1].status).toBe('done');
+    expect(reconcilePlanWithDoc(wedged, filledDoc()).plan.beats[1].status).toBe('done');
   });
 
   it('completes the plan status when every beat reconciles to done', () => {
     const plan: ImplementationPlan = { ...buildingPlan(), status: 'paused' };
-    const rec = reconcilePlanWithDoc(plan, filledDoc(), 'auto', new Set(['l-b']));
+    const rec = reconcilePlanWithDoc(plan, filledDoc(), new Set(['l-b']));
     expect(rec.plan.status).toBe('complete');
   });
 
   it('never touches a draft or the owner-awaiting beat', () => {
     const draft: ImplementationPlan = { ...buildingPlan(), status: 'draft' };
-    expect(reconcilePlanWithDoc(draft, filledDoc(), 'auto', new Set(['l-a', 'l-b'])).changed).toBe(0);
+    expect(reconcilePlanWithDoc(draft, filledDoc(), new Set(['l-a', 'l-b'])).changed).toBe(0);
     const awaiting: ImplementationPlan = { ...buildingPlan(), beats: buildingPlan().beats.map((b, i) => (i === 1 ? { ...b, status: 'awaiting-owner' as const } : b)) };
-    expect(reconcilePlanWithDoc(awaiting, doc(), 'auto').plan.beats[1].status).toBe('awaiting-owner');
+    expect(reconcilePlanWithDoc(awaiting, doc()).plan.beats[1].status).toBe('awaiting-owner');
   });
 });
 
@@ -124,7 +124,7 @@ describe('chat commit wording is plain (owner purged the jargon)', () => {
   });
 });
 
-describe('plan + build mode survive export/import', () => {
+describe('plan survives export/import (deprecated buildMode is dropped)', () => {
   it('round-trips the app-held plan', () => {
     const project = createBlankProjectRecord();
     const plan = buildingPlan();
@@ -142,28 +142,34 @@ describe('plan + build mode survive export/import', () => {
     }));
     expect(restored.implementationPlan?.beats).toHaveLength(2);
     expect(restored.implementationPlan?.beats[0].status).toBe('done');
-    expect(restored.buildMode).toBe('auto');
-    expect(payload.buildMode).toBe('auto');
+    // Auto-only: buildMode is a deprecated parse-tolerant schema field with
+    // zero production reads — exports omit it and imports drop it.
+    expect(restored.buildMode).toBeUndefined();
+    expect(payload.buildMode).toBeUndefined();
   });
 });
 
-describe('orientation leaves the editor entirely (owner screenshot, v0.08.13 gap)', () => {
-  it('no editor surface renders an orientation switcher and the store has no switch action', () => {
+describe('orientation is finalized in Plan and locks at handover', () => {
+  it('no editor surface renders an orientation switcher; the only store switch is the Plan setter + template creation', () => {
     const root = join(__dirname, '..');
     for (const rel of ['shell/StudioEditor.tsx', 'stage/StageViewport.tsx', 'inspector/InspectorPanel.tsx', 'shell/CommandPaletteModal.tsx']) {
       const src = readFileSync(join(root, rel), 'utf8');
-      expect(src, rel).not.toContain('setProjectAspectRatio');
       expect(src, rel).not.toMatch(/aria-label="[^"]*Aspect Ratio/);
     }
     const storeSrc = readFileSync(join(root, 'store/studioStore.ts'), 'utf8');
-    // The transform engine may only be invoked at creation (claim path).
     const engineCalls = storeSrc.split('\n').filter((line) => line.includes('transformDocAspectRatio(') && !line.includes('NOTE') && !line.trim().startsWith('//'));
-    expect(engineCalls).toHaveLength(1);
+    expect(engineCalls).toHaveLength(2);
     expect(engineCalls[0]).toContain('transformDocAspectRatio(baseDocWithBrand, targetAspect)');
+    expect(engineCalls[1]).toContain('transformDocAspectRatio(doc, aspect)');
+    // The Plan surface (Agreements drawer) owns the segmented control; the rail applies it.
+    const railSrc = readFileSync(join(root, 'rail/AgentRailPanel.tsx'), 'utf8');
+    expect(railSrc).toContain('applyOrientation');
+    const drawerSrc = readFileSync(join(root, 'rail/AgreementsDrawer.tsx'), 'utf8');
+    expect(drawerSrc).toContain('Vertical Reels');
   });
 });
 
-describe('orientation is locked at creation', () => {
+describe('orientation lock at handover (compiler side)', () => {
   const cameraProgram = (aspect: string) => [
     `cfg = StageConfig("${aspect}", "2.5dSpatial", "brandWash", "shader", "auroraCurtains", "geometricModern", "silent", 110, false)`,
     'c1 = CameraShot("orbitSweep", 0, 0, 0, 1, 0, 50, "orbitLeft", 0.85, 0.5, 8)',

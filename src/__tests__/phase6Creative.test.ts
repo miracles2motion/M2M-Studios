@@ -132,7 +132,9 @@ describe('Phase 6 — Engagement fixes (owner export diagnosis, v0.07.92)', () =
   it('truncation recovery prompt scopes the retry to the first part only', () => {
     const prompt = buildTruncationRetryPrompt('delete all beats and recreate this project');
     expect(prompt).toContain('ONLY the first beat');
-    expect(prompt).toContain('"continue"');
+    // Auto-only: no "say continue" instruction remains — the build continues automatically.
+    expect(prompt).toContain('build continues automatically');
+    expect(prompt).not.toContain('"continue"');
     expect(prompt).toContain('nothing was applied');
   });
 });

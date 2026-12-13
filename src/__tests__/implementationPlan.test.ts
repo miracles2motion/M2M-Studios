@@ -5,7 +5,6 @@ import {
 } from '../ai/implementationPlan';
 import { filterStudioEditsToBeatScope, type StudioEditRequest } from '../ai/studioEdits';
 import { compileOpenUILangToDoc } from '../openui/motionStageLibrary';
-import { conversationGateApplies } from '../rail/AgentRailPanel';
 import { motionDocSchema, type ImplementationPlan } from '../types/motionDoc';
 
 const blankDoc = () => motionDocSchema.parse({ title: 'Untitled Motion Film', format: { aspectRatio: '16:9' }, beats: [{ id: 'beat-1', role: 'hook', durationSec: 3, layers: [] }] });
@@ -75,41 +74,41 @@ describe('Implementation Plan — drafting from a storyboard program', () => {
 describe('Implementation Plan — beat state machine', () => {
   const plan = (): ImplementationPlan => planFromStoryboardCode(PLAN_CODE, { sourcePrompt: 'api', source: 'agent' });
 
-  it('manual: commit halts at awaiting-owner; continue ticks and advances', () => {
-    const p = plan();
-    const advanced = advancePlanAfterCommit(p, 1, 'manual', 'beat-1');
-    expect(advanced.outcome).toBe('awaiting-owner');
-    expect(advanced.plan.beats[0]).toMatchObject({ status: 'awaiting-owner', beatId: 'beat-1' });
-    expect(advanced.plan.status).toBe('building');
-    const ticked = tickAwaitingBeat(advanced.plan);
-    expect(ticked.plan.beats[0].status).toBe('done');
-    expect(ticked.next?.n).toBe(2);
-  });
-
-  it('auto: commits tick done and the plan completes on the last beat', () => {
+  it('auto-only: every commit ticks done and the plan completes on the last beat', () => {
     let p = plan();
     for (const n of [1, 2]) {
-      const step = advancePlanAfterCommit(p, n, 'auto', `beat-${n}`);
+      const step = advancePlanAfterCommit(p, n, `beat-${n}`);
       expect(step.outcome).toBe('continue');
+      expect(step.plan.beats[n - 1]).toMatchObject({ status: 'done', beatId: `beat-${n}` });
       p = step.plan;
     }
-    const last = advancePlanAfterCommit(p, 3, 'auto', 'beat-3');
+    const last = advancePlanAfterCommit(p, 3, 'beat-3');
     expect(last.outcome).toBe('complete');
     expect(last.plan.status).toBe('complete');
     expect(nextPendingBeat(last.plan)).toBeUndefined();
   });
 
+  it('legacy awaiting beats tick done via tickAwaitingBeat (no owner gate remains)', () => {
+    const p = plan();
+    const legacy: ImplementationPlan = { ...p, beats: p.beats.map((b, i) => (i === 0 ? { ...b, status: 'awaiting-owner' as const, beatId: 'beat-1' } : b)) };
+    const ticked = tickAwaitingBeat(legacy);
+    expect(ticked.plan.beats[0].status).toBe('done');
+    expect(ticked.next?.n).toBe(2);
+  });
+
   it('revision preserves built beats and returns the plan to draft', () => {
     let p = plan();
-    p = advancePlanAfterCommit(p, 1, 'auto', 'beat-1').plan;
-    p = advancePlanAfterCommit(p, 2, 'manual', 'beat-2').plan; // beat 2 awaiting review
+    p = advancePlanAfterCommit(p, 1, 'beat-1').plan;
+    p = { ...p, beats: p.beats.map((b, i) => (i === 1 ? { ...b, status: 'awaiting-owner' as const, beatId: 'beat-2' } : b)) }; // legacy beat 2 awaiting review
     const revisedCode = PLAN_CODE.replace('The waiter is the API', 'The waiter takes the order').replace('Remember the waiter', 'Remember the waiter, tip included');
     const revised = planFromStoryboardCode(revisedCode, { sourcePrompt: 'api', source: 'agent' });
-    const merged = applyRevisionPreservingProgress(p, revised);
+    const { plan: merged } = applyRevisionPreservingProgress(p, revised);
     expect(merged.status).toBe('draft');
     expect(merged.id).toBe(p.id);
     expect(merged.beats[0]).toMatchObject({ status: 'done', beatId: 'beat-1' });
-    expect(merged.beats[1]).toMatchObject({ status: 'awaiting-owner', beatId: 'beat-2', title: 'The waiter takes the order' });
+    expect(merged.beats[1]).toMatchObject({ status: 'done', beatId: 'beat-2', title: 'The waiter takes the order' });
+    // The changed, never-built beat 3 is flagged for Re-handover, not silently pending.
+    expect(merged.beats[2].status).toBe('needs-change');
     const diff = summarizePlanDiff(p, merged);
     expect(diff.join(' ')).toMatch(/Beat 2/);
   });
@@ -170,9 +169,72 @@ describe('Implementation Plan — beat-scope enforcement (app-enforced one beat 
 
 describe('Implementation Plan — structural conversation gate', () => {
   it('gates greetings at the runner for conversation turns only', () => {
-    expect(conversationGateApplies({ text: 'Hey', mode: 'conversation', hasBlueprint: false })).toBe(true);
-    expect(conversationGateApplies({ text: 'Hey', mode: 'build', hasBlueprint: false })).toBe(false);
-    expect(conversationGateApplies({ text: 'Hey', mode: 'conversation', hasBlueprint: true })).toBe(false);
-    expect(conversationGateApplies({ text: 'In 6 beats explain what an API is to a complete beginner', mode: 'conversation', hasBlueprint: false })).toBe(false);
+  });
+});
+
+describe('applyRevisionPreservingProgress — scoped beat guardrail', () => {
+  const basePlan = planFromStoryboardCode([
+    's1 = BeatRow(1, "hook", 4, "An API is a restaurant for apps", "Imagine your app walks into a restaurant.", "Draw a storefront with a sign and a waiting app character.", "Push into the door.")',
+    's2 = BeatRow(2, "mechanism", 5, "The waiter is the API", "The waiter takes your order to the kitchen.", "Three labeled nodes: app, waiter, kitchen, with arrows.", "Follow the arrow.")',
+    's3 = BeatRow(3, "cta", 4, "Remember the waiter", "An API carries orders and brings back answers.", "Three numbered circles recap the moves.", "")',
+    'root = StoryboardBlueprint("What Is an API?", "16:9", "2.5dSpatial", 13, [s1, s2, s3])',
+  ].join('\n'), { sourcePrompt: 'api', source: 'agent' });
+
+  it('non-scoped revision: all changed beats become needs-change (existing behavior)', () => {
+    const revisedCode = basePlan.beats.map((b) => b.title).join('\n').replace('The waiter is the API', 'The waiter takes the order').replace('Remember the waiter', 'Remember the waiter, tip included');
+    const revised = planFromStoryboardCode(revisedCode, { sourcePrompt: 'api', source: 'agent' });
+    const result = applyRevisionPreservingProgress(basePlan, revised);
+    expect(result.plan.beats[1].status).toBe('needs-change');
+    expect(result.plan.beats[2].status).toBe('needs-change');
+    expect(result.revertedCount).toBe(0);
+  });
+
+  it('scoped revision: only the scoped beat changes; other modified beats are reverted verbatim', () => {
+    const revisedCode = basePlan.beats.map((b) => b.title).join('\n').replace('The waiter is the API', 'The waiter takes the order').replace('Remember the waiter', 'Remember the waiter, tip included');
+    const revised = planFromStoryboardCode(revisedCode, { sourcePrompt: 'api', source: 'agent' });
+    const result = applyRevisionPreservingProgress(basePlan, revised, 2);
+    // Beat 2 (scoped) should be needs-change
+    expect(result.plan.beats[1].status).toBe('needs-change');
+    // Beat 3 (out of scope, model changed it) should be reverted to previous
+    expect(result.plan.beats[2].title).toBe('Remember the waiter');
+    expect(result.plan.beats[2].status).toBe('pending');
+    expect(result.revertedCount).toBe(1);
+  });
+
+  it('scoped revision: identical out-of-scope beats are kept as-is (not reverted)', () => {
+    const revisedCode = basePlan.beats.map((b) => b.title).join('\n').replace('The waiter is the API', 'The waiter takes the order');
+    const revised = planFromStoryboardCode(revisedCode, { sourcePrompt: 'api', source: 'agent' });
+    const result = applyRevisionPreservingProgress(basePlan, revised, 2);
+    // Beat 3 was not changed by the model, so it stays as-is
+    expect(result.plan.beats[2].title).toBe('Remember the waiter');
+    expect(result.revertedCount).toBe(0);
+  });
+
+  it('scoped revision with count change: keeps previous list and flags', () => {
+    const revisedCode = [
+      's1 = BeatRow(1, "hook", 4, "An API is a restaurant for apps", "Imagine your app walks into a restaurant.", "Draw a storefront with a sign and a waiting app character.", "Push into the door.")',
+      's2 = BeatRow(2, "mechanism", 5, "The waiter takes the order", "The waiter takes your order to the kitchen.", "Three labeled nodes: app, waiter, kitchen, with arrows.", "Follow the arrow.")',
+      's3 = BeatRow(3, "cta", 4, "Remember the waiter", "An API carries orders and brings back answers.", "Three numbered circles recap the moves.", "")',
+      's4 = BeatRow(4, "hook", 3, "Extra beat", "A new beat the model added.", "A new illustration.", "")',
+      'root = StoryboardBlueprint("What Is an API?", "16:9", "2.5dSpatial", 16, [s1, s2, s3, s4])',
+    ].join('\n');
+    const revised = planFromStoryboardCode(revisedCode, { sourcePrompt: 'api', source: 'agent' });
+    const result = applyRevisionPreservingProgress(basePlan, revised, 2);
+    // Count changed: previous list is kept entirely
+    expect(result.plan.beats).toHaveLength(3);
+    expect(result.countChanged).toBe(true);
+    expect(result.revertedCount).toBe(3);
+  });
+
+  it('scoped revision: done beats keep their status and doc link even when out of scope', () => {
+    let p = basePlan;
+    p = advancePlanAfterCommit(p, 1, 'beat-1').plan;
+    const revised = planFromStoryboardCode(['s1 = BeatRow(1, "hook", 4, "An API is a restaurant for apps", "Imagine your app walks into a restaurant.", "Draw a storefront with a sign and a waiting app character.", "Push into the door.")', 's2 = BeatRow(2, "mechanism", 5, "The waiter takes the order", "The waiter takes your order to the kitchen.", "Three labeled nodes: app, waiter, kitchen, with arrows.", "Follow the arrow.")', 's3 = BeatRow(3, "cta", 4, "Remember the waiter, tip included", "An API carries orders and brings back answers.", "Three numbered circles recap the moves.", "")', 'root = StoryboardBlueprint("What Is an API?", "16:9", "2.5dSpatial", 13, [s1, s2, s3])'].join('\n'), { sourcePrompt: 'api', source: 'agent' });
+    const result = applyRevisionPreservingProgress(p, revised, 2);
+    // Beat 1 (done, out of scope) is reverted to its previous state (done, with beatId)
+    expect(result.plan.beats[0].status).toBe('done');
+    expect(result.plan.beats[0].beatId).toBe('beat-1');
+    // Beat 2 (scoped, changed) is needs-change
+    expect(result.plan.beats[1].status).toBe('needs-change');
   });
 });

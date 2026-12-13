@@ -131,6 +131,20 @@ export function nextPendingBeat(plan: ImplementationPlan): ImplementationPlanBea
   return plan.beats.find((beat) => beat.status === 'pending');
 }
 
+/**
+ * Phase 2 build lock (pure): Build opens only for a real plan — one carrying
+ * a handover snapshot, or sitting in an actionable/resumable status. Legacy
+ * paused plans with no snapshot stay viewable (resumable), while draft /
+ * rejected / superseded / missing plans keep Build locked.
+ * Note: 'needs-change' is a beat-level status, matched literally here so a
+ * future plan-level value (or snapshot-less paused legacy) also unlocks.
+ */
+export function canEnterBuild(plan: ImplementationPlan | null | undefined): boolean {
+  if (!plan) return false;
+  if (plan.handoverSnapshot) return true;
+  return (['awaiting-handover', 'building', 'paused', 'complete', 'needs-change'] as readonly string[]).includes(plan.status);
+}
+
 export function awaitingBeat(plan: ImplementationPlan): ImplementationPlanBeat | undefined {
   return plan.beats.find((beat) => beat.status === 'awaiting-owner');
 }
@@ -140,17 +154,150 @@ export function markBeatBuilding(plan: ImplementationPlan, n: number): Implement
   return { ...plan, status: 'building', updatedAt: Date.now(), beats: plan.beats.map((beat) => (beat.n === n ? { ...beat, status: 'building' as const } : beat)) };
 }
 
-export type AdvanceOutcome = 'awaiting-owner' | 'continue' | 'complete';
-
-/** After a beat commits: Manual halts for the owner; Auto ticks and continues; the last beat completes the plan. */
-export function advancePlanAfterCommit(plan: ImplementationPlan, n: number, mode: 'manual' | 'auto', beatId: string | undefined): { plan: ImplementationPlan; outcome: AdvanceOutcome } {
-  const beats = plan.beats.map((beat) => (beat.n === n ? { ...beat, status: (mode === 'manual' ? 'awaiting-owner' : 'done') as ImplementationPlanBeat['status'], ...(beatId ? { beatId } : {}) } : beat));
-  const complete = beats.every((beat) => beat.status === 'done');
-  const next: ImplementationPlan = { ...plan, beats, status: complete ? 'complete' : 'building', updatedAt: Date.now() };
-  return { plan: next, outcome: complete ? 'complete' : mode === 'manual' ? 'awaiting-owner' : 'continue' };
+/**
+ * Resume after a handover pause: the first beat still needing work
+ * ('pending' or 'needs-change') goes back to 'building' and the plan
+ * returns to 'building'. Pure; a plan with nothing resumable is returned
+ * unchanged (no-op safe).
+ */
+export function advanceAfterHandover(plan: ImplementationPlan): ImplementationPlan {
+  const next = plan.beats.find((beat) => beat.status === 'pending' || beat.status === 'needs-change');
+  if (!next) return plan;
+  return { ...plan, status: 'building', updatedAt: Date.now(), beats: plan.beats.map((beat) => (beat.n === next.n ? { ...beat, status: 'building' as const } : beat)) };
 }
 
-/** Owner said continue in Manual: tick the awaiting beat and report what is next. */
+/**
+ * Flag one beat for revision: it returns to 'needs-change' and its doc link
+ * is cleared so the next build re-creates it. All other beats are untouched.
+ */
+export function markBeatNeedsChange(plan: ImplementationPlan, beatN: number): ImplementationPlan {
+  return { ...plan, updatedAt: Date.now(), beats: plan.beats.map((beat) => (beat.n === beatN ? { ...beat, status: 'needs-change' as const, beatId: undefined } : beat)) };
+}
+
+/** Context captured at handover: everything the Build driver needs, frozen. */
+export interface HandoverContext {
+  brief?: unknown;
+  brand?: unknown;
+  skillId?: string;
+  palette?: unknown;
+}
+
+/**
+ * The ONLY building trigger: snapshot the settled Plan packet (brief, brand,
+ * skill, palette, beats, per-beat reference shots) and park the plan at
+ * 'awaiting-handover'. The shell switches to Build and the driver starts via
+ * advanceAfterHandover. Chat wording never calls this.
+ */
+export function handOverPlan(plan: ImplementationPlan, ctx: HandoverContext): ImplementationPlan {
+  const referenceShots = plan.beats.flatMap((beat) => beat.referenceShots ?? []);
+  return {
+    ...plan,
+    status: 'awaiting-handover',
+    updatedAt: Date.now(),
+    handoverSnapshot: {
+      capturedAt: Date.now(),
+      ...(ctx.brief !== undefined ? { brief: ctx.brief } : {}),
+      ...(ctx.brand !== undefined ? { brand: ctx.brand } : {}),
+      ...(ctx.skillId ? { skillId: ctx.skillId } : {}),
+      ...(ctx.palette !== undefined ? { palette: ctx.palette } : {}),
+      beats: plan.beats.map((beat) => ({ ...beat }) as Record<string, unknown>),
+      ...(referenceShots.length ? { referenceShots } : {}),
+    },
+  };
+}
+
+/** Beats a post-handover plan edit has invalidated — the Re-handover set. */
+export function beatsNeedingRehandover(plan: ImplementationPlan): ImplementationPlanBeat[] {
+  return plan.beats.filter((beat) => beat.status === 'needs-change');
+}
+
+export interface CloneBeatReceipt {
+  /** Plan beat number. */
+  n: number;
+  status: ImplementationPlanBeat['status'];
+  /** Reference timing contract (seconds), when the beat carries clone shots. */
+  referenceSec: number | null;
+  /** Built doc beat duration (seconds), when built. */
+  builtSec: number | null;
+  /** built − reference, rounded to 0.1s; null when either side is missing. */
+  deltaSec: number | null;
+  /** True when this beat carries a clone timing/content contract. */
+  hasContract: boolean;
+  /** Non-null when the beat must be flagged, not silently shown done. */
+  warning: string | null;
+  /** Compact one-line receipt for chips/tooltips. */
+  label: string;
+}
+
+/**
+ * Clone receipt for one plan beat: status + reference-vs-built duration
+ * delta + content-match hint. A beat missing its timing/content contract
+ * (clone shots without content, no built beat, or a duration drift over
+ * 1.5s and 25%) is flagged with a warning instead of reading as clean done.
+ */
+export function cloneReceiptForBeat(
+  beat: ImplementationPlanBeat,
+  docBeat: { durationSec: number; layers: unknown[] } | undefined
+): CloneBeatReceipt {
+  const shots = beat.referenceShots ?? [];
+  const hasContract = shots.length > 0;
+  const referenceSec = hasContract
+    ? Math.round(shots.reduce((sum, shot) => sum + (shot.timingWindowSec ?? 0), 0) * 10) / 10 || beat.durationSec
+    : null;
+  const builtSec = docBeat ? Math.round(docBeat.durationSec * 10) / 10 : null;
+  const deltaSec = referenceSec != null && builtSec != null ? Math.round((builtSec - referenceSec) * 10) / 10 : null;
+  let warning: string | null = null;
+  if (hasContract && shots.some((shot) => !shot.content.trim())) {
+    warning = 'Clone contract missing shot content — flag for re-plan.';
+  } else if (hasContract && beat.status === 'done' && !docBeat) {
+    warning = 'Marked done but no built beat exists — contract unmet.';
+  } else if (hasContract && deltaSec != null && Math.abs(deltaSec) > 1.5 && Math.abs(deltaSec) > (referenceSec ?? 0) * 0.25) {
+    warning = `Timing drift ${deltaSec > 0 ? '+' : ''}${deltaSec}s vs reference ${referenceSec}s.`;
+  } else if (beat.status === 'needs-change') {
+    warning = 'Needs changes — re-hand over to rebuild this beat.';
+  }
+  const label = hasContract
+    ? `Beat ${beat.n} ${beat.status}${referenceSec != null ? ` · ref ${referenceSec}s` : ''}${builtSec != null ? ` · built ${builtSec}s` : ''}${deltaSec != null && deltaSec !== 0 ? ` · Δ ${deltaSec > 0 ? '+' : ''}${deltaSec}s` : ''}${warning ? ' · ⚠ contract' : ''}`
+    : `Beat ${beat.n} ${beat.status}${warning ? ' · ⚠' : ''}`;
+  return { n: beat.n, status: beat.status, referenceSec, builtSec, deltaSec, hasContract, warning, label };
+}
+
+/**
+ * Flag clone beats whose contract is unmet as needs-change (pure). Done
+ * beats with a broken contract never stay silently done.
+ */
+export function flagUnmetCloneContracts(plan: ImplementationPlan, doc: MotionDoc): { plan: ImplementationPlan; flagged: number[] } {
+  const flagged: number[] = [];
+  const beats = plan.beats.map((beat) => {
+    if (beat.status !== 'done') return beat;
+    const docBeat = (beat.beatId ? doc.beats.find((b) => b.id === beat.beatId) : undefined) ?? doc.beats[beat.n - 1];
+    const receipt = cloneReceiptForBeat(beat, docBeat ? { durationSec: docBeat.durationSec, layers: docBeat.layers } : undefined);
+    if (!receipt.warning || !receipt.hasContract) return beat;
+    flagged.push(beat.n);
+    return { ...beat, status: 'needs-change' as const };
+  });
+  return flagged.length ? { plan: { ...plan, beats, updatedAt: Date.now() }, flagged } : { plan, flagged };
+}
+
+export type AdvanceOutcome = 'continue' | 'complete';
+
+/**
+ * Auto-only: after a beat commits it is done; the driver continues to the
+ * next beat without an owner gate. The last beat completes the plan.
+ */
+export function advancePlanAfterCommit(plan: ImplementationPlan, n: number, beatId: string | undefined): { plan: ImplementationPlan; outcome: AdvanceOutcome } {
+  const beats = plan.beats.map((beat) => (beat.n === n ? { ...beat, status: 'done' as const, ...(beatId ? { beatId } : {}) } : beat));
+  const complete = beats.every((beat) => beat.status === 'done');
+  const next: ImplementationPlan = { ...plan, beats, status: complete ? 'complete' : 'building', updatedAt: Date.now() };
+  return { plan: next, outcome: complete ? 'complete' : 'continue' };
+}
+
+/**
+ * Legacy tick: beats left 'awaiting-owner' by the retired Manual mode are
+ * approved work in Auto-only — tick them done and report what is next.
+ * No user-facing flow asks the owner to trigger this any more; the driver
+ * applies it automatically when it meets a legacy awaiting beat.
+ */
 export function tickAwaitingBeat(plan: ImplementationPlan): { plan: ImplementationPlan; next: ImplementationPlanBeat | undefined } {
   const beats = plan.beats.map((beat) => (beat.status === 'awaiting-owner' ? { ...beat, status: 'done' as const } : beat));
   const next = beats.find((beat) => beat.status === 'pending');
@@ -165,15 +312,14 @@ export function tickAwaitingBeat(plan: ImplementationPlan): { plan: Implementati
  * owner-confirmed wholesale apply, an interrupted driver turn — left the
  * plan showing ▶/○ forever ("the plan never ticked"). The canvas is the
  * visible truth: a plan beat whose doc beat exists with artwork is built.
- * A beat wedged at 'building' by an interruption becomes 'awaiting-owner'
- * in Manual (still needs the owner's yes) or 'done' in Auto; a 'pending'
+ * A beat wedged at 'building' by an interruption becomes 'done' (Auto-only); a 'pending'
  * beat that was built externally is 'done' (the owner confirmed that work).
  * Awaiting/needs-change beats are the owner's open decisions — untouched.
  * A 'pending' beat only ticks when `changedLayerIds` proves THIS commit
  * built into it (a plan drafted over an already-built film must not
  * auto-tick beats nobody just built).
  */
-export function reconcilePlanWithDoc(plan: ImplementationPlan, doc: MotionDoc, mode: 'manual' | 'auto', changedLayerIds?: ReadonlySet<string>): { plan: ImplementationPlan; changed: number } {
+export function reconcilePlanWithDoc(plan: ImplementationPlan, doc: MotionDoc, changedLayerIds?: ReadonlySet<string>): { plan: ImplementationPlan; changed: number } {
   if (plan.status !== 'building' && plan.status !== 'paused') return { plan, changed: 0 };
   let changed = 0;
   const beats = plan.beats.map((beat) => {
@@ -182,7 +328,7 @@ export function reconcilePlanWithDoc(plan: ImplementationPlan, doc: MotionDoc, m
     if (!docBeat || docBeat.layers.length === 0) return beat;
     if (beat.status === 'pending' && !(changedLayerIds && docBeat.layers.some((layer) => changedLayerIds.has(layer.id)))) return beat;
     changed += 1;
-    return { ...beat, status: (beat.status === 'building' && mode === 'manual' ? 'awaiting-owner' : 'done') as ImplementationPlanBeat['status'], beatId: docBeat.id };
+    return { ...beat, status: 'done' as const, beatId: docBeat.id };
   });
   if (!changed) return { plan, changed: 0 };
   const complete = beats.every((beat) => beat.status === 'done');
@@ -216,15 +362,63 @@ export function withPlanStatus(plan: ImplementationPlan, status: ImplementationP
 /**
  * A revision replaces the specs of unfinished beats but never un-builds the
  * film: beats already done/awaiting keep their status and doc beat link.
- * The revised plan returns to 'draft' — the owner approves the amendment
- * before anything else builds.
+ * The revised plan returns to 'draft' — nothing builds until the owner
+ * hands it over again (Re-handover rebuilds only the flagged beats).
+ *
+ * When `scopedBeatN` is provided, only that beat is allowed to change.
+ * Any other beat the model modified is reverted to the previous version.
+ * If the beat count changes in scoped mode, the previous list is kept and
+ * a flag is returned for the caller to surface in the rail receipt.
  */
-export function applyRevisionPreservingProgress(oldPlan: ImplementationPlan, revised: ImplementationPlan): ImplementationPlan {
+export function applyRevisionPreservingProgress(oldPlan: ImplementationPlan, revised: ImplementationPlan, scopedBeatN?: number | null): { plan: ImplementationPlan; revertedCount: number; countChanged: boolean } {
   const oldByN = new Map(oldPlan.beats.map((beat) => [beat.n, beat]));
+
+  // Scoped mode: revert any beat other than scopedBeatN that the model changed.
+  if (scopedBeatN != null) {
+    const oldCount = oldPlan.beats.length;
+    const newCount = revised.beats.length;
+    const countChanged = oldCount !== newCount;
+
+    // If the beat count changed in scoped mode, revert to the previous list entirely.
+    if (countChanged) {
+      return { plan: { ...oldPlan, status: 'draft', updatedAt: Date.now() }, revertedCount: oldCount, countChanged: true };
+    }
+
+    const beats = revised.beats.map((beat) => {
+      const old = oldByN.get(beat.n);
+      if (!old) return beat; // new beat — shouldn't happen in scoped mode with same count, but keep it
+      if (beat.n === scopedBeatN) {
+        // This is the scoped beat: apply the normal revision logic.
+        if (old.status === 'done' || old.status === 'awaiting-owner' || old.status === 'building') {
+          return { ...beat, status: old.status === 'building' ? ('pending' as const) : ('done' as const), beatId: old.beatId };
+        }
+        if (old.title !== beat.title || old.idea !== beat.idea || old.voiceoverLine !== beat.voiceoverLine || old.visualDirection !== beat.visualDirection) {
+          return { ...beat, status: 'needs-change' as const, beatId: undefined };
+        }
+        return beat;
+      }
+      // Non-scoped beat: always preserve the previous state (status, beatId, all fields).
+	return { ...old };
+    });
+
+    const revertedCount = revised.beats.filter((beat) => {
+      const old = oldByN.get(beat.n);
+      if (!old || beat.n === scopedBeatN) return false;
+      return old.title !== beat.title || old.idea !== beat.idea || old.voiceoverLine !== beat.voiceoverLine || old.visualDirection !== beat.visualDirection;
+    }).length;
+
+    beats.sort((a, b) => a.n - b.n);
+    return { plan: { ...revised, id: oldPlan.id, source: oldPlan.source, status: 'draft', beats, createdAt: oldPlan.createdAt, handoverSnapshot: oldPlan.handoverSnapshot, updatedAt: Date.now() }, revertedCount, countChanged: false };
+  }
+
+  // Non-scoped (default) behavior — unchanged from original.
   const beats = revised.beats.map((beat) => {
     const old = oldByN.get(beat.n);
     if (old && (old.status === 'done' || old.status === 'awaiting-owner' || old.status === 'building')) {
-      return { ...beat, status: old.status === 'building' ? ('awaiting-owner' as const) : old.status, beatId: old.beatId };
+      return { ...beat, status: old.status === 'building' ? ('pending' as const) : ('done' as const), beatId: old.beatId };
+    }
+    if (old && (old.title !== beat.title || old.idea !== beat.idea || old.voiceoverLine !== beat.voiceoverLine || old.visualDirection !== beat.visualDirection)) {
+      return { ...beat, status: 'needs-change' as const, beatId: undefined };
     }
     return beat;
   });
@@ -232,7 +426,7 @@ export function applyRevisionPreservingProgress(oldPlan: ImplementationPlan, rev
     if ((old.status === 'done' || old.status === 'awaiting-owner') && !beats.some((beat) => beat.n === old.n)) beats.push(old);
   }
   beats.sort((a, b) => a.n - b.n);
-  return { ...revised, id: oldPlan.id, source: oldPlan.source, status: 'draft', beats, createdAt: oldPlan.createdAt, updatedAt: Date.now() };
+  return { plan: { ...revised, id: oldPlan.id, source: oldPlan.source, status: 'draft', beats, createdAt: oldPlan.createdAt, handoverSnapshot: oldPlan.handoverSnapshot, updatedAt: Date.now() }, revertedCount: 0, countChanged: false };
 }
 
 /** Plain-language summary of what a revision changed (for the owner's chat). */

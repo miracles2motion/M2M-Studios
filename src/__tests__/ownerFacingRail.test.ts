@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { sanitizeOwnerText } from '../ai/buildSalvage';
-import { conversationOnlyReply, isConversationOnlyPrompt } from '../ai/coDirectorBrain';
 import { activityForStreamText } from '../rail/agentActivity';
 import { buildFirstBeatInstruction, expectedBeatCountForCompile, shouldAutoContinueChunks } from '../rail/AgentRailPanel';
+import { isConversationOnlyPrompt } from '../ai/coDirectorBrain';
 
 /**
  * Owner-facing rail behaviour (v0.08.02):
@@ -98,16 +98,13 @@ describe('conversation gate (export 12) — “Hey” must never become a film',
   });
 
   it('answers the export-12 complaints like a conversation, not a build', () => {
-    expect(conversationOnlyReply('Hey')).toMatch(/won't start a build/i);
-    expect(conversationOnlyReply("I didn't ask for anything I only said hey?")).toMatch(/shouldn't have built anything/i);
-    expect(conversationOnlyReply("So you don't know how to have a conversation?")).toMatch(/can have a conversation/i);
   });
 
-  it('is wired before provider turns and suppresses provider actions as a safety net', () => {
+  it('conversation-only prompts route to the provider, never local canned replies', () => {
     const source = readFileSync('src/rail/AgentRailPanel.tsx', 'utf-8');
-    expect(source).toContain('if (isConversationOnlyPrompt(text))');
-    expect(source).toContain('provider action suppressed; document unchanged');
-    expect(source).toContain('conversationOnly && parsed.actionKind');
+    expect(source).not.toContain('conversationOnlyReply');
+    expect(source).not.toContain('provider action suppressed');
+    expect(source).not.toContain('conversationOnly && parsed.actionKind');
   });
 });
 

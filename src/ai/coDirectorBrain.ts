@@ -1,4 +1,4 @@
-import { buildFailureDigest, formatIntentLedger, isContinueRequest, resumeTarget, summarizeRailHistory } from './continuity';
+import { buildFailureDigest, formatIntentLedger, summarizeRailHistory } from './continuity';
 import { buildCacheBlocks, type PromptCacheBlock } from './cachePolicy';
 import { formatCreativeBrief } from './creativeBrief';
 import { formatDealtGuidance } from './designDealers';
@@ -86,7 +86,7 @@ export function isConversationOnlyPrompt(prompt: string): boolean {
   if (/\b(?:don'?t|do not|never)\s+(?:build|make|change|edit)\b/.test(normalized) || /\bstop building\b/.test(normalized)) return true;
   const sceneQuestion =
     /\b(?:can you see|what(?:'s| is) (?:on|in)|currently on|on the beat|on the stage|on the canvas|my screen)\b/i.test(normalized);
-  if (sceneQuestion) return false;
+  if (sceneQuestion) return true;
   const metaConversation =
     /\bi (?:only|just) said\b/.test(normalized) ||
     /\bi didn'?t ask (?:for anything|you to build)\b/.test(normalized) ||
@@ -100,25 +100,6 @@ export function isConversationOnlyPrompt(prompt: string): boolean {
   // A meta complaint that also gives a concrete edit ("…delete beat 2") is an edit.
   const concreteEdit = /\b(?:undo|redo|delete|remove|change|edit|fix|add|move|resize|replace|rebuild)\b[^.?!]*\b(?:beat|layer|film|canvas|title|music|voice|text|it|this|that)\b/.test(normalized);
   return !concreteEdit;
-}
-
-export function conversationOnlyReply(prompt: string): string {
-  const normalized = prompt.trim().toLowerCase().replace(/[’]/g, "'");
-  if (/\bi (?:only|just) said\b/.test(normalized)) {
-    return "You're right — you only said hey, and I shouldn't have built anything. I'm sorry. This reply doesn't change your film; we can just talk.";
-  }
-  if (/\bi didn'?t ask\b/.test(normalized) || /\bi did not ask\b/.test(normalized) || /\bjust (?:wanted|want) to talk\b/.test(normalized)) {
-    return "Understood — this reply doesn't change your film. Tell me what you'd like to discuss or check.";
-  }
-  if (/\byou (?:don'?t|do not) know how to\b/.test(normalized) || /\bhave a conversation\b/.test(normalized) || /\bcan (?:we|you) (?:just )?(?:talk|chat)\b/.test(normalized)) {
-    return "Fair point — I handled that badly. Yes, we can have a conversation. I won't touch the canvas unless you clearly ask me to make or change something.";
-  }
-  if (/^(?:who are you|what are you|what can you do|how can you help|help)\b/.test(normalized)) {
-    return "I'm your co-director inside M2M. We can talk through an idea first — and only when you ask, I can build or edit the film on the canvas.";
-  }
-  if (/^(?:thanks|thank you)\b/.test(normalized)) return "You're welcome.";
-  if (/^(?:ok|okay|cool|great|nice|got it|alright|perfect)\b/.test(normalized)) return 'Okay.';
-  return "Hey — I'm here. We can just talk, or tell me what you'd like to make or change when you're ready. A greeting won't start a build.";
 }
 
 export function applyClearScreenReset(doc: MotionDoc): MotionDoc {
@@ -445,7 +426,7 @@ export function buildCoDirectorCacheBlocks(opts: { project: ProjectRecord; selec
     buildDurationPacingContract(parseRequestedFilmDurationSec(userPrompt)) ?? '',
     parseRequestedBeatCount(userPrompt, project.doc.beats.length) ? `Expected final beat count: ${parseRequestedBeatCount(userPrompt, project.doc.beats.length)}. Complete every referenced beat; do not report partial content as fulfilled.` : '',
     buildFailureDigest(project.aiFlightLog),
-    isContinueRequest(userPrompt) ? (() => { const target = resumeTarget(ensureIntentLedger(project.intentLedger), project.doc); return target ? `RESUME PROTOCOL: the owner said "continue". Resume beat "${target.beatName}" (${target.beatId}, status ${target.status}) — the first unfinished beat. Do not restart finished beats; if everything is done, say so and ask what to change.` : 'RESUME PROTOCOL: the owner said "continue" but every beat is done or owner-approved. Do not rebuild anything; summarize status and ask what to change.'; })() : '',
+    '',
     formatCommittedBeatsSummary(project.doc),
     formatRecentManualEdits(project),
     buildMotionStageSystemPrompt({ editMode: true, currentOpenUiProgram: buildSceneAwarenessSnapshot(project.doc, selectedBeatId, selectedLayerId, userPrompt, project.assetLibrary), lockedSummary: [], withGoldExamples: true }),

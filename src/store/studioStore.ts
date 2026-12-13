@@ -1,5 +1,6 @@
 import type { ProjectAssetLibrary } from '../assets/projectAssetLibrary';
 import { create } from 'zustand';
+import type { StudioMode } from '../shell/StudioModeSwitch';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
 
 import { draftCreativeBrief } from '../ai/creativeBrief';
@@ -37,6 +38,7 @@ import {
   ensureIntentLedger,
   motionDocSchema,
   normalizeMotionDoc,
+  migrateLoadedProjectRecord,
   resolvePixelDimensions,
   stageLayerSchema,
   type AIFlightEntry,
@@ -47,9 +49,10 @@ import {
   type ProjectRecord,
   type IntentLedger,
   type BeatProgressStatus,
-  type BuildMode,
   type CreativeBrief,
   type ImplementationPlan,
+  type PendingPlanConcern,
+  type PlanConcernCategory,
   type RenderDiagnosticEntry,
   type StageLayer,
   type UIInteractionEvent,
@@ -64,6 +67,32 @@ export interface AgentStageTransaction {
   baseSignature: string;
   baseDoc: MotionDoc;
   pending?: { action: string; summary: string; doc: MotionDoc };
+}
+
+/**
+ * Phase 1 foundation: transient agent activity readout (never persisted to
+ * the project record; Phase 2.5/3 will drive it from the rail/build loop).
+ */
+export type AgentActivityKind = 'idle' | 'responding' | 'building' | 'paused' | 'needs-decision' | 'complete';
+export interface AgentActivity {
+  kind: AgentActivityKind;
+  beatN?: number;
+  beatM?: number;
+  label?: string;
+}
+
+/**
+ * Phase 3 Editor lock (pure): the Editor is locked while a plan build is
+ * actively running (plan 'building' + building/responding activity). Paused,
+ * needs-decision, idle and complete states leave the Editor open, and Plan
+ * switching is never blocked.
+ */
+export function canEnterEditor(
+  plan: ImplementationPlan | null | undefined,
+  activity: AgentActivity | null | undefined
+): boolean {
+  if (plan?.status !== 'building') return true;
+  return activity?.kind !== 'building' && activity?.kind !== 'responding';
 }
 const BYOK_META_KEY = 'm2m_byok_config_v1';
 const BYOK_SECRET_KEY = 'm2m_byok_secret_v1';
@@ -101,12 +130,6 @@ export interface ProjectCreationOptions {
     customLogoDataUrl?: string;
   };
 }
-
-export type BrandModalState =
-  | null
-  | { mode: 'globalSettings' }
-  | { mode: 'newBlank' }
-  | { mode: 'claimTemplate'; templateId: string };
 
 function loadGlobalBrand(): GlobalBrandProfile {
   if (typeof window === 'undefined') return { ...DEFAULT_M2_BRAND };
@@ -408,6 +431,12 @@ export interface StudioState {
   agentStageTransaction: AgentStageTransaction | null;
   agentPreviewDoc: MotionDoc | null;
   agentLastReceipt: AgentChangeReceipt | null;
+  /** Transient agent activity readout (never persisted; Phase 2.5/3 drives it). */
+  agentActivity: AgentActivity;
+  /** Phase 2: transient pause request for the build loop (never persisted; Phase 3 consumes it). */
+  buildPauseRequested: boolean;
+  /** Phase 2: transient retry target beat for the build loop (never persisted; Phase 3 consumes it). */
+  buildRetryRequestedBeatN: number | null;
 
   // Transport & stage HUD
   isPlaying: boolean;
@@ -425,7 +454,6 @@ export interface StudioState {
   // Modals & Global Brand Profile
   isProviderModalOpen: boolean;
   isExportModalOpen: boolean;
-  brandModalState: BrandModalState;
   globalBrand: GlobalBrandProfile;
 
   // Isolated Per-Provider BYOK Vault
@@ -441,7 +469,6 @@ export interface StudioState {
   toggleTheme: () => void;
   setOrbitMode: (enabled: boolean) => void;
   setMultiSelectMode: (enabled: boolean) => void;
-  setBrandModalState: (state: BrandModalState) => void;
   updateGlobalBrand: (patch: Partial<GlobalBrandProfile>) => void;
   resetGlobalBrandToM2: () => void;
 
@@ -566,11 +593,48 @@ export interface StudioState {
   setBeatProgress: (beatId: string, status: BeatProgressStatus, note?: string) => void;
   recordIntentDecision: (summary: string, rejected?: string) => void;
   syncIntentAfterCommit: (changedBeatIds: string[], note: string) => void;
-  setProjectStudioMode: (mode: 'plan' | 'build' | 'editor') => void;
+  setProjectStudioMode: (mode: 'plan' | 'build' | 'editor', opts?: { requestUi?: boolean }) => void;
+  /** Plan-finalized orientation: reflow via the aspect transform. Pre-handover this is free setup; the caller flags re-handover when a handed-over plan exists (lock-at-handover). */
+  setProjectAspectRatio: (aspect: AspectRatio) => boolean;
   setCreativeBrief: (brief: CreativeBrief) => void;
   /** Implementation Plan (app-held): set/clear the plan, optionally recording an op-log event. */
   setImplementationPlan: (plan: ImplementationPlan | undefined, event?: { summary: string; source?: 'user' | 'agent' | 'system' }) => void;
-  setBuildMode: (mode: BuildMode) => void;
+  /** Transient agent activity readout (never persisted; Phase 2.5/3 drives it). */
+  setAgentActivity: (activity: AgentActivity | null) => void;
+  /** Phase 2: request the build loop to pause at the beat end (Phase 3 consumes; never fakes agentActivity). */
+  setBuildPauseRequested: (requested: boolean) => void;
+  /** Phase 2: flag a beat for retry (Phase 3 consumes). */
+  setBuildRetryRequestedBeatN: (beatN: number | null) => void;
+  /**
+   * Resume/stop requests from Build (which has no rail mounted): transient
+   * timestamps only. The rail consumes them on mount — resume starts the
+   * driver there, stop aborts a live generation or parks the plan when no
+   * generation is live. No callback registry: callbacks registered by an
+   * unmounted rail go stale, flags cannot.
+   */
+  resumeRequestedAt: number | null;
+  stopRequestedAt: number | null;
+  /** Transient UI-mode request consumed by the StudioEditor shell (drives the real mode switch; also persists per project). */
+  studioModeRequest: StudioMode | null;
+  /** Agreements drawer (Plan finalization surface): transient, never persisted. */
+  agreementsOpen: boolean;
+  setAgreementsOpen: (open: boolean) => void;
+  /** Slim brand-colour editor modal (from Agreements): transient, never persisted. */
+  brandEditorOpen: boolean;
+  setBrandEditorOpen: (open: boolean) => void;
+  setResumeRequestedAt: (at: number | null) => void;
+  setStopRequestedAt: (at: number | null) => void;
+  setStudioModeRequest: (mode: StudioMode | null) => void;
+  /** Queue an owner concern while a build is stopped; persists via the project save path. */
+  queuePlanConcern: (concern: { text: string; category: PlanConcernCategory; beatN?: number | null }) => void;
+  /** Clear queued concerns after they have been consumed. */
+  clearPlanConcerns: () => void;
+  /** Phase 3: clear only the drained concerns by id; un-drained (cat4) items stay queued. */
+  clearPlanConcernsByIds: (ids: string[]) => void;
+  /** Record why the last build stopped. */
+  setLastStopReason: (reason: string) => void;
+  /** Clear the recorded stop reason. */
+  clearLastStopReason: () => void;
   recordUIEvent: (event: string, detail?: Record<string, unknown>) => void;
   recordAIFlight: (entry: AIFlightEntry, projectId?: string) => void;
   /** Blueprint R7: replace the active project's asset library and persist it. Does not touch the motion doc. */
@@ -605,6 +669,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   agentStageTransaction: null,
   agentPreviewDoc: null,
   agentLastReceipt: null,
+  agentActivity: { kind: 'idle' },
+  buildPauseRequested: false,
+  buildRetryRequestedBeatN: null,
+  resumeRequestedAt: null,
+  stopRequestedAt: null,
+  studioModeRequest: null,
+  agreementsOpen: false,
+  brandEditorOpen: false,
 
   isPlaying: false,
   currentTimeSec: 0,
@@ -621,7 +693,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   isProviderModalOpen: false,
   isExportModalOpen: false,
-  brandModalState: null,
   globalBrand: loadGlobalBrand(),
   motionPreview: null,
 
@@ -656,10 +727,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().recordUIEvent('toggle_multi_select_mode', { enabled });
   },
 
-  setBrandModalState: (state) => {
-    set({ brandModalState: state });
-  },
-
   updateGlobalBrand: (patch) => {
     const next: GlobalBrandProfile = {
       ...get().globalBrand,
@@ -682,12 +749,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().recordUIEvent('reset_global_brand_m2');
   },
 
-  // NOTE: there is deliberately NO setProjectAspectRatio action. Orientation
-  // is stamped once at project creation (BrandSetupModal -> createNewProject /
-  // claimOrOpenTemplate, the only transformDocAspectRatio caller) and locked
-  // for the project's lifetime (owner directive). No editor control, agent
-  // compile, or local pathway may switch it — mid-project switches scatter
-  // the composed layout. Do not re-add a switch action.
+  // NOTE: orientation is finalized in Plan and locks at Handover.
+  // setProjectAspectRatio (below) is the only store switch path: it reflows
+  // via transformDocAspectRatio for Plan setup; post-handover callers flag
+  // the plan for re-handover. The agent compiler still never switches it.
 
   hydrateProjects: async () => {
     const [list, trashed] = await Promise.all([listProjects(), listTrashedProjects()]);
@@ -697,6 +762,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   openProject: async (id) => {
     const request = ++navigationRequest;
+    // Phase 3 project-switch block: while a build is actively running, refuse
+    // to switch away (same predicate as the Editor lock). Initial-load opens
+    // (no active project) are unaffected. Returns false like a missing project.
+    const current = get().activeProject;
+    if (current && current.id !== id && !canEnterEditor(current.implementationPlan, get().agentActivity)) return false;
     get().cancelAgentStageStream();
     let proj = await getProject(id);
     if (!proj) {
@@ -708,6 +778,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const rawNormalizedDoc = normalizeMotionDoc(proj.doc);
     const normalizedDoc = rawNormalizedDoc;
     let normalized: ProjectRecord = { ...proj, doc: normalizedDoc };
+    // Phase 1 foundation migration (idempotent safety net — DB rows already
+    // arrive migrated via recoverProjectRecord; persists here if still stale).
+    const migrated = migrateLoadedProjectRecord(normalized);
+    if (migrated !== normalized) {
+      normalized = migrated;
+      void saveProject(normalized);
+    }
     // Phase 5.5 backfill: projects built before the ledger existed open with an empty
     // ledger; reconstruct honest progress from the committed record (beats exist and
     // were committed by the agent) so resume/guard work from the first reopen.
@@ -744,7 +821,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().cancelAgentStageStream();
     const record = createBlankProjectRecord();
     const gb = get().globalBrand;
-    const choice = opts?.brandChoice ?? 'defaultM2';
+    const choice = opts?.brandChoice ?? (gb.isConfigured ? 'inheritGlobal' : 'defaultM2');
     const chosenBrand =
       choice === 'customProject' && opts?.customBrand
         ? {
@@ -767,6 +844,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             customLogoDataUrl: '',
           };
 
+    record.studioMode = 'plan';
     record.doc = {
       ...record.doc,
       title: opts?.title?.trim() || record.doc.title,
@@ -858,6 +936,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             customLogoDataUrl: '',
           };
 
+    record.studioMode = 'plan';
     const targetAspect = opts?.aspectRatio ?? record.doc.format.aspectRatio;
     const baseDocWithBrand: MotionDoc = {
       ...record.doc,
@@ -1003,6 +1082,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().cancelAgentStageStream();
     const sanitizedRecord: ProjectRecord = {
       ...record,
+      projectOrigin: 'imported',
       doc: normalizeMotionDoc(expandRigAnchors(normalizeMotionDoc(motionDocSchema.parse(record.doc)))),
     };
     const saved = await saveProject(sanitizedRecord);
@@ -2504,11 +2584,22 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     void saveProject(updated);
   },
 
-  setProjectStudioMode: (mode) => {
+  setProjectAspectRatio: (aspect) => {
+    const proj = get().activeProject;
+    if (!proj || proj.doc.format.aspectRatio === aspect) return false;
+    get().mutateDoc('set_project_aspect_ratio', 'Orientation set to ' + aspect + ' in Plan', (doc) => transformDocAspectRatio(doc, aspect));
+    return true;
+  },
+
+  setProjectStudioMode: (mode, opts) => {
     const proj = get().activeProject;
     if (!proj) return;
     const updated: ProjectRecord = { ...proj, studioMode: mode, updatedAt: Date.now() };
-    set({ activeProject: updated });
+    // Persist-only by default: external callers saving the per-project mode
+    // must not yank the owner's screen. Only explicit UI initiators
+    // (rail/bottom-bar/shell) pass requestUi to raise the transient request
+    // the StudioEditor shell consumes for the real mode switch.
+    set(opts?.requestUi ? { activeProject: updated, studioModeRequest: mode } : { activeProject: updated });
     void saveProject(updated);
   },
 
@@ -2584,10 +2675,88 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     void saveProject(updated);
   },
 
-  setBuildMode: (mode) => {
+  // Transient activity readout: never persisted, never fakes a build.
+  setAgentActivity: (activity) => {
+    set({ agentActivity: activity ?? { kind: 'idle' } });
+  },
+
+  // Phase 2 build-loop requests: transient flags only. Nothing here drives or
+  // fakes agentActivity — the Phase 3 driver consumes these and reports back.
+  setBuildPauseRequested: (requested) => {
+    set({ buildPauseRequested: requested });
+  },
+
+  setBuildRetryRequestedBeatN: (beatN) => {
+    set({ buildRetryRequestedBeatN: beatN });
+  },
+
+  // Resume/stop/mode requests: transient only, never in the project record.
+  setAgreementsOpen: (open) => {
+    set({ agreementsOpen: open });
+  },
+
+  setBrandEditorOpen: (open) => {
+    set({ brandEditorOpen: open });
+  },
+
+  setResumeRequestedAt: (at) => {
+    set({ resumeRequestedAt: at });
+  },
+
+  setStopRequestedAt: (at) => {
+    set({ stopRequestedAt: at });
+  },
+
+  setStudioModeRequest: (mode) => {
+    set({ studioModeRequest: mode });
+  },
+
+  queuePlanConcern: (concern) => {
     const proj = get().activeProject;
-    if (!proj || proj.buildMode === mode) return;
-    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), buildMode: mode };
+    if (!proj) return;
+    const entry: PendingPlanConcern = {
+      id: `concern_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      text: concern.text.slice(0, 500),
+      category: concern.category,
+      ...(concern.beatN != null ? { beatN: concern.beatN } : {}),
+      at: Date.now(),
+    };
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), pendingPlanConcerns: [...(proj.pendingPlanConcerns ?? []), entry].slice(-64) };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  clearPlanConcerns: () => {
+    const proj = get().activeProject;
+    if (!proj || !(proj.pendingPlanConcerns?.length)) return;
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), pendingPlanConcerns: [] };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  // Phase 3: clear ONLY the drained (consumed) concerns; cat4 holds stay queued.
+  clearPlanConcernsByIds: (ids) => {
+    const proj = get().activeProject;
+    if (!proj || !(proj.pendingPlanConcerns?.length)) return;
+    const remaining = proj.pendingPlanConcerns.filter((concern) => !concern.id || !ids.includes(concern.id));
+    if (remaining.length === proj.pendingPlanConcerns.length) return;
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), pendingPlanConcerns: remaining };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  setLastStopReason: (reason) => {
+    const proj = get().activeProject;
+    if (!proj) return;
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), lastStopReason: reason.slice(0, 500) };
+    set({ activeProject: updated });
+    void saveProject(updated);
+  },
+
+  clearLastStopReason: () => {
+    const proj = get().activeProject;
+    if (!proj || proj.lastStopReason == null) return;
+    const updated: ProjectRecord = { ...proj, updatedAt: Date.now(), lastStopReason: null };
     set({ activeProject: updated });
     void saveProject(updated);
   },

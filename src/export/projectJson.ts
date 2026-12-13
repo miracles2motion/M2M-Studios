@@ -4,7 +4,6 @@ import { M2M_UI_TOKENS } from '../design/m2mTokens';
 import { redactSecrets } from '../persist/redactSecrets';
 import { M2M_ENGINE_VERSION, M2M_GIT_SHA, M2M_BUILD_ISO } from '../version';
 import {
-  buildModeSchema,
   createEmptyIntentLedger,
   creativeBriefSchema,
   createdWithSchema,
@@ -77,7 +76,6 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
     intentLedger: opts.project.intentLedger,
     creativeBrief: opts.project.creativeBrief,
     implementationPlan: opts.project.implementationPlan,
-    buildMode: opts.project.buildMode,
     createdWith: opts.project.createdWith,
     ...(opts.project.assetLibrary !== undefined ? { assetLibrary: opts.project.assetLibrary } : {}),
     projectCreatedAt: new Date(opts.project.createdAt).toISOString(),
@@ -288,7 +286,6 @@ export function importProjectJson(jsonText: string): ProjectRecord {
         intentLedger: restData.intentLedger ?? createEmptyIntentLedger(),
         creativeBrief: restData.creativeBrief,
         implementationPlan: restData.implementationPlan,
-        buildMode: restData.buildMode,
         createdWith: restData.createdWith ?? { appVersion: 'unknown (source export predates creation versioning)' },
       }),
       ...(assetLibrary !== undefined ? { assetLibrary: parseAssetLibrary(assetLibrary) } : {}),
@@ -348,9 +345,6 @@ export function importProjectJson(jsonText: string): ProjectRecord {
         : undefined,
       implementationPlan: implementationPlanSchema.safeParse(parsed.implementationPlan).success
         ? implementationPlanSchema.parse(parsed.implementationPlan)
-        : undefined,
-      buildMode: buildModeSchema.safeParse(parsed.buildMode).success
-        ? buildModeSchema.parse(parsed.buildMode)
         : undefined,
       createdWith: createdWithSchema.safeParse(parsed.createdWith).success
         ? createdWithSchema.parse(parsed.createdWith)

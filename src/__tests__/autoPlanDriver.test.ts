@@ -49,7 +49,7 @@ describe('stream transaction lifecycle (why Auto stopped after beat 1)', () => {
     expect(source).toContain('Re-base the generation onto the canvas just committed');
     expect(source).toContain('Driver liveness is');
     const driverAt = source.indexOf('const runPlanDriver');
-    const buildsBeatAt = source.indexOf('await buildOnePlanBeat(g, n)', driverAt);
+    const buildsBeatAt = source.indexOf('await buildOnePlanBeat(g, n', driverAt);
     const rebaseAt = source.indexOf('beginAgentStageStream', buildsBeatAt);
     const advanceAt = source.indexOf('advancePlanAfterCommit', buildsBeatAt);
     expect(buildsBeatAt).toBeGreaterThan(-1);
@@ -82,5 +82,48 @@ describe('finish-the-plan routing (source guard)', () => {
     expect(completeAt).toBeGreaterThan(-1);
     expect(buildAt).toBeGreaterThan(completeAt);
     expect(source).toContain('finishPlanNow(); return; }');
+  });
+});
+
+describe('request budget wiring (source guards)', () => {
+  it('enriches the active model before budgeting so known caps bind', () => {
+    const source = readFileSync('src/rail/AgentRailPanel.tsx', 'utf-8');
+    expect(source).toContain('enrichDiscoveredModel(activeByok.providerId, rawDiscovered ?? { id: activeByok.model, label: activeByok.model })');
+  });
+
+  it('resolves the wire value from the budget with an Anthropic dialect check', () => {
+    const source = readFileSync('src/rail/AgentRailPanel.tsx', 'utf-8');
+    expect(source).toContain('resolveRequestMaxOutputTokens(budget, isAnthropicDialect)');
+    expect(source).not.toContain('outputBudgetBoost');
+    expect(source).not.toContain('KNOWN_MODEL_OUTPUT_CEILING_TOKENS');
+  });
+
+  it('never floors or invents the request value and never boosts the plan draft', () => {
+    const source = readFileSync('src/rail/AgentRailPanel.tsx', 'utf-8');
+    const requestAt = source.indexOf('const request = async');
+    const draftAt = source.indexOf('const draftPlan');
+    const beatAt = source.indexOf('const buildOnePlanBeat');
+    expect(requestAt).toBeGreaterThan(-1);
+    expect(draftAt).toBeGreaterThan(requestAt);
+    expect(beatAt).toBeGreaterThan(draftAt);
+    const requestSeg = source.slice(requestAt, draftAt);
+    expect(requestSeg).not.toContain('Math.max(512,');
+    expect(requestSeg).toContain('budget.exceeded');
+    const draftSeg = source.slice(draftAt, beatAt);
+    expect(draftSeg).not.toContain('output_truncated');
+    const beatSeg = source.slice(beatAt);
+    expect(beatSeg).toContain('invisibleBurn');
+    expect(beatSeg).toContain('if (!invisibleBurn && !zeroOutputTransient) break;');
+    expect(beatSeg).toContain('Keep internal reasoning very brief');
+  });
+
+  it('keeps the scoped truncation retry and chunked rebuild without a boost', () => {
+    const source = readFileSync('src/rail/AgentRailPanel.tsx', 'utf-8');
+    const runAt = source.indexOf('const run = async');
+    const draftAt = source.indexOf('const draftPlan');
+    expect(runAt).toBeGreaterThan(-1);
+    expect(draftAt).toBeGreaterThan(runAt);
+    const runSeg = source.slice(runAt, draftAt);
+    expect(runSeg).toContain('truncationRetried = true; scopedRound = round; g.chunkedRebuild = true;');
   });
 });

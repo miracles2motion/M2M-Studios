@@ -8,12 +8,7 @@ import { createEmptyIntentLedger } from '../types/motionDoc';
  * anything dropped from context is summarized, and receipts say so.
  */
 
-export const CONTINUE_PATTERN = /\b(continue|carry on|go on|resume|keep going|next|proceed)\b/i;
 export const REBUILD_OVERRIDE_PATTERN = /\b(rebuild|redo|re-do|replace|start over|from scratch|anyway|go ahead|overwrite|regenerate)\b/i;
-
-export function isContinueRequest(text: string): boolean {
-  return CONTINUE_PATTERN.test(text) && text.trim().split(/\s+/).length <= 6;
-}
 
 /** Name the first not-yet-finished beat so a "continue" resumes a specific beat, not a vibe. */
 export function resumeTarget(ledger: IntentLedger, doc: MotionDoc): { beatId: string; beatName: string; status: string } | null {

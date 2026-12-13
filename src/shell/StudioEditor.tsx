@@ -57,8 +57,10 @@ import { BrandLogo } from './LlmGuideModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 import { InEditorSkillPicker } from '../marketplace/InEditorSkillPicker';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
-import { StudioModeSwitch, writeStoredStudioMode, resolveInitialStudioMode, type StudioMode } from './StudioModeSwitch';
-import { BuildBeatStrip } from './BuildBeatStrip';
+import { StudioModeSwitch, writeStoredStudioMode, resolveOpenStudioMode, type StudioMode } from './StudioModeSwitch';
+import { BuildBottomBar } from './BuildBottomBar';
+import { canEnterBuild } from '../ai/implementationPlan';
+import { canEnterEditor } from '../store/studioStore';
 
 const ExportFlightModal = lazy(() =>
   import('./ExportFlightModal').then((m) => ({ default: m.ExportFlightModal }))
@@ -166,13 +168,13 @@ export const StudioEditor: React.FC = () => {
   const undo = useStudioStore((s) => s.undo);
   const redo = useStudioStore((s) => s.redo);
   const togglePlaying = useStudioStore((s) => s.togglePlaying);
-  const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
+  const deleteSelectedLayerStore = useStudioStore((s) => s.deleteSelectedLayer);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const selectedLayerIds = useStudioStore((s) => s.selectedLayerIds);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
-  const selectLayer = useStudioStore((s) => s.selectLayer);
+  const selectLayerStore = useStudioStore((s) => s.selectLayer);
   const isMultiSelectMode = useStudioStore((s) => s.isMultiSelectMode);
-  const setMultiSelectMode = useStudioStore((s) => s.setMultiSelectMode);
+  const setMultiSelectModeStore = useStudioStore((s) => s.setMultiSelectMode);
   const groupSelectedLayers = useStudioStore((s) => s.groupSelectedLayers);
   const ungroupSelectedLayers = useStudioStore((s) => s.ungroupSelectedLayers);
   const closeLayersDrawer = () => { setLayersDrawerOpen(false); setMultiSelectMode(false); setDraggedLayerId(null); };
@@ -185,17 +187,55 @@ export const StudioEditor: React.FC = () => {
   const setProviderModalOpen = useStudioStore((s) => s.setProviderModalOpen);
   const setExportModalOpen = useStudioStore((s) => s.setExportModalOpen);
   const isExportModalOpen = useStudioStore((s) => s.isExportModalOpen);
+  // Phase 3 editor lock reads live activity (building→paused unlocks Editor).
+  const agentActivity = useStudioStore((s) => s.agentActivity);
 
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [proMode, setProMode] = useState<boolean>(() => readStoredProMode());
   // Three-mode shell: Plan (default, whole-page chat) / Build (canvas+chat) / Editor (full desk).
   const [studioMode, setStudioMode] = useState<StudioMode>('plan'); // new projects always open in Plan/chat
-  const changeStudioMode = (m: StudioMode) => {
-    setStudioMode(m); writeStoredStudioMode(m); if (m === 'editor') setProMode(true);
-    // Persist per project so reopening this film returns to the same mode (store action below).
-    useStudioStore.getState().setProjectStudioMode?.(m);
+  // Build is watch-only: canvas edit entry points owned by this shell no-op
+  // in Build. (Store actions themselves are untouched — the agent still uses
+  // them internally; the Phase 3 driver is a store consumer, not this shell.)
+  const selectLayer: typeof selectLayerStore = (layerId, opts) => { if (studioMode !== 'build') selectLayerStore(layerId, opts); };
+  const deleteSelectedLayer: () => void = () => { if (studioMode !== 'build') deleteSelectedLayerStore(); };
+  const setMultiSelectMode: typeof setMultiSelectModeStore = (enabled) => { if (studioMode !== 'build') setMultiSelectModeStore(enabled); };
+  // Phase 2 build lock: Build opens only for a real plan (canEnterBuild).
+  const buildLocked = !canEnterBuild(activeProject?.implementationPlan ?? null);
+  // Phase 3 editor lock: the Editor is locked while a build is actively
+  // running. Plan switching is never blocked by either lock.
+  const editorLocked = !canEnterEditor(activeProject?.implementationPlan, agentActivity);
+  const lockedModes: StudioMode[] = [...(buildLocked ? ['build' as const] : []), ...(editorLocked ? ['editor' as const] : [])];
+  const lockedTitles = {
+    ...(buildLocked ? { build: 'Build unlocks once a plan is ready — draft one in Plan mode first.' } : {}),
+    ...(editorLocked ? { editor: 'Pause the agent first to enter Editor.' } : {}),
   };
+  // While a build is actively running, leaving the film is blocked too.
+  const projectSwitchLocked = editorLocked;
+  const changeStudioMode = (m: StudioMode) => {
+    const st = useStudioStore.getState();
+    if (m === 'build' && !canEnterBuild(st.activeProject?.implementationPlan ?? null)) return;
+    if (m === 'editor' && !canEnterEditor(st.activeProject?.implementationPlan, st.agentActivity)) return;
+    setStudioMode(m); writeStoredStudioMode(m); if (m === 'editor') setProMode(true);
+    // Persist per project so reopening this film returns to the same mode.
+    // Persist-only: the shell already switched, so no UI request is raised.
+    st.setProjectStudioMode?.(m);
+  };
+  // Phase 3: consume transient mode requests raised via setProjectStudioMode
+  // (rail/bottom-bar initiators). Guarded exactly like manual switching;
+  // cleared after applying (or refusing) so the load path never fights it.
+  const studioModeRequest = useStudioStore((s) => s.studioModeRequest);
+  useEffect(() => {
+    if (studioModeRequest == null) return;
+    if (studioModeRequest === studioMode) { useStudioStore.getState().setStudioModeRequest(null); return; }
+    const st = useStudioStore.getState();
+    if (studioModeRequest === 'build' && !canEnterBuild(st.activeProject?.implementationPlan ?? null)) { st.setStudioModeRequest(null); return; }
+    if (studioModeRequest === 'editor' && !canEnterEditor(st.activeProject?.implementationPlan, st.agentActivity)) { st.setStudioModeRequest(null); return; }
+    setStudioMode(studioModeRequest); writeStoredStudioMode(studioModeRequest);
+    if (studioModeRequest === 'editor') setProMode(true);
+    st.setStudioModeRequest(null);
+  }, [studioModeRequest, studioMode]);
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
 
@@ -220,11 +260,23 @@ export const StudioEditor: React.FC = () => {
         if (!cancelled) {
           const proj = useStudioStore.getState().activeProject;
           if (proj) {
-            const built = proj.doc.beats.reduce((n, b) => n + (b.layers.length ? 1 : 0), 0);
-            setStudioMode(resolveInitialStudioMode(proj.studioMode, built));
+                        const initial = resolveOpenStudioMode(proj);
+            // Phase 2 build lock + Phase 3 stale-build rule: a locked build,
+            // or a persisted 'build' over a paused plan (never resume
+            // silently), falls back to Plan.
+            const planStatus = proj.implementationPlan?.status;
+            setStudioMode(initial === 'build' && (!canEnterBuild(proj.implementationPlan ?? null) || planStatus === 'paused') ? 'plan' : initial);
           }
         }
         if (!ok && !cancelled) {
+          const still = useStudioStore.getState().activeProject;
+          // Phase 3 project-switch block: a refused open (build actively
+          // running) keeps the running film mounted instead of minting a
+          // blank. Genuinely-missing ids keep the blank fallback below.
+          if (still && still.id !== id && !canEnterEditor(still.implementationPlan, useStudioStore.getState().agentActivity)) {
+            navigate(`/studio/${still.id}`, { replace: true });
+            return;
+          }
           const fallback = await createBlankProject();
           navigate(`/studio/${fallback.id}`, { replace: true });
         }
@@ -270,6 +322,8 @@ export const StudioEditor: React.FC = () => {
       }
 
       if (!inInput && !editingLayerId && selectedLayerId && (e.key === 'Delete' || e.key === 'Backspace')) {
+        // Build is watch-only: editing keys never delete (playback keys below stay live).
+        if (studioMode === 'build') return;
         e.preventDefault();
         const state = useStudioStore.getState();
         if (state.vectorMode && state.vectorTool === 'node' && state.vectorSelectedNodes.length) {
@@ -341,6 +395,8 @@ export const StudioEditor: React.FC = () => {
       }
 
       if (e.key === '[' || e.key === ']') {
+        // Build is watch-only: trims never mutate (playback/scrub keys stay live).
+        if (studioMode === 'build') return;
         const state = useStudioStore.getState();
         const doc = state.activeProject?.doc;
         const beatId = state.selectedBeatId ?? doc?.beats[0]?.id;
@@ -398,7 +454,7 @@ export const StudioEditor: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo, togglePlaying, deleteSelectedLayer, selectedLayerId, editingLayerId]);
+  }, [undo, redo, togglePlaying, deleteSelectedLayer, selectedLayerId, editingLayerId, studioMode]);
 
   if (!activeProject) {
     return (
@@ -427,18 +483,19 @@ export const StudioEditor: React.FC = () => {
   if (studioMode === 'plan') {
     return (
       <div className="m2m-plan-studio" style={{ display: 'flex', flexDirection: 'column', height: '100dvh', minHeight: 0, background: 'var(--m2m-bg-cinema)' }}>
-        <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-            <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 9px', flexShrink: 0 }} onClick={() => navigate('/projects')} title="Back to Projects Hub"><ArrowLeft size={14} /> Projects</button>
+        <header className="m2m-studio-topbar m2m-shell-topbar">
+          <div className="m2m-shell-topbar-main">
+            <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 9px', flexShrink: 0 }} onClick={() => navigate('/projects')} title={projectSwitchLocked ? 'Pause the agent first to leave this film.' : 'Back to Projects Hub'} disabled={projectSwitchLocked}><ArrowLeft size={14} /> Projects</button>
             <BrandLogo alt="M2" style={{ height: '21px' }} />
-            <span className="m2m-mono m2m-topbar-hint" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Plan — chat &amp; storyboard. Nothing builds until you switch to Build.</span>
+            <span className="m2m-mono m2m-topbar-hint" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Plan — chat &amp; storyboard. Nothing builds here; Handover to Build is the only trigger.</span>
           </div>
-          <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
+          <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} disabledModes={lockedModes} lockedTitles={lockedTitles} />
         </header>
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', maxWidth: '980px', width: '100%', margin: '0 auto' }}>
           <AgentRailPanel planOnly />
         </div>
         <ProviderSettingsModal />
+        <InEditorSkillPicker isOpen={skillPickerOpen} onClose={() => setSkillPickerOpen(false)} />
         {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
         <AppToastHost />
       </div>
@@ -447,24 +504,19 @@ export const StudioEditor: React.FC = () => {
   if (studioMode === 'build') {
     return (
       <div className="m2m-build-studio" style={{ display: 'flex', flexDirection: 'column', height: '100dvh', minHeight: 0, background: 'var(--m2m-bg-cinema)' }}>
-        <header className="m2m-studio-topbar" style={{ justifyContent: 'space-between', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-            <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 9px', flexShrink: 0 }} onClick={() => navigate('/projects')} title="Back to Projects Hub"><ArrowLeft size={14} /> Projects</button>
+        <header className="m2m-studio-topbar m2m-shell-topbar">
+          <div className="m2m-shell-topbar-main">
+            <button type="button" className="m2m-btn m2m-btn-ghost" style={{ padding: '5px 9px', flexShrink: 0 }} onClick={() => navigate('/projects')} title={projectSwitchLocked ? 'Pause the agent first to leave this film.' : 'Back to Projects Hub'} disabled={projectSwitchLocked}><ArrowLeft size={14} /> Projects</button>
             <BrandLogo alt="M2" style={{ height: '21px' }} />
-            <span className="m2m-mono m2m-topbar-hint" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Build — canvas + director. Everything incl. export works here; Editor is optional.</span>
+            <span className="m2m-mono m2m-topbar-hint" style={{ fontSize: '11px', color: 'var(--m2m-text-secondary)' }}>Build — watch-only canvas. Nothing here edits the film.</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
-            <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => setExportModalOpen(true)}><Download size={14} /> Export</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} disabledModes={lockedModes} lockedTitles={lockedTitles} />
           </div>
         </header>
-        <div className="m2m-build-body" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0,1.35fr) minmax(300px,0.65fr)', gap: '1px', background: 'var(--m2m-bg-cinema)' }}>
-          <main style={{ position: 'relative', minWidth: 0, minHeight: 0, overflow: 'hidden' }}><StageViewport compact={viewportMode === 'mobilePortrait' || viewportMode === 'compactLandscape'} /></main>
-          <aside style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--m2m-bg-panel)' }}><AgentRailPanel /></aside>
-        </div>
-        <BuildBeatStrip />
+        <main style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}><StageViewport compact={viewportMode === 'mobilePortrait' || viewportMode === 'compactLandscape'} readOnly /></main>
+        <BuildBottomBar />
         <ProviderSettingsModal />
-        {isExportModalOpen && <Suspense fallback={null}><ExportFlightModal /></Suspense>}
         <AppToastHost />
       </div>
     );
@@ -483,7 +535,8 @@ export const StudioEditor: React.FC = () => {
               className="m2m-btn m2m-btn-ghost"
               style={{ padding: '5px 9px', flexShrink: 0 }}
               onClick={() => navigate('/projects')}
-              title="Back to Projects Hub"
+              title={projectSwitchLocked ? 'Pause the agent first to leave this film.' : 'Back to Projects Hub'}
+              disabled={projectSwitchLocked}
             >
               <ArrowLeft size={14} /> Projects
             </button>
@@ -548,7 +601,7 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexShrink: 0 }}>
-            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} disabledModes={lockedModes} lockedTitles={lockedTitles} />
             <button
               type="button"
               data-testid="pro-mode-toggle"
@@ -881,6 +934,8 @@ export const StudioEditor: React.FC = () => {
               className="m2m-btn m2m-btn-ghost"
               style={{ padding: '4px 8px', flexShrink: 0 }}
               onClick={() => navigate('/projects')}
+              title={projectSwitchLocked ? 'Pause the agent first to leave this film.' : 'Back to Projects Hub'}
+              disabled={projectSwitchLocked}
             >
               <ArrowLeft size={14} /> Projects
             </button>
@@ -937,7 +992,7 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} disabledModes={lockedModes} lockedTitles={lockedTitles} />
             <button
               type="button"
               className="m2m-btn"
@@ -1136,6 +1191,8 @@ export const StudioEditor: React.FC = () => {
               style={{ height: '26px', padding: '0 6px' }}
               onClick={() => navigate('/projects')}
               aria-label="Projects"
+              title={projectSwitchLocked ? 'Pause the agent first to leave this film.' : 'Projects'}
+              disabled={projectSwitchLocked}
             >
               <ArrowLeft size={14} />
             </button>
@@ -1157,7 +1214,7 @@ export const StudioEditor: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
+            <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} disabledModes={lockedModes} lockedTitles={lockedTitles} />
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
@@ -1364,6 +1421,8 @@ export const StudioEditor: React.FC = () => {
             style={{ padding: '4px 6px' }}
             onClick={() => navigate('/projects')}
             aria-label="Projects"
+            title={projectSwitchLocked ? 'Pause the agent first to leave this film.' : 'Projects'}
+            disabled={projectSwitchLocked}
           >
             <ArrowLeft size={15} />
           </button>
@@ -1389,7 +1448,7 @@ export const StudioEditor: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: 'auto' }}>
-          <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} />
+          <StudioModeSwitch mode={studioMode} onChange={changeStudioMode} disabledModes={lockedModes} lockedTitles={lockedTitles} />
           <button
             type="button"
             className="m2m-btn m2m-btn-ghost"

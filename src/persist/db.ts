@@ -3,13 +3,13 @@ import { openDB, type IDBPDatabase } from 'idb';
 import { createStarterProjectRecord } from '../data/starterProjects';
 import {
   PROJECT_TRASH_RETENTION_MS,
-  buildModeSchema,
   createEmptyIntentLedger,
   creativeBriefSchema,
   createdWithSchema,
   implementationPlanSchema,
   intentLedgerSchema,
   motionDocSchema,
+  migrateLoadedProjectRecord,
   normalizeMotionDoc,
   projectRecordSchema,
   type ProjectRecord,
@@ -59,10 +59,10 @@ export interface RecoverOptions {
 export function recoverProjectRecord(raw: unknown, opts?: RecoverOptions): ProjectRecord | null {
   const strict = projectRecordSchema.safeParse(raw);
   if (strict.success) {
-    return {
+    return migrateLoadedProjectRecord({
       ...strict.data,
       doc: opts?.light ? strict.data.doc : normalizeMotionDoc(strict.data.doc),
-    };
+    });
   }
 
   if (!raw || typeof raw !== 'object') return null;
@@ -72,7 +72,7 @@ export function recoverProjectRecord(raw: unknown, opts?: RecoverOptions): Proje
   if (!docResult.success) return null;
 
   const now = Date.now();
-  return {
+  return migrateLoadedProjectRecord({
     id,
     sourceTemplateId: typeof candidate.sourceTemplateId === 'string' ? candidate.sourceTemplateId : undefined,
     createdAt: typeof candidate.createdAt === 'number' ? candidate.createdAt : now,
@@ -107,8 +107,8 @@ export function recoverProjectRecord(raw: unknown, opts?: RecoverOptions): Proje
     implementationPlan: implementationPlanSchema.safeParse(candidate.implementationPlan).success
       ? implementationPlanSchema.parse(candidate.implementationPlan)
       : undefined,
-    buildMode: buildModeSchema.safeParse(candidate.buildMode).success ? buildModeSchema.parse(candidate.buildMode) : undefined,
-  };
+    // buildMode is deprecated (Auto-only): intentionally not carried forward.
+  });
 }
 
 /**

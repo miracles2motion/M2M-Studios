@@ -2962,6 +2962,12 @@ export const aiFlightEntrySchema = z.object({
     transport: z.enum(['proxy', 'local-direct']).optional(),
     structuredMode: z.enum(['structured', 'prompted-fallback', 'none']).optional(),
   }).optional(),
+  // Instrumentation-only request census (logging-only; never alters behavior):
+  requestedMaxOutputTokens: z.number().nullable().optional(),
+  reasoningEffort: z.string().optional(),
+  userPromptChars: z.number().optional(),
+  transport: z.enum(['proxy', 'local-direct']).optional(),
+  proxyDebug: z.record(z.string(), z.unknown()).optional(),
 });
 export type AIFlightEntry = z.infer<typeof aiFlightEntrySchema>;
 
@@ -3061,6 +3067,14 @@ export type CreatedWith = z.infer<typeof createdWithSchema>;
 export const planBeatStatusSchema = z.enum(['pending', 'building', 'awaiting-owner', 'done', 'needs-change']);
 export type PlanBeatStatus = z.infer<typeof planBeatStatusSchema>;
 
+export const planReferenceShotSchema = z.object({
+  shotIndex: z.number().int().min(0).max(1023),
+  referenceTimeSec: z.number().min(0).max(3600),
+  timingWindowSec: z.number().min(0).max(600).optional(),
+  content: z.string().max(500),
+});
+export type PlanReferenceShot = z.infer<typeof planReferenceShotSchema>;
+
 export const implementationPlanBeatSchema = z.object({
   n: z.number().int().min(1).max(128),
   role: beatRoleSchema.default('premise'),
@@ -3073,10 +3087,12 @@ export const implementationPlanBeatSchema = z.object({
   durationSec: z.number().min(1).max(30).default(4),
   status: planBeatStatusSchema.default('pending'),
   beatId: z.string().max(120).optional(),
+  /** Optional director reference stills pinned to this beat (Phase 1 foundation; UI in a later phase). */
+  referenceShots: z.array(planReferenceShotSchema).max(32).optional(),
 });
 export type ImplementationPlanBeat = z.infer<typeof implementationPlanBeatSchema>;
 
-export const implementationPlanStatusSchema = z.enum(['draft', 'building', 'paused', 'complete', 'rejected', 'superseded']);
+export const implementationPlanStatusSchema = z.enum(['draft', 'building', 'awaiting-handover', 'paused', 'complete', 'rejected', 'superseded']);
 export type ImplementationPlanStatus = z.infer<typeof implementationPlanStatusSchema>;
 
 export const implementationPlanSchema = z.object({
@@ -3090,6 +3106,19 @@ export const implementationPlanSchema = z.object({
   source: z.enum(['agent', 'owner-paste']).default('agent'),
   status: implementationPlanStatusSchema.default('draft'),
   beats: z.array(implementationPlanBeatSchema).max(128).default([]),
+  /**
+   * Handover snapshot (Phase 1 foundation; captured at hand-off, read by a later phase).
+   * Beats are loose records (not beat-schema refs) so old snapshots stay parseable.
+   */
+  handoverSnapshot: z.object({
+    capturedAt: z.number().optional(),
+    brief: z.unknown().optional(),
+    brand: z.unknown().optional(),
+    skillId: z.string().max(120).optional(),
+    palette: z.unknown().optional(),
+    beats: z.array(z.record(z.string(), z.unknown())).max(128).optional(),
+    referenceShots: z.array(planReferenceShotSchema).max(64).optional(),
+  }).optional(),
   createdAt: z.number().default(0),
   updatedAt: z.number().default(0),
 });
@@ -3097,6 +3126,18 @@ export type ImplementationPlan = z.infer<typeof implementationPlanSchema>;
 
 export const buildModeSchema = z.enum(['manual', 'auto']);
 export type BuildMode = z.infer<typeof buildModeSchema>;
+
+export const planConcernCategorySchema = z.enum(['cat1', 'cat2', 'cat3', 'cat4', 'cat5']);
+export type PlanConcernCategory = z.infer<typeof planConcernCategorySchema>;
+
+export const pendingPlanConcernSchema = z.object({
+  id: z.string().max(64).optional(),
+  text: z.string().max(500),
+  category: planConcernCategorySchema,
+  beatN: z.number().int().min(1).max(128).nullable().optional(),
+  at: z.number(),
+});
+export type PendingPlanConcern = z.infer<typeof pendingPlanConcernSchema>;
 
 export const projectRecordSchema = z.object({
   id: z.string().min(1),
@@ -3119,10 +3160,20 @@ export const projectRecordSchema = z.object({
   creativeBrief: creativeBriefSchema.optional(),
   createdWith: createdWithSchema.optional(),
   implementationPlan: implementationPlanSchema.optional(),
-  /** Director build mode; undefined means Manual (the default). Optional so pre-plan records and literals stay valid. */
+  /**
+   * @deprecated Manual/Auto retired (Auto-only). Parse-tolerant only so old
+   * projects/exports still load; cleared on load by migrateLoadedProjectRecord.
+   * No production code reads this to decide behavior.
+   */
   buildMode: buildModeSchema.optional(),
+  /** Owner concerns queued while a build is stopped (Phase 1 foundation; consumed by a later phase). */
+  pendingPlanConcerns: z.array(pendingPlanConcernSchema).max(64).optional(),
+  /** Why the last build stopped; null/undefined means no recorded stop. */
+  lastStopReason: z.string().max(500).nullable().optional(),
   /** Three-mode shell preference for THIS project (Plan default on new projects). Absent = global pref. */
   studioMode: z.enum(['plan', 'build', 'editor']).optional(),
+  /** Origin of this project used to determine deterministic open mode. 'created' = new/blank, 'imported' = shared/imported JSON, 'template' = from a template copy. Legacy/undefined = own created project. */
+  projectOrigin: z.enum(['created', 'imported', 'template']).optional(),
   /**
    * Blueprint R7: project asset library (uploaded GLB, image and font versions). Stored as its own key, not in `doc`,
    * so the motion schema, export and AI edits are unchanged. Shape is checked by `parseAssetLibrary` in src/assets.
@@ -3130,6 +3181,25 @@ export const projectRecordSchema = z.object({
   assetLibrary: z.unknown().optional(),
 });
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
+
+/**
+ * Phase 1 foundation migration — loaded records only, never live in-flight
+ * generation objects. Maps stale persisted values on load:
+ * - buildMode 'manual'|'auto' is cleared (Manual/Auto toggle retired; undefined = default).
+ * - implementationPlan.status 'building' becomes 'paused' (stale mid-build recovery; never resume silently).
+ * 'paused'/'complete'/'draft'/'awaiting-handover'/'rejected'/'superseded' pass through untouched.
+ * Idempotent: re-running over a migrated record returns it unchanged.
+ */
+export function migrateLoadedProjectRecord(record: ProjectRecord): ProjectRecord {
+  let next = record;
+  if (next.buildMode === 'manual' || next.buildMode === 'auto') {
+    next = { ...next, buildMode: undefined };
+  }
+  if (next.implementationPlan?.status === 'building') {
+    next = { ...next, implementationPlan: { ...next.implementationPlan, status: 'paused' } };
+  }
+  return next;
+}
 
 export const m2mProjectExportSchema = z.object({
   appVersion: z.string().optional(),

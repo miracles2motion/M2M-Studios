@@ -857,17 +857,10 @@ button {
   .m2m-vector-toolbar > .m2m-vector-hint { display: none; }
 }
 .m2m-agent-rail { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--m2m-bg-surface); }
-.m2m-agent-header, .m2m-agent-actions, .m2m-agent-status, .m2m-agent-input { display: flex; align-items: center; gap: 7px; padding: 10px 12px; border-bottom: 1px solid var(--m2m-border-subtle); flex-shrink: 0; }
+.m2m-agent-header, .m2m-agent-status, .m2m-agent-input { display: flex; align-items: center; gap: 7px; padding: 10px 12px; border-bottom: 1px solid var(--m2m-border-subtle); flex-shrink: 0; }
 .m2m-agent-header { justify-content: space-between; min-width: 0; flex-wrap: wrap; gap: 6px; }
 .m2m-agent-header > span, .m2m-agent-message > small { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .m2m-agent-header .m2m-btn { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 10px; }
-.m2m-agent-actions { flex-wrap: wrap; padding: 7px 10px; min-width: 0; }
-@media (max-width: 899px) {
-  /* declutter: secondary director actions scroll horizontally instead of wrapping into tall stacks that crush the chat feed */
-  .m2m-agent-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .m2m-agent-actions .m2m-btn { flex-shrink: 0; }
-}
-.m2m-agent-actions .m2m-btn { font-size: 11px; padding: 5px 8px; min-height: 30px; }
 .m2m-agent-status { justify-content: space-between; background: var(--m2m-accent-soft); font-size: 11px; line-height: 1.5; }
 .m2m-agent-confirm { padding: 10px; border: 1px solid var(--m2m-border-accent); background: var(--m2m-accent-soft); font-size: 12px; }
 .m2m-agent-modebar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 7px 10px; border-bottom: 1px solid var(--m2m-border-subtle); font-size: 11px; flex-shrink: 0; }
@@ -896,21 +889,21 @@ button {
 .m2m-agent-planmode .m2m-btn { font-size: 11px; padding: 4px 8px; }
 .m2m-agent-confirm .m2m-btn { margin: 3px; font-size: 11px; }
 .m2m-agent-feed { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; }
-.m2m-agent-message { padding: 10px 12px; background: var(--m2m-bg-inset); border: 1px solid var(--m2m-border-subtle); border-radius: var(--m2m-radius-md); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; min-width: 0; }
+.m2m-agent-message { padding: 4px 0; background: transparent; border: 0; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; min-width: 0; color: var(--m2m-text-primary); }
+.m2m-agent-card { padding: 10px 12px; background: var(--m2m-bg-inset); border: 1px solid var(--m2m-border-subtle); border-radius: var(--m2m-radius-md); }
+.m2m-agent-system { padding: 2px 0; font-size: 11px; color: var(--m2m-text-tertiary); }
 /* Phone compaction (owner report: in the Director sheet the chat feed was
    crushed between header/modebar/chips/plan chrome — give the feed room). */
 @media (max-width: 720px) {
-  .m2m-agent-header, .m2m-agent-actions, .m2m-agent-status, .m2m-agent-input { padding: 7px 9px; }
+  .m2m-agent-header, .m2m-agent-status, .m2m-agent-input { padding: 7px 9px; }
   .m2m-agent-modebar { padding: 6px 9px; }
   .m2m-agent-modebar small { display: none; }
-  .m2m-agent-actions { flex-wrap: nowrap; overflow-x: auto; }
-  .m2m-agent-actions .m2m-btn { flex-shrink: 0; }
   .m2m-agent-plan { margin: 8px 8px 0; padding: 8px 9px; }
   .m2m-agent-feed { padding: 9px; gap: 8px; }
   .m2m-agent-message { padding: 8px 10px; }
 }
 .m2m-agent-message > small { font: 10px var(--m2m-font-mono); color: var(--m2m-text-muted); margin-bottom: 6px; }
-.m2m-agent-user { align-self: flex-end; max-width: 86%; background: var(--m2m-accent-soft); border-color: var(--m2m-border-accent); }
+.m2m-agent-user { align-self: flex-end; max-width: 75%; background: var(--m2m-elevated); border: 1px solid var(--m2m-border-subtle); border-radius: 18px; padding: 10px 14px; color: var(--m2m-text-primary); }
 .m2m-agent-input { border-top: 1px solid var(--m2m-border-subtle); border-bottom: 0; }
 .m2m-agent-input input { flex: 1; min-width: 0; }
 .m2m-desktop-studio .m2m-agent-feed { padding: 14px 16px; gap: 12px; }
@@ -921,6 +914,7 @@ button {
 /* Three-mode studio shell (Plan / Build / Editor) */
 .m2m-plan-studio .m2m-agent-feed, .m2m-build-studio .m2m-agent-feed { max-width: 980px; width: 100%; margin: 0 auto; }
 .m2m-plan-studio .m2m-agent-message, .m2m-build-studio .m2m-agent-message { font-size: 13px; line-height: 1.55; }
+.m2m-agent-plan-notice { font-size: 11px; color: var(--m2m-text-muted); padding: 4px 0; font-style: italic; }
 .m2m-build-body { min-height: 0; }
 @media (max-width: 899px) {
   .m2m-build-body { grid-template-columns: 1fr !important; grid-template-rows: minmax(0, 1.45fr) minmax(0, 1fr) !important; }
@@ -945,3 +939,203 @@ html, body { overflow-x: hidden; }
   .m2m-mode-switch button span { display: none; }
   .m2m-mode-switch button { padding: 6px 10px !important; }
 }
+
+/* Auto-only + Handover shell (responsive pass): no horizontal page overflow
+   at 360px in Plan or Build; touch targets >=40px on narrow screens. */
+.m2m-shell-topbar { justify-content: space-between; gap: 8px; flex-wrap: wrap; height: auto; min-height: var(--m2m-topbar-h); overflow: visible; }
+.m2m-shell-topbar-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.m2m-shell-topbar-main > .m2m-btn, .m2m-shell-topbar-main > img, .m2m-shell-topbar-main > svg { flex: none; }
+.m2m-shell-topbar-main .m2m-btn { white-space: nowrap; }
+.m2m-shell-topbar .m2m-mode-switch { flex: none; }
+.m2m-shell-topbar .m2m-topbar-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) {
+  .m2m-shell-topbar .m2m-topbar-hint { display: none; }
+}
+.m2m-agent-header-actions { display: inline-flex; gap: 5px; min-width: 0; flex-wrap: wrap; }
+.m2m-agent-greeting { padding: 18px 14px 6px; font-weight: 700; font-size: clamp(17px, 5.2vw, 22px); line-height: 1.25; }
+/* SINGLE centered column for ALL Plan content (feed messages, plan cards,
+   greeting, status card, composer): one wrapper, width min(720px,100%),
+   margin-inline auto, 12px side padding (8px <=480px). Every child is
+   width:100% of that padded box, so all left/right edges align at any
+   viewport. Feed keeps its scroll flex inside the column. */
+.m2m-plan-column { display: flex; flex-direction: column; align-items: stretch; flex: 1; min-height: 0; width: 100%; min-width: 0; box-sizing: border-box; }
+.m2m-plan-studio .m2m-plan-column { width: min(720px, 100%); margin-inline: auto; padding-inline: 12px; }
+.m2m-plan-studio .m2m-plan-column .m2m-agent-feed { width: 100%; max-width: none; margin: 0; padding-inline: 0; box-sizing: border-box; gap: 12px; }
+.m2m-plan-studio .m2m-plan-column .m2m-agent-plan { width: 100%; margin-inline: 0; box-sizing: border-box; }
+.m2m-plan-studio .m2m-plan-column .m2m-agent-input { width: 100%; min-width: 0; align-self: stretch; padding-inline: 0; box-sizing: border-box; }
+.m2m-plan-studio .m2m-plan-column .m2m-composer-dock { width: 100%; min-width: 0; box-sizing: border-box; }
+@media (max-width: 480px) {
+  .m2m-plan-studio .m2m-plan-column { padding-inline: 8px; }
+}
+/* Empty-state hero greeting (reference visual language): upper-middle,
+   large white serif, orange asterisk. Only while no conversation exists;
+   the m2m-plan-hero modifier collapses the empty feed so the greeting +
+   composer group sits in the upper-middle instead of above a bottom dock. */
+.m2m-plan-hero .m2m-agent-feed { flex: 0 0 0; padding-top: 0; padding-bottom: 0; }
+.m2m-hero-greeting { display: flex; align-items: center; justify-content: center; gap: 10px; text-align: center; padding-top: clamp(56px, 16vh, 140px); padding-bottom: 18px; font-family: var(--m2m-font-ui); font-weight: 600; font-size: clamp(26px, 6vw, 38px); line-height: 1.15; color: var(--m2m-text-primary); }
+.m2m-hero-logo { display: inline-flex; align-items: center; flex: none; }
+@media (max-width: 480px) {
+  .m2m-hero-greeting { font-size: clamp(23px, 8vw, 30px); flex-wrap: wrap; }
+}
+/* Status card: subtle neutral charcoal rounded card at composer width —
+   no full-bleed purple strip. */
+/* Composer dock (reference proportions): charcoal elevated fill, ~20px
+   radius, min-height so the textarea area reads like the reference box.
+   Footer: plain + left, plain-text model/effort, minimal send (rendered
+   only with a non-empty prompt) right. No Chat/Cowork segment and no
+   mic/waveform controls exist in M2M — none are rendered. */
+.m2m-composer-dock { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--m2m-bg-inset); border: 1px solid var(--m2m-border-subtle); border-radius: 14px; min-width: 0; }
+.m2m-plan-studio .m2m-composer-dock { border-radius: 20px; background: var(--m2m-elevated); border: 1px solid var(--m2m-border-default); padding: 8px 12px; }
+/* Plan shell never page-scrolls: shell is viewport-locked, ONLY the rail
+   feed scrolls; header/status/composer are flex-none and stay pinned. */
+.m2m-plan-studio { height: 100vh; height: 100dvh; overflow: hidden; }
+.m2m-plan-studio .m2m-agent-rail { height: 100%; min-height: 0; overflow: hidden; }
+.m2m-plan-studio .m2m-plan-column { overflow: hidden; }
+.m2m-plan-studio .m2m-agent-feed { flex: 1; min-height: 0; overflow-y: auto; }
+.m2m-plan-studio .m2m-studio-topbar, .m2m-plan-studio .m2m-composer, .m2m-plan-studio .m2m-agent-greeting { flex: none; }
+.m2m-plan-studio .m2m-composer { display: flex; flex-direction: column; align-items: stretch; width: 100%; min-width: 0; box-sizing: border-box; }
+.m2m-composer-textarea { max-height: 140px; }
+.m2m-composer-micro { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 2px 0; box-sizing: border-box; }
+.m2m-composer-micro-text { flex: 1; min-width: 0; font-size: 12px; color: var(--m2m-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m2m-plan-studio .m2m-provider-pill { flex: none; }
+.m2m-plan-studio .m2m-composer-dock:focus-within { border-color: var(--m2m-border-accent); }
+.m2m-plan-studio .m2m-composer-textarea::placeholder { color: var(--m2m-text-tertiary); }
+.m2m-composer-footer { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.m2m-composer-footer { margin-top: auto; }
+.m2m-composer-plus, .m2m-composer-send { flex-shrink: 0; }
+.m2m-plan-studio .m2m-composer-plus { background: transparent; border: 0; box-shadow: none; color: var(--m2m-text-secondary); }
+.m2m-plan-studio .m2m-composer-plus:hover { color: var(--m2m-text-primary); }
+.m2m-plan-studio .m2m-provider-pill:hover { background: var(--m2m-highlight); }
+.m2m-plan-studio .m2m-composer-send { width: 36px; height: 36px; min-height: 36px; flex: none; border-radius: 999px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: var(--m2m-accent-subtle); color: var(--m2m-text-primary); border: 1px solid var(--m2m-border-subtle); }
+.m2m-plan-studio .m2m-composer-send:not(:disabled) { background: var(--m2m-brand); color: var(--m2m-text-on-brand); }
+.m2m-plan-studio .m2m-composer-send:disabled { opacity: 0.45; }
+.m2m-provider-pill { display: inline-flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; max-width: 220px; overflow: hidden; white-space: nowrap; }
+.m2m-plan-studio .m2m-provider-pill { background: transparent; border: 0; box-shadow: none; justify-content: flex-end; }
+.m2m-provider-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.m2m-provider-model { color: var(--m2m-text-primary); }
+.m2m-provider-effort { color: var(--m2m-text-tertiary); }
+.m2m-build-bottombar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--m2m-bg-panel); border-top: 1px solid var(--m2m-border-subtle); flex-shrink: 0; min-width: 0; }
+.m2m-build-nav, .m2m-build-controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.m2m-build-controls { margin-left: auto; }
+.m2m-build-counter { font-size: 11px; color: var(--m2m-text-secondary); white-space: nowrap; }
+.m2m-build-chips { display: flex; align-items: center; gap: 4px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: thin; }
+.m2m-build-chip { padding: 4px 8px; font-size: 11px; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; }
+.m2m-build-chip-receipt { font-size: 9.5px; opacity: 0.85; white-space: nowrap; }
+.m2m-build-status { font-size: 11px; color: var(--m2m-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@media (max-width: 720px) {
+  .m2m-build-bottombar { flex-wrap: wrap; row-gap: 6px; padding: 7px 8px; }
+  .m2m-build-nav { order: 1; }
+  .m2m-build-controls { order: 2; margin-left: auto; }
+  .m2m-build-chips { order: 3; flex-basis: 100%; }
+  .m2m-build-status { order: 4; flex-basis: 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .m2m-build-bottombar .m2m-btn, .m2m-composer-footer .m2m-btn { min-height: 40px; }
+  .m2m-plan-studio .m2m-composer-send { min-height: 36px; height: 36px; }
+  .m2m-provider-pill { max-width: none; }
+}
+@media (max-width: 480px) {
+  .m2m-shell-topbar { padding: 6px 8px; }
+  .m2m-shell-topbar-main { gap: 6px; }
+  .m2m-plan-studio .m2m-agent-rail, .m2m-plan-studio .m2m-agent-feed, .m2m-plan-studio .m2m-agent-input { min-width: 0; max-width: 100%; }
+  .m2m-agent-plan-actions .m2m-btn, .m2m-agent-header .m2m-btn { min-height: 40px; }
+  .m2m-composer-dock { padding: 7px 8px; }
+}
+
+/* Agreements drawer (Plan finalization surface) */
+.m2m-agreements-btn { display: inline-flex; align-items: center; gap: 6px; }
+.m2m-agreements-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
+.m2m-agreements-dot.is-ready { background: var(--m2m-brand); }
+.m2m-agreements-dot.is-warn { background: var(--m2m-alert-border); }
+.m2m-agreements-scrim { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, 0.5); }
+.m2m-agreements-drawer { position: fixed; top: 0; right: 0; z-index: 95; width: min(400px, 94vw); height: 100dvh; display: flex; flex-direction: column; background: var(--m2m-fg); border-left: 1px solid var(--m2m-border-subtle); box-shadow: var(--m2m-shadow-high); animation: m2mAgreementsIn 180ms var(--m2m-ease-standard); }
+@keyframes m2mAgreementsIn { from { transform: translateX(24px); opacity: 0.4; } to { transform: translateX(0); opacity: 1; } }
+.m2m-agreements-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--m2m-border-subtle); flex-shrink: 0; }
+.m2m-agreements-head strong { font-size: 14px; }
+.m2m-agreements-sub { flex: 1; min-width: 0; font-size: 11px; color: var(--m2m-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m2m-agreements-banner { padding: 8px 14px; font-size: 12px; color: var(--m2m-alert-text); background: var(--m2m-alert-bg); border-bottom: 1px solid var(--m2m-alert-border); flex-shrink: 0; }
+.m2m-agreements-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 16px; }
+.m2m-agreements-body[aria-disabled='true'] { opacity: 0.65; }
+.m2m-agreements-section { display: flex; flex-direction: column; gap: 8px; }
+.m2m-agreements-section h3 { margin: 0; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m2m-text-tertiary); }
+.m2m-agreements-row { display: flex; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
+.m2m-agreements-row > span { color: var(--m2m-text-secondary); flex: none; }
+.m2m-agreements-row > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m2m-agreements-readonly, .m2m-agreements-note { margin: 0; font-size: 12px; color: var(--m2m-text-secondary); line-height: 1.45; }
+.m2m-agreements-beats { display: flex; flex-direction: column; gap: 4px; }
+.m2m-agreements-beat { display: flex; align-items: center; gap: 7px; font-size: 12px; flex-wrap: wrap; }
+.m2m-agreements-beat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m2m-agreements-chip { font-size: 10px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--m2m-border-subtle); background: var(--m2m-elevated); }
+.m2m-agreements-chip.is-done { border-color: var(--m2m-success-border); color: var(--m2m-success-text); }
+.m2m-agreements-chip.is-needs-change { border-color: var(--m2m-alert-border); color: var(--m2m-alert-text); }
+.m2m-agreements-refs { flex-basis: 100%; font-size: 11px; color: var(--m2m-text-tertiary); line-height: 1.4; }
+.m2m-agreements-gates { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.6; color: var(--m2m-text-secondary); }
+.m2m-agreements-gates .is-fail { color: var(--m2m-danger-text); }
+.m2m-agreements-gates .is-warn { color: var(--m2m-alert-text); }
+.m2m-agreements-footer { padding: 12px 14px; border-top: 1px solid var(--m2m-border-subtle); display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; background: var(--m2m-fg); }
+.m2m-agreements-handover { min-height: 42px; background: var(--m2m-brand); color: var(--m2m-text-on-brand); border-color: var(--m2m-brand); }
+.m2m-agreements-reason { color: var(--m2m-text-tertiary); font-size: 11px; }
+
+.m2m-agreements-body { gap: 19px; }
+.m2m-agreements-row { font-size: 13px; }
+.m2m-agreements-readonly { font-size: 13px; }
+.m2m-agreements-drawer .m2m-input { background: var(--m2m-elevated); border: 1px solid var(--m2m-border-subtle); border-radius: 10px; color: var(--m2m-text-primary); }
+.m2m-agreements-drawer .m2m-input:focus { border-color: var(--m2m-border-accent); outline: none; }
+.m2m-agreements-drawer input[type='color'] { width: 28px !important; height: 28px !important; border-radius: 6px; border: 1px solid var(--m2m-border-subtle) !important; }
+.m2m-agreements-drawer .m2m-plan-setup-aspects { background: var(--m2m-sunk); border: 1px solid var(--m2m-border-subtle); border-radius: 10px; padding: 3px; gap: 3px; }
+.m2m-agreements-drawer .m2m-plan-setup-aspects .m2m-btn { background: transparent; border: 1px solid transparent; color: var(--m2m-text-secondary); }
+.m2m-agreements-drawer .m2m-plan-setup-aspects .m2m-btn-primary { background: var(--m2m-brand-subtle); color: var(--m2m-text-primary); border-color: var(--m2m-border-accent); }
+.m2m-agreements-handover:disabled { background: var(--m2m-brand-subtle); color: var(--m2m-text-tertiary); border-color: transparent; opacity: 1; }
+.m2m-agreements-head { position: sticky; top: 0; background: var(--m2m-fg); z-index: 2; }
+.m2m-agreements-footer { position: sticky; bottom: 0; }
+
+/* Agreements drawer — settings-sheet redesign (M2 tokens only) */
+.m2m-agreements-drawer { background: var(--m2m-fg); transition: transform var(--m2m-dur-med) var(--m2m-ease-standard); }
+@media (prefers-reduced-motion: reduce) {
+  .m2m-agreements-drawer { animation: none; transition: none; }
+}
+.m2m-agreements-head { padding: 16px 20px; align-items: flex-start; }
+.m2m-agreements-head-main { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.m2m-agreements-title { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--m2m-text-primary); }
+.m2m-agreements-sub { font-size: 12px; color: var(--m2m-text-tertiary); white-space: normal; }
+.m2m-agreements-close { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.m2m-agreements-close:hover { background: var(--m2m-highlight); }
+.m2m-agreements-banner { margin: 12px 20px 0; padding: 8px 10px; border-radius: 8px; border: 0; font-size: 12px; color: var(--m2m-text-secondary); background: var(--m2m-brand-subtle); }
+.m2m-agreements-body { padding: 0; gap: 0; }
+.m2m-agreements-section { padding: 18px 20px; gap: 10px; }
+.m2m-agreements-section + .m2m-agreements-section { border-top: 1px solid var(--m2m-border-subtle); }
+.m2m-agreements-label { flex: none; width: 76px; font-size: 13px; color: var(--m2m-text-secondary); }
+.m2m-agreements-value { flex: 1; min-width: 0; font-size: 13px; color: var(--m2m-text-primary); }
+.m2m-agreements-value-text { font-size: 13px; color: var(--m2m-text-primary); line-height: 1.45; overflow-wrap: anywhere; }
+.m2m-agreements-value-strong { font-size: 13px; font-weight: 600; color: var(--m2m-text-primary); }
+.m2m-agreements-value-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.m2m-agreements-text-btn { background: transparent; border: 0; padding: 2px 4px; font-size: 13px; color: var(--m2m-text-brand); cursor: pointer; }
+.m2m-agreements-text-btn:disabled { opacity: 0.5; cursor: default; }
+.m2m-agreements-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.m2m-agreements-colour-row { display: flex; align-items: center; gap: 9px; }
+.m2m-agreements-swatch { width: 22px !important; height: 22px !important; border-radius: 6px; border: 1px solid var(--m2m-border-subtle) !important; padding: 0; flex: none; background: transparent; cursor: pointer; }
+.m2m-agreements-colour-name { flex: 1; min-width: 0; font-size: 13px; color: var(--m2m-text-primary); }
+.m2m-agreements-hex { width: 96px; flex: none; height: 30px; font-family: var(--m2m-font-mono); font-variant-numeric: tabular-nums; font-size: 12px; text-transform: uppercase; }
+.m2m-agreements-drawer .m2m-input { height: 35px; font-size: 13px; }
+.m2m-agreements-drawer textarea.m2m-input { height: auto; }
+.m2m-agreements-note { font-size: 12px; }
+.m2m-agreements-drawer .m2m-plan-setup-aspects .m2m-btn { height: 30px; min-height: 30px; border-radius: 8px; padding: 3px 9px; }
+.m2m-agreements-beat-n, .m2m-agreements-beat-dur { font-size: 12px; color: var(--m2m-text-tertiary); flex: none; }
+.m2m-agreements-beat-title { font-size: 13px; }
+.m2m-agreements-beat-btn { display: flex; align-items: center; gap: 7px; font-size: 12px; flex-wrap: wrap; width: 100%; background: none; border: none; cursor: pointer; padding: 2px 4px; border-radius: 6px; text-align: left; color: inherit; }
+.m2m-agreements-beat-btn:hover { background: var(--m2m-highlight); }
+.m2m-agreements-beat-chevron { flex: none; transition: transform var(--m2m-dur-fast) var(--m2m-ease-standard); color: var(--m2m-text-tertiary); }
+.m2m-agreements-beat-chevron.is-expanded { transform: rotate(180deg); }
+.m2m-agreements-beat-detail { padding: 6px 0 0 28px; }
+.m2m-agreements-beat-detail-inner { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.m2m-agreements-detail-row { display: flex; gap: 6px; align-items: baseline; }
+.m2m-agreements-detail-label { flex: none; width: 80px; color: var(--m2m-text-tertiary); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.m2m-agreements-detail-val { color: var(--m2m-text-primary); word-break: break-word; }
+.m2m-agreements-detail-muted { color: var(--m2m-text-tertiary); font-style: italic; }
+.m2m-agreements-refs { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m2m-agreements-gates { font-size: 13px; }
+.m2m-agreements-footer { padding: 14px 20px 18px; background: var(--m2m-fg); }
+.m2m-agreements-handover { height: 44px; min-height: 44px; border-radius: 12px; font-size: 14px; font-weight: 600; width: 100%; }
+.m2m-agreements-handover:not(:disabled) { background: var(--m2m-brand); color: var(--m2m-text-on-brand); border-color: var(--m2m-brand); }
+.m2m-agreements-handover:not(:disabled):hover { background: var(--m2m-brand-pressed); }
+.m2m-agreements-handover:disabled { background: var(--m2m-elevated); color: var(--m2m-text-tertiary); border-color: transparent; opacity: 1; }
+.m2m-agreements-reason { font-size: 12px; text-align: left; }
+.m2m-agreements-body[aria-disabled='true'] .m2m-input, .m2m-agreements-body[aria-disabled='true'] .m2m-plan-setup-aspects, .m2m-agreements-body[aria-disabled='true'] .m2m-agreements-swatch, .m2m-agreements-body[aria-disabled='true'] .m2m-agreements-text-btn { opacity: 0.6; pointer-events: none; }

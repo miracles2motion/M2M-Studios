@@ -156,7 +156,7 @@ function writeSseEvent(res, obj) {
   res.write(`data: ${JSON.stringify(obj)}\n\n`);
 }
 
-async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
+async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal, upstreamParams) {
   if ((upstreamRes.headers.get('content-type') || '').includes('application/json')) return sendJson(res, 200, await upstreamRes.json());
   res.statusCode = 200;
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -175,6 +175,11 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
   let completed = false;
   let finishReason;
   let failed = false;
+  // Instrumentation-only OpenAI-compat census (logging-only; never alters
+  // behavior and never records keys, headers, or prompt text).
+  let rawFinishReason;
+  let rawUpstreamUsage;
+  const deltaFieldCounts = {};
   res.flushHeaders?.();
   const heartbeat = setInterval(() => { if (!res.destroyed && !res.writableEnded) writeSseEvent(res, { type: 'heartbeat' }); }, 10000);
 
@@ -246,6 +251,7 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
 
     // OpenAI-compatible SSE (OpenAI, OpenRouter, Groq, Meta Llama, Meta AI, DeepSeek, xAI, NVIDIA NIM, Mistral)
     if (parsed.usage) {
+      rawUpstreamUsage = parsed.usage;
       promptTokens = parsed.usage.prompt_tokens ?? promptTokens;
       completionTokens = parsed.usage.completion_tokens ?? completionTokens;
       cachedPromptTokens =
@@ -256,8 +262,9 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
       cacheCreationTokens = parsed.usage.cache_creation_input_tokens ?? cacheCreationTokens;
     }
     const choice = parsed.choices?.[0];
-    if (choice?.finish_reason) { completed = true; finishReason = choice.finish_reason; }
-    if (choice?.delta) {
+    if (choice?.finish_reason) { completed = true; finishReason = choice.finish_reason; rawFinishReason = choice.finish_reason; }
+    if (choice?.delta && typeof choice.delta === 'object') {
+      for (const key of Object.keys(choice.delta)) deltaFieldCounts[key] = (deltaFieldCounts[key] ?? 0) + 1;
       const reasoning = choice.delta.reasoning_content || choice.delta.reasoning;
       if (typeof reasoning === 'string' && reasoning.length > 0) {
         writeSseEvent(res, { type: 'reasoning', chars: reasoning.length });
@@ -301,7 +308,26 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal) {
         ...(cacheCreationTokens !== undefined ? { cacheCreationTokens } : {}),
       });
     }
-    if (!failed && !res.destroyed) writeSseEvent(res, completed ? { type: 'done', finishReason } : { type: 'error', code: 'incomplete_stream', message: 'The upstream stream closed without a completion marker.' });
+    if (!failed && !res.destroyed) {
+      const doneEvent = completed ? { type: 'done', finishReason } : { type: 'error', code: 'incomplete_stream', message: 'The upstream stream closed without a completion marker.' };
+      // Instrumentation-only: attach the OpenAI-compat census to the final
+      // client-visible done event, before the stream closes.
+      if (completed && dialect === 'openai' && upstreamParams) {
+        doneEvent.proxyDebug = {
+          upstreamParams,
+          deltaFieldCounts,
+          rawFinishReason,
+          rawUsage: {
+            prompt_tokens: rawUpstreamUsage?.prompt_tokens,
+            promptTokens,
+            completion_tokens: rawUpstreamUsage?.completion_tokens,
+            completionTokens,
+            cached: cachedPromptTokens,
+          },
+        };
+      }
+      writeSseEvent(res, doneEvent);
+    }
   } catch (error) {
     if (!signal?.aborted && !res.destroyed) writeSseEvent(res, { type: 'error', code: 'provider_stream_error', message: error instanceof Error ? error.message.slice(0, 500) : 'The upstream stream was interrupted.' });
   } finally {
@@ -421,6 +447,7 @@ export async function handleAiProxy(req, res) {
       seen.add(cleanId);
 
       const label = String(item.display_name || item.displayName || item.name || cleanId).trim();
+      const isAnthropicCatalog = providerId === 'anthropic' || baseUrl.includes('api.anthropic.com');
       const contextLength =
         typeof item.context_length === 'number'
           ? item.context_length
@@ -428,6 +455,8 @@ export async function handleAiProxy(req, res) {
           ? item.context_window
           : typeof item.inputTokenLimit === 'number'
           ? item.inputTokenLimit
+          : typeof item.max_input_tokens === 'number'
+          ? item.max_input_tokens
           : undefined;
 
       models.push({
@@ -444,7 +473,7 @@ export async function handleAiProxy(req, res) {
             : Array.isArray(item.supported_parameters) && item.supported_parameters.includes('reasoning')
             ? true
             : undefined,
-        maxOutputTokens: typeof item.outputTokenLimit === 'number' ? item.outputTokenLimit : typeof item.max_output_tokens === 'number' ? item.max_output_tokens : undefined,
+        maxOutputTokens: typeof item.outputTokenLimit === 'number' ? item.outputTokenLimit : typeof item.max_output_tokens === 'number' ? item.max_output_tokens : isAnthropicCatalog && typeof item.max_tokens === 'number' ? item.max_tokens : undefined,
       });
     }
 
@@ -514,6 +543,9 @@ export async function handleAiProxy(req, res) {
     let headers = { 'Content-Type': 'application/json' };
     let upstreamPayload = {};
     let dialect = 'openai';
+    // Instrumentation-only: OpenAI-compat upstream request census (no keys,
+    // headers, or prompt text ever recorded).
+    let proxyDebugUpstreamParams;
 
     if (providerId === 'anthropic' || baseUrl.includes('api.anthropic.com')) {
       dialect = 'anthropic';
@@ -559,7 +591,10 @@ export async function handleAiProxy(req, res) {
             ? 6144
             : 2048
           : undefined;
-      const requestedMaxTokens = typeof body.max_tokens === 'number' ? body.max_tokens : 8192;
+      const requestedMaxTokens = typeof body.max_tokens === 'number' ? body.max_tokens : undefined;
+      if (requestedMaxTokens === undefined) {
+        return sendJson(res, 400, { ok: false, code: 'max_tokens_required_for_anthropic', detail: 'Anthropic requires max_tokens. The client must supply the provider model cap or the context-remaining budget; the proxy does not invent one.' });
+      }
       const resolvedMaxTokens =
         thinkingBudget !== undefined
           ? Math.max(requestedMaxTokens, thinkingBudget + 2048)
@@ -611,7 +646,7 @@ export async function handleAiProxy(req, res) {
         contents: body.contents ?? [{ role: 'user', parts }],
         generationConfig: {
           temperature: body.temperature ?? 0.3,
-          maxOutputTokens: body.max_tokens ?? 16384,
+          ...(typeof body.max_tokens === 'number' ? { maxOutputTokens: body.max_tokens } : {}),
           ...(structuredContract
             ? { responseMimeType: 'application/json', responseSchema: structuredContract.schema }
             : geminiThinkingBudget !== undefined
@@ -656,6 +691,15 @@ export async function handleAiProxy(req, res) {
         body.messages ?? [...(systemMessage ? [systemMessage] : []), { role: 'user', content: userContent }];
 
       const isReasoningSeries = /^o\d|^gpt-5/i.test(model);
+      const openAiMaxTokensField = typeof body.max_tokens === 'number' ? (isReasoningSeries ? 'max_completion_tokens' : 'max_tokens') : null;
+      proxyDebugUpstreamParams = {
+        model,
+        maxTokensField: openAiMaxTokensField,
+        maxTokensValue: typeof body.max_tokens === 'number' ? body.max_tokens : null,
+        reasoningEffortPresent: Boolean(isReasoningSeries && reasoningEffort),
+        ...(isReasoningSeries && reasoningEffort ? { reasoningEffortValue: reasoningEffort } : {}),
+        temperaturePresent: !(isReasoningSeries || typeof body.temperature !== 'number'),
+      };
       upstreamPayload = {
         model,
         messages,
@@ -727,7 +771,7 @@ export async function handleAiProxy(req, res) {
       });
     }
 
-    await pipeNormalizedProviderSse(upstreamRes, res, dialect, controller.signal);
+    await pipeNormalizedProviderSse(upstreamRes, res, dialect, controller.signal, proxyDebugUpstreamParams);
     return;
     } catch (error) {
       if (res.destroyed || res.writableEnded) return;
@@ -1052,11 +1096,14 @@ export async function handleAiProxy(req, res) {
         'x-api-key': key,
         'anthropic-version': '2023-06-01',
       };
+      if (!isKeyTest && typeof body.max_tokens !== 'number') {
+        return sendJson(res, 400, { ok: false, code: 'max_tokens_required_for_anthropic', detail: 'Anthropic requires max_tokens. The client must supply the provider model cap or the context-remaining budget; the proxy does not invent one.' });
+      }
       upstreamPayload = isKeyTest
         ? { model, max_tokens: 4, messages: [{ role: 'user', content: 'ping' }] }
         : {
             model,
-            max_tokens: body.max_tokens ?? 8192,
+            max_tokens: body.max_tokens,
             system: body.system,
             messages: body.messages ?? [{ role: 'user', content: 'ping' }],
             stream: Boolean(body.stream),

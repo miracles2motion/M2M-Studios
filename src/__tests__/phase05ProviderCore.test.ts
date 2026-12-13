@@ -160,6 +160,10 @@ describe('Phase 0.5 — modelCapabilityCatalog.ts', () => {
     });
   });
 
+  it('enriches Meta Muse models with the shared reasoning budget profile', () => {
+    expect(enrichDiscoveredModel('meta-ai', { id: 'muse-spark-1.1', label: 'muse-spark-1.1' })).toMatchObject({ contextLength: 256000, maxOutputTokens: 16384, supportsReasoning: true });
+  });
+
   it('never overwrites explicit upstream metadata when already defined', () => {
     const enriched = enrichDiscoveredModel('openai', {
       id: 'gpt-4o',

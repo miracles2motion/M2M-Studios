@@ -85,6 +85,23 @@ describe('Progress-aware provider client', () => {
     await vi.advanceTimersByTimeAsync(0); feed.enqueue(new TextEncoder().encode(encode({ type: 'delta', text: 'Partial response' }))); await vi.advanceTimersByTimeAsync(0); controller.abort();
     const result = await pending; expect(result.aborted).toBe(true); expect(result.ok).toBe(false); expect(result.rawText).toBe('Partial response'); expect(vi.getTimerCount()).toBe(0);
   });
+  it('pins Muse forwarding: stop completes; budget and temperature pass through without reasoning_effort', async () => {
+    vi.mocked(fetch).mockResolvedValue(sse(encode({ type: 'delta', text: 'Muse answer' }) + encode({ type: 'done', finishReason: 'stop' })));
+    const result = await streamByokOpenUI({ byok: { ...byok, model: 'muse-spark-1.1' }, system: 'Use the requested creative direction.', userPrompt: 'A fixture request.', reasoningEffort: 'medium', temperature: 0.35, maxOutputTokens: 16384 });
+    expect(result.ok).toBe(true); expect(result.finishReason).toBe('stop'); expect(result.rawText).toBe('Muse answer');
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]!.body));
+    expect(body.max_tokens).toBe(16384); expect(body.temperature).toBe(0.35); expect(body).not.toHaveProperty('reasoning_effort');
+  });
+  it('omits max_tokens on the wire when no budget is known (proxy and local-direct)', async () => {
+    vi.mocked(fetch).mockResolvedValue(sse(encode({ type: 'delta', text: 'Proxy answer' }) + encode({ type: 'done', finishReason: 'stop' })));
+    const proxied = await streamByokOpenUI(options);
+    expect(proxied.ok).toBe(true);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]!.body))).not.toHaveProperty('max_tokens');
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: 'Local answer' }, finish_reason: 'stop' }] }), { headers: { 'Content-Type': 'application/json' } }));
+    const local = await streamByokOpenUI({ ...options, byok: { ...byok, providerId: 'openai', baseUrl: 'http://localhost:11434' } });
+    expect(local.ok).toBe(true);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]!.body))).not.toHaveProperty('max_tokens');
+  });
 });
 
 class ServerResponse extends EventEmitter {
@@ -94,7 +111,12 @@ class ServerResponse extends EventEmitter {
   flushHeaders() { this.headersSent = true; }
   end(value?: string) { if (value) this.chunks.push(value); this.writableEnded = true; }
 }
-const request = (providerId = 'meta-ai') => Object.assign(new EventEmitter(), { method: 'POST', url: '/api/ai/stream', headers: { 'x-m2m-key': 'fixture-only-not-a-secret' }, body: { providerId, baseUrl: providerId === 'anthropic' ? 'https://api.anthropic.com/v1' : providerId === 'nvidia' ? 'https://integrate.api.nvidia.com/v1' : 'https://api.meta.ai/v1', model: providerId === 'nvidia' ? 'nemotron-fixture' : 'transport-fixture', system: 'Preserve creative freedom.', userPrompt: 'Fixture request', max_tokens: 2048 } });
+const request = (providerId = 'meta-ai', patch: Record<string, unknown> = {}) => {
+  const { omitMaxTokens, ...rest } = patch as { omitMaxTokens?: boolean } & Record<string, unknown>;
+  const body: Record<string, unknown> = { providerId, baseUrl: providerId === 'anthropic' ? 'https://api.anthropic.com/v1' : providerId === 'nvidia' ? 'https://integrate.api.nvidia.com/v1' : providerId === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta' : 'https://api.meta.ai/v1', model: providerId === 'nvidia' ? 'nemotron-fixture' : 'transport-fixture', system: 'Preserve creative freedom.', userPrompt: 'Fixture request', max_tokens: 2048, ...rest };
+  if (omitMaxTokens) delete body.max_tokens;
+  return Object.assign(new EventEmitter(), { method: 'POST', url: '/api/ai/stream', headers: { 'x-m2m-key': 'fixture-only-not-a-secret' }, body });
+};
 const events = (res: ServerResponse) => res.chunks.join('').split('\n\n').filter((value) => value.startsWith('data:')).map((value) => JSON.parse(value.slice(5)));
 
 describe('Serverless and local proxy use the same provider transport', () => {
@@ -122,5 +144,39 @@ describe('Serverless and local proxy use the same provider transport', () => {
     const res = new ServerResponse(); const pending = handleAiProxy(request(), res); await vi.advanceTimersByTimeAsync(0); res.destroyed = true; res.emit('close'); await pending; expect(signal!.aborted).toBe(true);
     vi.mocked(fetch).mockRejectedValue(new Error('Upstream unavailable'));
     const failed = new ServerResponse(); await handleAiProxy(request(), failed); expect(failed.statusCode).toBe(502); expect(JSON.parse(failed.chunks.join('')).code).toBe('provider_connection_error');
+  });
+  it('omits the output cap upstream when the client sends none, and records the null census', async () => {
+    vi.mocked(fetch).mockResolvedValue(sse('data: {"choices":[{"delta":{"content":"Answer"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+    const res = new ServerResponse(); await handleAiProxy(request('meta-ai', { omitMaxTokens: true }), res);
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]!.body));
+    expect(body).not.toHaveProperty('max_tokens'); expect(body).not.toHaveProperty('max_completion_tokens');
+    expect(events(res).at(-1)).toMatchObject({ type: 'done', proxyDebug: { upstreamParams: { maxTokensField: null, maxTokensValue: null } } });
+  });
+  it('maps a known GPT-5-class cap to max_completion_tokens without max_tokens', async () => {
+    vi.mocked(fetch).mockResolvedValue(sse('data: {"choices":[{"delta":{"content":"Answer"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+    const res = new ServerResponse(); await handleAiProxy(request('meta-ai', { model: 'gpt-5-fixture', max_tokens: 128000 }), res);
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]!.body));
+    expect(body.max_completion_tokens).toBe(128000); expect(body).not.toHaveProperty('max_tokens');
+  });
+  it('forwards a known Gemini cap and omits the key when unknown', async () => {
+    const geminiSse = (text: string) => sse(`data: {"candidates":[{"content":{"parts":[{"text":"${text}"}]},"finishReason":"STOP"}]}\n\n`);
+    vi.mocked(fetch).mockResolvedValue(geminiSse('Gemini answer'));
+    const known = new ServerResponse(); await handleAiProxy(request('gemini'), known);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]!.body)).generationConfig.maxOutputTokens).toBe(2048);
+    vi.mocked(fetch).mockResolvedValue(geminiSse('Gemini answer'));
+    const unknown = new ServerResponse(); await handleAiProxy(request('gemini', { omitMaxTokens: true }), unknown);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]!.body)).generationConfig).not.toHaveProperty('maxOutputTokens');
+  });
+  it('requires an explicit max_tokens for Anthropic instead of inventing one', async () => {
+    const res = new ServerResponse(); await handleAiProxy(request('anthropic', { omitMaxTokens: true }), res);
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.chunks.join('')).code).toBe('max_tokens_required_for_anthropic');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('parses Anthropic discovery caps from max_input_tokens and max_tokens', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ data: [{ id: 'claude-future-x', max_input_tokens: 777000, max_tokens: 12345 }] }), { headers: { 'Content-Type': 'application/json' } }));
+    const discReq = Object.assign(new EventEmitter(), { method: 'POST', url: '/api/ai/models', headers: { 'x-m2m-key': 'fixture-only-not-a-secret' }, body: { providerId: 'anthropic', baseUrl: 'https://api.anthropic.com/v1' } });
+    const res = new ServerResponse(); await handleAiProxy(discReq, res);
+    expect(JSON.parse(res.chunks.join('')).models).toContainEqual(expect.objectContaining({ id: 'claude-future-x', contextLength: 777000, maxOutputTokens: 12345 }));
   });
 });

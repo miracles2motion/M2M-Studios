@@ -21,7 +21,7 @@ export interface StreamOpenUIOptions {
   cacheBlocks?: PromptCacheBlock[];
   reasoningEffort?: 'low' | 'medium' | 'high';
   temperature?: number;
-  maxOutputTokens?: number;
+  maxOutputTokens?: number | null;
   timeoutMs?: number;
   firstProgressTimeoutMs?: number;
   idleTimeoutMs?: number;
@@ -53,6 +53,13 @@ export interface StreamOpenUIOutcome {
   retryable?: boolean;
   isContextOverflow?: boolean;
   retryAfterMs?: number;
+  /** Instrumentation-only: proxy census attached to the final done event. */
+  proxyDebug?: Record<string, unknown>;
+  /** Instrumentation-only request census (set by the caller; never alters behavior). */
+  requestedMaxOutputTokens?: number | null;
+  reasoningEffort?: string;
+  userPromptChars?: number;
+  transport?: 'proxy' | 'local-direct';
   error?: { code: string; message: string; upstreamBody?: string };
 }
 
@@ -79,6 +86,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
   let promptTokens: number | undefined;
   let completionTokens: number | undefined;
   let cachedPromptTokens: number | undefined;
+  let proxyDebug: Record<string, unknown> | undefined;
   let finishReason: string | undefined;
   let completed = false;
   let upstreamError: StreamOpenUIOutcome['error'];
@@ -131,11 +139,12 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     if (item.type === 'heartbeat') return;
     if (item.type === 'delta') append(item.text);
     if (item.type === 'reasoning' && typeof item.chars === 'number') reasoning(item.chars);
-    if (item.type === 'done') { completed = item.completed !== false; finishReason = item.finishReason ?? finishReason; }
+    if (item.type === 'done') { completed = item.completed !== false; finishReason = item.finishReason ?? finishReason; if (item.proxyDebug && typeof item.proxyDebug === 'object') proxyDebug = item.proxyDebug as Record<string, unknown>; }
     if (item.type === 'usage') {
       promptTokens = item.promptTokens ?? promptTokens;
       completionTokens = item.completionTokens ?? completionTokens;
       cachedPromptTokens = item.cachedPromptTokens ?? cachedPromptTokens;
+      if (item.proxyDebug && typeof item.proxyDebug === 'object') proxyDebug = item.proxyDebug as Record<string, unknown>;
     }
     if (item.type === 'error' || item.error) {
       const code = String(item.code ?? item.error?.code ?? item.error?.type ?? 'provider_stream_error');
@@ -203,7 +212,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', ...(opts.byok.apiKey.trim() ? local ? { Authorization: `Bearer ${opts.byok.apiKey.trim()}` } : { 'x-m2m-key': opts.byok.apiKey.trim() } : {}) },
-      body: JSON.stringify(local ? { model: opts.byok.model, messages: [...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []), { role: 'user', content }], ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }), ...(reasoningEffort ? { reasoningEffort } : {}), max_tokens: opts.maxOutputTokens ?? 16384, stream: true, ...(opts.structuredContract ? structuredDirectExtras(opts) : {}) }
+      body: JSON.stringify(local ? { model: opts.byok.model, messages: [...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []), { role: 'user', content }], ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }), ...(reasoningEffort ? { reasoningEffort } : {}), ...(typeof opts.maxOutputTokens === 'number' ? { max_tokens: opts.maxOutputTokens } : {}), stream: true, ...(opts.structuredContract ? structuredDirectExtras(opts) : {}) }
         : {
             requestId,
             providerId: opts.byok.providerId,
@@ -215,7 +224,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
             userPrompt: opts.userPrompt,
             imageDataUrl: normalizedImageUrl,
             temperature: opts.temperature,
-            max_tokens: opts.maxOutputTokens ?? 16384,
+            ...(typeof opts.maxOutputTokens === 'number' ? { max_tokens: opts.maxOutputTokens } : {}),
             ...(opts.structuredContract ? { structuredContract: { name: opts.structuredContract.name, description: opts.structuredContract.description, schema: opts.structuredContract.schema } } : {}),
           }),
     }));
@@ -283,6 +292,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       isContextOverflow,
       retryAfterMs,
       error,
+      proxyDebug,
       structuredMode: opts.structuredContract ? 'structured' : 'none',
       structuredContractName: opts.structuredContract?.name,
     };
@@ -306,6 +316,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       retryable,
       isContextOverflow,
       retryAfterMs,
+      proxyDebug,
       structuredMode: opts.structuredContract ? 'structured' : 'none',
       structuredContractName: opts.structuredContract?.name,
       error: upstreamError ?? (cancelled ? undefined : timeoutCode ? { code: timeoutCode, message: `The provider exceeded the ${timeoutCode === 'overall_timeout' ? 'overall deployment' : timeoutCode === 'idle_timeout' ? 'idle progress' : 'initial progress'} budget. The response was cancelled without applying partial changes.` } : { code: 'stream_exception', message: error instanceof Error ? error.message : 'The stream was interrupted.' }),

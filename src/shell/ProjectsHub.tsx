@@ -32,7 +32,6 @@ import { MarketplaceHubPane } from '../marketplace/MarketplaceHubPane';
 import { NewFilmFromSkillModal, type NewFilmFromSkillOptions } from '../marketplace/NewFilmFromSkillModal';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { applyTasteSkillToDoc, BUILTIN_TASTE_SKILLS } from '../marketplace/tasteSkillsRegistry';
-import { BrandSetupModal } from './BrandSetupModal';
 import { BrandLogo } from './LlmGuideModal';
 import { ShareModal } from './ShareModal';
 import { AppToastHost, showAppToast } from './appToast';
@@ -90,7 +89,7 @@ export const ProjectsHub: React.FC = () => {
   const duplicateProjectById = useStudioStore((s) => s.duplicateProjectById);
   const trashProjectById = useStudioStore((s) => s.trashProjectById);
   const importProjectRecord = useStudioStore((s) => s.importProjectRecord);
-  const setBrandModalState = useStudioStore((s) => s.setBrandModalState);
+  const createNewProject = useStudioStore((s) => s.createNewProject);
   const globalBrand = useStudioStore((s) => s.globalBrand);
   const byok = useStudioStore((s) => s.byok);
   const uiInteractionLog = useStudioStore((s) => s.uiInteractionLog);
@@ -127,9 +126,12 @@ export const ProjectsHub: React.FC = () => {
     [projects]
   );
 
-  const handleNewBlankFilm = () => {
+  const handleNewBlankFilm = async () => {
     setIsFabOpen(false);
-    setBrandModalState({ mode: 'newBlank' });
+    // No creation modal: create immediately with defaults and open in Plan,
+    // where title/brand/orientation are finalized before handover.
+    const created = await createBlankProject();
+    navigate(`/studio/${created.id}`);
   };
 
   const handleTriggerImport = () => {
@@ -146,11 +148,15 @@ export const ProjectsHub: React.FC = () => {
       navigate(`/studio/${opened.id}`);
       return;
     }
-    setBrandModalState({ mode: 'claimTemplate', templateId });
+    // Fresh template film: create immediately (template setup applied) and
+    // open in Plan — no format/brand modal gate.
+    const created = await createNewProject(templateId);
+    navigate(`/studio/${created.id}`);
   };
 
-  const handleStartFreshFromTemplate = (templateId: string) => {
-    setBrandModalState({ mode: 'claimTemplate', templateId });
+  const handleStartFreshFromTemplate = async (templateId: string) => {
+    const created = await createNewProject(templateId);
+    navigate(`/studio/${created.id}`);
   };
 
   const handleUseTasteSkill = (skill: TasteSkillSpec) => {
@@ -1362,7 +1368,6 @@ export const ProjectsHub: React.FC = () => {
         </div>
       )}
 
-      <BrandSetupModal onProjectCreated={(id) => navigate(`/studio/${id}`)} />
     </div>
   );
 };

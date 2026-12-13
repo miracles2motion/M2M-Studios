@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import {
   buildFailureDigest, buildHandoverPacket, extractOwnerDecision, guardFinishedBeats,
-  isContinueRequest, isRetryableProviderError, resolveFailoverCandidate, resumeTarget, summarizeRailHistory,
+  isRetryableProviderError, resolveFailoverCandidate, resumeTarget, summarizeRailHistory,
 } from '../ai/continuity';
 import { buildCoDirectorSystemPrompt, formatRecentRailHistory } from '../ai/coDirectorBrain';
 import { createStarterProjectRecord } from '../data/starterProjects';
@@ -52,10 +52,8 @@ describe('Phase 5.5 — Pre-ledger backfill (owner export diagnosis, v0.07.92)',
 });
 
 describe('Phase 5.5 — Resume protocol & finished-beat guard', () => {
-  it('"continue" names the in-progress beat; finished beats report nothing to resume', () => {
+  it('resume target names the in-progress beat; finished beats report nothing to resume', () => {
     const record = lab();
-    expect(isContinueRequest('continue')).toBe(true);
-    expect(isContinueRequest('continue building the mechanism beat with more detail please')).toBe(false);
     expect(resumeTarget(record.intentLedger, record.doc)?.beatId).toBe('c-beat-3');
     const allDone: ProjectRecord = { ...record, intentLedger: { ...record.intentLedger, beats: record.intentLedger.beats.map((b) => ({ ...b, status: 'done' as const })) } };
     expect(resumeTarget(allDone.intentLedger, allDone.doc)).toBeNull();
@@ -78,13 +76,14 @@ describe('Phase 5.5 — Resume protocol & finished-beat guard', () => {
     expect(guardFinishedBeats(doc, structuredClone(doc), record.intentLedger, 'continue').blockedBeatIds).toEqual([]);
   });
 
-  it('no false continuity: the resume prompt refuses to invent progress when everything is done', () => {
+  it('no false continuity: the prompt carries the ledger truthfully and no longer injects a "continue" resume protocol (Auto-only)', () => {
     const record = lab();
     const allDone: ProjectRecord = { ...record, intentLedger: { ...record.intentLedger, beats: record.intentLedger.beats.map((b) => ({ ...b, status: 'owner-approved' as const })) } };
     const prompt = buildCoDirectorSystemPrompt({ project: allDone, selectedBeatId: null, selectedLayerId: null, userPrompt: 'continue' });
-    expect(prompt).toContain('every beat is done or owner-approved');
-    expect(prompt).toContain('Do not rebuild anything');
+    expect(prompt).not.toContain('RESUME PROTOCOL');
+    expect(prompt).toContain('INTENT & PROGRESS LEDGER');
     const mid = buildCoDirectorSystemPrompt({ project: record, selectedBeatId: null, selectedLayerId: null, userPrompt: 'continue' });
+    expect(mid).not.toContain('RESUME PROTOCOL');
     expect(mid).toContain('Resume Here');
     expect(mid).toContain('c-beat-3');
   });

@@ -2786,6 +2786,7 @@ export function createBlankProjectRecord(): ProjectRecord {
 
   return {
     id,
+    projectOrigin: 'created',
     createdAt: now,
     updatedAt: now,
     doc: blankDoc,
@@ -2821,6 +2822,7 @@ export function createStarterProjectRecord(templateId?: string): ProjectRecord {
 
   return {
     id,
+    projectOrigin: 'template',
     sourceTemplateId: chosen.id,
     createdAt: now,
     updatedAt: now,

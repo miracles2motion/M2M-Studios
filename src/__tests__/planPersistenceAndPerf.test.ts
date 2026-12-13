@@ -56,9 +56,12 @@ describe('record recovery never strips the build state', () => {
     };
     expect(projectRecordSchema.safeParse(raw).success).toBe(false);
     const recovered = recoverProjectRecord(raw);
-    expect(recovered?.implementationPlan?.status).toBe('building');
+    // Phase 1 foundation migration: a stale mid-build status never resumes
+    // silently after reload ('building' -> 'paused') and the retired
+    // Manual/Auto mode is cleared. Everything else still survives intact.
+    expect(recovered?.implementationPlan?.status).toBe('paused');
     expect(recovered?.implementationPlan?.beats.map((b) => b.status)).toEqual(['done', 'pending']);
-    expect(recovered?.buildMode).toBe('auto');
+    expect(recovered?.buildMode).toBeUndefined();
     expect(recovered?.blueprint?.approved).toBe(true);
   });
 

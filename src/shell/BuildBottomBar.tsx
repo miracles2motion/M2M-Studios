@@ -1,0 +1,161 @@
+import React, { useMemo } from 'react';
+import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, Square } from 'lucide-react';
+import { useStudioStore } from '../store/studioStore';
+import { cloneReceiptForBeat } from '../ai/implementationPlan';
+
+const BEAT_STATUS_ICON: Record<string, string> = {
+  pending: '○',
+  building: '▶',
+  'awaiting-owner': '⏸',
+  'awaiting-handover': '⏸',
+  done: '✓',
+  'needs-change': '⚠',
+};
+
+/**
+ * Build footer: watch-only navigation + build-loop requests.
+ * Prev / "Beat X of Y" / Next move the doc-beat view (selectedBeatId);
+ * chips jump, show the plan beat status, and — for clone beats — a compact
+ * receipt (ref vs built duration, Δ, contract warning in the tooltip).
+ * Pause/Play/Retry/Stop only set transient store flags (+ a Plan mode
+ * request for Play/Stop, which need the rail): the driver consumes pause at
+ * beat boundaries, and the rail consumes resume/stop on mount. No callback
+ * registry — flags cannot go stale. Nothing here edits the film.
+ */
+export const BuildBottomBar: React.FC = () => {
+  const beats = useStudioStore((s) => s.activeProject?.doc.beats ?? []);
+  const plan = useStudioStore((s) => s.activeProject?.implementationPlan);
+  const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
+  const selectBeat = useStudioStore((s) => s.selectBeat);
+  const agentActivity = useStudioStore((s) => s.agentActivity);
+  const buildPauseRequested = useStudioStore((s) => s.buildPauseRequested);
+  const setBuildPauseRequested = useStudioStore((s) => s.setBuildPauseRequested);
+  const buildRetryRequestedBeatN = useStudioStore((s) => s.buildRetryRequestedBeatN);
+
+  const resumeVia = (retryN?: number) => {
+    const st = useStudioStore.getState();
+    if (retryN !== undefined) st.setBuildRetryRequestedBeatN(retryN);
+    st.setBuildPauseRequested(false);
+    st.setResumeRequestedAt(Date.now());
+    st.setProjectStudioMode('plan', { requestUi: true });
+  };
+  const stopVia = () => {
+    const st = useStudioStore.getState();
+    st.setStopRequestedAt(Date.now());
+    st.setProjectStudioMode('plan', { requestUi: true });
+  };
+
+  const selIdx = Math.max(0, beats.findIndex((b) => b.id === selectedBeatId));
+  const total = beats.length;
+
+  const planBeatByDocBeat = useMemo(() => {
+    const byId = new Map<string, number>();
+    const byN = new Map<number, number>();
+    (plan?.beats ?? []).forEach((beat, i) => {
+      byN.set(beat.n, i);
+      if (beat.beatId) byId.set(beat.beatId, i);
+    });
+    return { byId, byN };
+  }, [plan]);
+
+  const planBeatFor = (docBeatId: string, positionN: number) => {
+    const idx = planBeatByDocBeat.byId.get(docBeatId) ?? planBeatByDocBeat.byN.get(positionN);
+    return idx !== undefined ? plan?.beats[idx] : undefined;
+  };
+
+  const buildingBeatN =
+    agentActivity.kind === 'building' && typeof agentActivity.beatN === 'number'
+      ? agentActivity.beatN
+      : plan?.beats.find((b) => b.status === 'building')?.n;
+  const needsChangeN = plan?.beats.find((b) => b.status === 'needs-change')?.n;
+  const planPaused = plan?.status === 'paused' || buildPauseRequested;
+  const retryVisible =
+    plan?.status === 'paused' || plan?.status === 'rejected' || needsChangeN !== undefined;
+  const firstPendingN = plan?.beats.find((b) => b.status === 'pending')?.n;
+  const retryTargetN = needsChangeN ?? (total > 0 ? selIdx + 1 : undefined) ?? firstPendingN;
+
+  let statusLabel: string;
+  if (!plan) statusLabel = 'No plan yet — draft one in Plan mode';
+  else if (plan.status === 'complete') statusLabel = `Complete — ${plan.beats.length} beats built`;
+  else if (needsChangeN !== undefined) statusLabel = `Beat ${needsChangeN} of ${plan.beats.length} needs changes`;
+  else if (buildPauseRequested) statusLabel = 'Pause requested — stopping at beat end';
+  else if (planPaused) statusLabel = 'Paused';
+  else if (buildingBeatN !== undefined) statusLabel = `Building beat ${buildingBeatN} of ${plan.beats.length}`;
+  else statusLabel = 'Ready to build';
+
+  const canPause = buildingBeatN !== undefined && !buildPauseRequested;
+  const canPlay = buildPauseRequested || plan?.status === 'paused' || plan?.status === 'awaiting-handover';
+  const showStop = agentActivity.kind === 'building' || (plan?.status === 'building' && buildingBeatN !== undefined);
+
+  return (
+    <footer className="m2m-build-bottombar">
+      <div className="m2m-build-nav">
+        <button type="button" className="m2m-btn" aria-label="Previous beat" disabled={total === 0 || selIdx <= 0}
+          onClick={() => { const prev = beats[selIdx - 1]; if (prev) selectBeat(prev.id); }}>
+          <ChevronLeft size={14} /> Prev
+        </button>
+        <span className="m2m-mono m2m-build-counter" aria-live="polite">
+          Beat {total === 0 ? 0 : selIdx + 1} of {total}
+        </span>
+        <button type="button" className="m2m-btn" aria-label="Next beat" disabled={total === 0 || selIdx >= total - 1}
+          onClick={() => { const next = beats[selIdx + 1]; if (next) selectBeat(next.id); }}>
+          Next <ChevronRight size={14} />
+        </button>
+      </div>
+      <div className="m2m-build-chips" role="group" aria-label="Beat status">
+        {beats.map((beat, i) => {
+          const planBeat = planBeatFor(beat.id, i + 1);
+          const status = planBeat?.status;
+          const receipt = planBeat ? cloneReceiptForBeat(planBeat, beat) : null;
+          const icon = status ? (BEAT_STATUS_ICON[status] ?? '○') : '○';
+          const current = beat.id === selectedBeatId;
+          const title = receipt
+            ? `${receipt.label}${receipt.warning ? ` — ${receipt.warning}` : ''}${planBeat?.referenceShots?.[0] ? ` — ${planBeat.referenceShots[0].content}` : ''}`
+            : `Beat ${i + 1}`;
+          return (
+            <button key={beat.id} type="button" className={current ? 'm2m-btn m2m-btn-primary m2m-build-chip' : 'm2m-btn m2m-build-chip'}
+              onClick={() => selectBeat(beat.id)}
+              title={title}>
+              <span aria-hidden="true">{icon}</span> {i + 1}
+              {receipt?.hasContract && (
+                <span className="m2m-build-chip-receipt">
+                  {receipt.builtSec != null && receipt.referenceSec != null
+                    ? `${receipt.builtSec}s/${receipt.referenceSec}s${receipt.deltaSec ? ` Δ${receipt.deltaSec > 0 ? '+' : ''}${receipt.deltaSec}` : ''}`
+                    : `ref ${receipt.referenceSec}s`}
+                  {receipt.warning ? ' ⚠' : ''}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <div className="m2m-mono m2m-build-status" data-testid="build-status-label">
+        {statusLabel}{buildRetryRequestedBeatN != null ? ` · Retry queued: beat ${buildRetryRequestedBeatN}` : ''}
+      </div>
+      <div className="m2m-build-controls">
+        <button type="button" className="m2m-btn" disabled={!canPause}
+          title={canPause ? 'Pause at the end of the current beat' : 'Pause is available while a beat is building'}
+          onClick={() => setBuildPauseRequested(true)}>
+          <Pause size={13} /> {buildPauseRequested ? 'Pause at beat end' : 'Pause'}
+        </button>
+        <button type="button" className="m2m-btn" disabled={!canPlay}
+          title={canPlay ? 'Resume the paused build (via Plan, where the driver lives)' : 'Play resumes a paused build'}
+          onClick={() => { if (canPlay) resumeVia(); }}>
+          <Play size={13} /> Play
+        </button>
+        {retryVisible && (
+          <button type="button" className="m2m-btn" disabled={retryTargetN === undefined}
+            title="Flag this beat for rebuild, then resume (via Plan, where the driver lives)"
+            onClick={() => { if (retryTargetN !== undefined) resumeVia(retryTargetN); }}>
+            <RotateCcw size={13} /> Retry
+          </button>
+        )}
+        {showStop && (
+          <button type="button" className="m2m-btn" title="Stop the build now (halts in place; returns to Plan)" onClick={stopVia}>
+            <Square size={13} /> Stop
+          </button>
+        )}
+      </div>
+    </footer>
+  );
+};
