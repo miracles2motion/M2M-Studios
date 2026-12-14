@@ -30,6 +30,8 @@ import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES, resolveStageFontStack } 
 import { FONT_AXIS_BOUNDS, fontAxisSupport, resolveFontAxes } from '../fonts/fontAxes';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
 import { BACKGROUND_PRESETS_BY_FAMILY } from '../stage/StageBackgroundRenderer';
+import { resolveAccessibleStagePalette } from '../stage/stageContrast';
+import { layerAuthoringBounds } from '../types/layerBounds';
 import { getDefaultWidgetData, WIDGET_FIELD_CONFIG } from '../stage/widgets/MotionWidgets';
 import { decomposeWidgetToLayers } from '../stage/widgets/widgetDecompose';
 import { useStudioStore } from '../store/studioStore';
@@ -49,6 +51,8 @@ import {
   layerLoopMotionSchema,
   layerSoundCueSchema,
   lightingRigSchema,
+  effectiveBackgroundPreset,
+  isSolidBackground,
   renderModeSchema,
   material3dPresetSchema,
   primitive3dFaceSchema,
@@ -285,8 +289,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
     setLogoTrace(null);
   };
 
-  const familyPresets =
-    BACKGROUND_PRESETS_BY_FAMILY[doc.background.family] ?? BACKGROUND_PRESETS_BY_FAMILY.grid;
+  const activeBackground = selectedBeat?.backgroundOverride?.enabled ? selectedBeat.backgroundOverride : doc.background;
+  const activeFamily = isSolidBackground(activeBackground) ? 'solid' : activeBackground.family;
+  const familyPresets = BACKGROUND_PRESETS_BY_FAMILY[activeFamily] ?? BACKGROUND_PRESETS_BY_FAMILY.grid;
+  const layerBounds = selectedLayer ? layerAuthoringBounds(selectedLayer, selectedBeat) : undefined;
 
   const activeWidgetKind =
     selectedLayer?.kind === 'widget' && selectedLayer.widgetKind && selectedLayer.widgetKind !== 'none'
@@ -719,6 +725,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                                 stageMood: selectedBeat.backgroundOverride?.stageMood ?? doc.background.stageMood,
                                 family: selectedBeat.backgroundOverride?.family ?? doc.background.family,
                                 preset: selectedBeat.backgroundOverride?.preset ?? doc.background.preset,
+                                ...(selectedBeat.backgroundOverride?.customBgColor ? { customBgColor: selectedBeat.backgroundOverride.customBgColor } : {}),
                               },
                             })
                           }
@@ -776,11 +783,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                           </select>
                         </div>
 
+                        {isSolidBackground(selectedBeat.backgroundOverride) && (
+                          <div style={{ gridColumn: '1 / -1' }}>
+                            <HexColorField label="Beat solid color" value={selectedBeat.backgroundOverride.customBgColor ?? resolveAccessibleStagePalette(doc, selectedBeat).bgBaseHex} onChange={(customBgColor) => updateSelectedBeat('Changed beat solid color', { backgroundOverride: { ...selectedBeat.backgroundOverride!, customBgColor } })} />
+                            {selectedBeat.backgroundOverride.customBgColor && <button type="button" className="m2m-btn m2m-btn-ghost" onClick={() => updateSelectedBeat('Reset beat solid color', { backgroundOverride: { ...selectedBeat.backgroundOverride!, customBgColor: undefined } })}>Use inherited / mood color</button>}
+                          </div>
+                        )}
                         <div style={{ gridColumn: '1 / -1' }}>
                           <label className="m2m-label">Beat Backdrop Preset</label>
                           <select
                             className="m2m-select"
-                            value={selectedBeat.backgroundOverride.preset ?? doc.background.preset}
+                            value={effectiveBackgroundPreset({ family: selectedBeat.backgroundOverride.family ?? doc.background.family, preset: selectedBeat.backgroundOverride.preset ?? doc.background.preset })}
                             onChange={(e) =>
                               updateSelectedBeat('Changed beat background preset', {
                                 backgroundOverride: {
@@ -2361,14 +2374,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   </div>
                 </div>
 
+                <label className="m2m-label">Layer role
+                  <select className="m2m-select" value={selectedLayer.layerRole ?? 'content'} onChange={(e) => updateSelectedLayer('Changed layer role', { layerRole: e.target.value as NonNullable<typeof selectedLayer.layerRole> })}>
+                    <option value="content">Content</option><option value="background">Background (wide)</option><option value="decoration">Decoration (wide)</option><option value="component">Component</option>
+                  </select>
+                </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   {[
                     { key: 'scale' as const, label: 'Corner Scale (×)', min: 0.35, max: 2.8, step: 0.05, val: selectedLayer.scale },
-                    { key: 'widthPct' as const, label: 'Width (%)', min: 0.5, max: 96, step: 1, val: selectedLayer.widthPct },
+                    { key: 'widthPct' as const, label: 'Width (%)', min: 0.5, max: layerBounds?.widthMax ?? 96, step: 1, val: selectedLayer.widthPct },
                     { key: 'heightScale' as const, label: 'Height Stretch (×)', min: 0.1, max: 3, step: 0.05, val: selectedLayer.heightScale ?? 1 },
                     { key: 'rotationDeg' as const, label: 'Rotate (°)', min: -360, max: 360, step: 1, val: selectedLayer.rotationDeg },
-                    { key: 'x' as const, label: 'Pos X (%)', min: 0, max: 100, step: 1, val: selectedLayer.x },
-                    { key: 'y' as const, label: 'Pos Y (%)', min: 0, max: 100, step: 1, val: selectedLayer.y },
+                    { key: 'x' as const, label: 'Pos X (%)', min: layerBounds?.xMin ?? -30, max: layerBounds?.xMax ?? 130, step: 1, val: selectedLayer.x },
+                    { key: 'y' as const, label: 'Pos Y (%)', min: layerBounds?.yMin ?? -30, max: layerBounds?.yMax ?? 130, step: 1, val: selectedLayer.y },
                   ].map((ctrl) => (
                     <div key={ctrl.key}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
@@ -3105,12 +3123,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
             </div>
 
             <div>
+              {isSolidBackground(doc.background) && (
+                <div style={{ marginBottom: '8px' }}>
+                  <HexColorField label="Global solid color" value={doc.background.customBgColor ?? resolveAccessibleStagePalette(doc).bgBaseHex} onChange={(customBgColor) => mutateDoc('change_solid_bg_color', 'Changed global solid color', (d) => ({ ...d, background: { ...d.background, customBgColor } }))} />
+                  {doc.background.customBgColor && <button type="button" className="m2m-btn m2m-btn-ghost" onClick={() => mutateDoc('reset_solid_bg_color', 'Reset global solid color to mood', (d) => ({ ...d, background: { ...d.background, customBgColor: undefined } }))}>Use mood color</button>}
+                </div>
+              )}
               <label className="m2m-label">Ground Preset ({familyPresets.length} in Family)</label>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                 {familyPresets.map((p) => {
                   const currentPreset = selectedBeat?.backgroundOverride?.enabled
-                    ? (selectedBeat.backgroundOverride.preset ?? doc.background.preset)
-                    : doc.background.preset;
+                    ? effectiveBackgroundPreset({ family: selectedBeat.backgroundOverride.family ?? doc.background.family, preset: selectedBeat.backgroundOverride.preset ?? doc.background.preset })
+                    : effectiveBackgroundPreset(doc.background);
                   const active = currentPreset === p.id;
                   return (
                     <button

@@ -1,4 +1,4 @@
-import { isDarkStageMood, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { isDarkStageMood, isSolidBackground, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 
 export interface AccessibleStagePalette {
   isDarkStage: boolean;
@@ -141,6 +141,8 @@ export function resolveBeatEffectiveDoc(doc: MotionDoc, beat?: BeatNode | null):
       family: beat.backgroundOverride.family,
       preset: beat.backgroundOverride.preset,
       customBgColor: beat.backgroundOverride.customBgColor ?? doc.background.customBgColor,
+      envPreset: beat.backgroundOverride.envPreset ?? doc.background.envPreset,
+      envIntensity: beat.backgroundOverride.envIntensity ?? doc.background.envIntensity,
     },
   };
 }
@@ -152,7 +154,8 @@ export function resolveAccessibleStagePalette(
   const effectiveDoc = resolveBeatEffectiveDoc(doc, beat);
   const { stageMood, counterLightTone } = effectiveDoc.background;
   const { brandKit } = effectiveDoc;
-  const isDarkStage = isDarkStageMood(stageMood);
+  const solidColor = isSolidBackground(effectiveDoc.background) ? effectiveDoc.background.customBgColor : undefined;
+  const isDarkStage = solidColor ? relativeLuminance(solidColor) < 0.179 : isDarkStageMood(stageMood);
 
   let bgBaseHex = brandKit.paperWarm || '#F6F5F0';
   let bgGradient = bgBaseHex;
@@ -224,6 +227,9 @@ export function resolveAccessibleStagePalette(
       bgGradient = 'radial-gradient(circle at 28% 22%, #461426 0%, #14060B 78%)';
       break;
   }
+
+  if (solidColor) { bgBaseHex = solidColor; bgGradient = solidColor; }
+  else if (isSolidBackground(effectiveDoc.background)) bgGradient = bgBaseHex;
 
   const rawPrimary = isDarkStage ? brandKit.inkLight || '#F5F6FA' : brandKit.inkDark || '#0B0D14';
   const rawSecondary = isDarkStage ? '#B4BCD0' : '#3E4352';

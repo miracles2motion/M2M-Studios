@@ -6,6 +6,9 @@ import {
   sampleAnalyticalLattice,
   sampleEarthContinents,
   sampleObjectSurface,
+  sampleSphericalCloud,
+  allocateGroupPointCounts,
+  sampleGroupSurface,
   updatePointCloudObjectDepthUniforms,
 } from '../pointCloud3d';
 
@@ -53,6 +56,62 @@ describe('Phase B: Point-Cloud Surface Sampling & Object-Local Depth/Fresnel', (
     expect(withSil.alphaScales).toBeDefined();
     expect(Array.from(withSil.alphaScales!).some((v) => v < 0.5)).toBe(true);
     expect(Array.from(withSil.alphaScales!).some((v) => v === 1)).toBe(true);
+  });
+
+  it('balances all modes across the full spherical domain and never leaks masked points', () => {
+    for (const mode of ['auto', 'lattice', 'poisson', 'random'] as const) {
+      const sphere = sampleSphericalCloud(800, 17, mode, 0.88);
+      const bands = [0, 0, 0, 0];
+      for (let i = 0; i < 800; i++) {
+        const o = i * 3;
+        const y = sphere.normals[o + 1];
+        bands[Math.min(3, Math.floor((y + 1) * 2))]++;
+        expect(Math.hypot(sphere.positions[o], sphere.positions[o + 1], sphere.positions[o + 2])).toBeCloseTo(0.88, 4);
+      }
+      for (const n of bands) expect(n).toBeGreaterThan(150);
+      const globe = sampleEarthContinents(1200, 17, { mode });
+      expect(Array.from(globe.positions)).toEqual(Array.from(sampleEarthContinents(1200, 17, { mode }).positions));
+      for (let i = 0; i < 1200; i++) {
+        const o = i * 3;
+        const lat = THREE.MathUtils.radToDeg(Math.asin(globe.normals[o + 1]));
+        const lon = THREE.MathUtils.radToDeg(Math.atan2(globe.normals[o + 2], globe.normals[o]));
+        expect(isEarthLandMask(lat, lon)).toBe(true);
+      }
+      const shell = sampleEarthContinents(1200, 17, { mode, silhouetteDots: true });
+      expect(Array.from(shell.positions.slice(0, 1020 * 3))).toEqual(Array.from(sampleEarthContinents(1020, 17, { mode }).positions));
+      expect(Array.from(shell.alphaScales!.slice(1020)).every((v) => Math.abs(v - 0.22) < 1e-6)).toBe(true);
+      expect(Array.from(shell.positions.slice(1020 * 3))).toEqual(Array.from(sampleSphericalCloud(180, (17 + 0x9e3779b1) | 0, mode, 0.88).positions));
+    }
+  });
+
+  it('allocates all Group3D geometry kinds in a shared frame with clamped floors', () => {
+    expect(allocateGroupPointCounts([100, 1], 100, [0, 0.25])).toEqual([74, 26]);
+    expect(allocateGroupPointCounts([1, 1, 1], 9, [1, 1, 1])).toEqual([3, 3, 3]);
+    expect(allocateGroupPointCounts([100, 1, 0], 3, [0, 0, 1])).toEqual([2, 1, 0]);
+    const group = new THREE.Group();
+    const a = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 12)); a.position.x = -2; a.userData.groupPartId = 'large'; group.add(a);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.02)); b.position.x = 2; b.userData.groupPartId = 'slender'; b.userData.pointWeight = 0.3; group.add(b);
+    const cloud = sampleGroupSurface(group, 100, 2, 'random');
+    let slender = 0; for (let i = 0; i < 100; i++) if (cloud.positions[i * 3] > 1.9) slender++;
+    expect(slender).toBe(30);
+    expect(Array.from(cloud.positions)).toEqual(Array.from(sampleGroupSurface(group, 100, 2, 'random').positions));
+  });
+
+  it('allocates crease and boundary samples only when edgeEmphasis is enabled', () => {
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    for (const mode of ['auto', 'lattice', 'poisson', 'random'] as const) {
+      const cloud = sampleObjectSurface(box, 120, 7, mode, 1);
+      expect(cloud.positions.length).toBe(360);
+      for (let i = 0; i < 120; i++) {
+        const o = i * 3;
+        const axes = [cloud.positions[o], cloud.positions[o + 1], cloud.positions[o + 2]].filter((v) => Math.abs(Math.abs(v) - 0.5) < 1e-5);
+        expect(axes.length).toBeGreaterThanOrEqual(2);
+      }
+    }
+    const half = sampleObjectSurface(box, 100, 7, 'random', 0.5);
+    let edges = 0; for (let i = 0; i < 100; i++) { const o = i * 3; if ([half.positions[o], half.positions[o + 1], half.positions[o + 2]].filter((v) => Math.abs(Math.abs(v) - 0.5) < 1e-5).length >= 2) edges++; }
+    expect(edges).toBe(50);
+    box.dispose();
   });
 
   it('computes object-local view-space depth bounds and exposes pointOpacity/fresnel uniforms', () => {

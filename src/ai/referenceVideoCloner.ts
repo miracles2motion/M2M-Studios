@@ -396,7 +396,7 @@ export function buildReferenceCloneDecompositionPrompt(
     'Detected cut windows:',
     ...shotLines,
     'Required decomposition specs:',
-    '1. Per-shot background color & mood switches: use `backgroundOverride` (`enabled: true`, `stageMood`, `family`, `preset`) whenever a shot shifts surface luminance, palette, or mood.',
+    '1. Per-shot background color & mood switches: use `backgroundOverride` (`enabled: true`, `stageMood`, `family`, `preset`, optional `customBgColor: "#RRGGBB"` for solid) whenever a shot shifts surface luminance, palette, or mood.',
     visionEnabled
       ? `2. Exact on-screen copy: read the attached high-DPI (${analysis.contactSheetThumbWidth ?? CONTACT_SHEET_THUMB_WIDTH}px tile) contact sheet verbatim to transcribe headlines, micro-labels, pills, and UI tokens for every shot.`
       : '2. On-screen copy: no vision image is attached — use honest, neutral editable placeholder labels (`Shot 1 — Opening Hook`, `Shot 2 — Feature Beat`, etc.) and do not claim visual observations beyond the measured cut timings.',

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createFoliageSSSMaterial } from './foliageSSS';
 import { createFresnelGlassMaterial } from './fresnelGlass';
-import type { Material3DPreset, PbrOverrides } from '../../types/motionDoc';
+import type { EnvPreset, Material3DPreset, PbrOverrides } from '../../types/motionDoc';
 import {
   getProceduralMaterialMaps,
   isProceduralPbrPreset,
@@ -10,10 +10,33 @@ import {
 } from '../../engine3d/proceduralMaterials';
 import { createToonMaterial } from './toon3d';
 
-export type ReflectionEnvPreset = 'studio' | 'city' | 'sunset' | 'neon' | 'none';
+export type ReflectionEnvPreset = 'studio' | 'city' | 'sunset' | 'neon' | 'none' | EnvPreset;
 export type ActiveReflectionEnvPreset = Exclude<ReflectionEnvPreset, 'none'>;
 
 const cachedEnvTextures = new Map<ActiveReflectionEnvPreset, THREE.DataTexture>();
+
+export function resolveReflectionEnv(preset?: EnvPreset, legacy?: ReflectionEnvPreset): ReflectionEnvPreset {
+  if (preset) return preset;
+  return legacy ?? 'studio';
+}
+
+export function envIntensityValue(value?: number): number { return value === undefined || !Number.isFinite(value) ? 1 : Math.max(0, Math.min(2, value)); }
+
+/** Applies explicit layer/background environment without changing legacy material-specific reflection strengths. */
+export function applyEnvironmentToGroup(group: THREE.Object3D, preset?: ReflectionEnvPreset, intensity?: number): void {
+  if (preset === undefined && intensity === undefined) return;
+  group.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+      if (typeof material.userData.baseEnvIntensity !== 'number') material.userData.baseEnvIntensity = material.envMapIntensity;
+      if (preset !== undefined) material.envMap = preset === 'none' ? null : getProceduralStudioEnvMap(preset);
+      if (intensity !== undefined && (preset !== undefined || material.envMap !== null)) material.envMapIntensity = material.userData.baseEnvIntensity * envIntensityValue(intensity);
+      material.needsUpdate = true;
+    }
+  });
+}
 const microTextureCache = new Map<'clay' | 'metal' | 'paper', THREE.DataTexture>();
 
 function createMicroTexture(kind: 'clay' | 'metal' | 'paper'): THREE.DataTexture {
@@ -65,6 +88,7 @@ function createMicroTexture(kind: 'clay' | 'metal' | 'paper'): THREE.DataTexture
 export function getProceduralStudioEnvMap(
   preset: ActiveReflectionEnvPreset = 'studio'
 ): THREE.DataTexture {
+  if (preset === 'studioSoftbox') preset = 'studio';
   const cached = cachedEnvTextures.get(preset);
   if (cached) return cached;
 
@@ -80,7 +104,22 @@ export function getProceduralStudioEnvMap(
       let g = 0;
       let b = 0;
 
-      if (preset === 'city') {
+      if (preset === 'highContrastChrome') {
+        r = g = b = 0.025 + v * 0.04;
+        const strip = Math.exp(-(((u - 0.2) / 0.045) ** 2)) * Math.exp(-(((v - 0.68) / 0.18) ** 2));
+        const edge = Math.exp(-(((u - 0.76) / 0.035) ** 2)) * Math.exp(-(((v - 0.48) / 0.3) ** 2));
+        r += strip * 6 + edge * 3; g += strip * 6 + edge * 3.5; b += strip * 6 + edge * 4;
+      } else if (preset === 'warmEditorial') {
+        r = 0.16 + v * 0.24; g = 0.10 + v * 0.18; b = 0.08 + v * 0.12;
+        const key = Math.exp(-(((u - 0.3) / 0.15) ** 2)) * Math.exp(-(((v - 0.62) / 0.24) ** 2));
+        const fill = Math.exp(-(((u - 0.8) / 0.22) ** 2)) * Math.exp(-(((v - 0.4) / 0.22) ** 2));
+        r += key * 3.7 + fill * 0.5; g += key * 2.7 + fill * 0.8; b += key * 1.4 + fill * 1.1;
+      } else if (preset === 'darkNeon') {
+        r = 0.012; g = 0.015; b = 0.035 + v * 0.05;
+        const magenta = Math.exp(-(((u - 0.25) / 0.08) ** 2)) * Math.exp(-(((v - 0.52) / 0.18) ** 2));
+        const cyan = Math.exp(-(((u - 0.78) / 0.06) ** 2)) * Math.exp(-(((v - 0.6) / 0.24) ** 2));
+        r += magenta * 4.5 + cyan * 0.2; g += magenta * 0.25 + cyan * 3.8; b += magenta * 3.2 + cyan * 4.5;
+      } else if (preset === 'city') {
         // Cool urban overcast sky dome + concrete ground bounce
         r = 0.09 + v * 0.26 + (1 - v) * 0.08;
         g = 0.11 + v * 0.31 + (1 - v) * 0.08;

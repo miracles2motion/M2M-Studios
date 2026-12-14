@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.10.95 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.11.07 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.10.95** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -122,7 +122,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.95** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -137,6 +137,7 @@ payloads and generic 3D duplicators are not supported.
 Companion files:
 - Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
 - Sample project (imitate its shape): https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+- Deterministic point-cloud storyboard (four importable beats): https://m2m-studios.vercel.app/docs/examples/point-cloud-storyboard.json
 
 ---
 
@@ -148,18 +149,19 @@ Companion files:
    its beat**. Use readable ids: `beat-1`, `b1-hero`, `b3-pill-code-bg`.
 4. Coordinates are **stage percentages**: `x` 0–100 left→right, `y` 0–100
    top→bottom; `(50, 50)` is dead centre. `widthPct` is % of stage width.
-   Layers may range `x/y` −30…130 (bleed). Reading content should sit on
-   stage (roughly 5–95% both axes); full-bleed art may extend past the frame.
+   Ordinary layers may range `x/y` −30…130 (bleed). Reading content should sit on
+   stage (roughly 5–95% both axes); role-marked `background`/`decoration` and
+   layers in a `camera2dPath` world beat may use `x/y` −500…600.
    There is no safe-zone clamp/fit - layers are never auto-shrunk.
 5. `z` is stage depth/order: higher = closer to camera / in front. Background
    pieces get low `z`, labels above their backgrounds get higher `z`.
 6. Enums are exact and case-sensitive. Copy them verbatim from this spec.
-7. Numeric ranges in this spec are **hard** (e.g. `widthPct` 0.5–96, beat
-   `durationSec` 1–30, `x/y` −30…130). Small dots/nodes and generated 2D
-   `rig_part` details may use the 0.5% width floor; full-bleed art is 96 wide
-   and offset via `x/y`. The importer clamps supported near-miss widths,
-   durations and timings into range, but enums, structure and unknown fields
-   are not healed. Stay inside every documented range.
+7. Numeric ranges in this spec are **hard** (e.g. ordinary `widthPct` 0.5–96,
+   beat `durationSec` 1–30, ordinary `x/y` −30…130). Small dots/nodes and
+   generated 2D `rig_part` details may use 0.5%; wide `background`/`decoration`
+   roles or a `camera2dPath` beat allow `widthPct` up to 500 (130 is valid
+   for bleed). The importer heals near misses without shrinking role-marked
+   widths; enums and structure stay hard errors.
 
 ---
 
@@ -183,6 +185,7 @@ Companion files:
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
 | `globalLayers` | array (≤16) | Optional document-level persistent overlays drawn over/under every beat. See §5b. |
+| `foregroundSplitZ` | number −240..240 | Optional document-wide z split for model3d versus 2D; a beat may override it. |
 | `thingDefinitions` | array | Optional reusable 3D object definitions instantiated via `thingInstance` layers. See §11. |
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
 
@@ -192,8 +195,10 @@ Companion files:
 `fps`: `24` · `30` · `60` · `posterizeFps`: `0` · `8` · `12` · `seamlessLoop`: boolean
 
 ### 1.2 `background`
-- `family`: `grid` · `materialStock` · `shader` · `threeWorld` · `morphIllustration` · `photo`
+- `family`: `solid` · `grid` · `materialStock` · `shader` · `threeWorld` · `morphIllustration` · `photo`
+- `customBgColor`: optional exact six-digit `#RRGGBB` for flat ground. Set `family: "solid"` / `preset: "solidColor"`; a color alone also selects solid when neither family nor preset is supplied. Without a custom color, solid uses the stage mood base color. An explicit non-solid family/preset keeps its normal ground; the color is not applied to it.
 - `preset` (must suit the family):
+  - solid: `solidColor` (flat color, no pattern)
   - grid: `swissHairlineGrid` `crosshairLedger` `dotMatrixMargin` `isometricBlueprint` `perspectiveHorizonGrid` `gridPulseBeams` `concentricArcs`
   - materialStock: `warmPaperClassic` `corrugatedCardboard` `cottonRagWatercolor` `japaneseWashiBacklit` `risographPrint` `wovenBookcloth` `obsidianAnodized` `brushedTitanium`
   - shader: `silkFolds` `auroraCurtains` `softAuroraEdge` `topographicSeismic` `flutedGlassRefraction` `volumetricGodRays` `waterCaustics` `bayerOrderedDither` `halftoneScreen` `lineEngraving`
@@ -250,7 +255,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 | `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
 | `staggerStepSec` | number 0.05–2.0 | Canonical stagger step (seconds) for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
-| `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
+| `backgroundOverride` | object | `{ enabled, stageMood, family, preset, customBgColor }` per-beat ground change; `{ enabled: true, customBgColor: "#123456" }` selects solid for that beat. Disabled overrides inherit the global ground. |
 | `locked` | boolean | Leave false. |
 
 ### 2.1 `transitionOut` enum
@@ -281,10 +286,10 @@ Common fields (defaults in brackets):
 | `id` | string, required | Unique within beat. |
 | `kind` | enum, required | `text` `metric` `widget` `shape` `vector` `logo` `media` `model3d` `icon` `duplicator` `cursor` `connector` `rig_anchor` `rig_joint` `rig_part` |
 | `name` | string ≤60 | Human label, e.g. `"Pill Code background"`. Used by repair tools — name component parts after their content. |
-| `layerRole` | enum | `content` (reads) · `background` · `decoration` · `component` (part of a grouped card/pill) |
-| `x`, `y` | −30…130 [50] | Centre position, stage %. |
+| `layerRole` | enum | `content` (reads) · `background` · `decoration` · `component` (part of a grouped card/pill). `background`/`decoration` unlock wide bounds; a beat with two or more `camera2dPath` stops also unlocks them for all layers. |
+| `x`, `y` | −30…130 [50]; wide −500…600 | Centre position, stage %. Wide roles/world beats may extend beyond the ordinary bleed. |
 | `z` | −240…240 [0] | Depth/front order. Labels > their backgrounds. |
-| `widthPct` | 0.5–96 [82] | Width, % of stage width. Small details and generated `rig_part` layers may reach 0.5. |
+| `widthPct` | 0.5–96 [82]; wide 0.5–500 | Width, % of stage width. `130` is valid for explicit `background`/`decoration` or a `camera2dPath` world beat; ordinary content stays ≤96. Small details and generated `rig_part` layers may reach 0.5. |
 | `heightScale` | 0.1–3 [1] | Multiplies the layer kind's native height/geometry; not a universal `heightPx = widthPx × heightScale` formula. See §3.2. |
 | `scale` | 0.25–3.5 [1], `rotationDeg` −180…180, `opacity` 0–1 | |
 | `entrance` | enum §3.1 [wordBlurRise] | How it arrives. |
@@ -460,6 +465,10 @@ _(`model3d` 3D assembly documentation omitted in 2D-only pack; fetch `/llms-full
 
 ## 5b. Next-gen primitives (optional, bounded)
 
+- **Deterministic motion blur:** document `motionBlur` and per-layer override use `{ enabled, shutterAngleDeg: 0..360, samples: 4..12 }` (default `180`, `8`). Legacy samples 13..16 remain valid and are capped to 12 at render time. Stage/export sample actual keyframes, parent motion, entrance and `motionTarget` drift (`dxPct`/`dyPct`/`dScale`/`dRotDeg`; aliases `dx`/`dy`/`dRot` are accepted) at document FPS. Layer `enabled: false` overrides a document default.
+- **2D frame clipping and 3D transforms:** `clipContent: true` clips a layer frame; `cornerRadiusPx` (0..256, optional) rounds it, falling back to legacy `glassmorphic.cornerRadius`. `vectorClipPathData` plus `vectorMaskMode` (`clip`, `alpha`, `luminance`, `inverted`; a path alone implies `clip`) masks the frame in `vectorViewBox` coordinates. Ordinary 2D layers now honor static and keyframed `rot3dX`/`rot3dY`/`rot3dZ`; `perspectivePx` (120..4000, default 960) is also keyframeable.
+- **3D environment:** `background.envPreset: "studioSoftbox" | "highContrastChrome" | "warmEditorial" | "darkNeon"` and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set both fields. `Primitive3D` adds `primitiveShape: "torusKnot"`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields and tube radius range; Tube3D retains its legacy effective radius clamp (0.01–0.3).
+- **3D/2D stacking:** model3d `renderPlane: "behind2d" | "above2d"` (default `behind2d`). Optional document/beat `foregroundSplitZ` (−240..240) places implicit `model3d` layers with `z > foregroundSplitZ` in the above pass; explicit `renderPlane` overrides that classification. The above pass is inserted after 2D layers with `z <= foregroundSplitZ` and before higher-z 2D layers; without a split, it is above all beat 2D. Persistent `aboveBeat` global layers and post-FX remain above every 3D pass.
 - `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: "aboveBeat"` (default) or `"belowBeat"`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.
 - `states` (per layer, max 8): timed sub-beat changes `{ atSec 0–30, durationSec 0–4, easing, text?, customColor?, scaleMul 0.25–3.5?, opacity 0–1?, rotateDeg -180–180? }`. Numbers ease from the previous state; text and colour swap when the state starts.
 - `shadow`: `"none" | "softCard" | "elevated" | "glowAccent"`, or `{ x, y, blur, color (hex or "accent"), opacity }`. `blurPx` (0–60, animatable channel), `backdropBlurPx` (0–40, frosted glass behind the layer), `blendMode`: `normal | multiply | screen | overlay | add`.
@@ -562,7 +571,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.10.95** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -700,7 +709,7 @@ is deliberate.
 - Stage is 100×100 (%). Keep reading content on stage (roughly x 5–95, y 5–95); artwork may bleed full-frame by design. There is no safe-zone fit/clamp - nothing auto-shrinks your layers.
 - Prefer `autoLayout` for a card, list or row of text. Put the children in the container with `layoutParentId`, and let the container set `mode` (row, column, stack or grid), `gapPct` and `paddingPct`. Do not hand-place those children, because the container sets their positions and widths. Overflow shrinks the children, so keep the text short enough to fit.
 - Put `==word==` on a single word or short phrase to get an accent pill. Use one or two per beat; the pill colour is chosen for contrast.
-  Backgrounds/decoration may bleed (−30…130) — mark them
+  Backgrounds/decoration may bleed (ordinary −30…130; marked roles or a camera2dPath world: −500…600, width up to 500; 130 is valid) — mark them
   `layerRole: "background"|"decoration"`.
 - No unintended overlaps: separate text blocks by at least ~6% vertically
   unless one is the other's component background. Z-order deliberate:

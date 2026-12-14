@@ -1,3 +1,4 @@
+import { torusKnotGeometry } from './proceduralGeometry3d';
 /**
  * World engine V4: Deterministic Point-Cloud & Stipple 3D renderer.
  *
@@ -35,8 +36,11 @@ interface TriRecord {
   cumArea: number;
 }
 
-function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D): { tris: TriRecord[]; totalArea: number } {
+interface EdgeRecord { ax: number; ay: number; az: number; bx: number; by: number; bz: number; nx: number; ny: number; nz: number; length: number; cumLength: number; }
+
+function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D, externalMatrix?: THREE.Matrix4): { tris: TriRecord[]; totalArea: number; edges: EdgeRecord[] } {
   const tris: TriRecord[] = [];
+  const edgeMap = new Map<string, { edge: EdgeRecord; faces: THREE.Vector3[] }>();
   let totalArea = 0;
 
   const va = new THREE.Vector3();
@@ -49,6 +53,18 @@ function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D): { tris
   const ac = new THREE.Vector3();
   const cross = new THREE.Vector3();
   const normalMat = new THREE.Matrix3();
+  const edgeKey = (x: number, y: number, z: number) => `${Math.round(x * 1e5)},${Math.round(y * 1e5)},${Math.round(z * 1e5)}`;
+  const addEdge = (a: THREE.Vector3, b: THREE.Vector3, face: THREE.Vector3) => {
+    const ka = edgeKey(a.x, a.y, a.z), kb = edgeKey(b.x, b.y, b.z);
+    if (ka === kb) return;
+    const key = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+    let entry = edgeMap.get(key);
+    if (!entry) {
+      entry = { edge: { ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, nx: 0, ny: 0, nz: 0, length: a.distanceTo(b), cumLength: 0 }, faces: [] };
+      edgeMap.set(key, entry);
+    }
+    if (entry.faces.length < 3) entry.faces.push(face.clone());
+  };
 
   const pushGeometry = (geo: THREE.BufferGeometry, mat?: THREE.Matrix4) => {
     const pos = geo.getAttribute('position');
@@ -75,6 +91,7 @@ function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D): { tris
       const area = 0.5 * cross.length();
       if (!(area > 1e-8)) continue;
       cross.normalize();
+      addEdge(va, vb, cross); addEdge(vb, vc, cross); addEdge(vc, va, cross);
 
       if (norm && norm.count > Math.max(i0, i1, i2)) {
         na.fromBufferAttribute(norm, i0);
@@ -109,7 +126,7 @@ function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D): { tris
   };
 
   if (source instanceof THREE.BufferGeometry) {
-    pushGeometry(source);
+    pushGeometry(source, externalMatrix);
   } else {
     source.updateMatrixWorld(true);
     source.traverse((obj) => {
@@ -118,7 +135,15 @@ function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D): { tris
       }
     });
   }
-  return { tris, totalArea };
+  const edges: EdgeRecord[] = [];
+  let edgeLength = 0;
+  for (const { edge, faces } of edgeMap.values()) {
+    if (faces.length === 2 && faces[0].dot(faces[1]) > 0.82) continue;
+    const n = new THREE.Vector3(); for (const face of faces) n.add(face); n.normalize();
+    edge.nx = n.x; edge.ny = n.y; edge.nz = n.z;
+    edgeLength += edge.length; edge.cumLength = edgeLength; edges.push(edge);
+  }
+  return { tris, totalArea, edges };
 }
 
 function sampleStratifiedTriangles(tris: TriRecord[], totalArea: number, count: number, seed: number): SampledSurfaceCloud {
@@ -299,33 +324,126 @@ function latticeFilterCloud(candidates: SampledSurfaceCloud, totalArea: number, 
  * (area-weighted + 3D spatial-hash minimum-distance relaxation), and `lattice`
  * (uniform surface grid quantization).
  */
+function sampleEdges(edges: EdgeRecord[], count: number, seed: number, mode: PointSamplingMode): SampledSurfaceCloud {
+  const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
+  const total = edges.at(-1)?.cumLength ?? 0;
+  if (!count || !total) return { positions, normals };
+  for (let i = 0; i < count; i++) {
+    const u = (mode === 'random' ? hashUnit(seed, i, 41) : (i + (mode === 'lattice' ? 0.5 : hashUnit(seed, i, 41))) / count) * total;
+    let lo = 0, hi = edges.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (edges[mid].cumLength < u) lo = mid + 1; else hi = mid; }
+    const e = edges[lo], prev = lo ? edges[lo - 1].cumLength : 0, t = Math.max(0, Math.min(1, (u - prev) / Math.max(1e-9, e.length)));
+    const o = i * 3;
+    positions[o] = e.ax + (e.bx - e.ax) * t; positions[o + 1] = e.ay + (e.by - e.ay) * t; positions[o + 2] = e.az + (e.bz - e.az) * t;
+    normals[o] = e.nx; normals[o + 1] = e.ny; normals[o + 2] = e.nz;
+  }
+  return { positions, normals };
+}
+
+function sampleTriangles(tris: TriRecord[], totalArea: number, count: number, seed: number, mode: PointSamplingMode, edges: EdgeRecord[] = [], edgeEmphasis = 0): SampledSurfaceCloud {
+  if (!count || !tris.length || totalArea <= 0) return { positions: new Float32Array(0), normals: new Float32Array(0) };
+  const edgeCount = edges.length ? Math.min(count, Math.max(0, Math.round(count * Math.min(1, Math.max(0, edgeEmphasis))))) : 0;
+  if (edgeCount > 0) {
+    const surface = sampleTriangles(tris, totalArea, count - edgeCount, seed, mode);
+    const edge = sampleEdges(edges, edgeCount, seed, mode);
+    const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
+    positions.set(surface.positions); positions.set(edge.positions, surface.positions.length); normals.set(surface.normals); normals.set(edge.normals, surface.normals.length);
+    return { positions, normals };
+  }
+  if (mode === 'random') return sampleStratifiedTriangles(tris, totalArea, count, seed);
+  const oversample = Math.min(Math.max(count * 4, count + 256), 24000);
+  const candidates = sampleStratifiedTriangles(tris, totalArea, oversample, seed);
+  if (mode === 'lattice') return latticeFilterCloud(candidates, totalArea, count);
+  return poissonFilterCloud(candidates, totalArea, count);
+}
+
 export function sampleObjectSurface(
   source: THREE.BufferGeometry | THREE.Object3D,
   count: number,
   seed = 1,
   mode: PointSamplingMode = 'poisson',
+  edgeEmphasis = 0,
 ): SampledSurfaceCloud {
-  const { tris, totalArea } = collectTriangles(source);
-  if (tris.length === 0 || totalArea <= 0) {
-    return sampleFibonacciSphere(count, 0.85);
-  }
+  const { tris, totalArea, edges } = collectTriangles(source);
+  if (tris.length === 0 || totalArea <= 0) return sampleFibonacciSphere(count, 0.85);
   const resolvedMode = mode === 'auto' ? 'poisson' : mode;
-  if (resolvedMode === 'random') {
-    return sampleStratifiedTriangles(tris, totalArea, count, seed);
+  if (source instanceof THREE.SphereGeometry && source.parameters.phiLength >= Math.PI * 2 - 1e-6 && source.parameters.thetaLength >= Math.PI - 1e-6) {
+    return sampleSphericalCloud(count, seed, mode, source.parameters.radius);
   }
-  const oversample = Math.min(Math.max(count * 4, count + 256), 24000);
-  const candidates = sampleStratifiedTriangles(tris, totalArea, oversample, seed);
-  if (resolvedMode === 'lattice') {
-    return latticeFilterCloud(candidates, totalArea, count);
+  return sampleTriangles(tris, totalArea, count, seed, resolvedMode, edges, edgeEmphasis);
+}
+
+/** Largest-remainder allocation: explicit floors are clamped and balanced before area-weighted remainder. */
+export function allocateGroupPointCounts(areas: readonly number[], count: number, floors: readonly number[] = []): number[] {
+  const n = areas.length, total = Math.max(0, Math.floor(count));
+  if (!n || !total) return Array(n).fill(0);
+  const active = areas.map((a, i) => a > 1e-12 ? i : -1).filter((i) => i >= 0);
+  if (!active.length) return Array(n).fill(0);
+  const areaSum = active.reduce((sum, i) => sum + areas[i], 0);
+  const weights = active.map((i) => Math.max(0, Math.min(1, Number.isFinite(floors[i]) ? floors[i] : 0)));
+  const floorSum = weights.reduce((a, b) => a + b, 0);
+  const floorScale = floorSum > 1 ? 1 / floorSum : 1;
+  const allocation = Array(n).fill(0) as number[];
+  const quota = (a: number) => Math.max(0, a / Math.max(1e-12, areaSum));
+  // One point for each represented part when possible, before optional floors.
+  if (total >= active.length) for (const i of active) allocation[i] = 1;
+  const desired = active.map((i, j) => Math.max(allocation[i], Math.floor(total * weights[j] * floorScale)));
+  const floorTotal = desired.reduce((a, b) => a + b, 0);
+  if (floorTotal > total) {
+    const scale = total / floorTotal;
+    for (let j = 0; j < active.length; j++) allocation[active[j]] = Math.floor(desired[j] * scale);
+  } else for (let j = 0; j < active.length; j++) allocation[active[j]] = desired[j];
+  const remaining = total - allocation.reduce((a, b) => a + b, 0);
+  const raw = active.map((i) => remaining * quota(areas[i]));
+  const extras = raw.map(Math.floor);
+  for (let j = 0; j < active.length; j++) allocation[active[j]] += extras[j];
+  let left = total - allocation.reduce((a, b) => a + b, 0);
+  const order = active.map((i, j) => ({ i, j, remainder: raw[j] - extras[j], priority: weights[j] + quota(areas[i]) })).sort((a, b) => b.remainder - a.remainder || b.priority - a.priority || a.i - b.i);
+  for (let k = 0; left > 0; k++, left--) allocation[order[k % order.length].i]++;
+  return allocation;
+}
+
+/** Samples transformed Group3D meshes in their shared frame, preserving floors across radial instances. */
+export function sampleGroupSurface(source: THREE.Object3D, count: number, seed: number, mode: PointSamplingMode = 'poisson', edgeEmphasis = 0): SampledSurfaceCloud {
+  source.updateMatrixWorld(true);
+  const parts = new Map<string, { tris: TriRecord[]; edges: EdgeRecord[]; area: number; floor: number }>();
+  source.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+    const id = String(obj.userData.groupPartId ?? obj.uuid);
+    const entry = parts.get(id) ?? { tris: [], edges: [], area: 0, floor: 0 };
+    const collected = collectTriangles(obj.geometry, obj.matrixWorld);
+    entry.tris.push(...collected.tris); entry.edges.push(...collected.edges); entry.area += collected.totalArea;
+    entry.floor = Math.max(entry.floor, Number(obj.userData.pointWeight) || 0);
+    parts.set(id, entry);
+  });
+  const entries = [...parts.values()].filter((part) => part.area > 1e-12);
+  if (!entries.length) return sampleFibonacciSphere(count, 0.85);
+  const allocation = allocateGroupPointCounts(entries.map((part) => part.area), count, entries.map((part) => part.floor));
+  const positions = new Float32Array(Math.max(0, Math.floor(count)) * 3), normals = new Float32Array(positions.length);
+  let offset = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const part = entries[i], n = allocation[i];
+    if (!n) continue;
+    let total = 0;
+    for (const tri of part.tris) {
+      const a = tri.ax, b = tri.ay, c = tri.az;
+      const abx = tri.bx - a, aby = tri.by - b, abz = tri.bz - c;
+      const acx = tri.cx - a, acy = tri.cy - b, acz = tri.cz - c;
+      total += 0.5 * Math.hypot(aby * acz - abz * acy, abz * acx - abx * acz, abx * acy - aby * acx);
+      tri.cumArea = total;
+    }
+    let edgeTotal = 0; for (const edge of part.edges) { edgeTotal += edge.length; edge.cumLength = edgeTotal; }
+    const cloud = sampleTriangles(part.tris, total, n, (seed + Math.imul(i + 1, 0x9e3779b1)) | 0, mode === 'auto' ? 'poisson' : mode, part.edges, edgeEmphasis);
+    positions.set(cloud.positions, offset * 3); normals.set(cloud.normals, offset * 3); offset += n;
   }
-  return poissonFilterCloud(candidates, totalArea, count);
+  return { positions, normals };
 }
 
 /** Structured parametric/UV surface lattice sampler for analytical primitives. */
-export function sampleAnalyticalLattice(shape: Primitive3DShape, count: number, seed = 1): SampledSurfaceCloud {
+export function sampleAnalyticalLattice(shape: Primitive3DShape, count: number, seed = 1, knotP = 2, knotQ = 3, tubeRadius = 0.06): SampledSurfaceCloud {
   if (shape === 'sphere') {
-    return sampleFibonacciSphere(count, 0.86);
+    return sampleFibonacciSphere(count, 0.86, seed);
   }
+  if (shape === 'torusKnot') { const geometry = torusKnotGeometry(knotP, knotQ, tubeRadius); const cloud = sampleObjectSurface(geometry, count, seed, 'lattice'); geometry.dispose(); return cloud; }
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
 
@@ -415,25 +533,66 @@ export function sampleAnalyticalLattice(shape: Primitive3DShape, count: number, 
   return { positions, normals };
 }
 
-function sampleFibonacciSphere(count: number, radius: number): SampledSurfaceCloud {
+/** Full-domain equal-area directions. Latitude is a uniform z/y coordinate, not uniform degrees. */
+function sphericalDirection(i: number, domain: number, seed: number, mode: PointSamplingMode): [number, number, number] {
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const phase = seed === 0 ? 0 : ((seed * 0.37) % (Math.PI * 2));
+  const random = mode === 'random' || mode === 'poisson';
+  const y = random ? 1 - 2 * hashUnit(seed, i, 31) : 1 - 2 * ((i + 0.5) / Math.max(1, domain));
+  const r = Math.sqrt(Math.max(0, 1 - y * y));
+  const theta = random ? hashUnit(seed, i, 32) * Math.PI * 2 : golden * i + phase;
+  return [Math.cos(theta) * r, y, Math.sin(theta) * r];
+}
+
+/** Selects evenly from a full spherical domain, optionally applying a mask before thinning. */
+export function sampleSphericalCloud(
+  count: number,
+  seed: number,
+  mode: PointSamplingMode,
+  radius: number,
+  mask?: (direction: [number, number, number]) => boolean,
+): SampledSurfaceCloud {
+  count = Math.max(0, Math.floor(count));
+  const effectiveMode = mode === 'auto' ? 'lattice' : mode;
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  for (let i = 0; i < count; i++) {
-    const y = count <= 1 ? 0 : 1 - (i / (count - 1)) * 2;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = golden * i;
-    const nx = Math.cos(theta) * r;
-    const nz = Math.sin(theta) * r;
-    const o = i * 3;
-    positions[o] = nx * radius;
-    positions[o + 1] = y * radius;
-    positions[o + 2] = nz * radius;
-    normals[o] = nx;
-    normals[o + 1] = y;
-    normals[o + 2] = nz;
+  if (!count) return { positions, normals };
+  const domain = mask ? Math.max(16384, Math.min(450000, count * 48)) : (effectiveMode === 'poisson' ? Math.max(count * 6, 2048) : count);
+  const candidates: number[] = [];
+  // Flatten accepted directions; for a mask sample the entire sphere before selecting, never just its first latitude bands.
+  for (let i = 0; i < domain; i++) {
+    const d = sphericalDirection(i, domain, seed, effectiveMode);
+    if (!mask || mask(d)) candidates.push(d[0], d[1], d[2]);
+  }
+  const candidateCount = candidates.length / 3;
+  if (!candidateCount) return { positions, normals };
+  const write = (index: number, src: number) => {
+    const a = index * 3, b = src * 3;
+    const nx = candidates[b], ny = candidates[b + 1], nz = candidates[b + 2];
+    normals[a] = nx; normals[a + 1] = ny; normals[a + 2] = nz;
+    positions[a] = nx * radius; positions[a + 1] = ny * radius; positions[a + 2] = nz * radius;
+  };
+  if (effectiveMode === 'poisson' && candidateCount > count) {
+    const cloud = { positions: new Float32Array(candidates), normals: new Float32Array(candidates) };
+    // Use chord-space exclusion on unit directions; mask area is measured from the full-domain acceptance ratio.
+    const area = 4 * Math.PI * (mask ? candidateCount / domain : 1);
+    const chosen = poissonFilterCloud(cloud, area, count);
+    for (let i = 0; i < count; i++) {
+      const o = i * 3;
+      normals[o] = chosen.normals[o]; normals[o + 1] = chosen.normals[o + 1]; normals[o + 2] = chosen.normals[o + 2];
+      positions[o] = normals[o] * radius; positions[o + 1] = normals[o + 1] * radius; positions[o + 2] = normals[o + 2] * radius;
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      const src = candidateCount >= count ? Math.min(candidateCount - 1, Math.floor((i + 0.5) * candidateCount / count)) : i % candidateCount;
+      write(i, src);
+    }
   }
   return { positions, normals };
+}
+
+function sampleFibonacciSphere(count: number, radius: number, seed = 1): SampledSurfaceCloud {
+  return sampleSphericalCloud(count, seed, 'lattice', radius);
 }
 
 /** Compact deterministic continent mask in (lat, lon) degrees for stylized dotted globes. */
@@ -465,93 +624,33 @@ export function isEarthLandMask(latDeg: number, lonDeg: number): boolean {
   return false;
 }
 
-/**
- * Samples `count` points on a sphere (`r = 0.88`) filtered onto stylized Earth continents.
- * Never leaks dots into ocean regions; when `silhouetteDots` is enabled, reserves ~15%
- * of points as subtle low-alpha full-sphere silhouette dots (`alphaScales = 0.22`).
- */
+/** Full-sphere, degree/radian-safe land mask used by every spherical sampling mode. */
+function earthDirectionIsLand(d: [number, number, number]): boolean {
+  const latDeg = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, d[1]))));
+  const lonDeg = THREE.MathUtils.radToDeg(Math.atan2(d[2], d[0]));
+  return isEarthLandMask(latDeg, lonDeg);
+}
+
+/** Samples land with a full-sphere area-balanced domain; optional shell has its own independent seed/domain. */
 export function sampleEarthContinents(
   count: number,
   seed = 1,
-  opts: { silhouetteDots?: boolean } = {},
+  opts: { silhouetteDots?: boolean; mode?: PointSamplingMode } = {},
 ): SampledSurfaceCloud {
-  const positions = new Float32Array(count * 3);
-  const normals = new Float32Array(count * 3);
-  const alphaScales = new Float32Array(count);
-  alphaScales.fill(1);
+  count = Math.max(0, Math.floor(count));
   const radius = 0.88;
-  const silhouetteBudget = opts.silhouetteDots ? Math.max(0, Math.floor(count * 0.15)) : 0;
-  const landTarget = Math.max(1, count - silhouetteBudget);
-  const maxAttempts = Math.max(landTarget * 24, 16000);
-  let filled = 0;
-  const golden = Math.PI * (3 - Math.sqrt(5));
-
-  for (let attempt = 0; attempt < maxAttempts && filled < landTarget; attempt++) {
-    const t = (attempt + 0.5) / maxAttempts;
-    const y = 1 - t * 2;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = golden * attempt + seed * 0.37;
-    const nx = Math.cos(theta) * r;
-    const nz = Math.sin(theta) * r;
-    const latDeg = Math.asin(Math.max(-1, Math.min(1, y))) * (180 / Math.PI);
-    const lonDeg = Math.atan2(nz, nx) * (180 / Math.PI);
-    if (!isEarthLandMask(latDeg, lonDeg)) continue;
-    const o = filled * 3;
-    positions[o] = nx * radius;
-    positions[o + 1] = y * radius;
-    positions[o + 2] = nz * radius;
-    normals[o] = nx;
-    normals[o + 1] = y;
-    normals[o + 2] = nz;
-    filled++;
+  const silhouetteBudget = opts.silhouetteDots ? Math.min(Math.max(0, count - 1), Math.floor(count * 0.15)) : 0;
+  const landTarget = count - silhouetteBudget;
+  const mode = opts.mode ?? 'auto';
+  const land = sampleSphericalCloud(landTarget, seed, mode, radius, earthDirectionIsLand);
+  const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
+  const alphaScales = new Float32Array(count).fill(1);
+  positions.set(land.positions); normals.set(land.normals);
+  if (silhouetteBudget > 0) {
+    const shell = sampleSphericalCloud(silhouetteBudget, (seed + 0x9e3779b1) | 0, mode, radius);
+    positions.set(shell.positions, landTarget * 3); normals.set(shell.normals, landTarget * 3);
+    alphaScales.fill(0.22, landTarget);
   }
-
-  // If still short of `landTarget`, deterministically jitter around verified land hits
-  // (never falling back to unfiltered ocean dots).
-  let retry = 0;
-  const baseLandCount = Math.max(1, filled);
-  while (filled < landTarget && retry < landTarget * 8) {
-    const src = (retry % baseLandCount) * 3;
-    const jx = (hashUnit(seed, retry, 21) - 0.5) * 0.045;
-    const jy = (hashUnit(seed, retry, 22) - 0.5) * 0.045;
-    const jz = (hashUnit(seed, retry, 23) - 0.5) * 0.045;
-    const nx0 = normals[src] + jx;
-    const ny0 = normals[src + 1] + jy;
-    const nz0 = normals[src + 2] + jz;
-    const len = Math.hypot(nx0, ny0, nz0) || 1;
-    const nx = nx0 / len;
-    const ny = ny0 / len;
-    const nz = nz0 / len;
-    const latDeg = Math.asin(Math.max(-1, Math.min(1, ny))) * (180 / Math.PI);
-    const lonDeg = Math.atan2(nz, nx) * (180 / Math.PI);
-    retry++;
-    if (!isEarthLandMask(latDeg, lonDeg) && retry < landTarget * 7) continue;
-    const o = filled * 3;
-    positions[o] = nx * radius;
-    positions[o + 1] = ny * radius;
-    positions[o + 2] = nz * radius;
-    normals[o] = nx;
-    normals[o + 1] = ny;
-    normals[o + 2] = nz;
-    filled++;
-  }
-
-  if (silhouetteBudget > 0 && filled < count) {
-    const rem = count - filled;
-    const sil = sampleFibonacciSphere(rem, radius);
-    for (let i = 0; i < rem; i++) {
-      const dst = (filled + i) * 3;
-      const src = i * 3;
-      positions[dst] = sil.positions[src];
-      positions[dst + 1] = sil.positions[src + 1];
-      positions[dst + 2] = sil.positions[src + 2];
-      normals[dst] = sil.normals[src];
-      normals[dst + 1] = sil.normals[src + 1];
-      normals[dst + 2] = sil.normals[src + 2];
-      alphaScales[filled + i] = 0.22;
-    }
-  }
-
   return { positions, normals, alphaScales };
 }
 

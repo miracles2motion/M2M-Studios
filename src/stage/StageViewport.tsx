@@ -1,3 +1,7 @@
+import { layerMotionBlurPlan } from './layerMotionBlur';
+import { layerAllowsWideBounds, layerAuthoringBounds } from '../types/layerBounds';
+import { layerCornerRadius, layerMaskCss } from './layerClip';
+import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { computeParticles2D } from './particle2dEngine';
 import {
@@ -61,9 +65,6 @@ import {
   monotoneSpline,
   posterizeTime,
   springEval,
-  motionBlurAmountPx,
-  resolveMotionBlurSpec,
-  estimateVelocity2D,
 } from './physics';
 import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
@@ -652,6 +653,8 @@ export function PassiveStageLayerView({
   alreadyEvaluated?: boolean;
   zIndex?: number;
 }) {
+  const splitZ = foregroundSplitZ(doc, beat);
+  const blurPlan = isPlaying ? stageMotionBlurPlan(layer, doc, beat, localTimeSec, mu, audioLevel) : undefined;
   const effectiveLayer = alreadyEvaluated ? layer : resolveEffectiveLayerMotionProps(layer, beat, doc);
   const motionLayer = alreadyEvaluated
     ? layer
@@ -685,13 +688,9 @@ export function PassiveStageLayerView({
   const isAdjustment = motionLayer.kind === 'adjustment';
   const adjustmentCss = isAdjustment ? adjustmentCssFilter(motionLayer.adjustment) : undefined;
   const adjustmentGlow = isAdjustment ? clampAdjustmentParams(motionLayer.adjustment).glow : 0;
-  // Flat layers ignore legacy baked rot3d defaults (schema used to default
-// rot3dX 6 / rot3dY -14 on every layer); only true 3D kinds or an explicit
-// rot3d keyframe may tilt a layer.
-const isTrue3dLayer = motionLayer.kind === 'model3d' || motionLayer.kind === 'rig_anchor' || (motionLayer.motionKeyframes||[]).some((k) => k.channel === 'rot3dX' || k.channel === 'rot3dY' || k.channel === 'rot3dZ');
-const rotXDeg = isTrue3dLayer ? (motionLayer.rot3dX ?? 0) : 0;
-const rotYDeg = isTrue3dLayer ? (motionLayer.rot3dY ?? 0) : 0;
-const rotZDeg = isTrue3dLayer ? (motionLayer.rot3dZ ?? 0) : 0;
+  const rotXDeg = motionLayer.rot3dX ?? 0;
+const rotYDeg = motionLayer.rot3dY ?? 0;
+const rotZDeg = motionLayer.rot3dZ ?? 0;
 const matteStyle = isAdjustment
     ? undefined
     : matteMaskStyleFor(motionLayer, siblings, doc.format.aspectRatio, doc, palette);
@@ -704,7 +703,7 @@ const matteStyle = isAdjustment
         style={{
           position: 'absolute',
           inset: 0,
-          zIndex: zIndex ?? Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
+          zIndex: zIndex ?? beatLayerStackZ(layer, splitZ),
           backdropFilter: adjustmentCss,
           WebkitBackdropFilter: adjustmentCss,
           opacity: ent.opacity,
@@ -735,12 +734,12 @@ const matteStyle = isAdjustment
         left: `${motionLayer.x + driftDx}%`,
         top: `${motionLayer.y + driftDy}%`,
         width: `${motionLayer.widthPct}%`,
-        zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06)))),
-        transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${rotXDeg.toFixed(1)}deg) rotateY(${rotYDeg.toFixed(1)}deg) rotateZ(${rotZDeg.toFixed(1)}deg)`,
+        zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : beatLayerStackZ(layer, splitZ)),
+        transform: `${rotXDeg || rotYDeg || rotZDeg || motionLayer.zDepth ? `perspective(${motionLayer.perspectivePx ?? 960}px) ` : ''}translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${rotXDeg.toFixed(1)}deg) rotateY(${rotYDeg.toFixed(1)}deg) rotateZ(${rotZDeg.toFixed(1)}deg)`,
         perspective: (motionLayer.perspectivePx ?? 960) + 'px',
-        ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${motionLayer.glassmorphic?.cornerRadius ?? 0}px` } : {}),
+        ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
         opacity: ent.opacity,
-        filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + stageMotionBlurPx(motionLayer, doc.motionBlur, localTimeSec, isPlaying, beat.durationSec), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+        filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
         backdropFilter: motionLayer.glassmorphic?.enabled
           ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
           : cssBackdropFilter(motionLayer.backdropBlurPx),
@@ -753,7 +752,7 @@ const matteStyle = isAdjustment
                 ? `rgba(255,255,255,${(motionLayer.glassmorphic.tintOpacity * 0.55).toFixed(2)})`
                 : `rgba(255,255,255,${motionLayer.glassmorphic.tintOpacity.toFixed(2)})`,
               border: `1px solid rgba(255,255,255,${motionLayer.glassmorphic.borderOpacity.toFixed(2)})`,
-              borderRadius: `${motionLayer.glassmorphic.cornerRadius}px`,
+              borderRadius: `${layerCornerRadius(motionLayer)}px`,
               boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.58), inset 0 -1px 0 rgba(147,197,253,0.22), 0 12px 32px rgba(15,23,42,0.14)',
             }
           : {}),
@@ -764,6 +763,7 @@ const matteStyle = isAdjustment
         pointerEvents: 'none',
       }}
     >
+      {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} siblings={siblings} />}
       <StageLayerVisual
         layer={motionLayer}
         doc={doc}
@@ -788,17 +788,15 @@ const matteStyle = isAdjustment
   );
 }
 
-function stageMotionBlurPx(layer: StageLayer, docMotionBlur: unknown, localTimeSec: number, isPlaying: boolean, beatDurationSec: number): number {
-  if (!isPlaying) return 0;
-  const spec = resolveMotionBlurSpec(layer.motionBlur, docMotionBlur as never);
-  if (!spec) return 0;
-  const pose = (t: number) => {
-    const e = computeLayerEntranceTransform(layer, Math.max(0, t), true, beatDurationSec);
-    return { xPx: e.dxPx, yPx: e.dyPx, scale: e.scaleMul, rotDeg: e.rotAddDeg };
-  };
-  const shutterSec = (Math.min(360, Math.max(0, spec.shutterAngleDeg ?? 180)) / 360) * (1 / 30);
-  const v = estimateVelocity2D(pose, localTimeSec, Math.max(shutterSec, 0.004));
-  return motionBlurAmountPx(spec, v);
+function stageMotionBlurPlan(layer: StageLayer, doc: MotionDoc, beat: BeatNode, localTimeSec: number, mu: number, audioLevel = 0) {
+  const ratio = aspectRatioValue(doc.format.aspectRatio);
+  const width = ratio >= 1 ? mu * 100 * ratio : mu * 100, height = ratio >= 1 ? mu * 100 : mu * 100 / ratio;
+  return layerMotionBlurPlan({ layer, beat, doc, timeSec: localTimeSec, width, height, entranceAt: (l, t) => computeLayerEntranceTransform(l, t, true, beat.durationSec), audioLevel });
+}
+
+function MotionBlurGhostVisuals({ plan, baseScale, layer, doc, palette, mu, localTimeSec, localProgress, siblings }: { plan: NonNullable<ReturnType<typeof stageMotionBlurPlan>>; baseScale: number; layer: StageLayer; doc: MotionDoc; palette: AccessibleStagePalette; mu: number; localTimeSec: number; localProgress: number; siblings: StageLayer[] }) {
+  if (layer.kind === 'model3d' || layer.kind === 'media' || layer.kind === 'rig_anchor' || !plan.ghosts.length) return null;
+  return <>{plan.ghosts.map((ghost, i) => <div key={`blur-${i}`} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: Math.min(0.22, ghost.weight * 0.18), transform: `translate(${ghost.dxPx / Math.max(0.001, baseScale)}px, ${ghost.dyPx / Math.max(0.001, baseScale)}px) rotate(${ghost.rotDeg}deg) scale(${ghost.scale})`, transformOrigin: 'center' }}><StageLayerVisual layer={layer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={true} isEditing={false} siblings={siblings} /></div>)}</>;
 }
 
 export function StageLayerVisual({
@@ -2387,11 +2385,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     doc.renderMode === '3dTactileClay' ||
     doc.renderMode === 'hybridCinema' ||
     doc.background.family === 'threeWorld' ||
+    effectiveBeatDoc.background.family === 'threeWorld' ||
     doc.background.flatSilhouetteMode ||
     (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
     currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
   const [freeOrbit3d, setFreeOrbit3d] = useState(false);
+  const above3dCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const splitZ = foregroundSplitZ(doc, currentBeat);
+  const above3dActive = hasAbove3dLayers(doc, currentBeat);
 
   const cameraPlaneActive = isMotionActive && !hasVolumetric3D && cameraWantsPlane;
 
@@ -2485,21 +2487,26 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       drag.moved = true;
     }
 
+    const boundsFor = (id: string) => layerAuthoringBounds(currentBeat.layers.find((l) => l.id === id) ?? {}, currentBeat);
+    const dragBounds = boundsFor(drag.layerId);
+    const dragWide = layerAllowsWideBounds(currentBeat.layers.find((l) => l.id === drag.layerId) ?? {}, currentBeat);
     if (drag.mode === 'move') {
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const patches: Record<string, Partial<StageLayer>> = {};
         for (const m of drag.groupMembers) {
+          const b = boundsFor(m.id);
+          const wide = layerAllowsWideBounds(currentBeat.layers.find((l) => l.id === m.id) ?? {}, currentBeat);
           patches[m.id] = {
-            x: Number(clamp(m.startX + dxPct, -15, 115).toFixed(1)),
-            y: Number(clamp(m.startY + dyPct, -15, 115).toFixed(1)),
+            x: Number(clamp(m.startX + dxPct, wide ? b.xMin : -15, wide ? b.xMax : 115).toFixed(1)),
+            y: Number(clamp(m.startY + dyPct, wide ? b.yMin : -15, wide ? b.yMax : 115).toFixed(1)),
           };
         }
         updateLayersLive(drag.beatId, patches);
         return;
       }
 
-      let nextX = clamp(drag.startX + dxPct, -15, 115);
-      let nextY = clamp(drag.startY + dyPct, -15, 115);
+      let nextX = clamp(drag.startX + dxPct, dragWide ? dragBounds.xMin : -15, dragWide ? dragBounds.xMax : 115);
+      let nextY = clamp(drag.startY + dyPct, dragWide ? dragBounds.yMin : -15, dragWide ? dragBounds.yMax : 115);
       const snapX = Math.abs(nextX - 50) < 1.4;
       const snapY = Math.abs(nextY - 50) < 1.4;
       if (snapX) nextX = 50;
@@ -2561,7 +2568,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       const anchorY = drag.startY - sy * (boxH / 2);
       const grabX = drag.startX + sx * (boxW / 2) + dxPct;
       const grabY = drag.startY + sy * (boxH / 2) + dyPct;
-      const targetW = clamp(Math.abs(grabX - anchorX), 2, 120);
+      const targetW = clamp(Math.abs(grabX - anchorX), 2, dragWide ? dragBounds.widthMax : 120);
       const targetH = clamp(Math.abs(grabY - anchorY), 2, 120);
       const ratioX = targetW / Math.max(2, boxW);
       const ratioY = targetH / Math.max(2, boxH);
@@ -2573,7 +2580,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
           return {
             x: Number((anchorX + sx * (targetW / 2)).toFixed(1)),
             y: Number((anchorY + sy * (targetH / 2)).toFixed(1)),
-            widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, 96).toFixed(1)),
+            widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, boundsFor(member.id).widthMax).toFixed(1)),
             heightScale: Number(clamp(member.startHeightScale * ratio, 0.1, 3).toFixed(2)),
             scale: Number(clamp(member.startScale, 0.3, 3.2).toFixed(2)),
           };
@@ -2582,7 +2589,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
         return {
           x: Number((anchorX + sx * (targetW / 2)).toFixed(1)),
           y: Number((anchorY + sy * (targetH / 2)).toFixed(1)),
-          widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, 96).toFixed(1)),
+          widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, boundsFor(member.id).widthMax).toFixed(1)),
           scale: Number(clamp(member.startScale * ratio, 0.3, 3.2).toFixed(2)),
           heightScale: Number(clamp(member.startHeightScale, 0.1, 3).toFixed(2)),
         };
@@ -2602,11 +2609,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       const sign = drag.mode === 'e' ? 1 : -1;
       // 1:1 with the MEASURED box (drop the old 1.8x fudge that made width outrun the pointer).
       const startBoxW = drag.startBoxWidthPct ?? drag.startWidthPct;
-      const targetBoxW = clamp(startBoxW + sign * dxPct * 2, 2, 120);
-      const nextWidth = clamp(drag.startWidthPct * (targetBoxW / Math.max(2, startBoxW)), 0.5, 96);
+      const targetBoxW = clamp(startBoxW + sign * dxPct * 2, 2, dragWide ? dragBounds.widthMax : 120);
+      const nextWidth = clamp(drag.startWidthPct * (targetBoxW / Math.max(2, startBoxW)), 0.5, dragBounds.widthMax);
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const ratio = nextWidth / Math.max(1, drag.startWidthPct); const patches: Record<string, Partial<StageLayer>> = {};
-        for (const member of drag.groupMembers) patches[member.id] = { x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 0.5, 96).toFixed(1)) };
+        for (const member of drag.groupMembers) patches[member.id] = { x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 0.5, boundsFor(member.id).widthMax).toFixed(1)) };
         updateLayersLive(drag.beatId, patches);
       } else updateLayerLive(drag.beatId, drag.layerId, { widthPct: Number(nextWidth.toFixed(1)) });
       return;
@@ -3136,6 +3143,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 width={stageSize.w}
                 height={stageSize.h}
                 freeOrbit={freeOrbit3d}
+                aboveCanvas={above3dCanvasRef}
                 onFrameSample={(frameTimeMs, drawCalls, triangles) => {
                   setGpuMs(frameTimeMs);
                   recordRenderDiagnostic({
@@ -3303,6 +3311,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 ...transitionFrame.containerStyle,
               }}
             >
+              {above3dActive && <canvas ref={above3dCanvasRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: above3dStackZ(splitZ), pointerEvents: 'none' }} />}
               {sortedBeatLayers.map((layer) => {
                 const multiOrderIdx = selectedLayerIds.indexOf(layer.id);
                 const isSelected =
@@ -3341,10 +3350,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                   isMotionActive && layer.motionTarget ? layer.motionTarget.dRotDeg * driftCurve : 0;
 
                 const finalScale = isEditing ? 1 : motionLayer.scale * ent.scaleMul * driftScale;
-const interactiveIsTrue3d = motionLayer.kind === 'model3d' || motionLayer.kind === 'rig_anchor' || (motionLayer.motionKeyframes||[]).some((k) => k.channel === 'rot3dX' || k.channel === 'rot3dY' || k.channel === 'rot3dZ');
-const interactiveRotXDeg = interactiveIsTrue3d ? (motionLayer.rot3dX ?? 0) : 0;
-const interactiveRotYDeg = interactiveIsTrue3d ? (motionLayer.rot3dY ?? 0) : 0;
-const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
+                const blurPlan = isMotionActive ? stageMotionBlurPlan(layer, doc, currentBeat, localSec, mu, resolveAudioLevelForLayer(doc, evalTimeSec, layer)) : undefined;
+const interactiveRotXDeg = motionLayer.rot3dX ?? 0;
+const interactiveRotYDeg = motionLayer.rot3dY ?? 0;
+const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
                 const finalRot = isEditing ? 0 : motionLayer.rotationDeg + driftRot + ent.rotAddDeg;
 
                 // Counter-scale handle sizes so handles stay crisp regardless of layer.scale!
@@ -3366,7 +3375,7 @@ const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                       style={{
                         position: 'absolute',
                         inset: 0,
-                        zIndex: layer.layerRole === 'background' ? 1 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
+                        zIndex: layer.layerRole === 'background' ? 1 : beatLayerStackZ(layer, splitZ),
                         backdropFilter: adjCss,
                         WebkitBackdropFilter: adjCss,
                         opacity: ent.opacity,
@@ -3469,28 +3478,26 @@ const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                             : motionLayer.widthPct
                       }%`,
                       minHeight: layer.layerRole === 'background' && motionLayer.widthPct >= 95 ? '102%' : undefined,
-                      zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
-                      transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(
-                        1
-                      )}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${interactiveRotXDeg.toFixed(1)}deg) rotateY(${interactiveRotYDeg.toFixed(1)}deg) rotateZ(${interactiveRotZDeg.toFixed(1)}deg)`,
+                      zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : beatLayerStackZ(layer, splitZ),
+                      transform: `${interactiveRotXDeg || interactiveRotYDeg || interactiveRotZDeg || motionLayer.zDepth ? `perspective(${motionLayer.perspectivePx ?? 960}px) ` : ''}translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${interactiveRotXDeg.toFixed(1)}deg) rotateY(${interactiveRotYDeg.toFixed(1)}deg) rotateZ(${interactiveRotZDeg.toFixed(1)}deg)`,
                       perspective: (motionLayer.perspectivePx ?? 960) + 'px',
-                      ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${motionLayer.glassmorphic?.cornerRadius ?? 0}px` } : {}),
+                      ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
                       opacity: ent.opacity,
-                      filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx, resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+                      filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
                       backdropFilter: motionLayer.glassmorphic?.enabled
                         ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
                         : cssBackdropFilter(motionLayer.backdropBlurPx),
                       WebkitBackdropFilter: motionLayer.glassmorphic?.enabled
                         ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
                         : cssBackdropFilter(motionLayer.backdropBlurPx),
-                      borderRadius: '6px',
+                      borderRadius: motionLayer.clipContent ? `${layerCornerRadius(motionLayer)}px` : '6px',
                       ...(motionLayer.glassmorphic?.enabled
                         ? {
                             background: palette.isDarkStage
                               ? `rgba(255,255,255,${(motionLayer.glassmorphic.tintOpacity * 0.55).toFixed(2)})`
                               : `rgba(255,255,255,${motionLayer.glassmorphic.tintOpacity.toFixed(2)})`,
                             border: `1px solid rgba(255,255,255,${motionLayer.glassmorphic.borderOpacity.toFixed(2)})`,
-                            borderRadius: `${motionLayer.glassmorphic.cornerRadius}px`,
+                            borderRadius: `${layerCornerRadius(motionLayer)}px`,
                             boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.58), inset 0 -1px 0 rgba(147,197,253,0.22), 0 12px 32px rgba(15,23,42,0.14)',
                           }
                         : {}),
@@ -3507,6 +3514,7 @@ const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                       pointerEvents: isOrbitMode || isGlobalOverlayLayerId(layer.id) ? 'none' : 'auto',
                     }}
                   >
+                    {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={effectiveBeatDoc} palette={palette} mu={mu} localTimeSec={localSec} localProgress={localProgress} siblings={currentBeat.layers} />}
                     <StageLayerVisual
                       layer={motionLayer}
                       doc={effectiveBeatDoc}

@@ -1,3 +1,8 @@
+import { layerMotionBlurPlan } from '../stage/layerMotionBlur';
+import { layerProjectionActive, warpProjectedCanvas } from '../stage/layerProjection';
+import { layerCornerRadius, layerMaskMode, maskLuminance } from '../stage/layerClip';
+import { parseVectorViewBox, transformVectorPath } from '../vector/pathEditing';
+import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, type RenderPlanePass } from '../stage/three/renderPlanes3d';
 import JSZip from 'jszip';
 import { computeParticles2D } from '../stage/particle2dEngine';
 import { paintVectorCanvas, vectorPathLength } from '../vector/vectorRendering';
@@ -36,9 +41,6 @@ import {
   monotoneSpline,
   posterizeTime,
   springEval,
-  motionBlurAmountPx,
-  resolveMotionBlurSpec,
-  estimateVelocity2D,
 } from '../stage/physics';
 import {
   ensureMinContrast,
@@ -89,7 +91,7 @@ import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploa
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
-import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
+import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, resolveReflectionEnv, resolveSilhouetteState, type ReflectionEnvPreset } from '../stage/three/materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
@@ -359,6 +361,7 @@ export class OffscreenThreeExportRig {
   private rimLight: THREE.DirectionalLight | null = null;
   private fillLight: THREE.HemisphereLight | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
+  private lastReflectionEnv: ReflectionEnvPreset = 'studio';
   private splatMod: SplatModule | null = null;
   private layerCache = new Map<string, { sig: string; group: THREE.Group }>();
 
@@ -475,6 +478,7 @@ export class OffscreenThreeExportRig {
     camYawDeg: number;
     camRollDeg: number;
     camZoom: number;
+    plane?: RenderPlanePass;
   }): HTMLCanvasElement | null {
     if (
       !this.renderer ||
@@ -503,7 +507,9 @@ export class OffscreenThreeExportRig {
       camYawDeg,
       camRollDeg,
       camZoom,
+      plane = 'all',
     } = params;
+    const splitZ = foregroundSplitZ(doc, beat);
 
     const aspect = this.fgCamera.aspect;
     const fov = 38 / Math.max(0.65, camZoom);
@@ -526,6 +532,14 @@ export class OffscreenThreeExportRig {
     this.bgCamera.position.set(pose.backgroundPosition[0], pose.backgroundPosition[1], pose.backgroundPosition[2]);
     this.bgCamera.lookAt(0, 0, -2.5);
 
+    const reflectionEnv = resolveReflectionEnv(doc.background.envPreset, doc.background.reflectionEnv);
+    if (this.lastReflectionEnv !== reflectionEnv) {
+      this.envRT?.dispose(); this.envRT = null;
+      if (reflectionEnv !== 'none') { const pmrem = new THREE.PMREMGenerator(this.renderer); pmrem.compileEquirectangularShader(); this.envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(reflectionEnv)); pmrem.dispose(); }
+      this.fgScene.environment = this.envRT?.texture ?? null; this.bgScene.environment = this.envRT?.texture ?? null; this.lastReflectionEnv = reflectionEnv;
+    }
+    this.fgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
+    this.bgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
     const lighting = resolveLightingRig(doc.background.lightingRig);
     this.fillLight.intensity = lighting.fillIntensity;
     this.keyLight.intensity = lighting.keyIntensity;
@@ -543,7 +557,8 @@ export class OffscreenThreeExportRig {
       doc.background.silhouetteFlashAtPct ?? 0,
       localProgress
     );
-    if (silState === 'flashNegative') {
+    if (plane === 'above2d') this.renderer.setClearColor('#000000', 0);
+    else if (silState === 'flashNegative') {
       this.renderer.setClearColor('#FFFFFF', 0.94);
     } else if (silState === 'flatSilhouette') {
       this.renderer.setClearColor('#05060A', 0.92);
@@ -552,8 +567,8 @@ export class OffscreenThreeExportRig {
     }
 
     // Same rule as Stage: the background pass runs for a 3D world family or a splat background.
-    const worldOn = doc.background.family === 'threeWorld' && silState === 'normal';
-    const splatOn = Boolean(doc.background.splatBackground) && silState === 'normal';
+    const worldOn = plane !== 'above2d' && doc.background.family === 'threeWorld' && silState === 'normal';
+    const splatOn = plane !== 'above2d' && Boolean(doc.background.splatBackground) && silState === 'normal';
     if (this.splatBgGroup) this.splatBgGroup.visible = splatOn;
     if (worldOn) {
       this.worldBgGroup.visible = true;
@@ -569,16 +584,17 @@ export class OffscreenThreeExportRig {
 
     const activeIds = new Set<string>();
     const model3dLayers = beat.layers.filter((l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl)));
+    const passModels = model3dLayers.filter((l) => layerIn3dPass(l, plane, splitZ));
     // Phase 8: procedural rig instances render through the same builder as Stage.
-    const rigLayers = beat.layers.filter(isRig3dLayer);
+    const rigLayers = plane === 'above2d' ? [] : beat.layers.filter(isRig3dLayer);
     for (const layer of rigLayers) activeIds.add(layer.id);
     const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * ORBIT_RADIUS;
     const frustumHalfW = frustumHalfH * aspect;
 
     const floorMode = resolveEffectiveFloorMode(doc.background);
     this.shadowFloor.visible =
-      floorMode !== 'none' &&
-      [...model3dLayers, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
+      plane !== 'above2d' && floorMode !== 'none' &&
+      [...passModels, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
       silState === 'normal';
     (this.shadowFloor.material as THREE.ShadowMaterial).opacity =
       floorMode === 'reflectiveStudio' ? (palette.isDarkStage ? 0.22 : 0.18) : palette.isDarkStage ? 0.16 : 0.13;
@@ -586,7 +602,7 @@ export class OffscreenThreeExportRig {
     let sumShadowX = 0;
     let shadowCount = 0;
 
-    for (const rawLayer of model3dLayers) {
+    for (const rawLayer of passModels) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       activeIds.add(layer.id);
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
@@ -710,6 +726,7 @@ export class OffscreenThreeExportRig {
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
+      applyEnvironmentToGroup(entry.group, layer.envPreset ?? (layer.envIntensity !== undefined || doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined), layer.envIntensity ?? doc.background.envIntensity);
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
@@ -741,6 +758,7 @@ export class OffscreenThreeExportRig {
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect);
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
+      applyEnvironmentToGroup(entry.group, doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined, doc.background.envIntensity);
       poseRigGroup3d(entry.group, colored, layer, localSec);
       if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
@@ -758,9 +776,8 @@ export class OffscreenThreeExportRig {
 
     for (const [id, entry] of this.layerCache.entries()) {
       if (!activeIds.has(id)) {
-        this.layersGroup.remove(entry.group);
-        disposeObject3dResources(entry.group);
-        this.layerCache.delete(id);
+        if (plane !== 'all' && (model3dLayers.some((l) => l.id === id) || beat.layers.some((l) => l.id === id && isRig3dLayer(l)))) entry.group.visible = false;
+        else { this.layersGroup.remove(entry.group); disposeObject3dResources(entry.group); this.layerCache.delete(id); }
       }
     }
 
@@ -2907,9 +2924,9 @@ export function renderMotionDocSubframeToCtx(params: {
     effectiveBeatDoc.background.family === 'threeWorld' ||
     currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
-  const renderedThreeCanvas =
-    hasVolumetric3D && threeRig
-      ? threeRig.renderPass({
+  const splitZ = foregroundSplitZ(effectiveBeatDoc, currentBeat);
+  const above3d = hasAbove3dLayers(effectiveBeatDoc, currentBeat);
+  const threeParams = {
           doc: effectiveBeatDoc,
           beat: currentBeat,
           palette,
@@ -2920,8 +2937,8 @@ export function renderMotionDocSubframeToCtx(params: {
           camYawDeg: camYaw,
           camRollDeg: camRoll,
           camZoom: camZoom * (38 / focalVerticalFovDeg(currentBeat.camera.focalLengthMm)) * camMoveFrame.scaleMul,
-        })
-      : null;
+        };
+  const renderedThreeCanvas = hasVolumetric3D && threeRig ? threeRig.renderPass({ ...threeParams, plane: above3d ? 'behind2d' : 'all' }) : null;
 
   // 3. Foreground 2D Layer Pass Renderer (reused across globals, outgoing/incoming transition beats, and morphId)
   // Phase 6 (C2a): adjustment-grade + track-matte composites. Both isolate to
@@ -3021,7 +3038,9 @@ export function renderMotionDocSubframeToCtx(params: {
     passLocalProgress: number,
     passLayers: StageLayer[],
     alreadyEvaluated = false,
-    target: CanvasRenderingContext2D | null = null
+    target: CanvasRenderingContext2D | null = null,
+    skipProjection = false,
+    skipMotionBlur = false
   ): void => {
     // Phase 6 (C2a): per-layer paint targets `dst` so matte content/source can
     // be isolated to pooled offscreen canvases; the main pass uses the frame ctx.
@@ -3115,6 +3134,37 @@ export function renderMotionDocSubframeToCtx(params: {
       const decoBw = intrinsic ? Math.max(1, intrinsic.widthPx) : bw;
       const decoBh = intrinsic ? Math.max(1, intrinsic.heightPx) : bh;
 
+      const blurPlan = !target && !skipMotionBlur && !alreadyEvaluated ? layerMotionBlurPlan({ layer: rawLayer, beat: passBeat, doc: passDoc, timeSec: passLocalSec, width, height, entranceAt: (l, t) => computeLayerEntranceTransform(l, t, true, passBeat.durationSec), audioLevel: resolveAudioLevelForLayer(doc, evalTimeSec, rawLayer) }) : undefined;
+      const hasGhosts = Boolean(blurPlan?.ghosts.length && effectiveLayer.kind !== 'model3d' && effectiveLayer.kind !== 'media' && effectiveLayer.kind !== 'rig_anchor');
+      const projection = !skipProjection && effectiveLayer.kind !== 'model3d' && layerProjectionActive(effectiveLayer);
+      if (!target && !effectiveLayer.trackMatte && (projection || hasGhosts)) {
+        const projected = getPooledCanvas('layer-projection', width, height);
+        const projectedCtx = projected?.getContext('2d');
+        if (projected && projectedCtx) {
+          resetScratchTarget(projectedCtx);
+          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, [rawLayer], alreadyEvaluated, projectedCtx, true, true);
+          let source = projected;
+          if (hasGhosts && blurPlan) {
+            const composite = getPooledCanvas('layer-motion-blur', width, height); const compositeCtx = composite?.getContext('2d');
+            if (composite && compositeCtx) {
+              resetScratchTarget(compositeCtx); compositeCtx.drawImage(projected, 0, 0);
+              for (const ghost of blurPlan.ghosts) { compositeCtx.save(); compositeCtx.globalAlpha = Math.min(0.22, ghost.weight * 0.18); compositeCtx.translate(cx + ghost.dxPx, cy + ghost.dyPx); compositeCtx.rotate(ghost.rotDeg * Math.PI / 180); compositeCtx.scale(ghost.scale, ghost.scale); compositeCtx.translate(-cx, -cy); compositeCtx.drawImage(projected, 0, 0); compositeCtx.restore(); }
+              source = composite;
+            }
+          }
+          const pad = Math.max(16, (effectiveLayer.blurPx + (resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent)?.blur ?? 0)) * (mu / 3.8));
+          const x = Math.max(0, Math.floor(cx - bw / 2 - pad)), y = Math.max(0, Math.floor(cy - bh / 2 - pad));
+          const right = Math.min(width, Math.ceil(cx + bw / 2 + pad)), bottom = Math.min(height, Math.ceil(cy + bh / 2 + pad));
+          if (right > x && bottom > y) {
+            dst.save(); dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
+            if (projection) warpProjectedCanvas(dst, source, { x, y, width: right - x, height: bottom - y }, { x: cx, y: cy }, effectiveLayer);
+            else dst.drawImage(source, 0, 0);
+            dst.restore();
+          }
+          continue;
+        }
+      }
+
       dst.save();
       dst.globalAlpha *= clamp(ent.opacity, 0, 1);
       const effectScale = mu / 3.8;
@@ -3125,20 +3175,10 @@ export function renderMotionDocSubframeToCtx(params: {
         paintBackdropBlurRegion(dst, cx, cy, bw * finalScale, bh * finalScale, effectiveBackdropBlur * effectScale);
       }
       // Phase 2a: velocity motion blur — same sampler math + value as Stage.
-      const motionBlurSpec = alreadyEvaluated ? undefined : resolveMotionBlurSpec(effectiveLayer.motionBlur, doc.motionBlur);
-      let motionBlurPx = 0;
-      if (motionBlurSpec && !alreadyEvaluated) {
-        const poseAt = (tt: number) => {
-          const ee = computeLayerEntranceTransform(effectiveLayer, Math.max(0, tt), true, passBeat.durationSec);
-          return { xPx: ee.dxPx * (mu / 3.4), yPx: ee.dyPx * (mu / 3.4), scale: ee.scaleMul, rotDeg: ee.rotAddDeg };
-        };
-        const shutterSec = (Math.min(360, Math.max(0, motionBlurSpec.shutterAngleDeg ?? 180)) / 360) * (1 / 30);
-        const vel = estimateVelocity2D(poseAt, passLocalSec, Math.max(shutterSec, 0.004));
-        motionBlurPx = motionBlurAmountPx(motionBlurSpec, vel) / Math.max(effectScale, 0.001);
-      }
-      const totalBlurPx = ent.blurPx + effectiveLayer.blurPx + motionBlurPx;
+      const motionBlurPx = skipMotionBlur ? 0 : (blurPlan?.amountPx ?? 0);
+      const totalBlurPx = (ent.blurPx + effectiveLayer.blurPx) * effectScale + motionBlurPx;
       if (totalBlurPx > 0.35 && typeof dst.filter === 'string') {
-        dst.filter = `blur(${(totalBlurPx * effectScale).toFixed(1)}px)`;
+        dst.filter = `blur(${totalBlurPx.toFixed(1)}px)`;
       }
       dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
       const layerShadow = resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent);
@@ -3150,7 +3190,7 @@ export function renderMotionDocSubframeToCtx(params: {
       }
       dst.translate(cx, cy);
       // Phase 2b 2.5D tilt approximating CSS rotateX/Y/Z (orthographic foreshortening + shear)
-      if (typeof dst.transform === 'function' && ((effectiveLayer.rot3dX ?? 0) !== 0 || (effectiveLayer.rot3dY ?? 0) !== 0 || (effectiveLayer.rot3dZ ?? 0) !== 0 || (effectiveLayer.zDepth ?? effectiveLayer.z ?? 0) !== 0)) {
+      if (!skipProjection && typeof dst.transform === 'function' && ((effectiveLayer.rot3dX ?? 0) !== 0 || (effectiveLayer.rot3dY ?? 0) !== 0 || (effectiveLayer.rot3dZ ?? 0) !== 0 || (effectiveLayer.zDepth ?? effectiveLayer.z ?? 0) !== 0)) {
         const rx = ((effectiveLayer.rot3dX ?? 0) * Math.PI) / 180;
         const ry = ((effectiveLayer.rot3dY ?? 0) * Math.PI) / 180;
         const rz = ((effectiveLayer.rot3dZ ?? 0) * Math.PI) / 180;
@@ -3165,9 +3205,18 @@ export function renderMotionDocSubframeToCtx(params: {
         );
       }
       if (effectiveLayer.clipContent) {
-        dst.beginPath();
-        drawRoundedRect(dst, -bw / 2, -bh / 2, bw, bh, Math.min(bw / 2, bh / 2, effectiveLayer.glassmorphic?.cornerRadius ?? 0));
-        dst.clip();
+        const clipH = intrinsic ? Math.max(1, intrinsic.heightPx) : bh;
+        const radius = Math.min(bw / 2, clipH / 2, layerCornerRadius(effectiveLayer));
+        dst.beginPath(); drawRoundedRect(dst, -bw / 2, -clipH / 2, bw, clipH, radius); dst.clip();
+        if (effectiveLayer.vectorClipPathData) {
+          const vb = parseVectorViewBox(effectiveLayer.vectorViewBox);
+          const sx = bw / vb.width, sy = clipH / vb.height;
+          const pathData = transformVectorPath(effectiveLayer.vectorClipPathData, [sx, 0, 0, sy, -bw / 2 - vb.minX * sx, -clipH / 2 - vb.minY * sy]);
+          const mode = layerMaskMode(effectiveLayer);
+          const outer = `M ${-bw / 2} ${-clipH / 2} H ${bw / 2} V ${clipH / 2} H ${-bw / 2} Z `;
+          if (typeof Path2D !== 'undefined') dst.clip(new Path2D(mode === 'inverted' ? outer + pathData : pathData), mode === 'inverted' ? 'evenodd' : effectiveLayer.vectorFillRule);
+          if (mode === 'alpha' || mode === 'luminance') dst.globalAlpha *= (effectiveLayer.vectorMaskOpacity ?? 1) * (effectiveLayer.vectorMaskPaint?.opacity ?? 1) * (mode === 'luminance' ? maskLuminance(effectiveLayer.vectorMaskPaint?.color ?? '#FFFFFF') : 1);
+        }
       }
       if (Math.abs(finalRotDeg) > 0.05) {
         dst.rotate((finalRotDeg * Math.PI) / 180);
@@ -4122,6 +4171,11 @@ export function renderMotionDocSubframeToCtx(params: {
   if (renderedThreeCanvas) {
     ctx.drawImage(renderedThreeCanvas, 0, 0, width, height);
   }
+  const paintAbove3d = (): void => {
+    if (!above3d || !threeRig) return;
+    const canvas = threeRig.renderPass({ ...threeParams, plane: 'above2d' });
+    if (canvas) ctx.drawImage(canvas, 0, 0, width, height);
+  };
 
   // 2.5D Camera & Depth-of-Field Foreground Wrapper
   ctx.save();
@@ -4157,7 +4211,8 @@ export function renderMotionDocSubframeToCtx(params: {
       .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
     ctx.save();
     applyTransitionContainerToCtx(ctx, dualComp.outgoingParams, width, height, mu);
-    drawStageLayersPass(dualComp.outgoingBeat, outDoc, outPalette, dualComp.outgoingLocalSec, 1, outLayers);
+    if (splitZ === undefined) drawStageLayersPass(dualComp.outgoingBeat, outDoc, outPalette, dualComp.outgoingLocalSec, 1, outLayers);
+    else { drawStageLayersPass(dualComp.outgoingBeat, outDoc, outPalette, dualComp.outgoingLocalSec, 1, outLayers.filter((l) => l.z <= splitZ)); paintAbove3d(); drawStageLayersPass(dualComp.outgoingBeat, outDoc, outPalette, dualComp.outgoingLocalSec, 1, outLayers.filter((l) => l.z > splitZ)); }
     ctx.restore();
   }
 
@@ -4167,7 +4222,8 @@ export function renderMotionDocSubframeToCtx(params: {
     .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
   ctx.save();
   applyTransitionContainerToCtx(ctx, dualComp.incomingParams, width, height, mu);
-  drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers);
+  if (splitZ === undefined) drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers);
+  else { drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers.filter((l) => l.z <= splitZ)); if (!dualComp.outgoingBeat || !dualComp.outgoingParams || dualComp.outgoingParams.opacity <= 0.005) paintAbove3d(); drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers.filter((l) => l.z > splitZ)); }
   ctx.restore();
 
   // Matched `morphId` Cross-Beat Layers
@@ -4204,6 +4260,7 @@ export function renderMotionDocSubframeToCtx(params: {
   }
 
   ctx.restore();
+  if (splitZ === undefined) paintAbove3d();
 
   // Persistent Above-Beat Global Overlays (outside beat transitions & 2.5D camera)
   if (globalOverlays.above.length > 0) {
@@ -4417,7 +4474,7 @@ export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string
   const requiredImages = relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.kind === 'logo' && layer.logoDataUrl).map((layer) => layer.logoDataUrl!);
   if (doc.background.family === 'photo' && doc.brandKit.customBgPhotoDataUrl) requiredImages.push(doc.brandKit.customBgPhotoDataUrl);
   if (requiredImages.some((url) => !images.has(url))) throw new Error('An uploaded image is unavailable; an incomplete snapshot was not sent.');
-  const needs3D = doc.background.family === 'threeWorld' || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')));
+  const needs3D = doc.background.family === 'threeWorld' || relevant.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.family === 'threeWorld') || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')));
   const rig = needs3D ? new OffscreenThreeExportRig(width, height) : null;
   if (rig && !rig.available) { rig.dispose(); throw new Error('This browser cannot render the requested 3D snapshot. Structured facts are still available.'); }
   try {
@@ -4717,6 +4774,7 @@ export async function exportStudioDeliverable(
       doc.renderMode === '3dTactileClay' ||
       doc.renderMode === 'hybridCinema' ||
       doc.background.family === 'threeWorld' ||
+      doc.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.family === 'threeWorld') ||
       doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d')));
 
     const threeRig =

@@ -1,7 +1,8 @@
 import { z } from 'zod/v3';
-import { isSafeVectorColor, vectorPathError } from '../vector/pathValidation';
+import { isSafeVectorColor, vectorPathError, geometryPathError } from '../vector/pathValidation';
 import { estimateLayoutHeightPct, layoutItemsInBox, type LayoutOptions } from './layoutContainers';
 import { expandComponentInstances } from './componentInstances';
+import { layerAllowsWideBounds, LAYER_CONTENT_WIDTH_MAX, LAYER_WIDE_WIDTH_MAX } from './layerBounds';
 
 /* ==========================================================================
    1. Aspect Ratios, Resolutions & Frame Rates (Even-Pixel H.264 Matrix)
@@ -139,6 +140,27 @@ export const backgroundPresetSchema = z.enum([
   'aiGeneratedPhoto',
 ]);
 export type BackgroundPreset = z.infer<typeof backgroundPresetSchema>;
+
+/** Solid is a flat ground even when a legacy document retained another family's preset. */
+export function isSolidBackground(background: { family?: BackgroundFamily; preset?: BackgroundPreset }): boolean {
+  return background.family === 'solid' || background.preset === 'solidColor';
+}
+
+export function effectiveBackgroundPreset(background: { family: BackgroundFamily; preset: BackgroundPreset }): BackgroundPreset {
+  return isSolidBackground(background) ? 'solidColor' : background.preset;
+}
+
+/** Keep explicit family/preset precedence; a color-only patch is shorthand for solid. */
+export function normalizeSolidGroundInput(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const bg = value as Record<string, unknown>;
+  const hasFamily = typeof bg.family === 'string';
+  const hasPreset = typeof bg.preset === 'string';
+  if (bg.family === 'solid' && !hasPreset) return { ...bg, preset: 'solidColor' };
+  if (bg.preset === 'solidColor' && !hasFamily) return { ...bg, family: 'solid' };
+  if (typeof bg.customBgColor === 'string' && !hasFamily && !hasPreset) return { ...bg, family: 'solid', preset: 'solidColor' };
+  return value;
+}
 
 export const stageMoodSchema = z.enum([
   'warmPaper',
@@ -290,9 +312,11 @@ export const material3dPresetSchema = z.enum([
 export type Material3DPreset = z.infer<typeof material3dPresetSchema>;
 
 export const primitive3dShapeSchema = z.enum([
-  'roundedCube', 'sphere', 'cylinder', 'coin', 'torus', 'capsule', 'plane', 'phone',
+  'roundedCube', 'sphere', 'cylinder', 'coin', 'torus', 'torusKnot', 'capsule', 'plane', 'phone',
 ]);
 export type Primitive3DShape = z.infer<typeof primitive3dShapeSchema>;
+export const envPresetSchema = z.enum(['studioSoftbox', 'highContrastChrome', 'warmEditorial', 'darkNeon']);
+export type EnvPreset = z.infer<typeof envPresetSchema>;
 
 export const primitive3dFaceSchema = z.enum(['front', 'back', 'left', 'right', 'top', 'bottom']);
 export const primitive3dIconSlugSchema = z.enum([
@@ -351,7 +375,7 @@ export const rigPartSchema = z.object({
   extrudeDepth: z.number().min(0.02).max(2).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
-  tubeRadius: z.number().min(0.005).max(0.3).optional(),
+  tubeRadius: z.number().min(0.005).max(0.5).optional(),
   colorSlot: z.enum(['body', 'belly', 'accent', 'ink', 'paper', 'metal']).default('body'),
   offsetX: z.number().min(-100).max(100).default(0),
   offsetY: z.number().min(-100).max(100).default(0),
@@ -558,13 +582,15 @@ export const beatStaggerModeSchema = z.enum([
 ]);
 export type BeatStaggerMode = z.infer<typeof beatStaggerModeSchema>;
 
-export const beatBackgroundOverrideSchema = z.object({
+export const beatBackgroundOverrideSchema = z.preprocess(normalizeSolidGroundInput, z.object({
   enabled: z.boolean().default(false),
   stageMood: stageMoodSchema.default('obsidianInk'),
   family: backgroundFamilySchema.default('shader'),
   preset: backgroundPresetSchema.default('volumetricGodRays'),
   customBgColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
-});
+  envPreset: envPresetSchema.optional(),
+  envIntensity: z.number().min(0).max(2).optional(),
+}));
 export type BeatBackgroundOverride = z.infer<typeof beatBackgroundOverrideSchema>;
 
 export const layerLoopMotionSchema = z.enum([
@@ -629,6 +655,7 @@ export type MaterialGraphSpec = z.infer<typeof materialGraphSchema>;
 export type MaterialGraphRate = 'half' | 'beat' | 'bar';
 
 const vectorPathDataSchema = z.string().max(24000).refine((value) => !vectorPathError(value), 'Invalid or over-budget SVG path.');
+const geometryPathDataSchema = z.string().max(24000).refine((value) => !geometryPathError(value), 'Invalid or unsafe geometry SVG path.');
 export const vectorGradientStopSchema = z.object({
   offset: z.number().min(0).max(1),
   color: vectorColorSchema,
@@ -775,7 +802,7 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 /* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
-export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx']);
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
 export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold', 'expoOut', 'expoInOut', 'quintOut', 'quintInOut']);
@@ -996,14 +1023,16 @@ export const group3dPartSchema = z.object({
   templateId: z.string().min(1).max(60).optional(),
   parentPartId: z.string().min(1).max(60).optional(),
   attachToDeformedParent: z.boolean().optional(),
-  kind: z.enum(['Primitive3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Pivot3D']).optional(),
+  kind: z.enum(['Primitive3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Pivot3D']).optional(),
   pivot: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
   position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).optional(),
   rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
   scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).optional(),
   primitiveShape: primitive3dShapeSchema.optional(),
+  knotP: z.number().int().min(1).max(12).optional(),
+  knotQ: z.number().int().min(1).max(12).optional(),
   bevelRadius: z.number().min(0).max(0.6).optional(),
-  geometryPathData: vectorPathDataSchema.optional(),
+  geometryPathData: geometryPathDataSchema.optional(),
   extrudeDepth: z.number().min(0).max(2).optional(),
   bevelSize: z.number().min(0).max(0.4).optional(),
   bevelThickness: z.number().min(0).max(0.4).optional(),
@@ -1011,9 +1040,16 @@ export const group3dPartSchema = z.object({
   subdivisions: z.number().int().min(0).max(4).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
-  tubeRadius: z.number().min(0.005).max(0.3).optional(),
+  tubeRadius: z.number().min(0.005).max(0.5).optional(),
   tubeTaper: z.number().min(0).max(1).optional(),
   geometrySegments: z.number().int().min(8).max(96).optional(),
+  pointWeight: z.number().min(0).max(1).optional(),
+  text3dString: z.string().max(48).optional(),
+  text3dFontFamily: z.string().max(120).optional(),
+  text3dFontSize: z.number().min(16).max(400).optional(),
+  text3dFontWeight: z.number().min(100).max(900).optional(),
+  text3dLetterSpacingEm: z.number().min(-0.2).max(0.5).optional(),
+  text3dFontStyle: z.enum(['normal', 'italic']).optional(),
   csgOperation: z.enum(['union', 'subtract', 'intersect']).optional(),
   csgBaseShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).optional(),
   csgToolShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).optional(),
@@ -1112,7 +1148,8 @@ export const stageLayerSchema = z.object({
   x: z.number().min(-500).max(600).default(50),
   y: z.number().min(-500).max(600).default(50),
   z: z.number().min(-240).max(240).default(0),
-  widthPct: z.number().min(0.5).max(500).default(82),
+  renderPlane: z.enum(['behind2d', 'above2d']).optional(),
+  widthPct: z.number().min(0.5).max(LAYER_WIDE_WIDTH_MAX).default(82),
   heightScale: z.number().min(0.1).max(3.0).default(1),
   scale: z.number().min(0.25).max(3.5).default(1),
   rotationDeg: z.number().min(-180).max(180).default(0),
@@ -1167,9 +1204,13 @@ export const stageLayerSchema = z.object({
     .object({
       dxPct: z.number().default(0),
       dyPct: z.number().default(0),
+      dx: z.number().optional(),
+      dy: z.number().optional(),
       dScale: z.number().default(0),
       dRotDeg: z.number().default(0),
+      dRot: z.number().optional(),
     })
+    .transform((value) => ({ ...value, dxPct: value.dx ?? value.dxPct, dyPct: value.dy ?? value.dyPct, dRotDeg: value.dRot ?? value.dRotDeg }))
     .optional(),
   // Phase 5 explicit motion authoring: persisted, validated, seek-deterministic.
   motionKeyframes: z
@@ -1180,6 +1221,7 @@ export const stageLayerSchema = z.object({
   parentLayerId: z.string().min(1).max(120).optional(),
   // Phase 2b frame-container controls (composited in Stage & Export):
   clipContent: z.boolean().default(false),
+  cornerRadiusPx: z.number().min(0).max(256).optional(),
   scrollX: z.number().min(-10000).max(10000).default(0),
   scrollY: z.number().min(-10000).max(10000).default(0),
   stickyEdge: z.enum(['none', 'top', 'left']).default('none'),
@@ -1514,6 +1556,10 @@ export const stageLayerSchema = z.object({
   shadowSoftness3d: z.number().min(1).max(12).optional(),
   glbDataUrl: z.string().optional(),
   primitiveShape: primitive3dShapeSchema.default('roundedCube'),
+  knotP: z.number().int().min(1).max(12).default(2),
+  knotQ: z.number().int().min(1).max(12).default(3),
+  envPreset: envPresetSchema.optional(),
+  envIntensity: z.number().min(0).max(2).optional(),
   primitiveColor: hexColorSchema.default(DEFAULT_PRIMITIVE_3D_COLOR),
   bevelRadius: z.number().min(0).max(0.6).default(0.14),
   emissiveColor: hexColorSchema.default('#000000'),
@@ -1536,10 +1582,11 @@ export const stageLayerSchema = z.object({
   particleShape3d: z.enum(['cube', 'sphere', 'coin', 'dot']).default('cube'),
   particleSize: z.number().min(0.004).max(0.15).default(0.025),
   particlePalette: z.array(hexColorSchema).min(1).max(8).default([...DEFAULT_VOXEL_PARTICLE_PALETTE]),
-  swarmSource: z.enum(['primitive', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Group3D', 'earthContinents']).default('primitive'),
+  swarmSource: z.enum(['primitive', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Group3D', 'earthContinents']).default('primitive'),
   pointSamplingMode: z.enum(['auto', 'lattice', 'poisson', 'random']).default('auto'),
   pointOpacity: z.number().min(0).max(1).default(1),
   pointFresnelBoost: z.number().min(0).max(2).default(0.35),
+  edgeEmphasis: z.number().min(0).max(1).default(0),
   earthSilhouetteDots: z.boolean().default(false),
   colorGradient: swarmColorGradientSchema.optional(),
   depthFade: z.number().min(0).max(1).default(0),
@@ -1556,7 +1603,7 @@ export const stageLayerSchema = z.object({
   })).min(2).max(8).optional(),
   splinePath3dDurationSec: z.number().min(0.5).max(30).default(4),
   // Parametric geometry inputs (only the ones matching `assembly3d` are read).
-  geometryPathData: vectorPathDataSchema.optional(),
+  geometryPathData: geometryPathDataSchema.optional(),
   extrudeDepth: z.number().min(0).max(2).default(0.25),
   bevelSize: z.number().min(0).max(0.4).optional(),
   bevelThickness: z.number().min(0).max(0.4).optional(),
@@ -1564,7 +1611,7 @@ export const stageLayerSchema = z.object({
   subdivisions: z.number().int().min(0).max(4).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
-  tubeRadius: z.number().min(0.005).max(0.3).default(0.06),
+  tubeRadius: z.number().min(0.005).max(0.5).default(0.06),
   tubeTaper: z.number().min(0).max(1).default(0),
   // World engine H: layers in the same beat with the same frameId share one centre and scale (tentacles around a bell).
   frameId: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/).optional(),
@@ -1860,6 +1907,7 @@ export const beatNodeObjectSchema = z.object({
   durationBeats: z.number().min(0.25).max(128).optional(),
   // Freeform spatial layers (primary M2+ representation)
   layers: z.array(stageLayerSchema).default([]),
+  foregroundSplitZ: z.number().min(-240).max(240).optional(),
   // Blueprint R3: component instances, expanded into layers by normalizeMotionDoc.
   componentInstances: z.array(componentInstanceSchema).max(24).optional(),
   // Editor-only beat name; never rendered as Stage content.
@@ -1916,10 +1964,9 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
   // Phase 2b unbounded world: legacy bounds (-30..130 / widthPct<=96) still
   // apply to ordinary content layers; background/decoration layers and any
   // layer inside a camera2dPath-panned beat may use the wide world.
-  const worldBeat = (beat.camera?.camera2dPath?.length ?? 0) >= 2;
   for (const layer of beat.layers) {
-    const wideOk = worldBeat || layer.layerRole === 'background' || layer.layerRole === 'decoration';
-    if (!wideOk && (layer.x < -30 || layer.x > 130 || layer.y < -30 || layer.y > 130 || layer.widthPct > 96)) {
+    const wideOk = layerAllowsWideBounds(layer, beat);
+    if (!wideOk && (layer.x < -30 || layer.x > 130 || layer.y < -30 || layer.y > 130 || layer.widthPct > LAYER_CONTENT_WIDTH_MAX)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id], message: `Layer ${layer.id} exceeds legacy stage bounds; mark it background/decoration or use a camera2dPath beat for unbounded world placement.` });
     }
   }
@@ -1939,7 +1986,8 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
       if (!layer.tubePoints) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'tubePoints'], message: 'Tube3D needs tubePoints control points.' });
       else layer.tubePoints.forEach((point, i) => {
         const prev = layer.tubePoints![i - 1];
-        if (prev && Math.hypot(point.x - prev.x, point.y - prev.y, point.z - prev.z) < 1e-3) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'tubePoints', i], message: 'Tube3D control points must be distinct from their neighbours.' });
+        const isClosure = i === layer.tubePoints!.length - 1 && layer.tubePoints!.length >= 4 && point.x === layer.tubePoints![0].x && point.y === layer.tubePoints![0].y && point.z === layer.tubePoints![0].z;
+        if (prev && !isClosure && Math.hypot(point.x - prev.x, point.y - prev.y, point.z - prev.z) < 1e-3) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'tubePoints', i], message: 'Tube3D control points must be distinct from their neighbours.' });
       });
     }
     // Blueprint Pillar 2 / R1: a layout child must name an existing container in the same beat. Cycles,
@@ -2099,6 +2147,7 @@ export const motionDocSchema = z.object({
   thingDefinitions: z.array(thingDefinitionSchema).max(32).default([]),
   componentDefinitions: z.array(componentDefinitionSchema).max(32).default([]),
   renderMode: renderModeSchema.default('2.5dSpatial'),
+  foregroundSplitZ: z.number().min(-240).max(240).optional(),
   /** Phase 2a: document-wide 2D velocity motion blur default; per-layer motionBlur overrides. */
   motionBlur: z.object({ enabled: z.boolean().default(false), shutterAngleDeg: z.number().min(0).max(360).default(180), samples: z.number().int().min(4).max(16).default(8) }).optional(),
   format: z
@@ -2110,7 +2159,7 @@ export const motionDocSchema = z.object({
       seamlessLoop: z.boolean().default(false),
     })
     .default({}),
-  background: z
+  background: z.preprocess(normalizeSolidGroundInput, z
     .object({
       family: backgroundFamilySchema.default('grid'),
       preset: backgroundPresetSchema.default('swissHairlineGrid'),
@@ -2131,9 +2180,11 @@ export const motionDocSchema = z.object({
       floorMode: z.enum(['auto', 'none', 'shadowCatcher', 'reflectiveStudio']).optional(),
       customBgColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
       reflectionEnv: z.enum(['studio', 'city', 'sunset', 'neon', 'none']).optional(),
+      envPreset: envPresetSchema.optional(),
+      envIntensity: z.number().min(0).max(2).optional(),
       flatSilhouetteMode: z.boolean().default(false),
       silhouetteFlashAtPct: z.number().min(0).max(1).default(0),
-    })
+    }))
     .default({}),
   typography: z
     .object({

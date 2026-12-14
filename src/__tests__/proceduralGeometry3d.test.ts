@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { beatNodeSchema, stageLayerSchema } from '../types/motionDoc';
 import { isRetiredAsset } from '../ops/creationPolicy';
+import { geometryPathError } from '../vector/pathValidation';
 import {
   PROCEDURAL_GEOMETRY_BUDGET,
   buildExtrudeGeometry,
@@ -10,6 +11,7 @@ import {
   buildTubeGeometry,
   fitGeometryToUnitBox,
   geometryVertexCount,
+  svgContainmentShapes,
 } from '../stage/three/proceduralGeometry3d';
 import {
   buildProceduralForegroundGroup,
@@ -40,6 +42,26 @@ describe('parametric geometry (Phase 3)', () => {
     expect(Array.from(a)).toEqual(Array.from(b));
   });
 
+  it('alternates recursive SVG containment across compound and separate paths', () => {
+    const outer = 'M0 0 L100 0 L100 100 L0 100 Z';
+    const hole = 'M10 10 L90 10 L90 90 L10 90 Z';
+    const island = 'M20 20 L80 20 L80 80 L20 80 Z';
+    const innerHole = 'M30 30 L70 30 L70 70 L30 70 Z';
+    const separate = 'M120 0 L140 0 L140 20 L120 20 Z';
+    const shapes = svgContainmentShapes(`${outer} ${hole} ${island} ${innerHole} ${separate}`);
+    expect(shapes).toHaveLength(3);
+    expect(shapes.map((s) => s.holes.length).sort()).toEqual([0, 1, 1]);
+    const full = `<svg xmlns="http://www.w3.org/2000/svg"><path d="${outer}"/><path d="${hole}"/><path d="${island}"/><path d="${innerHole}"/><path d="${separate}"/></svg>`;
+    const fromSvg = svgContainmentShapes(full);
+    expect(fromSvg.map((s) => s.holes.length).sort()).toEqual([0, 1, 1]);
+    const parsed = stageLayerSchema.safeParse({ id: 'svg', kind: 'model3d', assembly3d: 'Extrude3D', geometryPathData: full });
+    expect(parsed.success, JSON.stringify(parsed.success ? null : parsed.error.issues) + ' ' + geometryPathError(full)).toBe(true);
+    expect(stageLayerSchema.safeParse({ id: 'unsafe', kind: 'model3d', assembly3d: 'Extrude3D', geometryPathData: '<svg><script>alert(1)</script><path d="M0 0 L1 1 Z"/></svg>' }).success).toBe(false);
+    const geo = buildExtrudeGeometry(full, 0.25, 16, (g) => g, false, { bevelSize: 0.04, bevelThickness: 0.03, bevelSegments: 2 });
+    expect(bounds(geo).z).toBeGreaterThan(0.25);
+    expect(geometryVertexCount(geo)).toBeGreaterThan(100);
+  });
+
   it('rejects an extrude path that has no filled shape', () => {
     expect(() => buildExtrudeGeometry('M0 0 L10 0', 0.2, 16)).toThrow(/closed, filled SVG path/);
   });
@@ -61,6 +83,20 @@ describe('parametric geometry (Phase 3)', () => {
     const geometry = buildTubeGeometry([{ x: -1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }], 0.08, 32);
     expect(geometryVertexCount(geometry)).toBeGreaterThan(100);
     expect(bounds(geometry).x).toBeCloseTo(PROCEDURAL_GEOMETRY_BUDGET.fitSize, 4);
+  });
+
+  it('closes explicit endpoint loops with matching ring vertices and normals', () => {
+    const loop = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 0 }];
+    const geo = buildTubeGeometry(loop, 0.08, 16, (g) => g, 0.7);
+    const p = geo.getAttribute('position'), n = geo.getAttribute('normal');
+    const radial = 8, stride = radial + 1, last = (p.count / stride - 1) * stride;
+    for (let j = 0; j < stride; j++) {
+      expect(Math.hypot(p.getX(j) - p.getX(last + j), p.getY(j) - p.getY(last + j), p.getZ(j) - p.getZ(last + j))).toBeLessThan(1e-4);
+      expect(n.getX(j)).toBeCloseTo(n.getX(last + j), 4);
+      expect(n.getY(j)).toBeCloseTo(n.getY(last + j), 4);
+    }
+    const parsed = beatNodeSchema.safeParse({ id: 'b', displayName: 'b', role: 'premise', durationSec: 3, layers: [{ id: 't', kind: 'model3d', assembly3d: 'Tube3D', tubePoints: loop }] });
+    expect(parsed.success).toBe(true);
   });
 
   it('refuses tube control points that coincide, since the tangent would be undefined', () => {

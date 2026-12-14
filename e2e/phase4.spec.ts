@@ -21,7 +21,7 @@ test('director commits validated edits and rejects invalid actions without false
   const options = JSON.stringify(JSON.stringify({ patch: { text: 'Verified creative edit' } }));
   let code = `edit = StudioEdit("patchLayer", ["p4-construction-title"], ${options})\nroot = EditBatch([edit])`;
   await page.route('**/api/ai/stream', (route) => route.fulfill({ contentType: 'text/event-stream', body: directorResponse(code) }));
-  const input = page.locator('.m2m-agent-input input');
+  const input = page.locator('.m2m-agent-input textarea');
   await input.fill('Change only the construction title.');
   await page.getByRole('button', { name: 'Send direction', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.phase4TestStore.getState().activeProject.doc.beats[0].layers.find((layer: { id: string }) => layer.id === 'p4-construction-title').text)).toBe('Verified creative edit');
@@ -47,10 +47,10 @@ test('director Stop discards a delayed provider action', async ({ page }) => {
   });
   const before = await page.evaluate(() => JSON.stringify(window.phase4TestStore.getState().activeProject.doc));
   const request = page.waitForRequest('**/api/ai/stream');
-  await page.locator('.m2m-agent-input input').fill('Prepare a title edit.');
+  await page.locator('.m2m-agent-input textarea').fill('Prepare a title edit.');
   await page.getByRole('button', { name: 'Send direction', exact: true }).click();
   await request;
-  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop response', exact: true }).click();
   release();
   await expect(page.getByTestId('director-thinking-bubble')).toHaveCount(0);
   expect(await page.evaluate(() => JSON.stringify(window.phase4TestStore.getState().activeProject.doc))).toBe(before);
@@ -81,6 +81,9 @@ async function openLab(page: Page) {
     return record.id as string;
   });
   await page.goto(`/studio/${id}`);
+  // Template projects deliberately open in Plan; the workbench needs the manual Editor canvas.
+  await expect(page.getByRole('tab', { name: /^Plan/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: /^Editor/ }).click();
   await expect(page.locator('[data-m2m-stage-canvas]')).toBeVisible();
   await bindStore(page);
 }

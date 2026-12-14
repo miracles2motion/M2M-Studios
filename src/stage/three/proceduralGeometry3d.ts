@@ -68,6 +68,17 @@ export function geometryVertexCount(geometry: THREE.BufferGeometry): number {
   return geometry.getAttribute('position')?.count ?? 0;
 }
 
+/** Bounded deterministic torus knot, fitted to the shared primitive envelope. */
+export function torusKnotGeometry(p = 2, q = 3, tubeRadius = 0.06): THREE.TorusKnotGeometry {
+  const geometry = new THREE.TorusKnotGeometry(0.52, tubeRadius, 160, 20, p, q);
+  geometry.center(); geometry.computeBoundingBox();
+  const size = geometry.boundingBox!.getSize(new THREE.Vector3());
+  const longest = Math.max(size.x, size.y, size.z);
+  if (longest > 1e-6) geometry.scale(1.68 / longest, 1.68 / longest, 1.68 / longest);
+  geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+  return geometry;
+}
+
 /** Centre on the origin and scale the longest side to the shared fit size. */
 export function fitGeometryToUnitBox(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   geometry.computeBoundingBox();
@@ -144,6 +155,54 @@ export function normalizePlanarUvs(geometry: THREE.BufferGeometry): THREE.Buffer
   return geometry;
 }
 
+/** Collect all SVG contours before classifying containment: even/odd depth alternates solid and holes across paths. */
+export function svgContainmentShapes(pathData: string): THREE.Shape[] {
+  const raw = pathData.trim();
+  const svg = raw.startsWith('<svg') ? raw : `<svg xmlns="http://www.w3.org/2000/svg"><path d="${raw.replace(/"/g, '')}"/></svg>`;
+  const parsed = new SVGLoader().parse(svg);
+  const combined = new THREE.ShapePath();
+  combined.userData = { style: { fillRule: 'evenodd' } };
+  for (const path of parsed.paths) {
+    if ((path.userData?.style as { fill?: string } | undefined)?.fill === 'none') continue;
+    combined.subPaths.push(...path.subPaths);
+  }
+  const shapes = combined.toShapes();
+  // SVG design coordinates are arbitrary (often 0..100); normalize oversized artwork to the shared
+  // geometry frame before bevel/depth, without changing relative contour positions or world-unit paths.
+  const box = new THREE.Box2();
+  for (const shape of shapes) for (const point of shape.getPoints(12)) box.expandByPoint(point);
+  const size = box.getSize(new THREE.Vector2());
+  const span = Math.max(size.x, size.y);
+  if (span > PROCEDURAL_GEOMETRY_BUDGET.fitSize * 2) {
+    const center = box.getCenter(new THREE.Vector2());
+    const scale = PROCEDURAL_GEOMETRY_BUDGET.fitSize / span;
+    const transform = (path: THREE.Path) => {
+      for (const curve of path.curves) {
+        const c = curve as unknown as Record<string, unknown>;
+        for (const key of ['v0', 'v1', 'v2', 'v3']) {
+          const v = c[key];
+          if (v instanceof THREE.Vector2) v.sub(center).multiplyScalar(scale);
+        }
+        if (typeof c.aX === 'number' && typeof c.aY === 'number') {
+          c.aX = (c.aX - center.x) * scale; c.aY = (c.aY - center.y) * scale;
+          if (typeof c.xRadius === 'number') c.xRadius *= scale;
+          if (typeof c.yRadius === 'number') c.yRadius *= scale;
+        }
+      }
+      path.currentPoint.sub(center).multiplyScalar(scale);
+    };
+    for (const shape of shapes) { transform(shape); for (const hole of shape.holes) transform(hole); }
+  }
+  return shapes;
+}
+
+function svgPlanarSpan(shapes: readonly THREE.Shape[]): number {
+  const box = new THREE.Box2();
+  for (const shape of shapes) for (const point of shape.getPoints(12)) box.expandByPoint(point);
+  const size = box.getSize(new THREE.Vector2());
+  return Math.max(size.x, size.y, 1e-6);
+}
+
 /**
  * Zero-thickness subdivided planar vector silhouette (`Sheet3D` or `Extrude3D` with `extrudeDepth === 0`).
  * Uniformly midpoint-subdivides triangles so membranes, wings, petals, leaves, paper, and fins flex
@@ -155,11 +214,7 @@ export function buildSheetGeometry(
   segments = 32,
   finish: GeometryFinish = fitGeometryToUnitBox,
 ): THREE.BufferGeometry {
-  const svg = pathData.trim().startsWith('<svg')
-    ? pathData
-    : `<svg xmlns="http://www.w3.org/2000/svg"><path d="${pathData.replace(/"/g, '')}"/></svg>`;
-  const parsed = new SVGLoader().parse(svg);
-  const shapes = parsed.paths.flatMap((path) => path.toShapes());
+  const shapes = svgContainmentShapes(pathData);
   if (shapes.length === 0) throw new Error('Sheet3D needs a closed, filled SVG path.');
   if (shapes.length > PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments) throw new Error('Sheet3D accepts at most 24 filled sub-shapes.');
   const curveSegments = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments, Math.max(3, Math.round(segments / 3)));
@@ -235,13 +290,12 @@ export function buildExtrudeGeometry(
   if (depth <= 0.0001) {
     return buildSheetGeometry(pathData, bevelOpts?.subdivisions ?? 2, segments, finish);
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><path d="${pathData.replace(/"/g, '')}"/></svg>`;
-  const parsed = new SVGLoader().parse(svg);
-  const shapes = parsed.paths.flatMap((path) => path.toShapes());
+  const shapes = svgContainmentShapes(pathData);
   if (shapes.length === 0) throw new Error('Extrude3D needs a closed, filled SVG path.');
   if (shapes.length > PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments) throw new Error('Extrude3D accepts at most 24 filled sub-shapes.');
   const clampedDepth = Math.min(2, Math.max(0.002, depth));
   const curveSegments = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments, Math.max(2, Math.round(segments / 4)));
+  const bevelScale = svgPlanarSpan(shapes) / PROCEDURAL_GEOMETRY_BUDGET.fitSize;
   const explicitBevel = bevelOpts?.bevelSize !== undefined || bevelOpts?.bevelThickness !== undefined;
   const bevelEnabled = explicitBevel ? ((bevelOpts?.bevelSize ?? 0) > 0 || (bevelOpts?.bevelThickness ?? 0) > 0) : clampedDepth >= 0.06;
   const geometry = new THREE.ExtrudeGeometry(shapes, {
@@ -249,7 +303,7 @@ export function buildExtrudeGeometry(
     curveSegments,
     bevelEnabled,
     bevelThickness: bevelOpts?.bevelThickness ?? clampedDepth * 0.12,
-    bevelSize: bevelOpts?.bevelSize ?? clampedDepth * 0.1,
+    bevelSize: (bevelOpts?.bevelSize ?? clampedDepth * 0.1) * bevelScale,
     bevelOffset: 0,
     bevelSegments: bevelOpts?.bevelSegments ?? 2,
   });
@@ -341,23 +395,26 @@ export function buildLatheGeometry(profile: readonly LatheProfilePoint[], segmen
  */
 export function buildTubeGeometry(points: readonly TubePoint[], radius: number, segments: number, finish: GeometryFinish = fitGeometryToUnitBox, taper = 0): THREE.BufferGeometry {
   if (points.length < 2) throw new Error('Tube3D needs at least two control points.');
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
+  const first = points[0], last = points[points.length - 1];
+  const closed = points.length >= 4 && first.x === last.x && first.y === last.y && first.z === last.z;
+  const controls = closed ? points.slice(0, -1) : points;
+  for (let i = 1; i < controls.length; i++) {
+    const a = controls[i - 1];
+    const b = controls[i];
     const distance = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
     if (!(distance >= PROCEDURAL_GEOMETRY_BUDGET.minTubePointSpacing)) {
       throw new Error('Tube3D control points must be distinct from their neighbours.');
     }
   }
   const curve = new THREE.CatmullRomCurve3(
-    points.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
-    false,
+    controls.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
+    closed,
     'centripetal'
   );
   const tubular = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxTubeSegments, Math.max(8, Math.round(segments * 4)));
   const radial = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxRadialSegments, Math.max(6, Math.round(segments / 2)));
   const clampedRadius = Math.min(0.3, Math.max(0.01, radius));
-  const tubeGeo = new THREE.TubeGeometry(curve, tubular, clampedRadius, radial, false);
+  const tubeGeo = new THREE.TubeGeometry(curve, tubular, clampedRadius, radial, closed);
   const clampedTaper = Math.min(1, Math.max(0, taper));
   if (clampedTaper > 0) {
     const pos = tubeGeo.getAttribute('position');
@@ -365,7 +422,7 @@ export function buildTubeGeometry(points: readonly TubePoint[], radius: number, 
     for (let i = 0; i <= tubular; i++) {
       const u = i / tubular;
       curve.getPointAt(u, center);
-      const scale = 1 - clampedTaper * 0.88 * Math.pow(u, 0.85);
+      const scale = 1 - clampedTaper * 0.88 * (closed ? Math.sin(Math.PI * u) ** 2 : Math.pow(u, 0.85));
       for (let j = 0; j <= radial; j++) {
         const idx = i * (radial + 1) + j;
         pos.setXYZ(
@@ -378,6 +435,21 @@ export function buildTubeGeometry(points: readonly TubePoint[], radius: number, 
     }
     pos.needsUpdate = true;
     tubeGeo.computeVertexNormals();
+  }
+  if (closed) {
+    const normals = tubeGeo.getAttribute('normal');
+    const lastRing = tubular * (radial + 1);
+    const n = new THREE.Vector3();
+    for (let j = 0; j <= radial; j++) {
+      n.set(normals.getX(j) + normals.getX(lastRing + j), normals.getY(j) + normals.getY(lastRing + j), normals.getZ(j) + normals.getZ(lastRing + j)).normalize();
+      normals.setXYZ(j, n.x, n.y, n.z); normals.setXYZ(lastRing + j, n.x, n.y, n.z);
+    }
+    for (let i = 0; i <= tubular; i++) {
+      const a = i * (radial + 1), b = a + radial;
+      n.set(normals.getX(a) + normals.getX(b), normals.getY(a) + normals.getY(b), normals.getZ(a) + normals.getZ(b)).normalize();
+      normals.setXYZ(a, n.x, n.y, n.z); normals.setXYZ(b, n.x, n.y, n.z);
+    }
+    normals.needsUpdate = true;
   }
   return assertBudget(finish(tubeGeo));
 }

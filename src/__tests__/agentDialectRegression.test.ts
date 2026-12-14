@@ -35,7 +35,7 @@ describe('Agent dialect regression (flight-log replay)', () => {
     const bg = doc.beats[0].layers.find((layer) => layer.id === 'b1-bg')!;
     expect(bg.vectorFill).toMatchObject({ kind: 'solid', color: '#F4EEE3' });
     expect(bg.vectorStroke).toMatchObject({ kind: 'solid', color: '#F4EEE3' });
-    expect(bg.widthPct).toBe(96);
+    expect(bg.widthPct).toBe(100);
     expect(bg.x).toBe(50); expect(bg.y).toBe(50);
     const title = doc.beats[0].layers.find((layer) => layer.id === 'b1-title')!;
     expect(title.customColor).toBe('#2B2620');

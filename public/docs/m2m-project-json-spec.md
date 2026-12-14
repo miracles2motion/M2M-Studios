@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.10.95** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -15,6 +15,7 @@ payloads and generic 3D duplicators are not supported.
 Companion files:
 - Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
 - Sample project (imitate its shape): https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+- Deterministic point-cloud storyboard (four importable beats): https://m2m-studios.vercel.app/docs/examples/point-cloud-storyboard.json
 
 ---
 
@@ -26,18 +27,19 @@ Companion files:
    its beat**. Use readable ids: `beat-1`, `b1-hero`, `b3-pill-code-bg`.
 4. Coordinates are **stage percentages**: `x` 0–100 left→right, `y` 0–100
    top→bottom; `(50, 50)` is dead centre. `widthPct` is % of stage width.
-   Layers may range `x/y` −30…130 (bleed). Reading content should sit on
-   stage (roughly 5–95% both axes); full-bleed art may extend past the frame.
+   Ordinary layers may range `x/y` −30…130 (bleed). Reading content should sit on
+   stage (roughly 5–95% both axes); role-marked `background`/`decoration` and
+   layers in a `camera2dPath` world beat may use `x/y` −500…600.
    There is no safe-zone clamp/fit - layers are never auto-shrunk.
 5. `z` is stage depth/order: higher = closer to camera / in front. Background
    pieces get low `z`, labels above their backgrounds get higher `z`.
 6. Enums are exact and case-sensitive. Copy them verbatim from this spec.
-7. Numeric ranges in this spec are **hard** (e.g. `widthPct` 0.5–96, beat
-   `durationSec` 1–30, `x/y` −30…130). Small dots/nodes and generated 2D
-   `rig_part` details may use the 0.5% width floor; full-bleed art is 96 wide
-   and offset via `x/y`. The importer clamps supported near-miss widths,
-   durations and timings into range, but enums, structure and unknown fields
-   are not healed. Stay inside every documented range.
+7. Numeric ranges in this spec are **hard** (e.g. ordinary `widthPct` 0.5–96,
+   beat `durationSec` 1–30, ordinary `x/y` −30…130). Small dots/nodes and
+   generated 2D `rig_part` details may use 0.5%; wide `background`/`decoration`
+   roles or a `camera2dPath` beat allow `widthPct` up to 500 (130 is valid
+   for bleed). The importer heals near misses without shrinking role-marked
+   widths; enums and structure stay hard errors.
 
 ---
 
@@ -61,6 +63,7 @@ Companion files:
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
 | `globalLayers` | array (≤16) | Optional document-level persistent overlays drawn over/under every beat. See §5b. |
+| `foregroundSplitZ` | number −240..240 | Optional document-wide z split for model3d versus 2D; a beat may override it. |
 | `thingDefinitions` | array | Optional reusable 3D object definitions instantiated via `thingInstance` layers. See §11. |
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
 | `camera3dPath` | object `{ points }` | Optional film-wide 3D camera path: `points` is 2–8 `{ x, y, z }` each −12…12. Overrides the per-beat `camera.splinePoints` and the orbit. Progress is film time over total beat duration. Optional `lookAt` (2–8 `{ x, y, z }`) spline companion and `focalMm` (2–8 numbers 16–200) focal ramp; both default to the static lookAt / beat focal length. |
@@ -71,8 +74,10 @@ Companion files:
 `fps`: `24` · `30` · `60` · `posterizeFps`: `0` · `8` · `12` · `seamlessLoop`: boolean
 
 ### 1.2 `background`
-- `family`: `grid` · `materialStock` · `shader` · `threeWorld` · `morphIllustration` · `photo`
+- `family`: `solid` · `grid` · `materialStock` · `shader` · `threeWorld` · `morphIllustration` · `photo`
+- `customBgColor`: optional exact six-digit `#RRGGBB` for flat ground. Set `family: "solid"` / `preset: "solidColor"`; a color alone also selects solid when neither family nor preset is supplied. Without a custom color, solid uses the stage mood base color. An explicit non-solid family/preset keeps its normal ground; the color is not applied to it.
 - `preset` (must suit the family):
+  - solid: `solidColor` (flat color, no pattern)
   - grid: `swissHairlineGrid` `crosshairLedger` `dotMatrixMargin` `isometricBlueprint` `perspectiveHorizonGrid` `gridPulseBeams` `concentricArcs`
   - materialStock: `warmPaperClassic` `corrugatedCardboard` `cottonRagWatercolor` `japaneseWashiBacklit` `risographPrint` `wovenBookcloth` `obsidianAnodized` `brushedTitanium`
   - shader: `silkFolds` `auroraCurtains` `softAuroraEdge` `topographicSeismic` `flutedGlassRefraction` `volumetricGodRays` `waterCaustics` `bayerOrderedDither` `halftoneScreen` `lineEngraving`
@@ -131,7 +136,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 | `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
 | `staggerStepSec` | number 0.05–2.0 | Canonical stagger step (seconds) for cascade modes. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
-| `backgroundOverride` | object | `{ enabled, stageMood, family, preset }` per-beat ground change. |
+| `backgroundOverride` | object | `{ enabled, stageMood, family, preset, customBgColor }` per-beat ground change; `{ enabled: true, customBgColor: "#123456" }` selects solid for that beat. Disabled overrides inherit the global ground. |
 | `locked` | boolean | Leave false. |
 
 ### 2.1 `transitionOut` enum
@@ -162,10 +167,10 @@ Common fields (defaults in brackets):
 | `id` | string, required | Unique within beat. |
 | `kind` | enum, required | `text` `metric` `widget` `shape` `vector` `logo` `media` `model3d` `icon` `duplicator` `cursor` `connector` `rig_anchor` `rig_joint` `rig_part` |
 | `name` | string ≤60 | Human label, e.g. `"Pill Code background"`. Used by repair tools — name component parts after their content. |
-| `layerRole` | enum | `content` (reads) · `background` · `decoration` · `component` (part of a grouped card/pill) |
-| `x`, `y` | −30…130 [50] | Centre position, stage %. |
+| `layerRole` | enum | `content` (reads) · `background` · `decoration` · `component` (part of a grouped card/pill). `background`/`decoration` unlock wide bounds; a beat with two or more `camera2dPath` stops also unlocks them for all layers. |
+| `x`, `y` | −30…130 [50]; wide −500…600 | Centre position, stage %. Wide roles/world beats may extend beyond the ordinary bleed. |
 | `z` | −240…240 [0] | Depth/front order. Labels > their backgrounds. |
-| `widthPct` | 0.5–96 [82] | Width, % of stage width. Small details and generated `rig_part` layers may reach 0.5. |
+| `widthPct` | 0.5–96 [82]; wide 0.5–500 | Width, % of stage width. `130` is valid for explicit `background`/`decoration` or a `camera2dPath` world beat; ordinary content stays ≤96. Small details and generated `rig_part` layers may reach 0.5. |
 | `heightScale` | 0.1–3 [1] | Multiplies the layer kind's native height/geometry; not a universal `heightPx = widthPx × heightScale` formula. See §3.2. |
 | `scale` | 0.25–3.5 [1], `rotationDeg` −180…180, `opacity` 0–1 | |
 | `entrance` | enum §3.1 [wordBlurRise] | How it arrives. |
@@ -310,16 +315,16 @@ slot, e.g. name `"LOGO SLOT — replace me"`, `logoCaption: "Drop logo in + Add"
 and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 `logoCaption` (≤80).
 
-**`model3d`** supports three bounded assembly modes:
+**`model3d`** supports these bounded assemblies:
 
 - `assembly3d: "Primitive3D"`: `primitiveShape` = `roundedCube` `sphere`
-  `cylinder` `coin` `torus` `capsule` `plane` `phone`; `primitiveColor` and
+  `cylinder` `coin` `torus` `torusKnot` `capsule` `plane` `phone`; `primitiveColor` and
   `emissiveColor` are `#RRGGBB`; `material3d` = `pixarSoftClay`
   `glossyVinylToy` `brushedMetal` `frostedGlass` `fresnelGlass` (translucent rim-lit glass with `depthWrite: false`) `mattePaperCraft` `foliageSSS` (backlit leaves and petals; an approximation, not subsurface scattering);
   `bevelRadius` 0–0.6, `emissiveIntensity` 0–2, `transmission` 0–1, `tipFade` 0–1 (used by `fresnelGlass` to fade alpha toward `UV.y = 1`), `tubeTaper` 0–1 (smoothly tapers `Tube3D` radius toward the tip).
 - `deform3d` (`Primitive3D`, `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`, `Group3D` parts, optional): `bend` `cup` `twist` `windStrength` `radialPulse` `travelingWave` 0–1, `windSpeed` 0.2–3, `phaseOffset` (−6.28…6.28 rad),
   `anchor` `bottom` `top` `left` `right`. The anchored edge stays still; deform turns toon ink off.
-- `assembly3d: "Group3D"` + `parts3d` (1–32 parts) + optional `partTemplates3d` (`{ <templateId>: { kind, tubePoints / latheProfile / ..., material3d, primitiveColor, deform3d, ... } }`): builds a multi-part 3D assembly in one shared 3D coordinate space (so `Lathe3D`, `Tube3D`, `Primitive3D`, `Extrude3D`, and `CSG3D` parts attach cleanly at exact `[x, y, z]` positions without per-part re-centering; `rotation` is in degrees `[rx, ry, rz]`, `kind` is inferred from geometry fields if omitted, and parts inherit the layer's `material3d`, `tipFade`, and `deform3d` when omitted). A part can set `templateId` to inherit geometry/material/deform from `partTemplates3d`, `radialArray: { count 2–48, radius, phaseStep, yOffset?, tiltOutDeg?, jitterSeed? }` to spawn radially arranged phase-staggered instances around Y (keep `position: [0, y, 0]` centered), and `oscillate: { ampY?, ampScale?, speed?, phaseOffset? }` for cyclic surge/pulse motion. Each part also supports `id`, optional `parentPartId`, `opacity`, `tipFade`, `renderOrder` (`-10..50`), and `doubleSided`.
+- `assembly3d: "Group3D"` + `parts3d` (1–64 parts) + optional `partTemplates3d` (`{ <templateId>: { kind, tubePoints / latheProfile / ..., material3d, primitiveColor, deform3d, ... } }`): builds a multi-part 3D assembly in one shared 3D coordinate space (so `Lathe3D`, `Tube3D`, `Primitive3D`, `Extrude3D`, and `CSG3D` parts attach cleanly at exact `[x, y, z]` positions without per-part re-centering; `rotation` is in degrees `[rx, ry, rz]`, `kind` is inferred from geometry fields if omitted, and parts inherit the layer's `material3d`, `tipFade`, and `deform3d` when omitted). A part can set `templateId` to inherit geometry/material/deform from `partTemplates3d`, `radialArray: { count 2–48, radius, phaseStep, yOffset?, tiltOutDeg?, jitterSeed? }` to spawn radially arranged phase-staggered instances around Y (keep `position: [0, y, 0]` centered), and `oscillate: { ampY?, ampScale?, speed?, phaseOffset? }` for cyclic surge/pulse motion. Each part also supports `id`, optional `parentPartId`, `opacity`, `tipFade`, `renderOrder` (`-10..50`), `doubleSided`, and `pointWeight` (`0..1`, optional minimum fraction of a Group3D swarm budget; floors are clamped and normalized when their sum exceeds 1). `kind` also supports `Sheet3D`, `Text3D` (part fields `text3dString`, `text3dFontFamily`, `text3dFontSize`, `text3dFontWeight`, `text3dLetterSpacingEm`, `text3dFontStyle`) and `Pivot3D`. The entire assembly is fitted uniformly; authored part coordinates/scale remain relative to one another.
 - `faceDecals` is an object with at most six keys from `front` `back` `left`
   `right` `top` `bottom`. Each decal has `kind`: `text` `icon` or `path`;
   text is non-empty and ≤40 characters, icon slugs are limited to
@@ -327,16 +332,14 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   `lucide:arrow-right` `brand:solana` `brand:ethereum` `brand:usdc`, and path
   data must be a valid SVG path ≤24,000 characters. `color` and optional
   `backgroundColor` use six-digit hex; `scale` is 0.1–0.9.
-- `assembly3d: "VoxelSwarm3D"`: `particleCount` 1–300 (`particleTier: "massive"` lifts to 100,000),
-  `particleShape3d`: `cube` `sphere` `coin` `dot` (`dot` renders crisp circular-SDF `THREE.Points` stippling), `particleSize` 0.004–0.15 (default 0.025), `particlePalette`: 1–8 hex colors,
-  `colorGradient` (optional `{ stops: [hex…2–5], axis: "y"|"x"|"z"|"diagonal"|"normal" }` for continuous 3D surface gradients),
-  `depthFade` 0–1 + `backfaceOpacity` 0–1 (soft view-depth misting for `dot` point clouds),
-  `swarmFormation`: `wave` `vortex` `grid` `sphere` `explode`
-  `coalesceToTarget` `physicsSettle` `spiral` `lissajous`, `swarmSource`: `primitive` `Extrude3D` `Lathe3D` `Tube3D` `CSG3D` `Group3D` `earthContinents` (samples surface points from the layer's geometry/parts or Earth land mask), `swarmTargetShape` uses the `primitiveShape` enum, and
-  `formationProgress` is 0–1. `formationProgress` may be keyframed.
-- `assembly3d: "Extrude3D"`: `geometryPathData` (required; one closed, filled SVG path ≤24,000 characters, same validator as `vectorPathData`), `extrudeDepth` 0.02–1 (default 0.25), `geometrySegments` 8–96 (default 32). The SVG y-axis is flipped so the artwork reads upright. The result is centred on the origin and its longest side is scaled to the shared fit size of 1.6.
+- `assembly3d: "VoxelSwarm3D"`: `particleCount` integer 1–100,000 (default 96; `particleTier: "standard"` default caps at 300; `"massive"` allows 100,000). `particleShape3d`: `cube` (default), `sphere`, `coin`, `dot` (`dot` renders circular-SDF `THREE.Points`); `particleSize` 0.004–0.15 (default 0.025); `particlePalette`: 1–8 hex colors (default `#84CC16`, `#8B5CF6`).
+  `swarmFormation`: `wave` (default), `vortex`, `grid`, `sphere`, `explode`, `coalesceToTarget`, `physicsSettle`, `spiral`, `lissajous`. `formationProgress` 0–1 (default 0) can be keyframed; `coalesceToTarget` interpolates from the wave to the selected target, so use `formationProgress: 1` to show a static source geometry or animate 0→1 to reveal it. Other formations use their own procedural source positions.
+  `swarmSource`: `primitive` (default), `Extrude3D`, `Sheet3D`, `Lathe3D`, `Tube3D`, `CSG3D`, `Text3D`, `Group3D`, `earthContinents`. `primitive` uses `swarmTargetShape` (not `primitiveShape`): `roundedCube` (default), `sphere`, `cylinder`, `coin`, `torus`, `torusKnot`, `capsule`, `plane`, `phone`. Supply `geometryPathData` for Extrude/Sheet, `latheProfile` for Lathe, `tubePoints` for Tube, `csgOperation`/base/tool for CSG, `text3dString` (or `text`) for Text, and `parts3d` for Group; these fields are siblings of `swarmSource`. For a Group swarm, each part may set `pointWeight` 0–1 (optional minimum budget fraction; floors are clamped/normalized).
+  `pointSamplingMode`: `auto` (default), `lattice`, `poisson`, `random`. `auto` is lattice for spherical/`earthContinents`, primitive analytical targets except torusKnot, and Lathe/Tube; it is Poisson for Extrude/Sheet/CSG/Text/Group and torusKnot. `vectorSeed` integer 0–999999 (default 1; swarm seed 0 uses the legacy 1).
+  Dot material: `pointOpacity` 0–1 (default 1), `pointFresnelBoost` 0–2 (default 0.35), `edgeEmphasis` 0–1 (default 0), `depthFade` 0–1 (default 0), `backfaceOpacity` 0–1 (default 1), `earthSilhouetteDots` boolean (default false). `colorGradient` optional `{ stops: [2–5 hex colors], axis: "y"|"x"|"z"|"diagonal"|"normal" }` (axis default `diagonal`) produces a continuous 3D dot gradient; without it, dot colors cycle through `particlePalette`. See §9 for the full optical and masked-sphere rules.
+- `assembly3d: "Extrude3D"`: `geometryPathData` (required; closed SVG path data ≤24,000 characters, or a safe static `<svg>` containing path/contour elements), `extrudeDepth` 0–2 (default 0.25), `geometrySegments` 8–96 (default 32). Contours are recursively classified across the entire SVG: nesting alternates solid/hole/solid, independent islands stay separate, and winding order does not change topology. The SVG y-axis is flipped so the artwork reads upright; oversized design coordinates normalize to the shared 1.6 frame before depth/bevel, keeping walls uniform across islands. The result is centred and fitted to 1.6.
 - `assembly3d: "Lathe3D"`: `latheProfile` (required; 2–64 points `{ r: 0–1, y: -1…1 }`, bottom to top, radius must be non-negative), `geometrySegments` 8–96. Fit size as for Extrude3D.
-- `assembly3d: "Tube3D"`: `tubePoints` (required; 2–32 points `{ x, y, z }` in −1…1). Adjacent points must be distinct. `tubeRadius` 0.01–0.3 (default 0.06), `geometrySegments` 8–96. The tube follows a centripetal spline through the points.
+- `assembly3d: "Tube3D"`: `tubePoints` (required; 2–64 points `{ x, y, z }` in −3…3). Adjacent points must be distinct except an explicit final repeat of the first point (at least three unique controls), which closes the spline and joins the tube seam. `tubeRadius` 0.005–0.3 (default 0.06), `geometrySegments` 8–96. The tube follows a centripetal spline through the points.
 - `assembly3d: "CSG3D"`: a boolean of two fixed base and tool shapes (`box`, `sphere`, `cylinder`, `torus`). `csgOperation` is `union`, `subtract` or `intersect`. Base and tool shapes are `csgBaseShape` and `csgToolShape`. `csgToolOffset` is three values, each ±0.6, and `csgToolScale` is 0.2–1.2. An empty result is rejected at render time with `userData.geometryError`; it is never replaced by a fallback shape.
 - `frameId` (optional string on `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`): layers in the same beat sharing one `frameId` are centred and scaled together from their union bounds so multi-part 3D assemblies keep their relative placement.
 - Parametric geometry is bounded: at most 60,000 vertices, 24 extrude sub-shapes and 384 tube segments. Over-budget or invalid input is rejected when the document is parsed; it is never silently simplified. The surface uses `material3d`, `primitiveColor`, `emissive*`, `transmission` and `castShadow3d`. `bevelRadius` and `faceDecals` apply to `Primitive3D` only.
@@ -364,7 +367,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 ```json
 { "id": "b1-swarm", "kind": "model3d", "assembly3d": "VoxelSwarm3D",
   "particleCount": 120, "particleShape3d": "cube",
-  "swarmFormation": "coalesceToTarget", "swarmTargetShape": "coin",
+  "swarmFormation": "coalesceToTarget", "swarmSource": "primitive", "swarmTargetShape": "coin",
   "formationProgress": 0,
   "motionKeyframes": [
     { "id": "form-start", "timeSec": 0, "channel": "formationProgress", "value": 0, "easing": "linear" },
@@ -401,6 +404,10 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 
 ## 5b. Next-gen primitives (optional, bounded)
 
+- **Deterministic motion blur:** document `motionBlur` and per-layer override use `{ enabled, shutterAngleDeg: 0..360, samples: 4..12 }` (default `180`, `8`). Legacy samples 13..16 remain valid and are capped to 12 at render time. Stage/export sample actual keyframes, parent motion, entrance and `motionTarget` drift (`dxPct`/`dyPct`/`dScale`/`dRotDeg`; aliases `dx`/`dy`/`dRot` are accepted) at document FPS. Layer `enabled: false` overrides a document default.
+- **2D frame clipping and 3D transforms:** `clipContent: true` clips a layer frame; `cornerRadiusPx` (0..256, optional) rounds it, falling back to legacy `glassmorphic.cornerRadius`. `vectorClipPathData` plus `vectorMaskMode` (`clip`, `alpha`, `luminance`, `inverted`; a path alone implies `clip`) masks the frame in `vectorViewBox` coordinates. Ordinary 2D layers now honor static and keyframed `rot3dX`/`rot3dY`/`rot3dZ`; `perspectivePx` (120..4000, default 960) is also keyframeable.
+- **3D environment:** `background.envPreset: "studioSoftbox" | "highContrastChrome" | "warmEditorial" | "darkNeon"` and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set both fields. `Primitive3D` adds `primitiveShape: "torusKnot"`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields and tube radius range; Tube3D retains its legacy effective radius clamp (0.01–0.3).
+- **3D/2D stacking:** model3d `renderPlane: "behind2d" | "above2d"` (default `behind2d`). Optional document/beat `foregroundSplitZ` (−240..240) places implicit `model3d` layers with `z > foregroundSplitZ` in the above pass; explicit `renderPlane` overrides that classification. The above pass is inserted after 2D layers with `z <= foregroundSplitZ` and before higher-z 2D layers; without a split, it is above all beat 2D. Persistent `aboveBeat` global layers and post-FX remain above every 3D pass.
 - `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: "aboveBeat"` (default) or `"belowBeat"`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.
 - `states` (per layer, max 8): timed sub-beat changes `{ atSec 0–30, durationSec 0–4, easing, text?, customColor?, scaleMul 0.25–3.5?, opacity 0–1?, rotateDeg -180–180? }`. Numbers ease from the previous state; text and colour swap when the state starts.
 - `shadow`: `"none" | "softCard" | "elevated" | "glowAccent"`, or `{ x, y, blur, color (hex or "accent"), opacity }`. `blurPx` (0–60, animatable channel), `backdropBlurPx` (0–40, frosted glass behind the layer), `blendMode`: `normal | multiply | screen | overlay | add`.
@@ -528,7 +535,21 @@ https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 ## 9. V4 Global Engine Capabilities
 
 - **Flat Solid Studio Grounds (`background.stageMood`):** `studioCycloramaWhite` (`#FFFFFF`) and `studioCycloramaDark` (`#0B0D12`) provide pure texture-free flat studio grounds in both Stage and MP4 Export.
-- **Uniform Point-Cloud Surface Sampling (`VoxelSwarm3D`):** `pointSamplingMode` (`"auto" | "lattice" | "poisson" | "random"`), `pointOpacity` (`0..1`), `pointFresnelBoost` (`0..2`), and `earthSilhouetteDots` (`boolean`). `depthFade` normalizes automatically against each object's view-space bounding depth.
+- **Uniform Point-Cloud Surface Sampling (`VoxelSwarm3D`):** `pointSamplingMode` (`"auto" | "lattice" | "poisson" | "random"`, default `"auto"`), `pointOpacity` (`0..1`, default `1`), `pointFresnelBoost` (`0..2`, default `0.35`), `edgeEmphasis` (`0..1`, default `0`; rounded fraction reserved for sharp creases/open boundaries, `1` = edges only when edges exist), and `earthSilhouetteDots` (`boolean`, default `false`). Spherical and masked sources use the full, area-balanced sphere in every mode; `auto` is lattice for spherical masks and primitive spheres. Masked land dots never leak into oceans; optional independent silhouette dots reserve 15% of the total, rounded down (at least one land dot is retained), at alpha `0.22`; land sampling is identical to a standalone land-only cloud with the remaining budget. `depthFade` (`0..1`, default `0`) normalizes against the object's own view-space depth bounds; `backfaceOpacity` (`0..1`, default `1`) controls back-facing dot visibility. `pointFresnelBoost` is also object-local; smooth spheres do not acquire artificial edges. `edgeEmphasis` applies to procedural/Group3D geometry and to non-sphere primitive dot targets when explicitly enabled. See §3.2 for source/shape enums and formation behavior.
+
+Deterministic point-cloud layer examples (copy any object into a beat's `layers`; each is a complete layer). The linked four-beat storyboard uses the same sources and seeds:
+https://m2m-studios.vercel.app/docs/examples/point-cloud-storyboard.json
+
+<!-- point-cloud-examples:start -->
+```json
+[
+  { "id": "primitive-dots", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "particleTier": "massive", "particleCount": 600, "particleShape3d": "dot", "swarmFormation": "coalesceToTarget", "formationProgress": 1, "swarmSource": "primitive", "swarmTargetShape": "sphere", "pointSamplingMode": "auto", "vectorSeed": 7 },
+  { "id": "extrude-dots", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "particleTier": "massive", "particleCount": 600, "particleShape3d": "dot", "swarmFormation": "coalesceToTarget", "formationProgress": 1, "swarmSource": "Extrude3D", "geometryPathData": "M 0 -1 L 0.5 0 L 0.1 0 L 0.3 1 L -0.5 0 L -0.1 0 Z", "extrudeDepth": 0.2, "pointSamplingMode": "poisson", "edgeEmphasis": 0.35, "vectorSeed": 11 },
+  { "id": "group-dots", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "particleTier": "massive", "particleCount": 600, "particleShape3d": "dot", "swarmFormation": "coalesceToTarget", "formationProgress": 1, "swarmSource": "Group3D", "parts3d": [{ "id": "orb", "kind": "Primitive3D", "primitiveShape": "sphere", "position": [-0.48, 0, 0], "scale": [0.62, 0.62, 0.62] }, { "id": "slender", "kind": "Primitive3D", "primitiveShape": "capsule", "position": [0.48, 0, 0], "scale": [0.18, 0.65, 0.18], "pointWeight": 0.3 }], "pointSamplingMode": "lattice", "vectorSeed": 17 },
+  { "id": "earth-dots", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "particleTier": "massive", "particleCount": 600, "particleShape3d": "dot", "swarmFormation": "coalesceToTarget", "formationProgress": 1, "swarmSource": "earthContinents", "pointSamplingMode": "random", "earthSilhouetteDots": true, "vectorSeed": 23 }
+]
+```
+<!-- point-cloud-examples:end -->
 - **Surface Detail & Mesh-Attachable Custom Shaders (`model3d` / `Group3D` parts):** `alphaMaskSvgPath`, `surfaceRelief` (`{ kind: "noise" | "ribbed" | "stipple", strength, scale }`), `surfaceGradient` (`{ stops, axis: "x" | "y" | "z" | "radial" }`), `customVertexShader`, and `customFragmentShader`.
 - **Synchronized Multi-Part Deformation & 3-Axis Parametric Rigs:** `attachToDeformedParent: true` on `Group3D` child parts tracks the parent's live deform boundary. `rigDefinitions` support `restRot3dDeg`, `jointAngles3d`, `jointScales3d`, `deg3d`, `scale3d`, and parametric `lathe` / `tube` / `extrude` `primitive3d` parts.
 - **Full-Document `globalLayers` Editing (`StudioEdit`):** `createLayer` (`targetIds: ["__global__"]` or `options.scope: "global"`), `patchLayer`, `replaceLayer`, and `deleteLayer` operate on `doc.globalLayers` as well as beat layers.

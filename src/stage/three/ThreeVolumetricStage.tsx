@@ -1,3 +1,4 @@
+import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass } from './renderPlanes3d';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -11,7 +12,7 @@ import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
-import { getProceduralStudioEnvMap, resolveSilhouetteState, type ReflectionEnvPreset } from './materials3d';
+import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, resolveReflectionEnv, resolveSilhouetteState, type ReflectionEnvPreset } from './materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
@@ -36,6 +37,7 @@ interface ThreeVolumetricStageProps {
   width: number;
   height: number;
   freeOrbit?: boolean;
+  aboveCanvas?: React.RefObject<HTMLCanvasElement | null>;
   onFrameSample?: (frameTimeMs: number, drawCalls: number, triangles: number) => void;
 }
 
@@ -60,6 +62,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   width,
   height,
   freeOrbit = false,
+  aboveCanvas,
   onFrameSample,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -164,7 +167,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
     // Pass 2: User-uploaded GLB models and procedural 3D rig instances
     const fgScene = new THREE.Scene();
-    const initialEnv: ReflectionEnvPreset = doc.background.reflectionEnv ?? 'studio';
+    const initialEnv: ReflectionEnvPreset = resolveReflectionEnv(doc.background.envPreset, doc.background.reflectionEnv);
     let envRT: THREE.WebGLRenderTarget | null = null;
     if (initialEnv !== 'none') {
       const pmrem = new THREE.PMREMGenerator(renderer);
@@ -260,7 +263,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   }, [engineRevision]);
 
   // Decoupled 3D Reflection Environment (IBL): swap PMREM texture independently of 2D stage background.
-  const reflectionEnv: ReflectionEnvPreset = doc.background.reflectionEnv ?? 'studio';
+  const reflectionEnv: ReflectionEnvPreset = resolveReflectionEnv(doc.background.envPreset, doc.background.reflectionEnv);
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng || eng.lastReflectionEnv === reflectionEnv) return;
@@ -370,6 +373,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     bgCamera.position.set(pose.backgroundPosition[0], pose.backgroundPosition[1], pose.backgroundPosition[2]);
     bgCamera.lookAt(0, 0, -2.5);
 
+    fgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
+    bgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
     const lighting = resolveLightingRig(doc.background.lightingRig);
     // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
     const fidLayer = beat.layers.find((l) => l.kind === 'model3d' && (l.exposure3d !== undefined || l.keyLightIntensity3d !== undefined || l.shadowSoftness3d !== undefined));
@@ -399,6 +404,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const frustumHalfW = frustumHalfH * aspect;
 
     const active3DLayers = beat.layers.filter((l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl)));
+    const splitZ = foregroundSplitZ(doc, beat);
+    const split = hasAbove3dLayers(doc, beat);
+    const aboveIds = new Set(active3DLayers.filter((l) => !layerIn3dPass(l, 'behind2d', splitZ)).map((l) => l.id));
     // Phase 8: procedural rig instances share this stage (same evaluator as export).
     const rigLayers = beat.layers.filter(isRig3dLayer);
     const activeIds = new Set([...active3DLayers.map((l) => l.id), ...rigLayers.map((l) => l.id)]);
@@ -544,6 +552,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
+      applyEnvironmentToGroup(entry.group, layer.envPreset ?? (layer.envIntensity !== undefined || doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined), layer.envIntensity ?? doc.background.envIntensity);
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
@@ -575,6 +584,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect);
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
+      applyEnvironmentToGroup(entry.group, doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined, doc.background.envIntensity);
       poseRigGroup3d(entry.group, colored, layer, isPlaying ? localSec : Math.max(0, localSec));
       if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
@@ -589,7 +599,25 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       shadowFloor.position.set(0, -2.35, 0);
     }
 
-    renderer.clear(true, true, true);
+    const renderPass = (above: boolean): void => {
+      if (split) for (const [id, entry] of layerCache) {
+        if (active3DLayers.some((l) => l.id === id)) entry.group.visible = entry.group.visible && (above ? aboveIds.has(id) : !aboveIds.has(id));
+        else if (above && rigLayers.some((l) => l.id === id)) entry.group.visible = false;
+      }
+      const floorVisible = shadowFloor.visible;
+      if (above) shadowFloor.visible = false;
+      if (above) renderer.setClearColor('#000000', 0);
+      renderer.clear(true, true, true);
+      if (!above && (worldOn || splatOn)) { renderer.render(bgScene, bgCamera); renderer.clearDepth(); }
+      fitDirectionalShadowFrustum(keyLight, layersGroup);
+      renderForegroundPass(renderer, fgScene, fgCamera, tierProfile.ssao ? (doc.background.postFx?.ssao ?? 0) : 0, tierProfile.ssao ? (doc.background.postFx?.bloom ?? 0) : 0);
+      if (above) shadowFloor.visible = floorVisible;
+      if (split) for (const [id, entry] of layerCache) {
+        const raw = active3DLayers.find((l) => l.id === id);
+        if (raw) { const evaluated = evaluateMotionLayer(raw, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, raw)); entry.group.visible = (raw.inSec === undefined && raw.outSec === undefined || isLayerActiveAt(evaluated, localSec, beat.durationSec)) && (!isProceduralForegroundAssembly(evaluated.assembly3d) || evaluated.opacity > 0.001); }
+        else { const rig = rigLayers.find((l) => l.id === id); if (rig) entry.group.visible = rig.inSec === undefined && rig.outSec === undefined || isLayerActiveAt(rig, localSec, beat.durationSec); }
+      }
+    };
 
     // Pass 1: Render 3D Background World (if active), then clear depth buffer so it NEVER slices foreground 3D!
     // The background pass runs for a 3D world family or a splat background. Both gate on the normal silhouette state.
@@ -602,21 +630,15 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     } else {
       worldBgGroup.visible = false;
     }
-    if (worldOn || splatOn) {
-      renderer.render(bgScene, bgCamera);
-      renderer.clearDepth();
-    }
-
-    fitDirectionalShadowFrustum(keyLight, layersGroup);
-
-    // Pass 2: Render uploaded GLB models and procedural 3D rigs
-    renderForegroundPass(
-      renderer,
-      fgScene,
-      fgCamera,
-      tierProfile.ssao ? (doc.background.postFx?.ssao ?? 0) : 0,
-      tierProfile.ssao ? (doc.background.postFx?.bloom ?? 0) : 0
-    );
+    if (split && aboveCanvas?.current) {
+      const target = aboveCanvas.current;
+      const source = renderer.domElement;
+      if (target.width !== source.width || target.height !== source.height) { target.width = source.width; target.height = source.height; }
+      const ctx = target.getContext('2d');
+      if (ctx) { renderPass(true); ctx.clearRect(0, 0, target.width, target.height); ctx.drawImage(source, 0, 0); }
+      if (silState === 'flashNegative') renderer.setClearColor('#FFFFFF', 0.94); else if (silState === 'flatSilhouette') renderer.setClearColor('#05060A', 0.92); else renderer.setClearColor('#000000', 0);
+    } else if (aboveCanvas?.current) { const target = aboveCanvas.current; target.getContext('2d')?.clearRect(0, 0, target.width, target.height); }
+    renderPass(false);
 
     const frameMs = Number((performance.now() - t0).toFixed(2));
     sampleCounterRef.current += 1;
@@ -644,6 +666,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     perfTick,
     freeOrbit,
     orbitTick,
+    aboveCanvas,
+    reflectionEnv,
   ]);
 
   useEffect(() => {

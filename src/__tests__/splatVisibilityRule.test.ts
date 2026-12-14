@@ -12,13 +12,13 @@ describe('splat background visibility (Stage and export share one rule)', () => 
     expect(stage).toMatch(/splatBgGroup\.visible = splatOn;/);
   });
 
-  it('Stage runs the background pass when either the world or the splat is on', () => {
-    expect(stage).toMatch(/if \(worldOn \|\| splatOn\) \{\s*renderer\.render\(bgScene, bgCamera\);/);
+  it('Stage runs the background pass when either the world or the splat is on, only behind 2D', () => {
+    expect(stage).toMatch(/if \(!above && \(worldOn \|\| splatOn\)\) \{\s*renderer\.render\(bgScene, bgCamera\);\s*renderer\.clearDepth\(\);/);
   });
 
-  it('export uses the same gate and renders the background pass for a splat', () => {
-    expect(exporter).toMatch(/const splatOn = Boolean\(doc\.background\.splatBackground\) && silState === 'normal';/);
+  it('export uses the same gate and renders the background pass for a splat, only behind 2D', () => {
+    expect(exporter).toMatch(/const splatOn = plane !== 'above2d' && Boolean\(doc\.background\.splatBackground\) && silState === 'normal';/);
     expect(exporter).toMatch(/this\.splatBgGroup\.visible = splatOn|if \(this\.splatBgGroup\) this\.splatBgGroup\.visible = splatOn;/);
-    expect(exporter).toMatch(/if \(this\.worldBgGroup\.visible \|\| \(this\.splatBgGroup\?\.visible \?\? false\)\) \{/);
+    expect(exporter).toMatch(/if \(this\.worldBgGroup\.visible \|\| \(this\.splatBgGroup\?\.visible \?\? false\)\) \{\s*this\.renderer\.render\(this\.bgScene, this\.bgCamera\);\s*this\.renderer\.clearDepth\(\);/);
   });
 });
