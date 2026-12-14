@@ -310,6 +310,9 @@ export function sampleObjectSurface(
     return sampleFibonacciSphere(count, 0.85);
   }
   const resolvedMode = mode === 'auto' ? 'poisson' : mode;
+  if (source instanceof THREE.SphereGeometry && source.parameters.phiLength >= Math.PI * 2 - 1e-6 && source.parameters.thetaLength >= Math.PI - 1e-6) {
+    return sampleSphericalCloud(count, seed, resolvedMode, source.parameters.radius);
+  }
   if (resolvedMode === 'random') {
     return sampleStratifiedTriangles(tris, totalArea, count, seed);
   }
@@ -324,7 +327,7 @@ export function sampleObjectSurface(
 /** Structured parametric/UV surface lattice sampler for analytical primitives. */
 export function sampleAnalyticalLattice(shape: Primitive3DShape, count: number, seed = 1): SampledSurfaceCloud {
   if (shape === 'sphere') {
-    return sampleFibonacciSphere(count, 0.86);
+    return sampleFibonacciSphere(count, 0.86, seed);
   }
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
@@ -415,25 +418,66 @@ export function sampleAnalyticalLattice(shape: Primitive3DShape, count: number, 
   return { positions, normals };
 }
 
-function sampleFibonacciSphere(count: number, radius: number): SampledSurfaceCloud {
+/** Full-domain equal-area directions. Latitude is a uniform z/y coordinate, not uniform degrees. */
+function sphericalDirection(i: number, domain: number, seed: number, mode: PointSamplingMode): [number, number, number] {
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const phase = seed === 0 ? 0 : ((seed * 0.37) % (Math.PI * 2));
+  const random = mode === 'random' || mode === 'poisson';
+  const y = random ? 1 - 2 * hashUnit(seed, i, 31) : 1 - 2 * ((i + 0.5) / Math.max(1, domain));
+  const r = Math.sqrt(Math.max(0, 1 - y * y));
+  const theta = random ? hashUnit(seed, i, 32) * Math.PI * 2 : golden * i + phase;
+  return [Math.cos(theta) * r, y, Math.sin(theta) * r];
+}
+
+/** Selects evenly from a full spherical domain, optionally applying a mask before thinning. */
+export function sampleSphericalCloud(
+  count: number,
+  seed: number,
+  mode: PointSamplingMode,
+  radius: number,
+  mask?: (direction: [number, number, number]) => boolean,
+): SampledSurfaceCloud {
+  count = Math.max(0, Math.floor(count));
+  const effectiveMode = mode === 'auto' ? 'lattice' : mode;
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  for (let i = 0; i < count; i++) {
-    const y = count <= 1 ? 0 : 1 - (i / (count - 1)) * 2;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = golden * i;
-    const nx = Math.cos(theta) * r;
-    const nz = Math.sin(theta) * r;
-    const o = i * 3;
-    positions[o] = nx * radius;
-    positions[o + 1] = y * radius;
-    positions[o + 2] = nz * radius;
-    normals[o] = nx;
-    normals[o + 1] = y;
-    normals[o + 2] = nz;
+  if (!count) return { positions, normals };
+  const domain = mask ? Math.max(16384, Math.min(450000, count * 48)) : (effectiveMode === 'poisson' ? Math.max(count * 6, 2048) : count);
+  const candidates: number[] = [];
+  // Flatten accepted directions; for a mask sample the entire sphere before selecting, never just its first latitude bands.
+  for (let i = 0; i < domain; i++) {
+    const d = sphericalDirection(i, domain, seed, effectiveMode);
+    if (!mask || mask(d)) candidates.push(d[0], d[1], d[2]);
+  }
+  const candidateCount = candidates.length / 3;
+  if (!candidateCount) return { positions, normals };
+  const write = (index: number, src: number) => {
+    const a = index * 3, b = src * 3;
+    const nx = candidates[b], ny = candidates[b + 1], nz = candidates[b + 2];
+    normals[a] = nx; normals[a + 1] = ny; normals[a + 2] = nz;
+    positions[a] = nx * radius; positions[a + 1] = ny * radius; positions[a + 2] = nz * radius;
+  };
+  if (effectiveMode === 'poisson' && candidateCount > count) {
+    const cloud = { positions: new Float32Array(candidates), normals: new Float32Array(candidates) };
+    // Use chord-space exclusion on unit directions; mask area is measured from the full-domain acceptance ratio.
+    const area = 4 * Math.PI * (mask ? candidateCount / domain : 1);
+    const chosen = poissonFilterCloud(cloud, area, count);
+    for (let i = 0; i < count; i++) {
+      const o = i * 3;
+      normals[o] = chosen.normals[o]; normals[o + 1] = chosen.normals[o + 1]; normals[o + 2] = chosen.normals[o + 2];
+      positions[o] = normals[o] * radius; positions[o + 1] = normals[o + 1] * radius; positions[o + 2] = normals[o + 2] * radius;
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      const src = candidateCount >= count ? Math.min(candidateCount - 1, Math.floor((i + 0.5) * candidateCount / count)) : i % candidateCount;
+      write(i, src);
+    }
   }
   return { positions, normals };
+}
+
+function sampleFibonacciSphere(count: number, radius: number, seed = 1): SampledSurfaceCloud {
+  return sampleSphericalCloud(count, seed, 'lattice', radius);
 }
 
 /** Compact deterministic continent mask in (lat, lon) degrees for stylized dotted globes. */
@@ -465,93 +509,33 @@ export function isEarthLandMask(latDeg: number, lonDeg: number): boolean {
   return false;
 }
 
-/**
- * Samples `count` points on a sphere (`r = 0.88`) filtered onto stylized Earth continents.
- * Never leaks dots into ocean regions; when `silhouetteDots` is enabled, reserves ~15%
- * of points as subtle low-alpha full-sphere silhouette dots (`alphaScales = 0.22`).
- */
+/** Full-sphere, degree/radian-safe land mask used by every spherical sampling mode. */
+function earthDirectionIsLand(d: [number, number, number]): boolean {
+  const latDeg = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, d[1]))));
+  const lonDeg = THREE.MathUtils.radToDeg(Math.atan2(d[2], d[0]));
+  return isEarthLandMask(latDeg, lonDeg);
+}
+
+/** Samples land with a full-sphere area-balanced domain; optional shell has its own independent seed/domain. */
 export function sampleEarthContinents(
   count: number,
   seed = 1,
-  opts: { silhouetteDots?: boolean } = {},
+  opts: { silhouetteDots?: boolean; mode?: PointSamplingMode } = {},
 ): SampledSurfaceCloud {
-  const positions = new Float32Array(count * 3);
-  const normals = new Float32Array(count * 3);
-  const alphaScales = new Float32Array(count);
-  alphaScales.fill(1);
+  count = Math.max(0, Math.floor(count));
   const radius = 0.88;
-  const silhouetteBudget = opts.silhouetteDots ? Math.max(0, Math.floor(count * 0.15)) : 0;
-  const landTarget = Math.max(1, count - silhouetteBudget);
-  const maxAttempts = Math.max(landTarget * 24, 16000);
-  let filled = 0;
-  const golden = Math.PI * (3 - Math.sqrt(5));
-
-  for (let attempt = 0; attempt < maxAttempts && filled < landTarget; attempt++) {
-    const t = (attempt + 0.5) / maxAttempts;
-    const y = 1 - t * 2;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = golden * attempt + seed * 0.37;
-    const nx = Math.cos(theta) * r;
-    const nz = Math.sin(theta) * r;
-    const latDeg = Math.asin(Math.max(-1, Math.min(1, y))) * (180 / Math.PI);
-    const lonDeg = Math.atan2(nz, nx) * (180 / Math.PI);
-    if (!isEarthLandMask(latDeg, lonDeg)) continue;
-    const o = filled * 3;
-    positions[o] = nx * radius;
-    positions[o + 1] = y * radius;
-    positions[o + 2] = nz * radius;
-    normals[o] = nx;
-    normals[o + 1] = y;
-    normals[o + 2] = nz;
-    filled++;
+  const silhouetteBudget = opts.silhouetteDots ? Math.min(Math.max(0, count - 1), Math.floor(count * 0.15)) : 0;
+  const landTarget = count - silhouetteBudget;
+  const mode = opts.mode ?? 'auto';
+  const land = sampleSphericalCloud(landTarget, seed, mode, radius, earthDirectionIsLand);
+  const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
+  const alphaScales = new Float32Array(count).fill(1);
+  positions.set(land.positions); normals.set(land.normals);
+  if (silhouetteBudget > 0) {
+    const shell = sampleSphericalCloud(silhouetteBudget, (seed + 0x9e3779b1) | 0, mode, radius);
+    positions.set(shell.positions, landTarget * 3); normals.set(shell.normals, landTarget * 3);
+    alphaScales.fill(0.22, landTarget);
   }
-
-  // If still short of `landTarget`, deterministically jitter around verified land hits
-  // (never falling back to unfiltered ocean dots).
-  let retry = 0;
-  const baseLandCount = Math.max(1, filled);
-  while (filled < landTarget && retry < landTarget * 8) {
-    const src = (retry % baseLandCount) * 3;
-    const jx = (hashUnit(seed, retry, 21) - 0.5) * 0.045;
-    const jy = (hashUnit(seed, retry, 22) - 0.5) * 0.045;
-    const jz = (hashUnit(seed, retry, 23) - 0.5) * 0.045;
-    const nx0 = normals[src] + jx;
-    const ny0 = normals[src + 1] + jy;
-    const nz0 = normals[src + 2] + jz;
-    const len = Math.hypot(nx0, ny0, nz0) || 1;
-    const nx = nx0 / len;
-    const ny = ny0 / len;
-    const nz = nz0 / len;
-    const latDeg = Math.asin(Math.max(-1, Math.min(1, ny))) * (180 / Math.PI);
-    const lonDeg = Math.atan2(nz, nx) * (180 / Math.PI);
-    retry++;
-    if (!isEarthLandMask(latDeg, lonDeg) && retry < landTarget * 7) continue;
-    const o = filled * 3;
-    positions[o] = nx * radius;
-    positions[o + 1] = ny * radius;
-    positions[o + 2] = nz * radius;
-    normals[o] = nx;
-    normals[o + 1] = ny;
-    normals[o + 2] = nz;
-    filled++;
-  }
-
-  if (silhouetteBudget > 0 && filled < count) {
-    const rem = count - filled;
-    const sil = sampleFibonacciSphere(rem, radius);
-    for (let i = 0; i < rem; i++) {
-      const dst = (filled + i) * 3;
-      const src = i * 3;
-      positions[dst] = sil.positions[src];
-      positions[dst + 1] = sil.positions[src + 1];
-      positions[dst + 2] = sil.positions[src + 2];
-      normals[dst] = sil.normals[src];
-      normals[dst + 1] = sil.normals[src + 1];
-      normals[dst + 2] = sil.normals[src + 2];
-      alphaScales[filled + i] = 0.22;
-    }
-  }
-
   return { positions, normals, alphaScales };
 }
 

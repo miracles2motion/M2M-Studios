@@ -1,0 +1,29 @@
+# Global 3D and 2D architecture upgrades
+
+Branch: `arena/02d49b81-m2m-studios` · base: `c06e88e2d448b97d85755ac4751e0123839f79c9`.
+
+## Workflow and audit
+
+- Preserve valid existing MotionDoc JSON and existing visual defaults. Do not introduce shape/object-specific hardcodes. The four pre-existing logo/favicon PNG changes are unrelated and are not part of these upgrades.
+- Audit before implementation; mark an item **done** only after its runtime, tests, guide synchronization and independent commit/push are complete. Vercel deployment is the only remote check to wait for between upgrades. GitHub checks are inspected and patched together only after all upgrades are complete.
+- The prior fix PR #58 was verified merged into `main` at `a4f6bde8679dffcb906a99a0f78ae952f93c8370`; the working branch was fast-forwarded to that exact commit and tag `v0.10.95` was created and pushed to it.
+
+| ID | Classification | Scope and evidence from audit | Status |
+| --- | --- | --- | --- |
+| U1 | Existing, upgrade | Spherical/masked point sampling. Full-domain equal-area lattice/random/Poisson, explicit mode forwarding, independent 15% shell; guide/prompt synchronized. | Done — v0.10.96; 11 focused tests and typecheck passed. |
+| U2 | Existing, upgrade | Group3D point parity and shared scale. `proceduralForeground3d.ts` already builds a single Group3D mesh hierarchy, but procedural parts bypass common fitting, `sampleObjectSurface` has no per-part floor, and Tube3D rejects explicit closed endpoints. | Pending |
+| U3 | Existing, upgrade | Extrude3D SVG topology. `proceduralGeometry3d.ts` currently calls SVGLoader `toShapes()` independently per path and has no recursive cross-path containment tree. Existing bevel/subdivision logic is reusable. | Pending |
+| U4 | Existing + new | Edge emphasis and optics. `depthFade`/`pointFresnelBoost` already exist in point shader; `edgeEmphasis` and crease-aware allocation do not. Existing `pointOpacity` runtime/schema currently default 1; guide currently says 0.85; reconcile without silently changing old parsed docs. | Pending |
+| U5 | New + existing integration | Z-interleaved `model3d` passes. Current Stage and export draw all WebGL above the 2D background and below the entire 2D beat plane; `renderPlane`/`foregroundSplitZ` are absent. Keep `behind2d` default and `aboveBeat` global layers/post-FX above all passes. | Pending |
+| U6 | Existing + new | Procedural HDRI and torus knot. `materials3d.ts` already generates PMREM-ready deterministic HDR data for legacy `studio/city/sunset/neon/none`; export hardcodes studio. Add new `envPreset`/`envIntensity` without breaking legacy `reflectionEnv`; add `Primitive3D` `torusKnot`, `knotP`, `knotQ`, `tubeRadius`. | Pending |
+| U7 | Existing, upgrade | 2D clipping and 3D transforms. `clipContent` exists but only rounded-rectangle clipping via glassmorphic corner radius; vector masks are not applied. Static `rot3dX/Y` are gated off on ordinary 2D Stage layers, and `perspectivePx` is not keyframeable. Canvas export currently approximates projection. | Pending |
+| U8 | Existing, upgrade | Deterministic motion blur. Document/layer motionBlur already exists with shutter 0..360 and 4..16 samples (legacy 13..16 must remain valid); current Stage/export calculate entrance-only velocity and CSS/Canvas use isotropic blur. Upgrade to transform deltas including `dx`, `dy`, `dScale`, `dRot` and preserve backward compatibility. | Pending |
+| U9 | Existing, upgrade | Arbitrary solid background colors and wide roles. `customBgColor` already exists on document/beat, and Stage/Canvas resolve it for solid. `widthPct` already reaches 500 at schema level for `background`/`decoration`/world-beat; reconcile public docs and test/document the requested 130 width and full compatibility. | Pending |
+| U10 | Existing, upgrade | Guide and examples. Public `llms.txt`, `llms-full.txt`, `public/docs/m2m-project-json-spec.md` (generated `.txt` twin) contain an older point-cloud appendix; synchronize exact fields/enums/ranges and examples across all three surfaces and add a deterministic storyboard covering primitive, Extrude3D, Group3D and masked spherical sources. | Pending |
+| U11 | Final verification | Review GitHub failures in one pass only after U1–U10, patch together if needed; local `npm run check:all`, `npm run render` storyboard frames, Vercel deployment and final status. | Pending |
+
+## Change log
+
+- `a4f6bde` / `v0.10.95`: prior fixture/prompt ceiling fix merged and tagged; Vercel success; initial GitHub browser failure was not awaited under the new workflow.
+
+- U1: full spherical/masked modes, independent shell, guides and tests; v0.10.96.

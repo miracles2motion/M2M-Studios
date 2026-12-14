@@ -6,6 +6,7 @@ import {
   sampleAnalyticalLattice,
   sampleEarthContinents,
   sampleObjectSurface,
+  sampleSphericalCloud,
   updatePointCloudObjectDepthUniforms,
 } from '../pointCloud3d';
 
@@ -53,6 +54,32 @@ describe('Phase B: Point-Cloud Surface Sampling & Object-Local Depth/Fresnel', (
     expect(withSil.alphaScales).toBeDefined();
     expect(Array.from(withSil.alphaScales!).some((v) => v < 0.5)).toBe(true);
     expect(Array.from(withSil.alphaScales!).some((v) => v === 1)).toBe(true);
+  });
+
+  it('balances all modes across the full spherical domain and never leaks masked points', () => {
+    for (const mode of ['auto', 'lattice', 'poisson', 'random'] as const) {
+      const sphere = sampleSphericalCloud(800, 17, mode, 0.88);
+      const bands = [0, 0, 0, 0];
+      for (let i = 0; i < 800; i++) {
+        const o = i * 3;
+        const y = sphere.normals[o + 1];
+        bands[Math.min(3, Math.floor((y + 1) * 2))]++;
+        expect(Math.hypot(sphere.positions[o], sphere.positions[o + 1], sphere.positions[o + 2])).toBeCloseTo(0.88, 4);
+      }
+      for (const n of bands) expect(n).toBeGreaterThan(150);
+      const globe = sampleEarthContinents(1200, 17, { mode });
+      expect(Array.from(globe.positions)).toEqual(Array.from(sampleEarthContinents(1200, 17, { mode }).positions));
+      for (let i = 0; i < 1200; i++) {
+        const o = i * 3;
+        const lat = THREE.MathUtils.radToDeg(Math.asin(globe.normals[o + 1]));
+        const lon = THREE.MathUtils.radToDeg(Math.atan2(globe.normals[o + 2], globe.normals[o]));
+        expect(isEarthLandMask(lat, lon)).toBe(true);
+      }
+      const shell = sampleEarthContinents(1200, 17, { mode, silhouetteDots: true });
+      expect(Array.from(shell.positions.slice(0, 1020 * 3))).toEqual(Array.from(sampleEarthContinents(1020, 17, { mode }).positions));
+      expect(Array.from(shell.alphaScales!.slice(1020)).every((v) => Math.abs(v - 0.22) < 1e-6)).toBe(true);
+      expect(Array.from(shell.positions.slice(1020 * 3))).toEqual(Array.from(sampleSphericalCloud(180, (17 + 0x9e3779b1) | 0, mode, 0.88).positions));
+    }
   });
 
   it('computes object-local view-space depth bounds and exposes pointOpacity/fresnel uniforms', () => {

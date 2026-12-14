@@ -26,6 +26,7 @@ import {
   sampleAnalyticalLattice,
   sampleEarthContinents,
   sampleObjectSurface,
+  sampleSphericalCloud,
   updatePointCloudObjectDepthUniforms,
   type PointSamplingMode,
   type SampledSurfaceCloud,
@@ -389,7 +390,7 @@ function sourcePoint(formation: StageLayer['swarmFormation'], i: number, count: 
 function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): SampledSurfaceCloud | undefined {
   const mode: PointSamplingMode = layer.pointSamplingMode ?? 'auto';
   if (layer.swarmSource === 'earthContinents') {
-    return sampleEarthContinents(count, seed, { silhouetteDots: layer.earthSilhouetteDots });
+    return sampleEarthContinents(count, seed, { silhouetteDots: layer.earthSilhouetteDots, mode });
   }
   if (layer.swarmSource === 'Group3D' && layer.parts3d?.length) {
     const { assemblyGroup } = buildGroup3dAssembly(layer, 'normal');
@@ -415,6 +416,7 @@ function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): Sam
     }
   }
   if (layer.particleShape3d === 'dot' || layer.colorGradient) {
+    if (layer.swarmTargetShape === 'sphere') return sampleSphericalCloud(count, seed, mode, 0.86);
     if (mode === 'auto' || mode === 'lattice') {
       return sampleAnalyticalLattice(layer.swarmTargetShape, count, seed);
     }
