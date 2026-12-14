@@ -12,7 +12,7 @@ Branch: `arena/02d49b81-m2m-studios` · base: `c06e88e2d448b97d85755ac4751e01238
 | --- | --- | --- | --- |
 | U1 | Existing, upgrade | Spherical/masked point sampling. Full-domain equal-area lattice/random/Poisson, explicit mode forwarding, independent 15% shell; guide/prompt synchronized. | Done — v0.10.96; 11 focused tests and typecheck passed. |
 | U2 | Existing, upgrade | Group3D sampling preserves the same transformed geometry and shared frame; clamped per-part minimum fractions; Sheet3D/Text3D kind parity; closed Tube3D seam and validation. | Done — v0.10.98; 31 focused tests and typecheck passed. |
-| U3 | Existing, upgrade | Extrude3D SVG topology. `proceduralGeometry3d.ts` currently calls SVGLoader `toShapes()` independently per path and has no recursive cross-path containment tree. Existing bevel/subdivision logic is reusable. | Pending |
+| U3 | Existing, upgrade | Combined SVG contours use recursive even/odd containment across paths, independent nested islands, safe SVG wrappers, and normalization before uniform depth/bevel. | Done — v0.10.99; 23 focused tests and typecheck passed. |
 | U4 | Existing + new | Edge emphasis and optics. `depthFade`/`pointFresnelBoost` already exist in point shader; `edgeEmphasis` and crease-aware allocation do not. Existing `pointOpacity` runtime/schema currently default 1; guide currently says 0.85; reconcile without silently changing old parsed docs. | Pending |
 | U5 | New + existing integration | Z-interleaved `model3d` passes. Current Stage and export draw all WebGL above the 2D background and below the entire 2D beat plane; `renderPlane`/`foregroundSplitZ` are absent. Keep `behind2d` default and `aboveBeat` global layers/post-FX above all passes. | Pending |
 | U6 | Existing + new | Procedural HDRI and torus knot. `materials3d.ts` already generates PMREM-ready deterministic HDR data for legacy `studio/city/sunset/neon/none`; export hardcodes studio. Add new `envPreset`/`envIntensity` without breaking legacy `reflectionEnv`; add `Primitive3D` `torusKnot`, `knotP`, `knotQ`, `tubeRadius`. | Pending |
@@ -29,3 +29,5 @@ Branch: `arena/02d49b81-m2m-studios` · base: `c06e88e2d448b97d85755ac4751e01238
 - U1: full spherical/masked modes, independent shell, guides and tests; v0.10.96.
 
 - U2: Group3D floors/shared sampling and closed Tube3D; v0.10.98. v0.10.97 was a correction to preserve the four unrelated unstaged PNGs; Vercel success.
+
+- U3: recursive SVG containment and uniform extrusion walls; v0.10.99.

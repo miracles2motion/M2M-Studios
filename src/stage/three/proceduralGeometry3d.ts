@@ -144,6 +144,54 @@ export function normalizePlanarUvs(geometry: THREE.BufferGeometry): THREE.Buffer
   return geometry;
 }
 
+/** Collect all SVG contours before classifying containment: even/odd depth alternates solid and holes across paths. */
+export function svgContainmentShapes(pathData: string): THREE.Shape[] {
+  const raw = pathData.trim();
+  const svg = raw.startsWith('<svg') ? raw : `<svg xmlns="http://www.w3.org/2000/svg"><path d="${raw.replace(/"/g, '')}"/></svg>`;
+  const parsed = new SVGLoader().parse(svg);
+  const combined = new THREE.ShapePath();
+  combined.userData = { style: { fillRule: 'evenodd' } };
+  for (const path of parsed.paths) {
+    if ((path.userData?.style as { fill?: string } | undefined)?.fill === 'none') continue;
+    combined.subPaths.push(...path.subPaths);
+  }
+  const shapes = combined.toShapes();
+  // SVG design coordinates are arbitrary (often 0..100); normalize oversized artwork to the shared
+  // geometry frame before bevel/depth, without changing relative contour positions or world-unit paths.
+  const box = new THREE.Box2();
+  for (const shape of shapes) for (const point of shape.getPoints(12)) box.expandByPoint(point);
+  const size = box.getSize(new THREE.Vector2());
+  const span = Math.max(size.x, size.y);
+  if (span > PROCEDURAL_GEOMETRY_BUDGET.fitSize * 2) {
+    const center = box.getCenter(new THREE.Vector2());
+    const scale = PROCEDURAL_GEOMETRY_BUDGET.fitSize / span;
+    const transform = (path: THREE.Path) => {
+      for (const curve of path.curves) {
+        const c = curve as unknown as Record<string, unknown>;
+        for (const key of ['v0', 'v1', 'v2', 'v3']) {
+          const v = c[key];
+          if (v instanceof THREE.Vector2) v.sub(center).multiplyScalar(scale);
+        }
+        if (typeof c.aX === 'number' && typeof c.aY === 'number') {
+          c.aX = (c.aX - center.x) * scale; c.aY = (c.aY - center.y) * scale;
+          if (typeof c.xRadius === 'number') c.xRadius *= scale;
+          if (typeof c.yRadius === 'number') c.yRadius *= scale;
+        }
+      }
+      path.currentPoint.sub(center).multiplyScalar(scale);
+    };
+    for (const shape of shapes) { transform(shape); for (const hole of shape.holes) transform(hole); }
+  }
+  return shapes;
+}
+
+function svgPlanarSpan(shapes: readonly THREE.Shape[]): number {
+  const box = new THREE.Box2();
+  for (const shape of shapes) for (const point of shape.getPoints(12)) box.expandByPoint(point);
+  const size = box.getSize(new THREE.Vector2());
+  return Math.max(size.x, size.y, 1e-6);
+}
+
 /**
  * Zero-thickness subdivided planar vector silhouette (`Sheet3D` or `Extrude3D` with `extrudeDepth === 0`).
  * Uniformly midpoint-subdivides triangles so membranes, wings, petals, leaves, paper, and fins flex
@@ -155,11 +203,7 @@ export function buildSheetGeometry(
   segments = 32,
   finish: GeometryFinish = fitGeometryToUnitBox,
 ): THREE.BufferGeometry {
-  const svg = pathData.trim().startsWith('<svg')
-    ? pathData
-    : `<svg xmlns="http://www.w3.org/2000/svg"><path d="${pathData.replace(/"/g, '')}"/></svg>`;
-  const parsed = new SVGLoader().parse(svg);
-  const shapes = parsed.paths.flatMap((path) => path.toShapes());
+  const shapes = svgContainmentShapes(pathData);
   if (shapes.length === 0) throw new Error('Sheet3D needs a closed, filled SVG path.');
   if (shapes.length > PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments) throw new Error('Sheet3D accepts at most 24 filled sub-shapes.');
   const curveSegments = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments, Math.max(3, Math.round(segments / 3)));
@@ -235,13 +279,12 @@ export function buildExtrudeGeometry(
   if (depth <= 0.0001) {
     return buildSheetGeometry(pathData, bevelOpts?.subdivisions ?? 2, segments, finish);
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><path d="${pathData.replace(/"/g, '')}"/></svg>`;
-  const parsed = new SVGLoader().parse(svg);
-  const shapes = parsed.paths.flatMap((path) => path.toShapes());
+  const shapes = svgContainmentShapes(pathData);
   if (shapes.length === 0) throw new Error('Extrude3D needs a closed, filled SVG path.');
   if (shapes.length > PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments) throw new Error('Extrude3D accepts at most 24 filled sub-shapes.');
   const clampedDepth = Math.min(2, Math.max(0.002, depth));
   const curveSegments = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments, Math.max(2, Math.round(segments / 4)));
+  const bevelScale = svgPlanarSpan(shapes) / PROCEDURAL_GEOMETRY_BUDGET.fitSize;
   const explicitBevel = bevelOpts?.bevelSize !== undefined || bevelOpts?.bevelThickness !== undefined;
   const bevelEnabled = explicitBevel ? ((bevelOpts?.bevelSize ?? 0) > 0 || (bevelOpts?.bevelThickness ?? 0) > 0) : clampedDepth >= 0.06;
   const geometry = new THREE.ExtrudeGeometry(shapes, {
@@ -249,7 +292,7 @@ export function buildExtrudeGeometry(
     curveSegments,
     bevelEnabled,
     bevelThickness: bevelOpts?.bevelThickness ?? clampedDepth * 0.12,
-    bevelSize: bevelOpts?.bevelSize ?? clampedDepth * 0.1,
+    bevelSize: (bevelOpts?.bevelSize ?? clampedDepth * 0.1) * bevelScale,
     bevelOffset: 0,
     bevelSegments: bevelOpts?.bevelSegments ?? 2,
   });

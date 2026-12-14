@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { beatNodeSchema, stageLayerSchema } from '../types/motionDoc';
 import { isRetiredAsset } from '../ops/creationPolicy';
+import { geometryPathError } from '../vector/pathValidation';
 import {
   PROCEDURAL_GEOMETRY_BUDGET,
   buildExtrudeGeometry,
@@ -10,6 +11,7 @@ import {
   buildTubeGeometry,
   fitGeometryToUnitBox,
   geometryVertexCount,
+  svgContainmentShapes,
 } from '../stage/three/proceduralGeometry3d';
 import {
   buildProceduralForegroundGroup,
@@ -38,6 +40,26 @@ describe('parametric geometry (Phase 3)', () => {
     const a = buildExtrudeGeometry(SQUARE, 0.3, 24).getAttribute('position').array;
     const b = buildExtrudeGeometry(SQUARE, 0.3, 24).getAttribute('position').array;
     expect(Array.from(a)).toEqual(Array.from(b));
+  });
+
+  it('alternates recursive SVG containment across compound and separate paths', () => {
+    const outer = 'M0 0 L100 0 L100 100 L0 100 Z';
+    const hole = 'M10 10 L90 10 L90 90 L10 90 Z';
+    const island = 'M20 20 L80 20 L80 80 L20 80 Z';
+    const innerHole = 'M30 30 L70 30 L70 70 L30 70 Z';
+    const separate = 'M120 0 L140 0 L140 20 L120 20 Z';
+    const shapes = svgContainmentShapes(`${outer} ${hole} ${island} ${innerHole} ${separate}`);
+    expect(shapes).toHaveLength(3);
+    expect(shapes.map((s) => s.holes.length).sort()).toEqual([0, 1, 1]);
+    const full = `<svg xmlns="http://www.w3.org/2000/svg"><path d="${outer}"/><path d="${hole}"/><path d="${island}"/><path d="${innerHole}"/><path d="${separate}"/></svg>`;
+    const fromSvg = svgContainmentShapes(full);
+    expect(fromSvg.map((s) => s.holes.length).sort()).toEqual([0, 1, 1]);
+    const parsed = stageLayerSchema.safeParse({ id: 'svg', kind: 'model3d', assembly3d: 'Extrude3D', geometryPathData: full });
+    expect(parsed.success, JSON.stringify(parsed.success ? null : parsed.error.issues) + ' ' + geometryPathError(full)).toBe(true);
+    expect(stageLayerSchema.safeParse({ id: 'unsafe', kind: 'model3d', assembly3d: 'Extrude3D', geometryPathData: '<svg><script>alert(1)</script><path d="M0 0 L1 1 Z"/></svg>' }).success).toBe(false);
+    const geo = buildExtrudeGeometry(full, 0.25, 16, (g) => g, false, { bevelSize: 0.04, bevelThickness: 0.03, bevelSegments: 2 });
+    expect(bounds(geo).z).toBeGreaterThan(0.25);
+    expect(geometryVertexCount(geo)).toBeGreaterThan(100);
   });
 
   it('rejects an extrude path that has no filled shape', () => {

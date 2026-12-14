@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { isSafeVectorColor, vectorPathError } from '../vector/pathValidation';
+import { isSafeVectorColor, vectorPathError, geometryPathError } from '../vector/pathValidation';
 import { estimateLayoutHeightPct, layoutItemsInBox, type LayoutOptions } from './layoutContainers';
 import { expandComponentInstances } from './componentInstances';
 
@@ -629,6 +629,7 @@ export type MaterialGraphSpec = z.infer<typeof materialGraphSchema>;
 export type MaterialGraphRate = 'half' | 'beat' | 'bar';
 
 const vectorPathDataSchema = z.string().max(24000).refine((value) => !vectorPathError(value), 'Invalid or over-budget SVG path.');
+const geometryPathDataSchema = z.string().max(24000).refine((value) => !geometryPathError(value), 'Invalid or unsafe geometry SVG path.');
 export const vectorGradientStopSchema = z.object({
   offset: z.number().min(0).max(1),
   color: vectorColorSchema,
@@ -1003,7 +1004,7 @@ export const group3dPartSchema = z.object({
   scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).optional(),
   primitiveShape: primitive3dShapeSchema.optional(),
   bevelRadius: z.number().min(0).max(0.6).optional(),
-  geometryPathData: vectorPathDataSchema.optional(),
+  geometryPathData: geometryPathDataSchema.optional(),
   extrudeDepth: z.number().min(0).max(2).optional(),
   bevelSize: z.number().min(0).max(0.4).optional(),
   bevelThickness: z.number().min(0).max(0.4).optional(),
@@ -1563,7 +1564,7 @@ export const stageLayerSchema = z.object({
   })).min(2).max(8).optional(),
   splinePath3dDurationSec: z.number().min(0.5).max(30).default(4),
   // Parametric geometry inputs (only the ones matching `assembly3d` are read).
-  geometryPathData: vectorPathDataSchema.optional(),
+  geometryPathData: geometryPathDataSchema.optional(),
   extrudeDepth: z.number().min(0).max(2).default(0.25),
   bevelSize: z.number().min(0).max(0.4).optional(),
   bevelThickness: z.number().min(0).max(0.4).optional(),
