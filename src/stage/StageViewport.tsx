@@ -1,3 +1,4 @@
+import { layerMotionBlurPlan } from './layerMotionBlur';
 import { layerCornerRadius, layerMaskCss } from './layerClip';
 import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
@@ -63,9 +64,6 @@ import {
   monotoneSpline,
   posterizeTime,
   springEval,
-  motionBlurAmountPx,
-  resolveMotionBlurSpec,
-  estimateVelocity2D,
 } from './physics';
 import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
@@ -655,6 +653,7 @@ export function PassiveStageLayerView({
   zIndex?: number;
 }) {
   const splitZ = foregroundSplitZ(doc, beat);
+  const blurPlan = isPlaying ? stageMotionBlurPlan(layer, doc, beat, localTimeSec, mu, audioLevel) : undefined;
   const effectiveLayer = alreadyEvaluated ? layer : resolveEffectiveLayerMotionProps(layer, beat, doc);
   const motionLayer = alreadyEvaluated
     ? layer
@@ -739,7 +738,7 @@ const matteStyle = isAdjustment
         perspective: (motionLayer.perspectivePx ?? 960) + 'px',
         ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
         opacity: ent.opacity,
-        filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + stageMotionBlurPx(motionLayer, doc.motionBlur, localTimeSec, isPlaying, beat.durationSec), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+        filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
         backdropFilter: motionLayer.glassmorphic?.enabled
           ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
           : cssBackdropFilter(motionLayer.backdropBlurPx),
@@ -763,6 +762,7 @@ const matteStyle = isAdjustment
         pointerEvents: 'none',
       }}
     >
+      {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} siblings={siblings} />}
       <StageLayerVisual
         layer={motionLayer}
         doc={doc}
@@ -787,17 +787,15 @@ const matteStyle = isAdjustment
   );
 }
 
-function stageMotionBlurPx(layer: StageLayer, docMotionBlur: unknown, localTimeSec: number, isPlaying: boolean, beatDurationSec: number): number {
-  if (!isPlaying) return 0;
-  const spec = resolveMotionBlurSpec(layer.motionBlur, docMotionBlur as never);
-  if (!spec) return 0;
-  const pose = (t: number) => {
-    const e = computeLayerEntranceTransform(layer, Math.max(0, t), true, beatDurationSec);
-    return { xPx: e.dxPx, yPx: e.dyPx, scale: e.scaleMul, rotDeg: e.rotAddDeg };
-  };
-  const shutterSec = (Math.min(360, Math.max(0, spec.shutterAngleDeg ?? 180)) / 360) * (1 / 30);
-  const v = estimateVelocity2D(pose, localTimeSec, Math.max(shutterSec, 0.004));
-  return motionBlurAmountPx(spec, v);
+function stageMotionBlurPlan(layer: StageLayer, doc: MotionDoc, beat: BeatNode, localTimeSec: number, mu: number, audioLevel = 0) {
+  const ratio = aspectRatioValue(doc.format.aspectRatio);
+  const width = ratio >= 1 ? mu * 100 * ratio : mu * 100, height = ratio >= 1 ? mu * 100 : mu * 100 / ratio;
+  return layerMotionBlurPlan({ layer, beat, doc, timeSec: localTimeSec, width, height, entranceAt: (l, t) => computeLayerEntranceTransform(l, t, true, beat.durationSec), audioLevel });
+}
+
+function MotionBlurGhostVisuals({ plan, baseScale, layer, doc, palette, mu, localTimeSec, localProgress, siblings }: { plan: NonNullable<ReturnType<typeof stageMotionBlurPlan>>; baseScale: number; layer: StageLayer; doc: MotionDoc; palette: AccessibleStagePalette; mu: number; localTimeSec: number; localProgress: number; siblings: StageLayer[] }) {
+  if (layer.kind === 'model3d' || layer.kind === 'media' || layer.kind === 'rig_anchor' || !plan.ghosts.length) return null;
+  return <>{plan.ghosts.map((ghost, i) => <div key={`blur-${i}`} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: Math.min(0.22, ghost.weight * 0.18), transform: `translate(${ghost.dxPx / Math.max(0.001, baseScale)}px, ${ghost.dyPx / Math.max(0.001, baseScale)}px) rotate(${ghost.rotDeg}deg) scale(${ghost.scale})`, transformOrigin: 'center' }}><StageLayerVisual layer={layer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={true} isEditing={false} siblings={siblings} /></div>)}</>;
 }
 
 export function StageLayerVisual({
@@ -3345,6 +3343,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                   isMotionActive && layer.motionTarget ? layer.motionTarget.dRotDeg * driftCurve : 0;
 
                 const finalScale = isEditing ? 1 : motionLayer.scale * ent.scaleMul * driftScale;
+                const blurPlan = isMotionActive ? stageMotionBlurPlan(layer, doc, currentBeat, localSec, mu, resolveAudioLevelForLayer(doc, evalTimeSec, layer)) : undefined;
 const interactiveRotXDeg = motionLayer.rot3dX ?? 0;
 const interactiveRotYDeg = motionLayer.rot3dY ?? 0;
 const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
@@ -3477,7 +3476,7 @@ const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
                       perspective: (motionLayer.perspectivePx ?? 960) + 'px',
                       ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
                       opacity: ent.opacity,
-                      filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx, resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+                      filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
                       backdropFilter: motionLayer.glassmorphic?.enabled
                         ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
                         : cssBackdropFilter(motionLayer.backdropBlurPx),
@@ -3508,6 +3507,7 @@ const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
                       pointerEvents: isOrbitMode || isGlobalOverlayLayerId(layer.id) ? 'none' : 'auto',
                     }}
                   >
+                    {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={effectiveBeatDoc} palette={palette} mu={mu} localTimeSec={localSec} localProgress={localProgress} siblings={currentBeat.layers} />}
                     <StageLayerVisual
                       layer={motionLayer}
                       doc={effectiveBeatDoc}

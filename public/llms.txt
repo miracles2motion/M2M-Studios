@@ -1,6 +1,6 @@
 # M2M Studio
 
-> **Guide version: v0.11.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > M2M Studio is a browser-based, cinema-grade motion graphics and explainer film studio at https://m2m-studios.vercel.app. A film is a structured JSON document (a "MotionDoc") of beats and animated layers. Any AI assistant can author a complete film as ONE JSON file, which the human imports via Projects → Import JSON and can then play, edit and export to MP4. To create a film: read the core guide (small, start there), imitate the sample project, run the self-check list, and return a single raw MotionDoc JSON object (no export envelope, no markdown fences inside the file). AI-facing links below use plain-text .txt first; .md sources and .html pages remain published as mirrors. If the AI cannot read a link, the human can upload llms-full.txt. The Guide version is printed in each text guide; /version.json is only an optional version/hash manifest, not a source needed to build a film.
 
@@ -48,3 +48,5 @@
 - 3D HDRI: background.envPreset studioSoftbox|highContrastChrome|warmEditorial|darkNeon and envIntensity 0..2 (default 1); model3d may override envPreset/envIntensity. Legacy reflectionEnv studio|city|sunset|neon|none remains valid. Primitive3D torusKnot: knotP/knotQ integers 1..12 defaults 2/3; tubeRadius 0.005..0.5 default 0.06.
 
 - 2D frame: clipContent true; cornerRadiusPx 0..256 (fallback glassmorphic.cornerRadius); vectorClipPathData + vectorMaskMode clip|alpha|luminance|inverted (path alone = clip). Static/keyframed rot3dX/rot3dY/rot3dZ and perspectivePx 120..4000 default 960 work on 2D layers.
+
+- Motion blur: document/layer motionBlur {enabled, shutterAngleDeg 0..360 default 180, samples 4..12 default 8}; legacy 13..16 accepted/capped. Uses actual keyframes/entrance and motionTarget dxPct/dyPct/dScale/dRotDeg (aliases dx/dy/dRot).

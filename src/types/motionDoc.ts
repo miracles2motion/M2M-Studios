@@ -1182,9 +1182,13 @@ export const stageLayerSchema = z.object({
     .object({
       dxPct: z.number().default(0),
       dyPct: z.number().default(0),
+      dx: z.number().optional(),
+      dy: z.number().optional(),
       dScale: z.number().default(0),
       dRotDeg: z.number().default(0),
+      dRot: z.number().optional(),
     })
+    .transform((value) => ({ ...value, dxPct: value.dx ?? value.dxPct, dyPct: value.dy ?? value.dyPct, dRotDeg: value.dRot ?? value.dRotDeg }))
     .optional(),
   // Phase 5 explicit motion authoring: persisted, validated, seek-deterministic.
   motionKeyframes: z

@@ -281,10 +281,10 @@ export function motionBlurGhostOffsets(
   const angle = clamp(spec.shutterAngleDeg ?? 180, 0, 360);
   if (angle <= 0) return [];
   const shutterSec = (angle / 360) * (1 / Math.max(1, fps));
-  const samples = Math.round(clamp(spec.samples ?? 8, 4, 16));
+  const samples = Math.round(clamp(spec.samples ?? 8, 4, 12));
   const v = estimateVelocity2D(poseAt, t, shutterSec);
   const speed = Math.hypot(v.dxPxPerSec, v.dyPxPerSec);
-  if (speed < 8 && Math.abs(v.dScalePerSec) < 0.05 && Math.abs(v.dRotDegPerSec) < 2) return [];
+  if (speed < 1 && Math.abs(v.dScalePerSec) < 0.005 && Math.abs(v.dRotDegPerSec) < 0.5) return [];
   const out: Array<{ dtSec: number; weight: number }> = [];
   for (let i = 0; i < samples; i++) {
     const f = samples === 1 ? 0 : i / (samples - 1) - 0.5;
@@ -305,13 +305,15 @@ export function motionBlurAmountPx(
   spec: MotionBlurSpec | undefined,
   velocity: { dxPxPerSec: number; dyPxPerSec: number; dScalePerSec: number; dRotDegPerSec: number },
   capPx = 9,
+  fps = 30,
+  scaleSizePx = 0,
 ): number {
   if (!spec?.enabled) return 0;
   const angle = clamp(spec.shutterAngleDeg ?? 180, 0, 360);
   if (angle <= 0) return 0;
   const speed = Math.hypot(velocity.dxPxPerSec, velocity.dyPxPerSec);
   const rotSpeed = Math.abs(velocity.dRotDegPerSec);
-  const raw = (angle / 360) * (speed / 30 + rotSpeed * 0.35);
+  const raw = (angle / 360) * (speed / Math.max(1, fps) + rotSpeed * 0.35 + Math.abs(velocity.dScalePerSec) * scaleSizePx / Math.max(1, fps));
   return clamp(raw * 0.45, 0, capPx);
 }
 

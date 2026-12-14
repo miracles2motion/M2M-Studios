@@ -1,3 +1,4 @@
+import { layerMotionBlurPlan } from '../stage/layerMotionBlur';
 import { layerProjectionActive, warpProjectedCanvas } from '../stage/layerProjection';
 import { layerCornerRadius, layerMaskMode, maskLuminance } from '../stage/layerClip';
 import { parseVectorViewBox, transformVectorPath } from '../vector/pathEditing';
@@ -40,9 +41,6 @@ import {
   monotoneSpline,
   posterizeTime,
   springEval,
-  motionBlurAmountPx,
-  resolveMotionBlurSpec,
-  estimateVelocity2D,
 } from '../stage/physics';
 import {
   ensureMinContrast,
@@ -3041,7 +3039,8 @@ export function renderMotionDocSubframeToCtx(params: {
     passLayers: StageLayer[],
     alreadyEvaluated = false,
     target: CanvasRenderingContext2D | null = null,
-    skipProjection = false
+    skipProjection = false,
+    skipMotionBlur = false
   ): void => {
     // Phase 6 (C2a): per-layer paint targets `dst` so matte content/source can
     // be isolated to pooled offscreen canvases; the main pass uses the frame ctx.
@@ -3135,18 +3134,31 @@ export function renderMotionDocSubframeToCtx(params: {
       const decoBw = intrinsic ? Math.max(1, intrinsic.widthPx) : bw;
       const decoBh = intrinsic ? Math.max(1, intrinsic.heightPx) : bh;
 
-      if (!target && !skipProjection && !effectiveLayer.trackMatte && effectiveLayer.kind !== 'model3d' && layerProjectionActive(effectiveLayer)) {
+      const blurPlan = !target && !skipMotionBlur && !alreadyEvaluated ? layerMotionBlurPlan({ layer: rawLayer, beat: passBeat, doc: passDoc, timeSec: passLocalSec, width, height, entranceAt: (l, t) => computeLayerEntranceTransform(l, t, true, passBeat.durationSec), audioLevel: resolveAudioLevelForLayer(doc, evalTimeSec, rawLayer) }) : undefined;
+      const hasGhosts = Boolean(blurPlan?.ghosts.length && effectiveLayer.kind !== 'model3d' && effectiveLayer.kind !== 'media' && effectiveLayer.kind !== 'rig_anchor');
+      const projection = !skipProjection && effectiveLayer.kind !== 'model3d' && layerProjectionActive(effectiveLayer);
+      if (!target && !effectiveLayer.trackMatte && (projection || hasGhosts)) {
         const projected = getPooledCanvas('layer-projection', width, height);
         const projectedCtx = projected?.getContext('2d');
         if (projected && projectedCtx) {
           resetScratchTarget(projectedCtx);
-          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, [rawLayer], alreadyEvaluated, projectedCtx, true);
+          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, [rawLayer], alreadyEvaluated, projectedCtx, true, true);
+          let source = projected;
+          if (hasGhosts && blurPlan) {
+            const composite = getPooledCanvas('layer-motion-blur', width, height); const compositeCtx = composite?.getContext('2d');
+            if (composite && compositeCtx) {
+              resetScratchTarget(compositeCtx); compositeCtx.drawImage(projected, 0, 0);
+              for (const ghost of blurPlan.ghosts) { compositeCtx.save(); compositeCtx.globalAlpha = Math.min(0.22, ghost.weight * 0.18); compositeCtx.translate(cx + ghost.dxPx, cy + ghost.dyPx); compositeCtx.rotate(ghost.rotDeg * Math.PI / 180); compositeCtx.scale(ghost.scale, ghost.scale); compositeCtx.translate(-cx, -cy); compositeCtx.drawImage(projected, 0, 0); compositeCtx.restore(); }
+              source = composite;
+            }
+          }
           const pad = Math.max(16, (effectiveLayer.blurPx + (resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent)?.blur ?? 0)) * (mu / 3.8));
           const x = Math.max(0, Math.floor(cx - bw / 2 - pad)), y = Math.max(0, Math.floor(cy - bh / 2 - pad));
           const right = Math.min(width, Math.ceil(cx + bw / 2 + pad)), bottom = Math.min(height, Math.ceil(cy + bh / 2 + pad));
           if (right > x && bottom > y) {
             dst.save(); dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
-            warpProjectedCanvas(dst, projected, { x, y, width: right - x, height: bottom - y }, { x: cx, y: cy }, effectiveLayer);
+            if (projection) warpProjectedCanvas(dst, source, { x, y, width: right - x, height: bottom - y }, { x: cx, y: cy }, effectiveLayer);
+            else dst.drawImage(source, 0, 0);
             dst.restore();
           }
           continue;
@@ -3163,20 +3175,10 @@ export function renderMotionDocSubframeToCtx(params: {
         paintBackdropBlurRegion(dst, cx, cy, bw * finalScale, bh * finalScale, effectiveBackdropBlur * effectScale);
       }
       // Phase 2a: velocity motion blur — same sampler math + value as Stage.
-      const motionBlurSpec = alreadyEvaluated ? undefined : resolveMotionBlurSpec(effectiveLayer.motionBlur, doc.motionBlur);
-      let motionBlurPx = 0;
-      if (motionBlurSpec && !alreadyEvaluated) {
-        const poseAt = (tt: number) => {
-          const ee = computeLayerEntranceTransform(effectiveLayer, Math.max(0, tt), true, passBeat.durationSec);
-          return { xPx: ee.dxPx * (mu / 3.4), yPx: ee.dyPx * (mu / 3.4), scale: ee.scaleMul, rotDeg: ee.rotAddDeg };
-        };
-        const shutterSec = (Math.min(360, Math.max(0, motionBlurSpec.shutterAngleDeg ?? 180)) / 360) * (1 / 30);
-        const vel = estimateVelocity2D(poseAt, passLocalSec, Math.max(shutterSec, 0.004));
-        motionBlurPx = motionBlurAmountPx(motionBlurSpec, vel) / Math.max(effectScale, 0.001);
-      }
-      const totalBlurPx = ent.blurPx + effectiveLayer.blurPx + motionBlurPx;
+      const motionBlurPx = skipMotionBlur ? 0 : (blurPlan?.amountPx ?? 0);
+      const totalBlurPx = (ent.blurPx + effectiveLayer.blurPx) * effectScale + motionBlurPx;
       if (totalBlurPx > 0.35 && typeof dst.filter === 'string') {
-        dst.filter = `blur(${(totalBlurPx * effectScale).toFixed(1)}px)`;
+        dst.filter = `blur(${totalBlurPx.toFixed(1)}px)`;
       }
       dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
       const layerShadow = resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent);
