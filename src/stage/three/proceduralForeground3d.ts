@@ -7,6 +7,7 @@ import {
   applySharedFrame,
   buildProceduralGeometry,
   isProceduralGeometryAssembly,
+  torusKnotGeometry,
   sharedFrameFor,
   type ProceduralGeometrySpec,
   type SharedFrame,
@@ -81,6 +82,9 @@ interface VoxelSwarmData {
   pointTargets?: SampledSurfaceCloud;
   shape: StageLayer['particleShape3d'];
   targetShape: Primitive3DShape;
+  knotP: number;
+  knotQ: number;
+  tubeRadius: number;
   formation: StageLayer['swarmFormation'];
   seed: number;
 }
@@ -92,13 +96,14 @@ function getPrimitiveDimensions(shape: Primitive3DShape): PrimitiveDimensions {
     case 'plane': return { width: 1.65, height: 1.65, depth: 0.015 };
     case 'cylinder': return { width: 1.58, height: 1.46, depth: 1.58 };
     case 'torus': return { width: 1.55, height: 1.55, depth: 0.38 };
+    case 'torusKnot': return { width: 1.68, height: 1.68, depth: 1.1 };
     case 'capsule': return { width: 1.16, height: 1.85, depth: 1.16 };
     case 'sphere': return { width: 1.68, height: 1.68, depth: 1.68 };
     case 'roundedCube': return { width: 1.68, height: 1.68, depth: 1.68 };
   }
 }
 
-function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number): THREE.BufferGeometry {
+function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number, knotP = 2, knotQ = 3, tubeRadius = 0.06): THREE.BufferGeometry {
   switch (shape) {
     case 'roundedCube':
       return new RoundedBoxGeometry(1.68, 1.68, 1.68, 5, Math.min(0.6, Math.max(0.001, bevelRadius)));
@@ -110,6 +115,7 @@ function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number): THR
       return geometry;
     }
     case 'torus': return new THREE.TorusGeometry(0.61, 0.17, 18, 56);
+    case 'torusKnot': return torusKnotGeometry(knotP, knotQ, tubeRadius);
     case 'capsule': return new THREE.CapsuleGeometry(0.52, 0.78, 8, 32);
     case 'plane': return new THREE.PlaneGeometry(1.65, 1.65, DEFORM_PANEL_SEGMENTS.x, DEFORM_PANEL_SEGMENTS.y);
     case 'phone': return new RoundedBoxGeometry(0.96, 1.76, 0.16, 6, 0.1);
@@ -312,7 +318,7 @@ function sphericalPoint(i: number, count: number, radius = 0.86): Vec3Tuple {
   return [Math.cos(theta) * r * radius, y * radius, Math.sin(theta) * r * radius];
 }
 
-function targetPoint(shape: Primitive3DShape, i: number, count: number, seed: number): Vec3Tuple {
+function targetPoint(shape: Primitive3DShape, i: number, count: number, seed: number, knotP = 2, knotQ = 3, tubeRadius = 0.06): Vec3Tuple {
   if (shape === 'sphere' || shape === 'roundedCube') {
     if (shape === 'sphere') return sphericalPoint(i, count, 0.82);
     return [
@@ -331,6 +337,12 @@ function targetPoint(shape: Primitive3DShape, i: number, count: number, seed: nu
     const around = seededUnit(seed, i, 2) * Math.PI * 2;
     const ring = 0.58 + Math.cos(around) * 0.12;
     return [Math.cos(angle) * ring, Math.sin(around) * 0.12, Math.sin(angle) * ring];
+  }
+  if (shape === 'torusKnot') {
+    const u = (i / Math.max(1, count)) * Math.PI * 2 * knotP;
+    const q = knotQ / knotP * u; const r = 0.52 * (2 + Math.cos(q)) * 0.5;
+    const a = seededUnit(seed, i, 5) * Math.PI * 2;
+    return [r * Math.cos(u) + tubeRadius * Math.cos(a) * Math.cos(u), r * Math.sin(u) + tubeRadius * Math.cos(a) * Math.sin(u), 0.52 * Math.sin(q) * 0.5 + tubeRadius * Math.sin(a)];
   }
   if (shape === 'capsule') return [(seededUnit(seed, i, 1) - 0.5) * 0.7, (seededUnit(seed, i, 2) - 0.5) * 1.5, (seededUnit(seed, i, 3) - 0.5) * 0.7];
   return [(seededUnit(seed, i, 1) - 0.5) * 1.4, (seededUnit(seed, i, 2) - 0.5) * 1.4, 0];
@@ -419,8 +431,8 @@ function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): Sam
     }
   }
   if (layer.particleShape3d === 'dot' || layer.colorGradient) {
-    if (layer.edgeEmphasis > 0 && layer.swarmTargetShape !== 'sphere') {
-      const geo = getPrimitiveGeometry(layer.swarmTargetShape, layer.bevelRadius);
+    if (layer.swarmTargetShape === 'torusKnot' || (layer.edgeEmphasis > 0 && layer.swarmTargetShape !== 'sphere')) {
+      const geo = getPrimitiveGeometry(layer.swarmTargetShape, layer.bevelRadius, layer.knotP, layer.knotQ, layer.tubeRadius);
       const cloud = sampleObjectSurface(geo, count, seed, mode, layer.edgeEmphasis); geo.dispose(); return cloud;
     }
     if (layer.swarmTargetShape === 'sphere') return sampleSphericalCloud(count, seed, mode, 0.86);
@@ -430,7 +442,7 @@ function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): Sam
     const positions = new Float32Array(count * 3);
     const normals = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      const p = targetPoint(layer.swarmTargetShape, i, count, seed);
+      const p = targetPoint(layer.swarmTargetShape, i, count, seed, layer.knotP, layer.knotQ, layer.tubeRadius);
       const o = i * 3;
       positions[o] = p[0];
       positions[o + 1] = p[1];
@@ -477,7 +489,7 @@ function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 
       updatePointCloudObjectDepthUniforms(points, camera);
     };
     pivot.add(points);
-    return { count, meshes: [], points, pointTargets, shape: layer.particleShape3d, targetShape: layer.swarmTargetShape, formation: layer.swarmFormation, seed };
+    return { count, meshes: [], points, pointTargets, shape: layer.particleShape3d, targetShape: layer.swarmTargetShape, knotP: layer.knotP, knotQ: layer.knotQ, tubeRadius: layer.tubeRadius, formation: layer.swarmFormation, seed };
   }
 
   const geometry = particleGeometry(layer.particleShape3d === 'dot' ? 'sphere' : layer.particleShape3d);
@@ -502,7 +514,7 @@ function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 
     meshes.push({ mesh, indices });
     pivot.add(mesh);
   }
-  return { count, meshes, pointTargets, shape: layer.particleShape3d, targetShape: layer.swarmTargetShape, formation: layer.swarmFormation, seed };
+  return { count, meshes, pointTargets, shape: layer.particleShape3d, targetShape: layer.swarmTargetShape, knotP: layer.knotP, knotQ: layer.knotQ, tubeRadius: layer.tubeRadius, formation: layer.swarmFormation, seed };
 }
 
 const _swarmMat = new THREE.Matrix4();
@@ -560,7 +572,7 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
         ty = data.pointTargets.positions[o + 1];
         tz = data.pointTargets.positions[o + 2];
       } else {
-        const target = targetPoint(data.targetShape, index, data.count, data.seed);
+        const target = targetPoint(data.targetShape, index, data.count, data.seed, data.knotP, data.knotQ, data.tubeRadius);
         tx = target[0]; ty = target[1]; tz = target[2];
       }
       _swarmPos.set(
@@ -588,7 +600,7 @@ export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d'
 
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): string {
   return JSON.stringify([frame ?? null,
-    layer.assembly3d, layer.primitiveShape, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
+    layer.assembly3d, layer.primitiveShape, layer.knotP, layer.knotQ, layer.envPreset, layer.envIntensity, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.tipFade, layer.faceDecals,
     layer.particleCount, layer.particleShape3d, layer.particleSize, layer.particlePalette, layer.swarmFormation,
     layer.swarmTargetShape, layer.swarmSource, layer.pointSamplingMode, layer.pointOpacity, layer.pointFresnelBoost, layer.edgeEmphasis, layer.earthSilhouetteDots, layer.colorGradient, layer.depthFade, layer.backfaceOpacity, layer.vectorSeed,
@@ -675,6 +687,8 @@ interface ResolvedGroup3DPart {
   rotation: [number, number, number];
   scale: [number, number, number];
   primitiveShape: Primitive3DShape;
+  knotP: number;
+  knotQ: number;
   bevelRadius: number;
   geometryPathData?: string;
   extrudeDepth: number;
@@ -754,6 +768,8 @@ function resolveGroup3dPart(
     rotation: m.rotation ?? [0, 0, 0],
     scale: m.scale ?? [1, 1, 1],
     primitiveShape: m.primitiveShape ?? 'sphere',
+    knotP: m.knotP ?? 2,
+    knotQ: m.knotQ ?? 3,
     bevelRadius: m.bevelRadius ?? 0.14,
     geometryPathData: m.geometryPathData,
     extrudeDepth: m.extrudeDepth ?? 0.25,
@@ -763,7 +779,7 @@ function resolveGroup3dPart(
     subdivisions: m.subdivisions,
     latheProfile: m.latheProfile,
     tubePoints: m.tubePoints,
-    tubeRadius: m.tubeRadius ?? 0.04,
+    tubeRadius: m.tubeRadius ?? (m.primitiveShape === 'torusKnot' ? 0.06 : 0.04),
     tubeTaper: m.tubeTaper ?? 0,
     geometrySegments: m.geometrySegments ?? 32,
     pointWeight: m.pointWeight,
@@ -801,7 +817,7 @@ function resolveGroup3dPart(
 
 function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry | null {
   if (part.kind === 'Pivot3D') return null;
-  if (part.kind === 'Primitive3D') return getPrimitiveGeometry(part.primitiveShape, part.bevelRadius);
+  if (part.kind === 'Primitive3D') return getPrimitiveGeometry(part.primitiveShape, part.bevelRadius, part.knotP, part.knotQ, part.tubeRadius);
   const spec: ProceduralGeometrySpec = {
     assembly3d: part.kind,
     geometryPathData: part.geometryPathData,
@@ -1085,7 +1101,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   // separate ShaderMaterial that the bend does not reach, so it would sit in the wrong place.
   let deformApplied = false;
   if (layer.assembly3d === 'Primitive3D') {
-    const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius);
+    const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius, layer.knotP, layer.knotQ, layer.tubeRadius);
     if (layer.surfaceGradient) applySurfaceGradientToGeometry(geometry, layer.surfaceGradient);
     const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
     // World engine Phase H + V2: deform3d applies across all Primitive3D shapes, Lathe3D, Tube3D, CSG3D, and Extrude3D.

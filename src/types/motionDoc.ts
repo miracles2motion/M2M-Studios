@@ -290,9 +290,11 @@ export const material3dPresetSchema = z.enum([
 export type Material3DPreset = z.infer<typeof material3dPresetSchema>;
 
 export const primitive3dShapeSchema = z.enum([
-  'roundedCube', 'sphere', 'cylinder', 'coin', 'torus', 'capsule', 'plane', 'phone',
+  'roundedCube', 'sphere', 'cylinder', 'coin', 'torus', 'torusKnot', 'capsule', 'plane', 'phone',
 ]);
 export type Primitive3DShape = z.infer<typeof primitive3dShapeSchema>;
+export const envPresetSchema = z.enum(['studioSoftbox', 'highContrastChrome', 'warmEditorial', 'darkNeon']);
+export type EnvPreset = z.infer<typeof envPresetSchema>;
 
 export const primitive3dFaceSchema = z.enum(['front', 'back', 'left', 'right', 'top', 'bottom']);
 export const primitive3dIconSlugSchema = z.enum([
@@ -351,7 +353,7 @@ export const rigPartSchema = z.object({
   extrudeDepth: z.number().min(0.02).max(2).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
-  tubeRadius: z.number().min(0.005).max(0.3).optional(),
+  tubeRadius: z.number().min(0.005).max(0.5).optional(),
   colorSlot: z.enum(['body', 'belly', 'accent', 'ink', 'paper', 'metal']).default('body'),
   offsetX: z.number().min(-100).max(100).default(0),
   offsetY: z.number().min(-100).max(100).default(0),
@@ -564,6 +566,8 @@ export const beatBackgroundOverrideSchema = z.object({
   family: backgroundFamilySchema.default('shader'),
   preset: backgroundPresetSchema.default('volumetricGodRays'),
   customBgColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+  envPreset: envPresetSchema.optional(),
+  envIntensity: z.number().min(0).max(2).optional(),
 });
 export type BeatBackgroundOverride = z.infer<typeof beatBackgroundOverrideSchema>;
 
@@ -1003,6 +1007,8 @@ export const group3dPartSchema = z.object({
   rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
   scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).optional(),
   primitiveShape: primitive3dShapeSchema.optional(),
+  knotP: z.number().int().min(1).max(12).optional(),
+  knotQ: z.number().int().min(1).max(12).optional(),
   bevelRadius: z.number().min(0).max(0.6).optional(),
   geometryPathData: geometryPathDataSchema.optional(),
   extrudeDepth: z.number().min(0).max(2).optional(),
@@ -1523,6 +1529,10 @@ export const stageLayerSchema = z.object({
   shadowSoftness3d: z.number().min(1).max(12).optional(),
   glbDataUrl: z.string().optional(),
   primitiveShape: primitive3dShapeSchema.default('roundedCube'),
+  knotP: z.number().int().min(1).max(12).default(2),
+  knotQ: z.number().int().min(1).max(12).default(3),
+  envPreset: envPresetSchema.optional(),
+  envIntensity: z.number().min(0).max(2).optional(),
   primitiveColor: hexColorSchema.default(DEFAULT_PRIMITIVE_3D_COLOR),
   bevelRadius: z.number().min(0).max(0.6).default(0.14),
   emissiveColor: hexColorSchema.default('#000000'),
@@ -1574,7 +1584,7 @@ export const stageLayerSchema = z.object({
   subdivisions: z.number().int().min(0).max(4).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
-  tubeRadius: z.number().min(0.005).max(0.3).default(0.06),
+  tubeRadius: z.number().min(0.005).max(0.5).default(0.06),
   tubeTaper: z.number().min(0).max(1).default(0),
   // World engine H: layers in the same beat with the same frameId share one centre and scale (tentacles around a bell).
   frameId: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/).optional(),
@@ -2144,6 +2154,8 @@ export const motionDocSchema = z.object({
       floorMode: z.enum(['auto', 'none', 'shadowCatcher', 'reflectiveStudio']).optional(),
       customBgColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
       reflectionEnv: z.enum(['studio', 'city', 'sunset', 'neon', 'none']).optional(),
+      envPreset: envPresetSchema.optional(),
+      envIntensity: z.number().min(0).max(2).optional(),
       flatSilhouetteMode: z.boolean().default(false),
       silhouetteFlashAtPct: z.number().min(0).max(1).default(0),
     })

@@ -1,3 +1,4 @@
+import { torusKnotGeometry } from './proceduralGeometry3d';
 /**
  * World engine V4: Deterministic Point-Cloud & Stipple 3D renderer.
  *
@@ -438,10 +439,11 @@ export function sampleGroupSurface(source: THREE.Object3D, count: number, seed: 
 }
 
 /** Structured parametric/UV surface lattice sampler for analytical primitives. */
-export function sampleAnalyticalLattice(shape: Primitive3DShape, count: number, seed = 1): SampledSurfaceCloud {
+export function sampleAnalyticalLattice(shape: Primitive3DShape, count: number, seed = 1, knotP = 2, knotQ = 3, tubeRadius = 0.06): SampledSurfaceCloud {
   if (shape === 'sphere') {
     return sampleFibonacciSphere(count, 0.86, seed);
   }
+  if (shape === 'torusKnot') { const geometry = torusKnotGeometry(knotP, knotQ, tubeRadius); const cloud = sampleObjectSurface(geometry, count, seed, 'lattice'); geometry.dispose(); return cloud; }
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
 

@@ -141,6 +141,8 @@ export function resolveBeatEffectiveDoc(doc: MotionDoc, beat?: BeatNode | null):
       family: beat.backgroundOverride.family,
       preset: beat.backgroundOverride.preset,
       customBgColor: beat.backgroundOverride.customBgColor ?? doc.background.customBgColor,
+      envPreset: beat.backgroundOverride.envPreset ?? doc.background.envPreset,
+      envIntensity: beat.backgroundOverride.envIntensity ?? doc.background.envIntensity,
     },
   };
 }

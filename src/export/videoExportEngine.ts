@@ -90,7 +90,7 @@ import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploa
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
-import { getProceduralStudioEnvMap, resolveSilhouetteState } from '../stage/three/materials3d';
+import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, resolveReflectionEnv, resolveSilhouetteState, type ReflectionEnvPreset } from '../stage/three/materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
@@ -360,6 +360,7 @@ export class OffscreenThreeExportRig {
   private rimLight: THREE.DirectionalLight | null = null;
   private fillLight: THREE.HemisphereLight | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
+  private lastReflectionEnv: ReflectionEnvPreset = 'studio';
   private splatMod: SplatModule | null = null;
   private layerCache = new Map<string, { sig: string; group: THREE.Group }>();
 
@@ -530,6 +531,14 @@ export class OffscreenThreeExportRig {
     this.bgCamera.position.set(pose.backgroundPosition[0], pose.backgroundPosition[1], pose.backgroundPosition[2]);
     this.bgCamera.lookAt(0, 0, -2.5);
 
+    const reflectionEnv = resolveReflectionEnv(doc.background.envPreset, doc.background.reflectionEnv);
+    if (this.lastReflectionEnv !== reflectionEnv) {
+      this.envRT?.dispose(); this.envRT = null;
+      if (reflectionEnv !== 'none') { const pmrem = new THREE.PMREMGenerator(this.renderer); pmrem.compileEquirectangularShader(); this.envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(reflectionEnv)); pmrem.dispose(); }
+      this.fgScene.environment = this.envRT?.texture ?? null; this.bgScene.environment = this.envRT?.texture ?? null; this.lastReflectionEnv = reflectionEnv;
+    }
+    this.fgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
+    this.bgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
     const lighting = resolveLightingRig(doc.background.lightingRig);
     this.fillLight.intensity = lighting.fillIntensity;
     this.keyLight.intensity = lighting.keyIntensity;
@@ -716,6 +725,7 @@ export class OffscreenThreeExportRig {
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
+      applyEnvironmentToGroup(entry.group, layer.envPreset ?? (layer.envIntensity !== undefined || doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined), layer.envIntensity ?? doc.background.envIntensity);
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
@@ -747,6 +757,7 @@ export class OffscreenThreeExportRig {
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect);
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
+      applyEnvironmentToGroup(entry.group, doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined, doc.background.envIntensity);
       poseRigGroup3d(entry.group, colored, layer, localSec);
       if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));

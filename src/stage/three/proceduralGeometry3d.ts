@@ -68,6 +68,17 @@ export function geometryVertexCount(geometry: THREE.BufferGeometry): number {
   return geometry.getAttribute('position')?.count ?? 0;
 }
 
+/** Bounded deterministic torus knot, fitted to the shared primitive envelope. */
+export function torusKnotGeometry(p = 2, q = 3, tubeRadius = 0.06): THREE.TorusKnotGeometry {
+  const geometry = new THREE.TorusKnotGeometry(0.52, tubeRadius, 160, 20, p, q);
+  geometry.center(); geometry.computeBoundingBox();
+  const size = geometry.boundingBox!.getSize(new THREE.Vector3());
+  const longest = Math.max(size.x, size.y, size.z);
+  if (longest > 1e-6) geometry.scale(1.68 / longest, 1.68 / longest, 1.68 / longest);
+  geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+  return geometry;
+}
+
 /** Centre on the origin and scale the longest side to the shared fit size. */
 export function fitGeometryToUnitBox(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   geometry.computeBoundingBox();
