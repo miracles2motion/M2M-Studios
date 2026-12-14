@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.11.00 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.11.01 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.11.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.01** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -122,7 +122,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.11.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.01** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -183,6 +183,7 @@ Companion files:
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
 | `globalLayers` | array (≤16) | Optional document-level persistent overlays drawn over/under every beat. See §5b. |
+| `foregroundSplitZ` | number −240..240 | Optional document-wide z split for model3d versus 2D; a beat may override it. |
 | `thingDefinitions` | array | Optional reusable 3D object definitions instantiated via `thingInstance` layers. See §11. |
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
 
@@ -460,6 +461,7 @@ _(`model3d` 3D assembly documentation omitted in 2D-only pack; fetch `/llms-full
 
 ## 5b. Next-gen primitives (optional, bounded)
 
+- **3D/2D stacking:** model3d `renderPlane: "behind2d" | "above2d"` (default `behind2d`). Optional document/beat `foregroundSplitZ` (−240..240) places implicit `model3d` layers with `z > foregroundSplitZ` in the above pass; explicit `renderPlane` overrides that classification. The above pass is inserted after 2D layers with `z <= foregroundSplitZ` and before higher-z 2D layers; without a split, it is above all beat 2D. Persistent `aboveBeat` global layers and post-FX remain above every 3D pass.
 - `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: "aboveBeat"` (default) or `"belowBeat"`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.
 - `states` (per layer, max 8): timed sub-beat changes `{ atSec 0–30, durationSec 0–4, easing, text?, customColor?, scaleMul 0.25–3.5?, opacity 0–1?, rotateDeg -180–180? }`. Numbers ease from the previous state; text and colour swap when the state starts.
 - `shadow`: `"none" | "softCard" | "elevated" | "glowAccent"`, or `{ x, y, blur, color (hex or "accent"), opacity }`. `blurPx` (0–60, animatable channel), `backdropBlurPx` (0–40, frosted glass behind the layer), `blendMode`: `normal | multiply | screen | overlay | add`.
@@ -562,7 +564,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.11.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.01** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of

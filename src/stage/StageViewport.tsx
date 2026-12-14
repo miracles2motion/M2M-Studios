@@ -1,3 +1,4 @@
+import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { computeParticles2D } from './particle2dEngine';
 import {
@@ -652,6 +653,7 @@ export function PassiveStageLayerView({
   alreadyEvaluated?: boolean;
   zIndex?: number;
 }) {
+  const splitZ = foregroundSplitZ(doc, beat);
   const effectiveLayer = alreadyEvaluated ? layer : resolveEffectiveLayerMotionProps(layer, beat, doc);
   const motionLayer = alreadyEvaluated
     ? layer
@@ -704,7 +706,7 @@ const matteStyle = isAdjustment
         style={{
           position: 'absolute',
           inset: 0,
-          zIndex: zIndex ?? Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
+          zIndex: zIndex ?? beatLayerStackZ(layer, splitZ),
           backdropFilter: adjustmentCss,
           WebkitBackdropFilter: adjustmentCss,
           opacity: ent.opacity,
@@ -735,7 +737,7 @@ const matteStyle = isAdjustment
         left: `${motionLayer.x + driftDx}%`,
         top: `${motionLayer.y + driftDy}%`,
         width: `${motionLayer.widthPct}%`,
-        zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06)))),
+        zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : beatLayerStackZ(layer, splitZ)),
         transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${rotXDeg.toFixed(1)}deg) rotateY(${rotYDeg.toFixed(1)}deg) rotateZ(${rotZDeg.toFixed(1)}deg)`,
         perspective: (motionLayer.perspectivePx ?? 960) + 'px',
         ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${motionLayer.glassmorphic?.cornerRadius ?? 0}px` } : {}),
@@ -2392,6 +2394,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
   const [freeOrbit3d, setFreeOrbit3d] = useState(false);
+  const above3dCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const splitZ = foregroundSplitZ(doc, currentBeat);
+  const above3dActive = hasAbove3dLayers(doc, currentBeat);
 
   const cameraPlaneActive = isMotionActive && !hasVolumetric3D && cameraWantsPlane;
 
@@ -3136,6 +3141,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 width={stageSize.w}
                 height={stageSize.h}
                 freeOrbit={freeOrbit3d}
+                aboveCanvas={above3dCanvasRef}
                 onFrameSample={(frameTimeMs, drawCalls, triangles) => {
                   setGpuMs(frameTimeMs);
                   recordRenderDiagnostic({
@@ -3303,6 +3309,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 ...transitionFrame.containerStyle,
               }}
             >
+              {above3dActive && <canvas ref={above3dCanvasRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: above3dStackZ(splitZ), pointerEvents: 'none' }} />}
               {sortedBeatLayers.map((layer) => {
                 const multiOrderIdx = selectedLayerIds.indexOf(layer.id);
                 const isSelected =
@@ -3366,7 +3373,7 @@ const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                       style={{
                         position: 'absolute',
                         inset: 0,
-                        zIndex: layer.layerRole === 'background' ? 1 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
+                        zIndex: layer.layerRole === 'background' ? 1 : beatLayerStackZ(layer, splitZ),
                         backdropFilter: adjCss,
                         WebkitBackdropFilter: adjCss,
                         opacity: ent.opacity,
@@ -3469,7 +3476,7 @@ const interactiveRotZDeg = interactiveIsTrue3d ? (motionLayer.rot3dZ ?? 0) : 0;
                             : motionLayer.widthPct
                       }%`,
                       minHeight: layer.layerRole === 'background' && motionLayer.widthPct >= 95 ? '102%' : undefined,
-                      zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : Math.max(2, Math.min(34, 18 + Math.round((layer.z ?? 0) * 0.06))),
+                      zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : beatLayerStackZ(layer, splitZ),
                       transform: `translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(
                         1
                       )}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${interactiveRotXDeg.toFixed(1)}deg) rotateY(${interactiveRotYDeg.toFixed(1)}deg) rotateZ(${interactiveRotZDeg.toFixed(1)}deg)`,

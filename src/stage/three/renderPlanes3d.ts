@@ -1,0 +1,35 @@
+import type { BeatNode, MotionDoc, StageLayer } from '../../types/motionDoc';
+
+export type Model3dRenderPlane = 'behind2d' | 'above2d';
+export type RenderPlanePass = Model3dRenderPlane | 'all';
+
+/** Beat override wins; a document value is a default for all beats. */
+export function foregroundSplitZ(doc: Pick<MotionDoc, 'foregroundSplitZ'>, beat: Pick<BeatNode, 'foregroundSplitZ'>): number | undefined {
+  return beat.foregroundSplitZ ?? doc.foregroundSplitZ;
+}
+
+/** Explicit planes win. Without an explicit plane, split by z when configured, otherwise preserve legacy behind2d. */
+export function model3dRenderPlane(layer: Pick<StageLayer, 'renderPlane' | 'z'>, splitZ?: number): Model3dRenderPlane {
+  if (layer.renderPlane) return layer.renderPlane;
+  return splitZ !== undefined && layer.z > splitZ ? 'above2d' : 'behind2d';
+}
+
+export function hasAbove3dLayers(doc: Pick<MotionDoc, 'foregroundSplitZ'>, beat: Pick<BeatNode, 'foregroundSplitZ' | 'layers'>): boolean {
+  const split = foregroundSplitZ(doc, beat);
+  return beat.layers.some((layer) => layer.kind === 'model3d' && model3dRenderPlane(layer, split) === 'above2d');
+}
+
+export function layerIn3dPass(layer: Pick<StageLayer, 'renderPlane' | 'z'>, pass: RenderPlanePass, splitZ?: number): boolean {
+  return pass === 'all' || model3dRenderPlane(layer, splitZ) === pass;
+}
+
+/** CSS stacking index for ordinary 2D beat layers. Preserve legacy integer indices when there is no split. */
+export function beatLayerStackZ(layer: Pick<StageLayer, 'z'>, splitZ?: number): number {
+  const z = layer.z ?? 0;
+  return splitZ === undefined ? Math.max(2, Math.min(34, 18 + Math.round(z * 0.06))) : Math.max(2, Math.min(34, 18 + z * 0.06));
+}
+
+/** The 3D foreground sits between 2D layers at or below splitZ and layers strictly above it. */
+export function above3dStackZ(splitZ?: number): number {
+  return splitZ === undefined ? 35 : Math.max(2.001, Math.min(34.001, 18 + splitZ * 0.06 + 0.001));
+}

@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.11.00 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.11.01 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.11.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.01** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -126,7 +126,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.11.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.01** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -187,6 +187,7 @@ Companion files:
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
 | `globalLayers` | array (≤16) | Optional document-level persistent overlays drawn over/under every beat. See §5b. |
+| `foregroundSplitZ` | number −240..240 | Optional document-wide z split for model3d versus 2D; a beat may override it. |
 | `thingDefinitions` | array | Optional reusable 3D object definitions instantiated via `thingInstance` layers. See §11. |
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
 | `camera3dPath` | object `{ points }` | Optional film-wide 3D camera path: `points` is 2–8 `{ x, y, z }` each −12…12. Overrides the per-beat `camera.splinePoints` and the orbit. Progress is film time over total beat duration. Optional `lookAt` (2–8 `{ x, y, z }`) spline companion and `focalMm` (2–8 numbers 16–200) focal ramp; both default to the static lookAt / beat focal length. |
@@ -527,6 +528,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 
 ## 5b. Next-gen primitives (optional, bounded)
 
+- **3D/2D stacking:** model3d `renderPlane: "behind2d" | "above2d"` (default `behind2d`). Optional document/beat `foregroundSplitZ` (−240..240) places implicit `model3d` layers with `z > foregroundSplitZ` in the above pass; explicit `renderPlane` overrides that classification. The above pass is inserted after 2D layers with `z <= foregroundSplitZ` and before higher-z 2D layers; without a split, it is above all beat 2D. Persistent `aboveBeat` global layers and post-FX remain above every 3D pass.
 - `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: "aboveBeat"` (default) or `"belowBeat"`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.
 - `states` (per layer, max 8): timed sub-beat changes `{ atSec 0–30, durationSec 0–4, easing, text?, customColor?, scaleMul 0.25–3.5?, opacity 0–1?, rotateDeg -180–180? }`. Numbers ease from the previous state; text and colour swap when the state starts.
 - `shadow`: `"none" | "softCard" | "elevated" | "glowAccent"`, or `{ x, y, blur, color (hex or "accent"), opacity }`. `blurPx` (0–60, animatable channel), `backdropBlurPx` (0–40, frosted glass behind the layer), `blendMode`: `normal | multiply | screen | overlay | add`.

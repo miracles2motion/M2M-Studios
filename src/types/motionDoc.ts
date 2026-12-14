@@ -1120,6 +1120,7 @@ export const stageLayerSchema = z.object({
   x: z.number().min(-500).max(600).default(50),
   y: z.number().min(-500).max(600).default(50),
   z: z.number().min(-240).max(240).default(0),
+  renderPlane: z.enum(['behind2d', 'above2d']).optional(),
   widthPct: z.number().min(0.5).max(500).default(82),
   heightScale: z.number().min(0.1).max(3.0).default(1),
   scale: z.number().min(0.25).max(3.5).default(1),
@@ -1869,6 +1870,7 @@ export const beatNodeObjectSchema = z.object({
   durationBeats: z.number().min(0.25).max(128).optional(),
   // Freeform spatial layers (primary M2+ representation)
   layers: z.array(stageLayerSchema).default([]),
+  foregroundSplitZ: z.number().min(-240).max(240).optional(),
   // Blueprint R3: component instances, expanded into layers by normalizeMotionDoc.
   componentInstances: z.array(componentInstanceSchema).max(24).optional(),
   // Editor-only beat name; never rendered as Stage content.
@@ -2109,6 +2111,7 @@ export const motionDocSchema = z.object({
   thingDefinitions: z.array(thingDefinitionSchema).max(32).default([]),
   componentDefinitions: z.array(componentDefinitionSchema).max(32).default([]),
   renderMode: renderModeSchema.default('2.5dSpatial'),
+  foregroundSplitZ: z.number().min(-240).max(240).optional(),
   /** Phase 2a: document-wide 2D velocity motion blur default; per-layer motionBlur overrides. */
   motionBlur: z.object({ enabled: z.boolean().default(false), shutterAngleDeg: z.number().min(0).max(360).default(180), samples: z.number().int().min(4).max(16).default(8) }).optional(),
   format: z

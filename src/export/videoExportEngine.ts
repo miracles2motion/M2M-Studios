@@ -1,3 +1,4 @@
+import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, type RenderPlanePass } from '../stage/three/renderPlanes3d';
 import JSZip from 'jszip';
 import { computeParticles2D } from '../stage/particle2dEngine';
 import { paintVectorCanvas, vectorPathLength } from '../vector/vectorRendering';
@@ -475,6 +476,7 @@ export class OffscreenThreeExportRig {
     camYawDeg: number;
     camRollDeg: number;
     camZoom: number;
+    plane?: RenderPlanePass;
   }): HTMLCanvasElement | null {
     if (
       !this.renderer ||
@@ -503,7 +505,9 @@ export class OffscreenThreeExportRig {
       camYawDeg,
       camRollDeg,
       camZoom,
+      plane = 'all',
     } = params;
+    const splitZ = foregroundSplitZ(doc, beat);
 
     const aspect = this.fgCamera.aspect;
     const fov = 38 / Math.max(0.65, camZoom);
@@ -543,7 +547,8 @@ export class OffscreenThreeExportRig {
       doc.background.silhouetteFlashAtPct ?? 0,
       localProgress
     );
-    if (silState === 'flashNegative') {
+    if (plane === 'above2d') this.renderer.setClearColor('#000000', 0);
+    else if (silState === 'flashNegative') {
       this.renderer.setClearColor('#FFFFFF', 0.94);
     } else if (silState === 'flatSilhouette') {
       this.renderer.setClearColor('#05060A', 0.92);
@@ -552,8 +557,8 @@ export class OffscreenThreeExportRig {
     }
 
     // Same rule as Stage: the background pass runs for a 3D world family or a splat background.
-    const worldOn = doc.background.family === 'threeWorld' && silState === 'normal';
-    const splatOn = Boolean(doc.background.splatBackground) && silState === 'normal';
+    const worldOn = plane !== 'above2d' && doc.background.family === 'threeWorld' && silState === 'normal';
+    const splatOn = plane !== 'above2d' && Boolean(doc.background.splatBackground) && silState === 'normal';
     if (this.splatBgGroup) this.splatBgGroup.visible = splatOn;
     if (worldOn) {
       this.worldBgGroup.visible = true;
@@ -569,16 +574,17 @@ export class OffscreenThreeExportRig {
 
     const activeIds = new Set<string>();
     const model3dLayers = beat.layers.filter((l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl)));
+    const passModels = model3dLayers.filter((l) => layerIn3dPass(l, plane, splitZ));
     // Phase 8: procedural rig instances render through the same builder as Stage.
-    const rigLayers = beat.layers.filter(isRig3dLayer);
+    const rigLayers = plane === 'above2d' ? [] : beat.layers.filter(isRig3dLayer);
     for (const layer of rigLayers) activeIds.add(layer.id);
     const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * ORBIT_RADIUS;
     const frustumHalfW = frustumHalfH * aspect;
 
     const floorMode = resolveEffectiveFloorMode(doc.background);
     this.shadowFloor.visible =
-      floorMode !== 'none' &&
-      [...model3dLayers, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
+      plane !== 'above2d' && floorMode !== 'none' &&
+      [...passModels, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
       silState === 'normal';
     (this.shadowFloor.material as THREE.ShadowMaterial).opacity =
       floorMode === 'reflectiveStudio' ? (palette.isDarkStage ? 0.22 : 0.18) : palette.isDarkStage ? 0.16 : 0.13;
@@ -586,7 +592,7 @@ export class OffscreenThreeExportRig {
     let sumShadowX = 0;
     let shadowCount = 0;
 
-    for (const rawLayer of model3dLayers) {
+    for (const rawLayer of passModels) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       activeIds.add(layer.id);
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
@@ -758,9 +764,8 @@ export class OffscreenThreeExportRig {
 
     for (const [id, entry] of this.layerCache.entries()) {
       if (!activeIds.has(id)) {
-        this.layersGroup.remove(entry.group);
-        disposeObject3dResources(entry.group);
-        this.layerCache.delete(id);
+        if (plane !== 'all' && (model3dLayers.some((l) => l.id === id) || beat.layers.some((l) => l.id === id && isRig3dLayer(l)))) entry.group.visible = false;
+        else { this.layersGroup.remove(entry.group); disposeObject3dResources(entry.group); this.layerCache.delete(id); }
       }
     }
 
@@ -2907,9 +2912,9 @@ export function renderMotionDocSubframeToCtx(params: {
     effectiveBeatDoc.background.family === 'threeWorld' ||
     currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
-  const renderedThreeCanvas =
-    hasVolumetric3D && threeRig
-      ? threeRig.renderPass({
+  const splitZ = foregroundSplitZ(effectiveBeatDoc, currentBeat);
+  const above3d = hasAbove3dLayers(effectiveBeatDoc, currentBeat);
+  const threeParams = {
           doc: effectiveBeatDoc,
           beat: currentBeat,
           palette,
@@ -2920,8 +2925,8 @@ export function renderMotionDocSubframeToCtx(params: {
           camYawDeg: camYaw,
           camRollDeg: camRoll,
           camZoom: camZoom * (38 / focalVerticalFovDeg(currentBeat.camera.focalLengthMm)) * camMoveFrame.scaleMul,
-        })
-      : null;
+        };
+  const renderedThreeCanvas = hasVolumetric3D && threeRig ? threeRig.renderPass({ ...threeParams, plane: above3d ? 'behind2d' : 'all' }) : null;
 
   // 3. Foreground 2D Layer Pass Renderer (reused across globals, outgoing/incoming transition beats, and morphId)
   // Phase 6 (C2a): adjustment-grade + track-matte composites. Both isolate to
@@ -4122,6 +4127,11 @@ export function renderMotionDocSubframeToCtx(params: {
   if (renderedThreeCanvas) {
     ctx.drawImage(renderedThreeCanvas, 0, 0, width, height);
   }
+  const paintAbove3d = (): void => {
+    if (!above3d || !threeRig) return;
+    const canvas = threeRig.renderPass({ ...threeParams, plane: 'above2d' });
+    if (canvas) ctx.drawImage(canvas, 0, 0, width, height);
+  };
 
   // 2.5D Camera & Depth-of-Field Foreground Wrapper
   ctx.save();
@@ -4157,7 +4167,8 @@ export function renderMotionDocSubframeToCtx(params: {
       .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
     ctx.save();
     applyTransitionContainerToCtx(ctx, dualComp.outgoingParams, width, height, mu);
-    drawStageLayersPass(dualComp.outgoingBeat, outDoc, outPalette, dualComp.outgoingLocalSec, 1, outLayers);
+    if (splitZ === undefined) drawStageLayersPass(dualComp.outgoingBeat, outDoc, outPalette, dualComp.outgoingLocalSec, 1, outLayers);
+    else { drawStageLayersPass(dualComp.outgoingBeat, outDoc, outPalette, dualComp.outgoingLocalSec, 1, outLayers.filter((l) => l.z <= splitZ)); paintAbove3d(); drawStageLayersPass(dualComp.outgoingBeat, outDoc, outPalette, dualComp.outgoingLocalSec, 1, outLayers.filter((l) => l.z > splitZ)); }
     ctx.restore();
   }
 
@@ -4167,7 +4178,8 @@ export function renderMotionDocSubframeToCtx(params: {
     .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
   ctx.save();
   applyTransitionContainerToCtx(ctx, dualComp.incomingParams, width, height, mu);
-  drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers);
+  if (splitZ === undefined) drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers);
+  else { drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers.filter((l) => l.z <= splitZ)); if (!dualComp.outgoingBeat || !dualComp.outgoingParams || dualComp.outgoingParams.opacity <= 0.005) paintAbove3d(); drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers.filter((l) => l.z > splitZ)); }
   ctx.restore();
 
   // Matched `morphId` Cross-Beat Layers
@@ -4204,6 +4216,7 @@ export function renderMotionDocSubframeToCtx(params: {
   }
 
   ctx.restore();
+  if (splitZ === undefined) paintAbove3d();
 
   // Persistent Above-Beat Global Overlays (outside beat transitions & 2.5D camera)
   if (globalOverlays.above.length > 0) {
