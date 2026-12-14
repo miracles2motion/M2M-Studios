@@ -1,9 +1,59 @@
 import type { StageLayer } from '../types/motionDoc';
+import { model3dHasRenderableSource } from './three/renderPlanes3d';
 
 export interface ProjectedPoint { x: number; y: number; z: number; }
 
 export function layerProjectionActive(layer: Pick<StageLayer, 'rot3dX' | 'rot3dY' | 'rot3dZ' | 'zDepth'>): boolean {
   return Boolean(layer.rot3dX || layer.rot3dY || layer.rot3dZ || layer.zDepth);
+}
+
+/**
+ * The editor must not turn a flat card/text into a 3D plane because an old
+ * schema wrote 6/-14 to every layer. Keep genuine static/keyframed perspective
+ * and all real 3D layers intact; stacking z is never a CSS depth coordinate.
+ */
+export function resolveEditorLayerProjection(layer: StageLayer, authored: StageLayer = layer, siblings: readonly StageLayer[] = []): Pick<StageLayer, 'rot3dX' | 'rot3dY' | 'rot3dZ' | 'zDepth' | 'perspectivePx'> {
+  const projection = {
+    rot3dX: layer.rot3dX ?? 0,
+    rot3dY: layer.rot3dY ?? 0,
+    rot3dZ: layer.rot3dZ ?? 0,
+    zDepth: layer.zDepth ?? 0,
+    perspectivePx: layer.perspectivePx ?? 960,
+  };
+  if (layer.kind === 'model3d' && !model3dHasRenderableSource(layer)) {
+    return { rot3dX: 0, rot3dY: 0, rot3dZ: 0, zDepth: 0, perspectivePx: 960 };
+  }
+  if (layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')) return projection;
+
+  const hasChannel = (source: StageLayer, channel: string): boolean => Boolean(
+    source.motionKeyframes?.some((key) => key.channel === channel) ||
+    source.expressions?.some((expression) => expression.enabled !== false && expression.channel === channel)
+  );
+  const ancestorHasChannel = (source: StageLayer, channels: readonly string[], seen = new Set<string>()): boolean => {
+    if (!source.parentLayerId || seen.has(source.id)) return false;
+    seen.add(source.id);
+    const parent = siblings.find((candidate) => candidate.id === source.parentLayerId);
+    return Boolean(parent && (channels.some((channel) => hasChannel(parent, channel)) || ancestorHasChannel(parent, channels, seen)));
+  };
+  const hasDepth = Boolean(authored.zDepth || hasChannel(authored, 'zDepth') || hasChannel(authored, 'z') || ancestorHasChannel(authored, ['zDepth', 'z']));
+  const hasRoll = Boolean(authored.rot3dZ || hasChannel(authored, 'rot3dZ') || ancestorHasChannel(authored, ['rot3dZ']));
+  // The motion evaluator copies stacking z into zDepth and ordinary parent rotation into rot3dZ.
+  // Neither is authored perspective; applying them again would tilt/double-rotate flat children.
+  if (authored.parentLayerId && !hasDepth) projection.zDepth = 0;
+  if (authored.parentLayerId && !hasRoll) projection.rot3dZ = 0;
+  const explicitProjection = Boolean(hasRoll || hasDepth || projection.perspectivePx !== 960 || hasChannel(authored, 'rot3dX') || hasChannel(authored, 'rot3dY') || hasChannel(authored, 'perspectivePx') || ancestorHasChannel(authored, ['rot3dX', 'rot3dY']));
+  if (!explicitProjection && projection.rot3dX === 6 && projection.rot3dY === -14) {
+    return { ...projection, rot3dX: 0, rot3dY: 0 };
+  }
+  return projection;
+}
+
+/** Editor-only CSS pose. Use 2D transforms for flat layers; never inherit z stacking as perspective. */
+export function editorLayerTransform(layer: StageLayer, pose: { dxPx: number; dyPx: number; scale: number; rotationDeg: number }, authored: StageLayer = layer, siblings: readonly StageLayer[] = []): string {
+  const projection = resolveEditorLayerProjection(layer, authored, siblings);
+  const base = `translate(-50%, -50%) translate(${pose.dxPx.toFixed(1)}px, ${pose.dyPx.toFixed(1)}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(1)}deg)`;
+  if (!layerProjectionActive(projection)) return base;
+  return `perspective(${projection.perspectivePx}px) translate(-50%, -50%) translate3d(${pose.dxPx.toFixed(1)}px, ${pose.dyPx.toFixed(1)}px, ${projection.zDepth}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(1)}deg) rotateX(${projection.rot3dX.toFixed(1)}deg) rotateY(${projection.rot3dY.toFixed(1)}deg) rotateZ(${projection.rot3dZ.toFixed(1)}deg)`;
 }
 
 /** CSS rotateX/rotateY/rotateZ order (right-to-left), then perspective and z translation. */

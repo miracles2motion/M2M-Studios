@@ -3,6 +3,16 @@ import type { BeatNode, MotionDoc, StageLayer } from '../../types/motionDoc';
 export type Model3dRenderPlane = 'behind2d' | 'above2d';
 export type RenderPlanePass = Model3dRenderPlane | 'all';
 
+/** Lightweight editor check; the procedural renderer's assembly list is guarded by parity tests. */
+export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d']): boolean {
+  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || assembly === 'Group3D' || assembly === 'ShaderStage3D' || assembly === 'Extrude3D' || assembly === 'Sheet3D' || assembly === 'Lathe3D' || assembly === 'Tube3D' || assembly === 'CSG3D' || assembly === 'Text3D';
+}
+
+/** A procedural assembly is authored artwork; a missing CustomGlb is not a substitute model. */
+export function model3dHasRenderableSource(layer: Pick<StageLayer, 'assembly3d' | 'glbDataUrl'>): boolean {
+  return isProceduralForegroundAssembly(layer.assembly3d) || Boolean(layer.glbDataUrl);
+}
+
 /** Beat override wins; a document value is a default for all beats. */
 export function foregroundSplitZ(doc: Pick<MotionDoc, 'foregroundSplitZ'>, beat: Pick<BeatNode, 'foregroundSplitZ'>): number | undefined {
   return beat.foregroundSplitZ ?? doc.foregroundSplitZ;

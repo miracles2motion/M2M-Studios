@@ -1,7 +1,9 @@
 import { layerMotionBlurPlan } from './layerMotionBlur';
 import { layerAllowsWideBounds, layerAuthoringBounds } from '../types/layerBounds';
 import { layerCornerRadius, layerMaskCss } from './layerClip';
-import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers } from './three/renderPlanes3d';
+import { editorLayerTransform } from './layerProjection';
+import { fitStageFrame } from './stageFrameFit';
+import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, model3dHasRenderableSource } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { computeParticles2D } from './particle2dEngine';
 import {
@@ -638,6 +640,7 @@ export function PassiveStageLayerView({
   webGlActive = false,
   alreadyEvaluated = false,
   zIndex,
+  editorCanvas = false,
 }: {
   layer: StageLayer;
   beat: BeatNode;
@@ -652,6 +655,7 @@ export function PassiveStageLayerView({
   webGlActive?: boolean;
   alreadyEvaluated?: boolean;
   zIndex?: number;
+  editorCanvas?: boolean;
 }) {
   const splitZ = foregroundSplitZ(doc, beat);
   const blurPlan = isPlaying ? stageMotionBlurPlan(layer, doc, beat, localTimeSec, mu, audioLevel) : undefined;
@@ -689,9 +693,9 @@ export function PassiveStageLayerView({
   const adjustmentCss = isAdjustment ? adjustmentCssFilter(motionLayer.adjustment) : undefined;
   const adjustmentGlow = isAdjustment ? clampAdjustmentParams(motionLayer.adjustment).glow : 0;
   const rotXDeg = motionLayer.rot3dX ?? 0;
-const rotYDeg = motionLayer.rot3dY ?? 0;
-const rotZDeg = motionLayer.rot3dZ ?? 0;
-const matteStyle = isAdjustment
+  const rotYDeg = motionLayer.rot3dY ?? 0;
+  const rotZDeg = motionLayer.rot3dZ ?? 0;
+  const matteStyle = isAdjustment
     ? undefined
     : matteMaskStyleFor(motionLayer, siblings, doc.format.aspectRatio, doc, palette);
 
@@ -735,8 +739,10 @@ const matteStyle = isAdjustment
         top: `${motionLayer.y + driftDy}%`,
         width: `${motionLayer.widthPct}%`,
         zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : beatLayerStackZ(layer, splitZ)),
-        transform: `${rotXDeg || rotYDeg || rotZDeg || motionLayer.zDepth ? `perspective(${motionLayer.perspectivePx ?? 960}px) ` : ''}translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${rotXDeg.toFixed(1)}deg) rotateY(${rotYDeg.toFixed(1)}deg) rotateZ(${rotZDeg.toFixed(1)}deg)`,
-        perspective: (motionLayer.perspectivePx ?? 960) + 'px',
+        transform: editorCanvas
+          ? editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: finalScale, rotationDeg: finalRot }, effectiveLayer, siblings)
+          : `${rotXDeg || rotYDeg || rotZDeg || motionLayer.zDepth ? `perspective(${motionLayer.perspectivePx ?? 960}px) ` : ''}translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${rotXDeg.toFixed(1)}deg) rotateY(${rotYDeg.toFixed(1)}deg) rotateZ(${rotZDeg.toFixed(1)}deg)`,
+        perspective: editorCanvas ? undefined : (motionLayer.perspectivePx ?? 960) + 'px',
         ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
         opacity: ent.opacity,
         filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
@@ -774,6 +780,7 @@ const matteStyle = isAdjustment
         isPlaying={isPlaying}
         isEditing={false}
         webGlActive={webGlActive}
+        editorCanvas={editorCanvas}
         siblings={siblings}
       />
       {(motionLayer.frameDecoration ?? 'none') !== 'none' && (
@@ -812,6 +819,7 @@ export function StageLayerVisual({
   siblings = [],
   onPatchLayer,
   onEndInlineEdit,
+  editorCanvas = false,
 }: {
   layer: StageLayer;
   doc: MotionDoc;
@@ -822,6 +830,7 @@ export function StageLayerVisual({
   isPlaying: boolean;
   isEditing: boolean;
   webGlActive?: boolean;
+  editorCanvas?: boolean;
   siblings?: StageLayer[];
   onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
@@ -1979,13 +1988,14 @@ export function StageLayerVisual({
 
   if (layer.kind === 'model3d') {
     const hMul = clamp(layer.heightScale ?? 1, 0.1, 2.8);
-    if (webGlActive) {
+    if (webGlActive && (!editorCanvas || model3dHasRenderableSource(layer))) {
       return <div style={{ width: '100%', height: `${mu * 22 * hMul}px`, borderRadius: '12px' }} />;
     }
 
-    // Thumbnails use a truthful upload placeholder rather than drawing a substitute model.
+    // Thumbnails stay lightweight; the editor also shows this truthful slot when no model source exists.
     return (
       <div
+        data-m2m-model-placeholder={editorCanvas ? (layer.glbDataUrl ? 'uploaded' : 'missing') : undefined}
         aria-label={layer.glbDataUrl ? 'Human-uploaded 3D model' : 'No 3D model uploaded'}
         style={{
           width: '100%',
@@ -2145,18 +2155,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     if (!el) return;
     const computeFit = () => {
       const rect = el.getBoundingClientRect();
-      const padX = compact ? 8 : 44;
-      const padY = compact ? 6 : 26;
-      const availW = Math.max(140, rect.width - padX);
-      const availH = Math.max(140, rect.height - padY);
-      const targetRatio = dims.width / dims.height;
-      let w = availW;
-      let h = w / targetRatio;
-      if (h > availH) {
-        h = availH;
-        w = h * targetRatio;
-      }
-      setStageSize({ w: Math.round(w), h: Math.round(h) });
+      setStageSize(fitStageFrame(rect.width, rect.height, dims.width / dims.height, compact));
     };
     computeFit();
     if (typeof ResizeObserver === 'undefined') return;
@@ -2388,7 +2387,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     effectiveBeatDoc.background.family === 'threeWorld' ||
     doc.background.flatSilhouetteMode ||
     (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
-    currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
+    currentBeat.layers.some((l) => (l.kind === 'model3d' && model3dHasRenderableSource(l)) || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
 
   const [freeOrbit3d, setFreeOrbit3d] = useState(false);
   const above3dCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -3102,7 +3101,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
             background: palette.bgGradient,
             isolation: 'isolate',
             overflow: 'hidden',
-            perspective: '1100px',
             touchAction: 'none',
             pointerEvents: agentPreviewDoc ? 'none' : undefined,
             cursor: isOrbitMode ? 'move' : undefined,
@@ -3242,6 +3240,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                   isPlaying={isMotionActive}
                   audioLevel={resolveAudioLevelForLayer(doc, evalTimeSec, gLayer)}
                   webGlActive={hasVolumetric3D}
+                  editorCanvas
                   zIndex={1}
                 />
               ))}
@@ -3277,7 +3276,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                   .filter(
                     (l) =>
                       !dualComp.suppressedOutgoingIds.has(l.id) &&
-                      (l.kind !== 'model3d' || !hasVolumetric3D)
+                      (l.kind !== 'model3d' || !hasVolumetric3D || !model3dHasRenderableSource(l))
                   )
                   .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
                   .map((outLayer) => {
@@ -3297,6 +3296,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                         isPlaying={isMotionActive}
                         audioLevel={resolveAudioLevelForLayer(doc, evalTimeSec, outLayer)}
                         webGlActive={hasVolumetric3D}
+                        editorCanvas
                       />
                     );
                   })}
@@ -3351,9 +3351,6 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
 
                 const finalScale = isEditing ? 1 : motionLayer.scale * ent.scaleMul * driftScale;
                 const blurPlan = isMotionActive ? stageMotionBlurPlan(layer, doc, currentBeat, localSec, mu, resolveAudioLevelForLayer(doc, evalTimeSec, layer)) : undefined;
-const interactiveRotXDeg = motionLayer.rot3dX ?? 0;
-const interactiveRotYDeg = motionLayer.rot3dY ?? 0;
-const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
                 const finalRot = isEditing ? 0 : motionLayer.rotationDeg + driftRot + ent.rotAddDeg;
 
                 // Counter-scale handle sizes so handles stay crisp regardless of layer.scale!
@@ -3404,6 +3401,7 @@ const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
                 return (
                   <div
                     key={layer.id}
+                    data-m2m-layer-id={layer.id}
                     draggable={false}
                     onDragStart={(e) => e.preventDefault()}
                     onPointerDown={(e) => {
@@ -3479,8 +3477,7 @@ const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
                       }%`,
                       minHeight: layer.layerRole === 'background' && motionLayer.widthPct >= 95 ? '102%' : undefined,
                       zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : beatLayerStackZ(layer, splitZ),
-                      transform: `${interactiveRotXDeg || interactiveRotYDeg || interactiveRotZDeg || motionLayer.zDepth ? `perspective(${motionLayer.perspectivePx ?? 960}px) ` : ''}translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${interactiveRotXDeg.toFixed(1)}deg) rotateY(${interactiveRotYDeg.toFixed(1)}deg) rotateZ(${interactiveRotZDeg.toFixed(1)}deg)`,
-                      perspective: (motionLayer.perspectivePx ?? 960) + 'px',
+                      transform: editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: finalScale, rotationDeg: finalRot }, layer, currentBeat.layers),
                       ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
                       opacity: ent.opacity,
                       filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
@@ -3525,6 +3522,7 @@ const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
                       isPlaying={isMotionActive}
                       isEditing={isEditing}
                       webGlActive={hasVolumetric3D}
+                      editorCanvas
                       siblings={currentBeat.layers}
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}
@@ -3740,6 +3738,7 @@ const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
                       audioLevel={audioLv}
                       webGlActive={hasVolumetric3D}
                       alreadyEvaluated
+                      editorCanvas
                       zIndex={26}
                     />
                   );
@@ -3765,6 +3764,7 @@ const interactiveRotZDeg = motionLayer.rot3dZ ?? 0;
                   isPlaying={isMotionActive}
                   audioLevel={resolveAudioLevelForLayer(doc, evalTimeSec, gLayer)}
                   webGlActive={hasVolumetric3D}
+                  editorCanvas
                   zIndex={41}
                 />
               ))}
