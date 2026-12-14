@@ -4,6 +4,10 @@ import { verifyVersionMetadata } from './check-version.mjs';
 
 const lock = (version) => ({ version, packages: { '': { version } } });
 test('release display, lockfile and matching Git tag agree', () => assert.equal(verifyVersionMetadata({ version: '0.7.82' }, lock('0.7.82'), { tag: 'v0.07.82', baseVersion: '0.7.81' }), 'v0.07.82'));
+test('single-digit semver patches are padded in the public guide and Git tag', () => {
+  assert.equal(verifyVersionMetadata({ version: '0.11.8' }, lock('0.11.8'), { tag: 'v0.11.08' }), 'v0.11.08');
+  assert.equal(verifyVersionMetadata({ version: '0.11.11' }, lock('0.11.11'), { tag: 'v0.11.11' }), 'v0.11.11');
+});
 test('a published version cannot be reused or decreased', () => {
   for (const version of ['0.7.81', '0.7.80', '0.6.99']) assert.throws(() => verifyVersionMetadata({ version }, lock(version), { baseVersion: '0.7.81' }), /Increment/);
 });

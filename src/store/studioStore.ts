@@ -441,6 +441,8 @@ export interface StudioState {
   // Transport & stage HUD
   isPlaying: boolean;
   currentTimeSec: number;
+  /** The editor keeps its representative pose until the user explicitly seeks or plays. */
+  stageTimeExplicit: boolean;
   motionPreview: MotionPreviewWindow | null;
   safeZoneOverlay: 'none' | 'grid';
   isOrbitMode: boolean;
@@ -680,6 +682,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   isPlaying: false,
   currentTimeSec: 0,
+  stageTimeExplicit: false,
   safeZoneOverlay: 'none',
   isOrbitMode: false,
 
@@ -810,6 +813,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       redoStack: [],
       qaReport: qa,
       currentTimeSec: 0,
+      stageTimeExplicit: false,
       isPlaying: false,
     });
     get().recordUIEvent('open_project', { projectId: normalized.id, title: normalized.doc.title });
@@ -885,6 +889,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       redoStack: [],
       qaReport: qa,
       currentTimeSec: 0,
+      stageTimeExplicit: false,
       isPlaying: false,
     });
     get().recordUIEvent('create_blank_project', {
@@ -979,6 +984,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       redoStack: [],
       qaReport: qa,
       currentTimeSec: 0,
+      stageTimeExplicit: false,
       isPlaying: false,
     });
     get().recordUIEvent('create_template_project', { projectId: saved.id, templateId, brandChoice: choice });
@@ -1106,6 +1112,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       redoStack: [],
       qaReport: qa,
       currentTimeSec: 0,
+      stageTimeExplicit: false,
       isPlaying: false,
     });
     get().recordUIEvent('import_project_json', { projectId: saved.id, title: saved.doc.title });
@@ -1130,6 +1137,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       inspectorTab: 'properties',
       motionPreview: null,
       currentTimeSec: Number(offset.toFixed(2)),
+      stageTimeExplicit: false,
     });
     get().recordUIEvent('select_beat', { beatId });
   },
@@ -2003,6 +2011,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setPlaying: (playing) => {
     set({
       isPlaying: playing,
+      stageTimeExplicit: playing ? true : get().stageTimeExplicit,
       motionPreview: playing ? null : get().motionPreview,
       editingLayerId: playing ? null : get().editingLayerId,
     });
@@ -2080,6 +2089,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     set({
       currentTimeSec: Number(startSec.toFixed(3)),
+      stageTimeExplicit: true,
       motionPreview: {
         startSec,
         endSec,
@@ -2095,6 +2105,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({
       motionPreview: null,
       currentTimeSec: mp.returnSec,
+      stageTimeExplicit: true,
     });
   },
 
@@ -2196,7 +2207,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
       acc += b.durationSec;
     }
-    set({ currentTimeSec: Number(clamped.toFixed(3)), selectedBeatId: activeBeat });
+    set({ currentTimeSec: Number(clamped.toFixed(3)), selectedBeatId: activeBeat, stageTimeExplicit: true });
   },
 
   stepPlayback: (deltaSec) => {
@@ -2210,7 +2221,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (proj.doc.format.seamlessLoop) {
         next = next % total;
       } else {
-        set({ currentTimeSec: 0, isPlaying: false, selectedBeatId: proj.doc.beats[0]?.id ?? null });
+        set({ currentTimeSec: 0, stageTimeExplicit: true, isPlaying: false, selectedBeatId: proj.doc.beats[0]?.id ?? null });
         return;
       }
     }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -46,4 +47,7 @@ if (fs.existsSync(lockPath)) {
   fs.writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
 }
 
+// Every release bump must synchronize the public guide and manifest in the same commit.
+// The separate docs:check command remains available for read-only CI verification.
+execFileSync(process.execPath, [path.resolve(__dirname, 'build-llm-pack.mjs')], { stdio: 'inherit', cwd: path.resolve(__dirname, '..') });
 process.stdout.write(`M2 Engine version synced -> ${formattedTag} (semver ${nextSemver})\n`);
