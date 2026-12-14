@@ -1,3 +1,6 @@
+import { layerProjectionActive, warpProjectedCanvas } from '../stage/layerProjection';
+import { layerCornerRadius, layerMaskMode, maskLuminance } from '../stage/layerClip';
+import { parseVectorViewBox, transformVectorPath } from '../vector/pathEditing';
 import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, type RenderPlanePass } from '../stage/three/renderPlanes3d';
 import JSZip from 'jszip';
 import { computeParticles2D } from '../stage/particle2dEngine';
@@ -3037,7 +3040,8 @@ export function renderMotionDocSubframeToCtx(params: {
     passLocalProgress: number,
     passLayers: StageLayer[],
     alreadyEvaluated = false,
-    target: CanvasRenderingContext2D | null = null
+    target: CanvasRenderingContext2D | null = null,
+    skipProjection = false
   ): void => {
     // Phase 6 (C2a): per-layer paint targets `dst` so matte content/source can
     // be isolated to pooled offscreen canvases; the main pass uses the frame ctx.
@@ -3131,6 +3135,24 @@ export function renderMotionDocSubframeToCtx(params: {
       const decoBw = intrinsic ? Math.max(1, intrinsic.widthPx) : bw;
       const decoBh = intrinsic ? Math.max(1, intrinsic.heightPx) : bh;
 
+      if (!target && !skipProjection && !effectiveLayer.trackMatte && effectiveLayer.kind !== 'model3d' && layerProjectionActive(effectiveLayer)) {
+        const projected = getPooledCanvas('layer-projection', width, height);
+        const projectedCtx = projected?.getContext('2d');
+        if (projected && projectedCtx) {
+          resetScratchTarget(projectedCtx);
+          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, [rawLayer], alreadyEvaluated, projectedCtx, true);
+          const pad = Math.max(16, (effectiveLayer.blurPx + (resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent)?.blur ?? 0)) * (mu / 3.8));
+          const x = Math.max(0, Math.floor(cx - bw / 2 - pad)), y = Math.max(0, Math.floor(cy - bh / 2 - pad));
+          const right = Math.min(width, Math.ceil(cx + bw / 2 + pad)), bottom = Math.min(height, Math.ceil(cy + bh / 2 + pad));
+          if (right > x && bottom > y) {
+            dst.save(); dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
+            warpProjectedCanvas(dst, projected, { x, y, width: right - x, height: bottom - y }, { x: cx, y: cy }, effectiveLayer);
+            dst.restore();
+          }
+          continue;
+        }
+      }
+
       dst.save();
       dst.globalAlpha *= clamp(ent.opacity, 0, 1);
       const effectScale = mu / 3.8;
@@ -3166,7 +3188,7 @@ export function renderMotionDocSubframeToCtx(params: {
       }
       dst.translate(cx, cy);
       // Phase 2b 2.5D tilt approximating CSS rotateX/Y/Z (orthographic foreshortening + shear)
-      if (typeof dst.transform === 'function' && ((effectiveLayer.rot3dX ?? 0) !== 0 || (effectiveLayer.rot3dY ?? 0) !== 0 || (effectiveLayer.rot3dZ ?? 0) !== 0 || (effectiveLayer.zDepth ?? effectiveLayer.z ?? 0) !== 0)) {
+      if (!skipProjection && typeof dst.transform === 'function' && ((effectiveLayer.rot3dX ?? 0) !== 0 || (effectiveLayer.rot3dY ?? 0) !== 0 || (effectiveLayer.rot3dZ ?? 0) !== 0 || (effectiveLayer.zDepth ?? effectiveLayer.z ?? 0) !== 0)) {
         const rx = ((effectiveLayer.rot3dX ?? 0) * Math.PI) / 180;
         const ry = ((effectiveLayer.rot3dY ?? 0) * Math.PI) / 180;
         const rz = ((effectiveLayer.rot3dZ ?? 0) * Math.PI) / 180;
@@ -3181,9 +3203,18 @@ export function renderMotionDocSubframeToCtx(params: {
         );
       }
       if (effectiveLayer.clipContent) {
-        dst.beginPath();
-        drawRoundedRect(dst, -bw / 2, -bh / 2, bw, bh, Math.min(bw / 2, bh / 2, effectiveLayer.glassmorphic?.cornerRadius ?? 0));
-        dst.clip();
+        const clipH = intrinsic ? Math.max(1, intrinsic.heightPx) : bh;
+        const radius = Math.min(bw / 2, clipH / 2, layerCornerRadius(effectiveLayer));
+        dst.beginPath(); drawRoundedRect(dst, -bw / 2, -clipH / 2, bw, clipH, radius); dst.clip();
+        if (effectiveLayer.vectorClipPathData) {
+          const vb = parseVectorViewBox(effectiveLayer.vectorViewBox);
+          const sx = bw / vb.width, sy = clipH / vb.height;
+          const pathData = transformVectorPath(effectiveLayer.vectorClipPathData, [sx, 0, 0, sy, -bw / 2 - vb.minX * sx, -clipH / 2 - vb.minY * sy]);
+          const mode = layerMaskMode(effectiveLayer);
+          const outer = `M ${-bw / 2} ${-clipH / 2} H ${bw / 2} V ${clipH / 2} H ${-bw / 2} Z `;
+          if (typeof Path2D !== 'undefined') dst.clip(new Path2D(mode === 'inverted' ? outer + pathData : pathData), mode === 'inverted' ? 'evenodd' : effectiveLayer.vectorFillRule);
+          if (mode === 'alpha' || mode === 'luminance') dst.globalAlpha *= (effectiveLayer.vectorMaskOpacity ?? 1) * (effectiveLayer.vectorMaskPaint?.opacity ?? 1) * (mode === 'luminance' ? maskLuminance(effectiveLayer.vectorMaskPaint?.color ?? '#FFFFFF') : 1);
+        }
       }
       if (Math.abs(finalRotDeg) > 0.05) {
         dst.rotate((finalRotDeg * Math.PI) / 180);

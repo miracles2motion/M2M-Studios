@@ -780,7 +780,7 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 /* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
-export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx']);
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
 export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold', 'expoOut', 'expoInOut', 'quintOut', 'quintInOut']);
@@ -1195,6 +1195,7 @@ export const stageLayerSchema = z.object({
   parentLayerId: z.string().min(1).max(120).optional(),
   // Phase 2b frame-container controls (composited in Stage & Export):
   clipContent: z.boolean().default(false),
+  cornerRadiusPx: z.number().min(0).max(256).optional(),
   scrollX: z.number().min(-10000).max(10000).default(0),
   scrollY: z.number().min(-10000).max(10000).default(0),
   stickyEdge: z.enum(['none', 'top', 'left']).default('none'),

@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.11.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -402,6 +402,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 
 ## 5b. Next-gen primitives (optional, bounded)
 
+- **2D frame clipping and 3D transforms:** `clipContent: true` clips a layer frame; `cornerRadiusPx` (0..256, optional) rounds it, falling back to legacy `glassmorphic.cornerRadius`. `vectorClipPathData` plus `vectorMaskMode` (`clip`, `alpha`, `luminance`, `inverted`; a path alone implies `clip`) masks the frame in `vectorViewBox` coordinates. Ordinary 2D layers now honor static and keyframed `rot3dX`/`rot3dY`/`rot3dZ`; `perspectivePx` (120..4000, default 960) is also keyframeable.
 - **3D environment:** `background.envPreset: "studioSoftbox" | "highContrastChrome" | "warmEditorial" | "darkNeon"` and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set both fields. `Primitive3D` adds `primitiveShape: "torusKnot"`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields.
 - **3D/2D stacking:** model3d `renderPlane: "behind2d" | "above2d"` (default `behind2d`). Optional document/beat `foregroundSplitZ` (−240..240) places implicit `model3d` layers with `z > foregroundSplitZ` in the above pass; explicit `renderPlane` overrides that classification. The above pass is inserted after 2D layers with `z <= foregroundSplitZ` and before higher-z 2D layers; without a split, it is above all beat 2D. Persistent `aboveBeat` global layers and post-FX remain above every 3D pass.
 - `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: "aboveBeat"` (default) or `"belowBeat"`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.

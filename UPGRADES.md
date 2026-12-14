@@ -16,7 +16,7 @@ Branch: `arena/02d49b81-m2m-studios` · base: `c06e88e2d448b97d85755ac4751e01238
 | U4 | Existing + new | Opt-in `edgeEmphasis` (0..1) allocates sharp creases/open boundaries; dynamic point-cloud depth bounds refresh on formation changes; optics remain object-local across sources. | Done — v0.11.00; 33 focused tests and typecheck passed. |
 | U5 | New + existing integration | `renderPlane` and document/beat `foregroundSplitZ` split WebGL into behind/above passes; aboveBeat globals and post-FX remain above; legacy behind default preserved. | Done — v0.11.01; 32 focused tests and typecheck passed. |
 | U6 | Existing + new | Four deterministic HDRI presets and environment intensity in Stage/export, legacy reflectionEnv preserved; torusKnot primitive and Group3D parts with knotP/knotQ/tubeRadius. | Done — v0.11.02; 29+26 focused tests and typecheck passed. |
-| U7 | Existing, upgrade | 2D clipping and 3D transforms. `clipContent` exists but only rounded-rectangle clipping via glassmorphic corner radius; vector masks are not applied. Static `rot3dX/Y` are gated off on ordinary 2D Stage layers, and `perspectivePx` is not keyframeable. Canvas export currently approximates projection. | Pending |
+| U7 | Existing, upgrade | 2D clipContent now supports cornerRadiusPx and vector masks; static/keyframed 2D rotations and perspective are shared; Canvas export uses deterministic projective mesh warping. | Done — v0.11.03; 20 focused tests and typecheck passed. |
 | U8 | Existing, upgrade | Deterministic motion blur. Document/layer motionBlur already exists with shutter 0..360 and 4..16 samples (legacy 13..16 must remain valid); current Stage/export calculate entrance-only velocity and CSS/Canvas use isotropic blur. Upgrade to transform deltas including `dx`, `dy`, `dScale`, `dRot` and preserve backward compatibility. | Pending |
 | U9 | Existing, upgrade | Arbitrary solid background colors and wide roles. `customBgColor` already exists on document/beat, and Stage/Canvas resolve it for solid. `widthPct` already reaches 500 at schema level for `background`/`decoration`/world-beat; reconcile public docs and test/document the requested 130 width and full compatibility. | Pending |
 | U10 | Existing, upgrade | Guide and examples. Public `llms.txt`, `llms-full.txt`, `public/docs/m2m-project-json-spec.md` (generated `.txt` twin) contain an older point-cloud appendix; synchronize exact fields/enums/ranges and examples across all three surfaces and add a deterministic storyboard covering primitive, Extrude3D, Group3D and masked spherical sources. | Pending |
@@ -37,3 +37,5 @@ Branch: `arena/02d49b81-m2m-studios` · base: `c06e88e2d448b97d85755ac4751e01238
 - U5: interleaved 3D render planes and optional z split; v0.11.01.
 
 - U6: deterministic studio HDRI and torus knot; v0.11.02.
+
+- U7: 2D clipping, vector masks and perspective transforms; v0.11.03.

@@ -218,7 +218,8 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
     case 'heightPct': layer.heightScale = clamp(value / 100, 0.1, 3); break;
     case 'cornerRadiusPx': {
       const cr = clamp(value, 0, 256);
-      layer.glassmorphic = { ...(layer.glassmorphic ?? { enabled: false, blurPx: 16, tintOpacity: 0.18, borderOpacity: 0.35, cornerRadius: 18 }), cornerRadius: cr };
+      layer.cornerRadiusPx = cr;
+      layer.glassmorphic = { ...(layer.glassmorphic ?? { enabled: false, blurPx: 16, tintOpacity: 0.18, borderOpacity: 0.35, cornerRadius: 18 }), cornerRadius: Math.min(64, cr) };
       break;
     }
     case 'blurPx': layer.blurPx = clamp(value, 0, 60); break;
@@ -234,11 +235,12 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
     case 'rot3dY': layer.rot3dY = clamp(value, -180, 180); break;
     case 'rot3dZ': layer.rot3dZ = clamp(value, -180, 180); break;
     case 'zDepth': layer.zDepth = clamp(value, -240, 240); layer.z = layer.zDepth; break;
+    case 'perspectivePx': layer.perspectivePx = clamp(value, 120, 4000); break;
     case 'formationProgress': layer.formationProgress = clamp(value, 0, 1); break;
   }
 }
 
-const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx'];
+const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx'];
 
 function readNumericChannel(layer: StageLayer, channel: string): number | undefined {
   switch (channel) {
@@ -260,7 +262,8 @@ function readNumericChannel(layer: StageLayer, channel: string): number | undefi
     case 'scrollX': return layer.scrollX ?? 0;
     case 'scrollY': return layer.scrollY ?? 0;
     case 'heightPct': return (layer.heightScale ?? 1) * 100;
-    case 'cornerRadiusPx': return layer.glassmorphic?.cornerRadius ?? 0;
+    case 'cornerRadiusPx': return layer.cornerRadiusPx ?? layer.glassmorphic?.cornerRadius ?? 0;
+    case 'perspectivePx': return layer.perspectivePx ?? 960;
     case 'rot3dZ': return layer.rot3dZ ?? 0;
     case 'formationProgress': return layer.formationProgress ?? 1;
     case 'letterSpacingEm': return layer.letterSpacingEm ?? 0;
