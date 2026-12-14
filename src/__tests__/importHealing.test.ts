@@ -11,7 +11,7 @@ const filmWith = (layers: Array<Record<string, unknown>>) =>
   });
 
 describe('import healing for AI-authored files', () => {
-  it('clamps a 112% bleed background while preserving small authored dots', () => {
+  it('preserves a 112% bleed background and small authored dots', () => {
     const doc = importProjectJson(
       filmWith([
         { id: 'b1-curve', kind: 'vector', vectorPrimitive: 'path', vectorPathData: 'M 0 50 L 100 50', layerRole: 'background', widthPct: 112, x: 50, y: 50 },
@@ -20,7 +20,7 @@ describe('import healing for AI-authored files', () => {
       ])
     ).doc;
     const [curve, dot] = doc.beats[0].layers;
-    expect(curve.widthPct).toBe(96);
+    expect(curve.widthPct).toBe(112);
     expect(dot.widthPct).toBe(6);
     expect(doc.beats[0].layers).toHaveLength(3);
   });

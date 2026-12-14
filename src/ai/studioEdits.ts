@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { aspectRatioValue, beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, cardWidgetKindSchema, layerEntranceSchema, motionDocSchema, stageLayerSchema, vectorPrimitiveSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { aspectRatioValue, beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, cardWidgetKindSchema, layerEntranceSchema, motionDocSchema, normalizeSolidGroundInput, stageLayerSchema, vectorPrimitiveSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { inferMediaKindFromUrl } from '../media/mediaUrlLoader';
 import { parseAssetLibrary, resolveProjectAsset } from '../assets/projectAssetLibrary';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
@@ -14,6 +14,7 @@ import { studioCommandRegistry } from '../ops/studioCommandRegistry';
 import { applyLayoutBentoGrid, applyLayoutFan, applyLayoutRing, measureBeatTelemetry } from './layoutMacros';
 import { getShotRecipe, SHOT_GROUP_ID } from './shotRecipes';
 import { healLayout, healMusicBed, layoutNote, musicBedNote } from './valueAliases';
+import { layerAuthoringBounds } from '../types/layerBounds';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch as T;
@@ -54,7 +55,7 @@ function parsePatch(schema: z.AnyZodObject, value: unknown, notes?: string[], la
     }
     const field = schema.shape[key] as z.ZodTypeAny;
     let inner = field;
-    while (inner instanceof z.ZodOptional || inner instanceof z.ZodNullable || inner instanceof z.ZodDefault || inner instanceof z.ZodCatch) inner = inner instanceof z.ZodDefault ? inner.removeDefault() : inner instanceof z.ZodCatch ? inner.removeCatch() : inner.unwrap();
+    while (inner instanceof z.ZodOptional || inner instanceof z.ZodNullable || inner instanceof z.ZodDefault || inner instanceof z.ZodCatch || inner instanceof z.ZodEffects) inner = inner instanceof z.ZodDefault ? inner.removeDefault() : inner instanceof z.ZodCatch ? inner.removeCatch() : inner instanceof z.ZodEffects ? inner.innerType() : inner.unwrap();
     return [[key, inner instanceof z.ZodObject && item && typeof item === 'object' && !Array.isArray(item) ? parsePatch(inner, item, notes, `${label}.${key}`) : item == null ? field.parse(item) : inner.parse(item)]];
   }));
 }
@@ -165,7 +166,7 @@ function normalizeGroup3dPartDialect(rawPart: unknown, idx: number): unknown {
   return p;
 }
 
-export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9): unknown {
+export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, context?: { layer?: { layerRole?: unknown }; beat?: { camera?: { camera2dPath?: readonly unknown[] } | null } }): unknown {
   if (!isPlainObject(value)) return value;
   const layer: Record<string, any> = { ...value };
   // Coerce numeric text / metricValue (e.g. metricValue: 3.4 -> "3.4") so a generation is never rejected for type mismatch.
@@ -185,9 +186,6 @@ export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9): u
     }
   }
   for (const key of ['vectorFill', 'vectorStroke', 'vectorMaskPaint']) if (key in layer) layer[key] = normalizePaintDialect(layer[key]);
-  if (typeof layer.widthPct === 'number' && Number.isFinite(layer.widthPct)) layer.widthPct = clampNumber(layer.widthPct, 0.5, 96);
-  if (typeof layer.x === 'number' && Number.isFinite(layer.x)) layer.x = clampNumber(layer.x, -30, 130);
-  if (typeof layer.y === 'number' && Number.isFinite(layer.y)) layer.y = clampNumber(layer.y, -30, 130);
   if (typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)) layer.opacity = clampNumber(layer.opacity, 0, 1);
   for (const k of ['tipFade', 'tubeTaper', 'transmission', 'depthFade', 'backfaceOpacity']) clampField(layer, k, 0, 1);
   clampField(layer, 'particleSize', 0.004, 0.15);
@@ -284,6 +282,10 @@ export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9): u
     else if (/read|text|title|body|content|caption/.test(role)) layer.layerRole = 'content';
     else layer.layerRole = layer.kind === 'text' || layer.kind === 'metric' ? 'content' : 'component';
   }
+  const bounds = layerAuthoringBounds({ layerRole: layer.layerRole ?? context?.layer?.layerRole }, context?.beat);
+  if (typeof layer.widthPct === 'number' && Number.isFinite(layer.widthPct)) layer.widthPct = clampNumber(layer.widthPct, 0.5, bounds.widthMax);
+  if (typeof layer.x === 'number' && Number.isFinite(layer.x)) layer.x = clampNumber(layer.x, bounds.xMin, bounds.xMax);
+  if (typeof layer.y === 'number' && Number.isFinite(layer.y)) layer.y = clampNumber(layer.y, bounds.yMin, bounds.yMax);
   // Full-bleed background plates are authored top-left (0,0) by models; canonical coordinates are centre-based.
   if (layer.layerRole === 'background' && typeof layer.widthPct === 'number' && layer.widthPct >= 90) {
     if (layer.x === 0) layer.x = 50;
@@ -387,6 +389,7 @@ export function normalizeBeatDialect(value: unknown, notes?: string[]): unknown 
     if (Object.keys(flatCamera).length) beat.camera = { ...(isPlainObject(beat.camera) ? beat.camera : {}), ...flatCamera };
   }
   if ('camera' in beat) beat.camera = normalizeCameraDialect(beat.camera);
+  if (isPlainObject(beat.backgroundOverride)) beat.backgroundOverride = normalizeSolidGroundInput(beat.backgroundOverride);
   return beat;
 }
 
@@ -414,7 +417,7 @@ export function normalizeProjectPatchDialect(value: unknown, notes?: string[]): 
     if (ground) { bg.family = ground[0]; if (typeof bg.preset !== 'string' || MOOD_GROUND_HEAL[bg.preset]) bg.preset = ground[1]; if (typeof bg.stageMood !== 'string') bg.stageMood = fam; notes?.push(`background.family "${fam}" is a stage mood, not a ground family — mapped to ${ground[0]}/${ground[1]}.`); }
     return bg;
   };
-  if (isPlainObject(patch.background)) patch.background = healBg({ ...patch.background });
+  if (isPlainObject(patch.background)) patch.background = healBg({ ...(normalizeSolidGroundInput(patch.background) as Record<string, any>) });
   if (isPlainObject(patch.beatBackground)) patch.beatBackground = healBg({ ...patch.beatBackground });
   if (isPlainObject(patch.audio) && typeof patch.audio.musicBed === 'string') {
     const healed = healMusicBed(patch.audio.musicBed);
@@ -522,7 +525,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     if (!Array.isArray(targetIds) || targetIds.length > 128 || new Set(targetIds).size !== targetIds.length) throw new Error('Use distinct persistent target IDs.');
     if (operation === 'createFilm') {
       if (!Array.isArray(options.beats) || !options.beats.length || options.beats.length > 128) throw new Error('Create a complete film with 1..128 beats.');
-      const beats = dedupeLayerIds(options.beats.map((beat: Record<string, any>) => parseOrDescribe(`Invalid beat ${String(beat?.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beat, notes) as Record<string, any>), layers: (beat.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) }))), notes);
+      const beats = dedupeLayerIds(options.beats.map((beat: Record<string, any>) => parseOrDescribe(`Invalid beat ${String(beat?.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beat, notes) as Record<string, any>), layers: (beat.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base, beat)) }))), notes);
       doc = parseOrDescribe('Invalid film', () => motionDocSchema.parse({ ...mergeProperties(doc, parsePatch(projectPatchSchema, normalizeProjectPatchDialect(options.project ?? {}, notes), notes, 'project')), beats }));
     } else if (operation.startsWith('vector:')) {
       doc = applyVectorCommand(doc, { operation: operation.slice(7) as VectorCommand['operation'], layerIds: targetIds, options });
@@ -546,7 +549,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         if (upsertLayers) for (const rawLayer of upsertLayers) {
           let layer: StageLayer;
           try {
-            layer = decodeCanonicalLayer(rawLayer, base);
+            layer = decodeCanonicalLayer(rawLayer, base, beat);
           } catch (err) {
             // H7 per-layer salvage: one unfixable layer must not reject the whole beat.
             // Strictness kept for enums/structure (decode already healed near-miss numerics);
@@ -562,7 +565,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     } else if (operation === 'createBeat') {
       const beatInput = isPlainObject(options.beat) ? options.beat : isPlainObject(options) && typeof options.id === 'string' ? options : undefined;
       if (!beatInput) throw new Error('Supply the new beat object as {beat: {...}, afterId?}.');
-      const beat = parseOrDescribe(`Invalid beat ${String(beatInput.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beatInput, notes) as Record<string, any>), layers: (beatInput.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base)) }));
+      const beat = parseOrDescribe(`Invalid beat ${String(beatInput.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beatInput, notes) as Record<string, any>), layers: (beatInput.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base, beatInput)) }));
       if (doc.beats.some((item) => item.id === beat.id)) throw new Error(`Beat ${beat.id} already exists. Use patchBeat.`);
       const after = options.afterId ? doc.beats.findIndex((item) => item.id === options.afterId) : doc.beats.length - 1;
       if (options.afterId && after < 0) throw new Error('The insertion beat no longer exists.');
@@ -604,7 +607,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         if (isPlainObject(withAsset) && typeof withAsset.glbDataUrl === 'string') {
           directDataPatch.glbDataUrl = withAsset.glbDataUrl;
         }
-        const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(withAsset, aspectRatioValue(doc.format.aspectRatio)), notes, 'layer');
+        const patch = parsePatch(layerPatchSchema, normalizeLayerDialect(withAsset, aspectRatioValue(doc.format.aspectRatio), { layer, beat }), notes, 'layer');
         const updated = parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse({ ...mergeProperties(layer, patch), ...directDataPatch }));
         if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(updated, isPlainObject(rawPatchObj) ? rawPatchObj : {}, globalLayer) : item));
         else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? updated : item));
@@ -629,8 +632,8 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       properties = resolveLayerAssetFields(properties);
       const layer =
         operation === 'useUploadedModel' || (hadAssetId && (properties.glbDataUrl || properties.logoDataUrl))
-          ? parseOrDescribe('Invalid layer', () => stageLayerSchema.parse(normalizeLayerDialect(properties, aspectRatioValue(doc.format.aspectRatio))))
-          : decodeCanonicalLayer(properties, base);
+          ? parseOrDescribe('Invalid layer', () => stageLayerSchema.parse(normalizeLayerDialect(properties, aspectRatioValue(doc.format.aspectRatio), { beat })))
+          : decodeCanonicalLayer(properties, base, beat);
       if (doc.beats.some((item) => item.layers.some((candidate) => candidate.id === layer.id)) || (doc.globalLayers ?? []).some((candidate) => candidate.id === layer.id)) {
         throw new Error(`Layer ${layer.id} already exists. Use patchLayer.`);
       }
@@ -652,7 +655,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
             nextId = `${requestedId}_${suffix++}`;
           }
           const rawCopyPatch = isPlainObject(patches[c]) ? resolveLayerAssetFields(patches[c], layer.kind) : {};
-          const parsedPatch = Object.keys(rawCopyPatch).length > 0 ? parsePatch(layerPatchSchema, normalizeLayerDialect(rawCopyPatch, aspectRatioValue(doc.format.aspectRatio)), notes, 'layer') : {};
+          const parsedPatch = Object.keys(rawCopyPatch).length > 0 ? parsePatch(layerPatchSchema, normalizeLayerDialect(rawCopyPatch, aspectRatioValue(doc.format.aspectRatio), { layer, beat }), notes, 'layer') : {};
           const cloned = stageLayerSchema.parse({
             ...structuredClone(layer),
             ...parsedPatch,
@@ -735,8 +738,8 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       const rawRep = resolveLayerAssetFields(isPlainObject(options.layer) ? options.layer : options, layer.kind);
       const replacement =
         rawRep.glbDataUrl || rawRep.logoDataUrl
-          ? parseOrDescribe('Invalid replacement layer', () => stageLayerSchema.parse(normalizeLayerDialect({ ...rawRep, id: layer.id }, aspectRatioValue(doc.format.aspectRatio))))
-          : decodeCanonicalLayer({ ...rawRep, id: layer.id }, base);
+          ? parseOrDescribe('Invalid replacement layer', () => stageLayerSchema.parse(normalizeLayerDialect({ ...rawRep, id: layer.id }, aspectRatioValue(doc.format.aspectRatio), { layer, beat })))
+          : decodeCanonicalLayer({ ...rawRep, id: layer.id }, base, beat);
       if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(replacement, rawRep, globalLayer) : item));
       else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? replacement : item));
     } else if (operation === 'deleteLayer') {
@@ -1067,14 +1070,14 @@ export function canonicalLayer(layer: StageLayer): Record<string, unknown> {
   return { id: layer.id, kind: layer.kind, ...safe, ...(logoDataUrl === '' ? { logoDataUrl: '' } : {}), ...(glbDataUrl === '' ? { glbDataUrl: '' } : {}), ...(logoDataUrl || glbDataUrl ? { assetRef: layer.id } : {}) };
 }
 
-export function decodeCanonicalLayer(value: unknown, base: MotionDoc): StageLayer {
+export function decodeCanonicalLayer(value: unknown, base: MotionDoc, beat?: { camera?: { camera2dPath?: readonly unknown[] } | null }): StageLayer {
   if (!isPlainObject(value)) throw new Error('Supply a layer object with a persistent id and kind.');
   const { assetRef, ...properties } = value;
   if (properties.logoDataUrl || properties.glbDataUrl) throw new Error('Use assetRef for existing uploaded media; do not supply model-authored asset bytes or URLs.');
   if (assetRef !== undefined && typeof assetRef !== 'string') throw new Error('Use a persistent uploaded asset reference.');
   const asset = assetRef ? base.beats.flatMap((beat) => beat.layers).find((layer) => layer.id === assetRef) : undefined;
   if (assetRef && !asset) throw new Error(`Uploaded asset ${assetRef} does not exist in this project.`);
-  const normalized = normalizeLayerDialect(properties, aspectRatioValue(base.format.aspectRatio)) as Record<string, unknown>;
+  const normalized = normalizeLayerDialect(properties, aspectRatioValue(base.format.aspectRatio), { beat }) as Record<string, unknown>;
   return parseOrDescribe(`Invalid layer ${String(normalized.id ?? '')}`.trim(), () => stageLayerSchema.parse({ ...(asset ? { logoDataUrl: asset.logoDataUrl, glbDataUrl: asset.glbDataUrl } : {}), ...normalized }));
 }
 

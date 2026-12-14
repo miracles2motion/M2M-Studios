@@ -1,4 +1,5 @@
 import { layerMotionBlurPlan } from './layerMotionBlur';
+import { layerAllowsWideBounds, layerAuthoringBounds } from '../types/layerBounds';
 import { layerCornerRadius, layerMaskCss } from './layerClip';
 import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
@@ -2384,6 +2385,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     doc.renderMode === '3dTactileClay' ||
     doc.renderMode === 'hybridCinema' ||
     doc.background.family === 'threeWorld' ||
+    effectiveBeatDoc.background.family === 'threeWorld' ||
     doc.background.flatSilhouetteMode ||
     (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
     currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
@@ -2485,21 +2487,26 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       drag.moved = true;
     }
 
+    const boundsFor = (id: string) => layerAuthoringBounds(currentBeat.layers.find((l) => l.id === id) ?? {}, currentBeat);
+    const dragBounds = boundsFor(drag.layerId);
+    const dragWide = layerAllowsWideBounds(currentBeat.layers.find((l) => l.id === drag.layerId) ?? {}, currentBeat);
     if (drag.mode === 'move') {
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const patches: Record<string, Partial<StageLayer>> = {};
         for (const m of drag.groupMembers) {
+          const b = boundsFor(m.id);
+          const wide = layerAllowsWideBounds(currentBeat.layers.find((l) => l.id === m.id) ?? {}, currentBeat);
           patches[m.id] = {
-            x: Number(clamp(m.startX + dxPct, -15, 115).toFixed(1)),
-            y: Number(clamp(m.startY + dyPct, -15, 115).toFixed(1)),
+            x: Number(clamp(m.startX + dxPct, wide ? b.xMin : -15, wide ? b.xMax : 115).toFixed(1)),
+            y: Number(clamp(m.startY + dyPct, wide ? b.yMin : -15, wide ? b.yMax : 115).toFixed(1)),
           };
         }
         updateLayersLive(drag.beatId, patches);
         return;
       }
 
-      let nextX = clamp(drag.startX + dxPct, -15, 115);
-      let nextY = clamp(drag.startY + dyPct, -15, 115);
+      let nextX = clamp(drag.startX + dxPct, dragWide ? dragBounds.xMin : -15, dragWide ? dragBounds.xMax : 115);
+      let nextY = clamp(drag.startY + dyPct, dragWide ? dragBounds.yMin : -15, dragWide ? dragBounds.yMax : 115);
       const snapX = Math.abs(nextX - 50) < 1.4;
       const snapY = Math.abs(nextY - 50) < 1.4;
       if (snapX) nextX = 50;
@@ -2561,7 +2568,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       const anchorY = drag.startY - sy * (boxH / 2);
       const grabX = drag.startX + sx * (boxW / 2) + dxPct;
       const grabY = drag.startY + sy * (boxH / 2) + dyPct;
-      const targetW = clamp(Math.abs(grabX - anchorX), 2, 120);
+      const targetW = clamp(Math.abs(grabX - anchorX), 2, dragWide ? dragBounds.widthMax : 120);
       const targetH = clamp(Math.abs(grabY - anchorY), 2, 120);
       const ratioX = targetW / Math.max(2, boxW);
       const ratioY = targetH / Math.max(2, boxH);
@@ -2573,7 +2580,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
           return {
             x: Number((anchorX + sx * (targetW / 2)).toFixed(1)),
             y: Number((anchorY + sy * (targetH / 2)).toFixed(1)),
-            widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, 96).toFixed(1)),
+            widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, boundsFor(member.id).widthMax).toFixed(1)),
             heightScale: Number(clamp(member.startHeightScale * ratio, 0.1, 3).toFixed(2)),
             scale: Number(clamp(member.startScale, 0.3, 3.2).toFixed(2)),
           };
@@ -2582,7 +2589,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
         return {
           x: Number((anchorX + sx * (targetW / 2)).toFixed(1)),
           y: Number((anchorY + sy * (targetH / 2)).toFixed(1)),
-          widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, 96).toFixed(1)),
+          widthPct: Number(clamp(member.startWidthPct * ratioX, 0.5, boundsFor(member.id).widthMax).toFixed(1)),
           scale: Number(clamp(member.startScale * ratio, 0.3, 3.2).toFixed(2)),
           heightScale: Number(clamp(member.startHeightScale, 0.1, 3).toFixed(2)),
         };
@@ -2602,11 +2609,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       const sign = drag.mode === 'e' ? 1 : -1;
       // 1:1 with the MEASURED box (drop the old 1.8x fudge that made width outrun the pointer).
       const startBoxW = drag.startBoxWidthPct ?? drag.startWidthPct;
-      const targetBoxW = clamp(startBoxW + sign * dxPct * 2, 2, 120);
-      const nextWidth = clamp(drag.startWidthPct * (targetBoxW / Math.max(2, startBoxW)), 0.5, 96);
+      const targetBoxW = clamp(startBoxW + sign * dxPct * 2, 2, dragWide ? dragBounds.widthMax : 120);
+      const nextWidth = clamp(drag.startWidthPct * (targetBoxW / Math.max(2, startBoxW)), 0.5, dragBounds.widthMax);
       if (drag.groupMembers && drag.groupMembers.length > 1) {
         const ratio = nextWidth / Math.max(1, drag.startWidthPct); const patches: Record<string, Partial<StageLayer>> = {};
-        for (const member of drag.groupMembers) patches[member.id] = { x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 0.5, 96).toFixed(1)) };
+        for (const member of drag.groupMembers) patches[member.id] = { x: Number(((drag.groupCenterX ?? drag.startX) + (member.startX - (drag.groupCenterX ?? drag.startX)) * ratio).toFixed(1)), widthPct: Number(clamp(member.startWidthPct * ratio, 0.5, boundsFor(member.id).widthMax).toFixed(1)) };
         updateLayersLive(drag.beatId, patches);
       } else updateLayerLive(drag.beatId, drag.layerId, { widthPct: Number(nextWidth.toFixed(1)) });
       return;

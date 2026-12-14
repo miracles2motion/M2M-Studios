@@ -19,6 +19,7 @@ import {
   type UIInteractionEvent,
 } from '../types/motionDoc';
 import { parseAssetLibrary } from '../assets/projectAssetLibrary';
+import { layerAuthoringBounds } from '../types/layerBounds';
 
 export interface BuildExportOptions {
   project: ProjectRecord;
@@ -151,16 +152,13 @@ export function expandRigAnchors(doc: MotionDoc): MotionDoc {
  * Import healing for hand/AI-authored files: near-miss numbers (a 112%-wide
  * bleed background, a 6% connector dot) used to reject the WHOLE film at
  * schema parse. Clamp the prone numeric fields into their schema ranges
- * instead — geometry intent survives (dot lands at the 0.5% floor, bleed at
- * the 96% cap). Enums and structure are never healed: those stay hard errors.
+ * instead — geometry intent survives (dots at 0.5%; role/world bleed keeps
+ * authored width, ordinary content heals to 96). Enums/structure stay hard errors.
  */
 const LAYER_NUMERIC_CLAMPS: ReadonlyArray<readonly [string, number, number]> = [
-  ['widthPct', 0.5, 96],
   ['heightScale', 0.1, 3],
   ['scale', 0.25, 3.5],
   ['opacity', 0, 1],
-  ['x', -30, 130],
-  ['y', -30, 130],
   ['z', -240, 240],
   ['rotationDeg', -180, 180],
   ['delaySec', 0, 8],
@@ -189,6 +187,10 @@ export function healImportCandidate(candidate: unknown): unknown {
     for (const layer of layers) {
       if (!layer || typeof layer !== 'object') continue;
       const l = layer as Record<string, unknown>;
+      const bounds = layerAuthoringBounds(l, b as { camera?: { camera2dPath?: readonly unknown[] } });
+      if ('widthPct' in l) l.widthPct = clampFinite(l.widthPct, 0.5, bounds.widthMax);
+      if ('x' in l) l.x = clampFinite(l.x, bounds.xMin, bounds.xMax);
+      if ('y' in l) l.y = clampFinite(l.y, bounds.yMin, bounds.yMax);
       for (const [key, min, max] of LAYER_NUMERIC_CLAMPS) {
         if (key in l) l[key] = clampFinite(l[key], min, max);
       }

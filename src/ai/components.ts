@@ -1,5 +1,6 @@
 import { auditDocAssets, type ProjectAssetLibrary } from '../assets/projectAssetLibrary';
 import { stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { layerAuthoringBounds } from '../types/layerBounds';
 
 /**
  * Phase 10 — reusable composition components. A component definition is a
@@ -39,16 +40,19 @@ export function stampComponent(beatId: string, def: ComponentDefinition, at: { x
   const x = at.x ?? 50;
   const y = at.y ?? 50;
   const scale = at.scale ?? 1;
-  return def.layers.map((layer) => stageLayerSchema.parse({
-    ...structuredClone(layer),
-    id: `${beatId}-cmp-${def.id}-${layer.id.replace(/^[^-]+-/, '')}`,
-    x: Math.min(130, Math.max(-30, x + layer.x * scale)),
-    y: Math.min(130, Math.max(-30, y + layer.y * scale)),
-    widthPct: Math.min(96, Math.max(0.5, layer.widthPct * scale)),
-    groupId: `cmp:${def.id}`,
-    componentId: def.id,
-    componentSourceId: layer.id,
-  }));
+  return def.layers.map((layer) => {
+    const bounds = layerAuthoringBounds(layer);
+    return stageLayerSchema.parse({
+      ...structuredClone(layer),
+      id: `${beatId}-cmp-${def.id}-${layer.id.replace(/^[^-]+-/, '')}`,
+      x: Math.min(bounds.xMax, Math.max(bounds.xMin, x + layer.x * scale)),
+      y: Math.min(bounds.yMax, Math.max(bounds.yMin, y + layer.y * scale)),
+      widthPct: Math.min(bounds.widthMax, Math.max(0.5, layer.widthPct * scale)),
+      groupId: `cmp:${def.id}`,
+      componentId: def.id,
+      componentSourceId: layer.id,
+    });
+  });
 }
 
 /** Replace a component's artwork everywhere, preserving each instance's anchor transform. */

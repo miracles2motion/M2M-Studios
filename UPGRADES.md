@@ -18,7 +18,7 @@ Branch: `arena/02d49b81-m2m-studios` · base: `c06e88e2d448b97d85755ac4751e01238
 | U6 | Existing + new | Four deterministic HDRI presets and environment intensity in Stage/export, legacy reflectionEnv preserved; torusKnot primitive and Group3D parts with knotP/knotQ/tubeRadius. | Done — v0.11.02; 29+26 focused tests and typecheck passed. |
 | U7 | Existing, upgrade | 2D clipContent now supports cornerRadiusPx and vector masks; static/keyframed 2D rotations and perspective are shared; Canvas export uses deterministic projective mesh warping. | Done — v0.11.03; 20 focused tests and typecheck passed. |
 | U8 | Existing, upgrade | Shared deterministic motion-blur pose sampler includes keyframes, parent motion, entrance and drift dx/dy/dScale/dRot; Stage/export render ghost trails and use document FPS, with legacy 13–16 samples accepted/capped. | Done — v0.11.04; 15 focused tests and typecheck passed. |
-| U9 | Existing, upgrade | Arbitrary solid background colors and wide roles. `customBgColor` already exists on document/beat, and Stage/Canvas resolve it for solid. `widthPct` already reaches 500 at schema level for `background`/`decoration`/world-beat; reconcile public docs and test/document the requested 130 width and full compatibility. | Pending |
+| U9 | Existing, upgrade | Arbitrary solid document/beat colors (including color-only shorthand), flat Stage/Canvas parity and accessible palette; wide roles/world beats preserve 130–500 through schema, import, AI and editor; ordinary content still ≤96. | Done — v0.11.05; 64 focused tests and typecheck passed. |
 | U10 | Existing, upgrade | Guide and examples. Public `llms.txt`, `llms-full.txt`, `public/docs/m2m-project-json-spec.md` (generated `.txt` twin) contain an older point-cloud appendix; synchronize exact fields/enums/ranges and examples across all three surfaces and add a deterministic storyboard covering primitive, Extrude3D, Group3D and masked spherical sources. | Pending |
 | U11 | Final verification | Review GitHub failures in one pass only after U1–U10, patch together if needed; local `npm run check:all`, `npm run render` storyboard frames, Vercel deployment and final status. | Pending |
 
@@ -41,3 +41,5 @@ Branch: `arena/02d49b81-m2m-studios` · base: `c06e88e2d448b97d85755ac4751e01238
 - U7: 2D clipping, vector masks and perspective transforms; v0.11.03.
 
 - U8: deterministic transform motion blur and ghost trails; v0.11.04.
+
+- U9: arbitrary solid colors and wide-role compatibility; v0.11.05.

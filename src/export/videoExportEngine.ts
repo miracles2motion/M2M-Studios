@@ -4474,7 +4474,7 @@ export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string
   const requiredImages = relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.kind === 'logo' && layer.logoDataUrl).map((layer) => layer.logoDataUrl!);
   if (doc.background.family === 'photo' && doc.brandKit.customBgPhotoDataUrl) requiredImages.push(doc.brandKit.customBgPhotoDataUrl);
   if (requiredImages.some((url) => !images.has(url))) throw new Error('An uploaded image is unavailable; an incomplete snapshot was not sent.');
-  const needs3D = doc.background.family === 'threeWorld' || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')));
+  const needs3D = doc.background.family === 'threeWorld' || relevant.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.family === 'threeWorld') || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')));
   const rig = needs3D ? new OffscreenThreeExportRig(width, height) : null;
   if (rig && !rig.available) { rig.dispose(); throw new Error('This browser cannot render the requested 3D snapshot. Structured facts are still available.'); }
   try {
@@ -4774,6 +4774,7 @@ export async function exportStudioDeliverable(
       doc.renderMode === '3dTactileClay' ||
       doc.renderMode === 'hybridCinema' ||
       doc.background.family === 'threeWorld' ||
+      doc.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.family === 'threeWorld') ||
       doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d')));
 
     const threeRig =

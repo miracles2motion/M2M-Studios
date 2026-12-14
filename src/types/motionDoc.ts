@@ -2,6 +2,7 @@ import { z } from 'zod/v3';
 import { isSafeVectorColor, vectorPathError, geometryPathError } from '../vector/pathValidation';
 import { estimateLayoutHeightPct, layoutItemsInBox, type LayoutOptions } from './layoutContainers';
 import { expandComponentInstances } from './componentInstances';
+import { layerAllowsWideBounds, LAYER_CONTENT_WIDTH_MAX, LAYER_WIDE_WIDTH_MAX } from './layerBounds';
 
 /* ==========================================================================
    1. Aspect Ratios, Resolutions & Frame Rates (Even-Pixel H.264 Matrix)
@@ -139,6 +140,27 @@ export const backgroundPresetSchema = z.enum([
   'aiGeneratedPhoto',
 ]);
 export type BackgroundPreset = z.infer<typeof backgroundPresetSchema>;
+
+/** Solid is a flat ground even when a legacy document retained another family's preset. */
+export function isSolidBackground(background: { family?: BackgroundFamily; preset?: BackgroundPreset }): boolean {
+  return background.family === 'solid' || background.preset === 'solidColor';
+}
+
+export function effectiveBackgroundPreset(background: { family: BackgroundFamily; preset: BackgroundPreset }): BackgroundPreset {
+  return isSolidBackground(background) ? 'solidColor' : background.preset;
+}
+
+/** Keep explicit family/preset precedence; a color-only patch is shorthand for solid. */
+export function normalizeSolidGroundInput(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const bg = value as Record<string, unknown>;
+  const hasFamily = typeof bg.family === 'string';
+  const hasPreset = typeof bg.preset === 'string';
+  if (bg.family === 'solid' && !hasPreset) return { ...bg, preset: 'solidColor' };
+  if (bg.preset === 'solidColor' && !hasFamily) return { ...bg, family: 'solid' };
+  if (typeof bg.customBgColor === 'string' && !hasFamily && !hasPreset) return { ...bg, family: 'solid', preset: 'solidColor' };
+  return value;
+}
 
 export const stageMoodSchema = z.enum([
   'warmPaper',
@@ -560,7 +582,7 @@ export const beatStaggerModeSchema = z.enum([
 ]);
 export type BeatStaggerMode = z.infer<typeof beatStaggerModeSchema>;
 
-export const beatBackgroundOverrideSchema = z.object({
+export const beatBackgroundOverrideSchema = z.preprocess(normalizeSolidGroundInput, z.object({
   enabled: z.boolean().default(false),
   stageMood: stageMoodSchema.default('obsidianInk'),
   family: backgroundFamilySchema.default('shader'),
@@ -568,7 +590,7 @@ export const beatBackgroundOverrideSchema = z.object({
   customBgColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   envPreset: envPresetSchema.optional(),
   envIntensity: z.number().min(0).max(2).optional(),
-});
+}));
 export type BeatBackgroundOverride = z.infer<typeof beatBackgroundOverrideSchema>;
 
 export const layerLoopMotionSchema = z.enum([
@@ -1127,7 +1149,7 @@ export const stageLayerSchema = z.object({
   y: z.number().min(-500).max(600).default(50),
   z: z.number().min(-240).max(240).default(0),
   renderPlane: z.enum(['behind2d', 'above2d']).optional(),
-  widthPct: z.number().min(0.5).max(500).default(82),
+  widthPct: z.number().min(0.5).max(LAYER_WIDE_WIDTH_MAX).default(82),
   heightScale: z.number().min(0.1).max(3.0).default(1),
   scale: z.number().min(0.25).max(3.5).default(1),
   rotationDeg: z.number().min(-180).max(180).default(0),
@@ -1942,10 +1964,9 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
   // Phase 2b unbounded world: legacy bounds (-30..130 / widthPct<=96) still
   // apply to ordinary content layers; background/decoration layers and any
   // layer inside a camera2dPath-panned beat may use the wide world.
-  const worldBeat = (beat.camera?.camera2dPath?.length ?? 0) >= 2;
   for (const layer of beat.layers) {
-    const wideOk = worldBeat || layer.layerRole === 'background' || layer.layerRole === 'decoration';
-    if (!wideOk && (layer.x < -30 || layer.x > 130 || layer.y < -30 || layer.y > 130 || layer.widthPct > 96)) {
+    const wideOk = layerAllowsWideBounds(layer, beat);
+    if (!wideOk && (layer.x < -30 || layer.x > 130 || layer.y < -30 || layer.y > 130 || layer.widthPct > LAYER_CONTENT_WIDTH_MAX)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id], message: `Layer ${layer.id} exceeds legacy stage bounds; mark it background/decoration or use a camera2dPath beat for unbounded world placement.` });
     }
   }
@@ -2138,7 +2159,7 @@ export const motionDocSchema = z.object({
       seamlessLoop: z.boolean().default(false),
     })
     .default({}),
-  background: z
+  background: z.preprocess(normalizeSolidGroundInput, z
     .object({
       family: backgroundFamilySchema.default('grid'),
       preset: backgroundPresetSchema.default('swissHairlineGrid'),
@@ -2163,7 +2184,7 @@ export const motionDocSchema = z.object({
       envIntensity: z.number().min(0).max(2).optional(),
       flatSilhouetteMode: z.boolean().default(false),
       silhouetteFlashAtPct: z.number().min(0).max(1).default(0),
-    })
+    }))
     .default({}),
   typography: z
     .object({

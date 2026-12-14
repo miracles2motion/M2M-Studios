@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import type { BackgroundFamily, BackgroundPreset, MotionDoc } from '../types/motionDoc';
+import { effectiveBackgroundPreset, isSolidBackground, type BackgroundFamily, type BackgroundPreset, type MotionDoc } from '../types/motionDoc';
 import { getChromeTierProfile, resolveChromePerfTier } from './chromePerfTier';
 import type { AccessibleStagePalette } from './stageContrast';
 
@@ -150,7 +150,7 @@ function paintMoodBaseGradient(
   width: number,
   height: number
 ): void {
-  if (doc.background.family === 'solid' || doc.background.preset === 'solidColor') {
+  if (isSolidBackground(doc.background)) {
     ctx.fillStyle = doc.background.customBgColor ?? palette.bgBaseHex;
     ctx.fillRect(0, 0, width, height);
     return;
@@ -927,11 +927,12 @@ export function paintFullStageBackgroundToCanvas(
   height: number,
   loadedImages: Map<string, HTMLImageElement>
 ): void {
-  const { preset, textZoneClearMask, floorReflection } = doc.background;
+  const { textZoneClearMask, floorReflection } = doc.background;
+  const preset = effectiveBackgroundPreset(doc.background);
 
   // 1. Exact Mood Base Gradient / Stock Override
   paintMoodBaseGradient(ctx, doc, palette, width, height);
-  if (doc.background.family === 'solid' || preset === 'solidColor') return;
+  if (isSolidBackground(doc.background)) return;
 
   // 2. Optional Uploaded / AI Background Photo at 0.42 opacity
   if ((preset === 'customPhoto' || preset === 'aiGeneratedPhoto') && doc.brandKit.customBgPhotoDataUrl) {
@@ -1006,12 +1007,13 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
   height,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const { preset, textZoneClearMask } = doc.background;
+  const { textZoneClearMask } = doc.background;
+  const preset = effectiveBackgroundPreset(doc.background);
   const stockBgOverride = getStockBgOverride(preset, palette.isDarkStage);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || width < 16 || height < 16) return;
+    if (!canvas || width < 16 || height < 16 || isSolidBackground(doc.background)) return;
     if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) return;
     const maxDpr = getChromeTierProfile(resolveChromePerfTier()).maxDpr;
     const dpr = Math.min(maxDpr, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
@@ -1029,14 +1031,14 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
     ctx.clearRect(0, 0, width, height);
     paintBackgroundPatternLayer(ctx, preset, palette, timeSec, beatIndex, width, height);
     ctx.restore();
-  }, [preset, palette, timeSec, beatIndex, width, height]);
+  }, [doc.background, preset, palette, timeSec, beatIndex, width, height]);
 
   return (
     <div
       style={{
         position: 'absolute',
         inset: 0,
-        background: (doc.background.family === 'solid' || preset === 'solidColor') ? (doc.background.customBgColor ?? palette.bgBaseHex) : (stockBgOverride ?? palette.bgGradient),
+        background: isSolidBackground(doc.background) ? (doc.background.customBgColor ?? palette.bgBaseHex) : (stockBgOverride ?? palette.bgGradient),
         overflow: 'hidden',
         pointerEvents: 'none',
       }}
@@ -1072,7 +1074,7 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
       />
 
       {/* Subtle glossy studio floor horizon when floorReflection or reflectiveStudio floorMode is active */}
-      {(doc.background.floorReflection || doc.background.floorMode === 'reflectiveStudio') && (
+      {!isSolidBackground(doc.background) && (doc.background.floorReflection || doc.background.floorMode === 'reflectiveStudio') && (
         <div
           style={{
             position: 'absolute',
