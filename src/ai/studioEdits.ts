@@ -138,7 +138,9 @@ function normalizeGroup3dPartDialect(rawPart: unknown, idx: number): unknown {
   delete p.color;
   clampField(p, 'emissiveIntensity', 0, 2);
   for (const k of ['opacity', 'tipFade', 'tubeTaper', 'transmission']) clampField(p, k, 0, 1);
-  clampField(p, 'tubeRadius', 0.005, 0.5);
+  // Legacy spline tubes clamp at 0.3; primitive knots share the wider 0.5 schema range.
+  const tube = p.kind === 'Tube3D' || (p.kind === undefined && !p.latheProfile && Array.isArray(p.tubePoints));
+  clampField(p, 'tubeRadius', 0.005, tube ? 0.3 : 0.5);
   clampField(p, 'pointWeight', 0, 1);
   clampField(p, 'renderOrder', -10, 50, true);
   clampField(p, 'geometrySegments', 8, 96, true);
@@ -167,7 +169,7 @@ function normalizeGroup3dPartDialect(rawPart: unknown, idx: number): unknown {
   return p;
 }
 
-export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, context?: { layer?: { layerRole?: unknown }; beat?: { camera?: { camera2dPath?: readonly unknown[] } | null } }): unknown {
+export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, context?: { layer?: { layerRole?: unknown; assembly3d?: unknown }; beat?: { camera?: { camera2dPath?: readonly unknown[] } | null } }): unknown {
   if (!isPlainObject(value)) return value;
   const layer: Record<string, any> = { ...value };
   // Coerce numeric text / metricValue (e.g. metricValue: 3.4 -> "3.4") so a generation is never rejected for type mismatch.
@@ -192,7 +194,9 @@ export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, co
   clampField(layer, 'pointFresnelBoost', 0, 2);
   clampField(layer, 'particleSize', 0.004, 0.15);
   clampField(layer, 'emissiveIntensity', 0, 2);
-  clampField(layer, 'tubeRadius', 0.005, 0.5);
+  const assemblyValue = layer.assembly3d ?? context?.layer?.assembly3d;
+  const assembly = isPlainObject(assemblyValue) ? assemblyValue.kind : assemblyValue;
+  clampField(layer, 'tubeRadius', 0.005, assembly === 'Tube3D' ? 0.3 : 0.5);
   if (layer.deform3d !== undefined) layer.deform3d = normalizeDeform3dDialect(layer.deform3d);
   // Models sometimes nest parts3d inside assembly3d: { kind: "Group3D", parts3d: [...] } or omit part id / use degrees for phaseStep.
   if (isPlainObject(layer.assembly3d)) {

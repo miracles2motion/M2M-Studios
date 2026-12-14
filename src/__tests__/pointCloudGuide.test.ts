@@ -129,7 +129,17 @@ describe('point-cloud guide and deterministic storyboard', () => {
     const layer = clouds(doc)[1];
     const serialized = serializeDocForAi(doc) as { beats: Array<{ layers: Array<Record<string, unknown>> }> };
     expect(serialized.beats[1].layers.find((l) => l.id === layer.id)).toMatchObject({ edgeEmphasis: 0.35, vectorSeed: 11, pointSamplingMode: 'poisson' });
-    const next = applyStudioEdits(doc, [{ operation: 'patchLayer', targetIds: [layer.id], options: { patch: { pointOpacity: 2, pointFresnelBoost: 3, edgeEmphasis: -1, tubeRadius: 0.5 } } }]);
+    const next = applyStudioEdits(doc, [{ operation: 'patchLayer', targetIds: [layer.id], options: { patch: { pointOpacity: 2, pointFresnelBoost: 3, edgeEmphasis: -1, tubeRadius: 0.9 } } }]);
     expect(clouds(next)[1]).toMatchObject({ pointOpacity: 1, pointFresnelBoost: 2, edgeEmphasis: 0, tubeRadius: 0.5 });
+    const knot = applyStudioEdits(doc, [{ operation: 'patchLayer', targetIds: ['primitive-dots'], options: { patch: { swarmTargetShape: 'torusKnot', tubeRadius: 0.5 } } }]);
+    expect(clouds(knot)[0]).toMatchObject({ swarmTargetShape: 'torusKnot', tubeRadius: 0.5 });
+    const group = applyStudioEdits(doc, [{ operation: 'patchLayer', targetIds: ['group-dots'], options: { patch: { parts3d: [{ id: 'knot', kind: 'Primitive3D', primitiveShape: 'torusKnot', tubeRadius: 0.5 }, { id: 'tube', kind: 'Tube3D', tubeRadius: 0.9, tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }] }] } } }]);
+    expect(clouds(group)[2].parts3d?.map((part) => part.tubeRadius)).toEqual([0.5, 0.3]);
+    const tube = applyStudioEdits(doc, [{ operation: 'patchLayer', targetIds: ['extrude-dots'], options: { patch: { assembly3d: 'Tube3D', tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }], tubeRadius: 0.9 } } }]);
+    expect(clouds(tube)[1].tubeRadius).toBe(0.3);
+    const repatchedTube = applyStudioEdits(tube, [{ operation: 'patchLayer', targetIds: ['extrude-dots'], options: { patch: { tubeRadius: 0.4 } } }]);
+    expect(clouds(repatchedTube)[1].tubeRadius).toBe(0.3);
+    const wrappedTube = applyStudioEdits(doc, [{ operation: 'patchLayer', targetIds: ['extrude-dots'], options: { patch: { assembly3d: { kind: 'Tube3D' }, tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }], tubeRadius: 0.9 } } }]);
+    expect(clouds(wrappedTube)[1]).toMatchObject({ assembly3d: 'Tube3D', tubeRadius: 0.3 });
   });
 });
