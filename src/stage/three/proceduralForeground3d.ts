@@ -395,7 +395,7 @@ function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): Sam
   }
   if (layer.swarmSource === 'Group3D' && layer.parts3d?.length) {
     const { assemblyGroup } = buildGroup3dAssembly(layer, 'normal');
-    const sampled = sampleGroupSurface(assemblyGroup, count, seed, mode);
+    const sampled = sampleGroupSurface(assemblyGroup, count, seed, mode, layer.edgeEmphasis);
     disposeObject3dResources(assemblyGroup);
     return sampled;
   }
@@ -411,7 +411,7 @@ function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): Sam
       const geo = buildProceduralGeometry({ ...geometrySpecFor(layer), assembly3d: layer.swarmSource, text3d: layer.swarmSource === 'Text3D' ? { text: layer.text3dString ?? layer.text ?? '', fontFamily: layer.text3dFontFamily ?? 'system-ui', fontSize: layer.text3dFontSize, fontWeight: layer.fontAxisWeight ?? layer.fontWeight ?? 700, letterSpacingEm: layer.letterSpacingEm, fontStyle: layer.fontStyleOverride } : undefined });
       const defaultMode: PointSamplingMode =
         layer.swarmSource === 'Lathe3D' || layer.swarmSource === 'Tube3D' ? 'lattice' : 'poisson';
-      const sampled = sampleObjectSurface(geo, count, seed, mode === 'auto' ? defaultMode : mode);
+      const sampled = sampleObjectSurface(geo, count, seed, mode === 'auto' ? defaultMode : mode, layer.edgeEmphasis);
       geo.dispose();
       return sampled;
     } catch {
@@ -419,6 +419,10 @@ function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): Sam
     }
   }
   if (layer.particleShape3d === 'dot' || layer.colorGradient) {
+    if (layer.edgeEmphasis > 0 && layer.swarmTargetShape !== 'sphere') {
+      const geo = getPrimitiveGeometry(layer.swarmTargetShape, layer.bevelRadius);
+      const cloud = sampleObjectSurface(geo, count, seed, mode, layer.edgeEmphasis); geo.dispose(); return cloud;
+    }
     if (layer.swarmTargetShape === 'sphere') return sampleSphericalCloud(count, seed, mode, 0.86);
     if (mode === 'auto' || mode === 'lattice') {
       return sampleAnalyticalLattice(layer.swarmTargetShape, count, seed);
@@ -531,6 +535,7 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
       }
     }
     posAttr.needsUpdate = true;
+    if (mix < 0.999) data.points.geometry.boundingSphere = null;
     const mat = data.points.material;
     if (mat instanceof THREE.ShaderMaterial) {
       mat.uniforms.uOpacity.value = layer.opacity;
@@ -586,7 +591,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.assembly3d, layer.primitiveShape, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.tipFade, layer.faceDecals,
     layer.particleCount, layer.particleShape3d, layer.particleSize, layer.particlePalette, layer.swarmFormation,
-    layer.swarmTargetShape, layer.swarmSource, layer.pointSamplingMode, layer.pointOpacity, layer.pointFresnelBoost, layer.earthSilhouetteDots, layer.colorGradient, layer.depthFade, layer.backfaceOpacity, layer.vectorSeed,
+    layer.swarmTargetShape, layer.swarmSource, layer.pointSamplingMode, layer.pointOpacity, layer.pointFresnelBoost, layer.edgeEmphasis, layer.earthSilhouetteDots, layer.colorGradient, layer.depthFade, layer.backfaceOpacity, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.bevelSize, layer.bevelThickness, layer.bevelSegments, layer.subdivisions,
     layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,

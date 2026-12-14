@@ -1548,6 +1548,7 @@ export const stageLayerSchema = z.object({
   pointSamplingMode: z.enum(['auto', 'lattice', 'poisson', 'random']).default('auto'),
   pointOpacity: z.number().min(0).max(1).default(1),
   pointFresnelBoost: z.number().min(0).max(2).default(0.35),
+  edgeEmphasis: z.number().min(0).max(1).default(0),
   earthSilhouetteDots: z.boolean().default(false),
   colorGradient: swarmColorGradientSchema.optional(),
   depthFade: z.number().min(0).max(1).default(0),

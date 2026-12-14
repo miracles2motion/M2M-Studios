@@ -35,8 +35,11 @@ interface TriRecord {
   cumArea: number;
 }
 
-function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D, externalMatrix?: THREE.Matrix4): { tris: TriRecord[]; totalArea: number } {
+interface EdgeRecord { ax: number; ay: number; az: number; bx: number; by: number; bz: number; nx: number; ny: number; nz: number; length: number; cumLength: number; }
+
+function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D, externalMatrix?: THREE.Matrix4): { tris: TriRecord[]; totalArea: number; edges: EdgeRecord[] } {
   const tris: TriRecord[] = [];
+  const edgeMap = new Map<string, { edge: EdgeRecord; faces: THREE.Vector3[] }>();
   let totalArea = 0;
 
   const va = new THREE.Vector3();
@@ -49,6 +52,18 @@ function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D, externa
   const ac = new THREE.Vector3();
   const cross = new THREE.Vector3();
   const normalMat = new THREE.Matrix3();
+  const edgeKey = (x: number, y: number, z: number) => `${Math.round(x * 1e5)},${Math.round(y * 1e5)},${Math.round(z * 1e5)}`;
+  const addEdge = (a: THREE.Vector3, b: THREE.Vector3, face: THREE.Vector3) => {
+    const ka = edgeKey(a.x, a.y, a.z), kb = edgeKey(b.x, b.y, b.z);
+    if (ka === kb) return;
+    const key = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+    let entry = edgeMap.get(key);
+    if (!entry) {
+      entry = { edge: { ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, nx: 0, ny: 0, nz: 0, length: a.distanceTo(b), cumLength: 0 }, faces: [] };
+      edgeMap.set(key, entry);
+    }
+    if (entry.faces.length < 3) entry.faces.push(face.clone());
+  };
 
   const pushGeometry = (geo: THREE.BufferGeometry, mat?: THREE.Matrix4) => {
     const pos = geo.getAttribute('position');
@@ -75,6 +90,7 @@ function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D, externa
       const area = 0.5 * cross.length();
       if (!(area > 1e-8)) continue;
       cross.normalize();
+      addEdge(va, vb, cross); addEdge(vb, vc, cross); addEdge(vc, va, cross);
 
       if (norm && norm.count > Math.max(i0, i1, i2)) {
         na.fromBufferAttribute(norm, i0);
@@ -118,7 +134,15 @@ function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D, externa
       }
     });
   }
-  return { tris, totalArea };
+  const edges: EdgeRecord[] = [];
+  let edgeLength = 0;
+  for (const { edge, faces } of edgeMap.values()) {
+    if (faces.length === 2 && faces[0].dot(faces[1]) > 0.82) continue;
+    const n = new THREE.Vector3(); for (const face of faces) n.add(face); n.normalize();
+    edge.nx = n.x; edge.ny = n.y; edge.nz = n.z;
+    edgeLength += edge.length; edge.cumLength = edgeLength; edges.push(edge);
+  }
+  return { tris, totalArea, edges };
 }
 
 function sampleStratifiedTriangles(tris: TriRecord[], totalArea: number, count: number, seed: number): SampledSurfaceCloud {
@@ -299,8 +323,31 @@ function latticeFilterCloud(candidates: SampledSurfaceCloud, totalArea: number, 
  * (area-weighted + 3D spatial-hash minimum-distance relaxation), and `lattice`
  * (uniform surface grid quantization).
  */
-function sampleTriangles(tris: TriRecord[], totalArea: number, count: number, seed: number, mode: PointSamplingMode): SampledSurfaceCloud {
+function sampleEdges(edges: EdgeRecord[], count: number, seed: number, mode: PointSamplingMode): SampledSurfaceCloud {
+  const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
+  const total = edges.at(-1)?.cumLength ?? 0;
+  if (!count || !total) return { positions, normals };
+  for (let i = 0; i < count; i++) {
+    const u = (mode === 'random' ? hashUnit(seed, i, 41) : (i + (mode === 'lattice' ? 0.5 : hashUnit(seed, i, 41))) / count) * total;
+    let lo = 0, hi = edges.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (edges[mid].cumLength < u) lo = mid + 1; else hi = mid; }
+    const e = edges[lo], prev = lo ? edges[lo - 1].cumLength : 0, t = Math.max(0, Math.min(1, (u - prev) / Math.max(1e-9, e.length)));
+    const o = i * 3;
+    positions[o] = e.ax + (e.bx - e.ax) * t; positions[o + 1] = e.ay + (e.by - e.ay) * t; positions[o + 2] = e.az + (e.bz - e.az) * t;
+    normals[o] = e.nx; normals[o + 1] = e.ny; normals[o + 2] = e.nz;
+  }
+  return { positions, normals };
+}
+
+function sampleTriangles(tris: TriRecord[], totalArea: number, count: number, seed: number, mode: PointSamplingMode, edges: EdgeRecord[] = [], edgeEmphasis = 0): SampledSurfaceCloud {
   if (!count || !tris.length || totalArea <= 0) return { positions: new Float32Array(0), normals: new Float32Array(0) };
+  const edgeCount = edges.length ? Math.min(count, Math.max(0, Math.round(count * Math.min(1, Math.max(0, edgeEmphasis))))) : 0;
+  if (edgeCount > 0) {
+    const surface = sampleTriangles(tris, totalArea, count - edgeCount, seed, mode);
+    const edge = sampleEdges(edges, edgeCount, seed, mode);
+    const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
+    positions.set(surface.positions); positions.set(edge.positions, surface.positions.length); normals.set(surface.normals); normals.set(edge.normals, surface.normals.length);
+    return { positions, normals };
+  }
   if (mode === 'random') return sampleStratifiedTriangles(tris, totalArea, count, seed);
   const oversample = Math.min(Math.max(count * 4, count + 256), 24000);
   const candidates = sampleStratifiedTriangles(tris, totalArea, oversample, seed);
@@ -313,14 +360,15 @@ export function sampleObjectSurface(
   count: number,
   seed = 1,
   mode: PointSamplingMode = 'poisson',
+  edgeEmphasis = 0,
 ): SampledSurfaceCloud {
-  const { tris, totalArea } = collectTriangles(source);
+  const { tris, totalArea, edges } = collectTriangles(source);
   if (tris.length === 0 || totalArea <= 0) return sampleFibonacciSphere(count, 0.85);
   const resolvedMode = mode === 'auto' ? 'poisson' : mode;
   if (source instanceof THREE.SphereGeometry && source.parameters.phiLength >= Math.PI * 2 - 1e-6 && source.parameters.thetaLength >= Math.PI - 1e-6) {
-    return sampleSphericalCloud(count, seed, resolvedMode, source.parameters.radius);
+    return sampleSphericalCloud(count, seed, mode, source.parameters.radius);
   }
-  return sampleTriangles(tris, totalArea, count, seed, resolvedMode);
+  return sampleTriangles(tris, totalArea, count, seed, resolvedMode, edges, edgeEmphasis);
 }
 
 /** Largest-remainder allocation: explicit floors are clamped and balanced before area-weighted remainder. */
@@ -354,15 +402,15 @@ export function allocateGroupPointCounts(areas: readonly number[], count: number
 }
 
 /** Samples transformed Group3D meshes in their shared frame, preserving floors across radial instances. */
-export function sampleGroupSurface(source: THREE.Object3D, count: number, seed: number, mode: PointSamplingMode = 'poisson'): SampledSurfaceCloud {
+export function sampleGroupSurface(source: THREE.Object3D, count: number, seed: number, mode: PointSamplingMode = 'poisson', edgeEmphasis = 0): SampledSurfaceCloud {
   source.updateMatrixWorld(true);
-  const parts = new Map<string, { tris: TriRecord[]; area: number; floor: number }>();
+  const parts = new Map<string, { tris: TriRecord[]; edges: EdgeRecord[]; area: number; floor: number }>();
   source.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
     const id = String(obj.userData.groupPartId ?? obj.uuid);
-    const entry = parts.get(id) ?? { tris: [], area: 0, floor: 0 };
+    const entry = parts.get(id) ?? { tris: [], edges: [], area: 0, floor: 0 };
     const collected = collectTriangles(obj.geometry, obj.matrixWorld);
-    entry.tris.push(...collected.tris); entry.area += collected.totalArea;
+    entry.tris.push(...collected.tris); entry.edges.push(...collected.edges); entry.area += collected.totalArea;
     entry.floor = Math.max(entry.floor, Number(obj.userData.pointWeight) || 0);
     parts.set(id, entry);
   });
@@ -382,7 +430,8 @@ export function sampleGroupSurface(source: THREE.Object3D, count: number, seed: 
       total += 0.5 * Math.hypot(aby * acz - abz * acy, abz * acx - abx * acz, abx * acy - aby * acx);
       tri.cumArea = total;
     }
-    const cloud = sampleTriangles(part.tris, total, n, (seed + Math.imul(i + 1, 0x9e3779b1)) | 0, mode === 'auto' ? 'poisson' : mode);
+    let edgeTotal = 0; for (const edge of part.edges) { edgeTotal += edge.length; edge.cumLength = edgeTotal; }
+    const cloud = sampleTriangles(part.tris, total, n, (seed + Math.imul(i + 1, 0x9e3779b1)) | 0, mode === 'auto' ? 'poisson' : mode, part.edges, edgeEmphasis);
     positions.set(cloud.positions, offset * 3); normals.set(cloud.normals, offset * 3); offset += n;
   }
   return { positions, normals };

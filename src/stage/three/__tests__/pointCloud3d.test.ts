@@ -97,6 +97,23 @@ describe('Phase B: Point-Cloud Surface Sampling & Object-Local Depth/Fresnel', (
     expect(Array.from(cloud.positions)).toEqual(Array.from(sampleGroupSurface(group, 100, 2, 'random').positions));
   });
 
+  it('allocates crease and boundary samples only when edgeEmphasis is enabled', () => {
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    for (const mode of ['auto', 'lattice', 'poisson', 'random'] as const) {
+      const cloud = sampleObjectSurface(box, 120, 7, mode, 1);
+      expect(cloud.positions.length).toBe(360);
+      for (let i = 0; i < 120; i++) {
+        const o = i * 3;
+        const axes = [cloud.positions[o], cloud.positions[o + 1], cloud.positions[o + 2]].filter((v) => Math.abs(Math.abs(v) - 0.5) < 1e-5);
+        expect(axes.length).toBeGreaterThanOrEqual(2);
+      }
+    }
+    const half = sampleObjectSurface(box, 100, 7, 'random', 0.5);
+    let edges = 0; for (let i = 0; i < 100; i++) { const o = i * 3; if ([half.positions[o], half.positions[o + 1], half.positions[o + 2]].filter((v) => Math.abs(Math.abs(v) - 0.5) < 1e-5).length >= 2) edges++; }
+    expect(edges).toBe(50);
+    box.dispose();
+  });
+
   it('computes object-local view-space depth bounds and exposes pointOpacity/fresnel uniforms', () => {
     const geo = new THREE.SphereGeometry(0.5, 8, 8);
     const mat = createPointCloudDotMaterial({
