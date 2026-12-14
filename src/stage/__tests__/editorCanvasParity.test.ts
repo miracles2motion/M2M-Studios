@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { stageLayerSchema } from '../../types/motionDoc';
 import { editorLayerTransform, resolveEditorLayerProjection } from '../layerProjection';
 import { fitStageFrame } from '../stageFrameFit';
+import { resolveEditorBeatTime } from '../stageTime';
 import { evaluateMotionLayer } from '../motionEvaluator';
 import { isProceduralForegroundAssembly, model3dHasRenderableSource } from '../three/renderPlanes3d';
 import { isProceduralForegroundAssembly as rendererAssembly } from '../three/proceduralForeground3d';
@@ -10,6 +11,15 @@ const layer = (extra: Record<string, unknown> = {}) => stageLayerSchema.parse({ 
 const pose = { dxPx: 0, dyPx: 0, scale: 1, rotationDeg: -12 };
 
 describe('editor canvas parity', () => {
+  it('keeps the initial beat pose but follows explicit scrubbing and pausing at any frame', () => {
+    expect(resolveEditorBeatTime(2.2, 0, 0, false)).toBeCloseTo(1.21);
+    expect(resolveEditorBeatTime(2.2, 3, 3, false)).toBeCloseTo(1.21);
+    expect(resolveEditorBeatTime(2.2, 3, 3, true)).toBe(0);
+    expect(resolveEditorBeatTime(2.2, 3, 4.1, true)).toBeCloseTo(1.1);
+    expect(resolveEditorBeatTime(2.2, 3, 8, true)).toBe(2.2);
+    expect(resolveEditorBeatTime(2.2, 3, 1, true)).toBe(0);
+  });
+
   it('keeps legacy flat artwork flat while preserving its ordinary rotation and stacking', () => {
     const card = layer({ z: 120, rot3dX: 6, rot3dY: -14 });
     expect(resolveEditorLayerProjection(card)).toMatchObject({ rot3dX: 0, rot3dY: 0, zDepth: 0 });

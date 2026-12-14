@@ -3,6 +3,7 @@ import { layerAllowsWideBounds, layerAuthoringBounds } from '../types/layerBound
 import { layerCornerRadius, layerMaskCss } from './layerClip';
 import { editorLayerTransform } from './layerProjection';
 import { fitStageFrame } from './stageFrameFit';
+import { resolveEditorBeatTime } from './stageTime';
 import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, model3dHasRenderableSource } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { computeParticles2D } from './particle2dEngine';
@@ -2030,6 +2031,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   const editingLayerId = useStudioStore((s) => s.editingLayerId);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const currentTimeSec = useStudioStore((s) => s.currentTimeSec);
+  const stageTimeExplicit = useStudioStore((s) => s.stageTimeExplicit);
   const safeZoneOverlay = useStudioStore((s) => s.safeZoneOverlay);
   const isOrbitMode = useStudioStore((s) => s.isOrbitMode);
   const vectorMode = useStudioStore((s) => s.vectorMode);
@@ -2332,7 +2334,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     beatIndex = dualComp.activeBeatIndex;
   }
 
-  const localSec = dualComp ? dualComp.localSec : currentBeat.durationSec * 0.55;
+  const beatStartSec = doc.beats.slice(0, beatIndex).reduce((sum, beat) => sum + beat.durationSec, 0);
+  const localSec = dualComp ? dualComp.localSec : resolveEditorBeatTime(currentBeat.durationSec, beatStartSec, evalTimeSec, stageTimeExplicit || Math.abs(evalTimeSec - beatStartSec) > 0.001);
   const localProgress = dualComp ? dualComp.localProgress : clamp(localSec / Math.max(0.1, currentBeat.durationSec), 0, 1);
   // Blueprint Pillar 1: persistent overlays composed OUTSIDE the beat transition wrapper.
   const globalOverlays = globalLayersForBeat(doc, beatIndex);
@@ -3249,11 +3252,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
 
           {/* Crisp Screen-Aligned 2D Typography & Interactive Layer Overlay Plane */}
           <div
+            data-m2m-stage-layer-plane="true"
             style={{
               position: 'absolute',
               inset: 0,
               zIndex: 5,
-              transformStyle: 'preserve-3d',
+              // Each authored layer can tilt locally. Sharing a 3D context lets a card's
+              // projected z occlude its own text and shifts the separate WebGL canvas.
+              transformStyle: 'flat',
               transform: cameraPlaneActive
                 ? `perspective(${camFocalPx}px) translate(${camMoveFrame.txPct.toFixed(2)}%, ${camMoveFrame.tyPct.toFixed(2)}%) scale(${(camZoom * camMoveFrame.scaleMul).toFixed(3)}) rotateX(${clamp(camPitch * (doc.renderMode === '2.5dSpatial' ? 0.6 : 0.3), -20, 20).toFixed(2)}deg) rotateY(${clamp(camYaw * 0.6 + camMoveFrame.rotYAddDeg, -26, 26).toFixed(2)}deg) rotateZ(${clamp(camRoll * 0.5, -14, 14).toFixed(2)}deg)`
                 : undefined,
@@ -3267,7 +3273,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  transformStyle: 'preserve-3d',
+                  transformStyle: 'flat',
                   pointerEvents: 'none',
                   ...outgoingTransitionStyle.containerStyle,
                 }}
@@ -3304,14 +3310,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
             )}
 
             <div
+              data-m2m-stage-beat-plane="true"
               style={{
                 position: 'absolute',
                 inset: 0,
-                transformStyle: 'preserve-3d',
+                transformStyle: 'flat',
                 ...transitionFrame.containerStyle,
               }}
             >
-              {above3dActive && <canvas ref={above3dCanvasRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: above3dStackZ(splitZ), pointerEvents: 'none' }} />}
+              {above3dActive && <canvas ref={above3dCanvasRef} data-m2m-stage-above3d="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: above3dStackZ(splitZ), pointerEvents: 'none' }} />}
               {sortedBeatLayers.map((layer) => {
                 const multiOrderIdx = selectedLayerIds.indexOf(layer.id);
                 const isSelected =
@@ -3704,7 +3711,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
 
             {/* Matched morphId layers glide continuously outside beat transition containers */}
             {dualComp?.outgoingBeat && dualComp.morphPairs.length > 0 && (
-              <div style={{ position: 'absolute', inset: 0, transformStyle: 'preserve-3d', pointerEvents: 'none' }}>
+              <div style={{ position: 'absolute', inset: 0, transformStyle: 'flat', pointerEvents: 'none' }}>
                 {dualComp.morphPairs.map((pair) => {
                   const audioLv = resolveAudioLevelForLayer(doc, evalTimeSec, pair.incomingLayer);
                   const outDoc = resolveBeatEffectiveDoc(doc, dualComp.outgoingBeat!);
