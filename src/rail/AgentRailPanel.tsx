@@ -5,9 +5,9 @@ import { BrandLogo } from '../shell/LlmGuideModal';
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
-import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
+import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, isTechnicalExplanationRequest, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn, visibleConversationReply } from '../ai/coDirectorBrain';
 import { buildCacheBlocks, type PromptCacheBlock } from '../ai/cachePolicy';
-import { computeRetryDelayMs } from '../ai/providerErrors';
+import { classifyProviderError, computeRetryDelayMs } from '../ai/providerErrors';
 import { enforceSkillRulesOnDoc, getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { autoFixLowContrastText, hydrateDocSkillComponents } from '../ops/hydrateSkillComponents';
 import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, type AgentChangeReceipt } from '../ai/changeReceipt';
@@ -128,7 +128,7 @@ export function buildTruncationRetryPrompt(original: string): string {
 /** Historical API retained for callers; missing scenes are never fabricated. */
 export function enforceVectorSequencePostcondition(candidate: MotionDoc, _base: MotionDoc, _prompt: string): MotionDoc { return candidate; }
 
-interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
+interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; partialReply?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
 
 type RailCardAction = { type: string; params: Record<string, unknown>; humanFriendlyMessage: string };
 
@@ -390,10 +390,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     // full detail stays in the flight log; the card gets plain language.
     // Final guarantee (owner directive): if any brace/bracket payload
     // survives sanitising, the owner gets a plain sentence, never the JSON.
-    const cleaned = sanitizeOwnerText(message);
-    let safeMessage = /[{[]/.test(cleaned)
+    const preserve = isTechnicalExplanationRequest(originalPrompt || g.prompt);
+    const cleaned = sanitizeOwnerText(message, preserve);
+    let safeMessage = !preserve && /[{[]/.test(cleaned)
       ? 'Something went wrong with that request. Try again, or ask for a smaller change.'
       : cleaned;
+    if (g.partialReply && !safeMessage.includes(g.partialReply)) safeMessage = `${g.partialReply}\n\n${safeMessage}`;
     if (g.committedAny) {
       const savedBeats = state().activeProject?.doc.beats.length ?? g.project.doc.beats.length;
       safeMessage = `Saved ${savedBeats} beat(s) so far before the provider stopped (${safeMessage}). Press Play in Build (or Resume in the plan panel) to finish the remaining beats without losing your work.`;
@@ -461,16 +463,22 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     const outcome: StreamOpenUIOutcome = budget.exceeded ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, cacheBlocks: resolvedCacheBlocks, reasoningEffort: activeByok.reasoningEffort ?? 'medium', temperature: creative ? 0.7 : 0.35, maxOutputTokens: requestedMaxOutputTokens, signal: g.controller.signal,
     onProgress: (_ms) => { /* dot loading only — no waiting-for-provider text */ },
     onReasoning: (_chars) => { if (current(g) && uiPushDue()) { /* no-op: status label removed */ } },
-    onText: (text) => { if (!current(g) || !uiPushDue()) return; const parsed = parseCoDirectorStream(text);
+    onText: (text) => { if (!current(g) || !uiPushDue()) return; const preserve = isTechnicalExplanationRequest(g.prompt) && isConversationOnlyPrompt(g.prompt); const visible = visibleConversationReply(text, preserve);
       // Preserve the model's markdown prose as it writes; only fall back to a
       // neutral line before any prose exists (v0.08.02).
-      state().updateRailCard(g.replyId, { text: parsed.replyText?.trim() ? sanitizeOwnerText(parsed.replyText) : 'Preparing a proposal. No changes have been applied yet.' }); },
+      state().updateRailCard(g.replyId, { text: visible.trim() ? sanitizeOwnerText(visible, preserve) : 'Preparing a proposal. No changes have been applied yet.' }); },
     });
     outcome.requestedMaxOutputTokens = requestedMaxOutputTokens;
     outcome.reasoningEffort = activeByok.reasoningEffort ?? 'medium';
     outcome.userPromptChars = text.length;
     outcome.transport = /localhost|127\.0\.0\.1/.test(activeByok.baseUrl) ? 'local-direct' : 'proxy';
     g.lastAttempt = { outcome, system };
+    if (outcome.ok) g.partialReply = undefined;
+    if (!outcome.ok && !outcome.aborted && outcome.rawText) {
+      const preserve = isTechnicalExplanationRequest(g.prompt) && isConversationOnlyPrompt(g.prompt);
+      const visible = sanitizeOwnerText(visibleConversationReply(outcome.rawText, preserve), preserve).trim();
+      if (visible.length >= 20 && (!g.partialReply || visible.length >= g.partialReply.length)) g.partialReply = visible;
+    }
     return outcome;
   };
 
@@ -583,7 +591,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       ? state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId, false, true)
       : state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
     if (result.status === 'committed') {
-      g.committedAny = true;
+      g.committedAny = true; g.partialReply = undefined;
       // Live canvas follow (v0.08.05): while the agent works, the stage
       // navigates to the beat just built or changed — the owner watches the
       // film assemble beat by beat. Only the canvas moves; the owner's sheet
@@ -599,7 +607,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       // QA scores and internal notes stay out of the chat from here on.
       const extras = [note, voiceNote].filter(Boolean).join('\n');
       const receipt = sanitizeOwnerText(`${plainCommitMessage(result)}${extras ? `\n${extras}` : ''}`);
-      const reply = g.replyText?.trim() ? sanitizeOwnerText(g.replyText) : '';
+      const reply = g.replyText?.trim() ? sanitizeOwnerText(g.replyText, isTechnicalExplanationRequest(g.prompt)) : '';
       state().updateRailCard(g.replyId, { text: reply ? `${reply}\n\n${receipt}` : receipt, openUiCode: '', cardState: result.status === 'committed' ? 'completed' : 'pending' });
     }
     // The plan must always match the canvas, whichever road built the work:
@@ -888,7 +896,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
           );
         }
         // Creative brief: the model's own setBrief statement changes the brief, never the film.
-        if (outcome.ok && current(g) && /setBrief/.test(outcome.rawText)) {
+        if (outcome.ok && current(g) && !conversationOnly && /setBrief/.test(outcome.rawText)) {
           const extracted = extractModelBriefStatement(outcome.rawText);
           const briefNotes = [...extracted.notes];
           const before = state().activeProject?.creativeBrief ?? g.project.creativeBrief;
@@ -904,7 +912,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         // when a provider times out, disconnects, or truncates mid-turn. Any complete beat
         // or EditBatch statement already received is compiled, committed, and resumed.
         let salvaged = false;
-        if (!outcome.ok && !outcome.aborted && current(g) && outcome.rawText && outcome.rawText.trim().length > 40) {
+        if (!conversationOnly && !outcome.ok && !outcome.aborted && current(g) && outcome.rawText && outcome.rawText.trim().length > 40) {
           const partial = parseCoDirectorStream(outcome.rawText);
           // F10 (export 10): try the MotionVideo salvager first, then the
           // EditBatch salvager — complete StudioEdit statements extracted from
@@ -944,39 +952,67 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
             }
           }
         }
-        if (salvaged) continue;
+        if (salvaged) { g.partialReply = undefined; continue; }
+        const classified = classifyProviderError({ status: outcome.httpStatus, code: outcome.error?.code, bodyText: outcome.error?.message });
+        if (!outcome.ok && !outcome.aborted && current(g) && (conversationOnly || outcome.error?.code !== 'output_truncated' || truncationRetried) && g.partialReply) {
+          state().cancelAgentStageStream(g.transactionId);
+          const note = g.committedAny ? 'Earlier saved work was preserved; retry if you need the rest.' : 'No document changes were applied; retry if you need the rest.';
+          const faultNote = classified.fault !== 'request_error' ? ` ${classified.userMessage}` : '';
+          state().updateRailCard(g.replyId, { text: `${g.partialReply}\n\nThe reply was interrupted.${faultNote} ${note}`, openUiCode: '' });
+          setRetryPrompt(text);
+          log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider stream interrupted; visible reply preserved. No partial document changes applied.' }, undefined, snapshot);
+          return;
+        }
         // F6 (export 9, entry 2): a truncation with NO visible text at the
         // token cap (streamChunks 0, completionTokens 16384) means the
         // provider burned the budget before any film text arrived — there
         // is nothing to salvage or scope. It falls through to the scoped
         // retry below ON THE SAME MODEL (no-switch law: providers are never
         // changed without the owner's instruction).
-        if (!outcome.ok && outcome.error?.code === 'output_truncated' && !invisibleBurnRetried && current(g) && !(outcome.rawText ?? '').trim() && (outcome.completionTokens ?? 0) >= 8000) {
+        if (!conversationOnly && !outcome.ok && outcome.error?.code === 'output_truncated' && !invisibleBurnRetried && current(g) && !(outcome.rawText ?? '').trim() && (outcome.completionTokens ?? 0) >= 8000) {
           invisibleBurnRetried = true;
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider output hit its limit with no visible content (the budget was burned before any film text arrived). Retrying once with a scoped first-part instruction on the same model.' }, undefined, snapshot);
           if (current(g)) { /* retry path continues silently */ }
         }
-        if (!outcome.ok && outcome.error?.code === 'output_truncated' && !truncationRetried && current(g)) {
+        if (!conversationOnly && !outcome.ok && outcome.error?.code === 'output_truncated' && !truncationRetried && current(g)) {
           truncationRetried = true; scopedRound = round; g.chunkedRebuild = true;
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Provider output hit its limit; retrying once with a scoped first-part instruction. Nothing was applied from the truncated response.' }, undefined, snapshot);
           if (current(g)) continue;
         }
         if (!outcome.ok || !current(g)) {
+          const fault = classified.fault;
           const message = outcome.aborted || g.controller.signal.aborted
             ? 'Generation cancelled. No partial changes were applied.'
             : outcome.error?.code === 'empty_stream'
               ? `The provider (${byok.model}) returned an empty response${outcome.reasoningCharsStripped ? ' after reasoning' : ''}. Try again or switch model.`
               : outcome.error?.code === 'output_truncated'
                 ? 'The provider hit its output limit twice, so no partial work was applied. Ask for a beat-by-beat rebuild (e.g. "rebuild beat 1") — the build then continues automatically.'
-                : outcome.error?.code === 'provider_rate_limited'
+                : fault === 'provider_rate_limited'
                   ? 'The provider is rate-limited right now. No changes were applied — give it a moment, or switch provider or model and try again.'
-                  : outcome.error?.code === 'provider_upstream_5xx'
+                  : fault === 'provider_upstream_5xx'
                     ? 'The provider is temporarily unavailable. No changes were applied — try again in a moment, or switch provider or model.'
-                    : 'The provider request did not complete. No changes were applied — try again, or switch provider or model.';
+                    : fault === 'provider_quota_exhausted'
+                      ? 'The provider account has exhausted its quota or credits. Check billing in your provider dashboard. No changes were applied.'
+                      : fault === 'key_rejected'
+                        ? 'The provider rejected the API key or permissions. Check the key in BYOK Vault. No changes were applied.'
+                        : fault === 'context_overflow'
+                          ? 'The prompt or attached media exceeded the model context window. Shorten it or select a larger-context model. No changes were applied.'
+                          : fault === 'model_not_found'
+                            ? 'The selected model was not found. Run Discover Models in BYOK Vault to pick an active model. No changes were applied.'
+                            : fault === 'content_filtered'
+                              ? 'The provider blocked this response due to content safety filters. No changes were applied.'
+                              : 'The provider request did not complete. No changes were applied — try again, or switch provider or model.';
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: outcome.aborted ? 'cancelled' : 'failed', message }, undefined, snapshot); fail(g, message, text); return;
         }
         const parsed = parseCoDirectorStream(outcome.rawText);
-        if (parsed.validationError || parsed.inCodeBlock) { const message = parsed.validationError ?? 'The action block was not complete. No partial changes were applied.'; log(g, outcome, system, 'patch', { status: 'rejected', message }); fail(g, message, text); return; }
+        if (conversationOnly && isTechnicalExplanationRequest(text) && (parsed.actionKind !== 'none' || parsed.validationError)) {
+          const safeReply = sanitizeOwnerText(visibleConversationReply(outcome.rawText, true), true).trim();
+          state().cancelAgentStageStream(g.transactionId);
+          state().updateRailCard(g.replyId, { text: safeReply || 'I can explain this without changing the project. No document changes were applied.', openUiCode: '' });
+          log(g, outcome, system, 'patch', { status: 'reply', message: 'Technical explanation preserved as examples; no document changes applied.' }, undefined, snapshot);
+          return;
+        }
+        if (parsed.validationError || (parsed.inCodeBlock && parsed.actionKind !== 'none')) { const message = parsed.validationError ?? 'The action block was not complete. No partial changes were applied.'; log(g, outcome, system, 'patch', { status: 'rejected', message }); fail(g, message, text); return; }
         if (parsed.actionKind === 'inspect') {
           const target = inspectSchema.parse(JSON.parse(parsed.openUiCode));
           if (!g.project.doc.beats.some((beat) => beat.id === target.beatId)) throw new Error('Inspection targeted an unknown beat ID.');
@@ -986,6 +1022,13 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
            snapshot = { beatId: target.beatId, frameProgress: target.frameProgress, source: 'none' };
            if (vision()) try { const { renderCanonicalBeatSnapshot } = await import('../export/videoExportEngine'); const result = await renderCanonicalBeatSnapshot(g.project.doc, target.beatId, target.frameProgress); image = result.dataUrl; snapshot = { beatId: result.beatId, frameProgress: result.frameProgress, hash: result.hash, source: 'canonical-renderer' }; } catch (error) { inspection += `\nNo image could be rendered: ${error instanceof Error ? error.message : 'unavailable'}. Do not claim visual observation.`; }
           continue;
+        }
+        if ((parsed.actionKind === 'stage' || parsed.actionKind === 'storyboard' || parsed.actionKind === 'directions') && parsed.openUiCode && conversationOnly) {
+          const safeReply = sanitizeOwnerText(parsed.replyText, isTechnicalExplanationRequest(text)).trim();
+          state().cancelAgentStageStream(g.transactionId);
+          state().updateRailCard(g.replyId, { text: safeReply || 'I can explain this without changing the project. No document changes were applied.', openUiCode: '' });
+          log(g, outcome, system, 'patch', { status: 'reply', message: 'Read-only conversation: stage-shaped provider output was not executed.' }, undefined, snapshot);
+          return;
         }
         if (parsed.actionKind === 'storyboard' || mode === 'storyboard') {
           const code = parsed.openUiCode || outcome.rawText;
@@ -1139,7 +1182,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         }
         if (mode === 'build') { const message = 'The provider did not return a complete build action. The approved storyboard and document were preserved.'; log(g, outcome, system, 'build', { status: 'rejected', message }); fail(g, message, text); return; }
         state().cancelAgentStageStream(g.transactionId);
-        const safeReply = sanitizeOwnerText(parsed.replyText).trim();
+        const safeReply = sanitizeOwnerText(parsed.replyText, isTechnicalExplanationRequest(g.prompt)).trim();
         state().updateRailCard(g.replyId, {
           text: `${safeReply || 'The provider returned no visible reply. Please try again or switch model.'}\n\nNo document changes were applied.`,
           openUiCode: '',

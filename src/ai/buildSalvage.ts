@@ -1,4 +1,5 @@
 import type { MotionDoc } from '../types/motionDoc';
+import { readMarkdownFences } from './markdownFences';
 
 /**
  * Build-salvage utilities (export-failure fixes F1/F3, see
@@ -112,16 +113,17 @@ export function humanizeRejection(reason: string): string {
   const jsonEnd = text.lastIndexOf(']');
   if (jsonStart >= 0 && jsonEnd > jsonStart) {
     try {
-      const parsed = JSON.parse(text.slice(jsonStart, jsonEnd + 1)) as Array<{ path?: unknown[]; message?: string; minimum?: number; maximum?: number }>;
+      const parsed = JSON.parse(text.slice(jsonStart, jsonEnd + 1)) as Array<{ path?: unknown[]; message?: string; minimum?: number; maximum?: number; code?: string; received?: string; expected?: string }>;
       if (Array.isArray(parsed) && parsed.length) {
         const parts = parsed.slice(0, 4).map((issue) => {
-          const path = Array.isArray(issue.path) ? issue.path.filter((p) => typeof p === 'string').join(' ') : '';
+          const path = Array.isArray(issue.path) ? issue.path.filter((p) => typeof p === 'string' || typeof p === 'number').join('.') : '';
           const field = path || 'a value';
           if (issue.minimum !== undefined) return `${field} must be at least ${issue.minimum}`;
           if (issue.maximum !== undefined) return `${field} must be at most ${issue.maximum}`;
+          if (issue.received === 'null') return `${field} cannot be null; expected ${issue.expected ?? 'a valid value'}`;
           return `${field}: ${issue.message ?? 'invalid value'}`;
         });
-        return `The draft had ${parts.length === 1 ? 'a value' : 'values'} out of range — ${parts.join('; ')}. Nothing was applied; ask the agent to correct and retry.`;
+        return `The draft had ${parts.length === 1 ? 'an invalid value' : 'invalid values'} — ${parts.join('; ')}. Nothing was applied; ask the agent to correct and retry.`;
       }
     } catch { /* fall through to textual cleanup */ }
   }
@@ -158,29 +160,37 @@ export function humanizeRejection(reason: string): string {
  * removed or translated (via humanizeRejection). Full fidelity stays in the
  * flight log for diagnostics; chat gets plain language only.
  */
-export function sanitizeOwnerText(text: string): string {
+export function sanitizeOwnerText(text: string, preserveExamples = false): string {
   let value = String(text ?? '');
   // Provider failures are never chat copy — not the code, not the JSON body.
   // The full detail belongs in the flight log; chat gets plain language.
-  if (/\bprovider_(?:rate_limited|upstream_5xx|request_failed|response_not_applied)\b/i.test(value) || /Provider response not applied/i.test(value) || (/\"error\"\s*:/.test(value) && /\b(?:429|503)\b/.test(value))) {
-    if (/rate_limited|\b429\b|quota/i.test(value)) return 'The provider is rate-limited right now. No changes were applied — give it a moment, or switch provider or model and try again.';
-    if (/upstream_5xx|\b503\b|unavailable|high demand/i.test(value)) return 'The provider is temporarily unavailable. No changes were applied — try again in a moment, or switch provider or model.';
+  if (!preserveExamples && (/\bprovider_(?:rate_limited|upstream_5xx|quota_exhausted|request_failed|response_not_applied)\b/i.test(value) || /Provider response not applied/i.test(value) || (/\"error\"\s*:/.test(value) && /\b(?:401|402|403|429|500|502|503|504|529)\b/.test(value)))) {
+    if (/provider_quota_exhausted|insufficient_quota|\b402\b/i.test(value)) return 'The provider account has exhausted its quota or credits. Check billing in your provider dashboard. No changes were applied.';
+    if (/rate_limited|\b429\b|\b529\b/i.test(value)) return 'The provider is rate-limited right now. No changes were applied — give it a moment, or switch provider or model and try again.';
+    if (/key_rejected|invalid_api_key|\b(?:401|403)\b/i.test(value)) return 'The provider rejected the API key or permissions. Check the key in BYOK Vault. No changes were applied.';
+    if (/upstream_5xx|\b(?:500|502|503|504)\b|unavailable|high demand/i.test(value)) return 'The provider is temporarily unavailable. No changes were applied — try again in a moment, or switch provider or model.';
     if (/output_truncated|output limit/i.test(value)) return 'The provider hit its output limit. No changes were applied — try a smaller, beat-by-beat request.';
     return 'The provider request did not complete. No changes were applied — try again, or switch provider or model.';
   }
   // A whole-message JSON payload is never chat copy.
   const trimmed = value.trim();
   if ((trimmed.startsWith('{') || trimmed.startsWith('[')) && trimmed.length > 2) {
-    try { JSON.parse(trimmed); return 'That draft could not be applied. No changes were made — try again, or ask for a smaller change.'; } catch { /* not pure JSON; continue cleaning */ }
+    try { JSON.parse(trimmed); return preserveExamples ? `\`\`\`json\n${trimmed}\n\`\`\`` : 'That draft could not be applied. No changes were made — try again, or ask for a smaller change.'; } catch { /* not pure JSON; continue cleaning */ }
   }
-  // Drop fenced payload blocks (```json {…} ```) entirely.
-  value = value.replace(/```(?:json|openui[-\w]*)?\s*\n[\s\S]*?```/gi, (block) => (/[{[]/.test(block) ? '' : block));
-  // Schema/Zod dumps become plain language.
-  if (/"issues"|"code"\s*:\s*"|Unrecognized key|invalid_type|Number must be|String must be/i.test(value)) value = humanizeRejection(value);
+  // Drop machine/example payload fences by default; explicitly requested technical examples are preserved.
+  if (!preserveExamples) {
+    for (const fence of readMarkdownFences(value).reverse()) {
+      const tag = fence.tag.toLowerCase();
+      const machine = /^(?:json|openui(?:[-_][\w-]+)?|stage|edit)$/.test(tag) || /\b(?:StudioEdit|VectorEdit|EditBatch|MotionVideo)\s*\(|(?:^|\n)\s*root\s*=/.test(fence.code) || /\{|\[/.test(fence.code) && (!tag || /^(?:text|txt|js|javascript|ts|typescript)$/.test(tag));
+      if (machine) value = value.slice(0, fence.start) + value.slice(fence.end);
+    }
+  }
+  // Only translate actual issue dumps; prose containing “Number must be…” remains readable.
+  if (!preserveExamples && /"issues"\s*:|"code"\s*:\s*"(?:invalid_type|too_small|too_big|invalid_enum_value|unrecognized_keys)"|(?:^|\n)\s*(?:\[\s*)?\{\s*"code"\s*:|(?:^|\n)\s*Unrecognized key/i.test(value)) value = humanizeRejection(value);
   // Stack-trace lines are never chat copy.
-  value = value.split('\n').filter((line) => !/^\s*at\s+[\w$.]+\s*\(/.test(line)).join('\n');
+  if (!preserveExamples) value = value.split('\n').filter((line) => !/^\s*at\s+[\w$.]+\s*\(/.test(line)).join('\n');
   // Any remaining inline JSON object spans become words.
-  value = value.replace(/\{[^{}]*"[^{}]*\}/g, 'the details');
+  if (!preserveExamples) value = value.replace(/\{[^{}]*"[^{}]*\}/g, 'the details');
   return value.replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000);
 }
 

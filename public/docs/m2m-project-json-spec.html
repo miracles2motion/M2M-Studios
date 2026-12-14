@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.11.07). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.11.07" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.11.08). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.11.08" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.11.07</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.11.08</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.11.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.11.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -354,6 +354,7 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 - `assembly3d: &quot;Extrude3D&quot;`: `geometryPathData` (required; closed SVG path data ≤24,000 characters, or a safe static `&lt;svg&gt;` containing path/contour elements), `extrudeDepth` 0–2 (default 0.25), `geometrySegments` 8–96 (default 32). Contours are recursively classified across the entire SVG: nesting alternates solid/hole/solid, independent islands stay separate, and winding order does not change topology. The SVG y-axis is flipped so the artwork reads upright; oversized design coordinates normalize to the shared 1.6 frame before depth/bevel, keeping walls uniform across islands. The result is centred and fitted to 1.6.
 - `assembly3d: &quot;Lathe3D&quot;`: `latheProfile` (required; 2–64 points `{ r: 0–1, y: -1…1 }`, bottom to top, radius must be non-negative), `geometrySegments` 8–96. Fit size as for Extrude3D.
 - `assembly3d: &quot;Tube3D&quot;`: `tubePoints` (required; 2–64 points `{ x, y, z }` in −3…3). Adjacent points must be distinct except an explicit final repeat of the first point (at least three unique controls), which closes the spline and joins the tube seam. `tubeRadius` 0.005–0.3 (default 0.06), `geometrySegments` 8–96. The tube follows a centripetal spline through the points.
+- `assembly3d: &quot;Text3D&quot;`: bounded procedural extruded type, distinct from retired `Text3DMonument`. Top-level fields are `text3dString` (≤48; falls back to `text`), `text3dFontFamily` (≤120), and `text3dFontSize` (16–400, default 120); `fontWeight`/`fontAxisWeight`, `letterSpacingEm` and `fontStyleOverride` are shared top-level style fields. `text3dFontWeight`, `text3dLetterSpacingEm` and `text3dFontStyle` are Group3D part fields, not top-level aliases.
 - `assembly3d: &quot;CSG3D&quot;`: a boolean of two fixed base and tool shapes (`box`, `sphere`, `cylinder`, `torus`). `csgOperation` is `union`, `subtract` or `intersect`. Base and tool shapes are `csgBaseShape` and `csgToolShape`. `csgToolOffset` is three values, each ±0.6, and `csgToolScale` is 0.2–1.2. An empty result is rejected at render time with `userData.geometryError`; it is never replaced by a fallback shape.
 - `frameId` (optional string on `Extrude3D`, `Lathe3D`, `Tube3D`, `CSG3D`): layers in the same beat sharing one `frameId` are centred and scaled together from their union bounds so multi-part 3D assemblies keep their relative placement.
 - Parametric geometry is bounded: at most 60,000 vertices, 24 extrude sub-shapes and 384 tube segments. Over-budget or invalid input is rejected when the document is parsed; it is never silently simplified. The surface uses `material3d`, `primitiveColor`, `emissive*`, `transmission` and `castShadow3d`. `bevelRadius` and `faceDecals` apply to `Primitive3D` only.

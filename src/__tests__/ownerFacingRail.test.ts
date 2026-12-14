@@ -105,6 +105,10 @@ describe('conversation gate (export 12) — “Hey” must never become a film',
     expect(source).not.toContain('conversationOnlyReply');
     expect(source).not.toContain('provider action suppressed');
     expect(source).not.toContain('conversationOnly && parsed.actionKind');
+    expect(source).toContain('!conversationOnly && /setBrief/');
+    expect(source).toContain('!conversationOnly && !outcome.ok && !outcome.aborted');
+    expect(source).toContain('No document changes were applied; retry if you need the rest.');
+    expect(source).toContain('Earlier saved work was preserved; retry if you need the rest.');
   });
 });
 

@@ -160,12 +160,17 @@ describe('parametric geometry schema and shared dispatch', () => {
     const base = stageLayerSchema.parse({ id: 't', kind: 'model3d', assembly3d: 'Tube3D', tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }] });
     const changed = { ...base, tubePoints: [{ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }] };
     expect(proceduralForegroundSignature(base)).not.toBe(proceduralForegroundSignature(changed));
+    const text = stageLayerSchema.parse({ id: 'text', kind: 'model3d', assembly3d: 'Text3D', text3dString: 'Before' });
+    for (const patch of [{ text3dString: 'After' }, { text3dFontFamily: 'serif' }, { text3dFontSize: 160 }, { fontAxisWeight: 800 }, { letterSpacingEm: 0.1 }, { fontStyleOverride: 'italic' }]) {
+      expect(proceduralForegroundSignature(text)).not.toBe(proceduralForegroundSignature({ ...text, ...patch } as typeof text));
+    }
   });
 
   it('keeps creation policy on the approved assembly list', () => {
     expect(isRetiredAsset({ kind: 'model3d', assembly3d: 'Extrude3D' })).toBe(false);
     expect(isRetiredAsset({ kind: 'model3d', assembly3d: 'Lathe3D' })).toBe(false);
     expect(isRetiredAsset({ kind: 'model3d', assembly3d: 'Tube3D' })).toBe(false);
+    expect(isRetiredAsset({ kind: 'model3d', assembly3d: 'Text3D' })).toBe(false);
     expect(isRetiredAsset({ kind: 'model3d', assembly3d: 'Text3DMonument' as never })).toBe(true);
   });
 });

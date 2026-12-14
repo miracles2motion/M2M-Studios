@@ -605,6 +605,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.particleCount, layer.particleShape3d, layer.particleSize, layer.particlePalette, layer.swarmFormation,
     layer.swarmTargetShape, layer.swarmSource, layer.pointSamplingMode, layer.pointOpacity, layer.pointFresnelBoost, layer.edgeEmphasis, layer.earthSilhouetteDots, layer.colorGradient, layer.depthFade, layer.backfaceOpacity, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.bevelSize, layer.bevelThickness, layer.bevelSegments, layer.subdivisions,
+    layer.text3dString, layer.text, layer.text3dFontFamily, layer.text3dFontSize, layer.fontAxisWeight, layer.fontWeight, layer.letterSpacingEm, layer.fontStyleOverride,
     layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
     layer.asset, layer.params, layer.scene, layer.thingInstance, layer.partTemplates3d, layer.parts3d, layer.deform3d,

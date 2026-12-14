@@ -12,6 +12,7 @@ import { parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { recommendStudioVoiceForDoc } from '../audio/voiceCatalog';
 import { ensureIntentLedger, stageLayerSchema, type MotionDoc, type ProjectRecord, type StageLayer } from '../types/motionDoc';
 import { validValuesLine } from './valueAliases';
+import { maskMarkdownFences, readMarkdownFences } from './markdownFences';
 
 export type CoDirectorActionKind = 'none' | 'stage' | 'storyboard' | 'directions' | 'inspect';
 export interface ParsedCoDirectorTurn { replyText: string; actionKind: CoDirectorActionKind; openUiCode: string; inCodeBlock: boolean; reasoningCharsStripped: number; validationError?: string }
@@ -58,6 +59,16 @@ export function isClearScreenCommand(prompt: string): boolean {
   return /^(?:clear|wipe|reset|empty)\s+(?:the\s+)?(?:screen|stage|canvas|all beats)[.!\s]*$/i.test(prompt.trim());
 }
 
+export function isTechnicalExplanationRequest(prompt: string): boolean {
+  return /\b(?:exact(?:ly)?|specific|precise)\b[^.?!\n]{0,120}\b(?:props?|properties|errors?|syntax|code|validation)\b/i.test(prompt)
+    || /\b(?:what|which)\s+(?:exactly\s+)?(?:props?|properties|errors?|syntax)\b/i.test(prompt)
+    || /\b(?:show|print|explain|give)\s+(?:me\s+)?(?:the\s+|an?\s+)?(?:exact\s+)?(?:error|code|syntax|property|properties|example|sample)\b/i.test(prompt)
+    || /\b(?:show me|explain|tell me)\s+how\s+(?:to|it)\b/i.test(prompt) && /\b(?:code|syntax|props?|properties|example|sample)\b/i.test(prompt)
+    || /\bwhy\s+(?:did|does|is|was)\b[^.?!\n]{0,120}\b(?:fail|failed|error|reject|invalid|not work)\b/i.test(prompt)
+    || /\bwhat\s+(?:went wrong|happened|was the error|did the provider say)\b/i.test(prompt)
+    || /^(?:an?\s+)?(?:example|sample)\b/i.test(prompt.trim());
+}
+
 /**
  * Conversation gate (export 12): the owner said "Hey" and the system treated
  * it as a build order — provider attempts burned, a film was committed, and
@@ -77,6 +88,7 @@ export function isConversationOnlyPrompt(prompt: string): boolean {
     'who are you', 'what are you', 'what can you do', 'how can you help', 'help',
   ]);
   if (pure.has(bare)) return true;
+  if (isTechnicalExplanationRequest(prompt) && !/\b(?:please|then|also|now)\s+(?:apply|change|edit|fix|build|create|make|add|remove|replace)\b/i.test(prompt) && !/^(?:apply|change|edit|fix|build|create|make|add|remove|replace)\s+(?:it|this|that|the|my|our|beat|layer|film|canvas)\b/i.test(prompt.trim())) return true;
   // H11: greeting with a name/filler tail ("hey ember", "hi there bot") and
   // "let's talk/chat" variants are conversation, never build orders.
   if (/^(?:hey|hi|hello|yo|hiya|howdy|sup)\b(?:\s+\w+){0,3}$/.test(bare) && !/\b(?:build|make|create|delete|remove|change|add|fix)\b/.test(bare)) return true;
@@ -86,7 +98,9 @@ export function isConversationOnlyPrompt(prompt: string): boolean {
   if (/\b(?:don'?t|do not|never)\s+(?:build|make|change|edit)\b/.test(normalized) || /\bstop building\b/.test(normalized)) return true;
   const sceneQuestion =
     /\b(?:can you see|what(?:'s| is) (?:on|in)|currently on|on the beat|on the stage|on the canvas|my screen)\b/i.test(normalized);
-  if (sceneQuestion) return true;
+  if (/\b(?:didn'?t|did not|never)\s+(?:print|show|display|say|reply|respond)\b/.test(normalized) || /\bwhat(?:'s| is) going on\b/.test(normalized)) return true;
+  if (/\b(?:tell me|show me|explain)\s+(?:exactly\s+)?(?:what|how)\s+(?:i should|to)\s+(?:do|change|edit|fix)\b/.test(normalized) && !/\b(?:please|can you|could you)\s+(?:change|edit|fix|apply)\b/.test(normalized)) return true;
+  if (sceneQuestion && !/\b(?:change|edit|fix|add|remove|delete|move|resize|apply|build|make|create)\b/.test(normalized)) return true;
   const metaConversation =
     /\bi (?:only|just) said\b/.test(normalized) ||
     /\bi didn'?t ask (?:for anything|you to build)\b/.test(normalized) ||
@@ -185,35 +199,38 @@ const COMMON_LAYER_KEYS = new Set([
   'parentFollow', 'motionConstraints', 'pathMotion', 'motionModifiers', 'pathMorph', 'wordTimingsSec', 'wordTimingSource',
   'particleBurst', 'rig', 'rigJointId', 'rigPartId', 'rigClipTimeSec', 'componentId', 'componentSourceId',
   'shadow', 'blurPx', 'backdropBlurPx', 'glassmorphic', 'blendMode', 'easingBezier', 'states', 'isReplaceableSlot', 'componentRef',
-  'frameDecoration', 'revealEffect', 'revealSeed',
+  'frameDecoration', 'revealEffect', 'revealSeed', 'clipContent', 'cornerRadiusPx', 'scrollX', 'scrollY', 'stickyEdge',
+  'layoutShrunk', 'generative', 'physics2d', 'motionBlur', 'trackMatte', 'hideMatteSource', 'spring', 'description', 'rot3dZ', 'zDepth', 'perspectivePx',
+  'rovingKeyframes', 'timeRemap', 'expressions',
 ]);
 
 const KIND_LAYER_KEYS: Record<string, Set<string>> = {
-  text: new Set(['text', 'textRole', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'cursorStyle', 'cursorColor']),
-  metric: new Set(['metricValue', 'metricLabel', 'countUp', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'rollStyle']),
+  text: new Set(['text', 'textRole', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'cursorStyle', 'cursorColor', 'textPathData', 'textPathStart', 'textPathTracking', 'textPathAlign', 'textPathFlip', 'kerningMode', 'kerningPairs', 'textMaskMode', 'textMaskPaint', 'fontFamilyOverride', 'lineHeightOverride', 'fontStyleOverride', 'textCaseOverride', 'fontAxisWeight', 'fontAxisWidth', 'fontAxisSlant', 'textRangeAnimator', 'letterSpacingEm', 'rollStyle']),
+  metric: new Set(['metricValue', 'metricLabel', 'countUp', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'rollStyle', 'fontFamilyOverride', 'lineHeightOverride', 'fontStyleOverride', 'textCaseOverride', 'fontAxisWeight', 'fontAxisWidth', 'fontAxisSlant', 'letterSpacingEm', 'textRangeAnimator']),
   widget: new Set(['widgetKind', 'widgetTitle', 'widgetData', 'widgetCornerRadius', 'widgetPadding', 'widgetBgColor', 'widgetBorderOpacity', 'widgetAreaFill', 'widgetArcSpanDeg', 'colorTone', 'customColor']),
   shape: new Set(['shapeKind', 'fillMode', 'colorTone', 'customColor', 'particleConfig']),
   vector: new Set([
-    'vectorPrimitive', 'vectorPathData', 'vectorClipPathData', 'vectorFillRule', 'vectorNodeTypes', 'vectorMaskMode',
+    'vectorPrimitive', 'vectorPathData', 'vectorClipPathData', 'vectorFillRule', 'vectorNodeTypes', 'vectorNodeKeys', 'vectorMaskMode',
     'vectorMaskOpacity', 'vectorMaskPaint', 'vectorSymbolId', 'vectorSymbolSourceId', 'vectorSourceIds', 'vectorViewBox',
     'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'vectorStrokeLinecap', 'vectorStrokeLinejoin', 'vectorMiterLimit',
-    'vectorDashOffset', 'vectorDashArray', 'vectorTrimStart', 'vectorTrimEnd', 'vectorTrimAnimated', 'vectorPoints',
+    'vectorDashOffset', 'vectorDashOffsetTo', 'vectorDashArray', 'vectorMaskReveal', 'vectorMaskRevealStart', 'vectorMaskRevealEnd', 'vectorTrimStart', 'vectorTrimEnd', 'vectorTrimAnimated', 'vectorPoints',
     'vectorInnerRadius', 'vectorCornerRadius', 'vectorOuterRadius', 'vectorArcStart', 'vectorArcEnd', 'vectorTurns',
     'vectorWaves', 'vectorAmplitude', 'vectorRepeaterCopies', 'vectorRepeaterRotation', 'vectorRepeaterScale',
-    'vectorRepeaterOpacityEnd', 'vectorRoughness', 'vectorSeed', 'vectorSemanticParts', 'vectorModifiers', 'colorTone', 'customColor',
+    'vectorRepeaterOpacityEnd', 'vectorRoughness', 'vectorSeed', 'vectorSemanticParts', 'vectorModifiers', 'vectorFills', 'vectorStrokes', 'vectorCornerSmoothing', 'vectorOuterGlow', 'vectorInnerShadow', 'colorTone', 'customColor',
   ]),
   logo: new Set(['logoDataUrl', 'logoAspectRatio', 'logoCaption']),
   media: new Set(['mediaKind', 'mediaUrl', 'placeholderLabel', 'description', 'mediaShape', 'mediaCornerRadius', 'mediaFit', 'mediaAspectRatio', 'mediaZoom', 'mediaOffsetX', 'mediaOffsetY', 'mediaLoop', 'mediaMuted', 'mediaTrimStartSec', 'mediaPlaybackRate', 'mediaClipPathData']),
   icon: new Set(['iconSlug', 'colorTone', 'customColor']),
+  adjustment: new Set(['adjustment']),
   duplicator: new Set(['duplicatorDistribution', 'duplicatorItems', 'duplicatorColumns', 'duplicatorRadiusPct', 'duplicatorItemSizePct', 'duplicatorOrbitSpeed', 'duplicatorDepthBlur', 'orbitAngularSpeedDegPerSec', 'radiusXPct', 'radiusYPct', 'duplicatorPathLayerId', 'duplicatorPathLoop', 'duplicatorPathOrient']),
-  cursor: new Set(['cursorTargetLayerId', 'cursorArriveSec', 'cursorClick', 'colorTone', 'customColor']),
+  cursor: new Set(['cursorTargetLayerId', 'cursorArriveSec', 'cursorClick', 'cursorChoreography', 'colorTone', 'customColor']),
   connector: new Set(['connectorFromLayerId', 'connectorToLayerId', 'connectorPulse', 'connectorWidthPx', 'colorTone', 'customColor']),
   rig_anchor: new Set(['colorTone', 'customColor']),
   rig_joint: new Set(['colorTone', 'customColor']),
   rig_part: new Set(['vectorPrimitive', 'vectorPathData', 'vectorViewBox', 'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'colorTone', 'customColor']),
   model3d: new Set([
     'assembly3d', 'thingInstance', 'partTemplates3d', 'parts3d', 'shaderPreset', 'customVertexShader', 'customFragmentShader',
-    'shaderIntensity', 'shaderSpeed', 'scene', 'asset', 'params', 'material3d', 'rot3dX', 'rot3dY', 'spinSpeed', 'castShadow3d',
+    'shaderIntensity', 'shaderSpeed', 'scene', 'asset', 'params', 'material3d', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'spinSpeed', 'castShadow3d', 'explode3d', 'exposure3d', 'keyLightIntensity3d', 'shadowSoftness3d',
     'glbDataUrl', 'primitiveShape', 'knotP', 'knotQ', 'primitiveColor', 'bevelRadius', 'emissiveColor', 'emissiveIntensity', 'transmission', 'renderPlane', 'envPreset', 'envIntensity',
     'tipFade', 'alphaMaskSvgPath', 'surfaceRelief', 'surfaceGradient', 'surfaceMap', 'pbr', 'deform3d', 'faceDecals',
     'swarmFormation', 'particleCount', 'particleTier', 'particleShape3d', 'particleSize', 'particlePalette', 'swarmSource',
@@ -221,7 +238,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
     'backfaceOpacity', 'swarmTargetShape', 'formationProgress', 'materialGraph', 'splinePath3dPoints', 'splinePath3dDurationSec',
     'geometryPathData', 'extrudeDepth', 'bevelSize', 'bevelThickness', 'bevelSegments', 'subdivisions', 'latheProfile',
     'tubePoints', 'tubeRadius', 'tubeTaper', 'frameId', 'csgOperation', 'csgBaseShape', 'csgToolShape', 'csgToolOffset',
-    'csgToolScale', 'geometrySegments', 'text3dString', 'text3dFontFamily', 'text3dFontSize', 'text3dFontWeight', 'text3dLetterSpacingEm', 'text3dFontStyle',
+    'csgToolScale', 'geometrySegments', 'text', 'text3dString', 'text3dFontFamily', 'text3dFontSize', 'fontWeight', 'fontAxisWeight', 'letterSpacingEm', 'fontStyleOverride',
   ]),
 };
 
@@ -274,6 +291,7 @@ export function serializeDocForAi(
     brandKit: doc.brandKit,
     audio: doc.audio,
     locks: doc.locks,
+    globalLayers: (doc.globalLayers ?? []).map((layer) => ({ ...filterLayer(layer), placement: layer.placement, ...(layer.beatRange ? { beatRange: layer.beatRange } : {}) })),
     beats: doc.beats.map((beat) => {
       const camera: Record<string, unknown> = { ...beat.camera };
       if (is2dOnly) {
@@ -308,11 +326,12 @@ export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | nul
     return value;
   };
   return JSON.stringify({
-    project: { title: doc.title, format: doc.format, renderMode: doc.renderMode, reflowFrame: getReflowFrame(doc.format.aspectRatio), brandOrigin: getBrandOrigin(doc), brand: unbrandedBlank ? { origin: 'applicationDefault', instruction: 'No owner brand has been supplied. Choose an intentional palette and typography for the brief.' } : sanitize(doc.brandKit), background: doc.background, typography: doc.typography, audio: sanitize(doc.audio), locks: doc.locks },
+    project: { title: doc.title, format: doc.format, renderMode: doc.renderMode, dimensionProfile: doc.dimensionProfile, reflowFrame: getReflowFrame(doc.format.aspectRatio), brandOrigin: getBrandOrigin(doc), brand: unbrandedBlank ? { origin: 'applicationDefault', instruction: 'No owner brand has been supplied. Choose an intentional palette and typography for the brief.' } : sanitize(doc.brandKit), background: doc.background, typography: doc.typography, audio: sanitize(doc.audio), locks: doc.locks },
     selectedBeatId: beatId, selectedLayerId: layerId,
+    globalLayers: (doc.globalLayers ?? []).map((layer) => ({ ...sanitize(compactProperties(layer, stageLayerSchema.parse({ id: layer.id, kind: layer.kind }))) as object, id: layer.id, kind: layer.kind, placement: layer.placement, ...(layer.beatRange ? { beatRange: layer.beatRange } : {}), summary: describeLayerForAI(layer), selected: layer.id === layerId })),
     geometryNotice: 'Bounds are measured SVG ink bounds where available and otherwise conservative layout estimates, not proof of visual quality. Intentional intra-object overlap is valid; keep artwork clear of reading areas.',
     uploadedAssets: library.assets.filter((a) => a.status === 'active').map((a) => ({ assetId: a.id, name: a.name, kind: a.kind, status: a.status })),
-    assets: doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.glbDataUrl || layer.logoDataUrl).map((layer) => ({ assetLayerId: layer.id, name: layer.name, kind: layer.kind, assembly: layer.assembly3d, instruction: 'Reference this uploaded asset; do not invent or copy its binary data.' })),
+    assets: [...doc.beats.flatMap((beat) => beat.layers), ...(doc.globalLayers ?? [])].filter((layer) => layer.glbDataUrl || layer.logoDataUrl).map((layer) => ({ assetLayerId: layer.id, name: layer.name, kind: layer.kind, assembly: layer.assembly3d, instruction: 'Reference this uploaded asset; do not invent or copy its binary data.' })),
     beats: doc.beats.map((beat, index) => ({ id: beat.id, number: index + 1, name: beat.displayName, role: beat.role, durationSec: beat.durationSec, locked: beat.locked, ...(detailed.has(beat.id) ? { transitionOut: beat.transitionOut, cameraPreset: beat.camera.preset, cameraMove: beat.camera.move, cameraMoveAmount: beat.camera.moveAmount, focalLengthMm: beat.camera.focalLengthMm, staggerMode: beat.staggerMode, staggerStepSec: beat.staggerStepSec, backgroundOverride: beat.backgroundOverride?.enabled ? beat.backgroundOverride : undefined, layout: beat.layout, voiceoverLine: beat.voiceoverLine } : {}), layers: beat.layers.map((layer) => detailed.has(beat.id) ? { ...sanitize(compactProperties(layer, stageLayerSchema.parse({ id: layer.id, kind: layer.kind }))) as object, id: layer.id, kind: layer.kind, summary: describeLayerForAI(layer), bounds: estimateLayerBoxPct(layer, doc.format.aspectRatio), selected: layer.id === layerId } : { id: layer.id, kind: layer.kind, name: layer.name, summary: describeLayerForAI(layer) }) })),
   });
 }
@@ -392,7 +411,7 @@ export function buildCoDirectorCacheBlocks(opts: { project: ProjectRecord; selec
     '# M2M Co-Director',
     'Read subject, audience and owner intent; choose composition, geometry, type, palette and sound. Build original editable artwork, never a fixed object/card catalog.',
     'no mandatory layout/camera/palette/music/pacing/headline/CTA. Repeat only for intentional identity; no filler or invented stats. No M2 Logo layer unless asked.',
-    '3D = Primitive3D, validated decals, VoxelSwarm3D, supported rigs/threeWorld, uploaded CustomGlb only. Catalog assemblies, 3D text/widgets, arbitrary meshes, generic sphere/orbit duplicators unsupported; never invent GLB bytes.',
+    '3D = approved procedural geometry (Primitive3D, Extrude3D, Sheet3D, Lathe3D, Tube3D, CSG3D, Text3D), VoxelSwarm3D, supported rigs/threeWorld, uploaded CustomGlb. Retired catalog assemblies/3D widget lookalikes, arbitrary meshes and generic sphere/orbit duplicators unsupported; never invent GLB bytes.',
     getBrandOrigin(project.doc) === 'applicationDefault' ? 'The palette is an application default, not an owner-supplied brand. You may create a suitable original palette and type direction for a new design.' : 'Preserve the owner/template/imported brand unless the owner asks for a redesign.',
     'Non-audio edits preserve sound settings + intentional silence. New films get an intentional sound plan or silence. Never claim generation/search/synthesis the app did not report.',
     opts.hasVisionImageAttached ? `A canonical rendered image is attached. ${opts.snapshotDescription ?? 'It depicts the specified beat/frame, not every beat in the film.'} Judge that image and the structured facts, and distinguish observation from inference.` : 'NO VISUAL IMAGE IS ATTACHED. You have structured scene data only. Do not say you saw, checked or took a screenshot. If visual inspection is necessary, request it explicitly; a diagram or bounds estimate is not visual proof.',
@@ -403,7 +422,7 @@ export function buildCoDirectorCacheBlocks(opts: { project: ProjectRecord; selec
     'NUMERIC MOTION: hero numbers move; MetricLayer/OdometerStat for prizes/totals/%/counts (keep prefix/commas/suffix: "$100,000+", "51M+", "84,210"); CountdownTimer for deadlines (primaryText headline, secondaryText date, [days,hours,minutes,seconds]); Typewriter only for short typed lines.',
     'HIGHLIGHTS/LABELS: bar/pill/card + words = one grouped pair (centred, padded, same groupId, art below text; move together). No floating labels.',
     'STACKING (z): background -20..0, artwork 0..40, text/labels above art (parent z +5..15). Never leave all z:0 except flat posters; equal-z siblings paint in array order.',
-    'PLAIN LANGUAGE: speak to a film owner; never mention EditBatch/OpenUI/StudioEdit/IDs/tokens/floors/briefs/scores/providers/models/JSON/validation. Say what changed in 1–2 plain sentences.',
+    'PLAIN LANGUAGE: speak to a film owner; never mention EditBatch/OpenUI/StudioEdit/IDs/tokens/floors/briefs/scores/providers/models/JSON/validation unless the owner explicitly requests technical detail or examples. Technical examples use normal fences (json/js); only openui-stage is executable. Say what changed in 1–2 plain sentences.',
     'Storyboard: one openui-storyboard fence (proposals until approved). Aesthetic exploration: alternatives or openui-directions; never change the stage.',
     'Inspection: one openui-inspect fence {"beatId":"persistent-id","frameProgress":0.55}; never claim inspection before results.',
     'Composition: never cover text with artwork/lines; grid x 8-92; labels INSIDE/ABOVE their shape, same groupId; compound grouped illustration (2-4 layers), no loose primitive piles/heavy dark outlines; >=2 text sizes/beat. Script is not finished audio until synthesized.',
@@ -411,6 +430,7 @@ export function buildCoDirectorCacheBlocks(opts: { project: ProjectRecord; selec
     'STRICT BATCH SYNTAX: options = strict JSON, single object, no doubled quotes/trailing commas; expectedBeatCount = EditBatch arg 2. Camera: `camera:{preset,move,focalLengthMm}`. Rig anchor: `<beatId>-rig-<rigId>-root`. On rejection, re-emit the COMPLETE batch/current beat chunk.',
     validValuesLine(),
     'BEAT PROPS (patchBeat/createBeat): durationSec, transitionOut (see validValues), camera {preset, zoom, pitchX, yawY, focalLengthMm 16..200, move, moveAmount 0..1, focusDistance 0..1, aperture 1.2..16, dof 0..1}, childEntrance/childExit, staggerMode/staggerStepSec, backgroundOverride {enabled, stageMood, family, preset, customBgColor}, layout, isHero, calloutPill, metricValue/metricLabel, beatVoice, voiceoverDeliveryNote. COMPONENTS: defineComponent saves a group; stampComponent instances it across beats; replaceComponent updates all instances. LAYOUT MACROS: layoutRing, layoutFan, layoutBentoGrid, measureBeatTelemetry. RIGS: setRig {rig:{rigId, dimension: 2d|3d, poseId, clipId, jointAngles}}, setRigPose, defineRig (mascot/rig only when asked or character-led). COMPOUNDS: setDeviceScene {device:{scene, title, body, price, labels}}; particleBurst for asked-for confetti/celebration only. BACKGROUNDS: patchProject background from the StageConfig catalog, or a custom ground via solid customBgColor #RRGGBB (color alone selects solid); a full-bleed layer uses layerRole "background", x 50, y 50, widthPct 130 (wide roles/world up to 500).',
+    'GLOBAL LAYERS: __global__ is a separate createLayer destination; other layer ops target the persistent global ID.',
     'MOTION: hero art gets a real moment — setMotionModifiers for pulse, setMotionKeyframes for explicit spring/pose (gold examples below). Follow the Taste Skill\'s single Motion Signature curve; no random bouncy entrances/transition roulette. inSec/outSec = lifetime (delaySec aliases start); exitAnimation + transitionOut for joins.',
   ].filter(Boolean).join('\n\n');
 
@@ -444,10 +464,18 @@ export function buildCoDirectorSystemPrompt(opts: { project: ProjectRecord; sele
 }
 
 function classify(tag: string, code: string): CoDirectorActionKind {
-  if (/inspect/i.test(tag)) return 'inspect';
-  if (/storyboard/i.test(tag) || /\b(?:StoryboardBlueprint|BeatRow)\s*\(/.test(code)) return 'storyboard';
-  if (/directions/i.test(tag) || /\b(?:DirectionPicker|DirectionOption)\s*\(/.test(code)) return 'directions';
-  return /stage|openui/i.test(tag) || /\b(?:EditBatch|StudioEdit|VectorEdit|MotionVideo|Scene|Layer|StageConfig|Beat|VectorLayer|LogoLayer|TextLayer|AudioMix|VoiceConfig|CameraShot)\s*\(/.test(code) ? 'stage' : 'none';
+  const language = tag.trim().toLowerCase();
+  if (/^(?:openui[-_])?inspect$/.test(language)) return 'inspect';
+  if (/^(?:openui[-_])?storyboard$/.test(language)) return 'storyboard';
+  if (/^(?:openui[-_])?directions$/.test(language)) return 'directions';
+  if (/^(?:openui(?:[-_](?:lang|stage|code))?|stage|edit)$/.test(language)) return 'stage';
+  // Explicit Markdown languages (json, js, text, etc.) are examples, not transactions.
+  if (language) return 'none';
+  const first = code.split(/\r?\n/).map((line) => line.trim()).find((line) => line && !line.startsWith('//')) ?? '';
+  if (/^(?:[\w$]+\s*=\s*)?(?:StoryboardBlueprint|BeatRow)\s*\(/.test(first)) return 'storyboard';
+  if (/^(?:[\w$]+\s*=\s*)?(?:DirectionPicker|DirectionOption|ClarifyChoice)\s*\(/.test(first)) return 'directions';
+  return (/^(?:[\w$]+\s*=\s*)?(?:EditBatch|MotionVideo|Scene|Layer|StageConfig|Beat|VectorLayer|LogoLayer|TextLayer|AudioMix|VoiceConfig|CameraShot)\s*\(/.test(first)
+    || (/^[\w$]+\s*=\s*(?:StudioEdit|VectorEdit)\s*\(/.test(first) && /(?:^|\n)\s*root\s*=\s*EditBatch\s*\(/.test(code))) ? 'stage' : 'none';
 }
 
 export function parseCoDirectorStream(raw: string): ParsedCoDirectorTurn {
@@ -455,18 +483,39 @@ export function parseCoDirectorStream(raw: string): ParsedCoDirectorTurn {
   let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, (match) => { reasoningCharsStripped += match.length; return ''; });
   const unclosed = text.search(/<think>/i);
   if (unclosed >= 0) { reasoningCharsStripped += text.length - unclosed; text = text.slice(0, unclosed); }
-  const fences = [...text.matchAll(/```([\w-]*)\s*\n([\s\S]*?)```/g)];
-  const actions = fences.filter((match) => classify(match[1], match[2]) !== 'none');
-  if (actions.length > 1) return { replyText: '', actionKind: 'none', openUiCode: '', inCodeBlock: false, reasoningCharsStripped, validationError: 'Return one complete action block per response. No ambiguous multi-block transaction was applied.' };
+  const fences = readMarkdownFences(text);
+  const actions = fences.filter((fence) => classify(fence.tag, fence.code) !== 'none');
+  const withoutActions = () => {
+    let cursor = 0; const parts: string[] = [];
+    for (const action of actions) { parts.push(text.slice(cursor, action.start)); cursor = action.end; }
+    parts.push(text.slice(cursor));
+    return parts.join('\n').trim();
+  };
+  if (actions.length > 1) return { replyText: withoutActions(), actionKind: 'none', openUiCode: '', inCodeBlock: false, reasoningCharsStripped, validationError: 'Return one complete action block per response. No ambiguous multi-block transaction was applied.' };
   if (actions.length === 1) {
-    const match = actions[0];
-    return { replyText: `${text.slice(0, match.index).trim()}\n${text.slice(match.index! + match[0].length).trim()}`.trim(), actionKind: classify(match[1], match[2]), openUiCode: match[2].trim(), inCodeBlock: false, reasoningCharsStripped };
+    const action = actions[0];
+    return { replyText: withoutActions(), actionKind: classify(action.tag, action.code), openUiCode: action.code.trim(), inCodeBlock: !action.closed, reasoningCharsStripped };
   }
-  const open = text.match(/```([\w-]*)\s*(?:\n([\s\S]*))?$/);
-  if (open) return { replyText: text.slice(0, open.index).trim(), actionKind: classify(open[1], open[2] ?? ''), openUiCode: (open[2] ?? '').trim(), inCodeBlock: true, reasoningCharsStripped };
-  const first = text.search(/^[\w$]+\s*=\s*[A-Z][\w$]*\s*\(/m);
-  if (first >= 0) { const code = extractOpenUICodeAndReasoning(text.slice(first)).code; return { replyText: text.slice(0, first).trim(), actionKind: classify('', code), openUiCode: code, inCodeBlock: false, reasoningCharsStripped }; }
+  const outsideFences = maskMarkdownFences(text, fences);
+  const first = outsideFences.search(/^[\w$]+\s*=\s*[A-Z][\w$]*\s*\(/m);
+  if (first >= 0) {
+    const nextFence = fences.find((fence) => fence.start > first)?.start ?? text.length;
+    const code = extractOpenUICodeAndReasoning(text.slice(first, nextFence)).code;
+    const kind = classify('', code);
+    if (kind !== 'none') return { replyText: text.slice(0, first).trim(), actionKind: kind, openUiCode: code, inCodeBlock: false, reasoningCharsStripped };
+  }
   return { replyText: text.trim(), actionKind: 'none', openUiCode: '', inCodeBlock: false, reasoningCharsStripped };
+}
+
+/** Keep a read-only reply visible, including explicit technical examples, without exposing hidden reasoning. */
+export function visibleConversationReply(raw: string, preserveExamples = false): string {
+  const parsed = parseCoDirectorStream(raw);
+  const outside = maskMarkdownFences(parsed.replyText);
+  const bareAction = outside.search(/^[\w$]+\s*=\s*(?:StudioEdit|VectorEdit|EditBatch|MotionVideo|Scene|Layer|StageConfig|Beat|VectorLayer|LogoLayer|TextLayer|AudioMix|VoiceConfig|CameraShot)\s*\(/m);
+  if (preserveExamples && (parsed.actionKind !== 'none' || parsed.validationError || bareAction >= 0)) {
+    return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/i, '').trim();
+  }
+  return bareAction >= 0 ? parsed.replyText.slice(0, bareAction).trim() : parsed.replyText;
 }
 
 export function runKeylessCoDirectorTurn(opts: { userPrompt: string; doc: MotionDoc; selectedBeatId: string | null; hasKey: boolean }): { replyText: string; actionKind: CoDirectorActionKind; mutatedDoc?: MotionDoc; openUiCardCode?: string } {

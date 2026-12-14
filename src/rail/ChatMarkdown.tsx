@@ -1,4 +1,5 @@
 import React from 'react';
+import { readMarkdownFences } from '../ai/markdownFences';
 
 interface ChatMarkdownProps {
   text: string;
@@ -137,6 +138,12 @@ export const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ text }) => {
   if (!normalized) return null;
 
   const lines = normalized.split('\n');
+  const fenceStarts = new Map<number, { endLine: number; tag: string; code: string }>();
+  for (const fence of readMarkdownFences(normalized)) {
+    const startLine = normalized.slice(0, fence.start).split('\n').length - 1;
+    const endLine = normalized.slice(0, fence.end).split('\n').length - 1;
+    fenceStarts.set(startLine, { endLine, tag: fence.tag, code: fence.code.replace(/^\n|\n$/g, '') });
+  }
   const blocks: React.ReactNode[] = [];
   let listItems: Array<{ bullet: string; content: string }> = [];
   let tableLines: string[] = [];
@@ -298,8 +305,16 @@ export const ChatMarkdown: React.FC<ChatMarkdownProps> = ({ text }) => {
     );
   };
 
-  for (const rawLine of lines) {
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const rawLine = lines[lineIndex];
     const trimmed = rawLine.trim();
+    const fence = fenceStarts.get(lineIndex);
+    if (fence) {
+      flushTable(); flushList();
+      blocks.push(<pre key={`fence_${blockKey++}`} style={{ margin: '4px 0', padding: '8px 10px', overflowX: 'auto', whiteSpace: 'pre-wrap', border: '1px solid var(--m2m-border-subtle)', borderRadius: 'var(--m2m-radius-sm)', background: 'var(--m2m-bg-inset)' }}><code className={fence.tag ? `language-${fence.tag}` : undefined} style={{ fontFamily: 'var(--m2m-font-mono)', fontSize: 'var(--m2m-font-md)' }}>{fence.code}</code></pre>);
+      lineIndex = fence.endLine;
+      continue;
+    }
 
     if (!trimmed) {
       flushTable();

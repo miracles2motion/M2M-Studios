@@ -209,8 +209,8 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
   switch (channel) {
     case 'x': layer.x = clamp(value, -500, 600); break;
     case 'y': layer.y = clamp(value, -500, 600); break;
-    case 'scale': layer.scale = clamp(value, 0.25, 3.5); break;
-    case 'rotationDeg': layer.rotationDeg = clamp(value, -180, 180); break;
+    case 'scale': layer.scale = clamp(value, 0, 3.5); break;
+    case 'rotationDeg': layer.rotationDeg = clamp(value, -360, 360); break;
     case 'opacity': layer.opacity = clamp(value, 0, 1); break;
     case 'widthPct': layer.widthPct = clamp(value, 0.5, 500); break;
     case 'scrollX': layer.scrollX = clamp(value, -10000, 10000); break;
@@ -257,15 +257,15 @@ function readNumericChannel(layer: StageLayer, channel: string): number | undefi
     case 'vectorStrokeWidth': return layer.vectorStrokeWidth ?? 2;
     case 'rot3dX': return layer.rot3dX ?? 0;
     case 'rot3dY': return layer.rot3dY ?? 0;
-    case 'z':
-    case 'zDepth': return layer.z;
+    case 'z': return layer.z;
+    case 'zDepth': return layer.zDepth || layer.z; // 0 is the schema default; legacy z remains the depth fallback.
     case 'scrollX': return layer.scrollX ?? 0;
     case 'scrollY': return layer.scrollY ?? 0;
     case 'heightPct': return (layer.heightScale ?? 1) * 100;
     case 'cornerRadiusPx': return layer.cornerRadiusPx ?? layer.glassmorphic?.cornerRadius ?? 0;
     case 'perspectivePx': return layer.perspectivePx ?? 960;
     case 'rot3dZ': return layer.rot3dZ ?? 0;
-    case 'formationProgress': return layer.formationProgress ?? 1;
+    case 'formationProgress': return layer.formationProgress ?? 0;
     case 'letterSpacingEm': return layer.letterSpacingEm ?? 0;
     default: return undefined;
   }
@@ -320,8 +320,8 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
     }
     if (modifier.channel === 'x') out.x += delta;
     else if (modifier.channel === 'y') out.y += delta;
-    else if (modifier.channel === 'scale') out.scale = clamp(out.scale + delta, 0.25, 3.5);
-    else if (modifier.channel === 'rotationDeg') out.rotationDeg = clamp(out.rotationDeg + delta, -180, 180);
+    else if (modifier.channel === 'scale') out.scale = clamp(out.scale + delta, 0, 3.5);
+    else if (modifier.channel === 'rotationDeg') out.rotationDeg = clamp(out.rotationDeg + delta, -360, 360);
     else if (modifier.channel === 'opacity') out.opacity = clamp(out.opacity + delta, 0, 1);
   }
 
@@ -406,8 +406,8 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
       const rotatedY = offsetX * ratio * Math.sin(radians) + offsetY * Math.cos(radians);
       out.x = parent.x + rotatedX * scaleRatio + (out.x - layer.x);
       out.y = parent.y + rotatedY * scaleRatio + (out.y - layer.y);
-      if (layer.parentFollow?.scale !== false) out.scale = clamp(out.scale * scaleRatio, 0.25, 3.5);
-      if (layer.parentFollow?.rotation !== false) out.rotationDeg = clamp(out.rotationDeg + rotationDelta, -180, 180);
+      if (layer.parentFollow?.scale !== false) out.scale = clamp(out.scale * scaleRatio, 0, 3.5);
+      if (layer.parentFollow?.rotation !== false) out.rotationDeg = clamp(out.rotationDeg + rotationDelta, -360, 360);
       // Phase 2b: full parent inheritance delta (opacity + 2.5D), container scroll, sticky pinning.
       out.opacity = clamp(out.opacity * parent.opacity, 0, 1);
       out.rot3dX = clamp((out.rot3dX ?? 0) + ((parent.rot3dX ?? 0) - (parentBase.rot3dX ?? 0)), -180, 180);
@@ -485,7 +485,7 @@ export function evaluateMotionLayer(layer: StageLayer, timeSec: number, siblings
       const pt = seededScatterPoint(g.seed, g.instanceIndex, g.spreadPct);
       out.x += pt.xPct; out.y += pt.yPct;
       out.rotationDeg = clamp(out.rotationDeg + pt.angleDeg * 0.25, -180, 180);
-      out.scale = clamp(out.scale * pt.scale, 0.25, 3.5);
+      out.scale = clamp(out.scale * pt.scale, 0, 3.5);
     }
   }
 
