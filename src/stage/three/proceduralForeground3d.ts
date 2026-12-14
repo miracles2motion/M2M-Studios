@@ -26,6 +26,7 @@ import {
   sampleAnalyticalLattice,
   sampleEarthContinents,
   sampleObjectSurface,
+  sampleGroupSurface,
   sampleSphericalCloud,
   updatePointCloudObjectDepthUniforms,
   type PointSamplingMode,
@@ -394,7 +395,7 @@ function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): Sam
   }
   if (layer.swarmSource === 'Group3D' && layer.parts3d?.length) {
     const { assemblyGroup } = buildGroup3dAssembly(layer, 'normal');
-    const sampled = sampleObjectSurface(assemblyGroup, count, seed, mode === 'auto' ? 'poisson' : mode);
+    const sampled = sampleGroupSurface(assemblyGroup, count, seed, mode);
     disposeObject3dResources(assemblyGroup);
     return sampled;
   }
@@ -402,10 +403,12 @@ function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): Sam
     layer.swarmSource === 'Extrude3D' ||
     layer.swarmSource === 'Lathe3D' ||
     layer.swarmSource === 'Tube3D' ||
-    layer.swarmSource === 'CSG3D'
+    layer.swarmSource === 'CSG3D' ||
+    layer.swarmSource === 'Sheet3D' ||
+    layer.swarmSource === 'Text3D'
   ) {
     try {
-      const geo = buildProceduralGeometry({ ...geometrySpecFor(layer), assembly3d: layer.swarmSource });
+      const geo = buildProceduralGeometry({ ...geometrySpecFor(layer), assembly3d: layer.swarmSource, text3d: layer.swarmSource === 'Text3D' ? { text: layer.text3dString ?? layer.text ?? '', fontFamily: layer.text3dFontFamily ?? 'system-ui', fontSize: layer.text3dFontSize, fontWeight: layer.fontAxisWeight ?? layer.fontWeight ?? 700, letterSpacingEm: layer.letterSpacingEm, fontStyle: layer.fontStyleOverride } : undefined });
       const defaultMode: PointSamplingMode =
         layer.swarmSource === 'Lathe3D' || layer.swarmSource === 'Tube3D' ? 'lattice' : 'poisson';
       const sampled = sampleObjectSurface(geo, count, seed, mode === 'auto' ? defaultMode : mode);
@@ -661,7 +664,7 @@ interface ResolvedGroup3DPart {
   id: string;
   parentPartId?: string;
   attachToDeformedParent?: boolean;
-  kind: 'Primitive3D' | 'Extrude3D' | 'Sheet3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D' | 'Pivot3D';
+  kind: 'Primitive3D' | 'Extrude3D' | 'Sheet3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D' | 'Text3D' | 'Pivot3D';
   pivot?: [number, number, number];
   position: [number, number, number];
   rotation: [number, number, number];
@@ -679,6 +682,8 @@ interface ResolvedGroup3DPart {
   tubeRadius: number;
   tubeTaper: number;
   geometrySegments: number;
+  pointWeight?: number;
+  text3d?: ProceduralGeometrySpec['text3d'];
   csgOperation?: Group3DPart['csgOperation'];
   csgBaseShape: 'box' | 'sphere' | 'cylinder' | 'torus';
   csgToolShape: 'box' | 'sphere' | 'cylinder' | 'torus';
@@ -716,6 +721,7 @@ function inferGroup3dPartKind(m: Partial<Group3DPart>): ResolvedGroup3DPart['kin
   if (m.tubePoints) return 'Tube3D';
   if (m.geometryPathData) return m.extrudeDepth === 0 ? 'Sheet3D' : 'Extrude3D';
   if (m.csgOperation) return 'CSG3D';
+  if (m.text3dString) return 'Text3D';
   return 'Primitive3D';
 }
 
@@ -755,6 +761,8 @@ function resolveGroup3dPart(
     tubeRadius: m.tubeRadius ?? 0.04,
     tubeTaper: m.tubeTaper ?? 0,
     geometrySegments: m.geometrySegments ?? 32,
+    pointWeight: m.pointWeight,
+    text3d: m.text3dString ? { text: m.text3dString, fontFamily: m.text3dFontFamily ?? 'system-ui', fontSize: m.text3dFontSize ?? 120, fontWeight: m.text3dFontWeight ?? 700, letterSpacingEm: m.text3dLetterSpacingEm, fontStyle: m.text3dFontStyle } : undefined,
     csgOperation: m.csgOperation,
     csgBaseShape: m.csgBaseShape ?? 'box',
     csgToolShape: m.csgToolShape ?? 'sphere',
@@ -802,6 +810,7 @@ function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry | nu
     tubeRadius: part.tubeRadius,
     tubeTaper: part.tubeTaper,
     geometrySegments: part.geometrySegments,
+    text3d: part.text3d,
     csg: part.csgOperation ? {
       operation: part.csgOperation,
       baseShape: part.csgBaseShape,
@@ -978,6 +987,8 @@ function buildGroup3dAssembly(
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(-meshPivotOffset[0], -meshPivotOffset[1], -meshPivotOffset[2]);
       mesh.userData.isolatedMaterial = part.hasExplicitMaterial;
+      mesh.userData.groupPartId = part.id;
+      mesh.userData.pointWeight = part.pointWeight ?? 0;
       mesh.renderOrder = part.renderOrder;
       mesh.castShadow = layer.castShadow3d && part.opacity > 0.001;
       mesh.receiveShadow = layer.castShadow3d;

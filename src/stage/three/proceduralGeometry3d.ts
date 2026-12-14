@@ -341,23 +341,26 @@ export function buildLatheGeometry(profile: readonly LatheProfilePoint[], segmen
  */
 export function buildTubeGeometry(points: readonly TubePoint[], radius: number, segments: number, finish: GeometryFinish = fitGeometryToUnitBox, taper = 0): THREE.BufferGeometry {
   if (points.length < 2) throw new Error('Tube3D needs at least two control points.');
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
+  const first = points[0], last = points[points.length - 1];
+  const closed = points.length >= 4 && first.x === last.x && first.y === last.y && first.z === last.z;
+  const controls = closed ? points.slice(0, -1) : points;
+  for (let i = 1; i < controls.length; i++) {
+    const a = controls[i - 1];
+    const b = controls[i];
     const distance = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
     if (!(distance >= PROCEDURAL_GEOMETRY_BUDGET.minTubePointSpacing)) {
       throw new Error('Tube3D control points must be distinct from their neighbours.');
     }
   }
   const curve = new THREE.CatmullRomCurve3(
-    points.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
-    false,
+    controls.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
+    closed,
     'centripetal'
   );
   const tubular = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxTubeSegments, Math.max(8, Math.round(segments * 4)));
   const radial = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxRadialSegments, Math.max(6, Math.round(segments / 2)));
   const clampedRadius = Math.min(0.3, Math.max(0.01, radius));
-  const tubeGeo = new THREE.TubeGeometry(curve, tubular, clampedRadius, radial, false);
+  const tubeGeo = new THREE.TubeGeometry(curve, tubular, clampedRadius, radial, closed);
   const clampedTaper = Math.min(1, Math.max(0, taper));
   if (clampedTaper > 0) {
     const pos = tubeGeo.getAttribute('position');
@@ -365,7 +368,7 @@ export function buildTubeGeometry(points: readonly TubePoint[], radius: number, 
     for (let i = 0; i <= tubular; i++) {
       const u = i / tubular;
       curve.getPointAt(u, center);
-      const scale = 1 - clampedTaper * 0.88 * Math.pow(u, 0.85);
+      const scale = 1 - clampedTaper * 0.88 * (closed ? Math.sin(Math.PI * u) ** 2 : Math.pow(u, 0.85));
       for (let j = 0; j <= radial; j++) {
         const idx = i * (radial + 1) + j;
         pos.setXYZ(
@@ -378,6 +381,21 @@ export function buildTubeGeometry(points: readonly TubePoint[], radius: number, 
     }
     pos.needsUpdate = true;
     tubeGeo.computeVertexNormals();
+  }
+  if (closed) {
+    const normals = tubeGeo.getAttribute('normal');
+    const lastRing = tubular * (radial + 1);
+    const n = new THREE.Vector3();
+    for (let j = 0; j <= radial; j++) {
+      n.set(normals.getX(j) + normals.getX(lastRing + j), normals.getY(j) + normals.getY(lastRing + j), normals.getZ(j) + normals.getZ(lastRing + j)).normalize();
+      normals.setXYZ(j, n.x, n.y, n.z); normals.setXYZ(lastRing + j, n.x, n.y, n.z);
+    }
+    for (let i = 0; i <= tubular; i++) {
+      const a = i * (radial + 1), b = a + radial;
+      n.set(normals.getX(a) + normals.getX(b), normals.getY(a) + normals.getY(b), normals.getZ(a) + normals.getZ(b)).normalize();
+      normals.setXYZ(a, n.x, n.y, n.z); normals.setXYZ(b, n.x, n.y, n.z);
+    }
+    normals.needsUpdate = true;
   }
   return assertBudget(finish(tubeGeo));
 }

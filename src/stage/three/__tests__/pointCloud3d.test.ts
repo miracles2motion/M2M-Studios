@@ -7,6 +7,8 @@ import {
   sampleEarthContinents,
   sampleObjectSurface,
   sampleSphericalCloud,
+  allocateGroupPointCounts,
+  sampleGroupSurface,
   updatePointCloudObjectDepthUniforms,
 } from '../pointCloud3d';
 
@@ -80,6 +82,19 @@ describe('Phase B: Point-Cloud Surface Sampling & Object-Local Depth/Fresnel', (
       expect(Array.from(shell.alphaScales!.slice(1020)).every((v) => Math.abs(v - 0.22) < 1e-6)).toBe(true);
       expect(Array.from(shell.positions.slice(1020 * 3))).toEqual(Array.from(sampleSphericalCloud(180, (17 + 0x9e3779b1) | 0, mode, 0.88).positions));
     }
+  });
+
+  it('allocates all Group3D geometry kinds in a shared frame with clamped floors', () => {
+    expect(allocateGroupPointCounts([100, 1], 100, [0, 0.25])).toEqual([74, 26]);
+    expect(allocateGroupPointCounts([1, 1, 1], 9, [1, 1, 1])).toEqual([3, 3, 3]);
+    expect(allocateGroupPointCounts([100, 1, 0], 3, [0, 0, 1])).toEqual([2, 1, 0]);
+    const group = new THREE.Group();
+    const a = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 12)); a.position.x = -2; a.userData.groupPartId = 'large'; group.add(a);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.02)); b.position.x = 2; b.userData.groupPartId = 'slender'; b.userData.pointWeight = 0.3; group.add(b);
+    const cloud = sampleGroupSurface(group, 100, 2, 'random');
+    let slender = 0; for (let i = 0; i < 100; i++) if (cloud.positions[i * 3] > 1.9) slender++;
+    expect(slender).toBe(30);
+    expect(Array.from(cloud.positions)).toEqual(Array.from(sampleGroupSurface(group, 100, 2, 'random').positions));
   });
 
   it('computes object-local view-space depth bounds and exposes pointOpacity/fresnel uniforms', () => {

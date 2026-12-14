@@ -35,7 +35,7 @@ interface TriRecord {
   cumArea: number;
 }
 
-function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D): { tris: TriRecord[]; totalArea: number } {
+function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D, externalMatrix?: THREE.Matrix4): { tris: TriRecord[]; totalArea: number } {
   const tris: TriRecord[] = [];
   let totalArea = 0;
 
@@ -109,7 +109,7 @@ function collectTriangles(source: THREE.BufferGeometry | THREE.Object3D): { tris
   };
 
   if (source instanceof THREE.BufferGeometry) {
-    pushGeometry(source);
+    pushGeometry(source, externalMatrix);
   } else {
     source.updateMatrixWorld(true);
     source.traverse((obj) => {
@@ -299,6 +299,15 @@ function latticeFilterCloud(candidates: SampledSurfaceCloud, totalArea: number, 
  * (area-weighted + 3D spatial-hash minimum-distance relaxation), and `lattice`
  * (uniform surface grid quantization).
  */
+function sampleTriangles(tris: TriRecord[], totalArea: number, count: number, seed: number, mode: PointSamplingMode): SampledSurfaceCloud {
+  if (!count || !tris.length || totalArea <= 0) return { positions: new Float32Array(0), normals: new Float32Array(0) };
+  if (mode === 'random') return sampleStratifiedTriangles(tris, totalArea, count, seed);
+  const oversample = Math.min(Math.max(count * 4, count + 256), 24000);
+  const candidates = sampleStratifiedTriangles(tris, totalArea, oversample, seed);
+  if (mode === 'lattice') return latticeFilterCloud(candidates, totalArea, count);
+  return poissonFilterCloud(candidates, totalArea, count);
+}
+
 export function sampleObjectSurface(
   source: THREE.BufferGeometry | THREE.Object3D,
   count: number,
@@ -306,22 +315,77 @@ export function sampleObjectSurface(
   mode: PointSamplingMode = 'poisson',
 ): SampledSurfaceCloud {
   const { tris, totalArea } = collectTriangles(source);
-  if (tris.length === 0 || totalArea <= 0) {
-    return sampleFibonacciSphere(count, 0.85);
-  }
+  if (tris.length === 0 || totalArea <= 0) return sampleFibonacciSphere(count, 0.85);
   const resolvedMode = mode === 'auto' ? 'poisson' : mode;
   if (source instanceof THREE.SphereGeometry && source.parameters.phiLength >= Math.PI * 2 - 1e-6 && source.parameters.thetaLength >= Math.PI - 1e-6) {
     return sampleSphericalCloud(count, seed, resolvedMode, source.parameters.radius);
   }
-  if (resolvedMode === 'random') {
-    return sampleStratifiedTriangles(tris, totalArea, count, seed);
+  return sampleTriangles(tris, totalArea, count, seed, resolvedMode);
+}
+
+/** Largest-remainder allocation: explicit floors are clamped and balanced before area-weighted remainder. */
+export function allocateGroupPointCounts(areas: readonly number[], count: number, floors: readonly number[] = []): number[] {
+  const n = areas.length, total = Math.max(0, Math.floor(count));
+  if (!n || !total) return Array(n).fill(0);
+  const active = areas.map((a, i) => a > 1e-12 ? i : -1).filter((i) => i >= 0);
+  if (!active.length) return Array(n).fill(0);
+  const areaSum = active.reduce((sum, i) => sum + areas[i], 0);
+  const weights = active.map((i) => Math.max(0, Math.min(1, Number.isFinite(floors[i]) ? floors[i] : 0)));
+  const floorSum = weights.reduce((a, b) => a + b, 0);
+  const floorScale = floorSum > 1 ? 1 / floorSum : 1;
+  const allocation = Array(n).fill(0) as number[];
+  const quota = (a: number) => Math.max(0, a / Math.max(1e-12, areaSum));
+  // One point for each represented part when possible, before optional floors.
+  if (total >= active.length) for (const i of active) allocation[i] = 1;
+  const desired = active.map((i, j) => Math.max(allocation[i], Math.floor(total * weights[j] * floorScale)));
+  const floorTotal = desired.reduce((a, b) => a + b, 0);
+  if (floorTotal > total) {
+    const scale = total / floorTotal;
+    for (let j = 0; j < active.length; j++) allocation[active[j]] = Math.floor(desired[j] * scale);
+  } else for (let j = 0; j < active.length; j++) allocation[active[j]] = desired[j];
+  const remaining = total - allocation.reduce((a, b) => a + b, 0);
+  const raw = active.map((i) => remaining * quota(areas[i]));
+  const extras = raw.map(Math.floor);
+  for (let j = 0; j < active.length; j++) allocation[active[j]] += extras[j];
+  let left = total - allocation.reduce((a, b) => a + b, 0);
+  const order = active.map((i, j) => ({ i, j, remainder: raw[j] - extras[j], priority: weights[j] + quota(areas[i]) })).sort((a, b) => b.remainder - a.remainder || b.priority - a.priority || a.i - b.i);
+  for (let k = 0; left > 0; k++, left--) allocation[order[k % order.length].i]++;
+  return allocation;
+}
+
+/** Samples transformed Group3D meshes in their shared frame, preserving floors across radial instances. */
+export function sampleGroupSurface(source: THREE.Object3D, count: number, seed: number, mode: PointSamplingMode = 'poisson'): SampledSurfaceCloud {
+  source.updateMatrixWorld(true);
+  const parts = new Map<string, { tris: TriRecord[]; area: number; floor: number }>();
+  source.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+    const id = String(obj.userData.groupPartId ?? obj.uuid);
+    const entry = parts.get(id) ?? { tris: [], area: 0, floor: 0 };
+    const collected = collectTriangles(obj.geometry, obj.matrixWorld);
+    entry.tris.push(...collected.tris); entry.area += collected.totalArea;
+    entry.floor = Math.max(entry.floor, Number(obj.userData.pointWeight) || 0);
+    parts.set(id, entry);
+  });
+  const entries = [...parts.values()].filter((part) => part.area > 1e-12);
+  if (!entries.length) return sampleFibonacciSphere(count, 0.85);
+  const allocation = allocateGroupPointCounts(entries.map((part) => part.area), count, entries.map((part) => part.floor));
+  const positions = new Float32Array(Math.max(0, Math.floor(count)) * 3), normals = new Float32Array(positions.length);
+  let offset = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const part = entries[i], n = allocation[i];
+    if (!n) continue;
+    let total = 0;
+    for (const tri of part.tris) {
+      const a = tri.ax, b = tri.ay, c = tri.az;
+      const abx = tri.bx - a, aby = tri.by - b, abz = tri.bz - c;
+      const acx = tri.cx - a, acy = tri.cy - b, acz = tri.cz - c;
+      total += 0.5 * Math.hypot(aby * acz - abz * acy, abz * acx - abx * acz, abx * acy - aby * acx);
+      tri.cumArea = total;
+    }
+    const cloud = sampleTriangles(part.tris, total, n, (seed + Math.imul(i + 1, 0x9e3779b1)) | 0, mode === 'auto' ? 'poisson' : mode);
+    positions.set(cloud.positions, offset * 3); normals.set(cloud.normals, offset * 3); offset += n;
   }
-  const oversample = Math.min(Math.max(count * 4, count + 256), 24000);
-  const candidates = sampleStratifiedTriangles(tris, totalArea, oversample, seed);
-  if (resolvedMode === 'lattice') {
-    return latticeFilterCloud(candidates, totalArea, count);
-  }
-  return poissonFilterCloud(candidates, totalArea, count);
+  return { positions, normals };
 }
 
 /** Structured parametric/UV surface lattice sampler for analytical primitives. */

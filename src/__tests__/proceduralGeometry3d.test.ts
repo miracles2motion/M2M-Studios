@@ -63,6 +63,20 @@ describe('parametric geometry (Phase 3)', () => {
     expect(bounds(geometry).x).toBeCloseTo(PROCEDURAL_GEOMETRY_BUDGET.fitSize, 4);
   });
 
+  it('closes explicit endpoint loops with matching ring vertices and normals', () => {
+    const loop = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 0 }];
+    const geo = buildTubeGeometry(loop, 0.08, 16, (g) => g, 0.7);
+    const p = geo.getAttribute('position'), n = geo.getAttribute('normal');
+    const radial = 8, stride = radial + 1, last = (p.count / stride - 1) * stride;
+    for (let j = 0; j < stride; j++) {
+      expect(Math.hypot(p.getX(j) - p.getX(last + j), p.getY(j) - p.getY(last + j), p.getZ(j) - p.getZ(last + j))).toBeLessThan(1e-4);
+      expect(n.getX(j)).toBeCloseTo(n.getX(last + j), 4);
+      expect(n.getY(j)).toBeCloseTo(n.getY(last + j), 4);
+    }
+    const parsed = beatNodeSchema.safeParse({ id: 'b', displayName: 'b', role: 'premise', durationSec: 3, layers: [{ id: 't', kind: 'model3d', assembly3d: 'Tube3D', tubePoints: loop }] });
+    expect(parsed.success).toBe(true);
+  });
+
   it('refuses tube control points that coincide, since the tangent would be undefined', () => {
     expect(() => buildTubeGeometry([{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }], 0.05, 16)).toThrow(/distinct/);
   });

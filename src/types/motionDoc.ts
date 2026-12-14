@@ -996,7 +996,7 @@ export const group3dPartSchema = z.object({
   templateId: z.string().min(1).max(60).optional(),
   parentPartId: z.string().min(1).max(60).optional(),
   attachToDeformedParent: z.boolean().optional(),
-  kind: z.enum(['Primitive3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Pivot3D']).optional(),
+  kind: z.enum(['Primitive3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Pivot3D']).optional(),
   pivot: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
   position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).optional(),
   rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
@@ -1014,6 +1014,13 @@ export const group3dPartSchema = z.object({
   tubeRadius: z.number().min(0.005).max(0.3).optional(),
   tubeTaper: z.number().min(0).max(1).optional(),
   geometrySegments: z.number().int().min(8).max(96).optional(),
+  pointWeight: z.number().min(0).max(1).optional(),
+  text3dString: z.string().max(48).optional(),
+  text3dFontFamily: z.string().max(120).optional(),
+  text3dFontSize: z.number().min(16).max(400).optional(),
+  text3dFontWeight: z.number().min(100).max(900).optional(),
+  text3dLetterSpacingEm: z.number().min(-0.2).max(0.5).optional(),
+  text3dFontStyle: z.enum(['normal', 'italic']).optional(),
   csgOperation: z.enum(['union', 'subtract', 'intersect']).optional(),
   csgBaseShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).optional(),
   csgToolShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).optional(),
@@ -1536,7 +1543,7 @@ export const stageLayerSchema = z.object({
   particleShape3d: z.enum(['cube', 'sphere', 'coin', 'dot']).default('cube'),
   particleSize: z.number().min(0.004).max(0.15).default(0.025),
   particlePalette: z.array(hexColorSchema).min(1).max(8).default([...DEFAULT_VOXEL_PARTICLE_PALETTE]),
-  swarmSource: z.enum(['primitive', 'Extrude3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Group3D', 'earthContinents']).default('primitive'),
+  swarmSource: z.enum(['primitive', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Group3D', 'earthContinents']).default('primitive'),
   pointSamplingMode: z.enum(['auto', 'lattice', 'poisson', 'random']).default('auto'),
   pointOpacity: z.number().min(0).max(1).default(1),
   pointFresnelBoost: z.number().min(0).max(2).default(0.35),
@@ -1939,7 +1946,8 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
       if (!layer.tubePoints) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'tubePoints'], message: 'Tube3D needs tubePoints control points.' });
       else layer.tubePoints.forEach((point, i) => {
         const prev = layer.tubePoints![i - 1];
-        if (prev && Math.hypot(point.x - prev.x, point.y - prev.y, point.z - prev.z) < 1e-3) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'tubePoints', i], message: 'Tube3D control points must be distinct from their neighbours.' });
+        const isClosure = i === layer.tubePoints!.length - 1 && layer.tubePoints!.length >= 4 && point.x === layer.tubePoints![0].x && point.y === layer.tubePoints![0].y && point.z === layer.tubePoints![0].z;
+        if (prev && !isClosure && Math.hypot(point.x - prev.x, point.y - prev.y, point.z - prev.z) < 1e-3) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'tubePoints', i], message: 'Tube3D control points must be distinct from their neighbours.' });
       });
     }
     // Blueprint Pillar 2 / R1: a layout child must name an existing container in the same beat. Cycles,
