@@ -138,7 +138,8 @@ function normalizeGroup3dPartDialect(rawPart: unknown, idx: number): unknown {
   delete p.color;
   clampField(p, 'emissiveIntensity', 0, 2);
   for (const k of ['opacity', 'tipFade', 'tubeTaper', 'transmission']) clampField(p, k, 0, 1);
-  clampField(p, 'tubeRadius', 0.005, 0.3);
+  clampField(p, 'tubeRadius', 0.005, 0.5);
+  clampField(p, 'pointWeight', 0, 1);
   clampField(p, 'renderOrder', -10, 50, true);
   clampField(p, 'geometrySegments', 8, 96, true);
   if (isPlainObject(p.radialArray)) {
@@ -187,10 +188,11 @@ export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, co
   }
   for (const key of ['vectorFill', 'vectorStroke', 'vectorMaskPaint']) if (key in layer) layer[key] = normalizePaintDialect(layer[key]);
   if (typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)) layer.opacity = clampNumber(layer.opacity, 0, 1);
-  for (const k of ['tipFade', 'tubeTaper', 'transmission', 'depthFade', 'backfaceOpacity']) clampField(layer, k, 0, 1);
+  for (const k of ['tipFade', 'tubeTaper', 'transmission', 'depthFade', 'backfaceOpacity', 'pointOpacity', 'edgeEmphasis']) clampField(layer, k, 0, 1);
+  clampField(layer, 'pointFresnelBoost', 0, 2);
   clampField(layer, 'particleSize', 0.004, 0.15);
   clampField(layer, 'emissiveIntensity', 0, 2);
-  clampField(layer, 'tubeRadius', 0.01, 0.3);
+  clampField(layer, 'tubeRadius', 0.005, 0.5);
   if (layer.deform3d !== undefined) layer.deform3d = normalizeDeform3dDialect(layer.deform3d);
   // Models sometimes nest parts3d inside assembly3d: { kind: "Group3D", parts3d: [...] } or omit part id / use degrees for phaseStep.
   if (isPlainObject(layer.assembly3d)) {

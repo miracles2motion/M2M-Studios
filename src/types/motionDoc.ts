@@ -1040,7 +1040,7 @@ export const group3dPartSchema = z.object({
   subdivisions: z.number().int().min(0).max(4).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
   tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
-  tubeRadius: z.number().min(0.005).max(0.3).optional(),
+  tubeRadius: z.number().min(0.005).max(0.5).optional(),
   tubeTaper: z.number().min(0).max(1).optional(),
   geometrySegments: z.number().int().min(8).max(96).optional(),
   pointWeight: z.number().min(0).max(1).optional(),

@@ -19,7 +19,7 @@ Branch: `arena/02d49b81-m2m-studios` · base: `c06e88e2d448b97d85755ac4751e01238
 | U7 | Existing, upgrade | 2D clipContent now supports cornerRadiusPx and vector masks; static/keyframed 2D rotations and perspective are shared; Canvas export uses deterministic projective mesh warping. | Done — v0.11.03; 20 focused tests and typecheck passed. |
 | U8 | Existing, upgrade | Shared deterministic motion-blur pose sampler includes keyframes, parent motion, entrance and drift dx/dy/dScale/dRot; Stage/export render ghost trails and use document FPS, with legacy 13–16 samples accepted/capped. | Done — v0.11.04; 15 focused tests and typecheck passed. |
 | U9 | Existing, upgrade | Arbitrary solid document/beat colors (including color-only shorthand), flat Stage/Canvas parity and accessible palette; wide roles/world beats preserve 130–500 through schema, import, AI and editor; ordinary content still ≤96. | Done — v0.11.05; 64 focused tests and typecheck passed. |
-| U10 | Existing, upgrade | Guide and examples. Public `llms.txt`, `llms-full.txt`, `public/docs/m2m-project-json-spec.md` (generated `.txt` twin) contain an older point-cloud appendix; synchronize exact fields/enums/ranges and examples across all three surfaces and add a deterministic storyboard covering primitive, Extrude3D, Group3D and masked spherical sources. | Pending |
+| U10 | Existing, upgrade | Point-cloud fields/enums/ranges/defaults and identical layer examples are synchronized across index/full/spec/twin; four-beat deterministic storyboard covers primitive sphere, Extrude3D, Group3D and masked Earth. Generator drift checks and AI point-field parity included. | Done — v0.11.06; 29 focused tests, typecheck and docs:check passed. |
 | U11 | Final verification | Review GitHub failures in one pass only after U1–U10, patch together if needed; local `npm run check:all`, `npm run render` storyboard frames, Vercel deployment and final status. | Pending |
 
 ## Change log
@@ -43,3 +43,5 @@ Branch: `arena/02d49b81-m2m-studios` · base: `c06e88e2d448b97d85755ac4751e01238
 - U8: deterministic transform motion blur and ghost trails; v0.11.04.
 
 - U9: arbitrary solid colors and wide-role compatibility; v0.11.05.
+
+- U10: synchronized point-cloud guide, generated enum index and four-beat storyboard; v0.11.06.

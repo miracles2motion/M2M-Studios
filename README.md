@@ -37,6 +37,9 @@ worthless for CI.
 # Render a project to a film, with a per-frame hash report
 npm run render -- project.json --out film.mp4 --report hashes.json
 
+# Deterministic 3D point-cloud storyboard (four beats, 96 frames at 480p/24fps)
+npm run render -- public/docs/examples/point-cloud-storyboard.json --out .m2m/point-cloud/storyboard.mp4 --report .m2m/point-cloud/hashes.json --frames .m2m/point-cloud/frames --no-audio
+
 # Score a render against a reference at matching timestamps
 npm run fidelity -- --reference ref.mp4 --candidate film.mp4
 ```

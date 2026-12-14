@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.11.05). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.11.05" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.11.06). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.11.06" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.11.05</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.11.06</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.11.05** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.11.06** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -29,6 +29,7 @@ payloads and generic 3D duplicators are not supported.
 Companion files:
 - Design rules (plain text for AI tools): https://m2m-studios.vercel.app/docs/m2m-design-rules.txt
 - Sample project (imitate its shape): https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+- Deterministic point-cloud storyboard (four importable beats): https://m2m-studios.vercel.app/docs/examples/point-cloud-storyboard.json
 
 ---
 
@@ -328,7 +329,7 @@ slot, e.g. name `&quot;LOGO SLOT — replace me&quot;`, `logoCaption: &quot;Drop
 and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 `logoCaption` (≤80).
 
-**`model3d`** supports three bounded assembly modes:
+**`model3d`** supports these bounded assemblies:
 
 - `assembly3d: &quot;Primitive3D&quot;`: `primitiveShape` = `roundedCube` `sphere`
   `cylinder` `coin` `torus` `torusKnot` `capsule` `plane` `phone`; `primitiveColor` and
@@ -345,13 +346,11 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   `lucide:arrow-right` `brand:solana` `brand:ethereum` `brand:usdc`, and path
   data must be a valid SVG path ≤24,000 characters. `color` and optional
   `backgroundColor` use six-digit hex; `scale` is 0.1–0.9.
-- `assembly3d: &quot;VoxelSwarm3D&quot;`: `particleCount` 1–300 (`particleTier: &quot;massive&quot;` lifts to 100,000),
-  `particleShape3d`: `cube` `sphere` `coin` `dot` (`dot` renders crisp circular-SDF `THREE.Points` stippling), `particleSize` 0.004–0.15 (default 0.025), `particlePalette`: 1–8 hex colors,
-  `colorGradient` (optional `{ stops: [hex…2–5], axis: &quot;y&quot;|&quot;x&quot;|&quot;z&quot;|&quot;diagonal&quot;|&quot;normal&quot; }` for continuous 3D surface gradients),
-  `depthFade` 0–1 + `backfaceOpacity` 0–1 (soft view-depth misting for `dot` point clouds),
-  `swarmFormation`: `wave` `vortex` `grid` `sphere` `explode`
-  `coalesceToTarget` `physicsSettle` `spiral` `lissajous`, `swarmSource`: `primitive` `Extrude3D` `Lathe3D` `Tube3D` `CSG3D` `Sheet3D` `Text3D` `Group3D` `earthContinents` (samples surface points from the layer's geometry/parts or Earth land mask), `swarmTargetShape` uses the `primitiveShape` enum, and
-  `formationProgress` is 0–1. `formationProgress` may be keyframed.
+- `assembly3d: &quot;VoxelSwarm3D&quot;`: `particleCount` integer 1–100,000 (default 96; `particleTier: &quot;standard&quot;` default caps at 300; `&quot;massive&quot;` allows 100,000). `particleShape3d`: `cube` (default), `sphere`, `coin`, `dot` (`dot` renders circular-SDF `THREE.Points`); `particleSize` 0.004–0.15 (default 0.025); `particlePalette`: 1–8 hex colors (default `#84CC16`, `#8B5CF6`).
+  `swarmFormation`: `wave` (default), `vortex`, `grid`, `sphere`, `explode`, `coalesceToTarget`, `physicsSettle`, `spiral`, `lissajous`. `formationProgress` 0–1 (default 0) can be keyframed; `coalesceToTarget` interpolates from the wave to the selected target, so use `formationProgress: 1` to show a static source geometry or animate 0→1 to reveal it. Other formations use their own procedural source positions.
+  `swarmSource`: `primitive` (default), `Extrude3D`, `Sheet3D`, `Lathe3D`, `Tube3D`, `CSG3D`, `Text3D`, `Group3D`, `earthContinents`. `primitive` uses `swarmTargetShape` (not `primitiveShape`): `roundedCube` (default), `sphere`, `cylinder`, `coin`, `torus`, `torusKnot`, `capsule`, `plane`, `phone`. Supply `geometryPathData` for Extrude/Sheet, `latheProfile` for Lathe, `tubePoints` for Tube, `csgOperation`/base/tool for CSG, `text3dString` (or `text`) for Text, and `parts3d` for Group; these fields are siblings of `swarmSource`. For a Group swarm, each part may set `pointWeight` 0–1 (optional minimum budget fraction; floors are clamped/normalized).
+  `pointSamplingMode`: `auto` (default), `lattice`, `poisson`, `random`. `auto` is lattice for spherical/`earthContinents`, primitive analytical targets except torusKnot, and Lathe/Tube; it is Poisson for Extrude/Sheet/CSG/Text/Group and torusKnot. `vectorSeed` integer 0–999999 (default 1; swarm seed 0 uses the legacy 1).
+  Dot material: `pointOpacity` 0–1 (default 1), `pointFresnelBoost` 0–2 (default 0.35), `edgeEmphasis` 0–1 (default 0), `depthFade` 0–1 (default 0), `backfaceOpacity` 0–1 (default 1), `earthSilhouetteDots` boolean (default false). `colorGradient` optional `{ stops: [2–5 hex colors], axis: &quot;y&quot;|&quot;x&quot;|&quot;z&quot;|&quot;diagonal&quot;|&quot;normal&quot; }` (axis default `diagonal`) produces a continuous 3D dot gradient; without it, dot colors cycle through `particlePalette`. See §9 for the full optical and masked-sphere rules.
 - `assembly3d: &quot;Extrude3D&quot;`: `geometryPathData` (required; closed SVG path data ≤24,000 characters, or a safe static `&lt;svg&gt;` containing path/contour elements), `extrudeDepth` 0–2 (default 0.25), `geometrySegments` 8–96 (default 32). Contours are recursively classified across the entire SVG: nesting alternates solid/hole/solid, independent islands stay separate, and winding order does not change topology. The SVG y-axis is flipped so the artwork reads upright; oversized design coordinates normalize to the shared 1.6 frame before depth/bevel, keeping walls uniform across islands. The result is centred and fitted to 1.6.
 - `assembly3d: &quot;Lathe3D&quot;`: `latheProfile` (required; 2–64 points `{ r: 0–1, y: -1…1 }`, bottom to top, radius must be non-negative), `geometrySegments` 8–96. Fit size as for Extrude3D.
 - `assembly3d: &quot;Tube3D&quot;`: `tubePoints` (required; 2–64 points `{ x, y, z }` in −3…3). Adjacent points must be distinct except an explicit final repeat of the first point (at least three unique controls), which closes the spline and joins the tube seam. `tubeRadius` 0.005–0.3 (default 0.06), `geometrySegments` 8–96. The tube follows a centripetal spline through the points.
@@ -382,7 +381,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 ```json
 { &quot;id&quot;: &quot;b1-swarm&quot;, &quot;kind&quot;: &quot;model3d&quot;, &quot;assembly3d&quot;: &quot;VoxelSwarm3D&quot;,
   &quot;particleCount&quot;: 120, &quot;particleShape3d&quot;: &quot;cube&quot;,
-  &quot;swarmFormation&quot;: &quot;coalesceToTarget&quot;, &quot;swarmTargetShape&quot;: &quot;coin&quot;,
+  &quot;swarmFormation&quot;: &quot;coalesceToTarget&quot;, &quot;swarmSource&quot;: &quot;primitive&quot;, &quot;swarmTargetShape&quot;: &quot;coin&quot;,
   &quot;formationProgress&quot;: 0,
   &quot;motionKeyframes&quot;: [
     { &quot;id&quot;: &quot;form-start&quot;, &quot;timeSec&quot;: 0, &quot;channel&quot;: &quot;formationProgress&quot;, &quot;value&quot;: 0, &quot;easing&quot;: &quot;linear&quot; },
@@ -421,7 +420,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 
 - **Deterministic motion blur:** document `motionBlur` and per-layer override use `{ enabled, shutterAngleDeg: 0..360, samples: 4..12 }` (default `180`, `8`). Legacy samples 13..16 remain valid and are capped to 12 at render time. Stage/export sample actual keyframes, parent motion, entrance and `motionTarget` drift (`dxPct`/`dyPct`/`dScale`/`dRotDeg`; aliases `dx`/`dy`/`dRot` are accepted) at document FPS. Layer `enabled: false` overrides a document default.
 - **2D frame clipping and 3D transforms:** `clipContent: true` clips a layer frame; `cornerRadiusPx` (0..256, optional) rounds it, falling back to legacy `glassmorphic.cornerRadius`. `vectorClipPathData` plus `vectorMaskMode` (`clip`, `alpha`, `luminance`, `inverted`; a path alone implies `clip`) masks the frame in `vectorViewBox` coordinates. Ordinary 2D layers now honor static and keyframed `rot3dX`/`rot3dY`/`rot3dZ`; `perspectivePx` (120..4000, default 960) is also keyframeable.
-- **3D environment:** `background.envPreset: &quot;studioSoftbox&quot; | &quot;highContrastChrome&quot; | &quot;warmEditorial&quot; | &quot;darkNeon&quot;` and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set both fields. `Primitive3D` adds `primitiveShape: &quot;torusKnot&quot;`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields.
+- **3D environment:** `background.envPreset: &quot;studioSoftbox&quot; | &quot;highContrastChrome&quot; | &quot;warmEditorial&quot; | &quot;darkNeon&quot;` and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set both fields. `Primitive3D` adds `primitiveShape: &quot;torusKnot&quot;`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields and tube radius range; Tube3D retains its legacy effective radius clamp (0.01–0.3).
 - **3D/2D stacking:** model3d `renderPlane: &quot;behind2d&quot; | &quot;above2d&quot;` (default `behind2d`). Optional document/beat `foregroundSplitZ` (−240..240) places implicit `model3d` layers with `z &gt; foregroundSplitZ` in the above pass; explicit `renderPlane` overrides that classification. The above pass is inserted after 2D layers with `z &lt;= foregroundSplitZ` and before higher-z 2D layers; without a split, it is above all beat 2D. Persistent `aboveBeat` global layers and post-FX remain above every 3D pass.
 - `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: &quot;aboveBeat&quot;` (default) or `&quot;belowBeat&quot;`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.
 - `states` (per layer, max 8): timed sub-beat changes `{ atSec 0–30, durationSec 0–4, easing, text?, customColor?, scaleMul 0.25–3.5?, opacity 0–1?, rotateDeg -180–180? }`. Numbers ease from the previous state; text and colour swap when the state starts.
@@ -550,7 +549,21 @@ https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 ## 9. V4 Global Engine Capabilities
 
 - **Flat Solid Studio Grounds (`background.stageMood`):** `studioCycloramaWhite` (`#FFFFFF`) and `studioCycloramaDark` (`#0B0D12`) provide pure texture-free flat studio grounds in both Stage and MP4 Export.
-- **Uniform Point-Cloud Surface Sampling (`VoxelSwarm3D`):** `pointSamplingMode` (`&quot;auto&quot; | &quot;lattice&quot; | &quot;poisson&quot; | &quot;random&quot;`, default `&quot;auto&quot;`), `pointOpacity` (`0..1`, default `1`), `pointFresnelBoost` (`0..2`, default `0.35`), `edgeEmphasis` (`0..1`, default `0`; fraction reserved for sharp creases/boundaries, 1 = edges only when edges exist), and `earthSilhouetteDots` (`boolean`, default `false`). Spherical and masked sources use a full, area-balanced sphere in every mode; `auto` resolves to lattice for spherical masks and to the existing source default elsewhere. Masked dots never leak into oceans; optional silhouette dots independently reserve 15% (rounded down) of the budget at alpha `0.22` and do not change the land sample. `depthFade` (`0..1`, default `0`) normalizes automatically against each object's view-space bounding depth.
+- **Uniform Point-Cloud Surface Sampling (`VoxelSwarm3D`):** `pointSamplingMode` (`&quot;auto&quot; | &quot;lattice&quot; | &quot;poisson&quot; | &quot;random&quot;`, default `&quot;auto&quot;`), `pointOpacity` (`0..1`, default `1`), `pointFresnelBoost` (`0..2`, default `0.35`), `edgeEmphasis` (`0..1`, default `0`; rounded fraction reserved for sharp creases/open boundaries, `1` = edges only when edges exist), and `earthSilhouetteDots` (`boolean`, default `false`). Spherical and masked sources use the full, area-balanced sphere in every mode; `auto` is lattice for spherical masks and primitive spheres. Masked land dots never leak into oceans; optional independent silhouette dots reserve 15% of the total, rounded down (at least one land dot is retained), at alpha `0.22`; land sampling is identical to a standalone land-only cloud with the remaining budget. `depthFade` (`0..1`, default `0`) normalizes against the object's own view-space depth bounds; `backfaceOpacity` (`0..1`, default `1`) controls back-facing dot visibility. `pointFresnelBoost` is also object-local; smooth spheres do not acquire artificial edges. `edgeEmphasis` applies to procedural/Group3D geometry and to non-sphere primitive dot targets when explicitly enabled. See §3.2 for source/shape enums and formation behavior.
+
+Deterministic point-cloud layer examples (copy any object into a beat's `layers`; each is a complete layer). The linked four-beat storyboard uses the same sources and seeds:
+https://m2m-studios.vercel.app/docs/examples/point-cloud-storyboard.json
+
+&lt;!-- point-cloud-examples:start --&gt;
+```json
+[
+  { &quot;id&quot;: &quot;primitive-dots&quot;, &quot;kind&quot;: &quot;model3d&quot;, &quot;assembly3d&quot;: &quot;VoxelSwarm3D&quot;, &quot;particleTier&quot;: &quot;massive&quot;, &quot;particleCount&quot;: 600, &quot;particleShape3d&quot;: &quot;dot&quot;, &quot;swarmFormation&quot;: &quot;coalesceToTarget&quot;, &quot;formationProgress&quot;: 1, &quot;swarmSource&quot;: &quot;primitive&quot;, &quot;swarmTargetShape&quot;: &quot;sphere&quot;, &quot;pointSamplingMode&quot;: &quot;auto&quot;, &quot;vectorSeed&quot;: 7 },
+  { &quot;id&quot;: &quot;extrude-dots&quot;, &quot;kind&quot;: &quot;model3d&quot;, &quot;assembly3d&quot;: &quot;VoxelSwarm3D&quot;, &quot;particleTier&quot;: &quot;massive&quot;, &quot;particleCount&quot;: 600, &quot;particleShape3d&quot;: &quot;dot&quot;, &quot;swarmFormation&quot;: &quot;coalesceToTarget&quot;, &quot;formationProgress&quot;: 1, &quot;swarmSource&quot;: &quot;Extrude3D&quot;, &quot;geometryPathData&quot;: &quot;M 0 -1 L 0.5 0 L 0.1 0 L 0.3 1 L -0.5 0 L -0.1 0 Z&quot;, &quot;extrudeDepth&quot;: 0.2, &quot;pointSamplingMode&quot;: &quot;poisson&quot;, &quot;edgeEmphasis&quot;: 0.35, &quot;vectorSeed&quot;: 11 },
+  { &quot;id&quot;: &quot;group-dots&quot;, &quot;kind&quot;: &quot;model3d&quot;, &quot;assembly3d&quot;: &quot;VoxelSwarm3D&quot;, &quot;particleTier&quot;: &quot;massive&quot;, &quot;particleCount&quot;: 600, &quot;particleShape3d&quot;: &quot;dot&quot;, &quot;swarmFormation&quot;: &quot;coalesceToTarget&quot;, &quot;formationProgress&quot;: 1, &quot;swarmSource&quot;: &quot;Group3D&quot;, &quot;parts3d&quot;: [{ &quot;id&quot;: &quot;orb&quot;, &quot;kind&quot;: &quot;Primitive3D&quot;, &quot;primitiveShape&quot;: &quot;sphere&quot;, &quot;position&quot;: [-0.48, 0, 0], &quot;scale&quot;: [0.62, 0.62, 0.62] }, { &quot;id&quot;: &quot;slender&quot;, &quot;kind&quot;: &quot;Primitive3D&quot;, &quot;primitiveShape&quot;: &quot;capsule&quot;, &quot;position&quot;: [0.48, 0, 0], &quot;scale&quot;: [0.18, 0.65, 0.18], &quot;pointWeight&quot;: 0.3 }], &quot;pointSamplingMode&quot;: &quot;lattice&quot;, &quot;vectorSeed&quot;: 17 },
+  { &quot;id&quot;: &quot;earth-dots&quot;, &quot;kind&quot;: &quot;model3d&quot;, &quot;assembly3d&quot;: &quot;VoxelSwarm3D&quot;, &quot;particleTier&quot;: &quot;massive&quot;, &quot;particleCount&quot;: 600, &quot;particleShape3d&quot;: &quot;dot&quot;, &quot;swarmFormation&quot;: &quot;coalesceToTarget&quot;, &quot;formationProgress&quot;: 1, &quot;swarmSource&quot;: &quot;earthContinents&quot;, &quot;pointSamplingMode&quot;: &quot;random&quot;, &quot;earthSilhouetteDots&quot;: true, &quot;vectorSeed&quot;: 23 }
+]
+```
+&lt;!-- point-cloud-examples:end --&gt;
 - **Surface Detail &amp; Mesh-Attachable Custom Shaders (`model3d` / `Group3D` parts):** `alphaMaskSvgPath`, `surfaceRelief` (`{ kind: &quot;noise&quot; | &quot;ribbed&quot; | &quot;stipple&quot;, strength, scale }`), `surfaceGradient` (`{ stops, axis: &quot;x&quot; | &quot;y&quot; | &quot;z&quot; | &quot;radial&quot; }`), `customVertexShader`, and `customFragmentShader`.
 - **Synchronized Multi-Part Deformation &amp; 3-Axis Parametric Rigs:** `attachToDeformedParent: true` on `Group3D` child parts tracks the parent's live deform boundary. `rigDefinitions` support `restRot3dDeg`, `jointAngles3d`, `jointScales3d`, `deg3d`, `scale3d`, and parametric `lathe` / `tube` / `extrude` `primitive3d` parts.
 - **Full-Document `globalLayers` Editing (`StudioEdit`):** `createLayer` (`targetIds: [&quot;__global__&quot;]` or `options.scope: &quot;global&quot;`), `patchLayer`, `replaceLayer`, and `deleteLayer` operate on `doc.globalLayers` as well as beat layers.
@@ -627,6 +640,13 @@ Every value below is accepted by the live validator. If a value you need is abse
 - floorMode (4): `auto` `none` `shadowCatcher` `reflectiveStudio`
 - vectorModifierKind (8): `liveBoolean` `mirror` `roundCorners` `offsetPath` `sketchBoil` `liveBlend` `copyToPoints` `envelopeWarp`
 - vectorMaskMode (5): `none` `clip` `alpha` `luminance` `inverted`
+- particleTier (2): `standard` `massive`
+- particleShape3d (4): `cube` `sphere` `coin` `dot`
+- swarmFormation (9): `wave` `vortex` `grid` `sphere` `explode` `coalesceToTarget` `physicsSettle` `spiral` `lissajous`
+- swarmSource (9): `primitive` `Extrude3D` `Sheet3D` `Lathe3D` `Tube3D` `CSG3D` `Text3D` `Group3D` `earthContinents`
+- pointSamplingMode (4): `auto` `lattice` `poisson` `random`
+- swarmTargetShape (9): `roundedCube` `sphere` `cylinder` `coin` `torus` `torusKnot` `capsule` `plane` `phone`
+- colorGradientAxis (5): `y` `x` `z` `diagonal` `normal`
 </pre>
 </main>
 </body>

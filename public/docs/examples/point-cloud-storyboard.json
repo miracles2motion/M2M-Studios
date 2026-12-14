@@ -1,0 +1,48 @@
+{
+  "title": "Deterministic Point-Cloud Storyboard",
+  "templateId": "blank",
+  "dimensionProfile": "3d",
+  "renderMode": "3dTactileClay",
+  "format": { "aspectRatio": "16:9", "resolutionTier": "480p", "fps": 24, "posterizeFps": 0 },
+  "background": { "family": "solid", "preset": "solidColor", "stageMood": "obsidianInk", "customBgColor": "#101827", "floorMode": "none", "envPreset": "studioSoftbox", "envIntensity": 1 },
+  "audio": { "musicEnabled": false, "voiceoverEnabled": false, "voiceAutoSyncEnabled": false, "sfxEnabled": false, "transitionSfxEnabled": false, "autoLayerSfxEnabled": false, "elementSfxEnabled": false, "soundPack": "silent" },
+  "watermark": { "enabled": false },
+  "beats": [
+    {
+      "id": "point-primitive", "role": "hook", "displayName": "Primitive sphere / auto", "durationSec": 1,
+      "transitionOut": "blurCrossfade", "transitionDurationSec": 0.1, "transitionOverlapSec": 0,
+      "camera": { "preset": "frontClean", "move": "static", "moveAmount": 0, "shutterBlur": false },
+      "layers": [
+        { "id": "primitive-title", "kind": "text", "text": "01 / PRIMITIVE SPHERE", "textRole": "monoLabel", "x": 50, "y": 15, "z": 10, "widthPct": 65, "fontSizeMu": 3, "align": "center", "colorTone": "custom", "customColor": "#DCE9FF", "entrance": "none" },
+        { "id": "primitive-dots", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "name": "Primitive sphere / auto", "x": 50, "y": 54, "widthPct": 48, "entrance": "none", "particleTier": "massive", "particleCount": 600, "particleShape3d": "dot", "particleSize": 0.032, "swarmFormation": "coalesceToTarget", "swarmSource": "primitive", "swarmTargetShape": "sphere", "formationProgress": 1, "pointSamplingMode": "auto", "pointOpacity": 1, "pointFresnelBoost": 0.65, "depthFade": 0.3, "backfaceOpacity": 0.4, "edgeEmphasis": 0, "colorGradient": { "stops": ["#22D3EE", "#A78BFA"], "axis": "y" }, "vectorSeed": 7, "spinSpeed": 0.15 }
+      ]
+    },
+    {
+      "id": "point-extrude", "role": "premise", "displayName": "Extrude3D / Poisson", "durationSec": 1,
+      "transitionOut": "blurCrossfade", "transitionDurationSec": 0.1, "transitionOverlapSec": 0,
+      "camera": { "preset": "frontClean", "move": "static", "moveAmount": 0, "shutterBlur": false },
+      "layers": [
+        { "id": "extrude-title", "kind": "text", "text": "02 / EXTRUDE3D", "textRole": "monoLabel", "x": 50, "y": 15, "z": 10, "widthPct": 65, "fontSizeMu": 3, "align": "center", "colorTone": "custom", "customColor": "#DCE9FF", "entrance": "none" },
+        { "id": "extrude-dots", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "name": "Extruded bolt / Poisson", "x": 50, "y": 54, "widthPct": 48, "entrance": "none", "particleTier": "massive", "particleCount": 600, "particleShape3d": "dot", "particleSize": 0.03, "swarmFormation": "coalesceToTarget", "swarmSource": "Extrude3D", "geometryPathData": "M 0 -1 L 0.5 0 L 0.1 0 L 0.3 1 L -0.5 0 L -0.1 0 Z", "extrudeDepth": 0.2, "formationProgress": 1, "pointSamplingMode": "poisson", "pointOpacity": 1, "pointFresnelBoost": 0.65, "depthFade": 0.3, "backfaceOpacity": 0.4, "edgeEmphasis": 0.35, "colorGradient": { "stops": ["#FDBA74", "#F43F5E"], "axis": "diagonal" }, "vectorSeed": 11, "rot3dY": -18 }
+      ]
+    },
+    {
+      "id": "point-group", "role": "mechanism", "displayName": "Group3D / lattice", "durationSec": 1,
+      "transitionOut": "blurCrossfade", "transitionDurationSec": 0.1, "transitionOverlapSec": 0,
+      "camera": { "preset": "frontClean", "move": "static", "moveAmount": 0, "shutterBlur": false },
+      "layers": [
+        { "id": "group-title", "kind": "text", "text": "03 / GROUP3D", "textRole": "monoLabel", "x": 50, "y": 15, "z": 10, "widthPct": 65, "fontSizeMu": 3, "align": "center", "colorTone": "custom", "customColor": "#DCE9FF", "entrance": "none" },
+        { "id": "group-dots", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "name": "Group / protected slender part", "x": 50, "y": 54, "widthPct": 48, "entrance": "none", "particleTier": "massive", "particleCount": 600, "particleShape3d": "dot", "particleSize": 0.03, "swarmFormation": "coalesceToTarget", "swarmSource": "Group3D", "parts3d": [ { "id": "orb", "kind": "Primitive3D", "primitiveShape": "sphere", "position": [-0.48, 0, 0], "scale": [0.62, 0.62, 0.62] }, { "id": "slender", "kind": "Primitive3D", "primitiveShape": "capsule", "position": [0.48, 0, 0], "scale": [0.18, 0.65, 0.18], "pointWeight": 0.3 } ], "formationProgress": 1, "pointSamplingMode": "lattice", "pointOpacity": 1, "pointFresnelBoost": 0.65, "depthFade": 0.3, "backfaceOpacity": 0.4, "edgeEmphasis": 0.25, "colorGradient": { "stops": ["#84CC16", "#22D3EE"], "axis": "x" }, "vectorSeed": 17, "rot3dY": 15 }
+      ]
+    },
+    {
+      "id": "point-earth", "role": "cta", "displayName": "Earth mask + shell / random", "durationSec": 1,
+      "transitionOut": "blurCrossfade", "transitionDurationSec": 0.1, "transitionOverlapSec": 0,
+      "camera": { "preset": "frontClean", "move": "static", "moveAmount": 0, "shutterBlur": false },
+      "layers": [
+        { "id": "earth-title", "kind": "text", "text": "04 / MASKED SPHERE", "textRole": "monoLabel", "x": 50, "y": 15, "z": 10, "widthPct": 65, "fontSizeMu": 3, "align": "center", "colorTone": "custom", "customColor": "#DCE9FF", "entrance": "none" },
+        { "id": "earth-dots", "kind": "model3d", "assembly3d": "VoxelSwarm3D", "name": "Earth land mask / independent shell", "x": 50, "y": 54, "widthPct": 48, "entrance": "none", "particleTier": "massive", "particleCount": 600, "particleShape3d": "dot", "particleSize": 0.032, "swarmFormation": "coalesceToTarget", "swarmSource": "earthContinents", "formationProgress": 1, "pointSamplingMode": "random", "pointOpacity": 1, "pointFresnelBoost": 0.65, "depthFade": 0.3, "backfaceOpacity": 0.4, "earthSilhouetteDots": true, "colorGradient": { "stops": ["#38BDF8", "#A3E635"], "axis": "normal" }, "vectorSeed": 23, "spinSpeed": 0.08 }
+      ]
+    }
+  ]
+}

@@ -214,14 +214,14 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   model3d: new Set([
     'assembly3d', 'thingInstance', 'partTemplates3d', 'parts3d', 'shaderPreset', 'customVertexShader', 'customFragmentShader',
     'shaderIntensity', 'shaderSpeed', 'scene', 'asset', 'params', 'material3d', 'rot3dX', 'rot3dY', 'spinSpeed', 'castShadow3d',
-    'glbDataUrl', 'primitiveShape', 'primitiveColor', 'bevelRadius', 'emissiveColor', 'emissiveIntensity', 'transmission',
+    'glbDataUrl', 'primitiveShape', 'knotP', 'knotQ', 'primitiveColor', 'bevelRadius', 'emissiveColor', 'emissiveIntensity', 'transmission', 'renderPlane', 'envPreset', 'envIntensity',
     'tipFade', 'alphaMaskSvgPath', 'surfaceRelief', 'surfaceGradient', 'surfaceMap', 'pbr', 'deform3d', 'faceDecals',
     'swarmFormation', 'particleCount', 'particleTier', 'particleShape3d', 'particleSize', 'particlePalette', 'swarmSource',
-    'pointSamplingMode', 'pointOpacity', 'pointFresnelBoost', 'earthSilhouetteDots', 'colorGradient', 'depthFade',
+    'pointSamplingMode', 'pointOpacity', 'pointFresnelBoost', 'edgeEmphasis', 'earthSilhouetteDots', 'colorGradient', 'depthFade', 'vectorSeed',
     'backfaceOpacity', 'swarmTargetShape', 'formationProgress', 'materialGraph', 'splinePath3dPoints', 'splinePath3dDurationSec',
     'geometryPathData', 'extrudeDepth', 'bevelSize', 'bevelThickness', 'bevelSegments', 'subdivisions', 'latheProfile',
     'tubePoints', 'tubeRadius', 'tubeTaper', 'frameId', 'csgOperation', 'csgBaseShape', 'csgToolShape', 'csgToolOffset',
-    'csgToolScale', 'geometrySegments',
+    'csgToolScale', 'geometrySegments', 'text3dString', 'text3dFontFamily', 'text3dFontSize', 'text3dFontWeight', 'text3dLetterSpacingEm', 'text3dFontStyle',
   ]),
 };
 
