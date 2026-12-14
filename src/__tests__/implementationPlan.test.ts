@@ -173,15 +173,10 @@ describe('Implementation Plan — structural conversation gate', () => {
 });
 
 describe('applyRevisionPreservingProgress — scoped beat guardrail', () => {
-  const basePlan = planFromStoryboardCode([
-    's1 = BeatRow(1, "hook", 4, "An API is a restaurant for apps", "Imagine your app walks into a restaurant.", "Draw a storefront with a sign and a waiting app character.", "Push into the door.")',
-    's2 = BeatRow(2, "mechanism", 5, "The waiter is the API", "The waiter takes your order to the kitchen.", "Three labeled nodes: app, waiter, kitchen, with arrows.", "Follow the arrow.")',
-    's3 = BeatRow(3, "cta", 4, "Remember the waiter", "An API carries orders and brings back answers.", "Three numbered circles recap the moves.", "")',
-    'root = StoryboardBlueprint("What Is an API?", "16:9", "2.5dSpatial", 13, [s1, s2, s3])',
-  ].join('\n'), { sourcePrompt: 'api', source: 'agent' });
+  const basePlan = planFromStoryboardCode(PLAN_CODE, { sourcePrompt: 'api', source: 'agent' });
 
   it('non-scoped revision: all changed beats become needs-change (existing behavior)', () => {
-    const revisedCode = basePlan.beats.map((b) => b.title).join('\n').replace('The waiter is the API', 'The waiter takes the order').replace('Remember the waiter', 'Remember the waiter, tip included');
+    const revisedCode = PLAN_CODE.replace('The waiter is the API', 'The waiter takes the order').replace('Remember the waiter', 'Remember the waiter, tip included');
     const revised = planFromStoryboardCode(revisedCode, { sourcePrompt: 'api', source: 'agent' });
     const result = applyRevisionPreservingProgress(basePlan, revised);
     expect(result.plan.beats[1].status).toBe('needs-change');
@@ -190,7 +185,7 @@ describe('applyRevisionPreservingProgress — scoped beat guardrail', () => {
   });
 
   it('scoped revision: only the scoped beat changes; other modified beats are reverted verbatim', () => {
-    const revisedCode = basePlan.beats.map((b) => b.title).join('\n').replace('The waiter is the API', 'The waiter takes the order').replace('Remember the waiter', 'Remember the waiter, tip included');
+    const revisedCode = PLAN_CODE.replace('The waiter is the API', 'The waiter takes the order').replace('Remember the waiter', 'Remember the waiter, tip included');
     const revised = planFromStoryboardCode(revisedCode, { sourcePrompt: 'api', source: 'agent' });
     const result = applyRevisionPreservingProgress(basePlan, revised, 2);
     // Beat 2 (scoped) should be needs-change
@@ -202,7 +197,7 @@ describe('applyRevisionPreservingProgress — scoped beat guardrail', () => {
   });
 
   it('scoped revision: identical out-of-scope beats are kept as-is (not reverted)', () => {
-    const revisedCode = basePlan.beats.map((b) => b.title).join('\n').replace('The waiter is the API', 'The waiter takes the order');
+    const revisedCode = PLAN_CODE.replace('The waiter is the API', 'The waiter takes the order');
     const revised = planFromStoryboardCode(revisedCode, { sourcePrompt: 'api', source: 'agent' });
     const result = applyRevisionPreservingProgress(basePlan, revised, 2);
     // Beat 3 was not changed by the model, so it stays as-is
