@@ -3,14 +3,15 @@ import { buildAsset } from '../engine3d/buildAsset';
 import { contrastRatio, resolveAccessibleStagePalette } from '../stage/stageContrast';
 import { layerStartSec } from '../stage/layerTiming';
 import { layersOverlapInTime, measureLayerBox } from './layerBounds';
+import type { TextBoxTypography } from '../types/layerBoxModel';
 import { normalizeMotionDoc, resolvePixelDimensions, validateComponentInstances, autoLayoutShrinkReport, type AspectRatio, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { sanitizeNarrationLine } from './narrationIntegrity';
 import { findThinHighlights } from './highlightFit';
 import { assertDocumentLocks } from '../ai/changeReceipt';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 
-export function estimateLayerBoxPct(layer: StageLayer, aspectRatio: AspectRatio): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
-  const { left, right, top, bottom, widthPct, heightPct } = measureLayerBox(layer, aspectRatio);
+export function estimateLayerBoxPct(layer: StageLayer, aspectRatio: AspectRatio, typography?: TextBoxTypography): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
+  const { left, right, top, bottom, widthPct, heightPct } = measureLayerBox(layer, aspectRatio, typography);
   return { left, right, top, bottom, widthPct, heightPct };
 }
 

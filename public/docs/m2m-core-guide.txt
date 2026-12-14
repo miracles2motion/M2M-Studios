@@ -1,95 +1,91 @@
-M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.11.11
-Guide version: v0.11.11 · /version.json is optional hash verification, not an AI source · State this version first.
-========================================================================
-M2M Studio is a browser motion-graphics studio. A film is ONE MotionDoc JSON
-object: beats (scenes) holding layers on a 100x100 stage.
+M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.11.12
+Guide version: v0.11.12 · /version.json is optional hash verification, not an AI source · State this version first.
+M2M Studio is a browser motion-graphics studio. A film is one MotionDoc JSON
+object: beats (scenes) with layers on a 100x100 stage.
 
-OUTPUT: one raw MotionDoc JSON object. No code fences, no comments, no invented
-fields or enum values. The human imports it via Projects -> Import JSON.
+OUTPUT: raw MotionDoc JSON only; no fences, comments or invented fields/enums.
+Human imports via Projects -> Import JSON.
 Full spec: https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt
-Sample:    https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
+Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
 
-DOCUMENT (title and beats are required)
+DOCUMENT (title and beats required)
 {"title":"Film title","renderMode":"2.5dSpatial",
  "format":{"aspectRatio":"16:9","resolutionTier":"1080p","fps":30},
  "background":{"family":"grid","preset":"swissHairlineGrid","stageMood":"warmPaper"},
  "typography":{"archetype":"precisionGrotesk"},
  "audio":{"musicEnabled":true,"musicBed":"warmPulse","voiceoverEnabled":false,"voiceAutoSyncEnabled":false},
- "brandKit":{"id":"custom","accent":"#84CC16","secondary":"#FACC15","inkDark":"#111208","inkLight":"#FAFAF5","paperWarm":"#F6F4EC"},
+ "brandKit":{"id":"custom","accent":"#84CC16","secondary":"#FACC15"},
  "beats":[ ... ]}
 aspectRatio: 9:16, 4:5, 1:1, 5:4, 4:3, 16:9. fps: 24, 30, 60.
 background.family: grid, materialStock, shader, threeWorld, morphIllustration, photo, solid.
-Solid color: background.customBgColor "#RRGGBB"; beat backgroundOverride may set it too.
+Solid: background.customBgColor "#RRGGBB"; beat backgroundOverride can set it too.
+HDRI: envBounceColor exact #RRGGBB; envBounceIntensity 0..2 (default 0.6; 0 off).
+Both work on background, enabled beat backgroundOverride and model3d; layer > beat > document per field.
 
 BEATS
-Each beat: id (unique), role (hook, premise, mechanism, rule, consequence, cta),
-durationSec (1 to 30), layers, and optionally voiceoverLine, camera, transitionOut.
-- voiceoverLine: spoken words only, one sentence. No production notes.
-- Music-only film: every voiceoverLine empty and audio.voiceoverEnabled false.
-- voiceAutoSyncEnabled false: beat durations are hard caps. A narration line
-  longer than its beat is cut short. Fit each line to its beat.
+Each: unique id, role (hook, premise, mechanism, rule, consequence, cta),
+durationSec (1 to 30), layers; optional voiceoverLine, camera, transitionOut.
+- voiceoverLine: one speakable sentence; no production notes.
+- Music only: empty lines and audio.voiceoverEnabled false.
+- voiceAutoSyncEnabled false: durations are hard caps; long lines are cut.
 
 LAYERS
-Each layer: id (unique within its beat), kind, name, x and y (0-100, y goes
-down), z (front-to-back order), widthPct (0.5 to 500 for background/decoration or camera2dPath beats; ordinary <=96), heightScale (0.1 to 3),
-inSec and outSec (beat-local seconds; outSec is exclusive), and groupId for
-related parts. Kinds: text, metric, widget, shape, vector, logo, model3d, rig_anchor.
-- text: text, textRole (hero, title, subtitle, caption, monoLabel), fontSizeMu,
-  fontWeight, align, colorTone (primary, secondary, accent, custom; "custom" needs
-  customColor "#RRGGBB"). "/" is a line break.
-  *word* uses the accent colour.
-- metric: metricValue, metricLabel, countUp true. Use for hero numbers.
-- widget: widgetKind, widgetData, widgetTitle. Use CountdownTimer or OdometerStat
-  for animated numbers.
-- logo: never invent image data. Without a supplied image, name the layer
-  "LOGO SLOT — replace me" and tell the human where to add it.
-- rig_anchor: one per beat with rigId, poseId, clipId and jointAngles.
-- Layout: a container with autoLayout {mode: row|column|stack|grid} positions
-  children whose layoutParentId names it.
+Each: beat-unique id, kind, name, x/y (0-100, y down), z (front-to-back),
+widthPct (0.5 to 500 for backgrounds/decoration or camera2dPath; ordinary <=96),
+heightScale (0.1 to 3), inSec/outSec (beat-local; outSec exclusive), groupId (related parts).
+Kinds: text, metric, widget, shape, vector, logo, model3d, rig_anchor.
+- text: text, textRole (hero, title, subtitle, caption, monoLabel), fontSizeMu, fontWeight, align,
+  colorTone (primary, secondary, accent, custom; custom needs customColor "#RRGGBB").
+  "/" breaks lines; *word* uses accent. lineHeight 0.7..2.4: exact em (beats
+  lineHeightOverride/heightScale); omit for legacy archetype leading (1.25 Stage/Canvas floor).
+- metric: metricValue, metricLabel, countUp true for hero numbers.
+- widget: widgetKind, widgetData, widgetTitle; CountdownTimer/OdometerStat animate numbers.
+- logo: never invent data; without an image, name it "LOGO SLOT — replace me".
+- shapeKind particleBurst: particleConfig colors (1..8 exact #RRGGBB), sizeScale 0.5..3
+  (default 1); omit colors for preset palette. Confetti: crisp rectangles; sparkRing: ticks.
+  Stage/Export share seeded positions.
+- rig_anchor: one per beat; rigId, poseId, clipId, jointAngles.
+- autoLayout {mode: row|column|stack|grid}; children use layoutParentId.
 
 3D (kind model3d, with assembly3d)
-- Scene3D with scene: forest.dawn, city.night, desert.noon, alpine.dusk,
-  ocean.calm, space.nebula. Scene params go in params.
-- Primitive3D: primitiveShape (roundedCube, sphere, cylinder, coin, torus, torusKnot,
-  capsule, plane, phone). Up to six decals.
-- deform3d (plane and Extrude3D): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3),
-  anchor (bottom, top, left, right). The anchored edge stays still; other shapes ignore it.
+- Scene3D with scene: forest.dawn, city.night, desert.noon, alpine.dusk, ocean.calm, space.nebula. Scene params go in params.
+- Primitive3D: primitiveShape (roundedCube, sphere, cylinder, coin, torus, torusKnot, capsule, plane, phone). Up to six decals.
+- deform3d (plane and Extrude3D): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3);
+  anchor (bottom, top, left, right); anchored edge stays still; other shapes ignore it.
 - VoxelSwarm3D: 1 to 300 particles (standard tier).
-- Extrude3D (closed SVG path), Sheet3D (subdivided vector sheet), Lathe3D, Tube3D,
-  CSG3D (one boolean of fixed shapes), Group3D (Pivot3D hinges, radialArray, surfaceMap UVs, deformSpace: "parent").
-- thingDefinitions + thingInstance: compact declarative 3D objects with symmetry & colorSlots.
+- Extrude3D (closed SVG), Sheet3D (subdivided vector), Lathe3D, Tube3D,
+  CSG3D (one fixed-shape boolean), Group3D (Pivot3D hinges, radialArray, surfaceMap UVs, deformSpace: "parent").
+- thingDefinitions + thingInstance: symmetry/colorSlots.
 - background.floorMode: "auto" | "none" | "shadowCatcher" | "reflectiveStudio".
-- CustomGlb: only a real GLB the human uploaded. Never invent model bytes.
-- Lathe3D/Tube3D/Extrude3D/CSG3D layers centre and scale to fit alone, unless layers with the
-  same `frameId` share one centre and scale.
-- material3d foliageSSS: backlit leaves and petals (an approximation, not subsurface scattering).
-- Retired and rejected: beveled 3D text, legacy foreground catalog, 3D widget
-  lookalikes, generic duplicators.
-- You cannot preview 3D while authoring; verify it in the render.
+- renderPlane above2d: shadow "elevated" or {x/y -60..60, blur 0..120, color #RRGGBB|"accent",
+  opacity 0..1}; soft, alpha-derived below artwork in Stage/Export (not castShadow3d).
+- CustomGlb: only real uploaded GLB; never invent model bytes.
+- Lathe3D/Tube3D/Extrude3D/CSG3D fit alone unless layers with the same `frameId` share one centre and scale.
+- material3d foliageSSS: backlit leaves/petals (not subsurface scattering).
+- Retired: beveled 3D text, legacy foreground catalog, 3D widget lookalikes, generic duplicators.
+- No 3D authoring preview; verify in the render.
 
-CAMERA (one camera per beat)
-camera.move: static, pushIn, pullOut, panLeft, panRight, tiltUp, tiltDown,
-orbitLeft, orbitRight, handheld, dollyZoom. camera.moveAmount 0 to 1.
+CAMERA (one per beat)
+camera.move: static, pushIn, pullOut, panLeft, panRight, tiltUp, tiltDown, orbitLeft, orbitRight, handheld, dollyZoom. camera.moveAmount 0 to 1.
 background.lightingRig: softboxCyclorama (default), macroKeyLight, neonEdge, flatCatalog.
 
 SAFE AREA
-Keep reading text inside x 10-90 and y 14-78. Keep backgrounds and decoration
-inside the stage; role-marked art may bleed (e.g. width 130).
+Keep reading text inside x 10-90 and y 14-78. Backgrounds/decoration stay in stage;
+role-marked art may bleed (e.g. width 130).
 
 DESIGN RULES
-1. 6 to 16 beats for a 30-60 s film. One idea and one hero per beat.
-2. One camera move per beat. Vary the moves; never repeat one 3 beats in a row.
-3. Vary entrances. Stagger in reading order. Hero numbers count up.
-4. Cards and pills: a grouped background plus a centred label; the label z is higher.
-5. Entrances do not hide layers. Use non-overlapping inSec/outSec windows for
-   rotating labels.
-6. Never space-pad columns. Use separate aligned text layers.
-7. Reuse 2 to 3 brand colours. Check contrast against the real surface.
-8. heightScale is not a width-to-height ratio. Judge it from the rendered frame.
+1. 6 to 16 beats for 30-60 s; one idea and hero per beat.
+2. One camera move per beat; never repeat one 3 beats in a row.
+3. Vary entrances (e.g. wordStagger); stagger reading order; count heroes.
+4. Cards/pills: grouped background; centred label at higher z.
+5. Entrances never hide layers; non-overlapping inSec/outSec for rotating labels.
+6. No space-padded columns; use aligned text layers.
+7. Reuse 2 to 3 brand colours; check real-surface contrast.
+8. heightScale is not a width-to-height ratio; judge renders.
 
 SELF-CHECK BEFORE RETURNING
-[ ] One valid JSON object; unique beat ids and per-beat layer ids; valid enums.
-[ ] Narration is speakable, or empty with voiceover disabled; lines fit beats.
-[ ] Camera moves vary; hero numbers count; groups are centred; text is in the safe area.
-[ ] 3D stays within the modes above; no retired assemblies or invented model data.
-END OF CORE GUIDE · Guide version: v0.11.11 · Missing this line = stale copy, re-fetch.
+[ ] One JSON object; unique beat ids and per-beat layer ids; valid enums.
+[ ] Narration speakable or empty with voiceover disabled; lines fit beats.
+[ ] Vary camera; count heroes; centre groups; text in safe area.
+[ ] 3D uses valid modes only; no retired assemblies or invented data.
+END OF CORE GUIDE · Guide version: v0.11.12 · Missing this line = stale copy, re-fetch.

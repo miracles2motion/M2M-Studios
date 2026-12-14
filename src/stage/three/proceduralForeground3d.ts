@@ -600,7 +600,7 @@ export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d'
 
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): string {
   return JSON.stringify([frame ?? null,
-    layer.assembly3d, layer.primitiveShape, layer.knotP, layer.knotQ, layer.envPreset, layer.envIntensity, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
+    layer.assembly3d, layer.primitiveShape, layer.knotP, layer.knotQ, layer.envPreset, layer.envIntensity, layer.envBounceColor, layer.envBounceIntensity, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.tipFade, layer.faceDecals,
     layer.particleCount, layer.particleShape3d, layer.particleSize, layer.particlePalette, layer.swarmFormation,
     layer.swarmTargetShape, layer.swarmSource, layer.pointSamplingMode, layer.pointOpacity, layer.pointFresnelBoost, layer.edgeEmphasis, layer.earthSilhouetteDots, layer.colorGradient, layer.depthFade, layer.backfaceOpacity, layer.vectorSeed,

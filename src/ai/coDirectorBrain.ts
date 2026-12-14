@@ -205,7 +205,7 @@ const COMMON_LAYER_KEYS = new Set([
 ]);
 
 const KIND_LAYER_KEYS: Record<string, Set<string>> = {
-  text: new Set(['text', 'textRole', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'cursorStyle', 'cursorColor', 'textPathData', 'textPathStart', 'textPathTracking', 'textPathAlign', 'textPathFlip', 'kerningMode', 'kerningPairs', 'textMaskMode', 'textMaskPaint', 'fontFamilyOverride', 'lineHeightOverride', 'fontStyleOverride', 'textCaseOverride', 'fontAxisWeight', 'fontAxisWidth', 'fontAxisSlant', 'textRangeAnimator', 'letterSpacingEm', 'rollStyle']),
+  text: new Set(['text', 'textRole', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'cursorStyle', 'cursorColor', 'textPathData', 'textPathStart', 'textPathTracking', 'textPathAlign', 'textPathFlip', 'kerningMode', 'kerningPairs', 'textMaskMode', 'textMaskPaint', 'fontFamilyOverride', 'lineHeight', 'lineHeightOverride', 'fontStyleOverride', 'textCaseOverride', 'fontAxisWeight', 'fontAxisWidth', 'fontAxisSlant', 'textRangeAnimator', 'letterSpacingEm', 'rollStyle']),
   metric: new Set(['metricValue', 'metricLabel', 'countUp', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'rollStyle', 'fontFamilyOverride', 'lineHeightOverride', 'fontStyleOverride', 'textCaseOverride', 'fontAxisWeight', 'fontAxisWidth', 'fontAxisSlant', 'letterSpacingEm', 'textRangeAnimator']),
   widget: new Set(['widgetKind', 'widgetTitle', 'widgetData', 'widgetCornerRadius', 'widgetPadding', 'widgetBgColor', 'widgetBorderOpacity', 'widgetAreaFill', 'widgetArcSpanDeg', 'colorTone', 'customColor']),
   shape: new Set(['shapeKind', 'fillMode', 'colorTone', 'customColor', 'particleConfig']),
@@ -231,7 +231,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   model3d: new Set([
     'assembly3d', 'thingInstance', 'partTemplates3d', 'parts3d', 'shaderPreset', 'customVertexShader', 'customFragmentShader',
     'shaderIntensity', 'shaderSpeed', 'scene', 'asset', 'params', 'material3d', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'spinSpeed', 'castShadow3d', 'explode3d', 'exposure3d', 'keyLightIntensity3d', 'shadowSoftness3d',
-    'glbDataUrl', 'primitiveShape', 'knotP', 'knotQ', 'primitiveColor', 'bevelRadius', 'emissiveColor', 'emissiveIntensity', 'transmission', 'renderPlane', 'envPreset', 'envIntensity',
+    'glbDataUrl', 'primitiveShape', 'knotP', 'knotQ', 'primitiveColor', 'bevelRadius', 'emissiveColor', 'emissiveIntensity', 'transmission', 'renderPlane', 'envPreset', 'envIntensity', 'envBounceColor', 'envBounceIntensity',
     'tipFade', 'alphaMaskSvgPath', 'surfaceRelief', 'surfaceGradient', 'surfaceMap', 'pbr', 'deform3d', 'faceDecals',
     'swarmFormation', 'particleCount', 'particleTier', 'particleShape3d', 'particleSize', 'particlePalette', 'swarmSource',
     'pointSamplingMode', 'pointOpacity', 'pointFresnelBoost', 'edgeEmphasis', 'earthSilhouetteDots', 'colorGradient', 'depthFade', 'vectorSeed',

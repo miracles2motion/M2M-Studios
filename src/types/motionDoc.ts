@@ -1,6 +1,7 @@
 import { z } from 'zod/v3';
 import { isSafeVectorColor, vectorPathError, geometryPathError } from '../vector/pathValidation';
 import { estimateLayoutHeightPct, layoutItemsInBox, type LayoutOptions } from './layoutContainers';
+import type { TextBoxTypography } from './layerBoxModel';
 import { expandComponentInstances } from './componentInstances';
 import { layerAllowsWideBounds, LAYER_CONTENT_WIDTH_MAX, LAYER_WIDE_WIDTH_MAX, motionChannelValueIssue } from './layerBounds';
 
@@ -590,6 +591,8 @@ export const beatBackgroundOverrideSchema = z.preprocess(normalizeSolidGroundInp
   customBgColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   envPreset: envPresetSchema.optional(),
   envIntensity: z.number().min(0).max(2).optional(),
+  envBounceColor: hexColorSchema.optional(),
+  envBounceIntensity: z.number().min(0).max(2).optional(),
 }));
 export type BeatBackgroundOverride = z.infer<typeof beatBackgroundOverrideSchema>;
 
@@ -1348,6 +1351,7 @@ export const stageLayerSchema = z.object({
   // Kind === 'text'
   text: z.string().max(360).optional(),
   textRole: textRoleSchema.optional(),
+  lineHeight: z.number().min(0.7).max(2.4).optional(),
   align: z.enum(['left', 'center', 'right']).default('left'),
   fontSizeMu: z.number().min(1.4).max(18).default(5.4),
   fontWeight: z.number().min(300).max(900).default(700),
@@ -1563,6 +1567,8 @@ export const stageLayerSchema = z.object({
   knotQ: z.number().int().min(1).max(12).default(3),
   envPreset: envPresetSchema.optional(),
   envIntensity: z.number().min(0).max(2).optional(),
+  envBounceColor: hexColorSchema.optional(),
+  envBounceIntensity: z.number().min(0).max(2).optional(),
   primitiveColor: hexColorSchema.default(DEFAULT_PRIMITIVE_3D_COLOR),
   bevelRadius: z.number().min(0).max(0.6).default(0.14),
   emissiveColor: hexColorSchema.default('#000000'),
@@ -1639,6 +1645,8 @@ export const stageLayerSchema = z.object({
     spread: z.number().min(0.2).max(2.5).default(1),
     triggerAtPct: z.number().min(0).max(1).default(0.08),
     gravity: z.number().min(-1).max(1).default(0.25),
+    colors: z.array(hexColorSchema).min(1).max(8).optional(),
+    sizeScale: z.number().min(0.5).max(3).default(1),
   }).optional(),
   blendMode: layerBlendModeSchema.default('normal'),
   /* Phase 6 (C2a): optional track matte + matte-source visibility. Absent =
@@ -2200,6 +2208,8 @@ export const motionDocSchema = z.object({
       reflectionEnv: z.enum(['studio', 'city', 'sunset', 'neon', 'none']).optional(),
       envPreset: envPresetSchema.optional(),
       envIntensity: z.number().min(0).max(2).optional(),
+      envBounceColor: hexColorSchema.optional(),
+      envBounceIntensity: z.number().min(0).max(2).optional(),
       flatSilhouetteMode: z.boolean().default(false),
       silhouetteFlashAtPct: z.number().min(0).max(1).default(0),
     }))
@@ -2680,13 +2690,14 @@ export function resolveAutoLayoutDoc(doc: MotionDoc): MotionDoc {
   const aspect = resolvePixelDimensions(doc.format.aspectRatio, '1080p');
   return {
     ...doc,
-    beats: doc.beats.map((beat) => ({ ...beat, layers: resolveBeatAutoLayout(beat.layers, aspect) })),
+    beats: doc.beats.map((beat) => ({ ...beat, layers: resolveBeatAutoLayout(beat.layers, aspect, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }) })),
   };
 }
 
 function resolveBeatAutoLayout(
   layers: StageLayer[],
-  aspect: { width: number; height: number }
+  aspect: { width: number; height: number },
+  typography?: TextBoxTypography
 ): StageLayer[] {
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   const depthOf = (layer: StageLayer): number => {
@@ -2713,11 +2724,11 @@ function resolveBeatAutoLayout(
       x: current.x,
       y: current.y,
       widthPct: current.widthPct,
-      heightPct: estimateLayoutHeightPct(current, aspect),
+      heightPct: estimateLayoutHeightPct(current, aspect, typography),
     };
     const items = children.map((child) => {
       const live = out.get(child.id) as StageLayer;
-      return { id: child.id, widthPct: live.widthPct, heightPct: estimateLayoutHeightPct(live, aspect) };
+      return { id: child.id, widthPct: live.widthPct, heightPct: estimateLayoutHeightPct(live, aspect, typography) };
     });
     const { placements, shrunk, computedBox } = layoutItemsInBox(box, current.autoLayout as LayoutOptions, items);
     const nextContainerW = computedBox ? Math.max(0.5, roundLayout(computedBox.widthPct)) : current.widthPct;
@@ -2737,7 +2748,7 @@ function resolveBeatAutoLayout(
       if (!placed) continue;
       const live = out.get(child.id) as StageLayer;
       // Never write a width below the schema minimum (0.5): an out-of-range layout must not reach the document.
-      const prevH = Math.max(0.5, estimateLayoutHeightPct(live, aspect));
+      const prevH = Math.max(0.5, estimateLayoutHeightPct(live, aspect, typography));
       const nextHeightScale =
         placed.heightPct > 0 && Math.abs(placed.heightPct - prevH) > 0.25
           ? Math.max(0.1, Math.min(3.0, (live.heightScale ?? 1) * (placed.heightPct / prevH)))

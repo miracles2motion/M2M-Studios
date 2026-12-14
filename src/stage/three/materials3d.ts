@@ -13,7 +13,32 @@ import { createToonMaterial } from './toon3d';
 export type ReflectionEnvPreset = 'studio' | 'city' | 'sunset' | 'neon' | 'none' | EnvPreset;
 export type ActiveReflectionEnvPreset = Exclude<ReflectionEnvPreset, 'none'>;
 
-const cachedEnvTextures = new Map<ActiveReflectionEnvPreset, THREE.DataTexture>();
+const cachedEnvTextures = new Map<string, THREE.DataTexture>();
+
+export interface EnvBounceSettings { envBounceColor?: string; envBounceIntensity?: number }
+const HEX_BOUNCE = /^#[0-9a-f]{6}$/i;
+const clampBounce = (value: number) => Math.max(0, Math.min(2, value));
+
+/** Field-wise precedence: layer > enabled beat override > document. Intensity is resolved only after color inheritance. */
+export function resolveEnvBounce(background: EnvBounceSettings = {}, layer: EnvBounceSettings = {}): { envBounceColor?: string; envBounceIntensity: number } {
+  const rawColor = layer.envBounceColor ?? background.envBounceColor;
+  const rawIntensity = layer.envBounceIntensity ?? background.envBounceIntensity;
+  const color = typeof rawColor === 'string' && HEX_BOUNCE.test(rawColor) ? rawColor.toUpperCase() : undefined;
+  const intensity = typeof rawIntensity === 'number' && Number.isFinite(rawIntensity) ? clampBounce(rawIntensity) : 0.6;
+  return { envBounceColor: color, envBounceIntensity: intensity };
+}
+
+export function reflectionEnvKey(preset: ReflectionEnvPreset, bounce: EnvBounceSettings = {}): string {
+  const resolved = resolveEnvBounce(bounce);
+  const active = preset === 'studioSoftbox' ? 'studio' : preset;
+  return `${active}|${resolved.envBounceColor && resolved.envBounceIntensity > 0 ? `${resolved.envBounceColor}:${resolved.envBounceIntensity}` : ''}`;
+}
+
+export function layerReflectionPreset(layer: { envPreset?: EnvPreset; envIntensity?: number } & EnvBounceSettings, background: { envPreset?: EnvPreset; reflectionEnv?: ReflectionEnvPreset; envIntensity?: number } & EnvBounceSettings): ReflectionEnvPreset | undefined {
+  if (layer.envPreset !== undefined) return layer.envPreset;
+  if (layer.envIntensity !== undefined || layer.envBounceColor !== undefined || background.envPreset !== undefined || background.reflectionEnv !== undefined || background.envBounceColor !== undefined) return resolveReflectionEnv(background.envPreset, background.reflectionEnv);
+  return undefined;
+}
 
 export function resolveReflectionEnv(preset?: EnvPreset, legacy?: ReflectionEnvPreset): ReflectionEnvPreset {
   if (preset) return preset;
@@ -23,17 +48,24 @@ export function resolveReflectionEnv(preset?: EnvPreset, legacy?: ReflectionEnvP
 export function envIntensityValue(value?: number): number { return value === undefined || !Number.isFinite(value) ? 1 : Math.max(0, Math.min(2, value)); }
 
 /** Applies explicit layer/background environment without changing legacy material-specific reflection strengths. */
-export function applyEnvironmentToGroup(group: THREE.Object3D, preset?: ReflectionEnvPreset, intensity?: number): void {
-  if (preset === undefined && intensity === undefined) return;
+export function applyEnvironmentToGroup(group: THREE.Object3D, preset?: ReflectionEnvPreset, intensity?: number, bounce: EnvBounceSettings = {}): void {
   group.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
       if (!(material instanceof THREE.MeshStandardMaterial)) continue;
-      if (typeof material.userData.baseEnvIntensity !== 'number') material.userData.baseEnvIntensity = material.envMapIntensity;
-      if (preset !== undefined) material.envMap = preset === 'none' ? null : getProceduralStudioEnvMap(preset);
-      if (intensity !== undefined && (preset !== undefined || material.envMap !== null)) material.envMapIntensity = material.userData.baseEnvIntensity * envIntensityValue(intensity);
-      material.needsUpdate = true;
+      if (preset === undefined && intensity === undefined && !material.userData.m2mEnvApplied) continue;
+      if (!material.userData.m2mEnvApplied) {
+        material.userData.m2mEnvApplied = true;
+        material.userData.baseEnvIntensity = material.envMapIntensity;
+        material.userData.baseEnvMap = material.envMap;
+      }
+      const nextMap = preset === undefined ? material.userData.baseEnvMap ?? null : preset === 'none' ? null : getProceduralStudioEnvMap(preset, bounce);
+      if (material.envMap !== nextMap) { material.envMap = nextMap; material.needsUpdate = true; }
+      const nextIntensity = intensity !== undefined && (preset !== undefined || material.envMap !== null)
+        ? material.userData.baseEnvIntensity * envIntensityValue(intensity)
+        : material.userData.baseEnvIntensity;
+      if (material.envMapIntensity !== nextIntensity) material.envMapIntensity = nextIntensity;
     }
   });
 }
@@ -86,15 +118,19 @@ function createMicroTexture(kind: 'clay' | 'metal' | 'paper'): THREE.DataTexture
  * 3D materials gleam cleanly in browser & offline MP4 export.
  */
 export function getProceduralStudioEnvMap(
-  preset: ActiveReflectionEnvPreset = 'studio'
+  preset: ActiveReflectionEnvPreset = 'studio',
+  bounce: EnvBounceSettings = {}
 ): THREE.DataTexture {
   if (preset === 'studioSoftbox') preset = 'studio';
-  const cached = cachedEnvTextures.get(preset);
+  const key = reflectionEnvKey(preset, bounce);
+  const cached = cachedEnvTextures.get(key);
   if (cached) return cached;
 
   const width = 128;
   const height = 64;
   const data = new Float32Array(width * height * 4);
+  const bounceSpec = resolveEnvBounce(bounce);
+  const bounceColor = bounceSpec.envBounceColor && bounceSpec.envBounceIntensity > 0 ? new THREE.Color(bounceSpec.envBounceColor) : null;
 
   for (let y = 0; y < height; y++) {
     const v = 1 - y / (height - 1); // 1 = zenith, 0 = floor
@@ -238,6 +274,13 @@ export function getProceduralStudioEnvMap(
         }
       }
 
+      // Soft rear/lower bounce card. HDR radiance is linear; THREE.Color converts the authored sRGB hex.
+      if (bounceColor) {
+        const card = Math.exp(-(((u - 0.53) / 0.19) ** 2) - ((v - 0.28) / 0.16) ** 2);
+        const gain = card * 4.5 * bounceSpec.envBounceIntensity;
+        r += bounceColor.r * gain; g += bounceColor.g * gain; b += bounceColor.b * gain;
+      }
+
       const idx = (y * width + x) * 4;
       data[idx] = r;
       data[idx + 1] = g;
@@ -252,7 +295,7 @@ export function getProceduralStudioEnvMap(
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
-  cachedEnvTextures.set(preset, tex);
+  cachedEnvTextures.set(key, tex);
   return tex;
 }
 
