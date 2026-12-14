@@ -23,6 +23,9 @@ export interface ClassifiedProviderError {
 const CONTEXT_OVERFLOW_PATTERNS: RegExp[] = [
   /context_length_exceeded/i,
   /context_window_exceeded/i,
+  /context[_ ]budget[_ ]exceeded/i,
+  /context exceeds/i,
+  /exceeds.*model budget/i,
   /maximum context length/i,
   /model'?s maximum context/i,
   /prompt is too long/i,
@@ -53,6 +56,8 @@ const CONTEXT_OVERFLOW_PATTERNS: RegExp[] = [
 // Hard billing / quota exhaustion patterns (non-retryable).
 const QUOTA_EXHAUSTED_PATTERNS: RegExp[] = [
   /insufficient_quota/i,
+  /provider_quota_exhausted/i,
+  /quota_exhausted/i,
   /exceeded your current quota/i,
   /credit balance is too low/i,
   /insufficient[_\s]+credits?/i,
@@ -77,6 +82,7 @@ const RATE_LIMIT_PATTERNS: RegExp[] = [
   /tokens per minute/i,
   /throttlingexception/i,
   /overloaded_error/i,
+  /overload(?:ed)?/i,
   /temporarily overloaded/i,
   /capacity exceeded/i,
   /server is overloaded/i,
@@ -85,11 +91,13 @@ const RATE_LIMIT_PATTERNS: RegExp[] = [
 // Auth / invalid key patterns.
 const AUTH_ERROR_PATTERNS: RegExp[] = [
   /invalid_api_key/i,
+  /key_rejected/i,
   /authentication_error/i,
   /api key not valid/i,
   /incorrect api key/i,
   /unauthorized/i,
   /permission_denied/i,
+  /forbidden/i,
   /invalid x-api-key/i,
 ];
 
@@ -104,6 +112,7 @@ const MODEL_NOT_FOUND_PATTERNS: RegExp[] = [
 // Content policy / safety block patterns.
 const CONTENT_FILTER_PATTERNS: RegExp[] = [
   /content_filter/i,
+  /content_filtered/i,
   /content_policy_violation/i,
   /safety_block/i,
   /provider_blocked/i,
@@ -159,10 +168,11 @@ export function computeRetryDelayMs(attempt: number, retryAfterMs?: number): num
 export function classifyProviderError(opts: {
   status?: number | null;
   bodyText?: string;
-  code?: string;
+  code?: string | number;
   retryAfterHeader?: string | null;
 }): ClassifiedProviderError {
-  const status = opts.status ?? null;
+  const wireCode = Number(String(opts.code ?? '').trim());
+  const status = opts.status && opts.status >= 400 ? opts.status : Number.isInteger(wireCode) && wireCode >= 400 && wireCode <= 599 ? wireCode : opts.status ?? null;
   const combined = `${opts.code ?? ''} ${opts.bodyText ?? ''}`.trim();
   const retryAfterMs = parseRetryAfterMs(opts.retryAfterHeader);
 
@@ -206,7 +216,7 @@ export function classifyProviderError(opts: {
   }
 
   // 4. Retryable rate limit / transient overload
-  if (status === 429 || status === 529 || matchesAny(combined, RATE_LIMIT_PATTERNS)) {
+  if (status === 429 || status === 529 || (!(typeof status === 'number' && status >= 500) && (matchesAny(combined, RATE_LIMIT_PATTERNS) || /\bprovider_rate_limited\b/i.test(combined)))) {
     return {
       fault: 'provider_rate_limited',
       retryable: true,
@@ -221,7 +231,7 @@ export function classifyProviderError(opts: {
   }
 
   // 5. Upstream 5xx transient server failure
-  if (typeof status === 'number' && status >= 500) {
+  if ((typeof status === 'number' && status >= 500) || /high demand|temporarily unavailable|service[_ ]unavailable|try again later|provider_upstream_5xx|\bUNAVAILABLE\b/i.test(combined)) {
     return {
       fault: 'provider_upstream_5xx',
       retryable: true,
@@ -229,7 +239,7 @@ export function classifyProviderError(opts: {
       isQuotaExhausted: false,
       isRateLimited: false,
       retryAfterMs,
-      userMessage: `Provider upstream error (HTTP ${status}). This is usually temporary — retry shortly.`,
+      userMessage: typeof status === 'number' && status >= 500 ? `Provider upstream error (HTTP ${status}). This is usually temporary — retry shortly.` : 'The provider is temporarily unavailable. This is usually temporary — retry shortly.',
     };
   }
 
@@ -258,9 +268,10 @@ export function classifyProviderError(opts: {
     };
   }
 
+  const transientConnection = /\b(?:incomplete_stream|provider_stream_error|provider_connection_error|first_progress_timeout|idle_timeout)\b/i.test(combined);
   return {
     fault: 'request_error',
-    retryable: false,
+    retryable: transientConnection,
     isContextOverflow: false,
     isQuotaExhausted: false,
     isRateLimited: false,

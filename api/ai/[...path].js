@@ -106,7 +106,7 @@ function classifyFault(status, detailText = '') {
   const detail = String(detailText || '');
   if (
     status === 413 ||
-    /context_length_exceeded|context_window_exceeded|maximum context length|prompt is too long|prompt_too_long|input is too long|input_too_long|exceeds the maximum number of tokens|exceeds the context window|context window.*(?:exceeded|limit|too large|full|maximum)|too many tokens|max_tokens_exceeded|max_prompt_tokens|token limit.*(?:exceeded|reached|maximum)|request_too_large|payload too large|reduce the length of the messages|resource_exhausted.*(?:token|context|prompt|input|length)/i.test(
+    /context_length_exceeded|context_window_exceeded|context_budget_exceeded|context exceeds|exceeds.*model budget|maximum context length|prompt is too long|prompt_too_long|input is too long|input_too_long|exceeds the maximum number of tokens|exceeds the context window|context window.*(?:exceeded|limit|too large|full|maximum)|too many tokens|max_tokens_exceeded|max_prompt_tokens|token limit.*(?:exceeded|reached|maximum)|request_too_large|payload too large|reduce the length of the messages|resource_exhausted.*(?:token|context|prompt|input|length)/i.test(
       detail
     )
   ) {
@@ -114,21 +114,23 @@ function classifyFault(status, detailText = '') {
   }
   if (
     status === 402 ||
-    /insufficient_quota|exceeded your current quota|credit balance is too low|insufficient[_\s]+credits?|out of credits|insufficient[_\s]+balance|insufficient[_\s]+funds|billing[_\s]+hard[_\s]+limit|payment required/i.test(
+    /insufficient_quota|provider_quota_exhausted|quota_exhausted|exceeded your current quota|credit balance is too low|insufficient[_\s]+credits?|out of credits|insufficient[_\s]+balance|insufficient[_\s]+funds|billing[_\s]+hard[_\s]+limit|payment required/i.test(
       detail
     )
   ) {
     return 'provider_quota_exhausted';
   }
-  if (status === 401 || status === 403) return 'key_rejected';
+  if (status === 401 || status === 403 || /invalid_api_key|key_rejected|authentication_error|api key not valid|incorrect api key|permission_denied|invalid x-api-key/i.test(detail)) return 'key_rejected';
   if (
     status === 429 ||
     status === 529 ||
-    /rate_limit_exceeded|too many requests|overloaded_error/i.test(detail)
+    (status < 500 && /rate_limit_exceeded|too many requests|overloaded_error|temporarily overloaded|capacity exceeded/i.test(detail))
   ) {
     return 'provider_rate_limited';
   }
-  if (status >= 500) return 'provider_upstream_5xx';
+  if (status >= 500 || /high demand|temporarily unavailable|service[_ ]unavailable|try again later|\bUNAVAILABLE\b/i.test(detail)) return 'provider_upstream_5xx';
+  if (status === 404 || /model_not_found|model.*does not exist|unknown model/i.test(detail)) return 'model_not_found';
+  if (/content_filter|content_filtered|content_policy_violation|safety_block|provider_blocked|blocked by safety/i.test(detail)) return 'content_filtered';
   return 'request_error';
 }
 
@@ -154,6 +156,20 @@ function splitDataUrl(dataUrl) {
 
 function writeSseEvent(res, obj) {
   res.write(`data: ${JSON.stringify(obj)}\n\n`);
+}
+
+function openAiContentParts(content) {
+  if (typeof content === 'string') return { text: content, reasoning: '' };
+  if (!Array.isArray(content)) return { text: '', reasoning: '' };
+  let text = ''; let reasoning = '';
+  for (const part of content) {
+    if (typeof part === 'string') { text += part; continue; }
+    if (!part || typeof part !== 'object') continue;
+    const value = typeof part.text === 'string' ? part.text : typeof part.text?.value === 'string' ? part.text.value : typeof part.content === 'string' ? part.content : '';
+    if (part.type === 'reasoning' || part.type === 'thinking') reasoning += value;
+    else if (part.type === 'text' || part.type === 'output_text' || part.type === 'input_text' || (!part.type && value)) text += value;
+  }
+  return { text, reasoning };
 }
 
 async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal, upstreamParams) {
@@ -183,7 +199,7 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal, upst
   res.flushHeaders?.();
   const heartbeat = setInterval(() => { if (!res.destroyed && !res.writableEnded) writeSseEvent(res, { type: 'heartbeat' }); }, 10000);
 
-  const processLine = (rawLine) => {
+  const processLine = (rawLine, eventName = '') => {
     const line = rawLine.trim();
     if (!line.startsWith('data:')) return;
     const payload = line.slice(5).trim();
@@ -196,7 +212,7 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal, upst
     } catch {
       return;
     }
-    if (parsed.error) { failed = true; writeSseEvent(res, { type: 'error', code: parsed.error.code || parsed.error.type || 'provider_stream_error', message: parsed.error.message || 'Provider stream error' }); return; }
+    if (parsed.error || eventName === 'error') { failed = true; writeSseEvent(res, { type: 'error', code: parsed.error?.code ?? parsed.error?.type ?? parsed.code ?? parsed.type ?? 'provider_stream_error', message: parsed.error?.message ?? parsed.message ?? 'Provider stream error' }); return; }
 
     if (dialect === 'anthropic') {
       if (parsed.type === 'message_start' && parsed.message?.usage) {
@@ -219,10 +235,11 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal, upst
       } else if (parsed.type === 'message_stop') {
         completed = true;
       } else if (parsed.type === 'error') {
+        failed = true;
         writeSseEvent(res, {
           type: 'error',
-          code: parsed.error?.type || 'anthropic_stream_error',
-          message: parsed.error?.message || 'Anthropic stream error',
+          code: parsed.error?.type ?? parsed.error?.code ?? parsed.code ?? 'anthropic_stream_error',
+          message: parsed.error?.message ?? parsed.message ?? 'Anthropic stream error',
         });
       }
       return;
@@ -269,12 +286,14 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal, upst
       if (typeof reasoning === 'string' && reasoning.length > 0) {
         writeSseEvent(res, { type: 'reasoning', chars: reasoning.length });
       }
-      if (typeof choice.delta.content === 'string' && choice.delta.content.length > 0) {
-        writeSseEvent(res, { type: 'delta', text: choice.delta.content });
-      }
-    } else if (typeof choice?.message?.content === 'string' && choice.message.content.length > 0) {
-      // Fallback if an OpenAI-compatible server returned a single non-delta JSON object
-      writeSseEvent(res, { type: 'delta', text: choice.message.content });
+      const content = openAiContentParts(choice.delta.content);
+      if (content.text) writeSseEvent(res, { type: 'delta', text: content.text });
+      if (content.reasoning) writeSseEvent(res, { type: 'reasoning', chars: content.reasoning.length });
+    } else if (choice?.message?.content) {
+      // Some OpenAI-compatible providers return a single message or content-part arrays.
+      const content = openAiContentParts(choice.message.content);
+      if (content.text) writeSseEvent(res, { type: 'delta', text: content.text });
+      if (content.reasoning) writeSseEvent(res, { type: 'reasoning', chars: content.reasoning.length });
     }
   };
 
@@ -286,13 +305,17 @@ async function pipeNormalizedProviderSse(upstreamRes, res, dialect, signal, upst
       const blocks = buffer.split(/\r?\n\r?\n/);
       buffer = blocks.pop() ?? '';
       for (const block of blocks) {
-        const data = block.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
-        if (data) processLine(`data: ${data}`);
+        const lines = block.split(/\r?\n/);
+        const eventName = lines.find((line) => line.startsWith('event:'))?.slice(6).trim() ?? '';
+        const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
+        if (data) processLine(`data: ${data}`, eventName);
       }
     }
     if (buffer.trim()) {
-      const data = buffer.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
-      if (data) processLine(`data: ${data}`);
+      const lines = buffer.split(/\r?\n/);
+      const eventName = lines.find((line) => line.startsWith('event:'))?.slice(6).trim() ?? '';
+      const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
+      if (data) processLine(`data: ${data}`, eventName);
     }
     if (
       promptTokens !== undefined ||

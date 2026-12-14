@@ -41,7 +41,7 @@ function baseValue(layer: StageLayer, channel: MotionChannel): number {
     case 'morphProgress': return layer.pathMorph?.progress ?? 0;
     case 'rot3dX': return layer.rot3dX ?? 0;
     case 'rot3dY': return layer.rot3dY ?? 0;
-    case 'zDepth': return layer.z ?? 0;
+    case 'zDepth': return layer.zDepth || layer.z || 0; // 0 is the schema default; legacy z remains the depth fallback.
     case 'perspectivePx': return layer.perspectivePx ?? 960;
     case 'formationProgress': return layer.formationProgress ?? 0;
     case 'letterSpacingEm': return layer.letterSpacingEm ?? 0;

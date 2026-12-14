@@ -2,7 +2,7 @@ import { z } from 'zod/v3';
 import { isSafeVectorColor, vectorPathError, geometryPathError } from '../vector/pathValidation';
 import { estimateLayoutHeightPct, layoutItemsInBox, type LayoutOptions } from './layoutContainers';
 import { expandComponentInstances } from './componentInstances';
-import { layerAllowsWideBounds, LAYER_CONTENT_WIDTH_MAX, LAYER_WIDE_WIDTH_MAX } from './layerBounds';
+import { layerAllowsWideBounds, LAYER_CONTENT_WIDTH_MAX, LAYER_WIDE_WIDTH_MAX, motionChannelValueIssue } from './layerBounds';
 
 /* ==========================================================================
    1. Aspect Ratios, Resolutions & Frame Rates (Even-Pixel H.264 Matrix)
@@ -827,6 +827,9 @@ export const motionKeyframeSchema = z.object({
   easing: motionEasingSchema.default('easeInOut'),
   bezier: easingBezierSchema.optional(),
   spring: springSpecSchema.optional(),
+}).superRefine((key, ctx) => {
+  const issue = motionChannelValueIssue(key.channel, key.value);
+  if (issue) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['value'], message: issue });
 });
 export type MotionKeyframe = z.infer<typeof motionKeyframeSchema>;
 
@@ -1969,6 +1972,10 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
     if (!wideOk && (layer.x < -30 || layer.x > 130 || layer.y < -30 || layer.y > 130 || layer.widthPct > LAYER_CONTENT_WIDTH_MAX)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id], message: `Layer ${layer.id} exceeds legacy stage bounds; mark it background/decoration or use a camera2dPath beat for unbounded world placement.` });
     }
+    layer.motionKeyframes.forEach((key, index) => {
+      const issue = motionChannelValueIssue(key.channel, key.value, layer, beat);
+      if (issue) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'motionKeyframes', index, 'value'], message: issue });
+    });
   }
   for (const layer of beat.layers) {
     if (layer.parentLayerId !== undefined) {
@@ -2110,6 +2117,17 @@ export const watermarkSchema = z.object({
 });
 export type WatermarkSpec = z.infer<typeof watermarkSchema>;
 
+export const globalLayerMetadataSchema = z.object({
+  beatRange: z.tuple([z.number().int().min(1).max(999), z.number().int().min(1).max(999)]).refine(([start, end]) => start <= end, 'The starting beat must not exceed the ending beat.').optional(),
+  placement: z.enum(['belowBeat', 'aboveBeat']).default('aboveBeat'),
+});
+export const globalLayerSchema = stageLayerSchema.extend(globalLayerMetadataSchema.shape).superRefine((layer, ctx) => {
+  layer.motionKeyframes.forEach((key, index) => {
+    const issue = motionChannelValueIssue(key.channel, key.value, layer);
+    if (issue) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['motionKeyframes', index, 'value'], message: issue });
+  });
+});
+
 export const motionDocSchema = z.object({
   constraints: z.object({ durationSec: z.number().positive(), toleranceSec: z.number().min(0).max(5).default(0.5) }).optional(),
   title: z.string().min(1).max(90).default('Untitled Motion Film'),
@@ -2241,12 +2259,7 @@ export const motionDocSchema = z.object({
   // Persistent overlays rendered above/below every beat in `beatRange` (1-based, inclusive).
   // Text may use {{beat.index}}, {{beat.total}} and {{beat.sectionLabel}} tokens.
   globalLayers: z
-    .array(
-      stageLayerSchema.extend({
-        beatRange: z.tuple([z.number().int().min(1).max(999), z.number().int().min(1).max(999)]).optional(),
-        placement: z.enum(['belowBeat', 'aboveBeat']).default('aboveBeat'),
-      })
-    )
+    .array(globalLayerSchema)
     .max(16)
     .refine((items) => new Set(items.map((item) => item.id)).size === items.length, 'Global layer IDs must be unique.')
     .default([]),

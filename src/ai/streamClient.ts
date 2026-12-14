@@ -63,6 +63,20 @@ export interface StreamOpenUIOutcome {
   error?: { code: string; message: string; upstreamBody?: string };
 }
 
+function openAiContentParts(content: unknown): { text: string; reasoning: string } {
+  if (typeof content === 'string') return { text: content, reasoning: '' };
+  if (!Array.isArray(content)) return { text: '', reasoning: '' };
+  let text = ''; let reasoning = '';
+  for (const part of content) {
+    if (typeof part === 'string') { text += part; continue; }
+    if (!part || typeof part !== 'object') continue;
+    const value = typeof part.text === 'string' ? part.text : typeof part.text?.value === 'string' ? part.text.value : typeof part.content === 'string' ? part.content : '';
+    if (part.type === 'reasoning' || part.type === 'thinking') reasoning += value;
+    else if (part.type === 'text' || part.type === 'output_text' || part.type === 'input_text' || (!part.type && value)) text += value;
+  }
+  return { text, reasoning };
+}
+
 export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<StreamOpenUIOutcome> {
   const started = performance.now();
   const requestId = crypto.randomUUID();
@@ -140,6 +154,20 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     if (item.type === 'delta') append(item.text);
     if (item.type === 'reasoning' && typeof item.chars === 'number') reasoning(item.chars);
     if (item.type === 'done') { completed = item.completed !== false; finishReason = item.finishReason ?? finishReason; if (item.proxyDebug && typeof item.proxyDebug === 'object') proxyDebug = item.proxyDebug as Record<string, unknown>; }
+    if (item.type === 'content_block_delta') {
+      if (item.delta?.type === 'text_delta') append(item.delta.text);
+      if (item.delta?.type === 'input_json_delta') append(item.delta.partial_json);
+      if (item.delta?.type === 'thinking_delta' && typeof item.delta.thinking === 'string') reasoning(item.delta.thinking.length);
+    }
+    if (item.type === 'message_start' && item.message?.usage) {
+      promptTokens = item.message.usage.input_tokens ?? promptTokens;
+      cachedPromptTokens = item.message.usage.cache_read_input_tokens ?? cachedPromptTokens;
+    }
+    if (item.type === 'message_delta') {
+      completionTokens = item.usage?.output_tokens ?? completionTokens;
+      if (item.delta?.stop_reason) finishReason = item.delta.stop_reason;
+    }
+    if (item.type === 'message_stop') completed = true;
     if (item.type === 'usage') {
       promptTokens = item.promptTokens ?? promptTokens;
       completionTokens = item.completionTokens ?? completionTokens;
@@ -147,9 +175,9 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       if (item.proxyDebug && typeof item.proxyDebug === 'object') proxyDebug = item.proxyDebug as Record<string, unknown>;
     }
     if (item.type === 'error' || item.error) {
-      const code = String(item.code ?? item.error?.code ?? item.error?.type ?? 'provider_stream_error');
-      const message = String(item.message ?? item.error?.message ?? 'The provider returned a stream error.');
-      const classified = classifyProviderError({ status: httpStatus, code, bodyText: message });
+      const code = String(item.code ?? item.error?.code ?? item.error?.type ?? (typeof item.error === 'string' ? item.error : 'provider_stream_error'));
+      const message = String(item.message ?? item.error?.message ?? (typeof item.error === 'string' ? item.error : 'The provider returned a stream error.'));
+      const classified = classifyProviderError({ status: typeof item.status === 'number' ? item.status : typeof item.error?.status === 'number' ? item.error.status : httpStatus, code, bodyText: message });
       retryable = classified.retryable;
       isContextOverflow = classified.isContextOverflow;
       retryAfterMs = classified.retryAfterMs;
@@ -159,10 +187,12 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     const choice = item.choices?.[0];
     if (choice?.delta?.reasoning_content) reasoning(String(choice.delta.reasoning_content).length);
     if (choice?.delta?.reasoning) reasoning(String(choice.delta.reasoning).length);
-    append(choice?.delta?.content);
-    const content = choice?.message?.content;
-    if (typeof content === 'string') append(content);
-    else if (Array.isArray(content)) for (const part of content) if (part.type === 'text') append(part.text);
+    const deltaContent = openAiContentParts(choice?.delta?.content);
+    if (deltaContent.reasoning) reasoning(deltaContent.reasoning.length);
+    append(deltaContent.text);
+    const content = openAiContentParts(choice?.message?.content);
+    if (content.reasoning) reasoning(content.reasoning.length);
+    append(content.text);
     if (choice?.finish_reason) { completed = true; finishReason = choice.finish_reason; }
     if (item.usage) {
       promptTokens = item.usage.prompt_tokens ?? item.usage.input_tokens ?? promptTokens;
@@ -185,11 +215,14 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     if (candidate?.finishReason) { completed = true; finishReason = candidate.finishReason; }
   };
   const event = (block: string) => {
-    const data = block.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n').trim();
+    const lines = block.split(/\r?\n/);
+    const eventName = lines.find((line) => line.startsWith('event:'))?.slice(6).trim();
+    const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n').trim();
     if (!data) return;
     if (data === '[DONE]') { completed = true; return; }
     let item: Record<string, any>;
     try { item = JSON.parse(data); } catch { return; }
+    if (eventName === 'error' && !item.type && !item.error) item.type = 'error';
     consume(item);
   };
 
@@ -235,7 +268,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       try { detail = JSON.parse(body); } catch { /* Preserve a bounded diagnostic, never request credentials. */ }
       const classified = classifyProviderError({
         status: response.status,
-        code: typeof detail.fault === 'string' ? detail.fault : typeof detail.code === 'string' ? detail.code : undefined,
+        code: typeof detail.fault === 'string' || typeof detail.fault === 'number' ? detail.fault : typeof detail.code === 'string' || typeof detail.code === 'number' ? detail.code : undefined,
         bodyText: String(detail.detail ?? detail.message ?? body.slice(0, 800)),
         retryAfterHeader: response.headers.get('retry-after'),
       });
@@ -268,11 +301,12 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     if (controller.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
     maybeEmitPartialJson(true);
     const truncated = /^(length|max_tokens|max_output_tokens|MAX_TOKENS)$/i.test(finishReason ?? '');
-    const blocked = /content_filter|safety|blocked/i.test(finishReason ?? '');
+    const blocked = /content_filter|safety|blocked|refusal|recitation|prohibited_content|\bspii\b|blocklist|model_armor/i.test(finishReason ?? '');
     const error = truncated ? { code: 'output_truncated', message: 'The provider reached its output limit. The partial response was not applied.' }
       : blocked ? { code: 'provider_blocked', message: 'The provider did not complete this response. No changes were applied.' }
       : !completed ? { code: 'incomplete_stream', message: 'The provider stream ended without a completion marker. No partial changes were applied.' }
       : !accumulated.trim() ? { code: 'empty_stream', message: 'The provider completed without visible response text.' } : undefined;
+    if (error && retryable === undefined) retryable = classifyProviderError({ status: httpStatus, code: error.code, bodyText: error.message }).retryable;
     return {
       ok: !error,
       httpStatus,

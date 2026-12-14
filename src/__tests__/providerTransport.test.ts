@@ -36,7 +36,7 @@ describe('Progress-aware provider client', () => {
       const result = await streamByokOpenUI(options); expect(result.ok).toBe(false); expect(result.error?.code).toBe(code); expect(result.rawText).toContain('Incomplete');
     }
     vi.mocked(fetch).mockResolvedValue(sse(encode({ type: 'delta', text: 'No finish marker' })));
-    expect((await streamByokOpenUI(options)).error?.code).toBe('incomplete_stream');
+    expect(await streamByokOpenUI(options)).toMatchObject({ error: { code: 'incomplete_stream' }, retryable: true });
   });
   it('preserves upstream error codes and HTTP status instead of reducing them to a generic exception', async () => {
     vi.mocked(fetch).mockResolvedValue(sse(encode({ type: 'error', code: 'context_length_exceeded', message: 'Context exceeds the model budget.' })));
@@ -47,6 +47,31 @@ describe('Progress-aware provider client', () => {
   it('accepts CRLF and multiline SSE JSON as complete events', async () => {
     vi.mocked(fetch).mockResolvedValue(sse('data: {"type":"delta",\r\ndata: "text":"Joined event"}\r\n\r\ndata: {"type":"done"}\r\n\r\n'));
     const result = await streamByokOpenUI(options); expect(result.ok).toBe(true); expect(result.rawText).toBe('Joined event');
+  });
+  it('consumes native Anthropic text, reasoning, usage and completion events', async () => {
+    vi.mocked(fetch).mockResolvedValue(sse([
+      encode({ type: 'message_start', message: { usage: { input_tokens: 42, cache_read_input_tokens: 12 } } }),
+      encode({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Plan' } }),
+      encode({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Native text' } }),
+      encode({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 7 } }),
+      encode({ type: 'message_stop' }),
+    ].join('')));
+    const result = await streamByokOpenUI(options);
+    expect(result).toMatchObject({ ok: true, completed: true, rawText: 'Native text', finishReason: 'end_turn', promptTokens: 42, completionTokens: 7, cachedPromptTokens: 12, reasoningCharsStripped: 4 });
+  });
+  it('consumes Anthropic tool input fragments and preserves native stream errors', async () => {
+    vi.mocked(fetch).mockResolvedValue(sse(encode({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"value":true}' } }) + encode({ type: 'message_stop' })));
+    expect((await streamByokOpenUI(options)).rawText).toBe('{"value":true}');
+    vi.mocked(fetch).mockResolvedValue(sse(encode({ type: 'error', error: { type: 'overloaded_error', message: 'Temporarily overloaded' } })));
+    const failed = await streamByokOpenUI(options);
+    expect(failed).toMatchObject({ ok: false, completed: false, retryable: true, error: { code: 'overloaded_error', message: 'Temporarily overloaded' } });
+  });
+  it('handles OpenAI-compatible content-part arrays and named error events on direct streams', async () => {
+    vi.mocked(fetch).mockResolvedValue(sse(encode({ choices: [{ delta: { content: [{ type: 'text', text: { value: 'Text part' } }, { type: 'reasoning', text: 'Private' }] } }] }) + encode({ choices: [{ finish_reason: 'stop' }] })));
+    const result = await streamByokOpenUI(options);
+    expect(result).toMatchObject({ ok: true, rawText: 'Text part', reasoningCharsStripped: 7 });
+    vi.mocked(fetch).mockResolvedValue(sse(`event: error\ndata: ${JSON.stringify({ code: 503, message: 'Service unavailable' })}\n\n`));
+    expect((await streamByokOpenUI(options))).toMatchObject({ ok: false, retryable: true, error: { code: '503', message: 'Service unavailable' } });
   });
   it('waits beyond fifteen seconds and recognizes actual reasoning progress without forcing it off', async () => {
     let feed!: ReadableStreamDefaultController<Uint8Array>;
@@ -125,6 +150,14 @@ describe('Serverless and local proxy use the same provider transport', () => {
     const res = new ServerResponse(); await handleAiProxy(request('nvidia'), res);
     const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]!.body)); expect(body.max_tokens).toBe(2048); expect(body.messages[0].content).toBe('Preserve creative freedom.'); expect(events(res).at(-1)).toMatchObject({ type: 'done', finishReason: 'stop' });
   });
+  it('normalizes OpenAI-compatible content arrays and named error events without sending done', async () => {
+    vi.mocked(fetch).mockResolvedValue(sse(encode({ choices: [{ delta: { content: [{ type: 'output_text', text: 'Array text' }, { type: 'thinking', text: 'Private' }] } }] }) + `event: error\ndata: ${JSON.stringify({ code: 503, message: 'Service unavailable' })}\n\n` + 'data: [DONE]\n\n'));
+    const res = new ServerResponse(); await handleAiProxy(request(), res);
+    expect(events(res)).toContainEqual({ type: 'delta', text: 'Array text' });
+    expect(events(res)).toContainEqual({ type: 'reasoning', chars: 7 });
+    expect(events(res)).toContainEqual({ type: 'error', code: 503, message: 'Service unavailable' });
+    expect(events(res).some((event) => event.type === 'done')).toBe(false);
+  });
   it('reports unfinished upstream EOF as an error, not done', async () => {
     vi.mocked(fetch).mockResolvedValue(sse('data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n'));
     const res = new ServerResponse(); await handleAiProxy(request(), res);
@@ -133,6 +166,12 @@ describe('Serverless and local proxy use the same provider transport', () => {
   it('preserves an Anthropic token-limit reason even without a usage delta', async () => {
     vi.mocked(fetch).mockResolvedValue(sse('data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Partial"}}\n\ndata: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n\ndata: {"type":"message_stop"}\n\n'));
     const res = new ServerResponse(); await handleAiProxy(request('anthropic'), res); expect(events(res).at(-1)).toMatchObject({ type: 'done', finishReason: 'max_tokens' });
+  });
+  it('never emits done after an Anthropic error, even if a stop event follows', async () => {
+    vi.mocked(fetch).mockResolvedValue(sse(encode({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Partial' } }) + encode({ type: 'error', error: { type: 'overloaded_error', message: 'Temporarily overloaded' } }) + encode({ type: 'message_stop' })));
+    const res = new ServerResponse(); await handleAiProxy(request('anthropic'), res);
+    expect(events(res).some((event) => event.type === 'done')).toBe(false);
+    expect(events(res)).toContainEqual({ type: 'error', code: 'overloaded_error', message: 'Temporarily overloaded' });
   });
   it('forwards non-stream JSON bodies and discovers provider capabilities without model-name guessing', async () => {
     vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: 'JSON answer' } }] }), { headers: { 'Content-Type': 'application/json' } }));

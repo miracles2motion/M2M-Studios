@@ -10,8 +10,8 @@ export interface AgentChangeReceipt {
 }
 
 export function describeDocChange(before: MotionDoc, after: MotionDoc): AgentChangeReceipt {
-  const oldLayers = new Map(before.beats.flatMap((beat) => beat.layers).map((layer) => [layer.id, layer]));
-  const newLayers = new Map(after.beats.flatMap((beat) => beat.layers).map((layer) => [layer.id, layer]));
+  const oldLayers = new Map([...before.beats.flatMap((beat) => beat.layers), ...(before.globalLayers ?? [])].map((layer) => [layer.id, layer]));
+  const newLayers = new Map([...after.beats.flatMap((beat) => beat.layers), ...(after.globalLayers ?? [])].map((layer) => [layer.id, layer]));
   const changedLayerIds = [...newLayers].filter(([id, layer]) => JSON.stringify(layer) !== JSON.stringify(oldLayers.get(id))).map(([id]) => id);
   const removedLayerIds = [...oldLayers.keys()].filter((id) => !newLayers.has(id));
   const removedBeatIds = before.beats.filter((beat) => !after.beats.some((next) => next.id === beat.id)).map((beat) => beat.id);
@@ -41,6 +41,13 @@ export function assertDocumentLocks(before: MotionDoc, after: MotionDoc): void {
       throw new Error(`Layer "${layer.name}" is locked. Unlock it before changing it.`);
     }
   }
+  for (const layer of before.globalLayers ?? []) {
+    if (!layer.locked) continue;
+    const next = (after.globalLayers ?? []).find((item) => item.id === layer.id);
+    if (JSON.stringify(next) === JSON.stringify(layer)) continue;
+    if (next && next.locked === false && JSON.stringify({ ...next, locked: true }) === JSON.stringify(layer)) continue;
+    throw new Error(`Global layer "${layer.name}" is locked. Unlock it before changing it.`);
+  }
   const valueAt = (doc: MotionDoc, key: string): unknown => key.split('.').reduce<unknown>((value, part) => value && typeof value === 'object' ? (value as Record<string, unknown>)[part] : undefined, doc);
   for (const [key, locked] of Object.entries(before.locks)) if (locked && JSON.stringify(valueAt(before, key)) !== JSON.stringify(valueAt(after, key))) throw new Error(`Document property "${key}" is locked.`);
 }
@@ -52,6 +59,7 @@ const FRIENDLY_FIELDS: Record<string, string> = {
   brandKit: 'the brand look',
   typography: 'the typography',
   renderMode: 'the render style',
+  globalLayers: 'the overlays',
 };
 
 /**

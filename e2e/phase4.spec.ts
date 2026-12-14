@@ -36,6 +36,40 @@ test('director commits validated edits and rejects invalid actions without false
   await expect(page.locator('.m2m-agent-message').last()).not.toContainText('Applied to stage');
 });
 
+test('director preserves technical examples and interrupted conversation without changing the film', async ({ page }) => {
+  await openDirector(page);
+  const before = await page.evaluate(() => JSON.stringify(window.phase4TestStore.getState().activeProject.doc));
+  let body = `data: ${JSON.stringify({ type: 'delta', text: 'Here is the exact property.\n\n```json\n{"vectorPoints":5}\n```' })}\n\ndata: ${JSON.stringify({ type: 'done', completed: true, finishReason: 'stop' })}\n\n`;
+  await page.route('**/api/ai/stream', (route) => route.fulfill({ contentType: 'text/event-stream', body }));
+  const input = page.locator('.m2m-agent-input textarea');
+  await input.fill('What exact props did the API reject?');
+  await page.getByRole('button', { name: 'Send direction', exact: true }).click();
+  await expect(page.locator('.m2m-agent-message pre code').last()).toContainText('vectorPoints');
+  await expect(page.getByTestId('director-thinking-bubble')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(window.phase4TestStore.getState().activeProject.doc))).toBe(before);
+
+  body = `data: ${JSON.stringify({ type: 'delta', text: 'The provider sent a partial explanation before disconnecting.' })}\n\n`;
+  await input.fill('What went wrong?');
+  await page.getByRole('button', { name: 'Send direction', exact: true }).click();
+  await expect(page.locator('.m2m-agent-message').last()).toContainText('The provider sent a partial explanation before disconnecting.');
+  await expect(page.locator('.m2m-agent-message').last()).toContainText('The reply was interrupted. No document changes were applied');
+  expect(await page.evaluate(() => JSON.stringify(window.phase4TestStore.getState().activeProject.doc))).toBe(before);
+
+  body = `data: ${JSON.stringify({ type: 'delta', text: 'I will adjust the title once I have the complete edit.' })}\n\n`;
+  await input.fill('Change only the construction title.');
+  await page.getByRole('button', { name: 'Send direction', exact: true }).click();
+  await expect(page.locator('.m2m-agent-message').last()).toContainText('I will adjust the title once I have the complete edit.');
+  await expect(page.locator('.m2m-agent-message').last()).toContainText('The reply was interrupted. No document changes were applied');
+  expect(await page.evaluate(() => JSON.stringify(window.phase4TestStore.getState().activeProject.doc))).toBe(before);
+
+  body = `data: ${JSON.stringify({ type: 'delta', text: 'The provider sent a partial response before an upstream failure.' })}\n\ndata: ${JSON.stringify({ type: 'error', code: '503', message: 'Service unavailable' })}\n\n`;
+  await input.fill('What happened?');
+  await page.getByRole('button', { name: 'Send direction', exact: true }).click();
+  await expect(page.locator('.m2m-agent-message').last()).toContainText('The provider sent a partial response before an upstream failure.');
+  await expect(page.locator('.m2m-agent-message').last()).toContainText('Provider upstream error (HTTP 503)');
+  expect(await page.evaluate(() => JSON.stringify(window.phase4TestStore.getState().activeProject.doc))).toBe(before);
+});
+
 test('director Stop discards a delayed provider action', async ({ page }) => {
   await openDirector(page);
   let release!: () => void;
