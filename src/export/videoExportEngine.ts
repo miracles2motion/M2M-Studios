@@ -3,8 +3,10 @@ import { layerProjectionActive, warpProjectedCanvas } from '../stage/layerProjec
 import { layerCornerRadius, layerMaskMode, maskLuminance } from '../stage/layerClip';
 import { parseVectorViewBox, transformVectorPath } from '../vector/pathEditing';
 import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, type RenderPlanePass } from '../stage/three/renderPlanes3d';
+import { above3dShadowPlan, composeAbove3dPass } from '../stage/three/above3dShadow';
 import JSZip from 'jszip';
-import { computeParticles2D } from '../stage/particle2dEngine';
+import { computeParticles2D, particle2dGlyphGeometry } from '../stage/particle2dEngine';
+import { resolveTextLineHeight, splitTextWordToWidth } from '../stage/textMeasure';
 import { paintVectorCanvas, vectorPathLength } from '../vector/vectorRendering';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
@@ -91,7 +93,7 @@ import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploa
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
-import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, resolveReflectionEnv, resolveSilhouetteState, type ReflectionEnvPreset } from '../stage/three/materials3d';
+import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState } from '../stage/three/materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
@@ -361,7 +363,7 @@ export class OffscreenThreeExportRig {
   private rimLight: THREE.DirectionalLight | null = null;
   private fillLight: THREE.HemisphereLight | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
-  private lastReflectionEnv: ReflectionEnvPreset = 'studio';
+  private lastReflectionEnv = reflectionEnvKey('studio');
   private splatMod: SplatModule | null = null;
   private layerCache = new Map<string, { sig: string; group: THREE.Group }>();
 
@@ -479,6 +481,7 @@ export class OffscreenThreeExportRig {
     camRollDeg: number;
     camZoom: number;
     plane?: RenderPlanePass;
+    onlyLayerIds?: ReadonlySet<string>;
   }): HTMLCanvasElement | null {
     if (
       !this.renderer ||
@@ -508,6 +511,7 @@ export class OffscreenThreeExportRig {
       camRollDeg,
       camZoom,
       plane = 'all',
+      onlyLayerIds,
     } = params;
     const splitZ = foregroundSplitZ(doc, beat);
 
@@ -533,10 +537,11 @@ export class OffscreenThreeExportRig {
     this.bgCamera.lookAt(0, 0, -2.5);
 
     const reflectionEnv = resolveReflectionEnv(doc.background.envPreset, doc.background.reflectionEnv);
-    if (this.lastReflectionEnv !== reflectionEnv) {
+    const reflectionKey = reflectionEnvKey(reflectionEnv, doc.background);
+    if (this.lastReflectionEnv !== reflectionKey) {
       this.envRT?.dispose(); this.envRT = null;
-      if (reflectionEnv !== 'none') { const pmrem = new THREE.PMREMGenerator(this.renderer); pmrem.compileEquirectangularShader(); this.envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(reflectionEnv)); pmrem.dispose(); }
-      this.fgScene.environment = this.envRT?.texture ?? null; this.bgScene.environment = this.envRT?.texture ?? null; this.lastReflectionEnv = reflectionEnv;
+      if (reflectionEnv !== 'none') { const pmrem = new THREE.PMREMGenerator(this.renderer); pmrem.compileEquirectangularShader(); this.envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(reflectionEnv, doc.background)); pmrem.dispose(); }
+      this.fgScene.environment = this.envRT?.texture ?? null; this.bgScene.environment = this.envRT?.texture ?? null; this.lastReflectionEnv = reflectionKey;
     }
     this.fgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
     this.bgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
@@ -547,7 +552,7 @@ export class OffscreenThreeExportRig {
     const fidLayer = beat.layers.find((l) => l.kind === 'model3d' && (l.exposure3d !== undefined || l.keyLightIntensity3d !== undefined || l.shadowSoftness3d !== undefined));
     this.renderer.toneMappingExposure = fidLayer?.exposure3d ?? 1.06;
     if (fidLayer?.keyLightIntensity3d !== undefined) this.keyLight.intensity = fidLayer.keyLightIntensity3d;
-    if (fidLayer?.shadowSoftness3d !== undefined) { this.keyLight.shadow.radius = fidLayer.shadowSoftness3d; }
+    this.keyLight.shadow.radius = fidLayer?.shadowSoftness3d ?? 1;
     this.keyLight.position.set(lighting.keyPosition[0], lighting.keyPosition[1], lighting.keyPosition[2]);
     this.rimLight.intensity = lighting.rimIntensity;
     this.rimLight.color.set(lighting.rimTint === 'accent' ? palette.fgAccent : palette.fgAccent2);
@@ -584,7 +589,7 @@ export class OffscreenThreeExportRig {
 
     const activeIds = new Set<string>();
     const model3dLayers = beat.layers.filter((l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl)));
-    const passModels = model3dLayers.filter((l) => layerIn3dPass(l, plane, splitZ));
+    const passModels = model3dLayers.filter((l) => layerIn3dPass(l, plane, splitZ) && (!onlyLayerIds || onlyLayerIds.has(l.id)));
     // Phase 8: procedural rig instances render through the same builder as Stage.
     const rigLayers = plane === 'above2d' ? [] : beat.layers.filter(isRig3dLayer);
     for (const layer of rigLayers) activeIds.add(layer.id);
@@ -726,7 +731,7 @@ export class OffscreenThreeExportRig {
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
-      applyEnvironmentToGroup(entry.group, layer.envPreset ?? (layer.envIntensity !== undefined || doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined), layer.envIntensity ?? doc.background.envIntensity);
+      applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
@@ -758,7 +763,7 @@ export class OffscreenThreeExportRig {
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect);
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
-      applyEnvironmentToGroup(entry.group, doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined, doc.background.envIntensity);
+      applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), doc.background.envIntensity, resolveEnvBounce(doc.background));
       poseRigGroup3d(entry.group, colored, layer, localSec);
       if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
@@ -971,12 +976,14 @@ function tokenizeStyledLine(line: string): RichWordToken[] {
 function wrapRichLines(
   ctx: CanvasRenderingContext2D,
   rawText: string,
-  maxWidth: number
+  maxWidth: number,
+  explicitLeading = false
 ): RichWordToken[][] {
   const explicitLines = rawText.split('/').map((s) => s.trim());
   const wrapped: RichWordToken[][] = [];
 
   for (const exp of explicitLines) {
+    if (explicitLeading && !exp) { wrapped.push([]); continue; }
     const tokens = tokenizeStyledLine(exp);
     let currentLine: RichWordToken[] = [];
     let currentWidth = 0;
@@ -984,6 +991,17 @@ function wrapRichLines(
     for (const tok of tokens) {
       if (/^\s+$/.test(tok.text) && currentLine.length === 0) continue;
       const w = ctx.measureText(tok.text).width;
+      if (explicitLeading && w > maxWidth && !/^\s+$/.test(tok.text)) {
+        if (currentLine.length > 0) {
+          while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) currentLine.pop();
+          wrapped.push(currentLine); currentLine = []; currentWidth = 0;
+        }
+        const chunks = splitTextWordToWidth(tok.text, maxWidth, (part) => ctx.measureText(part).width);
+        for (const chunk of chunks.slice(0, -1)) wrapped.push([{ ...tok, text: chunk }]);
+        const tail = chunks[chunks.length - 1] ?? '';
+        if (tail) { currentLine = [{ ...tok, text: tail }]; currentWidth = ctx.measureText(tail).width; }
+        continue;
+      }
       if (currentLine.length > 0 && currentWidth + w > maxWidth && !/^\s+$/.test(tok.text)) {
         while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
           currentLine.pop();
@@ -3119,7 +3137,7 @@ export function renderMotionDocSubframeToCtx(params: {
       const finalScale = effectiveLayer.scale * ent.scaleMul * driftScale;
       const finalRotDeg = effectiveLayer.rotationDeg + driftRot + ent.rotAddDeg;
 
-      const box = estimateLayerBoxPct(effectiveLayer, doc.format.aspectRatio);
+      const box = estimateLayerBoxPct(effectiveLayer, doc.format.aspectRatio, { archetype: passDoc.typography.archetype, customFontName: passDoc.brandKit.customFontName });
       const cx = ((effectiveLayer.x + driftDxPct) / 100) * width + ent.dxPx * (mu / 3.4);
       const cy = ((effectiveLayer.y + driftDyPct) / 100) * height + ent.dyPx * (mu / 3.4);
       if (effectiveLayer.particleBurst && !target) {
@@ -3130,7 +3148,7 @@ export function renderMotionDocSubframeToCtx(params: {
       // Phase B (Bug 1): frame decoration must hug the layer's intrinsic box, not the
       // rotation-expanded AABB in `box` (which detached dots on rotated layers).
       // Intrinsic = unscaledLayerBoxPx at this frame size; vectors keep ink-box bh via box when smaller.
-      const intrinsic = effectiveLayer.kind === 'vector' ? null : unscaledLayerBoxPx(effectiveLayer, width, height);
+      const intrinsic = effectiveLayer.kind === 'vector' ? null : unscaledLayerBoxPx(effectiveLayer, width, height, { archetype: passDoc.typography.archetype, customFontName: passDoc.brandKit.customFontName });
       const decoBw = intrinsic ? Math.max(1, intrinsic.widthPx) : bw;
       const decoBh = intrinsic ? Math.max(1, intrinsic.heightPx) : bh;
 
@@ -3247,7 +3265,7 @@ export function renderMotionDocSubframeToCtx(params: {
           roleKind,
           passDoc.brandKit.customFontName
         );
-        const fontPx = Math.max(11, effectiveLayer.fontSizeMu * mu);
+        const fontPx = effectiveLayer.lineHeight !== undefined ? effectiveLayer.fontSizeMu * mu : Math.max(11, effectiveLayer.fontSizeMu * mu);
         const effFontFamily = effectiveLayer.fontFamilyOverride ?? stack.fontFamily;
         // Phase A (A1): variable font axes. Weight rides the shorthand (variable faces
         // interpolate it); stretch is a separate context property. Both mirror the CSS
@@ -3408,9 +3426,8 @@ export function renderMotionDocSubframeToCtx(params: {
             );
           }
 
-          const lines = wrapRichLines(dst, displayRaw, bw);
-          // Phase B (Bug 2): line-height floor 1.25 (matches Stage baseTextStyle).
-        const lineH = fontPx * Math.max(1.25, Number(effectiveLayer.lineHeightOverride ?? stack.lineHeight) * clamp(effectiveLayer.heightScale ?? 1, 0.75, 1.65));
+          const lines = wrapRichLines(dst, displayRaw, bw, effectiveLayer.lineHeight !== undefined);
+          const lineH = fontPx * resolveTextLineHeight(effectiveLayer, stack.lineHeight);
           const totalTextH = lines.length * lineH;
           let startY = -totalTextH * 0.5 + lineH * 0.5;
 
@@ -4091,26 +4108,26 @@ export function renderMotionDocSubframeToCtx(params: {
           dst.restore();
         } else if (sk === 'particleBurst') {
           const boxH = mu * 22 * hMul;
-          const particles = computeParticles2D(effectiveLayer, passLocalSec, currentBeat.durationSec, bw, boxH);
+          const particles = computeParticles2D(effectiveLayer, passLocalSec, passBeat.durationSec, bw, boxH);
           const accent = passPalette.fgAccent;
           for (const p of particles) {
             dst.save();
             dst.globalAlpha *= p.opacity;
             dst.translate(p.x, p.y);
             if (p.rotDeg !== 0) dst.rotate((p.rotDeg * Math.PI) / 180);
-            const fill = p.useAccent ? accent : toneColor;
+            const fill = p.color ?? (p.useAccent ? accent : toneColor);
+            const geometry = particle2dGlyphGeometry(p);
             dst.fillStyle = fill;
             dst.strokeStyle = fill;
             if (p.glyph === 'rect') {
-              const s = p.r * 2.1;
-              drawRoundedRect(dst, -s / 2, -s * 0.35, s, s * 0.7, s * 0.15);
+              drawRoundedRect(dst, -geometry.width / 2, -geometry.height / 2, geometry.width, geometry.height, geometry.radius);
               dst.fill();
             } else if (p.glyph === 'streak') {
-              dst.lineWidth = Math.max(1.5, p.r * 0.65);
-              dst.lineCap = 'round';
+              dst.lineWidth = geometry.thickness;
+              dst.lineCap = geometry.lineCap;
               dst.beginPath();
-              dst.moveTo(-p.r * 1.8, 0);
-              dst.lineTo(p.r * 1.8, 0);
+              dst.moveTo(-geometry.length / 2, 0);
+              dst.lineTo(geometry.length / 2, 0);
               dst.stroke();
             } else {
               dst.beginPath();
@@ -4173,8 +4190,11 @@ export function renderMotionDocSubframeToCtx(params: {
   }
   const paintAbove3d = (): void => {
     if (!above3d || !threeRig) return;
-    const canvas = threeRig.renderPass({ ...threeParams, plane: 'above2d' });
-    if (canvas) ctx.drawImage(canvas, 0, 0, width, height);
+    const shadowPlan = above3dShadowPlan(currentBeat.layers, splitZ, palette.fgAccent);
+    composeAbove3dPass(ctx,
+      () => threeRig.renderPass({ ...threeParams, plane: 'above2d' }),
+      (ids) => threeRig.renderPass({ ...threeParams, plane: 'above2d', onlyLayerIds: new Set(ids) }),
+      shadowPlan, mu / 3.8);
   };
 
   // 2.5D Camera & Depth-of-Field Foreground Wrapper

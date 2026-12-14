@@ -10,7 +10,7 @@
  */
 
 import type { StageLayer } from './motionDoc';
-import { unscaledLayerBoxPx } from './layerBoxModel';
+import { unscaledLayerBoxPx, type TextBoxTypography } from './layerBoxModel';
 
 export type LayoutMode = 'row' | 'column' | 'stack' | 'grid';
 export type LayoutJustify = 'start' | 'center' | 'end' | 'between';
@@ -236,8 +236,9 @@ export function layoutItemsInBox(container: LayoutBox, options: LayoutOptions, i
  */
 export function estimateLayoutHeightPct(
   layer: Pick<StageLayer, 'kind'> & Partial<StageLayer>,
-  aspect: { width: number; height: number }
+  aspect: { width: number; height: number },
+  typography?: TextBoxTypography
 ): number {
-  const { heightPx } = unscaledLayerBoxPx(layer as StageLayer, aspect.width, aspect.height);
+  const { heightPx } = unscaledLayerBoxPx(layer as StageLayer, aspect.width, aspect.height, typography);
   return (heightPx / aspect.height) * 100;
 }

@@ -10,6 +10,8 @@ export interface Particle2DInstance {
   opacity: number;
   useAccent: boolean;
   glyph: 'circle' | 'rect' | 'streak';
+  color?: string;
+  crisp?: true;
 }
 
 function mulberry32(seed: number): () => number {
@@ -21,6 +23,28 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+export function particle2dPalette(config?: StageLayer['particleConfig']): string[] | undefined {
+  const colors = config?.colors;
+  return Array.isArray(colors) && colors.length >= 1 && colors.length <= 8 && colors.every((color) => typeof color === 'string' && HEX.test(color)) ? colors : undefined;
+}
+
+export function particle2dSizeScale(config?: StageLayer['particleConfig']): number {
+  const value = config?.sizeScale;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0.5, Math.min(3, value)) : 1;
+}
+
+/** Opt-in geometry stays crisp; absent fields preserve the legacy circles/rounded caps exactly. */
+export function particle2dUsesCustomGeometry(config?: StageLayer['particleConfig']): boolean {
+  return Boolean(particle2dPalette(config)) || particle2dSizeScale(config) !== 1;
+}
+
+export function particle2dGlyphGeometry(p: Particle2DInstance): { width: number; height: number; radius: number; length: number; thickness: number; lineCap: 'butt' | 'round' } {
+  const size = p.r * 2.1;
+  return { width: size, height: size * (p.crisp ? 0.42 : 0.7), radius: p.crisp ? 0 : size * 0.15, length: p.r * 3.6, thickness: Math.max(1.5, p.r * 0.65), lineCap: p.crisp ? 'butt' : 'round' };
 }
 
 /**
@@ -41,6 +65,9 @@ export function computeParticles2D(
   const spread = Math.max(0.2, Math.min(2.5, cfg?.spread ?? 1));
   const triggerAtPct = Math.max(0, Math.min(1, cfg?.triggerAtPct ?? 0.08));
   const gravity = Math.max(-1, Math.min(1, cfg?.gravity ?? 0.25));
+  const palette = particle2dPalette(cfg);
+  const sizeScale = particle2dSizeScale(cfg);
+  const crisp = particle2dUsesCustomGeometry(cfg);
 
   const duration = Math.max(0.25, beatDurationSec);
   const triggerSec = triggerAtPct * duration;
@@ -58,6 +85,7 @@ export function computeParticles2D(
     const phase = rand();
     const spin = (rand() - 0.5) * 320;
     const useAccent = i % 2 === 1;
+    const color = palette ? palette[i % palette.length] : undefined;
 
     if (preset === 'ambientMotes') {
       const t = Math.max(0, localSec) * (0.28 + speed * 0.25) + phase * 10;
@@ -69,11 +97,12 @@ export function computeParticles2D(
       out.push({
         x: rx + driftX,
         y: ry + driftY,
-        r: Math.max(1.5, Math.min(widthPx, heightPx) * 0.014 * sizeNorm),
+        r: Math.max(1.5, Math.min(widthPx, heightPx) * 0.014 * sizeNorm) * sizeScale,
         rotDeg: 0,
         opacity: Math.max(0.1, Math.min(0.95, twinkle)),
         useAccent,
         glyph: 'circle',
+        ...(color ? { color } : {}),
       });
       continue;
     }
@@ -96,11 +125,13 @@ export function computeParticles2D(
     out.push({
       x,
       y,
-      r: Math.max(2, Math.min(widthPx, heightPx) * (preset === 'dustPuff' ? 0.036 : 0.022) * sizeNorm * (1 - 0.35 * u)),
+      r: Math.max(2, Math.min(widthPx, heightPx) * (preset === 'dustPuff' ? 0.036 : 0.022) * sizeNorm * (1 - 0.35 * u)) * sizeScale,
       rotDeg: (angle * 180) / Math.PI + spin * u,
       opacity: Math.max(0, Math.min(1, fade)),
       useAccent,
-      glyph: preset === 'confettiPop' ? (i % 3 === 0 ? 'circle' : 'rect') : preset === 'sparkRing' ? 'streak' : 'circle',
+      glyph: preset === 'confettiPop' ? (i % 3 === 0 && !crisp ? 'circle' : 'rect') : preset === 'sparkRing' ? 'streak' : 'circle',
+      ...(color ? { color } : {}),
+      ...(crisp && (preset === 'confettiPop' || preset === 'sparkRing') ? { crisp: true as const } : {}),
     });
   }
 

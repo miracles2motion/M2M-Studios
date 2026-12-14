@@ -6,7 +6,8 @@ import { fitStageFrame } from './stageFrameFit';
 import { resolveEditorBeatTime } from './stageTime';
 import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, model3dHasRenderableSource } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { computeParticles2D } from './particle2dEngine';
+import { computeParticles2D, particle2dGlyphGeometry, particle2dUsesCustomGeometry } from './particle2dEngine';
+import { resolveTextLineHeight } from './textMeasure';
 import {
   AlignCenter,
   Check,
@@ -599,8 +600,8 @@ export function matteMaskStyleFor(
   if (!layer.trackMatte) return undefined;
   const source = resolveTrackMatteSource(siblings, layer);
   if (!source || source.kind !== 'text') return undefined;
-  const contentBox = measureLayerBox(layer, aspectRatio);
-  const sourceBox = measureLayerBox(source, aspectRatio);
+  const contentBox = measureLayerBox(layer, aspectRatio, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
+  const sourceBox = measureLayerBox(source, aspectRatio, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
   const roleKind =
     source.textRole === 'monoLabel'
       ? 'mono'
@@ -746,7 +747,7 @@ export function PassiveStageLayerView({
         perspective: editorCanvas ? undefined : (motionLayer.perspectivePx ?? 960) + 'px',
         ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
         opacity: ent.opacity,
-        filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+        filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && webGlActive && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
         backdropFilter: motionLayer.glassmorphic?.enabled
           ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
           : cssBackdropFilter(motionLayer.backdropBlurPx),
@@ -770,7 +771,7 @@ export function PassiveStageLayerView({
         pointerEvents: 'none',
       }}
     >
-      {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} siblings={siblings} />}
+      {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} siblings={siblings} beatDurationSec={beat.durationSec} />}
       <StageLayerVisual
         layer={motionLayer}
         doc={doc}
@@ -783,6 +784,7 @@ export function PassiveStageLayerView({
         webGlActive={webGlActive}
         editorCanvas={editorCanvas}
         siblings={siblings}
+        beatDurationSec={beat.durationSec}
       />
       {(motionLayer.frameDecoration ?? 'none') !== 'none' && (
         <div aria-hidden="true" style={{ position: 'absolute', inset: '-0.25em 0', pointerEvents: 'none' }}>
@@ -802,9 +804,9 @@ function stageMotionBlurPlan(layer: StageLayer, doc: MotionDoc, beat: BeatNode, 
   return layerMotionBlurPlan({ layer, beat, doc, timeSec: localTimeSec, width, height, entranceAt: (l, t) => computeLayerEntranceTransform(l, t, true, beat.durationSec), audioLevel });
 }
 
-function MotionBlurGhostVisuals({ plan, baseScale, layer, doc, palette, mu, localTimeSec, localProgress, siblings }: { plan: NonNullable<ReturnType<typeof stageMotionBlurPlan>>; baseScale: number; layer: StageLayer; doc: MotionDoc; palette: AccessibleStagePalette; mu: number; localTimeSec: number; localProgress: number; siblings: StageLayer[] }) {
+function MotionBlurGhostVisuals({ plan, baseScale, layer, doc, palette, mu, localTimeSec, localProgress, siblings, beatDurationSec }: { plan: NonNullable<ReturnType<typeof stageMotionBlurPlan>>; baseScale: number; layer: StageLayer; doc: MotionDoc; palette: AccessibleStagePalette; mu: number; localTimeSec: number; localProgress: number; siblings: StageLayer[]; beatDurationSec: number }) {
   if (layer.kind === 'model3d' || layer.kind === 'media' || layer.kind === 'rig_anchor' || !plan.ghosts.length) return null;
-  return <>{plan.ghosts.map((ghost, i) => <div key={`blur-${i}`} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: Math.min(0.22, ghost.weight * 0.18), transform: `translate(${ghost.dxPx / Math.max(0.001, baseScale)}px, ${ghost.dyPx / Math.max(0.001, baseScale)}px) rotate(${ghost.rotDeg}deg) scale(${ghost.scale})`, transformOrigin: 'center' }}><StageLayerVisual layer={layer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={true} isEditing={false} siblings={siblings} /></div>)}</>;
+  return <>{plan.ghosts.map((ghost, i) => <div key={`blur-${i}`} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: Math.min(0.22, ghost.weight * 0.18), transform: `translate(${ghost.dxPx / Math.max(0.001, baseScale)}px, ${ghost.dyPx / Math.max(0.001, baseScale)}px) rotate(${ghost.rotDeg}deg) scale(${ghost.scale})`, transformOrigin: 'center' }}><StageLayerVisual layer={layer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={true} isEditing={false} siblings={siblings} beatDurationSec={beatDurationSec} /></div>)}</>;
 }
 
 export function StageLayerVisual({
@@ -821,6 +823,7 @@ export function StageLayerVisual({
   onPatchLayer,
   onEndInlineEdit,
   editorCanvas = false,
+  beatDurationSec,
 }: {
   layer: StageLayer;
   doc: MotionDoc;
@@ -832,6 +835,7 @@ export function StageLayerVisual({
   isEditing: boolean;
   webGlActive?: boolean;
   editorCanvas?: boolean;
+  beatDurationSec?: number;
   siblings?: StageLayer[];
   onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
@@ -904,7 +908,7 @@ export function StageLayerVisual({
             fontSize: `${Math.max(12, fontPx)}px`,
             ...axisCss,
             letterSpacing: stack.letterSpacing,
-            lineHeight: stack.lineHeight,
+            lineHeight: layer.lineHeight !== undefined ? resolveTextLineHeight(layer, stack.lineHeight) : stack.lineHeight,
             textAlign: layer.align,
             border: `2px solid ${palette.fgAccent}`,
             borderRadius: '8px',
@@ -949,7 +953,7 @@ export function StageLayerVisual({
               fontSize: `${fontPx}px`,
               ...axisCss,
               letterSpacing: stack.letterSpacing,
-              lineHeight: 1.2,
+              lineHeight: layer.lineHeight !== undefined ? resolveTextLineHeight(layer, stack.lineHeight) : 1.2,
               color: toneColor,
               WebkitFontSmoothing: 'antialiased',
             }}
@@ -973,7 +977,7 @@ export function StageLayerVisual({
 
     const rawText = layer.text || 'Tap Edit to change text';
     const textWrapMode = (
-      layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'pretty' : 'balance'
+      layer.lineHeight !== undefined ? 'wrap' : layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'pretty' : 'balance'
     ) as React.CSSProperties['textWrap'];
     const boxCfg = layer.boxStyle;
     const boxFill = boxCfg
@@ -997,8 +1001,7 @@ export function StageLayerVisual({
       ...axisCss,
       textTransform: layer.textCaseOverride ?? 'none',
       letterSpacing: baseLetterSpacing,
-      // Phase B (Bug 2): floor line-height at 1.25 so ascender/descender headroom (>=0.25em total) survives the heightScale squeeze.
-      lineHeight: Math.max(1.25, Number(layer.lineHeightOverride ?? stack.lineHeight) * clamp(layer.heightScale ?? 1, 0.75, 1.65)),
+      lineHeight: resolveTextLineHeight(layer, stack.lineHeight),
       textAlign: layer.align,
       color: resolvedBoxTextColor,
       textWrap: textWrapMode,
@@ -1785,9 +1788,11 @@ export function StageLayerVisual({
       );
     }
     if (sk === 'particleBurst') {
-      const boxW = mu * 22;
+      const ratio = aspectRatioValue(doc.format.aspectRatio);
+      const frameW = ratio >= 1 ? mu * 100 * ratio : mu * 100;
+      const boxW = particle2dUsesCustomGeometry(layer.particleConfig) ? Math.max(1, layer.widthPct / 100 * frameW) : mu * 22;
       const boxH = mu * 22 * hMul;
-      const dur = localProgress > 0.001 ? localTimeSec / localProgress : 4;
+      const dur = beatDurationSec ?? (localProgress > 0.001 ? localTimeSec / localProgress : 4);
       const particles = computeParticles2D(layer, localTimeSec, dur, boxW, boxH);
       const accent = palette.fgAccent;
       return (
@@ -1796,17 +1801,17 @@ export function StageLayerVisual({
           style={{ width: '100%', height: `${boxH}px`, overflow: 'visible', pointerEvents: 'none' }}
         >
           {particles.map((p, idx) => {
-            const fill = p.useAccent ? accent : toneColor;
+            const fill = p.color ?? (p.useAccent ? accent : toneColor);
+            const geometry = particle2dGlyphGeometry(p);
             if (p.glyph === 'rect') {
-              const s = p.r * 2.1;
               return (
                 <rect
                   key={idx}
-                  x={-s / 2}
-                  y={-s * 0.35}
-                  width={s}
-                  height={s * 0.7}
-                  rx={s * 0.15}
+                  x={-geometry.width / 2}
+                  y={-geometry.height / 2}
+                  width={geometry.width}
+                  height={geometry.height}
+                  rx={geometry.radius}
                   fill={fill}
                   opacity={p.opacity}
                   transform={`translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) rotate(${p.rotDeg.toFixed(1)})`}
@@ -1817,13 +1822,13 @@ export function StageLayerVisual({
               return (
                 <line
                   key={idx}
-                  x1={-p.r * 1.8}
+                  x1={-geometry.length / 2}
                   y1={0}
-                  x2={p.r * 1.8}
+                  x2={geometry.length / 2}
                   y2={0}
                   stroke={fill}
-                  strokeWidth={Math.max(1.5, p.r * 0.65)}
-                  strokeLinecap="round"
+                  strokeWidth={geometry.thickness}
+                  strokeLinecap={geometry.lineCap}
                   opacity={p.opacity}
                   transform={`translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) rotate(${p.rotDeg.toFixed(1)})`}
                 />
@@ -2417,7 +2422,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     const resizeMembers = layer.groupId
       ? currentBeat.layers.filter((member) => member.groupId === layer.groupId && !member.locked).map((member) => ({ id: member.id, startX: member.x, startY: member.y, startScale: member.scale, startWidthPct: member.widthPct, startHeightScale: member.heightScale ?? 1 }))
       : undefined;
-    const measuredBox = measureLayerBox(layer, doc.format.aspectRatio);
+    const measuredBox = measureLayerBox(layer, doc.format.aspectRatio, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
     const startBoxWidthPct = Math.max(2, measuredBox.widthPct);
     const startBoxHeightPct = Math.max(2, measuredBox.heightPct);
     dragStateRef.current = {
@@ -2528,7 +2533,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
             x: l.x,
             y: l.y,
             widthPct: l.widthPct,
-            heightPct: estimateLayoutHeightPct(l, aspect),
+            heightPct: estimateLayoutHeightPct(l, aspect, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }),
           }));
         const smart = computeSmartSnap(
           {
@@ -2536,7 +2541,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
             x: nextX,
             y: nextY,
             widthPct: movingLayer.widthPct,
-            heightPct: estimateLayoutHeightPct({ ...movingLayer, x: nextX, y: nextY }, aspect),
+            heightPct: estimateLayoutHeightPct({ ...movingLayer, x: nextX, y: nextY }, aspect, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }),
           },
           siblings,
           1.2
@@ -3487,7 +3492,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       transform: editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: finalScale, rotationDeg: finalRot }, layer, currentBeat.layers),
                       ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
                       opacity: ent.opacity,
-                      filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+                      filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && hasVolumetric3D && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
                       backdropFilter: motionLayer.glassmorphic?.enabled
                         ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
                         : cssBackdropFilter(motionLayer.backdropBlurPx),
@@ -3518,7 +3523,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       pointerEvents: isOrbitMode || isGlobalOverlayLayerId(layer.id) ? 'none' : 'auto',
                     }}
                   >
-                    {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={effectiveBeatDoc} palette={palette} mu={mu} localTimeSec={localSec} localProgress={localProgress} siblings={currentBeat.layers} />}
+                    {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={effectiveBeatDoc} palette={palette} mu={mu} localTimeSec={localSec} localProgress={localProgress} siblings={currentBeat.layers} beatDurationSec={currentBeat.durationSec} />}
                     <StageLayerVisual
                       layer={motionLayer}
                       doc={effectiveBeatDoc}
@@ -3531,6 +3536,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       webGlActive={hasVolumetric3D}
                       editorCanvas
                       siblings={currentBeat.layers}
+                      beatDurationSec={currentBeat.durationSec}
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />

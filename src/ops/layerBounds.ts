@@ -4,7 +4,7 @@ import {
   type StageLayer,
 } from '../types/motionDoc';
 import { measureVectorInkBox } from '../vector/vectorBounds';
-import { unscaledLayerBoxPx } from '../types/layerBoxModel';
+import { unscaledLayerBoxPx, type TextBoxTypography } from '../types/layerBoxModel';
 import { layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
 
 /**
@@ -122,7 +122,8 @@ export interface LayerBounds {
  */
 export function measureLayerBox(
   layer: StageLayer,
-  aspectRatio: AspectRatio
+  aspectRatio: AspectRatio,
+  typography?: TextBoxTypography
 ): LayerBounds {
   if (layer.kind === 'vector') {
     const bounds = measureVectorInkBox(layer, aspectRatio);
@@ -137,7 +138,7 @@ export function measureLayerBox(
       : 1;
   const effScale = baseScale * peakDriftScale;
   // Non-vector sizing lives in layerBoxModel.ts so auto-layout (layoutContainers) measures the same box.
-  const unscaled = unscaledLayerBoxPx(layer, W, H);
+  const unscaled = unscaledLayerBoxPx(layer, W, H, typography);
   const unscaledWidthPx = unscaled.widthPx;
   const unscaledHeightPx = unscaled.heightPx;
 

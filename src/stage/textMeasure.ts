@@ -1,3 +1,4 @@
+import type { StageLayer } from '../types/motionDoc';
 import { stripStyledTextMarkup } from '../text/styledTextMarkup';
 
 export interface MeasureTextBoxInput {
@@ -5,8 +6,13 @@ export interface MeasureTextBoxInput {
   fontSizePx: number;
   fontWeight?: number;
   fontFamily?: string;
+  fontStyle?: string;
+  fontStretch?: string;
+  textCase?: StageLayer['textCaseOverride'];
   letterSpacing?: string;
   lineHeight?: number;
+  /** Internal: layerBoxModel passes the pre-existing computed leading for legacy documents. */
+  legacyLeading?: boolean;
   maxWidthPx: number;
   paddingXMu?: number;
   paddingYMu?: number;
@@ -21,6 +27,13 @@ export interface MeasuredTextBox {
   contentHeightPx: number;
   lineCount: number;
   lines: string[];
+}
+
+/** Explicit leading is an exact em multiplier; absent leading retains the legacy Stage/Canvas safety floor. */
+export function resolveTextLineHeight(layer: Partial<Pick<StageLayer, 'lineHeight' | 'lineHeightOverride' | 'heightScale'>>, archetypeLeading: number): number {
+  if (typeof layer.lineHeight === 'number' && Number.isFinite(layer.lineHeight)) return Math.max(0.7, Math.min(2.4, layer.lineHeight));
+  const scale = Math.max(0.75, Math.min(1.65, layer.heightScale ?? 1));
+  return Math.max(1.25, Number(layer.lineHeightOverride ?? archetypeLeading) * scale);
 }
 
 const CHAR_WIDTH_NARROW = new Set(['i', 'l', 'I', '!', '|', '.', ',', ':', ';', "'", '`', 't', 'f', 'j', 'r']);
@@ -64,27 +77,47 @@ function parseLetterSpacingEm(letterSpacing?: string): number {
   return match ? Number(match[1]) : 0;
 }
 
+/** Greedy grapheme-safe overflow for explicit leading; ordinary words remain indivisible when they fit. */
+export function splitTextWordToWidth(word: string, maxWidth: number, measure: (part: string) => number): string[] {
+  if (measure(word) <= maxWidth) return [word];
+  const segments = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(word), (part) => part.segment)
+    : Array.from(word);
+  const chunks: string[] = [];
+  let current = '';
+  for (const segment of segments) {
+    if (current && measure(current + segment) > maxWidth) { chunks.push(current); current = ''; }
+    current += segment;
+  }
+  if (current) chunks.push(current);
+  return chunks.length ? chunks : [word];
+}
+
 /**
  * Shared intrinsic text measurement engine used by layerBoxModel, autoLayout, layerBounds,
  * StageViewport, and videoExportEngine. Uses Canvas2D glyph metrics in browser/jsdom and
  * calibrated per-glyph fallback in pure Node CLI checks.
  */
 export function measureTextBox(input: MeasureTextBoxInput): MeasuredTextBox {
-  const fontSizePx = Math.max(8, input.fontSizePx);
+  const explicit = input.lineHeight !== undefined && !input.legacyLeading;
+  const fontSizePx = Math.max(explicit ? 1 : 8, input.fontSizePx);
   const weight = input.fontWeight ?? 700;
-  const lineHeight = Math.max(0.85, input.lineHeight ?? 1.2);
-  const maxWidthPx = Math.max(32, input.maxWidthPx);
+  const lineHeight = input.lineHeight === undefined ? 1.2 : Math.max(0.7, Math.min(2.4, input.lineHeight));
+  const maxWidthPx = Math.max(explicit ? 1 : 32, input.maxWidthPx);
   const letterSpacingEm = parseLetterSpacingEm(input.letterSpacing);
   const mu = input.mu ?? fontSizePx / 4.8;
   const padX = (input.paddingXMu ?? 0) * mu;
   const padY = (input.paddingYMu ?? 0) * mu;
-  const innerMaxW = Math.max(16, maxWidthPx - padX * 2);
+  const innerMaxW = Math.max(explicit ? 1 : 16, maxWidthPx - padX * 2);
 
   const ctx = getMeasureCtx();
   let useCanvas = false;
   if (ctx) {
     try {
-      ctx.font = `${weight} ${Math.round(fontSizePx)}px ${input.fontFamily || 'Inter, system-ui, sans-serif'}`;
+      const family = input.fontFamily || 'Inter, system-ui, sans-serif';
+      ctx.font = `${weight} ${Math.round(fontSizePx)}px ${family}`;
+      if (explicit && input.fontStyle) ctx.font = `${input.fontStyle} ${weight} ${Math.round(fontSizePx)}px ${family}`;
+      if ('fontStretch' in ctx) (ctx as unknown as { fontStretch: string }).fontStretch = explicit && input.fontStretch ? input.fontStretch : 'normal';
       // jsdom without node-canvas returns 0 for measureText unless mocked/canvas-backed
       useCanvas = ctx.measureText('M').width > 0;
     } catch {
@@ -96,14 +129,19 @@ export function measureTextBox(input: MeasureTextBoxInput): MeasuredTextBox {
     if (useCanvas && ctx) {
       return ctx.measureText(text).width + Math.max(0, text.length - 1) * letterSpacingEm * fontSizePx;
     }
-    return estimateWordWidthPx(text, fontSizePx, weight, letterSpacingEm);
+    const fallback = estimateWordWidthPx(text, fontSizePx, weight, letterSpacingEm);
+    const stretch = explicit && input.fontStretch?.endsWith('%') ? Number.parseFloat(input.fontStretch) / 100 : 1;
+    return fallback * (Number.isFinite(stretch) ? stretch : 1);
   };
 
-  const rawClean = stripStyledTextMarkup(input.text || 'Text');
+  let rawClean = stripStyledTextMarkup(input.text || 'Text');
+  if (explicit && input.textCase === 'uppercase') rawClean = rawClean.toUpperCase();
+  else if (explicit && input.textCase === 'lowercase') rawClean = rawClean.toLowerCase();
+  else if (explicit && input.textCase === 'capitalize') rawClean = rawClean.replace(/\S+/g, (word) => word.charAt(0).toUpperCase() + word.slice(1));
   const paragraphs = rawClean
     .split('/')
     .map((s: string) => s.trim())
-    .filter((s: string, _idx: number, arr: string[]) => s.length > 0 || arr.length === 1);
+    .filter((s: string, _idx: number, arr: string[]) => explicit || s.length > 0 || arr.length === 1);
 
   const lines: string[] = [];
   let maxLineW = 0;
@@ -116,6 +154,13 @@ export function measureTextBox(input: MeasureTextBoxInput): MeasuredTextBox {
     const words = para.split(/\s+/).filter(Boolean);
     let current = '';
     for (const word of words) {
+      if (explicit && measure(word) > innerMaxW) {
+        if (current) { lines.push(current); maxLineW = Math.max(maxLineW, measure(current)); current = ''; }
+        const chunks = splitTextWordToWidth(word, innerMaxW, measure);
+        for (const chunk of chunks.slice(0, -1)) { lines.push(chunk); maxLineW = Math.max(maxLineW, measure(chunk)); }
+        current = chunks[chunks.length - 1] ?? '';
+        continue;
+      }
       const candidate = current ? `${current} ${word}` : word;
       if (measure(candidate) <= innerMaxW || !current) {
         current = candidate;

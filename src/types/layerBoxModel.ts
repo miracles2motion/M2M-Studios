@@ -9,8 +9,10 @@
  * Type-only imports keep this module free of runtime cycles with `motionDoc.ts`.
  * Units: pixels at the given frame size W x H. Callers convert to stage percent.
  */
-import type { StageLayer } from './motionDoc';
-import { measureTextBox } from '../stage/textMeasure';
+import type { StageLayer, TypographyArchetype } from './motionDoc';
+import { measureTextBox, resolveTextLineHeight } from '../stage/textMeasure';
+import { resolveStageFontStack } from '../fonts/fontRegistry';
+import { fontAxisCss, resolveFontAxes } from '../fonts/fontAxes';
 
 /**
  * Native height of a generic shape (highlightBlock and the other filled shapes), in mu (= min(W, H) / 100).
@@ -19,6 +21,8 @@ import { measureTextBox } from '../stage/textMeasure';
 export const SHAPE_NATIVE_MU = 14.5;
 /** heightScale range used by the box model and by Stage for shapes. */
 export const HEIGHT_SCALE_RANGE = { min: 0.1, max: 3.0 } as const;
+
+export interface TextBoxTypography { archetype?: TypographyArchetype; customFontName?: string }
 
 export interface UnscaledBoxPx {
   widthPx: number;
@@ -29,28 +33,39 @@ export interface UnscaledBoxPx {
  * Unscaled width and height in pixels for a non-vector layer at a W x H frame. Vector layers are
  * measured from their ink path by the caller, so they fall through to the generic default here.
  */
-export function unscaledLayerBoxPx(layer: StageLayer, W: number, H: number): UnscaledBoxPx {
+export function unscaledLayerBoxPx(layer: StageLayer, W: number, H: number, typography?: TextBoxTypography): UnscaledBoxPx {
   const mu = Math.min(W, H) / 100;
   const hScale = Math.max(0.1, Math.min(3.0, layer.heightScale || 1));
-  const rawWidthPct = Math.max(0.5, Math.min(96, layer.widthPct || 40));
+  const rawWidthPct = Math.max(0.5, Math.min(layer.kind === 'text' && layer.lineHeight !== undefined ? 500 : 96, layer.widthPct || 40));
 
   let widthPx = (rawWidthPct / 100) * W;
   let heightPx = 14 * mu;
 
   if (layer.kind === 'text') {
     const fontPx = (layer.fontSizeMu || 4.8) * mu;
-    const boxWidthPx = Math.max(100, widthPx);
-    const lineH =
-      (layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 1.38 : 1.18) *
-      Math.max(0.75, Math.min(1.65, layer.heightScale || 1));
+    const explicit = layer.lineHeight !== undefined;
+    const boxWidthPx = Math.max(explicit ? 1 : 100, widthPx);
+    const role = layer.textRole === 'monoLabel' ? 'mono' : layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'body' : 'display';
+    const stack = explicit ? resolveStageFontStack(typography?.archetype ?? 'geometricModern', role, typography?.customFontName) : undefined;
+    const lineH = explicit
+      ? resolveTextLineHeight(layer, stack!.lineHeight)
+      : (layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 1.38 : 1.18) * Math.max(0.75, Math.min(1.65, layer.heightScale || 1));
+    const axes = explicit ? fontAxisCss(resolveFontAxes(layer), layer.fontFamilyOverride ?? stack?.fontFamily ?? 'sans-serif', layer.fontStyleOverride) : undefined;
+    const tracking = stack && layer.letterSpacingEm ? `${Math.round((parseFloat(stack.letterSpacing) + layer.letterSpacingEm) * 10000) / 10000}em` : stack?.letterSpacing;
     const measured = measureTextBox({
       text: layer.text || 'Text',
       fontSizePx: fontPx,
-      fontWeight: layer.fontWeight ?? 700,
+      fontWeight: explicit ? axes?.fontWeight : layer.fontWeight ?? 700,
+      fontFamily: explicit ? layer.fontFamilyOverride ?? stack?.fontFamily : undefined,
+      fontStyle: axes?.fontStyle,
+      fontStretch: axes?.fontStretch,
+      textCase: explicit ? layer.textCaseOverride : undefined,
+      letterSpacing: tracking,
       lineHeight: lineH,
+      legacyLeading: !explicit,
       maxWidthPx: boxWidthPx,
-      paddingXMu: layer.boxStyle?.paddingXMu ?? 0,
-      paddingYMu: layer.boxStyle?.paddingYMu ?? 0,
+      paddingXMu: layer.boxStyle?.paddingXMu ?? (explicit && layer.boxStyle ? 1.8 : 0),
+      paddingYMu: layer.boxStyle?.paddingYMu ?? (explicit && layer.boxStyle ? 0.9 : 0),
       mu,
       hugContent: Boolean(layer.boxStyle && layer.boxStyle.hugContent !== false),
     });

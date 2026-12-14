@@ -46,6 +46,27 @@ export function preloadUserGlb(url: string): Promise<void> {
   return load;
 }
 
+/** SkeletonUtils clones objects, but its material references are shared. Isolate per layer/renderer while keeping textures and geometry cache-owned. */
+export function isolateUploadedGlbMaterials(model: THREE.Object3D): void {
+  const materials = new Map<THREE.Material, THREE.Material>();
+  const cloneMaterial = (source: THREE.Material): THREE.Material => {
+    let copy = materials.get(source);
+    if (!copy) {
+      copy = source.clone();
+      copy.userData = { ...source.userData, sharedMaterial: false };
+      materials.set(source, copy);
+    }
+    return copy;
+  };
+  model.traverse((child) => {
+    if (!(child as THREE.Mesh).isMesh) return;
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.userData.sharedGeometry = true;
+    if (Array.isArray(mesh.material)) mesh.material = mesh.material.map(cloneMaterial);
+    else if (mesh.material) mesh.material = cloneMaterial(mesh.material);
+  });
+}
+
 export function buildUploadedGlbGroup(glbDataUrl: string | undefined, castShadow = true): THREE.Group {
   const group = new THREE.Group();
   if (!glbDataUrl) return group;
@@ -57,6 +78,7 @@ export function buildUploadedGlbGroup(glbDataUrl: string | undefined, castShadow
   }
 
   const model = SkeletonUtils.clone(cached.wrapper) as THREE.Group;
+  isolateUploadedGlbMaterials(model);
   model.traverse((child) => {
     if (!(child as THREE.Mesh).isMesh) return;
     const mesh = child as THREE.Mesh;

@@ -1,4 +1,5 @@
 import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass } from './renderPlanes3d';
+import { above3dShadowPlan, composeAbove3dPass } from './above3dShadow';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -12,7 +13,7 @@ import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
-import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, resolveReflectionEnv, resolveSilhouetteState, type ReflectionEnvPreset } from './materials3d';
+import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, type ReflectionEnvPreset } from './materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
@@ -90,7 +91,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   const engineRef = useRef<{
     renderer: THREE.WebGLRenderer;
     envRT: THREE.WebGLRenderTarget | null;
-    lastReflectionEnv: ReflectionEnvPreset | null;
+    lastReflectionEnv: string | null;
     bgScene: THREE.Scene;
     fgScene: THREE.Scene;
     bgCamera: THREE.PerspectiveCamera;
@@ -172,7 +173,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     if (initialEnv !== 'none') {
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
-      envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(initialEnv));
+      envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(initialEnv, doc.background));
       fgScene.environment = envRT.texture;
       bgScene.environment = envRT.texture;
       pmrem.dispose();
@@ -221,7 +222,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     engineRef.current = {
       renderer,
       envRT,
-      lastReflectionEnv: initialEnv,
+      lastReflectionEnv: reflectionEnvKey(initialEnv, doc.background),
       bgScene,
       fgScene,
       bgCamera,
@@ -264,9 +265,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
   // Decoupled 3D Reflection Environment (IBL): swap PMREM texture independently of 2D stage background.
   const reflectionEnv: ReflectionEnvPreset = resolveReflectionEnv(doc.background.envPreset, doc.background.reflectionEnv);
+  const reflectionKey = reflectionEnvKey(reflectionEnv, doc.background);
   useEffect(() => {
     const eng = engineRef.current;
-    if (!eng || eng.lastReflectionEnv === reflectionEnv) return;
+    if (!eng || eng.lastReflectionEnv === reflectionKey) return;
     eng.envRT?.dispose();
     if (reflectionEnv === 'none') {
       eng.envRT = null;
@@ -275,15 +277,15 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     } else {
       const pmrem = new THREE.PMREMGenerator(eng.renderer);
       pmrem.compileEquirectangularShader();
-      const nextEnvRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(reflectionEnv));
+      const nextEnvRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(reflectionEnv, doc.background));
       pmrem.dispose();
       eng.envRT = nextEnvRT;
       eng.fgScene.environment = nextEnvRT.texture;
       eng.bgScene.environment = nextEnvRT.texture;
     }
-    eng.lastReflectionEnv = reflectionEnv;
+    eng.lastReflectionEnv = reflectionKey;
     setAssetRevision((v) => v + 1);
-  }, [reflectionEnv, engineRevision]);
+  }, [reflectionEnv, reflectionKey, engineRevision]);
 
   // Blueprint R7 / Pillar 5: rebuild the procedural splat background when its config changes (same specs as export).
   const splatKey = JSON.stringify(doc.background.splatBackground ?? null);
@@ -376,13 +378,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     fgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
     bgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
     const lighting = resolveLightingRig(doc.background.lightingRig);
+    fillLight.intensity = lighting.fillIntensity;
+    keyLight.intensity = lighting.keyIntensity;
     // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
     const fidLayer = beat.layers.find((l) => l.kind === 'model3d' && (l.exposure3d !== undefined || l.keyLightIntensity3d !== undefined || l.shadowSoftness3d !== undefined));
     renderer.toneMappingExposure = fidLayer?.exposure3d ?? 1.06;
     if (fidLayer?.keyLightIntensity3d !== undefined) keyLight.intensity = fidLayer.keyLightIntensity3d;
-    if (fidLayer?.shadowSoftness3d !== undefined) keyLight.shadow.radius = fidLayer.shadowSoftness3d;
-    fillLight.intensity = lighting.fillIntensity;
-    keyLight.intensity = lighting.keyIntensity;
+    keyLight.shadow.radius = fidLayer?.shadowSoftness3d ?? 1;
     keyLight.position.set(lighting.keyPosition[0], lighting.keyPosition[1], lighting.keyPosition[2]);
     rimLight.intensity = lighting.rimIntensity;
     rimLight.color.set(lighting.rimTint === 'accent' ? palette.fgAccent : palette.fgAccent2);
@@ -422,7 +424,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const floorMode = resolveEffectiveFloorMode(doc.background);
     shadowFloor.visible =
       floorMode !== 'none' &&
-      [...active3DLayers, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
+      [...active3DLayers.filter((l) => !split || !aboveIds.has(l.id)), ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
       silState === 'normal';
     (shadowFloor.material as THREE.ShadowMaterial).opacity =
       floorMode === 'reflectiveStudio' ? (palette.isDarkStage ? 0.22 : 0.18) : palette.isDarkStage ? 0.16 : 0.13;
@@ -540,7 +542,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect) * entranceScaleMul;
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
-      if (layer.castShadow3d && layer.opacity > 0.001) {
+      if (layer.castShadow3d && layer.opacity > 0.001 && (!split || !aboveIds.has(layer.id))) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
         sumShadowX += worldX;
         shadowCount += 1;
@@ -552,7 +554,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
-      applyEnvironmentToGroup(entry.group, layer.envPreset ?? (layer.envIntensity !== undefined || doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined), layer.envIntensity ?? doc.background.envIntensity);
+      applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
     }
@@ -584,9 +586,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect);
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
-      applyEnvironmentToGroup(entry.group, doc.background.envPreset !== undefined || doc.background.reflectionEnv !== undefined ? reflectionEnv : undefined, doc.background.envIntensity);
+      applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), doc.background.envIntensity, resolveEnvBounce(doc.background));
       poseRigGroup3d(entry.group, colored, layer, isPlaying ? localSec : Math.max(0, localSec));
-      if (layer.castShadow3d && layer.opacity > 0.001) {
+      if (layer.castShadow3d && layer.opacity > 0.001 && (!split || !aboveIds.has(layer.id))) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
         sumShadowX += worldX;
         shadowCount += 1;
@@ -599,9 +601,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       shadowFloor.position.set(0, -2.35, 0);
     }
 
-    const renderPass = (above: boolean): void => {
+    const renderPass = (above: boolean, onlyIds?: ReadonlySet<string>): void => {
+      const visibility = new Map<string, boolean>();
       if (split) for (const [id, entry] of layerCache) {
-        if (active3DLayers.some((l) => l.id === id)) entry.group.visible = entry.group.visible && (above ? aboveIds.has(id) : !aboveIds.has(id));
+        visibility.set(id, entry.group.visible);
+        if (active3DLayers.some((l) => l.id === id)) entry.group.visible = entry.group.visible && (above ? aboveIds.has(id) && (!onlyIds || onlyIds.has(id)) : !aboveIds.has(id));
         else if (above && rigLayers.some((l) => l.id === id)) entry.group.visible = false;
       }
       const floorVisible = shadowFloor.visible;
@@ -612,10 +616,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       fitDirectionalShadowFrustum(keyLight, layersGroup);
       renderForegroundPass(renderer, fgScene, fgCamera, tierProfile.ssao ? (doc.background.postFx?.ssao ?? 0) : 0, tierProfile.ssao ? (doc.background.postFx?.bloom ?? 0) : 0);
       if (above) shadowFloor.visible = floorVisible;
-      if (split) for (const [id, entry] of layerCache) {
-        const raw = active3DLayers.find((l) => l.id === id);
-        if (raw) { const evaluated = evaluateMotionLayer(raw, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, raw)); entry.group.visible = (raw.inSec === undefined && raw.outSec === undefined || isLayerActiveAt(evaluated, localSec, beat.durationSec)) && (!isProceduralForegroundAssembly(evaluated.assembly3d) || evaluated.opacity > 0.001); }
-        else { const rig = rigLayers.find((l) => l.id === id); if (rig) entry.group.visible = rig.inSec === undefined && rig.outSec === undefined || isLayerActiveAt(rig, localSec, beat.durationSec); }
+      if (split) for (const [id, wasVisible] of visibility) {
+        const entry = layerCache.get(id);
+        if (entry) entry.group.visible = wasVisible;
       }
     };
 
@@ -635,7 +638,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const source = renderer.domElement;
       if (target.width !== source.width || target.height !== source.height) { target.width = source.width; target.height = source.height; }
       const ctx = target.getContext('2d');
-      if (ctx) { renderPass(true); ctx.clearRect(0, 0, target.width, target.height); ctx.drawImage(source, 0, 0); }
+      if (ctx) {
+        ctx.clearRect(0, 0, target.width, target.height);
+        const shadowPlan = above3dShadowPlan(active3DLayers, splitZ, palette.fgAccent);
+        const scale = (Math.min(width, height) / 100 / 3.8) * (source.width / Math.max(1, width));
+        composeAbove3dPass(ctx, () => { renderPass(true); return source; }, (ids) => { renderPass(true, new Set(ids)); return source; }, shadowPlan, scale);
+      }
       if (silState === 'flashNegative') renderer.setClearColor('#FFFFFF', 0.94); else if (silState === 'flatSilhouette') renderer.setClearColor('#05060A', 0.92); else renderer.setClearColor('#000000', 0);
     } else if (aboveCanvas?.current) { const target = aboveCanvas.current; target.getContext('2d')?.clearRect(0, 0, target.width, target.height); }
     renderPass(false);
@@ -668,6 +676,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     orbitTick,
     aboveCanvas,
     reflectionEnv,
+    reflectionKey,
   ]);
 
   useEffect(() => {
