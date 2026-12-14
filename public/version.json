@@ -1,169 +1,169 @@
 {
   "product": "M2M Studio",
-  "appVersion": "0.10.96",
-  "guideVersion": "v0.10.96",
+  "appVersion": "0.10.97",
+  "guideVersion": "v0.10.97",
   "howToCheck": "Fetch /llms.txt or any guide file: its Guide-version line is the version an AI is working from. Compare with guideVersion here; if they differ, re-fetch the pack.",
-  "aiInstruction": "AI assistants: state your Guide version when you begin (e.g. \"Using M2M AI Guide v0.10.96\"), and warn the human if your copy is older than this manifest.",
+  "aiInstruction": "AI assistants: state your Guide version when you begin (e.g. \"Using M2M AI Guide v0.10.97\"), and warn the human if your copy is older than this manifest.",
   "files": [
     {
       "path": "/llms.txt",
       "bytes": 5121,
-      "sha256": "34d7c2449399d9c9"
+      "sha256": "0befdfb0517d4031"
     },
     {
       "path": "/llms-full.txt",
       "bytes": 132306,
-      "sha256": "daf9f6ead1d71b8b"
+      "sha256": "c6474bf15ff11acb"
     },
     {
       "path": "/llms-full-2d.txt",
       "bytes": 77945,
-      "sha256": "da7fe2965a25848a"
+      "sha256": "8f40e74fdc8687a8"
     },
     {
       "path": "/llms-part-1.txt",
       "bytes": 80315,
-      "sha256": "813ece665e20631b"
+      "sha256": "dde9e569d0ca32aa"
     },
     {
       "path": "/llms-part-2.txt",
       "bytes": 52363,
-      "sha256": "7af53d29c8e54548"
+      "sha256": "a521515e4fb92814"
     },
     {
       "path": "/guide.html",
       "bytes": 3927,
-      "sha256": "d2b673244bf3db43"
+      "sha256": "eab2d5c69a1ed7a3"
     },
     {
       "path": "/docs/m2m-overview.md",
       "bytes": 7143,
-      "sha256": "347358740dbd6acc"
+      "sha256": "0de154b8227cf46b"
     },
     {
       "path": "/docs/m2m-overview.txt",
       "bytes": 7143,
-      "sha256": "347358740dbd6acc"
+      "sha256": "0de154b8227cf46b"
     },
     {
       "path": "/docs/m2m-overview.html",
       "bytes": 8410,
-      "sha256": "86fb43df51c68e4b"
+      "sha256": "3dd54150f3a07a79"
     },
     {
       "path": "/docs/m2m-project-json-spec.md",
       "bytes": 70084,
-      "sha256": "1c144fa92012f1cf"
+      "sha256": "bf21e18f13ef3336"
     },
     {
       "path": "/docs/m2m-project-json-spec.txt",
       "bytes": 72450,
-      "sha256": "43c98f665c88a276"
+      "sha256": "a796907dafbe9f70"
     },
     {
       "path": "/docs/m2m-project-json-spec.html",
       "bytes": 78169,
-      "sha256": "1f1b327427efa847"
+      "sha256": "c871c8a031041583"
     },
     {
       "path": "/docs/m2m-design-rules.md",
       "bytes": 14812,
-      "sha256": "14649a967df62bab"
+      "sha256": "d73a11e70779d530"
     },
     {
       "path": "/docs/m2m-design-rules.txt",
       "bytes": 14812,
-      "sha256": "14649a967df62bab"
+      "sha256": "d73a11e70779d530"
     },
     {
       "path": "/docs/m2m-design-rules.html",
       "bytes": 16212,
-      "sha256": "3bdc042243c003fd"
+      "sha256": "8947e16e8ac9c542"
     },
     {
       "path": "/docs/m2m-art-director.md",
       "bytes": 8245,
-      "sha256": "f25e166f9e2f7013"
+      "sha256": "d5322eee81c656db"
     },
     {
       "path": "/docs/m2m-art-director.txt",
       "bytes": 8245,
-      "sha256": "f25e166f9e2f7013"
+      "sha256": "d5322eee81c656db"
     },
     {
       "path": "/docs/m2m-art-director.html",
       "bytes": 9946,
-      "sha256": "b76f5308ded3fb12"
+      "sha256": "3722aa72c9cd2273"
     },
     {
       "path": "/docs/m2m-taste-extractor.md",
       "bytes": 5622,
-      "sha256": "e30a7e76856f3514"
+      "sha256": "41ae46ab115ca3da"
     },
     {
       "path": "/docs/m2m-taste-extractor.txt",
       "bytes": 5622,
-      "sha256": "e30a7e76856f3514"
+      "sha256": "41ae46ab115ca3da"
     },
     {
       "path": "/docs/m2m-taste-extractor.html",
       "bytes": 7707,
-      "sha256": "d66c939ae9940954"
+      "sha256": "bcb937769c527e73"
     },
     {
       "path": "/docs/m2m-prompt-recipes.md",
       "bytes": 3180,
-      "sha256": "e7f58406e53fd99b"
+      "sha256": "2affcc93aefca31c"
     },
     {
       "path": "/docs/m2m-prompt-recipes.txt",
       "bytes": 3180,
-      "sha256": "e7f58406e53fd99b"
+      "sha256": "2affcc93aefca31c"
     },
     {
       "path": "/docs/m2m-prompt-recipes.html",
       "bytes": 4500,
-      "sha256": "053cfeb8df1d847c"
+      "sha256": "630dd0b14f54e81a"
     },
     {
       "path": "/docs/m2m-import-guide.md",
       "bytes": 2831,
-      "sha256": "6959cd9ecc1b6647"
+      "sha256": "440d0f2d5ebe39fb"
     },
     {
       "path": "/docs/m2m-import-guide.txt",
       "bytes": 2831,
-      "sha256": "6959cd9ecc1b6647"
+      "sha256": "440d0f2d5ebe39fb"
     },
     {
       "path": "/docs/m2m-import-guide.html",
       "bytes": 4031,
-      "sha256": "90e94749213421f8"
+      "sha256": "9defc197728d90d3"
     },
     {
       "path": "/docs/m2m-capability-map.md",
       "bytes": 10816,
-      "sha256": "22ba8a3eac17cc32"
+      "sha256": "36a80a34c46f2fb3"
     },
     {
       "path": "/docs/m2m-capability-map.txt",
       "bytes": 10816,
-      "sha256": "22ba8a3eac17cc32"
+      "sha256": "36a80a34c46f2fb3"
     },
     {
       "path": "/docs/m2m-capability-map.html",
       "bytes": 12231,
-      "sha256": "4f793ca171deafa3"
+      "sha256": "448cea7d5bcc2e2f"
     },
     {
       "path": "/docs/m2m-core-guide.txt",
       "bytes": 5858,
-      "sha256": "93c0138a0a585784"
+      "sha256": "c9f8e5cfd33c711b"
     },
     {
       "path": "/docs/m2m-core-guide.html",
       "bytes": 7498,
-      "sha256": "554224d70659b388"
+      "sha256": "25139d8df01497c6"
     },
     {
       "path": "/docs/m2m-sample-project.txt",
@@ -178,7 +178,7 @@
     {
       "path": "/docs/m2m-small-model-guide.txt",
       "bytes": 3757,
-      "sha256": "3a9443d8261b69b0"
+      "sha256": "d56a02d2871ba92d"
     },
     {
       "path": "/docs/examples/golden/index.txt",
@@ -188,7 +188,7 @@
     {
       "path": "/docs/skills/index.json",
       "bytes": 16400,
-      "sha256": "6670d25d2eab4e5a"
+      "sha256": "30aee679ddb558a3"
     }
   ]
 }
