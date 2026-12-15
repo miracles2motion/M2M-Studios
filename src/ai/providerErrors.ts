@@ -123,6 +123,28 @@ function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((re) => re.test(text));
 }
 
+/** Only mark an endpoint text-only when the provider actually rejects image input. */
+export function isVisionInputRejection(opts: { status?: number | null; code?: string | number; bodyText?: string }): boolean {
+  const text = `${opts.code ?? ''} ${opts.bodyText ?? ''}`;
+  const mediaConstraint = /(?:image|vision).{0,35}(?:format|mime|decode|corrupt|too large|dimension|resolution|size|\b(?:kb|mb|gb|pixels?|px|bytes?)\b)|(?:format|mime|decode|corrupt|dimension|resolution|size).{0,35}(?:image|vision)/i;
+  if (/(?:model|endpoint).{0,60}(?:text.only|only supports text|only accepts text)|(?:i|assistant)\s+(?:am|am currently|only)\s+(?:a\s+)?(?:text.only|not (?:a\s+)?(?:vision|multimodal))|(?:i|model|assistant).{0,25}(?:don't|do not|doesn't|does not) have (?:any |access to )?(?:vision|image input|visual input) (?:capabilit|support)|(?:image|vision|multimodal|image[_ ]url|inline[_ ]?data).{0,90}(?:not supported|unsupported|does not support|not enabled|not available|not accepted|not allowed|not permitted|not a vision|not a multimodal)|(?:does not support|not supported|not allowed|not permitted).{0,90}(?:image|vision|multimodal|image[_ ]url|inline[_ ]?data)|(?:vision|image)[_ -]?(?:not[_ -]?supported|unsupported)|unsupported[_ -]?(?:image|vision)|does not support (?:input|content) (?:of )?type.{0,30}image/i.test(text)) {
+    if (!mediaConstraint.test(text) || /(?:model|endpoint).{0,60}(?:text.only|only supports text|only accepts text)|(?:model|endpoint).{0,50}(?:does not support|not support).{0,20}(?:image|vision)/i.test(text)) return true;
+  }
+  if (mediaConstraint.test(text)) return false;
+  if (opts.status === 415) return true;
+  return /(?:unsupported|only supports|only accept|invalid content type|unrecognized content type).{0,90}(?:image|vision|multimodal|image[_ ]url|inline[_ ]?data)/i.test(text);
+}
+
+/** A model may report missing vision in prose even when HTTP succeeded. */
+export function isVisionUnavailableReply(text: string): boolean {
+  const normalized = text.replace(/[’‘]/g, "'");
+  const cannot = "(?:can't|cannot|unable to|not able to)";
+  const target = '(?:image|images|visual|picture|frame|attachment|input)';
+  const direct = new RegExp(`${cannot}\\s+(?:see|view|analyze|analyse|process|access|inspect|read)\\s+(?:(?:the|an?|any|this|that|your|uploaded|attached|provided)\\s+){0,3}${target}|(?:don't|do not)\\s+see\\s+(?:(?:the|an?|any|this|that|your|uploaded|attached|provided)\\s+){0,3}${target}`, 'i');
+  const noAttachment = /(?:^|[.!?]\s+)(?:there (?:is|was) )?(?:no|not any|not an?)\s+(?:image|visual|picture|frame|attachment).{0,30}(?:attached|provided|available)|(?:don't have|do not have|doesn't have|does not have)\s+(?:(?:access|the ability)\s+to\s+)?(?:images|image input|vision|visual input)|(?:i|model|assistant).{0,25}(?:text.only|not multimodal|not a vision model)/i;
+  return direct.test(normalized) || noAttachment.test(normalized);
+}
+
 /**
  * Parses an HTTP `Retry-After` header (either integer/float seconds or HTTP-date)
  * into a bounded millisecond delay.

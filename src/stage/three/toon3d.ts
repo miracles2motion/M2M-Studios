@@ -71,7 +71,7 @@ export function createOutlineHull(source: THREE.BufferGeometry, thickness: numbe
   }
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
-    uniforms: { uThick: { value: thickness }, uColor: { value: new THREE.Color(ink) } },
+    uniforms: { uThick: { value: thickness }, uColor: { value: new THREE.Color(ink) }, uOpacity: { value: 1 } },
     vertexShader: `
       uniform float uThick;
       void main() {
@@ -80,7 +80,7 @@ export function createOutlineHull(source: THREE.BufferGeometry, thickness: numbe
         mv.xyz += n * uThick * (-mv.z);
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: `uniform vec3 uColor; void main() { gl_FragColor = vec4(uColor, 1.0); }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uOpacity; void main() { gl_FragColor = vec4(uColor, uOpacity); }`,
   });
   const hull = new THREE.Mesh(welded, material);
   hull.name = 'toon-outline';

@@ -4,6 +4,7 @@ import type { StudioMode } from '../shell/StudioModeSwitch';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
 
 import { draftCreativeBrief } from '../ai/creativeBrief';
+import { clearProviderVisionRejections, MODEL_CATALOG_VERSION, normalizeVisionPreference, restoreDiscoveredModelCatalog } from '../ai/modelCapabilityCatalog';
 import { isRetiredAsset, validateNewAuthoring } from '../ops/creationPolicy';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
 import { synchronizeVectorSymbols } from '../vector/vectorScene';
@@ -161,6 +162,7 @@ export interface ByokConfig {
 
 export interface ByokProviderProfile extends ByokConfig {
   discoveredModels: DiscoveredModel[];
+  modelCatalogVersion?: number;
 }
 
 export function createEmptyProviderProfile(providerId: string): ByokProviderProfile {
@@ -197,6 +199,7 @@ function persistByokProfiles(
         rememberKeyLocally: boolean;
         visionPreference?: ByokConfig['visionPreference'];
         discoveredModels: DiscoveredModel[];
+        modelCatalogVersion?: number;
       }
     > = {};
     const localSecrets: Record<string, string> = {};
@@ -209,6 +212,7 @@ function persistByokProfiles(
         rememberKeyLocally: prof.rememberKeyLocally,
         visionPreference: prof.visionPreference,
         discoveredModels: prof.discoveredModels.slice(0, 300),
+        modelCatalogVersion: prof.modelCatalogVersion,
       };
       if (prof.apiKey) {
         if (prof.rememberKeyLocally) {
@@ -260,6 +264,7 @@ function loadInitialByokState(): {
           rememberKeyLocally: boolean;
           visionPreference: ByokConfig['visionPreference'];
           discoveredModels: DiscoveredModel[];
+          modelCatalogVersion?: number;
         }>
       >;
       const localSecrets = JSON.parse(
@@ -277,10 +282,11 @@ function loadInitialByokState(): {
           providerId: pid,
           baseUrl: m.baseUrl || base.baseUrl,
           model: m.model ?? '',
-          visionPreference: ['auto', 'enabled', 'disabled'].includes(String(m.visionPreference)) ? m.visionPreference : 'auto',
+          visionPreference: normalizeVisionPreference(m.visionPreference),
           rememberKeyLocally: remember,
           apiKey: isolatedKey,
-          discoveredModels: Array.isArray(m.discoveredModels) ? m.discoveredModels : [],
+          discoveredModels: restoreDiscoveredModelCatalog(m.discoveredModels, m.modelCatalogVersion),
+          modelCatalogVersion: m.modelCatalogVersion,
         };
       }
 
@@ -313,6 +319,7 @@ function loadInitialByokState(): {
         ...profiles[pid],
         baseUrl: legacy.baseUrl || profiles[pid].baseUrl,
         model: legacy.model ?? '',
+        visionPreference: normalizeVisionPreference(legacy.visionPreference),
         rememberKeyLocally: remember,
         apiKey: legacyKey,
       };
@@ -328,6 +335,7 @@ function loadInitialByokState(): {
           model: activeProf.model,
           rememberKeyLocally: activeProf.rememberKeyLocally,
           apiKey: activeProf.apiKey,
+          visionPreference: activeProf.visionPreference,
         },
         byokProfiles: profiles,
       };
@@ -2315,13 +2323,22 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ...baseProfile,
       ...(patch.baseUrl !== undefined ? { baseUrl: patch.baseUrl } : {}),
       ...(patch.model !== undefined ? { model: patch.model } : {}),
-      ...(patch.visionPreference !== undefined ? { visionPreference: patch.visionPreference } : {}),
+      ...(patch.visionPreference !== undefined ? { visionPreference: normalizeVisionPreference(patch.visionPreference) } : {}),
       ...(patch.rememberKeyLocally !== undefined
         ? { rememberKeyLocally: patch.rememberKeyLocally }
         : {}),
       ...(patch.apiKey !== undefined ? { apiKey: patch.apiKey } : {}),
       providerId: targetProviderId,
     };
+    const keyChanged = patch.apiKey !== undefined && patch.apiKey !== baseProfile.apiKey;
+    const endpointChanged = patch.baseUrl !== undefined && patch.baseUrl !== baseProfile.baseUrl;
+    if (keyChanged || endpointChanged) {
+      if (!AI_PROVIDER_PRESETS.find((preset) => preset.id === targetProviderId)?.publicModelCatalog || endpointChanged) {
+        updatedProfile.discoveredModels = [];
+        updatedProfile.modelCatalogVersion = undefined;
+      }
+      clearProviderVisionRejections(targetProviderId);
+    }
 
     profiles[targetProviderId] = updatedProfile;
 
@@ -2348,10 +2365,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setDiscoveredModelsForProvider: (providerId, models) => {
     const profiles = { ...get().byokProfiles };
     const existing = profiles[providerId] ?? createEmptyProviderProfile(providerId);
+    const discoveredModels = models.map((model) => typeof model.supportsVision === 'boolean' && !model.visionSource ? { ...model, visionSource: 'provider' as const } : model);
     profiles[providerId] = {
       ...existing,
-      discoveredModels: models,
+      discoveredModels,
+      modelCatalogVersion: MODEL_CATALOG_VERSION,
     };
+    clearProviderVisionRejections(providerId);
     set({ byokProfiles: profiles });
     persistByokProfiles(get().byok.providerId, profiles);
     get().recordUIEvent('byok_models_discovered', {
@@ -2369,7 +2389,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ...existing,
       apiKey: '',
       discoveredModels: preset?.publicModelCatalog ? existing.discoveredModels : [],
+      ...(preset?.publicModelCatalog ? {} : { modelCatalogVersion: undefined }),
     };
+    clearProviderVisionRejections(targetId);
     const isActive = targetId === get().byok.providerId;
     set({
       byokProfiles: profiles,

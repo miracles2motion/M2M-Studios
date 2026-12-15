@@ -1,6 +1,8 @@
 import type { ByokConfig } from '../store/studioStore';
+import type { DiscoveredModel } from '../types/motionDoc';
 import { lowerCacheForProvider, type PromptCacheBlock } from './cachePolicy';
-import { classifyProviderError } from './providerErrors';
+import { markEndpointTextOnly, resolveModelVision } from './modelCapabilityCatalog';
+import { classifyProviderError, isVisionInputRejection } from './providerErrors';
 import { normalizeVisionImageDataUrl } from './visionNormalize';
 import { parsePartialJson } from './partialJsonStream';
 
@@ -18,6 +20,8 @@ export interface StreamOpenUIOptions {
   system: string;
   userPrompt: string;
   imageDataUrl?: string;
+  /** Discovered provider metadata for non-catalog model IDs; never inferred from a manual toggle. */
+  visionCapability?: Pick<DiscoveredModel, 'supportsVision' | 'visionSource'>;
   cacheBlocks?: PromptCacheBlock[];
   reasoningEffort?: 'low' | 'medium' | 'high';
   temperature?: number;
@@ -80,6 +84,9 @@ function openAiContentParts(content: unknown): { text: string; reasoning: string
 export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<StreamOpenUIOutcome> {
   const started = performance.now();
   const requestId = crypto.randomUUID();
+  if (opts.imageDataUrl && !resolveModelVision(opts.byok.providerId, opts.byok.model, opts.byok.visionPreference, opts.visionCapability, opts.byok.baseUrl).allowed) {
+    return { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId, reasoningCharsStripped: 0, retryable: false, error: { code: 'vision_not_supported', message: `Image input is unavailable for ${opts.byok.model || 'the selected model'}. Select a vision model or refresh provider metadata in BYOK Vault. No image was sent.` } };
+  }
   const root = opts.byok.baseUrl.trim().replace(/\/+$/, '');
   const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(root);
   const controller = new AbortController();
@@ -177,8 +184,10 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
     if (item.type === 'error' || item.error) {
       const code = String(item.code ?? item.error?.code ?? item.error?.type ?? (typeof item.error === 'string' ? item.error : 'provider_stream_error'));
       const message = String(item.message ?? item.error?.message ?? (typeof item.error === 'string' ? item.error : 'The provider returned a stream error.'));
-      const classified = classifyProviderError({ status: typeof item.status === 'number' ? item.status : typeof item.error?.status === 'number' ? item.error.status : httpStatus, code, bodyText: message });
-      retryable = classified.retryable;
+      const status = typeof item.status === 'number' ? item.status : typeof item.error?.status === 'number' ? item.error.status : httpStatus;
+      const classified = classifyProviderError({ status, code, bodyText: message });
+      if (opts.imageDataUrl && isVisionInputRejection({ status, code, bodyText: message })) markEndpointTextOnly(opts.byok.providerId, opts.byok.model, opts.byok.baseUrl);
+      retryable = opts.imageDataUrl && isVisionInputRejection({ status, code, bodyText: message }) ? false : classified.retryable;
       isContextOverflow = classified.isContextOverflow;
       retryAfterMs = classified.retryAfterMs;
       upstreamError = { code, message };
@@ -266,19 +275,24 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       const body = await abortable(response.text());
       let detail: Record<string, any> = {};
       try { detail = JSON.parse(body); } catch { /* Preserve a bounded diagnostic, never request credentials. */ }
+      const nested = detail.error && typeof detail.error === 'object' ? detail.error : {};
+      const wireCode = detail.fault ?? detail.code ?? nested.code ?? nested.type;
+      const wireMessage = String(detail.detail ?? detail.message ?? nested.message ?? (typeof detail.error === 'string' ? detail.error : body.slice(0, 800)));
       const classified = classifyProviderError({
         status: response.status,
-        code: typeof detail.fault === 'string' || typeof detail.fault === 'number' ? detail.fault : typeof detail.code === 'string' || typeof detail.code === 'number' ? detail.code : undefined,
-        bodyText: String(detail.detail ?? detail.message ?? body.slice(0, 800)),
+        code: typeof wireCode === 'string' || typeof wireCode === 'number' ? wireCode : undefined,
+        bodyText: wireMessage,
         retryAfterHeader: response.headers.get('retry-after'),
       });
-      retryable = classified.retryable;
+      const rejectedVision = Boolean(opts.imageDataUrl && isVisionInputRejection({ status: response.status, code: wireCode, bodyText: wireMessage }));
+      if (rejectedVision) markEndpointTextOnly(opts.byok.providerId, opts.byok.model, opts.byok.baseUrl);
+      retryable = rejectedVision ? false : classified.retryable;
       isContextOverflow = classified.isContextOverflow;
       retryAfterMs =
         typeof detail.retryAfterMs === 'number' ? detail.retryAfterMs : classified.retryAfterMs;
       upstreamError = {
-        code: String(detail.fault ?? detail.code ?? classified.fault ?? `HTTP_${response.status}`),
-        message: String(detail.detail ?? detail.message ?? (body.slice(0, 500) || classified.userMessage)),
+        code: String(wireCode ?? classified.fault ?? `HTTP_${response.status}`),
+        message: wireMessage.slice(0, 800) || classified.userMessage,
       };
       throw new Error(upstreamError.message);
     }

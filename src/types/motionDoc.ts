@@ -2812,6 +2812,8 @@ export function resolveMusicalTiming(doc: MotionDoc): MotionDoc {
    ========================================================================== */
 export interface DiscoveredModel {
   supportsVision?: boolean;
+  /** Provider metadata is authoritative; catalog is a vetted model-name fallback. */
+  visionSource?: 'provider' | 'catalog';
   supportsAudio?: boolean;
   supportsVideo?: boolean;
   supportsReasoning?: boolean;

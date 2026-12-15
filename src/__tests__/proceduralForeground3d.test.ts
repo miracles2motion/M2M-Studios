@@ -34,8 +34,65 @@ describe('procedural foreground 3D', () => {
       expect(proceduralForegroundSignature(layer)).not.toBe(proceduralForegroundSignature({ ...layer, primitiveColor: '#FFFFFF' }));
       disposeProceduralForegroundGroup(group);
     } finally {
-      getContext.mockRestore();
+      getContext.mockImplementation(() => null);
     }
+  });
+
+  it('fades Group3D parts with layer opacity without rebuilding or losing authored part opacity', () => {
+    const layer = stageLayerSchema.parse({
+      id: 'fade-group', kind: 'model3d', assembly3d: 'Group3D', opacity: 0,
+      parts3d: [
+        { id: 'solid', kind: 'Primitive3D', primitiveShape: 'sphere', material3d: 'brushedMetal' },
+        { id: 'glass', kind: 'Primitive3D', primitiveShape: 'sphere', material3d: 'frostedGlass', opacity: 0.6 },
+      ],
+    });
+    const group = buildProceduralForegroundGroup(layer);
+    const materials = new Map<string, THREE.Material>();
+    group.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh && mesh.userData.groupPartId) materials.set(mesh.userData.groupPartId, mesh.material as THREE.Material);
+    });
+    const solid = materials.get('solid')!;
+    const glass = materials.get('glass')!;
+    expect(solid.opacity).toBe(0);
+    expect(glass.opacity).toBe(0);
+    updateProceduralForegroundGroup(group, { ...layer, opacity: 0.4 }, 0.4);
+    const solidBase = solid.opacity / 0.4;
+    const glassBase = glass.opacity / 0.4;
+    expect(solid.opacity).toBeCloseTo(0.4);
+    expect(glass.opacity).toBeCloseTo(0.24);
+    expect(solid.transparent).toBe(true);
+    expect(solid.depthWrite).toBe(false);
+    expect(glass.transparent).toBe(true);
+    expect(proceduralForegroundSignature(layer)).toBe(proceduralForegroundSignature({ ...layer, opacity: 1 }));
+    expect(proceduralForegroundSignature(layer)).not.toBe(proceduralForegroundSignature({ ...layer, parts3d: [] }));
+    updateProceduralForegroundGroup(group, { ...layer, opacity: 1 }, 2.25);
+    expect(solid.opacity).toBeCloseTo(solidBase);
+    expect(glass.opacity).toBeCloseTo(glassBase);
+    expect(solid.transparent).toBe(false);
+    expect(solid.depthWrite).toBe(true);
+    updateProceduralForegroundGroup(group, { ...layer, opacity: 0.25 }, 0.4);
+    expect(solid.opacity).toBeCloseTo(solidBase * 0.25);
+    expect(glass.opacity).toBeCloseTo(glassBase * 0.25);
+    disposeProceduralForegroundGroup(group);
+  });
+
+  it('fades Group3D toon outlines with their parent parts', () => {
+    const layer = stageLayerSchema.parse({
+      id: 'toon-group', kind: 'model3d', assembly3d: 'Group3D', material3d: 'toonInk', opacity: 0.5,
+      parts3d: [{ id: 'toon', kind: 'Primitive3D', primitiveShape: 'sphere' }],
+    });
+    const group = buildProceduralForegroundGroup(layer);
+    const outline = group.getObjectByName('toon-outline') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    expect(outline).toBeTruthy();
+    expect(outline.material.opacity).toBeCloseTo(0.5);
+    expect(outline.material.uniforms.uOpacity.value).toBeCloseTo(0.5);
+    expect(outline.material.transparent).toBe(true);
+    updateProceduralForegroundGroup(group, { ...layer, opacity: 1 }, 1);
+    expect(outline.material.opacity).toBe(1);
+    expect(outline.material.uniforms.uOpacity.value).toBe(1);
+    expect(outline.material.transparent).toBe(false);
+    disposeProceduralForegroundGroup(group);
   });
 
   it('updates an instanced voxel swarm deterministically at random-seek times', () => {

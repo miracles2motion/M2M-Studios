@@ -261,7 +261,7 @@ describe('Contracts, provider visibility and private diagnostics', () => {
     expect(prompt).toContain('NO VISUAL IMAGE IS ATTACHED'); expect(prompt).toContain('EditBatch'); expect(prompt.length).toBeLessThan(35000);
     expect(prompt).not.toMatch(/detailed thinking off|under 80 words|x=27|x=74|choose structured assemblies|FocusCoreDome|CoinStack3D|ClayDominoChain/);
     expect(prompt).toContain('application default'); expect(prompt).toContain('no mandatory layout');
-    expect(isVisionCapableModel('meta-ai', 'unknown-model', 'enabled')).toBe(true); expect(isVisionCapableModel('meta-ai', 'unknown-model', 'disabled', true)).toBe(false);
+    expect(isVisionCapableModel('meta-ai', 'unknown-model', 'enabled')).toBe(false); expect(isVisionCapableModel('meta-ai', 'unknown-model', 'disabled', true)).toBe(false);
   });
   it('treats unclosed or multiple action blocks as invalid, not a completed transaction', () => {
     expect(parseCoDirectorStream('Preparing\n```openui-stage\nroot = EditBatch([])').inCodeBlock).toBe(true);

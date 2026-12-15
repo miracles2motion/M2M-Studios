@@ -1,5 +1,5 @@
 import { layerMotionBlurPlan } from '../stage/layerMotionBlur';
-import { layerProjectionActive, warpProjectedCanvas } from '../stage/layerProjection';
+import { layerProjectionActive, resolveEditorLayerProjection, warpProjectedCanvas } from '../stage/layerProjection';
 import { layerCornerRadius, layerMaskMode, maskLuminance } from '../stage/layerClip';
 import { parseVectorViewBox, transformVectorPath } from '../vector/pathEditing';
 import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, type RenderPlanePass } from '../stage/three/renderPlanes3d';
@@ -62,6 +62,7 @@ import {
   type TransitionFrameParams,
 } from '../stage/transitions';
 import {
+  barGrowthProgress,
   buildCatmullRomSegments,
   candleRevealProgress,
   candlestickModel,
@@ -935,6 +936,16 @@ function wrapPlainLines(
   return lines;
 }
 
+function ellipsizeCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (!text || maxWidth <= 0) return '';
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const ellipsis = '…';
+  if (ctx.measureText(ellipsis).width > maxWidth) return '';
+  let end = text.length;
+  while (end > 0 && ctx.measureText(`${text.slice(0, end).trimEnd()}${ellipsis}`).width > maxWidth) end--;
+  return end > 0 ? `${text.slice(0, end).trimEnd()}${ellipsis}` : ellipsis;
+}
+
 interface RichWordToken {
   text: string;
   accent: boolean;
@@ -1499,10 +1510,25 @@ function paintWidgetLayerCanvas(
 
       case 'NotificationToast': {
         const enter = easeOutQuint(clamp(localProgress * 2.2, 0, 1));
-        const titlePx = Math.max(10, Math.round(baseFontPx * 0.92));
-        const subPx = Math.max(9, Math.round(baseFontPx * 0.76));
-        const textBlockH = titlePx * 1.4 + (items[0] ? subPx * 1.4 : 0);
-        const cardH = Math.max(mu * 4.4 * hMul, textBlockH + mu * 2.2 * hMul);
+        const titlePx = Math.max(10, baseFontPx);
+        const subPx = Math.max(8, baseFontPx * 0.76);
+        const dotR = mu * 1.7;
+        const dotX = startX + mu * 1.6 + dotR;
+        const textX = dotX + dotR + mu * 1.2;
+        const rightPad = mu * 1.6;
+        ctx.save();
+        ctx.font = `800 ${titlePx}px ${bodyFont}`;
+        const secondaryWidth = secondaryText ? ctx.measureText(secondaryText).width : 0;
+        const columnGap = secondaryText ? mu * 1.2 : 0;
+        const textW = Math.max(0, startX + innerW - rightPad - textX - secondaryWidth - columnGap);
+        ctx.font = `700 ${titlePx}px ${bodyFont}`;
+        const title = ellipsizeCanvasText(ctx, primaryText, textW);
+        ctx.font = `500 ${subPx}px ${bodyFont}`;
+        const captionLines = items[0] ? wrapPlainLines(ctx, items[0], textW, Math.max(1, items[0].split(/\s+/).length)) : [];
+        ctx.restore();
+        const titleLineH = titlePx * 1.45, captionLineH = subPx * 1.45;
+        const textBlockH = titleLineH + captionLines.length * captionLineH;
+        const cardH = Math.max(mu * 4.4 * hMul, textBlockH + mu * 2.6 * hMul);
         if (paint) {
           const drop = (1 - enter) * mu * 2;
           const cardY = y + drop;
@@ -1514,8 +1540,6 @@ function paintWidgetLayerCanvas(
           drawRoundedRect(ctx, startX, cardY, innerW, cardH, mu * 2);
           ctx.fill();
           ctx.stroke();
-          const dotR = mu * 1.7;
-          const dotX = startX + mu * 1.6 + dotR;
           const dotY = cardY + cardH / 2;
           ctx.fillStyle = accent;
           ctx.beginPath();
@@ -1532,27 +1556,26 @@ function paintWidgetLayerCanvas(
           ctx.lineTo(dotX - k * 0.1, dotY + k * 0.5);
           ctx.lineTo(dotX + k * 0.7, dotY - k * 0.6);
           ctx.stroke();
-          const textX = dotX + dotR + mu * 1.2;
           const textTop = cardY + (cardH - textBlockH) / 2;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'top';
           ctx.font = `700 ${titlePx}px ${bodyFont}`;
           ctx.fillStyle = palette.fgPrimary;
-          ctx.fillText(primaryText, textX, textTop, innerW - (dotX - startX) - dotR * 2 - mu * 3);
-          if (items[0]) {
+          if (title) ctx.fillText(title, textX, textTop);
+          if (captionLines.length) {
             ctx.font = `500 ${subPx}px ${bodyFont}`;
             ctx.fillStyle = palette.fgSecondary;
-            ctx.fillText(items[0], textX, textTop + titlePx * 1.4, innerW - (dotX - startX) - dotR * 2 - mu * 3);
+            captionLines.forEach((line, index) => ctx.fillText(line, textX, textTop + titleLineH + index * captionLineH));
           }
           if (secondaryText) {
-            ctx.font = `800 ${titlePx}px ${monoFont}`;
+            ctx.font = `800 ${titlePx}px ${bodyFont}`;
             ctx.fillStyle = accent;
             ctx.textAlign = 'right';
-            ctx.fillText(secondaryText, startX + innerW - mu * 1.6, cardY + (cardH - titlePx * 1.4) / 2);
+            ctx.fillText(secondaryText, startX + innerW - rightPad, cardY + (cardH - titleLineH) / 2);
           }
           ctx.restore();
         }
-        return cardH + mu * 2;
+        return cardH;
       }
 
       case 'FocusSpotlight': {
@@ -2079,36 +2102,38 @@ function paintWidgetLayerCanvas(
       case 'BarGrowth':
       case 'StaggerBars': {
         const heights = values.length > 0 ? values : [38, 56, 48, 78, 96];
+        const maxBar = Math.max(...heights);
         const chartH = mu * 11.5 * hMul;
-        const capPx = Math.round(baseFontPx * 0.74);
+        const plotH = Math.max(1, chartH - mu);
+        const capPx = baseFontPx * 0.74;
+        const labelPx = baseFontPx * 0.66;
         const hasBarLabels = items.length > 0;
         const hasFooter = Boolean(primaryText || secondaryText);
         const totalH =
           chartH +
-          (hasBarLabels ? mu * 0.6 + capPx * 1.25 : 0) +
-          (hasFooter ? mu * 0.9 + capPx * 1.3 : 0);
+          (hasBarLabels ? mu * 0.55 + labelPx * 1.45 : 0) +
+          (hasFooter ? mu * 0.8 + capPx * 1.45 : 0);
 
         if (paint) {
           const gap = innerW * 0.065;
           const barW = Math.max(8, (innerW - gap * (heights.length - 1)) / heights.length);
           heights.forEach((hPct, i) => {
             const norm = clamp(hPct, 5, 100) / 100;
-            const bp = easeOutQuint(clamp((localProgress - i * 0.08) * 2.2, 0, 1));
-            const bhPx = Math.max(6, chartH * norm * bp);
+            const bp = barGrowthProgress(i, localProgress, localTimeSec, wd);
+            const bhPx = Math.max(10, Math.round(norm * bp * 100)) / 100 * plotH;
             const x = startX + i * (barW + gap);
             const byBar = y + chartH - bhPx;
+            const isPeak = i === heights.length - 1 || hPct >= maxBar;
+            const color = wd?.itemColors?.[i];
             ctx.save();
-            ctx.globalAlpha *= i === heights.length - 1 || (i === 0 && heights[0] >= heights[heights.length - 1]) ? 1 : 0.7;
-            ctx.fillStyle =
-              i === heights.length - 1 || (i === 0 && heights[0] > heights[heights.length - 1])
-                ? accent
-                : accent2;
-            drawRoundedRect(ctx, x, byBar, barW, bhPx, mu * 0.9);
+            ctx.globalAlpha *= color || isPeak ? 1 : 0.72;
+            ctx.fillStyle = color || (isPeak ? accent : accent2);
+            drawRoundedRect(ctx, x, byBar, barW, bhPx, mu * 1.4);
             ctx.fill();
             ctx.restore();
 
             if (hasBarLabels && items[i]) {
-              ctx.font = `600 ${Math.max(8.5, Math.round(capPx * 0.88))}px ${monoFont}`;
+              ctx.font = `400 ${labelPx}px ${monoFont}`;
               ctx.fillStyle = palette.fgSecondary;
               ctx.textAlign = 'center';
               ctx.textBaseline = 'top';
@@ -2119,7 +2144,7 @@ function paintWidgetLayerCanvas(
           });
 
           if (hasFooter) {
-            const fy = y + chartH + (hasBarLabels ? mu * 0.6 + capPx * 1.25 : 0) + mu * 0.8;
+            const fy = y + chartH + (hasBarLabels ? mu * 0.55 + labelPx * 1.45 : 0) + mu * 0.8;
             ctx.textBaseline = 'top';
             if (primaryText && secondaryText) {
               ctx.font = `700 ${capPx}px ${monoFont}`;
@@ -3154,7 +3179,8 @@ export function renderMotionDocSubframeToCtx(params: {
 
       const blurPlan = !target && !skipMotionBlur && !alreadyEvaluated ? layerMotionBlurPlan({ layer: rawLayer, beat: passBeat, doc: passDoc, timeSec: passLocalSec, width, height, entranceAt: (l, t) => computeLayerEntranceTransform(l, t, true, passBeat.durationSec), audioLevel: resolveAudioLevelForLayer(doc, evalTimeSec, rawLayer) }) : undefined;
       const hasGhosts = Boolean(blurPlan?.ghosts.length && effectiveLayer.kind !== 'model3d' && effectiveLayer.kind !== 'media' && effectiveLayer.kind !== 'rig_anchor');
-      const projection = !skipProjection && effectiveLayer.kind !== 'model3d' && layerProjectionActive(effectiveLayer);
+      const projectionPose = resolveEditorLayerProjection(effectiveLayer, rawLayer, passBeat.layers);
+      const projection = !skipProjection && effectiveLayer.kind !== 'model3d' && layerProjectionActive(projectionPose);
       if (!target && !effectiveLayer.trackMatte && (projection || hasGhosts)) {
         const projected = getPooledCanvas('layer-projection', width, height);
         const projectedCtx = projected?.getContext('2d');
@@ -3170,12 +3196,47 @@ export function renderMotionDocSubframeToCtx(params: {
               source = composite;
             }
           }
-          const pad = Math.max(16, (effectiveLayer.blurPx + (resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent)?.blur ?? 0)) * (mu / 3.8));
-          const x = Math.max(0, Math.floor(cx - bw / 2 - pad)), y = Math.max(0, Math.floor(cy - bh / 2 - pad));
-          const right = Math.min(width, Math.ceil(cx + bw / 2 + pad)), bottom = Math.min(height, Math.ceil(cy + bh / 2 + pad));
+          // The recursive paint suppresses ghosts to avoid recursion. Its velocity
+          // blur must still apply to the completed layer (including ghosts), before
+          // perspective warping; Stage applies the filter to that same wrapper.
+          const motionBlurPx = blurPlan?.amountPx ?? 0;
+          if (motionBlurPx > 0.35) {
+            const filtered = source === projected ? getPooledCanvas('layer-motion-blur', width, height) : projected;
+            const filteredCtx = filtered?.getContext('2d');
+            if (filtered && filteredCtx && typeof filteredCtx.filter === 'string') {
+              resetScratchTarget(filteredCtx);
+              filteredCtx.save();
+              filteredCtx.filter = `blur(${motionBlurPx.toFixed(1)}px)`;
+              filteredCtx.drawImage(source, 0, 0);
+              filteredCtx.restore();
+              source = filtered;
+            }
+          }
+          const pad = Math.max(16, mu * 2, (effectiveLayer.blurPx + (resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent)?.blur ?? 0)) * (mu / 3.8), motionBlurPx * 3);
+          // The source is painted after scale/rotation. Box estimates already include the authored
+          // scale and may include a rotated AABB; recover a conservative unscaled box before
+          // applying the actual final pose, so enlarged/rotated projected art cannot be cropped.
+          const boxScale = Math.max(0.001, effectiveLayer.scale);
+          const vectorBox = effectiveLayer.kind === 'vector' || effectiveLayer.kind === 'rig_part'
+            ? parseVectorViewBox(resolveVectorSymbol(doc, effectiveLayer).vectorViewBox)
+            : null;
+          const baseW = Math.max(bw, intrinsic?.widthPx ?? 0, (box.widthPct / 100) * width / boxScale);
+          const baseH = Math.max(
+            bh / boxScale,
+            intrinsic?.heightPx ?? 0,
+            vectorBox ? bw * (vectorBox.height / vectorBox.width) * effectiveLayer.heightScale : 0,
+          );
+          const radians = finalRotDeg * Math.PI / 180;
+          const cos = Math.abs(Math.cos(radians)), sin = Math.abs(Math.sin(radians));
+          const scaledW = (baseW * cos + baseH * sin) * Math.abs(finalScale);
+          const scaledH = (baseW * sin + baseH * cos) * Math.abs(finalScale);
+          const ghostX = blurPlan?.ghosts.reduce((max, ghost) => Math.max(max, Math.abs(ghost.dxPx)), 0) ?? 0;
+          const ghostY = blurPlan?.ghosts.reduce((max, ghost) => Math.max(max, Math.abs(ghost.dyPx)), 0) ?? 0;
+          const x = Math.max(0, Math.floor(cx - scaledW / 2 - pad - ghostX)), y = Math.max(0, Math.floor(cy - scaledH / 2 - pad - ghostY));
+          const right = Math.min(width, Math.ceil(cx + scaledW / 2 + pad + ghostX)), bottom = Math.min(height, Math.ceil(cy + scaledH / 2 + pad + ghostY));
           if (right > x && bottom > y) {
             dst.save(); dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
-            if (projection) warpProjectedCanvas(dst, source, { x, y, width: right - x, height: bottom - y }, { x: cx, y: cy }, effectiveLayer);
+            if (projection) warpProjectedCanvas(dst, source, { x, y, width: right - x, height: bottom - y }, { x: cx, y: cy }, projectionPose);
             else dst.drawImage(source, 0, 0);
             dst.restore();
           }
@@ -3208,12 +3269,12 @@ export function renderMotionDocSubframeToCtx(params: {
       }
       dst.translate(cx, cy);
       // Phase 2b 2.5D tilt approximating CSS rotateX/Y/Z (orthographic foreshortening + shear)
-      if (!skipProjection && typeof dst.transform === 'function' && ((effectiveLayer.rot3dX ?? 0) !== 0 || (effectiveLayer.rot3dY ?? 0) !== 0 || (effectiveLayer.rot3dZ ?? 0) !== 0 || (effectiveLayer.zDepth ?? effectiveLayer.z ?? 0) !== 0)) {
-        const rx = ((effectiveLayer.rot3dX ?? 0) * Math.PI) / 180;
-        const ry = ((effectiveLayer.rot3dY ?? 0) * Math.PI) / 180;
-        const rz = ((effectiveLayer.rot3dZ ?? 0) * Math.PI) / 180;
-        const persp = Math.max(120, effectiveLayer.perspectivePx ?? 960);
-        const zd = effectiveLayer.zDepth ?? effectiveLayer.z ?? 0;
+      if (!skipProjection && typeof dst.transform === 'function' && layerProjectionActive(projectionPose)) {
+        const rx = ((projectionPose.rot3dX ?? 0) * Math.PI) / 180;
+        const ry = ((projectionPose.rot3dY ?? 0) * Math.PI) / 180;
+        const rz = ((projectionPose.rot3dZ ?? 0) * Math.PI) / 180;
+        const persp = Math.max(120, projectionPose.perspectivePx ?? 960);
+        const zd = projectionPose.zDepth ?? 0;
         dst.transform(
           Math.cos(ry) + zd * Math.sin(ry) * Math.sin(rz) / persp,
           Math.sin(rz) * Math.cos(ry) + zd * Math.sin(ry) * Math.sin(rx) * Math.cos(rz) / persp,
@@ -3265,7 +3326,7 @@ export function renderMotionDocSubframeToCtx(params: {
           roleKind,
           passDoc.brandKit.customFontName
         );
-        const fontPx = effectiveLayer.lineHeight !== undefined ? effectiveLayer.fontSizeMu * mu : Math.max(11, effectiveLayer.fontSizeMu * mu);
+        const fontPx = effectiveLayer.fontSizeMu * mu;
         const effFontFamily = effectiveLayer.fontFamilyOverride ?? stack.fontFamily;
         // Phase A (A1): variable font axes. Weight rides the shorthand (variable faces
         // interpolate it); stretch is a separate context property. Both mirror the CSS
@@ -3323,7 +3384,8 @@ export function renderMotionDocSubframeToCtx(params: {
           }
           dst.restore();
           dst.textAlign = 'left';
-          return;
+          dst.restore();
+          continue;
         }
 
         const isMarquee =
@@ -3971,6 +4033,10 @@ export function renderMotionDocSubframeToCtx(params: {
       } else if (effectiveLayer.kind === 'cursor') {
         const ripple = cursorClickProgress(effectiveLayer, passLocalSec);
         const size = mu * 4;
+        // Stage's fixed-size glyph is left-anchored inside the authored layer width.
+        // Keep the waypoint, ripple and HUD in the same coordinate system in export.
+        dst.save();
+        dst.translate((size - bw) / 2, 0);
         if (ripple > 0 && ripple < 1) {
           dst.save();
           dst.globalAlpha *= 1 - ripple;
@@ -3982,14 +4048,16 @@ export function renderMotionDocSubframeToCtx(params: {
           dst.restore();
         }
         dst.save();
-        dst.translate(-size / 2, -size / 2);
-        dst.scale(size / 24, size / 24);
-        const tip = new Path2D('M3 2l16 8-7 2-3 7z');
         dst.fillStyle = toneColor;
         dst.strokeStyle = passPalette.isDarkStage ? '#000000' : '#FFFFFF';
-        dst.lineWidth = 1.2;
+        dst.lineWidth = effectiveLayer.cursorChoreography?.style === 'dot' ? 2 : 1.2;
         dst.lineJoin = 'round';
-        if (typeof Path2D !== 'undefined') {
+        if (effectiveLayer.cursorChoreography?.style === 'dot') {
+          dst.beginPath(); dst.arc(0, 0, size * 0.25, 0, Math.PI * 2); dst.fill(); dst.stroke();
+        } else if (typeof Path2D !== 'undefined') {
+          dst.translate(-size / 2, -size / 2);
+          dst.scale(size / 24, size / 24);
+          const tip = new Path2D('M3 2l16 8-7 2-3 7z');
           dst.fill(tip);
           dst.stroke(tip);
         }
@@ -4001,31 +4069,45 @@ export function renderMotionDocSubframeToCtx(params: {
           effectiveLayer.cursorChoreography?.labelVisible !== false &&
           (choreoPose.label || choreoPose.keys)
         ) {
-          const hudText = [choreoPose.label, choreoPose.keys ? `[${choreoPose.keys}]` : '']
-            .filter(Boolean)
-            .join(' ');
+          const label = choreoPose.label ?? '', keys = choreoPose.keys ?? '';
           dst.save();
-          dst.font = `600 ${Math.max(10, Math.round(mu * 1.9))}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+          const fontPx = Math.max(10, Math.round(mu * 1.9));
+          dst.font = `600 ${fontPx}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
           dst.textBaseline = 'middle';
+          const labelW = label ? dst.measureText(label).width : 0;
+          const keyFontPx = fontPx * 0.85, keyPadX = mu * 1.1, gap = label && keys ? mu * 0.6 : 0;
+          const monoFont = resolveStageFontStack(passDoc.typography.archetype, 'mono', passDoc.brandKit.customFontName).fontFamily;
+          dst.font = `600 ${keyFontPx}px ${monoFont}`;
+          const keyW = keys ? dst.measureText(keys).width + keyPadX * 2 + 2 : 0;
           const padX = mu * 0.9;
-          const textW = dst.measureText(hudText).width;
-          const pillW = textW + padX * 2;
-          const pillH = Math.max(10, Math.round(mu * 1.9)) + mu * 0.8;
+          const pillW = labelW + keyW + gap + padX * 2 + 2;
+          const keyH = keyFontPx * 1.45 + 3;
+          const pillH = Math.max(fontPx * 1.45, keyH) + mu * 0.8 + 2;
           const pillX = size * 0.5 + mu * 0.8;
           const pillY = size * 0.1;
-          // Phase B (Bug 4): accent pill + WCAG-checked ink (matches Stage).
+          // Stage uses a flex pill and a distinct bordered keycap, not bracketed text.
           const pillBg = effectiveLayer.cursorChoreography?.labelBgColor ?? passPalette.fgAccent;
-          dst.fillStyle = pillBg;
-          dst.strokeStyle = pillBg;
-          dst.lineWidth = 1;
-          drawRoundedRect(dst, pillX, pillY, pillW, pillH, mu);
-          dst.fill();
-          dst.stroke();
-          dst.fillStyle = effectiveLayer.cursorChoreography?.labelTextColor ?? pickReadableInk(pillBg, '#FFFFFF', '#111111');
-          dst.textAlign = 'left';
-          dst.fillText(hudText, pillX + padX, pillY + pillH * 0.54, pillW);
+          const ink = effectiveLayer.cursorChoreography?.labelTextColor ?? pickReadableInk(pillBg, '#FFFFFF', '#111111');
+          dst.fillStyle = pillBg; dst.strokeStyle = pillBg; dst.lineWidth = 1;
+          drawRoundedRect(dst, pillX, pillY, pillW, pillH, mu); dst.fill(); dst.stroke();
+          dst.fillStyle = ink; dst.textAlign = 'left';
+          if (label) {
+            dst.font = `600 ${fontPx}px ${resolveStageFontStack(passDoc.typography.archetype, 'body', passDoc.brandKit.customFontName).fontFamily}`;
+            dst.fillText(label, pillX + padX + 1, pillY + pillH * 0.5);
+          }
+          if (keys) {
+            const keyX = pillX + padX + 1 + labelW + gap;
+            const keyY = pillY + (pillH - keyH) / 2;
+            dst.fillStyle = passPalette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(11,13,20,0.08)';
+            dst.strokeStyle = passPalette.cardBorder; dst.lineWidth = 1;
+            drawRoundedRect(dst, keyX, keyY, keyW, keyH, 4); dst.fill(); dst.stroke();
+            dst.lineWidth = 2; dst.beginPath(); dst.moveTo(keyX + 3, keyY + keyH); dst.lineTo(keyX + keyW - 3, keyY + keyH); dst.stroke();
+            dst.font = `600 ${keyFontPx}px ${monoFont}`; dst.fillStyle = ink;
+            dst.fillText(keys, keyX + keyPadX + 1, keyY + keyH * 0.5);
+          }
           dst.restore();
         }
+        dst.restore();
       } else if (effectiveLayer.kind === 'connector') {
         const h = clamp(effectiveLayer.connectorWidthPx ?? 3, 1, 12) * (mu / 8);
         const phase = connectorPulsePhase(passLocalSec);

@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.11.12** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.13** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -613,6 +613,17 @@ https://m2m-studios.vercel.app/docs/examples/point-cloud-storyboard.json
   ]
 }
 ```
+
+---
+
+## 12. BYOK model vision and reference-video planning (Studio behavior)
+
+These are Studio controls, not MotionDoc JSON fields.
+
+- Vision is resolved per provider and exact model ID. Explicit provider model metadata wins, including `supports_vision`, `capabilities.vision`, and input modalities such as `text+image->text`. An explicit `false` overrides M2M’s vetted model-name fallback. Unknown models have no eye and cannot receive images; a manual preference cannot enable them.
+- BYOK Vault shows an eye beside context for image-capable models. `Auto` follows model evidence; `Text only` disables images for that provider. A muted eye means the model is capable but image input is disabled; a model that explicitly rejects image input loses its eye until Refresh.
+- Existing saved catalogs are versioned. Click **Refresh** in BYOK Vault to republish provider metadata; the selected model, context, and key are retained. New keys/endpoints do not reuse a private provider’s old catalog.
+- **Clone a video** checks vision in chat before opening the native gallery. Unknown, disabled, or explicitly text-only models are blocked; **Analyze pacing only** is a separate local option that creates no visual plan. Reference frames can inform an editable approximation, not a verified visual clone; source audio is not copied. A provider that rejects image input or reports it cannot see the attachment stops without a text-only fallback.
 
 ---
 

@@ -630,6 +630,7 @@ export function buildStoryboardSystemPrompt(opts: {
         'Choose pacing, copy, palette, composition and sound to serve the story. Preserve actual user branding. Silence and text-free visual beats are valid. Foreground 3D is limited to schema-bounded procedural primitives, validated registered decals, deterministic voxel swarms, supported rigs, and user GLBs that are actually available.',
         'BeatRow voiceoverLine is spoken narration only. If the sound plan is music-only or silent, leave voiceoverLine empty and say so in soundPlan; never put "music only", "no voiceover", "on-screen text:" or any production direction in the narration field.',
         'Complete every requested shot and duration constraint. Do not invent statistics, promise unsupported mesh/path morphs, or claim a storyboard was applied to the canvas.',
+        'Reference video: only claim observations visible in an attached image/contact sheet. If image input is unavailable, direct the owner to a vision model in BYOK Vault; never invent a visual clone or silently substitute a text-only plan.',
       ],
       examples: [],
     },

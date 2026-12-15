@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ListChecks, Plus, Send, Square } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Eye, ListChecks, Plus, Send, Square } from 'lucide-react';
 import { AgreementsDrawer } from './AgreementsDrawer';
 import { BrandLogo } from '../shell/LlmGuideModal';
 import { createParser, isElementNode } from '@openuidev/lang-core';
@@ -7,22 +7,22 @@ import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, isTechnicalExplanationRequest, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn, visibleConversationReply } from '../ai/coDirectorBrain';
 import { buildCacheBlocks, type PromptCacheBlock } from '../ai/cachePolicy';
-import { classifyProviderError, computeRetryDelayMs } from '../ai/providerErrors';
+import { classifyProviderError, computeRetryDelayMs, isVisionInputRejection, isVisionUnavailableReply } from '../ai/providerErrors';
 import { enforceSkillRulesOnDoc, getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { autoFixLowContrastText, hydrateDocSkillComponents } from '../ops/hydrateSkillComponents';
 import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, type AgentChangeReceipt } from '../ai/changeReceipt';
-import { analyzeReferenceVideoFile, buildReferenceCloneDecompositionPrompt, buildStoryboardFromReferenceAnalysis } from '../ai/referenceVideoCloner';
+import { analyzeReferenceVideoFile, buildReferenceCloneDecompositionPrompt } from '../ai/referenceVideoCloner';
 import { buildJudgeRevisionInstruction, describeChangedBeatsForJudge, judgeFixPolicy, runBlindJudge, type JudgeTransport } from '../ai/designJudge';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
 import { JUDGE_VERDICT_CONTRACT, noteStructuredOutputRejected, structuredOutputRejected } from '../ai/structuredOutput';
-import { enrichDiscoveredModel } from '../ai/modelCapabilityCatalog';
+import { cloneVisionGateMessage, enrichDiscoveredModel, resolveModelVision, subscribeVisionCapabilities, visionCapabilityRevision } from '../ai/modelCapabilityCatalog';
 import { computeMessageBudget, resolveRequestMaxOutputTokens } from '../ai/messageBudget';
 import { chatRailLibrary, buildStoryboardSystemPrompt, OpenUIRailCardRenderer } from '../openui/chatRailLibrary';
 import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/motionStageLibrary';
 import { applyStudioEdits } from '../ai/studioEdits';
 import { analyzeBeatOverlaps, analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
 import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicLoop } from '../audio/openverseAudioClient';
-import { isVisionCapableModel, markEndpointTextOnly } from '../stage/captureStageSnapshot';
+import { markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
 import { parseAssetLibrary, removeAsset, resolveProjectAsset } from '../assets/projectAssetLibrary';
@@ -225,6 +225,11 @@ const RailEntryView = React.memo(function RailEntryView({
 const inspectSchema = z.object({ beatId: z.string(), frameProgress: z.number().min(0).max(1).default(0.55) }).strict();
 const digest = (value: string) => { let hash = 2166136261; for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619); return `fnv1a_${(hash >>> 0).toString(16)}`; };
 
+const referenceGateCode = (choices: Array<{ label: string; action: string }>): string => [
+  ...choices.map((choice, index) => `choice${index} = ChoicePill(${JSON.stringify(choice.label)}, ${JSON.stringify(choice.action)})`),
+  `root = ClarifyChoice("Reference video options", [${choices.map((_, index) => `choice${index}`).join(', ')}])`,
+].join('\n');
+
 export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = false }) => {
   const [prompt, setPrompt] = useState(() => typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('prompt') ?? '');
   const [isStreaming, setIsStreaming] = useState(false);
@@ -260,6 +265,9 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     return () => { document.removeEventListener('pointerdown', onPointerDown); document.removeEventListener('keydown', onKeyDown); };
   }, [menuOpen]);
   const videoRef = useRef<HTMLInputElement>(null); const feedRef = useRef<HTMLDivElement>(null);
+  const referenceIntentRef = useRef<'visual' | 'pacing'>('visual');
+  const referenceModelRef = useRef<{ providerId: string; model: string; baseUrl: string; apiKey: string } | null>(null);
+  useSyncExternalStore(subscribeVisionCapabilities, visionCapabilityRevision, visionCapabilityRevision);
   const activeProject = useStudioStore((state) => state.activeProject);
   const selectedBeatId = useStudioStore((state) => state.selectedBeatId);
   const selectedLayerId = useStudioStore((state) => state.selectedLayerId);
@@ -350,9 +358,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
 
   if (!activeProject) return null;
   const provider = AI_PROVIDER_PRESETS.find((item) => item.id === byok.providerId) ?? AI_PROVIDER_PRESETS[0];
-  const canStream = Boolean(byok.model.trim() && (byok.apiKey.trim() || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/.test(byok.baseUrl)));
+  const configuredForStreaming = (config: ByokConfig) => Boolean(config.model.trim() && (config.apiKey.trim() || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/.test(config.baseUrl)));
+  const canStream = configuredForStreaming(byok);
   const discovered = profiles[byok.providerId]?.discoveredModels.find((model) => model.id === byok.model);
-  const vision = () => isVisionCapableModel(byok.providerId, byok.model, byok.visionPreference, discovered?.supportsVision);
+  const visionCapability = (config = state().byok) => resolveModelVision(config.providerId, config.model, config.visionPreference, state().byokProfiles[config.providerId]?.discoveredModels.find((model) => model.id === config.model), config.baseUrl);
+  const vision = () => visionCapability().allowed;
+  const selectedVision = visionCapability(byok);
 
   const begin = (text: string, echo = true): Generation => {
     if (generationRef.current) stop();
@@ -432,7 +443,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
   };
   const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }, cacheBlocks?: PromptCacheBlock[]) => {
     const activeByok = override?.byok ?? byok;
-    const rawDiscovered = override ? override.discoveredModel : discovered;
+    const rawDiscovered = override ? override.discoveredModel : state().byokProfiles[activeByok.providerId]?.discoveredModels.find((model) => model.id === activeByok.model) ?? discovered;
     const activeDiscovered = enrichDiscoveredModel(activeByok.providerId, rawDiscovered ?? { id: activeByok.model, label: activeByok.model });
     const budget = computeMessageBudget({ systemChars: system.length, userChars: text.length, contextLength: activeDiscovered.contextLength, modelMaxOutputTokens: activeDiscovered.maxOutputTokens });
     const resolvedCacheBlocks: PromptCacheBlock[] = cacheBlocks && cacheBlocks.length > 0
@@ -460,7 +471,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     // is recorded on the outcome; null means the field is omitted on the wire.
     const isAnthropicDialect = activeByok.providerId === 'anthropic' || activeByok.baseUrl.includes('api.anthropic.com');
     const requestedMaxOutputTokens = resolveRequestMaxOutputTokens(budget, isAnthropicDialect);
-    const outcome: StreamOpenUIOutcome = budget.exceeded ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, cacheBlocks: resolvedCacheBlocks, reasoningEffort: activeByok.reasoningEffort ?? 'medium', temperature: creative ? 0.7 : 0.35, maxOutputTokens: requestedMaxOutputTokens, signal: g.controller.signal,
+    const outcome: StreamOpenUIOutcome = budget.exceeded ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, visionCapability: rawDiscovered, cacheBlocks: resolvedCacheBlocks, reasoningEffort: activeByok.reasoningEffort ?? 'medium', temperature: creative ? 0.7 : 0.35, maxOutputTokens: requestedMaxOutputTokens, signal: g.controller.signal,
     onProgress: (_ms) => { /* dot loading only — no waiting-for-provider text */ },
     onReasoning: (_chars) => { if (current(g) && uiPushDue()) { /* no-op: status label removed */ } },
     onText: (text) => { if (!current(g) || !uiPushDue()) return; const preserve = isTechnicalExplanationRequest(g.prompt) && isConversationOnlyPrompt(g.prompt); const visible = visibleConversationReply(text, preserve);
@@ -848,9 +859,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         const history = g.chunkedRebuild && round > 0 ? formatCommittedBeatsSummary(g.project.doc) : formatRecentRailHistory(g.project);
         const instruction = [history, round === scopedRound ? (truncationRetried ? buildTruncationRetryPrompt(text) : buildFirstBeatInstruction(text, plannedBeatTotal, targetDurationSec ?? undefined)) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
         let outcome = await request(g, system, instruction, image, mode !== 'conversation', undefined, promptCacheBlocks);
-        if (!outcome.ok && image && [400, 415, 422].includes(outcome.httpStatus ?? 0) && current(g)) {
+        if (!outcome.ok && image && isVisionInputRejection({ status: outcome.httpStatus, code: outcome.error?.code, bodyText: outcome.error?.message }) && current(g)) {
+          if (referenceImage) { log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The provider rejected reference image input; no text-only fallback was attempted.' }, undefined, snapshot); markEndpointTextOnly(byok.providerId, byok.model, byok.baseUrl); fail(g, 'The provider rejected image input for this model. Visual cloning stopped; choose a model with an eye icon in BYOK Vault. No text-only clone was attempted.'); return; }
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
-          markEndpointTextOnly(byok.providerId, byok.model); image = undefined; snapshot = snapshot ? { ...snapshot, source: 'none', hash: undefined } : undefined;
+          markEndpointTextOnly(byok.providerId, byok.model, byok.baseUrl); image = undefined; snapshot = snapshot ? { ...snapshot, source: 'none', hash: undefined } : undefined;
           const textCacheBlocks = buildCoDirectorCacheBlocks({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
           const textSystem = textCacheBlocks.map((b) => b.text).join('\n\n');
           outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation', undefined, textCacheBlocks);
@@ -1202,8 +1214,16 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
   // exactly one plan beat per provider turn (beat-scope compile), halting
   // only for plan-change decisions. The app holds the plan.
 
-  const draftPlan = async (text: string, opts?: { image?: string; revisionNotes?: string; ownerPlanText?: string; basePlan?: ImplementationPlan; displayPrompt?: string; scopedBeatN?: number | null }) => {
-    if (!canStream) { state().appendRailMessage('user', text); state().appendRailMessage('agent', 'Configure a provider and model so I can draft the plan. Nothing was built.'); return; }
+  const draftPlan = async (text: string, opts?: { image?: string; visualReference?: boolean; revisionNotes?: string; ownerPlanText?: string; basePlan?: ImplementationPlan; displayPrompt?: string; scopedBeatN?: number | null }): Promise<ImplementationPlan | null> => {
+    if (!canStream) { state().appendRailMessage('user', text); state().appendRailMessage('agent', 'Configure a provider and model so I can draft the plan. Nothing was built.'); return null; }
+    if (opts?.visualReference && (!opts.image || !vision())) { state().appendRailMessage('agent', cloneVisionGateMessage(visionCapability(), state().byok.model)); return null; }
+    const visualConfig = opts?.visualReference ? { ...state().byok } : null;
+    const visualOverride = visualConfig ? { byok: visualConfig, discoveredModel: state().byokProfiles[visualConfig.providerId]?.discoveredModels.find((model) => model.id === visualConfig.model) } : undefined;
+    const visualConnectionChanged = () => {
+      if (!visualConfig) return false;
+      const live = state().byok;
+      return live.providerId !== visualConfig.providerId || live.model !== visualConfig.model || live.baseUrl !== visualConfig.baseUrl || live.apiKey !== visualConfig.apiKey || (live.visionPreference === 'disabled') !== (visualConfig.visionPreference === 'disabled');
+    };
     const projectNow = state().activeProject;
     if (projectNow && !projectNow.creativeBrief) { try { state().setCreativeBrief(draftCreativeBrief(projectNow.doc, text, projectNow.id)); } catch { /* brief is advisory; never block a turn */ } }
     const g = begin(opts?.displayPrompt ?? text);
@@ -1215,17 +1235,35 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
           ? `Revise the current Implementation Plan using the owner's notes. Return the COMPLETE revised StoryboardBlueprint. Change only what the notes ask for; preserve the intent of beats already built. Do not build anything — this turn only revises the plan.\n\nCURRENT PLAN:\n${formatPlanForPrompt(opts.basePlan!, 0)}\n\nOWNER NOTES: ${opts.revisionNotes}`
           : `Draft the Implementation Plan for this request: a StoryboardBlueprint whose beats each carry a headline, a narration line, and specific what-moves-and-camera direction (artwork construction, composition, choreography). Include the film's one-sentence promise and its sound plan. Do NOT build anything — this turn only plans. Never build from chat; direct handover requests to the Agreements drawer button ("Handover to Build").\n\nOwner request: ${text}`;
 
-      let outcome = await request(g, system, instruction, opts?.image, true);
+      let outcome = await request(g, system, instruction, opts?.image, true, visualOverride);
       // A provider that sends nothing within the first-progress budget gets one more attempt. The first attempt is logged.
-      if (!outcome.ok && outcome.error?.code === 'first_progress_timeout' && outcome.streamChunks === 0 && !outcome.aborted && current(g)) {
+      if (!outcome.ok && outcome.error?.code === 'first_progress_timeout' && outcome.streamChunks === 0 && !outcome.aborted && current(g) && !visualConnectionChanged()) {
         log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The provider sent nothing in time. Trying the plan once more.' });
 
-        outcome = await request(g, system, instruction, opts?.image, true);
+        outcome = await request(g, system, instruction, opts?.image, true, visualOverride);
+      }
+      if (visualConnectionChanged() && current(g)) {
+        log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The owner changed provider/model/connection or disabled image input during visual reference planning.' });
+        fail(g, 'Visual cloning stopped: the selected provider, model, or connection changed. Nothing was saved. Choose Clone a video again to confirm the new model.');
+        return null;
       }
       if (!outcome.ok || !current(g)) {
         log(g, outcome, system, 'storyboard', { status: outcome.aborted ? 'cancelled' : 'failed', message: 'Plan drafting turn failed at the provider.' });
-        fail(g, outcome.aborted || g.controller.signal.aborted ? 'Stopped while drafting the plan. Nothing was built.' : 'The provider did not return a plan. Nothing was built, and your provider/model was not changed. Press Retry to try again with the same model.', text);
-        return;
+        if (opts?.visualReference && (outcome.error?.code === 'vision_not_supported' || isVisionInputRejection({ status: outcome.httpStatus, code: outcome.error?.code, bodyText: outcome.error?.message }))) {
+          if (visualConfig && isVisionInputRejection({ status: outcome.httpStatus, code: outcome.error?.code, bodyText: outcome.error?.message })) markEndpointTextOnly(visualConfig.providerId, visualConfig.model, visualConfig.baseUrl);
+          fail(g, 'The provider rejected image input for this model. Visual cloning stopped; choose a model with an eye icon in BYOK Vault. No text-only clone was attempted.');
+          return null;
+        }
+        fail(g, outcome.aborted || g.controller.signal.aborted ? 'Stopped while drafting the plan. Nothing was built.' : opts?.visualReference ? 'The provider did not return a visual reference plan. Nothing was saved or built. Select Clone a video again to retry with the same model, or choose another vision model.' : 'The provider did not return a plan. Nothing was built, and your provider/model was not changed. Press Retry to try again with the same model.', opts?.visualReference ? '' : text);
+        return null;
+      }
+      if (visualConfig) {
+        if (isVisionUnavailableReply(outcome.rawText) || isVisionInputRejection({ bodyText: outcome.rawText })) {
+          log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The provider said it could not see the attached reference; no text-only fallback was attempted.' });
+          if (isVisionInputRejection({ bodyText: outcome.rawText })) markEndpointTextOnly(visualConfig.providerId, visualConfig.model, visualConfig.baseUrl);
+          fail(g, 'The provider said it could not see the attached reference. Visual cloning stopped; no text-only plan was saved. Choose a model with an eye icon or click Refresh in BYOK Vault.');
+          return null;
+        }
       }
       const parsed = parseCoDirectorStream(outcome.rawText);
       let plan: ImplementationPlan;
@@ -1233,8 +1271,8 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         plan = planFromStoryboardCode(parsed.openUiCode || outcome.rawText, { sourcePrompt: opts?.ownerPlanText ? 'Owner-pasted plan' : text, source: opts?.ownerPlanText ? 'owner-paste' : 'agent' });
       } catch (error) {
         log(g, outcome, system, 'storyboard', { status: 'rejected', message: error instanceof Error ? error.message : 'Invalid plan draft.' });
-        fail(g, 'The plan draft did not come back complete, so nothing was saved and nothing was built. Try again.', text);
-        return;
+        fail(g, 'The plan draft did not come back complete, so nothing was saved and nothing was built. Try again.', opts?.visualReference ? '' : text);
+        return null;
       }
       if (opts?.basePlan) {
         const revisionResult = applyRevisionPreservingProgress(opts.basePlan, plan, opts.scopedBeatN);
@@ -1265,7 +1303,8 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       log(g, outcome, system, 'storyboard', { status: 'proposal', message: 'Implementation plan drafted; awaiting owner approval. Nothing built.' });
       state().cancelAgentStageStream(g.transactionId);
       state().updateRailCard(g.replyId, { text: opts?.basePlan ? 'Plan updated — review it in Agreements.' : 'Plan drafted — review it in Agreements.', openUiCode: '' });
-    } catch (error) { fail(g, error instanceof Error ? error.message : 'Plan drafting failed safely. Nothing was built.', text); }
+      return plan;
+    } catch (error) { fail(g, error instanceof Error ? error.message : 'Plan drafting failed safely. Nothing was built.', opts?.visualReference ? '' : text); return null; }
     finally { finish(g); }
   };
 
@@ -1903,6 +1942,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
   };
 
   const onCardAction = (entryId: string, code: string, event: { type: string; params: Record<string, unknown>; humanFriendlyMessage: string }) => {
+    if (event.type === 'clarify_answer' && event.params.promptText === 'm2m:reference-open-vault') { state().setProviderModalOpen(true); return; }
     if (isStreaming) return;
     if (event.type === 'approve_storyboard') {
       // Legacy storyboard cards become Implementation Plans: approval starts
@@ -1929,7 +1969,13 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     else if (event.type === 'pick_direction') {
       const g = begin(`Apply selected direction: ${String(event.params.label ?? '')}`);
       try { const patch = event.params.settings ? JSON.parse(String(event.params.settings)) : { renderMode: event.params.renderMode, background: { stageMood: event.params.stageMood }, typography: { archetype: event.params.typeArchetype } }; const doc = applyStudioEdits(g.project.doc, [{ operation: 'patchProject', targetIds: [], options: { patch } }]); void apply(g, doc, 'Applied owner-selected design direction').finally(() => finish(g)); } catch (error) { fail(g, error instanceof Error ? error.message : 'Invalid direction.'); finish(g); }
-    } else if (event.type === 'clarify_answer') void runDirectorTurn(String(event.params.promptText ?? event.params.label ?? ''));
+    } else if (event.type === 'clarify_answer') {
+      const action = String(event.params.promptText ?? event.params.label ?? '');
+      if (action === 'm2m:reference-pacing') { requestReferenceVideo('pacing', true); return; }
+      if (action === 'm2m:reference-choose') { requestReferenceVideo('visual', true); return; }
+      if (action === 'm2m:reference-cancel') { state().updateRailCard(entryId, { text: 'Reference video cancelled. Nothing was uploaded.', openUiCode: '', cardState: 'completed' }); return; }
+      void runDirectorTurn(action);
+    }
     else if (event.type === 'auto_heal_qa') { const before = JSON.stringify(state().activeProject?.doc); state().autoFixReadTimeFloors(); state().appendRailMessage('agent', before !== JSON.stringify(state().activeProject?.doc) ? 'Updated estimated reading-time floors as explicitly requested. No artistic layout rewrite was performed.' : `No reading-time change was applied. ${state().vectorError || 'The current timing was retained.'}`); }
   };
 
@@ -1939,32 +1985,76 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
   onCardActionRef.current = onCardAction;
   const stableCardAction = useCallback((entryId: string, code: string, event: RailCardAction) => { onCardActionRef.current(entryId, code, event); }, []);
 
+  const referenceModel = (config: ByokConfig) => ({ providerId: config.providerId, model: config.model, baseUrl: config.baseUrl, apiKey: config.apiKey });
+  const sameReferenceModel = (config: ByokConfig) => {
+    const selected = referenceModelRef.current;
+    return !selected || (selected.providerId === config.providerId && selected.model === config.model && selected.baseUrl === config.baseUrl && selected.apiKey === config.apiKey);
+  };
+  const showReferenceGate = (message: string, choices: Array<{ label: string; action: string }>) => state().appendRailCard({ role: 'agent', text: message, openUiCode: referenceGateCode(choices), cardKind: 'clarify', cardState: 'pending' });
+  const referenceGateBlock = () => {
+    const config = state().byok;
+    const capability = visionCapability(config);
+    if (!capability.allowed) return cloneVisionGateMessage(capability, config.model);
+    if (!configuredForStreaming(config)) return 'Visual cloning is blocked: no API key is connected for this model. Open BYOK Vault and connect your key, or use Analyze pacing only. The gallery was not opened.';
+    if (!sameReferenceModel(config)) return 'Visual cloning stopped: the selected provider, model, or connection changed. Choose Clone a video again to confirm the new model. The gallery was not opened.';
+    return null;
+  };
+  const requestReferenceVideo = (intent: 'visual' | 'pacing', openPicker = false) => {
+    referenceIntentRef.current = intent;
+    if (!openPicker) referenceModelRef.current = null;
+    if (intent === 'pacing') {
+      referenceModelRef.current = null;
+      if (openPicker) videoRef.current?.click();
+      return;
+    }
+    const blocked = referenceGateBlock();
+    if (blocked) {
+      referenceModelRef.current = null;
+      showReferenceGate(blocked, [{ label: 'Open BYOK Vault', action: 'm2m:reference-open-vault' }, { label: 'Analyze pacing only', action: 'm2m:reference-pacing' }]);
+      return;
+    }
+    referenceModelRef.current = referenceModel(state().byok);
+    state().appendRailMessage('agent', 'Vision-capable model selected. Reference frames inform planning only; this is an editable approximation, not a verified visual clone. Source audio is not copied.');
+    videoRef.current?.click();
+  };
+
   const referenceUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
-    const g = begin(`Analyze reference video: ${file.name}`);
+    const intent = referenceIntentRef.current;
+    const visual = intent === 'visual';
+    if (visual) {
+      const blocked = referenceGateBlock();
+      if (blocked) { showReferenceGate(blocked, [{ label: 'Open BYOK Vault', action: 'm2m:reference-open-vault' }, { label: 'Analyze pacing only', action: 'm2m:reference-pacing' }]); return; }
+      referenceModelRef.current = referenceModel(state().byok);
+    }
+    const g = begin(`${visual ? 'Analyze reference video' : 'Analyze pacing only'}: ${file.name}`);
     try {
       const analysis = await analyzeReferenceVideoFile(file); if (!current(g)) return;
+      if (visual) {
+        const blocked = referenceGateBlock();
+        if (blocked) { fail(g, blocked); return; }
+      }
       state().cancelAgentStageStream(g.transactionId);
       const shotSummary = analysis.detectedShots
         .map((shot) => `Shot ${shot.shotNumber}: ${shot.startSec}s-${shot.endSec}s (${shot.durationSec}s)`)
         .join(' · ');
+      const limitNote = analysis.sourceDurationSec && analysis.sourceDurationSec > analysis.durationSec ? ` Only the first ${analysis.durationSec}s of ${analysis.sourceDurationSec}s were analyzed.` : !analysis.sourceDurationSec ? ' Duration was unavailable; a 15s fallback was used and timing is not reliable.' : '';
+      const continuousNote = analysis.detectedShots.length === 1 && analysis.detectedShots[0].cutConfidence === 0 ? 'No cut detected; this is one continuous shot.' : '';
       state().updateRailCard(g.replyId, {
-        text: `Analyzed **${file.name}** (${analysis.durationSec}s · ${analysis.inferredAspect} · ${analysis.isDarkMood ? 'Dark' : 'Light'} stage · ${analysis.detectedShots.length} cuts).\n${shotSummary}`,
-        openUiCode: canStream ? '' : buildStoryboardFromReferenceAnalysis(analysis),
-        cardKind: canStream ? 'info' : 'storyboard',
-        cardState: canStream ? 'completed' : 'pending',
+        text: visual
+          ? `Analyzed **${file.name}** (${analysis.durationSec}s · ${analysis.inferredAspect} · ${analysis.detectedShots.length} candidate shot${analysis.detectedShots.length === 1 ? '' : 's'}).${limitNote}\n${continuousNote || shotSummary}`
+          : `Pacing-only analysis for **${file.name}** (${analysis.durationSec}s · ${analysis.inferredAspect}).${limitNote}\n${continuousNote || shotSummary}\nNo visual clone or plan was created. Cut timings are estimates; no visual observations or audio were analyzed.`,
+        openUiCode: '',
+        cardKind: 'info',
+        cardState: 'completed',
       });
-      if (canStream) {
+      if (visual) {
         finish(g);
-        await draftPlan(
-          buildReferenceCloneDecompositionPrompt(analysis, { visionEnabled: vision() }),
-          { image: vision() ? analysis.contactSheetDataUrl : undefined, displayPrompt: `Clone pacing from ${file.name}` }
+        const drafted = await draftPlan(
+          buildReferenceCloneDecompositionPrompt(analysis, { visionEnabled: true }),
+          { image: analysis.contactSheetDataUrl, visualReference: true, displayPrompt: `Clone reference video: ${file.name}` }
         );
-        // Clone contract: pin each detected shot to its plan beat as a
-        // referenceShot (timing window + content), so Build receipts can
-        // compare reference vs built instead of silently calling it done.
-        const drafted = state().activeProject?.implementationPlan;
-        if (drafted && analysis.detectedShots.length) {
+        if (drafted && state().activeProject?.implementationPlan?.id === drafted.id && analysis.detectedShots.length) {
           state().setImplementationPlan({
             ...drafted,
             beats: drafted.beats.map((beat, i) => {
@@ -2071,10 +2161,11 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
             <button type="button" className="m2m-btn m2m-composer-plus" aria-label="More composer actions" aria-expanded={menuOpen} title="More actions" onClick={() => setMenuOpen((v) => !v)}><Plus size={14} /></button>
             {menuOpen && (
               <div role="menu" aria-label="Composer actions" style={{ position: 'absolute', bottom: 'calc(100% + 6px)', left: 0, zIndex: 40, display: 'flex', flexDirection: 'column', gap: '2px', padding: '6px', minWidth: '220px', background: 'var(--m2m-bg-panel)', border: '1px solid var(--m2m-border-strong)', borderRadius: '10px', boxShadow: 'var(--m2m-shadow-lg)' }}>
-                {plusItem('Clone a video', 'Analyze a reference video', () => videoRef.current?.click())}
+                {plusItem('Clone a video', 'Check model vision capability before choosing a reference video', () => requestReferenceVideo('visual'))}
+                {plusItem('Analyze pacing only', 'Analyze timing locally without vision or a visual plan', () => requestReferenceVideo('pacing', true))}
                 {plusItem('From URL', 'Extract brand context from a URL', () => setUrlBarOpen((v) => !v))}
                 {plusItem('Skills / Taste', 'Open the Taste Skill picker', () => window.dispatchEvent(new Event('m2m:open-skill-picker')))}
-                {plusItem('Upload video/media', 'Upload a reference video for clone analysis (the existing media upload handler)', () => videoRef.current?.click())}
+                {plusItem('Upload video/media', 'Check model vision capability before uploading a reference video', () => requestReferenceVideo('visual'))}
                 {plusItem('AI Backdrop', 'Generate an AI backdrop', () => void backdrop())}
                 {plusItem('Draft implementation plan', 'Draft a film plan about this project', draftPlanFromComposer)}
               </div>
@@ -2088,7 +2179,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       </div>
       <div className="m2m-composer-micro">
         <span className="m2m-composer-micro-text">M2 Director can make mistakes — review the agreements before handover.</span>
-        <button type="button" className="m2m-btn m2m-provider-pill" title={canStream ? `${provider.name} · ${byok.model} · ${byok.reasoningEffort ?? 'medium'}` : 'Configure AI provider'} aria-label={canStream ? `${provider.name} · ${byok.model} · ${byok.reasoningEffort ?? 'medium'}` : 'Configure AI provider'} onClick={() => state().setProviderModalOpen(true)}>{canStream ? <span className="m2m-provider-pill-text"><span className="m2m-provider-model">{shortModelLabel(byok.model, discovered?.label)}</span> <span className="m2m-provider-effort">{(byok.reasoningEffort ?? 'medium').charAt(0).toUpperCase() + (byok.reasoningEffort ?? 'medium').slice(1)}</span></span> : <span className="m2m-provider-pill-text">AI Key</span>}</button>
+        <button type="button" className="m2m-btn m2m-provider-pill" title={canStream ? `${provider.name} · ${byok.model} · ${byok.reasoningEffort ?? 'medium'}` : 'Configure AI provider'} aria-label={canStream ? `${provider.name} · ${byok.model} · ${byok.reasoningEffort ?? 'medium'}` : 'Configure AI provider'} onClick={() => state().setProviderModalOpen(true)}>{canStream ? <span className="m2m-provider-pill-text"><span className="m2m-provider-model">{shortModelLabel(byok.model, discovered?.label)}</span>{selectedVision.supported && selectedVision.reason !== 'rejected' && <span role="img" aria-label="Vision input supported" title={selectedVision.reason === 'disabled' ? 'Vision-capable; image input is disabled' : selectedVision.source === 'provider' ? 'Vision input supported (provider metadata)' : 'Vision input supported (verified M2M model)'} style={{ display: 'inline-flex' }}><Eye size={12} aria-hidden="true" style={{ color: selectedVision.reason === 'disabled' ? 'var(--m2m-text-muted)' : 'var(--m2m-ok)' }} /></span>} <span className="m2m-provider-effort">{(byok.reasoningEffort ?? 'medium').charAt(0).toUpperCase() + (byok.reasoningEffort ?? 'medium').slice(1)}</span></span> : <span className="m2m-provider-pill-text">AI Key</span>}</button>
       </div>
     </form>
     </div>
