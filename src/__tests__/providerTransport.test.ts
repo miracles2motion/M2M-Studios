@@ -218,4 +218,18 @@ describe('Serverless and local proxy use the same provider transport', () => {
     const res = new ServerResponse(); await handleAiProxy(discReq, res);
     expect(JSON.parse(res.chunks.join('')).models).toContainEqual(expect.objectContaining({ id: 'claude-future-x', contextLength: 777000, maxOutputTokens: 12345 }));
   });
+  it('publishes explicit NVIDIA vision metadata and leaves absent model evidence unknown', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ data: [
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b', supports_vision: false, context_window: 128000 },
+      { id: 'nvidia/fixture-vl', architecture: { modality: 'text+image->text' }, context_length: 256000 },
+      { id: 'nvidia/fixture-unknown', context_length: 64000 },
+    ] }), { headers: { 'Content-Type': 'application/json' } }));
+    const discReq = Object.assign(new EventEmitter(), { method: 'POST', url: '/api/ai/models', headers: { 'x-m2m-key': 'fixture-only-not-a-secret' }, body: { providerId: 'nvidia', baseUrl: 'https://integrate.api.nvidia.com/v1' } });
+    const res = new ServerResponse(); await handleAiProxy(discReq, res);
+    const models = JSON.parse(res.chunks.join('')).models as Array<Record<string, unknown>>;
+    expect(models).toContainEqual(expect.objectContaining({ id: 'nvidia/nemotron-3-ultra-550b-a55b', supportsVision: false, visionSource: 'provider', contextLength: 128000 }));
+    expect(models).toContainEqual(expect.objectContaining({ id: 'nvidia/fixture-vl', supportsVision: true, visionSource: 'provider', contextLength: 256000 }));
+    expect(models.find((model) => model.id === 'nvidia/fixture-unknown')).not.toHaveProperty('supportsVision');
+    expect(models.find((model) => model.id === 'nvidia/fixture-unknown')).not.toHaveProperty('visionSource');
+  });
 });

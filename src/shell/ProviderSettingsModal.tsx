@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Activity,
   Check,
@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { discoverProviderModels } from '../ai/discoverModels';
+import { MODEL_CATALOG_VERSION, resolveModelVision, subscribeVisionCapabilities, visionCapabilityRevision } from '../ai/modelCapabilityCatalog';
 import { useStudioStore } from '../store/studioStore';
 import { AI_PROVIDER_PRESETS, type DiscoveredModel } from '../types/motionDoc';
 
@@ -64,8 +65,9 @@ export const ByokSettingsPanel: React.FC<{
     message?: string;
   }>({ loading: false });
 
-  const latestProviderRef = useRef(byok.providerId);
-  latestProviderRef.current = byok.providerId;
+  const latestTargetRef = useRef({ providerId: byok.providerId, apiKey: byok.apiKey, baseUrl: byok.baseUrl });
+  latestTargetRef.current = { providerId: byok.providerId, apiKey: byok.apiKey, baseUrl: byok.baseUrl };
+  const discoveryRequestRef = useRef(0);
 
   const activePreset = useMemo(
     () => AI_PROVIDER_PRESETS.find((p) => p.id === byok.providerId) ?? AI_PROVIDER_PRESETS[0],
@@ -74,6 +76,12 @@ export const ByokSettingsPanel: React.FC<{
 
   const activeProfile = byokProfiles[byok.providerId];
   const discoveredModels = activeProfile?.discoveredModels ?? [];
+  const legacyCatalog = discoveredModels.length > 0 && activeProfile?.modelCatalogVersion !== MODEL_CATALOG_VERSION;
+  useSyncExternalStore(subscribeVisionCapabilities, visionCapabilityRevision, visionCapabilityRevision);
+  const selectedModel = discoveredModels.find((model) => model.id === byok.model);
+  const selectedContext = formatContextBadge(selectedModel?.contextLength);
+  const selectedVision = resolveModelVision(byok.providerId, byok.model, byok.visionPreference, selectedModel, byok.baseUrl);
+  const selectedVisionTitle = selectedVision.reason === 'disabled' ? 'Vision-capable; image input is disabled for this provider' : selectedVision.source === 'provider' ? 'Vision input supported (provider metadata)' : 'Vision input supported (verified M2M model)';
 
   // Reset transient UI state cleanly whenever the user switches AI providers
   useEffect(() => {
@@ -87,6 +95,7 @@ export const ByokSettingsPanel: React.FC<{
     async (opts?: { silentIfMissingKey?: boolean }) => {
       const targetProviderId = byok.providerId;
       const key = byok.apiKey.trim();
+      const baseUrl = byok.baseUrl;
       const isPublic = Boolean(activePreset.publicModelCatalog);
 
       if (!key && !isPublic) {
@@ -100,6 +109,7 @@ export const ByokSettingsPanel: React.FC<{
         return;
       }
 
+      const requestId = ++discoveryRequestRef.current;
       setDiscoveryState({
         loading: true,
         message: `Querying live ${activePreset.name} model catalog...`,
@@ -107,12 +117,12 @@ export const ByokSettingsPanel: React.FC<{
 
       const res = await discoverProviderModels({
         providerId: targetProviderId,
-        baseUrl: byok.baseUrl,
+        baseUrl,
         apiKey: key,
       });
 
-      // Ignore stale response if user already clicked a different provider
-      if (latestProviderRef.current !== targetProviderId) return;
+      const latest = latestTargetRef.current;
+      if (discoveryRequestRef.current !== requestId || latest.providerId !== targetProviderId || latest.apiKey.trim() !== key || latest.baseUrl !== baseUrl) return;
 
       if (res.ok) {
         setDiscoveredModelsForProvider(targetProviderId, res.models);
@@ -191,12 +201,12 @@ export const ByokSettingsPanel: React.FC<{
       return;
     }
 
-    setProbeState({ loading: true, message: 'Testing key & refreshing live models...' });
+    setProbeState({ loading: true, message: discoveredModels.length ? 'Testing key...' : 'Testing key & discovering live models...' });
     const started = performance.now();
 
     try {
-      // Also refresh live models during key verification so the catalog is immediately populated!
-      void runModelDiscovery({ silentIfMissingKey: true });
+      // New connections discover immediately; saved catalogs update explicitly through Refresh.
+      if (!discoveredModels.length) void runModelDiscovery({ silentIfMissingKey: true });
 
       const r = await fetch('/api/ai/keytest', {
         method: 'POST',
@@ -538,10 +548,11 @@ export const ByokSettingsPanel: React.FC<{
           </div>
 
           <label className="m2m-label" htmlFor="byok-vision">VISUAL INPUT CAPABILITY</label>
-          <select id="byok-vision" className="m2m-select" value={byok.visionPreference ?? 'auto'} onChange={(e) => updateByok({ visionPreference: e.target.value as 'auto' | 'enabled' | 'disabled' })}>
-            <option value="auto">Auto: use discovered capabilities or known support</option><option value="enabled">Enable images for this provider profile</option><option value="disabled">Structured scene facts only</option>
+          <select id="byok-vision" className="m2m-select" value={byok.visionPreference === 'disabled' ? 'disabled' : 'auto'} onChange={(e) => updateByok({ visionPreference: e.target.value as 'auto' | 'disabled' })}>
+            <option value="auto">Auto: provider metadata or verified M2M model support</option>
+            <option value="disabled">Text only: disable images for this provider</option>
           </select>
-          <p className="m2m-vector-hint">Unknown model names do not prove image support. Enable images only for a capable model. The director is told explicitly when no image is attached.</p>
+          <p className="m2m-vector-hint">Vision is checked per model. An eye means image input is supported; no eye means text-only or unverified. A manual setting cannot enable an unknown or text-only model.</p>
           {/* 3. Live Model Discovery + Type-to-Search */}
           <div
             style={{
@@ -575,6 +586,8 @@ export const ByokSettingsPanel: React.FC<{
                     }}
                   >
                     <Check size={11} style={{ color: 'var(--m2m-ok)' }} /> {byok.model}
+                    {selectedVision.supported && selectedVision.reason !== 'rejected' && <span role="img" aria-label="Vision input supported" title={selectedVisionTitle} style={{ display: 'inline-flex' }}><Eye size={12} aria-hidden="true" style={{ color: selectedVision.reason === 'disabled' ? 'var(--m2m-text-muted)' : 'var(--m2m-ok)' }} /></span>}
+                    {selectedContext && <span>{selectedContext}</span>}
                   </span>
                 ) : (
                   <span className="m2m-badge" style={{ color: 'var(--m2m-text-muted)' }}>
@@ -589,6 +602,7 @@ export const ByokSettingsPanel: React.FC<{
                 style={{ height: '28px', padding: '0 10px', fontSize: 'var(--m2m-font-md)' }}
                 onClick={() => void runModelDiscovery()}
                 disabled={discoveryState.loading}
+                title="Refresh live model capabilities; your API key and selected model are kept"
               >
                 <RefreshCw size={12} />
                 <span>
@@ -596,10 +610,16 @@ export const ByokSettingsPanel: React.FC<{
                     ? 'Discovering...'
                     : discoveredModels.length > 0
                     ? `Refresh (${discoveredModels.length})`
-                    : 'Discover Models'}
+                    : byok.model ? 'Refresh' : 'Discover Models'}
                 </span>
               </button>
             </div>
+
+            {legacyCatalog && (
+              <div role="status" style={{ fontSize: 'var(--m2m-font-md)', color: 'var(--m2m-warn)' }}>
+                Saved catalog: click Refresh to update vision labels from your provider. Your key and selected model stay unchanged.
+              </div>
+            )}
 
             {/* Type-to-Search Input */}
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -624,7 +644,7 @@ export const ByokSettingsPanel: React.FC<{
                 placeholder={
                   discoveredModels.length > 0
                     ? `Type to search ${discoveredModels.length} live ${activePreset.name} models...`
-                    : 'Click "Discover Models" above or type a model ID to search...'
+                    : byok.model ? 'Click "Refresh" above or type a model ID to search...' : 'Click "Discover Models" above or type a model ID to search...'
                 }
               />
               {modelSearch && (
@@ -681,8 +701,8 @@ export const ByokSettingsPanel: React.FC<{
                   }}
                 >
                   {activeHasKey || activePreset.publicModelCatalog
-                    ? 'Click "Discover Models" to load the live model catalog directly from this provider.'
-                    : `Paste your ${activePreset.name} API key above, then click "Discover Models" so you can search & pick exact live models without typos.`}
+                    ? `Click "${byok.model ? 'Refresh' : 'Discover Models'}" to load the live model catalog directly from this provider.`
+                    : `Paste your ${activePreset.name} API key above, then click "${byok.model ? 'Refresh' : 'Discover Models'}" so you can search & pick exact live models without typos.`}
                 </div>
               ) : filteredModels.length === 0 ? (
                 <div
@@ -699,6 +719,8 @@ export const ByokSettingsPanel: React.FC<{
                 filteredModels.slice(0, 100).map((m) => {
                   const isChosen = byok.model === m.id;
                   const ctxBadge = formatContextBadge(m.contextLength);
+                  const vision = resolveModelVision(byok.providerId, m.id, byok.visionPreference, m, byok.baseUrl);
+                  const visionTitle = vision.reason === 'rejected' ? 'Provider rejected image input; refresh to check again' : vision.reason === 'disabled' ? 'Vision-capable; image input is disabled for this provider' : vision.source === 'provider' ? 'Vision input supported (provider metadata)' : 'Vision input supported (verified M2M model)';
                   return (
                     <button
                       key={m.id}
@@ -749,6 +771,11 @@ export const ByokSettingsPanel: React.FC<{
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                        {vision.supported && vision.reason !== 'rejected' && (
+                          <span data-testid="model-vision-icon" role="img" aria-label="Vision input supported" title={visionTitle} style={{ display: 'inline-flex', color: vision.reason === 'disabled' ? 'var(--m2m-text-muted)' : 'var(--m2m-ok)' }}>
+                            <Eye size={13} aria-hidden="true" />
+                          </span>
+                        )}
                         {ctxBadge && (
                           <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>
                             {ctxBadge}

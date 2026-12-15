@@ -1,4 +1,5 @@
 import type { StageLayer } from '../types/motionDoc';
+import { getPooledCanvas } from './matteAdjustment';
 import { model3dHasRenderableSource } from './three/renderPlanes3d';
 
 export interface ProjectedPoint { x: number; y: number; z: number; }
@@ -78,7 +79,8 @@ export function warpProjectedCanvas(
   layer: Pick<StageLayer, 'rot3dX' | 'rot3dY' | 'rot3dZ' | 'zDepth' | 'perspectivePx'>,
   subdivisions = 8,
 ): void {
-  const n = Math.max(2, Math.min(16, Math.round(subdivisions)));
+  if (![rect.x, rect.y, rect.width, rect.height, center.x, center.y].every(Number.isFinite) || rect.width <= 0 || rect.height <= 0) return;
+  const n = Math.max(2, Math.min(16, Math.round(Number.isFinite(subdivisions) ? subdivisions : 8)));
   const points: Array<Array<{ sx: number; sy: number; dx: number; dy: number }>> = [];
   for (let y = 0; y <= n; y++) {
     points[y] = [];
@@ -88,6 +90,80 @@ export function warpProjectedCanvas(
       points[y][x] = { sx, sy, dx: center.x + projected.x, dy: center.y + projected.y };
     }
   }
+  if (points.some((row) => row.some((point) => !Number.isFinite(point.dx) || !Number.isFinite(point.dy)))) return;
+
+  const width = Math.max(1, source.width), height = Math.max(1, source.height);
+  const scratch = getPooledCanvas('layer-projection-warp', width, height);
+  const scratchCtx = scratch?.getContext('2d');
+  const mesh = scratchCtx ?? target;
+  const bounds = points.flat().reduce((box, point) => ({
+    left: Math.min(box.left, point.dx), top: Math.min(box.top, point.dy),
+    right: Math.max(box.right, point.dx), bottom: Math.max(box.bottom, point.dy),
+  }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
+  const left = Math.max(0, Math.floor(bounds.left - 2));
+  const top = Math.max(0, Math.floor(bounds.top - 2));
+  const right = Math.min(width, Math.ceil(bounds.right + 2));
+  const bottom = Math.min(height, Math.ceil(bounds.bottom + 2));
+  if (right <= left || bottom <= top) return;
+
+  if (scratchCtx) {
+    scratchCtx.setTransform(1, 0, 0, 1, 0, 0);
+    scratchCtx.globalAlpha = 1;
+    scratchCtx.globalCompositeOperation = 'source-over';
+    scratchCtx.clearRect(left, top, right - left, bottom - top);
+  }
+  const outerPath = (ctx: CanvasRenderingContext2D): void => {
+    ctx.beginPath();
+    for (const p of [points[0][0], points[0][n], points[n][n], points[n][0]]) {
+      if (p === points[0][0]) ctx.moveTo(p.dx, p.dy); else ctx.lineTo(p.dx, p.dy);
+    }
+    ctx.closePath();
+  };
+  if (!scratchCtx) { target.save(); outerPath(target); target.clip(); }
+
+  // A Canvas clip on a diagonal is antialiased. Copying into it repeatedly erodes opacity at
+  // shared edges (even when triangles overlap), while source-over doubles translucent artwork.
+  // Rasterize each internal clip to pixel-center ownership instead: its staircase follows integer
+  // edges, so copy replaces overlap exactly. The real outer boundary is clipped once on composite.
+  const trianglePath = (ctx: CanvasRenderingContext2D, a: typeof points[number][number], b: typeof points[number][number], c: typeof points[number][number]): void => {
+    const vertices = [a, b, c];
+    const minY = Math.max(0, Math.floor(Math.min(a.dy, b.dy, c.dy) - 0.01));
+    const maxY = Math.min(height, Math.ceil(Math.max(a.dy, b.dy, c.dy) + 0.01));
+    const spans: Array<{ y: number; left: number; right: number }> = [];
+    for (let y = minY; y < maxY; y++) {
+      const sample = y + 0.5;
+      let minX = Infinity, maxX = -Infinity;
+      for (let edge = 0; edge < 3; edge++) {
+        const from = vertices[edge], to = vertices[(edge + 1) % 3];
+        if (sample < Math.min(from.dy, to.dy) - 0.01 || sample > Math.max(from.dy, to.dy) + 0.01) continue;
+        if (Math.abs(from.dy - to.dy) < 1e-8) { minX = Math.min(minX, from.dx, to.dx); maxX = Math.max(maxX, from.dx, to.dx); }
+        else {
+          const x = from.dx + (to.dx - from.dx) * (sample - from.dy) / (to.dy - from.dy);
+          minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        }
+      }
+      if (!Number.isFinite(minX) || !Number.isFinite(maxX)) continue;
+      const left = Math.max(0, Math.ceil(minX - 0.5 - 0.01));
+      const right = Math.min(width, Math.floor(maxX - 0.5 + 0.01) + 1);
+      if (right > left) spans.push({ y, left, right });
+    }
+    ctx.beginPath();
+    if (!spans.length) return;
+    const first = spans[0], last = spans[spans.length - 1];
+    ctx.moveTo(first.left, first.y);
+    let previousLeft = first.left;
+    for (const span of spans) {
+      if (span.left !== previousLeft) { ctx.lineTo(previousLeft, span.y); ctx.lineTo(span.left, span.y); previousLeft = span.left; }
+    }
+    ctx.lineTo(previousLeft, last.y + 1); ctx.lineTo(last.right, last.y + 1);
+    let previousRight = last.right;
+    for (let index = spans.length - 2; index >= 0; index--) {
+      const span = spans[index];
+      if (span.right !== previousRight) { ctx.lineTo(previousRight, span.y + 1); ctx.lineTo(span.right, span.y + 1); previousRight = span.right; }
+    }
+    ctx.lineTo(previousRight, first.y); ctx.closePath();
+  };
+
   const triangle = (a: typeof points[number][number], b: typeof points[number][number], c: typeof points[number][number]): void => {
     const det = (b.sx - a.sx) * (c.sy - a.sy) - (c.sx - a.sx) * (b.sy - a.sy);
     if (Math.abs(det) < 1e-8) return;
@@ -97,12 +173,18 @@ export function warpProjectedCanvas(
     const dd = ((c.dy - a.dy) * (b.sx - a.sx) - (b.dy - a.dy) * (c.sx - a.sx)) / det;
     const ee = a.dx - aa * a.sx - cc * a.sy, ff = a.dy - bb * a.sx - dd * a.sy;
     if (![aa, bb, cc, dd, ee, ff].every(Number.isFinite)) return;
-    target.save();
-    target.beginPath(); target.moveTo(a.dx, a.dy); target.lineTo(b.dx, b.dy); target.lineTo(c.dx, c.dy); target.closePath(); target.clip();
-    target.transform(aa, bb, cc, dd, ee, ff); target.drawImage(source, 0, 0); target.restore();
+    mesh.save();
+    if (scratchCtx) mesh.globalCompositeOperation = 'copy';
+    trianglePath(mesh, a, b, c); mesh.clip();
+    mesh.transform(aa, bb, cc, dd, ee, ff); mesh.drawImage(source, 0, 0); mesh.restore();
   };
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const a = points[y][x], b = points[y][x + 1], c = points[y + 1][x], d = points[y + 1][x + 1];
     triangle(a, b, c); triangle(b, d, c);
   }
+  if (scratchCtx && scratch) {
+    target.save(); outerPath(target); target.clip();
+    target.drawImage(scratch, left, top, right - left, bottom - top, left, top, right - left, bottom - top);
+    target.restore();
+  } else target.restore();
 }

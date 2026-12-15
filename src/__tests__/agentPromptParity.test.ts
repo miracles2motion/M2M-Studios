@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildMotionStageSystemPrompt } from '../openui/motionStageLibrary';
+import { buildStoryboardSystemPrompt } from '../openui/chatRailLibrary';
 import {
   componentSlotSchema,
   lightingRigSchema,
@@ -58,6 +59,12 @@ describe('In-App Agent Prompt Parity with Engine Capabilities', () => {
     for (const token of requiredFeatures) {
       expect(prompt).toContain(token);
     }
+  });
+
+  it('keeps reference-video vision gating and honest planning in the in-app agent', () => {
+    const storyboard = buildStoryboardSystemPrompt({ aspectRatio: '9:16', renderMode: '2.5dSpatial' });
+    expect(storyboard).toContain('BYOK Vault');
+    expect(storyboard).toContain('never invent a visual clone');
   });
 
   it('exposes Milestone B demo choreography (live frames, cursor waypoints, follow-zoom, recipes)', () => {

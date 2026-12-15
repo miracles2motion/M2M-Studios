@@ -26,6 +26,8 @@ export interface DetectedVideoShot {
 export interface ReferenceVideoAnalysis {
   fileName: string;
   durationSec: number;
+  /** Original decoded duration; absent when the browser could not report it. */
+  sourceDurationSec?: number;
   width: number;
   height: number;
   inferredAspect: AspectRatio;
@@ -103,15 +105,9 @@ export function segmentShotsFromLumaSamples(
   samples: VideoFrameSample[],
   totalDurationSec: number
 ): DetectedVideoShot[] {
-  const clampedTotal = Math.max(MIN_SHOT_CUT_SEC * 2, Math.min(60, totalDurationSec || 15));
+  const clampedTotal = Math.max(0.01, Math.min(60, totalDurationSec || 15));
   if (samples.length < 2) {
-    const third = round2(clampedTotal / 3);
-    const twoThirds = round2((clampedTotal * 2) / 3);
-    return [
-      { shotNumber: 1, startSec: 0, endSec: third, durationSec: Math.max(MIN_SHOT_CUT_SEC, third), avgLuma: 120, mood: 'light' },
-      { shotNumber: 2, startSec: third, endSec: twoThirds, durationSec: Math.max(MIN_SHOT_CUT_SEC, round2(twoThirds - third)), avgLuma: 120, mood: 'light' },
-      { shotNumber: 3, startSec: twoThirds, endSec: round2(clampedTotal), durationSec: Math.max(MIN_SHOT_CUT_SEC, round2(clampedTotal - twoThirds)), avgLuma: 120, mood: 'light' },
-    ];
+    return [{ shotNumber: 1, startSec: 0, endSec: round2(clampedTotal), durationSec: round2(clampedTotal), avgLuma: 120, mood: 'light', cutConfidence: 0 }];
   }
 
   const deltas: number[] = [];
@@ -141,21 +137,14 @@ export function segmentShotsFromLumaSamples(
     }
   }
 
-  // Only synthesize even beats when zero real cuts were detected in a continuous single-take clip.
-  if (cutEntries.length <= 1) {
-    const targetBeats = Math.max(3, Math.min(9, Math.round(clampedTotal / 3.0)));
-    const step = clampedTotal / targetBeats;
-    cutEntries.length = 0;
-    for (let i = 0; i < targetBeats; i++) {
-      cutEntries.push({ timeSec: round2(i * step), confidence: 0.5 });
-    }
-  }
+  // No cut is evidence of one continuous shot, not permission to invent beat boundaries.
+  if (cutEntries.length === 1) cutEntries[0].confidence = 0;
 
   const shots: DetectedVideoShot[] = [];
   for (let i = 0; i < cutEntries.length; i++) {
     const startSec = cutEntries[i].timeSec;
     const endSec = i < cutEntries.length - 1 ? cutEntries[i + 1].timeSec : round2(clampedTotal);
-    const dur = Math.max(MIN_SHOT_CUT_SEC, round2(endSec - startSec));
+    const dur = Math.max(0, round2(endSec - startSec));
     const matching = samples.filter((s) => s.timeSec >= startSec && s.timeSec <= endSec);
     const avgLuma =
       matching.length > 0
@@ -189,10 +178,10 @@ export function buildContactSheetSampleTimes(
   durationSec: number,
   maxFrames = 12
 ): Array<{ timeSec: number; shotNumber: number; positionLabel: 'start' | 'mid' | 'end' }> {
-  const safeDuration = Math.max(MIN_SHOT_CUT_SEC, durationSec);
-  if (!shots.length) {
+  const safeDuration = Math.max(0.05, durationSec);
+  if (!shots.length || (shots.length === 1 && !shots[0].cutConfidence)) {
     return Array.from({ length: maxFrames }, (_, i) => ({
-      timeSec: round2((safeDuration * (i + 0.4)) / maxFrames),
+      timeSec: round2(Math.min(safeDuration - 0.01, (safeDuration * (i + 0.4)) / maxFrames)),
       shotNumber: 1,
       positionLabel: 'mid' as const,
     }));
@@ -298,17 +287,20 @@ export async function analyzeReferenceVideoFile(file: File): Promise<ReferenceVi
       };
     });
 
-    const rawDuration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 15;
-    const durationSec = Math.min(60, Math.max(MIN_SHOT_CUT_SEC * 2, rawDuration));
-    const vw = video.videoWidth || 1080;
-    const vh = video.videoHeight || 1920;
+    const durationKnown = Number.isFinite(video.duration) && video.duration > 0;
+    const rawDuration = durationKnown ? video.duration : 15;
+    const durationSec = Math.min(60, Math.max(0.01, rawDuration));
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh) throw new Error('Could not read video dimensions. Choose a different video or browser.');
     const inferredAspect = inferClosestAspectRatio(vw, vh);
 
     // Pass 1: Dense lightweight 8x8 probe pass (~0.35s step, capped at 32 frames) to catch rapid 0.45s cuts
     const probeCanvas = document.createElement('canvas');
     probeCanvas.width = 8;
     probeCanvas.height = 8;
-    const probeCtx = probeCanvas.getContext('2d')!;
+    const probeCtx = probeCanvas.getContext('2d');
+    if (!probeCtx) throw new Error('Could not read reference frames in this browser. Choose a different browser.');
 
     const probeCount = Math.max(12, Math.min(32, Math.ceil(durationSec / 0.35)));
     const frameSamples: VideoFrameSample[] = [];
@@ -332,7 +324,8 @@ export async function analyzeReferenceVideoFile(file: File): Promise<ReferenceVi
     const sheetCanvas = document.createElement('canvas');
     sheetCanvas.width = cols * thumbW;
     sheetCanvas.height = rows * thumbH;
-    const sheetCtx = sheetCanvas.getContext('2d')!;
+    const sheetCtx = sheetCanvas.getContext('2d');
+    if (!sheetCtx) throw new Error('Could not create reference frames in this browser. Choose a different browser.');
     sheetCtx.fillStyle = '#0B0D14';
     sheetCtx.fillRect(0, 0, sheetCanvas.width, sheetCanvas.height);
 
@@ -360,6 +353,7 @@ export async function analyzeReferenceVideoFile(file: File): Promise<ReferenceVi
     return {
       fileName: file.name,
       durationSec: round2(durationSec),
+      ...(durationKnown ? { sourceDurationSec: round2(rawDuration) } : {}),
       width: vw,
       height: vh,
       inferredAspect,
@@ -390,10 +384,17 @@ export function buildReferenceCloneDecompositionPrompt(
     return `- Shot ${shot.shotNumber}: ${shot.startSec}s–${shot.endSec}s (${shot.durationSec}s · ${moodLabel} mood, avgLuma ${shot.avgLuma})`;
   });
 
-  return [
-    `Decompose and clone the structure, pacing, and visual craft of this reference video (${analysis.durationSec}s, ${analysis.inferredAspect}, overall ${analysis.isDarkMood ? 'dark' : 'light'} mood, ${analysis.detectedShots.length} detected cuts).`,
+  if (!visionEnabled) return [
+    `Analyze pacing only for this reference video (${analysis.durationSec}s, ${analysis.inferredAspect}). Do not claim visual observations or invent objects, copy, camera moves, or a visual plan.`,
     topicNote,
-    'Detected cut windows:',
+    'Candidate timing windows (not confirmed cuts):',
+    ...shotLines,
+  ].join('\n');
+
+  return [
+    `Decompose the structure, pacing, and visible craft of this reference video (${analysis.durationSec}s, ${analysis.inferredAspect}, overall ${analysis.isDarkMood ? 'dark' : 'light'} mood, ${analysis.detectedShots.length} candidate shot${analysis.detectedShots.length === 1 ? '' : 's'}). Do not invent objects or text that are not visible; mark unreadable details as unknown.`,
+    topicNote,
+    'Candidate cut windows (review before building):',
     ...shotLines,
     'Required decomposition specs:',
     '1. Per-shot background color & mood switches: use `backgroundOverride` (`enabled: true`, `stageMood`, `family`, `preset`, optional `customBgColor: "#RRGGBB"` for solid) whenever a shot shifts surface luminance, palette, or mood.',

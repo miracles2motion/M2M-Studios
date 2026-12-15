@@ -600,7 +600,7 @@ export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d'
 
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): string {
   return JSON.stringify([frame ?? null,
-    layer.assembly3d, layer.primitiveShape, layer.knotP, layer.knotQ, layer.envPreset, layer.envIntensity, layer.envBounceColor, layer.envBounceIntensity, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.opacity, layer.castShadow3d, silhouetteState,
+    layer.assembly3d, layer.primitiveShape, layer.knotP, layer.knotQ, layer.envPreset, layer.envIntensity, layer.envBounceColor, layer.envBounceIntensity, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.assembly3d === 'Group3D' ? null : layer.opacity, layer.castShadow3d, silhouetteState,
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.tipFade, layer.faceDecals,
     layer.particleCount, layer.particleShape3d, layer.particleSize, layer.particlePalette, layer.swarmFormation,
     layer.swarmTargetShape, layer.swarmSource, layer.pointSamplingMode, layer.pointOpacity, layer.pointFresnelBoost, layer.edgeEmphasis, layer.earthSilhouetteDots, layer.colorGradient, layer.depthFade, layer.backfaceOpacity, layer.vectorSeed,
@@ -676,6 +676,32 @@ export function evaluateOscillateWave(
   const p = Math.min(0.85, Math.max(0.15, powerRatio));
   const h = u < p ? u / p : 1 - (u - p) / (1 - p);
   return (3 * h * h - 2 * h * h * h) * 2 - 1;
+}
+
+const groupPartOpacityBaselines = new WeakMap<THREE.Material, { opacity: number; transparent: boolean; depthWrite: boolean }>();
+
+/** Group opacity is a layer-wide fade; preserve each part's authored/material opacity underneath it. */
+function applyGroup3dLayerOpacity(group: THREE.Group, opacity: number): void {
+  const fade = Math.max(0, Math.min(1, Number.isFinite(opacity) ? opacity : 1));
+  group.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || (!mesh.userData.groupPartId && !(mesh.name === 'toon-outline' && mesh.parent?.userData.groupPartId))) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      let baseline = groupPartOpacityBaselines.get(material);
+      if (!baseline) {
+        baseline = { opacity: material.opacity, transparent: material.transparent, depthWrite: material.depthWrite };
+        groupPartOpacityBaselines.set(material, baseline);
+      }
+      const transparent = baseline.transparent || fade < 0.999;
+      const depthWrite = baseline.depthWrite && fade >= 0.999;
+      if (material.transparent !== transparent || material.depthWrite !== depthWrite) material.needsUpdate = true;
+      material.opacity = baseline.opacity * fade;
+      if (material instanceof THREE.ShaderMaterial && material.uniforms.uOpacity) material.uniforms.uOpacity.value = material.opacity;
+      material.transparent = transparent;
+      material.depthWrite = depthWrite;
+    }
+  });
 }
 
 interface ResolvedGroup3DPart {
@@ -1194,6 +1220,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   }
   // Phase C: toonInk and anime add an ink outline to every toon-shaded mesh in the pivot (both Stage and Export).
   if ((layer.material3d === 'toonInk' || layer.material3d === 'anime') && !deformApplied) addToonOutlines(pivot);
+  if (layer.assembly3d === 'Group3D') applyGroup3dLayerOpacity(root, layer.opacity);
   return root;
 }
 
@@ -1234,6 +1261,7 @@ export function updateProceduralForegroundGroup(
   } else {
     pivot.position.set(0, 0, 0);
   }
+  if (layer.assembly3d === 'Group3D') applyGroup3dLayerOpacity(group, layer.opacity);
   if (layer.assembly3d === 'VoxelSwarm3D') updateVoxelSwarm(group, layer, localTimeSec);
   if (layer.assembly3d === 'ShaderStage3D') {
     updateShaderStageGroup3d(group, localTimeSec, musical ? 0.35 : 0);

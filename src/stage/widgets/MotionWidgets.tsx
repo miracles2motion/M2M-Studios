@@ -7,6 +7,7 @@ import type { AccessibleStagePalette } from '../stageContrast';
 import { ensureMinContrast } from '../stageContrast';
 import { resolveStageFontStack } from '../../fonts/fontRegistry';
 import {
+  barGrowthProgress,
   buildCatmullRomSegments,
   candleRevealProgress,
   candlestickModel,
@@ -814,17 +815,18 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6.5%', height: `${mu * 11.5 * hMul}px`, paddingTop: `${mu * 1}px` }}>
               {heights.map((hPct, i) => {
                 const norm = clamp(hPct, 5, 100) / 100;
-                const barP = clamp((localProgress - i * 0.08) * 2.2, 0, 1);
+                const barP = barGrowthProgress(i, localProgress, localTimeSec, widgetData);
                 const isPeak = i === heights.length - 1 || hPct >= maxBar;
+                const color = widgetData?.itemColors?.[i];
                 return (
                   <div
                     key={i}
                     style={{
                       flex: 1,
-                      height: `${Math.max(10, Math.round(norm * easeOutQuint(barP) * 100))}%`,
+                      height: `${Math.max(10, Math.round(norm * barP * 100))}%`,
                       borderRadius: `${mu * 1.4}px`,
-                      background: isPeak ? accent : accent2,
-                      opacity: isPeak ? 1 : 0.72,
+                      background: color || (isPeak ? accent : accent2),
+                      opacity: color || isPeak ? 1 : 0.72,
                     }}
                   />
                 );

@@ -1,3 +1,4 @@
+import type { WidgetData } from '../../types/motionDoc';
 import { clamp, easeOutQuint, lerp } from '../physics';
 
 /**
@@ -6,6 +7,17 @@ import { clamp, easeOutQuint, lerp } from '../physics';
  * input is dropped and counted rather than invented: a donut never fabricates shares, and a
  * candle with impossible high/low values is skipped.
  */
+
+/** Bar growth keeps legacy beat-relative stagger unless explicit reveal timing is authored. */
+export function barGrowthProgress(index: number, localProgress: number, localTimeSec: number, data?: Pick<WidgetData, 'revealStartSec' | 'revealDurationSec' | 'itemStaggerSec'>): number {
+  if (data?.revealStartSec !== undefined || data?.revealDurationSec !== undefined || data?.itemStaggerSec !== undefined) {
+    const start = data.revealStartSec ?? 0;
+    const duration = Math.max(0.1, data.revealDurationSec ?? 0.8);
+    const stagger = data.itemStaggerSec ?? 0;
+    return easeOutQuint(clamp((localTimeSec - start - index * stagger) / duration, 0, 1));
+  }
+  return easeOutQuint(clamp((localProgress - index * 0.08) * 2.2, 0, 1));
+}
 
 export interface DonutSegment {
   label: string;

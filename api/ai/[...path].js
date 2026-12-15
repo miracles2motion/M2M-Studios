@@ -14,6 +14,7 @@ import {
   synthesizeEdgeNeuralMp3,
   synthesizeWeilnetFallbackMp3,
 } from './edgeNeuralTts.js';
+import { readProviderModelMetadata } from '../../src/ai/modelCapabilities.js';
 
 const ALLOWED_UPSTREAM_HOSTS = new Set([
   'api.meta.ai',
@@ -459,7 +460,7 @@ export async function handleAiProxy(req, res) {
         continue;
       }
 
-      const rawId = String(item.id || item.name || '').trim();
+      const rawId = String(item.id || item.name || item.model || '').trim();
       if (!rawId) continue;
       const cleanId =
         providerId === 'gemini' || baseUrl.includes('generativelanguage.googleapis.com')
@@ -470,33 +471,13 @@ export async function handleAiProxy(req, res) {
       seen.add(cleanId);
 
       const label = String(item.display_name || item.displayName || item.name || cleanId).trim();
-      const isAnthropicCatalog = providerId === 'anthropic' || baseUrl.includes('api.anthropic.com');
-      const contextLength =
-        typeof item.context_length === 'number'
-          ? item.context_length
-          : typeof item.context_window === 'number'
-          ? item.context_window
-          : typeof item.inputTokenLimit === 'number'
-          ? item.inputTokenLimit
-          : typeof item.max_input_tokens === 'number'
-          ? item.max_input_tokens
-          : undefined;
+      const metadata = readProviderModelMetadata(item, providerId);
 
       models.push({
         id: cleanId,
         label: label.replace(/^models\//, ''),
-        contextLength,
-        ownedBy: typeof item.owned_by === 'string' ? item.owned_by : undefined,
-        supportsVision: typeof item.supports_vision === 'boolean' ? item.supports_vision : typeof item.capabilities?.vision === 'boolean' ? item.capabilities.vision : Array.isArray(item.architecture?.input_modalities ?? item.input_modalities) ? (item.architecture?.input_modalities ?? item.input_modalities).includes('image') : undefined,
-        supportsReasoning:
-          typeof item.supports_reasoning === 'boolean'
-            ? item.supports_reasoning
-            : typeof item.capabilities?.reasoning === 'boolean'
-            ? item.capabilities.reasoning
-            : Array.isArray(item.supported_parameters) && item.supported_parameters.includes('reasoning')
-            ? true
-            : undefined,
-        maxOutputTokens: typeof item.outputTokenLimit === 'number' ? item.outputTokenLimit : typeof item.max_output_tokens === 'number' ? item.max_output_tokens : isAnthropicCatalog && typeof item.max_tokens === 'number' ? item.max_tokens : undefined,
+        ...metadata,
+        ...(typeof metadata.supportsVision === 'boolean' ? { visionSource: 'provider' } : {}),
       });
     }
 
