@@ -177,7 +177,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
       if (Math.abs(latestDur - startDur) >= 0.05) {
         mutateDoc('trim_beat_duration', `Trimmed beat duration to ${latestDur.toFixed(1)}s`, (d) => ({
           ...d,
-          beats: d.beats.map((b) => (b.id === beat.id ? { ...b, durationSec: latestDur } : b)),
+          beats: d.beats.map((b) => (b.id === beat.id ? { ...b, durationSec: latestDur, visualDurationSec: latestDur, visualDurationLocked: true } : b)),
         }));
       }
     };

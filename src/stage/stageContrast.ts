@@ -1,5 +1,6 @@
 import { isDarkStageMood, isSolidBackground, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { measureLayerBox } from '../ops/layerBounds';
+import { foregroundSplitZ, model3dHasRenderableSource, model3dRenderPlane } from './three/renderPlanes3d';
 
 export interface AccessibleStagePalette {
   isDarkStage: boolean;
@@ -215,6 +216,13 @@ export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly St
     const target = measureLayerBox(layer, aspect);
     const cx = (target.left + target.right) / 2, cy = (target.top + target.bottom) / 2;
     const stagePalette = doc ? resolveAccessibleStagePalette(doc, beat) : undefined;
+    const splitZ = doc && beat ? foregroundSplitZ(doc, beat) : undefined;
+    const modelOccludes = siblings.some((other) => {
+      if (other.id === layer.id || other.kind !== 'model3d' || other.opacity <= 0 || !model3dHasRenderableSource(other) || model3dRenderPlane(other, splitZ) !== 'above2d' || splitZ !== undefined && layer.z > splitZ) return false;
+      const box = measureLayerBox(other, aspect);
+      return cx >= box.left && cx <= box.right && cy >= box.top && cy <= box.bottom;
+    });
+    if (modelOccludes) return fallback;
     const tone = (other: StageLayer): string | undefined => {
       if (other.colorTone === 'custom') return color(other.customColor);
       if (other.colorTone === 'accent') return stagePalette?.fgAccent ?? color('accent');

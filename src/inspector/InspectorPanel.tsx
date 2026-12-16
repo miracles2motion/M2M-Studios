@@ -456,7 +456,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                       step={0.1}
                       value={selectedBeat.durationSec}
                       onChange={(e) =>
-                        updateSelectedBeat('Adjusted beat duration', { durationSec: Number(e.target.value) })
+                        updateSelectedBeat('Adjusted beat duration', { durationSec: Number(e.target.value), visualDurationSec: Number(e.target.value), visualDurationLocked: true })
                       }
                       style={{ width: '100%' }}
                     />
@@ -3443,7 +3443,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   step={0.2}
                   value={selectedBeat.durationSec}
                   onChange={(e) =>
-                    updateSelectedBeat('Adjusted beat duration', { durationSec: Number(e.target.value) })
+                    updateSelectedBeat('Adjusted beat duration', { durationSec: Number(e.target.value), visualDurationSec: Number(e.target.value), visualDurationLocked: true })
                   }
                   style={{ width: '100%', marginTop: '8px' }}
                 />

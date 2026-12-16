@@ -7,7 +7,13 @@ import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { BrandSetupModal } from '../shell/BrandSetupModal';
 import { BrandLogo } from '../shell/LlmGuideModal';
 import { normalizeHexInput } from '../shell/HexColorField';
-import type { AspectRatio, ImplementationPlanBeat } from '../types/motionDoc';
+import type { AspectRatio, ImplementationPlanBeat, ThreeDMode } from '../types/motionDoc';
+
+const THREE_D_MODES: Array<{ id: ThreeDMode; label: string; hint: string }> = [
+  { id: 'auto', label: 'Auto', hint: 'Subject-led: 3D only when it serves the subject' },
+  { id: '2d-only', label: '2D only', hint: 'Pure 2D and 2.5D; no 3D meshes' },
+  { id: '3d-featured', label: '3D featured', hint: 'Prefer topic-relevant 3D without inventing props' },
+];
 
 const ASPECTS: Array<{ id: AspectRatio; label: string; hint: string }> = [
   { id: '9:16', label: '9:16', hint: 'Vertical Reels' },
@@ -84,6 +90,11 @@ const toggleBeat = (n: number) => setExpandedBeatN((prev) => (prev === n ? null 
   const rehandover = plan ? beatsNeedingRehandover(plan) : [];
   const previouslyHandedOver = Boolean(plan?.handoverSnapshot);
   const skill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
+  const threeDMode = plan?.threeDMode ?? doc.threeDMode ?? 'auto';
+  const setThreeDMode = (mode: ThreeDMode) => {
+    if (plan) st().setImplementationPlan({ ...plan, threeDMode: mode, ...(mode === '2d-only' ? { beats: plan.beats.map((beat) => beat.heroMedium?.startsWith('3d-') ? { ...beat, heroMedium: 'vector-schematic' as const } : beat) } : {}) }, { summary: `3D Mode set to ${mode}.`, source: 'user' });
+    else st().mutateDoc('plan_three_d_mode', `3D Mode set to ${mode}`, (d) => ({ ...d, threeDMode: mode }));
+  };
 
   const gates = [
     { label: 'Plan drafted', pass: Boolean(plan && plan.beats.length > 0), hard: true },
@@ -151,6 +162,10 @@ const toggleBeat = (n: number) => setExpandedBeatN((prev) => (prev === n ? null 
             {row('Type', <span className="m2m-agreements-value-text">{brief ? `${brief.typePairing.display || '—'} / ${brief.typePairing.body || '—'}` : '—'}</span>)}
             {row('Background', <span className="m2m-agreements-value-text">{brief?.backgroundFamily ?? doc.background.family}</span>)}
             {row('Illustration', <span className="m2m-agreements-value-text">{brief?.illustrationStyle ?? '—'}</span>)}
+            {row('3D Mode', <div className="m2m-plan-setup-aspects" role="group" aria-label="3D Mode">
+              {THREE_D_MODES.map((item) => <button key={item.id} type="button" disabled={building || item.id === '3d-featured' && (skill?.dimensionProfile === '2d' || doc.dimensionProfile === '2d')} className={threeDMode === item.id ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} aria-pressed={threeDMode === item.id} title={item.hint} onClick={() => setThreeDMode(item.id)}>{item.label}</button>)}
+            </div>)}
+            <p className="m2m-agreements-note">Auto is subject-led. 2D Skills always forbid 3D; hybrid Skills can stay fully 2D.</p>
           </section>
 
           <section className="m2m-agreements-section">
@@ -166,20 +181,23 @@ const toggleBeat = (n: number) => setExpandedBeatN((prev) => (prev === n ? null 
                 {gates.map((g) => <li key={g.label} className={g.pass ? 'is-pass' : g.hard ? 'is-fail' : 'is-warn'}>{g.pass ? '✓' : g.hard ? '✗' : '⚠'} {g.label}{!g.pass && !g.hard ? ' (warning, not blocking)' : ''}</li>)}
               </ul>
               <div className="m2m-agreements-beats">
-                {plan.beats.map((beat) => (
-                  <div key={beat.n} className="m2m-agreements-beat">
-                    <button type="button" className="m2m-agreements-beat-btn" aria-expanded={expandedBeatN === beat.n} aria-controls={`beat-detail-${beat.n}`} onClick={() => toggleBeat(beat.n)}>
-                      <ChevronDown size={12} className={`m2m-agreements-beat-chevron${expandedBeatN === beat.n ? ' is-expanded' : ''}`} />
-                      <span className="m2m-mono m2m-agreements-beat-n">{beat.n}</span><span className="m2m-agreements-beat-title">{beat.title || '(untitled)'}</span>
-                      <span className="m2m-mono m2m-agreements-beat-dur">{beat.durationSec}s</span><span className={`m2m-agreements-chip is-${beat.status}`}>{beat.status}</span>
-                    </button>
-                    {expandedBeatN === beat.n && (
-                      <div id={`beat-detail-${beat.n}`} className="m2m-agreements-beat-detail">
-                        <BeatDetail beat={beat} />
-                      </div>
-                    )}
-                  </div>
-                ))}
+                {plan.beats.map((beat, index) => {
+                  const n = index + 1;
+                  return (
+                    <div key={n} className="m2m-agreements-beat">
+                      <button type="button" className="m2m-agreements-beat-btn" aria-expanded={expandedBeatN === n} aria-controls={`beat-detail-${n}`} onClick={() => toggleBeat(n)}>
+                        <ChevronDown size={12} className={`m2m-agreements-beat-chevron${expandedBeatN === n ? ' is-expanded' : ''}`} />
+                        <span className="m2m-mono m2m-agreements-beat-n">{n}</span><span className="m2m-agreements-beat-title">{beat.title || '(untitled)'}</span>
+                        <span className="m2m-mono m2m-agreements-beat-dur">{beat.durationSec}s</span><span className={`m2m-agreements-chip is-${beat.status}`}>{beat.status}</span>
+                      </button>
+                      {expandedBeatN === n && (
+                        <div id={`beat-detail-${n}`} className="m2m-agreements-beat-detail">
+                          <BeatDetail beat={beat} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               {(project.pendingPlanConcerns?.length ?? 0) > 0 && <p className="m2m-agreements-note">{project.pendingPlanConcerns!.length} queued concern(s) will be addressed at beat boundaries.</p>}
             </> : <p className="m2m-agreements-readonly">No plan yet — draft one in Plan chat.</p>}

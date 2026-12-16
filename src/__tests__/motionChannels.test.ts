@@ -71,6 +71,17 @@ describe('motionChannels — dash offset', () => {
     expect(resolveDashOffset(layer, 0.5)).toBeCloseTo(50, 5);
   });
 
+  it('preserves explicit dashes while revealing a trimmed path, including a zero-length reveal', () => {
+    const layer = vectorLayer({ vectorPrimitive: 'path', vectorPathData: 'M0 0L300 0', vectorDashArray: '10 10', vectorDashOffset: 3, vectorTrimStart: 0, vectorTrimEnd: 0.5 });
+    const half = vectorDash(layer, 1);
+    expect(half.array.length).toBeGreaterThan(2);
+    expect(half.array.slice(0, 4)).toEqual([10, 10, 10, 10]);
+    expect(half.array.reduce((sum, value) => sum + value, 0)).toBeCloseTo(300, 5);
+    expect(half.offset).toBe(3);
+    expect(vectorDash({ ...layer, vectorTrimEnd: 1 }, 1).array).toEqual([10, 10]);
+    expect(vectorDash({ ...layer, vectorTrimEnd: 0 }, 1).array).toEqual([0.00001, 300]);
+  });
+
   it('feeds the animated offset into the dash the renderer uses', () => {
     const layer = vectorLayer({ vectorDashArray: '10 10', vectorDashOffset: 0, vectorDashOffsetTo: 40 });
     expect(vectorDash(layer, 0).offset).toBe(0);

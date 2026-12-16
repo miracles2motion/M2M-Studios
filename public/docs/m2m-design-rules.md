@@ -1,6 +1,6 @@
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.12.01** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.12.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -31,7 +31,9 @@ Sample: https://m2m-studios.vercel.app/docs/m2m-sample-project.txt
   `audio.voiceoverEnabled: false`. (M2M strips note-like lines and switches
   the voice off when nothing speakable remains; author it correctly instead.)
 - Narrated film → `audio.voiceoverEnabled: true`, one natural sentence per
-  beat (two short ones max), written for the ear, under 320 chars.
+  beat (two short ones max), written for the ear, under 320 chars. “No sound
+  effects” does not disable narration; “silent” disables music, SFX and voice.
+  Honor explicit Skill sound choices unless the owner/Storyboard overrides them.
 - `audio.voiceAutoSyncEnabled: false` disables automatic beat-timing
   adjustment and makes authored beat durations hard playback/export caps.
   Decoded clips are clipped and browser speech is stopped at beat boundaries;
@@ -174,6 +176,8 @@ is deliberate.
 
 ## 8b. 3D scenes, lighting and camera
 
+- `2d` forbids foreground 3D; either document or active Skill `2d` vetoes it. `2d+3d` unlocks subject-led 3D, and a fully 2D/hybrid film is valid (0% foreground 3D). `3d` expects topic-matched heroes across most beats. 3D Mode `auto` is subject-led, `2d-only` forbids foreground 3D, and `3d-featured` prefers relevant objects without inventing props. Do not stamp generic Skill sample geometry onto conceptual/software/business beats.
+- `renderPlane` explicitly places a model `above2d` or `behind2d`. Without it, `z` above the beat/document `foregroundSplitZ` is `above2d`; at or below is `behind2d`. Keep foreground models clear of reading text and substantial vector cards; do not force a scene to use 3D or a foreground plane merely to meet a quota.
 - Pick one `lightingRig` per film and keep it. `softboxCyclorama` is the default. Use `neonEdge` for a dark stage with an accent rim, and `flatCatalog` for even product lighting with no rim. Stage and export read the same `LIGHTING_RIG_PARAMS` table, so a rig looks the same in both.
 - Use `camera.splinePoints` (2–8 points) to move the camera through one beat, or `camera3dPath` for one continuous move across the whole film. `camera3dPath` overrides the beat splines and the orbit. Keep the camera looking at the stage origin, which is where the scene is built.
 - `background.postFx` adds a vignette, grain and bloom over the finished frame. Keep the vignette and grain low (0.05–0.2) so text stays readable, and keep bloom low (0.1–0.4) so highlights do not wash out text. `postFx.ssao` (screen-space ambient occlusion) darkens creases on the 3D foreground only; keep it at 0.2–0.5. Stage and export draw the same passes in the same order, so one setting looks the same in both. Still verify the rendered frame, because glow and occlusion depend on the device.

@@ -4,6 +4,11 @@ import { motionStageLibrary } from '../openui/motionStageLibrary';
 import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/motionStageLibrary';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { canonicalLayer } from './studioEdits';
+import { pacingForNarration } from './implementationPlan';
+import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
+import { fallbackTransition, plannedMorphContinuity, sharedMorphAnchors, withTransitionDefaults } from './transitionContract';
+import { compileNativeSvgLayer, staleSvgContourIds } from '../vector/nativeSvgCompiler';
+import { effectiveDimensionProfile, inheritSkill3dDna, mediumForSubject, recipeUses3d, threeDForbidden } from './subject3d';
 
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
@@ -27,7 +32,7 @@ export function extractNativeBeat(raw: string): { payload?: Record<string, unkno
 }
 
 /** Converts native model JSON into the existing transactional compiler without exposing escaped StudioEdit strings to the model. */
-export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targetId?: string; beatIndex: number; assetLibrary?: unknown; revision?: boolean; planBeat?: ImplementationPlanBeat }): OpenUICompileResult | null {
+export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targetId?: string; beatIndex: number; assetLibrary?: unknown; revision?: boolean; rebuild?: boolean; planBeat?: ImplementationPlanBeat; nextPlanBeat?: ImplementationPlanBeat }): OpenUICompileResult | null {
   const extracted = extractNativeBeat(raw);
   if (!extracted) return null;
   const fail = (message: string): OpenUICompileResult => ({ ok: false, mergedSource: '', doc: null, qa: null, parseResult: createParser(motionStageLibrary.toJSONSchema(), 'MotionVideo').parse(''), telemetry: { validStatements: 0, recoveredStatements: 0, syntaxWarnings: [message], unknownComponents: [], autoHealed: [], rejectedOps: [message], reasoningCharsStripped: 0 } });
@@ -36,31 +41,58 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
   const beat = object(payload.beat);
   if (!beat) return fail('Native beat JSON must include a beat object.');
   const suppliedId = typeof beat.id === 'string' ? beat.id : undefined;
-  const targetId = opts.targetId ?? opts.baseDoc.beats[opts.beatIndex]?.id;
+  const conventionalId = `beat-${opts.beatIndex + 1}`;
+  const targetId = opts.targetId ?? (opts.baseDoc.beats.some((item) => item.id === conventionalId) ? conventionalId : opts.baseDoc.beats[opts.beatIndex]?.id);
   const existing = targetId ? opts.baseDoc.beats.find((item) => item.id === targetId) : undefined;
   if (existing && suppliedId && suppliedId !== existing.id) return fail(`Beat ID mismatch: target ${existing.id}; received ${suppliedId}. Only the target beat may be revised.`);
   if (!existing && opts.revision) return fail('The target beat no longer exists; the committed work stands.');
-  if (!existing && suppliedId && opts.baseDoc.beats.some((item) => item.id === suppliedId)) return fail(`Beat ${suppliedId} already exists; this turn targets plan beat ${opts.beatIndex + 1}.`);
+  if (!existing && suppliedId && opts.baseDoc.beats.some((item) => item.id === suppliedId)) return fail(`Beat ${suppliedId} already exists outside plan beat ${opts.beatIndex + 1}; keep target IDs scoped.`);
   const id = existing?.id ?? suppliedId ?? `beat-${opts.beatIndex + 1}`;
   if (payload.beats !== undefined || payload.project !== undefined) return fail('Return only one beat; projectPatch is optional on beat 1.');
-  if ((opts.beatIndex !== 0 || opts.revision) && payload.projectPatch !== undefined) return fail('projectPatch is allowed on beat 1 only; revisions may not patch project settings.');
-  if (payload.projectPatch !== undefined && !object(payload.projectPatch)) return fail('projectPatch must be an object.');
+  const healed: string[] = [];
+  const strayPatch = (opts.beatIndex !== 0 || opts.revision) && payload.projectPatch !== undefined;
+  if (strayPatch) healed.push('Auto-healed: stripped projectPatch outside beat 1 or on a revision; project settings were not changed.');
+  if (opts.beatIndex === 0 && !opts.revision && payload.projectPatch !== undefined && !object(payload.projectPatch)) return fail('projectPatch must be an object.');
+  if (beat.projectPatch !== undefined) healed.push('Auto-healed: stripped a stray beat.projectPatch; project settings were not changed.');
   if (beat.layers !== undefined && !Array.isArray(beat.layers)) return fail('beat.layers must be an array.');
+  const rebuild = Boolean(opts.rebuild || beat.replaceLayers === true);
+  if (rebuild && existing?.layers.length && !Array.isArray(beat.layers)) return fail('A retry replacement requires a complete layers array; the saved beat was kept.');
+  if (rebuild && existing?.layers.length && Array.isArray(beat.layers) && beat.layers.length === 0) return fail('A retry replacement must include complete artwork; an empty layer array would destroy the saved beat.');
+  const svgStale = new Set<string>();
   let layers: Record<string, unknown>[] | undefined;
-  try { layers = Array.isArray(beat.layers) ? beat.layers.map((raw, index) => {
+  try { layers = Array.isArray(beat.layers) ? beat.layers.flatMap((raw, index) => {
     const layer = object(raw);
     if (!layer) throw new Error(`Layer ${index + 1} must be an object.`);
     const prior = typeof layer.id === 'string' ? existing?.layers.find((item) => item.id === layer.id) : undefined;
+    if (layer.svg !== undefined && (layer.kind === 'svg' || !layer.vectorPathData)) {
+      const lid = typeof layer.id === 'string' ? layer.id : `${id}-svg-${index + 1}`;
+      const compiled = compileNativeSvgLayer({ ...(prior && (!rebuild || prior.locked) ? canonicalLayer(prior) : {}), ...layer, id: lid }, healed);
+      if (prior && existing) {
+        const stale = staleSvgContourIds(prior.id, prior.groupId, existing.layers, new Set(compiled.map((entry) => String(entry.id))));
+        if (stale.some((entry) => entry.locked)) throw new Error('A grouped SVG contour is locked. Unlock it before replacing its geometry.');
+        stale.forEach((entry) => svgStale.add(entry.id));
+      }
+      return compiled;
+    }
+    if (layer.kind === 'svg') throw new Error('Raw svg needs an inline SVG string with viewBox.');
+    if (layer.svg !== undefined) { delete layer.svg; healed.push('Auto-healed: ignored raw svg beside canonical vectorPathData.'); }
     const kind = typeof layer.kind === 'string' ? layer.kind : prior?.kind ?? (typeof layer.componentRef === 'string' ? 'shape' : layer.text !== undefined ? 'text' : layer.metricValue !== undefined ? 'metric' : layer.widgetKind !== undefined ? 'widget' : layer.vectorMacro !== undefined || layer.vectorPrimitive !== undefined || layer.vectorPathData !== undefined ? 'vector' : layer.assembly3d !== undefined ? 'model3d' : undefined);
     const lid = typeof layer.id === 'string' ? layer.id : typeof layer.componentRef === 'string' ? `${id}-${layer.componentRef}-${index + 1}` : `${id}-layer-${index + 1}`;
     if (!kind) throw new Error(`Layer ${index + 1} needs kind (or componentRef).`);
-    return { ...(prior ? canonicalLayer(prior) : {}), ...layer, id: lid, kind };
+    const out = { ...(prior && (!rebuild || prior.locked) ? canonicalLayer(prior) : {}), ...layer, id: lid, kind };
+    const skill = opts.baseDoc.tasteSkillId ? getSkillById(opts.baseDoc.tasteSkillId) : undefined;
+    if (typeof layer.componentRef === 'string' && skill?.components.some((recipe) => recipe.id === layer.componentRef && recipeUses3d(recipe)) && threeDForbidden(effectiveDimensionProfile(opts.baseDoc, skill), opts.baseDoc.threeDMode)) throw new Error('3D is forbidden for this film (2d profile or 2d-only mode). Use editable vectors or 2.5D UI.');
+    if (kind === 'model3d' && threeDForbidden(effectiveDimensionProfile(opts.baseDoc, skill), opts.baseDoc.threeDMode)) throw new Error('3D is forbidden for this film (2d profile or 2d-only mode). Use editable vectors or 2.5D UI.');
+    if (kind === 'model3d' && opts.planBeat?.heroMedium && !opts.planBeat.heroMedium.startsWith('3d-')) healed.push('Auto-healed: explicit 3D artwork was kept, but it must directly serve this beat; the approved hero medium remains unchanged.');
+    return [inheritSkill3dDna(out, skill)];
   }) : undefined; } catch (error) { return fail(error instanceof Error ? error.message : 'Invalid native beat layer.'); }
-  const { layers: _layers, projectPatch: _project, id: _beatId, deleteLayerIds, removedLayerIds, replaceLayers, ...fields } = beat;
+  const { layers: _layers, projectPatch: _project, id: _beatId, deleteLayerIds, removedLayerIds, replaceLayers: explicitReplace, ...fields } = beat;
+  const replaceLayers = rebuild && Array.isArray(layers) ? true : explicitReplace;
   const requestedDeletes = deleteLayerIds ?? removedLayerIds;
   if (requestedDeletes !== undefined && (!Array.isArray(requestedDeletes) || requestedDeletes.some((value) => typeof value !== 'string'))) return fail('deleteLayerIds must be an array of layer IDs from this beat.');
   if (replaceLayers !== undefined && typeof replaceLayers !== 'boolean') return fail('replaceLayers must be true or false.');
   if (replaceLayers === true && !Array.isArray(layers)) return fail('replaceLayers requires a complete layers array.');
+  if (replaceLayers === true && existing?.layers.length && layers?.length === 0) return fail('A retry replacement must include complete artwork; an empty layer array would destroy the saved beat.');
   const layerDeletes = new Set<string>();
   if (replaceLayers === true && existing) {
     const allowed = new Set(layers!.map((layer) => layer.id));
@@ -74,7 +106,14 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
     if (ids.some((id) => layers?.some((layer) => layer.id === id))) return fail('A layer cannot be both patched and deleted in one beat.');
     for (const id of ids) layerDeletes.add(id);
   }
+  for (const staleId of svgStale) if (!layers?.some((layer) => layer.id === staleId)) layerDeletes.add(staleId);
   const planned = opts.planBeat;
+  if (opts.planBeat?.heroMedium?.startsWith('3d-') && !layers?.some((layer) => layer.kind === 'model3d' || typeof layer.componentRef === 'string' && getSkillById(opts.baseDoc.tasteSkillId ?? '')?.components.some((recipe) => recipe.id === layer.componentRef && recipeUses3d(recipe)))) healed.push('Auto-healed: no 3D was injected for a missing hero; subject-led geometry must be authored explicitly.');
+  const plannedLine = planned?.voiceoverLine ? sanitizeNarrationLine(planned.voiceoverLine) : '';
+  const authoredLine = typeof fields.voiceoverLine === 'string' ? sanitizeNarrationLine(fields.voiceoverLine) : '';
+  const narration = !opts.revision && plannedLine && (fields.voiceoverLine === undefined || typeof fields.voiceoverLine === 'string' && !authoredLine) ? plannedLine : typeof fields.voiceoverLine === 'string' ? authoredLine : plannedLine || existing?.voiceoverLine;
+  if (!opts.revision && plannedLine && (fields.voiceoverLine === undefined || typeof fields.voiceoverLine === 'string' && !authoredLine)) fields.voiceoverLine = plannedLine;
+  if (!opts.revision && narration && pacingForNarration(narration)) fields.durationSec = planned?.referenceShots?.length ? planned.durationSec : pacingForNarration(narration);
   if (planned && !opts.revision) {
     const skill = opts.baseDoc.tasteSkillId ? getSkillById(opts.baseDoc.tasteSkillId) : undefined;
     if (fields.role === undefined) fields.role = planned.role;
@@ -88,42 +127,27 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
     const bindings = object(fields.slotBindings) ?? {};
     const plate = skill?.plates?.find((item) => item.id === fields.plateRef);
     const boundRefs = new Set(Object.entries(bindings).flatMap(([slot, value]) => { const input = object(value); const ref = typeof input?.componentRef === 'string' ? input.componentRef : plate?.slots?.find((item) => item.slot === slot)?.componentId; return ref ? [ref] : []; }));
-    const existingRefs = new Set((existing?.layers ?? []).flatMap((layer) => [layer.componentRef, layer.componentId, layer.groupId?.startsWith('skill:') ? skill?.components.find((recipe) => layer.groupId?.startsWith(`skill:${recipe.id}:`))?.id : undefined].filter((value): value is string => Boolean(value))));
+    const existingRefs = new Set((replaceLayers === true ? [] : existing?.layers ?? []).flatMap((layer) => [layer.componentRef, layer.componentId, layer.groupId?.startsWith('skill:') ? skill?.components.find((recipe) => layer.groupId?.startsWith(`skill:${recipe.id}:`))?.id : undefined].filter((value): value is string => Boolean(value))));
     if (planned.componentRefs?.length && skill) for (const ref of planned.componentRefs) {
-      if (!skill.components.some((item) => item.id === ref) || boundRefs.has(ref) || existingRefs.has(ref) || layers?.some((item) => item.componentRef === ref)) continue;
+      const recipe = skill.components.find((item) => item.id === ref);
+      if (!recipe || recipeUses3d(recipe) || boundRefs.has(ref) || existingRefs.has(ref) || layers?.some((item) => item.componentRef === ref)) continue;
       layers ??= [];
       const slots = planned.componentSlots?.[ref];
       layers.push({ id: `${id}-${ref}`, kind: 'shape', componentRef: ref, x: 50, y: 55, ...(slots ? { slots } : {}) });
     }
     const recipeFor = (ref: unknown) => typeof ref === 'string' ? skill?.components.find((recipe) => recipe.id === ref) : undefined;
-    const renderable3d = (layer: Record<string, unknown>) => { const assembly = typeof layer.assembly3d === 'string' ? layer.assembly3d : object(layer.assembly3d)?.kind; return Boolean(assembly && assembly !== 'CustomGlb' || layer.thingInstance || layer.glbDataUrl || layer.assetRef || layer.vectorMacro === 'precisionGear'); };
+    const renderable3d = (layer: Record<string, unknown>) => { const nested = object(layer.assembly3d); const assembly = typeof layer.assembly3d === 'string' ? layer.assembly3d : nested?.kind; const nestedParts = nested?.parts3d; return Boolean(assembly && assembly !== 'CustomGlb' && (assembly !== 'Group3D' || Array.isArray(layer.parts3d) && layer.parts3d.length > 0 || Array.isArray(nestedParts) && nestedParts.length > 0) || layer.thingInstance || layer.glbDataUrl || layer.assetRef || layer.vectorMacro === 'precisionGear'); };
     const recipeHas = (ref: unknown, kind: string) => recipeFor(ref)?.layers.some((part) => part.kind === kind && (kind !== 'model3d' || renderable3d(part as Record<string, unknown>))) ?? false;
-    const combined = [...(existing?.layers ?? []), ...(layers ?? [])];
+    const combined = [...(replaceLayers === true ? [] : existing?.layers ?? []), ...(layers ?? [])];
     const plateHas = (kind: string) => Object.entries(bindings).some(([slot, value]) => {
       const input = object(value); const definition = plate?.slots?.find((item) => item.slot === slot);
       const ref = typeof input?.componentRef === 'string' ? input.componentRef : definition?.componentId;
       return input?.kind === kind && (kind !== 'model3d' || renderable3d(input)) || definition?.kind === kind && (kind !== 'model3d' || renderable3d(input ?? {})) || recipeHas(ref, kind);
     });
     const hasKind = (kind: string) => combined.some((layer) => layer.kind === kind && (kind !== 'model3d' || renderable3d(layer)) || recipeHas(layer.componentRef, kind) || layer.componentId && recipeHas(layer.componentId, kind)) || plateHas(kind);
-    const plannedMedium = planned.heroMedium;
-    const heroKind = plannedMedium?.startsWith('3d-') ? 'model3d' : plannedMedium === 'metric' || plannedMedium === 'widget' ? plannedMedium : undefined;
-    if (heroKind && !hasKind(heroKind)) {
-      const authored = skill?.components.find((recipe) => recipe.layers.some((part) => part.kind === heroKind));
-      const used = new Set(combined.map((layer) => layer.id));
-      let lid = `${id}-${heroKind === 'model3d' ? 'hero-3d' : heroKind}`; let suffix = 2; while (used.has(lid)) lid = `${id}-${heroKind}-${suffix++}`;
-      layers ??= [];
-      const base = { id: lid, name: (planned.title || (heroKind === 'model3d' ? 'Planned 3D specimen' : 'Planned metric')).slice(0, 120), x: opts.baseDoc.format.aspectRatio === '9:16' ? 50 : 67, y: heroKind === 'model3d' ? 58 : 64, widthPct: heroKind === 'model3d' ? 42 : 34, z: heroKind === 'model3d' ? 10 : 18 };
-      if (authored) {
-        const ref = authored.id;
-        layers.push({ ...base, kind: 'shape', componentRef: ref, ...(planned.componentSlots?.[ref] ? { slots: planned.componentSlots[ref] } : {}) });
-      } else if (heroKind === 'model3d') {
-        const accent = skill?.palette.accent ?? opts.baseDoc.brandKit.accent;
-        if (plannedMedium === '3d-swarm') layers.push({ ...base, kind: 'model3d', assembly3d: 'VoxelSwarm3D', particleCount: 160, particleShape3d: 'dot', particleSize: 0.025, swarmFormation: 'sphere', particlePalette: [accent], renderPlane: 'above2d' });
-        else if (plannedMedium === '3d-group') layers.push({ ...base, kind: 'model3d', assembly3d: 'Group3D', parts3d: [{ id: 'core', kind: 'Primitive3D', primitiveShape: 'sphere', primitiveColor: accent, position: [0, 0, 0] }, { id: 'orbit', kind: 'Primitive3D', primitiveShape: 'torus', primitiveColor: accent, position: [0, 0, 0] }], renderPlane: 'above2d' });
-        else layers.push({ ...base, kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torus', primitiveColor: accent, renderPlane: 'above2d' });
-      } else if (heroKind === 'metric') layers.push({ ...base, kind: 'metric', metricValue: String(planned.n), metricLabel: 'Step', countUp: true, rollStyle: 'slotBlur' });
-      else layers.push({ ...base, kind: 'widget', widgetKind: 'NotificationToast', widgetTitle: (planned.headline || planned.title || 'Example').slice(0, 80), widgetData: { primaryText: 'Example', secondaryText: 'Illustrative step' } });
-    }
+    const plannedMedium = mediumForSubject(planned, effectiveDimensionProfile(opts.baseDoc, skill), opts.baseDoc.threeDMode);
+    const heroKind = plannedMedium === 'metric' || plannedMedium === 'widget' ? plannedMedium : undefined;
+    if (heroKind && !hasKind(heroKind)) healed.push(`Auto-healed: no generic ${heroKind} was injected; the subject-specific value or widget must be authored explicitly.`);
     if (planned.componentSlots && layers) for (const layer of layers) {
       const ref = typeof layer.componentRef === 'string' ? layer.componentRef : '';
       const slots = planned.componentSlots[ref];
@@ -131,21 +155,50 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
     }
     if (planned.morphAnchors?.length && layers) for (const anchor of planned.morphAnchors) {
       const prior = opts.baseDoc.beats.slice(0, opts.beatIndex).flatMap((beat) => beat.layers);
-      const same = layers.find((layer) => layer.morphId === anchor) ?? existing?.layers.find((layer) => layer.morphId === anchor);
+      const same = layers.find((layer) => layer.morphId === anchor) ?? (replaceLayers === true ? undefined : existing?.layers.find((layer) => layer.morphId === anchor));
       if (same) continue;
       const eligible = layers.filter((layer) => !layer.morphId && (prior.some((item) => item.morphId === anchor && item.id === layer.id) || layer.componentRef || layer.kind === 'model3d' || layer.kind === 'vector'));
       const tokens = anchor.toLowerCase().split(/[-_ ]+/).filter((token) => token.length > 2);
-      const candidate = eligible.find((layer) => prior.some((item) => item.morphId === anchor && item.id === layer.id)) ?? eligible.find((layer) => tokens.some((token) => `${layer.id} ${layer.name ?? ''}`.toLowerCase().includes(token))) ?? eligible.find((layer) => /rule|line|meridian/.test(anchor) && layer.kind === 'vector') ?? eligible.find((layer) => /ring|hero|specimen/.test(anchor) && layer.kind === 'model3d') ?? eligible[0];
+      const priorAnchor = prior.some((item) => item.morphId === anchor);
+      const candidate = eligible.find((layer) => prior.some((item) => item.morphId === anchor && item.id === layer.id)) ?? eligible.find((layer) => tokens.some((token) => `${layer.id} ${layer.name ?? ''}`.toLowerCase().includes(token))) ?? eligible.find((layer) => /rule|line|meridian/.test(anchor) && layer.kind === 'vector') ?? eligible.find((layer) => /ring|hero|specimen/.test(anchor) && layer.kind === 'model3d') ?? (priorAnchor || !/meridian|rule/.test(anchor) ? eligible[0] : undefined);
       if (candidate) candidate.morphId = anchor;
     }
   }
+  if (Array.isArray(layers)) {
+    const seenIds = new Set(opts.baseDoc.beats.filter((beat) => beat.id !== id).flatMap((beat) => beat.layers.map((layer) => layer.id)));
+    for (const global of opts.baseDoc.globalLayers ?? []) seenIds.add(global.id);
+    for (const layer of layers) {
+      const lid = String(layer.id);
+      if (seenIds.has(lid)) { let suffix = 2; while (seenIds.has(`${lid}-${suffix}`)) suffix++; layer.id = `${lid}-${suffix}`; healed.push(`Auto-healed: renamed duplicate layer ID "${lid}" to "${layer.id}"; artwork was kept.`); }
+      seenIds.add(String(layer.id));
+    }
+    const seen = new Set<string>();
+    for (const layer of layers) { if (typeof layer.morphId !== 'string') continue; if (seen.has(layer.morphId)) { delete layer.morphId; healed.push(`Auto-healed: removed duplicate morphId "${layer.morphId}" within the beat.`); } else seen.add(layer.morphId); }
+  }
+  const skill = opts.baseDoc.tasteSkillId ? getSkillById(opts.baseDoc.tasteSkillId) : undefined;
+  if (!opts.revision) {
+    const defaulted = withTransitionDefaults(fields, skill);
+    Object.assign(fields, defaulted);
+    if (fields.transitionOut === undefined) fields.transitionOut = skill?.beatDefaults?.transitionOut ?? skill?.motionSignature.transitionOut ?? existing?.transitionOut ?? 'blurCrossfade';
+  }
+  if (fields.transitionOut === undefined && existing?.transitionOut === 'magicMoveMorph' && layers) fields.transitionOut = existing.transitionOut;
+  if (fields.transitionOut === 'magicMoveMorph') {
+    const next = opts.baseDoc.beats[opts.beatIndex + 1];
+    const current = layers ?? existing?.layers ?? [];
+    const shared = next ? sharedMorphAnchors(current, next.layers).length > 0 : false;
+    const plannedNext = opts.nextPlanBeat;
+    const plannedShared = !next?.layers.length && plannedNext && plannedMorphContinuity(planned, plannedNext);
+    if (!shared && !plannedShared) { fields.transitionOut = fallbackTransition(skill); healed.push(`Auto-healed: magicMoveMorph requires a unique shared anchor with the adjacent beat; used ${fields.transitionOut}.`); }
+  }
   const edit = (operation: string, targetIds: string[], options: Record<string, unknown>) => `e${operation} = StudioEdit(${JSON.stringify(operation)}, ${JSON.stringify(targetIds)}, ${JSON.stringify(JSON.stringify(options))})`;
   const edits: string[] = [];
-  if (opts.beatIndex === 0 && !opts.revision && object(payload.projectPatch)) edits.push(edit('patchProject', [], { patch: payload.projectPatch }));
-  if (existing) edits.push(edit('patchBeat', [existing.id], { patch: { ...fields, ...(layers ? { layers } : {}) } }));
+  if (opts.beatIndex === 0 && !opts.revision && object(payload.projectPatch)) { const patch = { ...object(payload.projectPatch)! }; if (object(patch.audio) && opts.baseDoc.audio.selectionSource === 'user') delete patch.audio; edits.push(edit('patchProject', [], { patch })); }
+  if (existing) edits.push(edit('patchBeat', [existing.id], { patch: { ...fields, ...(layers ? { layers } : {}) }, ...(replaceLayers === true ? { replaceLayers: true } : {}) }));
   else edits.push(edit('createBeat', [], { beat: { ...fields, id, ...(layers ? { layers } : {}) } }));
-  if (layerDeletes.size) edits.push(edit('deleteLayer', [...layerDeletes], {}));
+  if (layerDeletes.size && replaceLayers !== true) edits.push(edit('deleteLayer', [...layerDeletes], {}));
   const refs = edits.map((line) => line.split(' = ')[0]);
   const code = [...edits, `root = EditBatch([${refs.join(', ')}], 1)`].join('\n');
-  return compileOpenUILangToDoc({ rawModelOutput: code, baseDoc: opts.baseDoc, isPatch: true, assetLibrary: opts.assetLibrary, beatScope: { currentBeatId: existing?.id, allowCreateBeat: !existing, beatIndex: opts.beatIndex } });
+  const result = compileOpenUILangToDoc({ rawModelOutput: code, baseDoc: opts.baseDoc, isPatch: true, assetLibrary: opts.assetLibrary, beatScope: { currentBeatId: existing?.id, allowCreateBeat: !existing, beatIndex: opts.beatIndex } });
+  if (healed.length) result.telemetry = { ...result.telemetry, autoHealed: [...result.telemetry.autoHealed, ...healed] };
+  return result;
 }

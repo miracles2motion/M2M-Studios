@@ -183,7 +183,7 @@ export function renderSkillMarkdown(
     const beatSummary = beat && !(options.inline && spec.source === 'builtin') ? `Beat defaults: ${[beat.childEntrance ? `entrance=${beat.childEntrance}` : '', beat.transitionOut ? `transition=${beat.transitionOut}` : '', beat.staggerStepSec !== undefined ? `stagger=${beat.staggerStepSec}s` : '', beat.camera ? `camera=${Object.entries(beat.camera).map(([key, value]) => `${key}:${value}`).join(',')}` : ''].filter(Boolean).join('; ')}.` : '';
     const identity = options.inline ? [] : ['---', frontmatter, '---', '', `# Taste Skill: ${spec.name}`, `Profile: ${spec.dimensionProfile} | BG: ${spec.backgroundPreset} | StageMood: ${spec.stageMood}`, ''];
     const inlinePalette = options.inline ? [`Palette: ${modeSummary}. Fonts: "${spec.fontPairing.display}" / "${spec.fontPairing.body}"${spec.fontPairing.mono ? ` / "${spec.fontPairing.mono}"` : ''}.`, ''] : [];
-    const audio = spec.docPatch?.audio && typeof spec.docPatch.audio === 'object' ? `Audio defaults: ${Object.entries(spec.docPatch.audio).filter(([key]) => ['soundPack', 'musicBed', 'bpm', 'musicEnabled', 'voiceoverEnabled'].includes(key)).map(([key, value]) => `${key}=${String(value)}`).join(', ')}.` : '';
+    const audio = spec.docPatch?.audio && typeof spec.docPatch.audio === 'object' ? `Audio defaults: ${Object.entries(spec.docPatch.audio).filter(([key]) => ['soundPack', 'musicBed', 'bpm', 'musicEnabled', 'sfxEnabled', 'musicVolume', 'voiceoverEnabled', 'voiceBreathPause'].includes(key)).map(([key, value]) => `${key}=${String(value)}`).join(', ')}.` : '';
     const bans = (options.inline && spec.source === 'builtin' ? spec.antiSlopBans.slice(0, 2) : spec.antiSlopBans).map((ban) => boundedSkillProse(ban, 240));
     const golden = !(options.inline && spec.source === 'builtin') ? spec.goldenExemplar?.slopSummary?.slice(0, 500) : undefined;
     return [...identity, ...inlinePalette, '## Anti-Slop Bans', ...bans.map((ban) => `- BAN: ${ban}`), '', ...sheet, '', ...compactSkillGridPlates(spec, !(options.inline && spec.source === 'builtin')), ...(audio ? [audio] : []), ...(blueprint.length ? ['', ...blueprint] : beatSummary || golden ? ['', '## Beat Blueprint', ...(beatSummary ? [beatSummary] : []), ...(golden ? [golden] : [])] : []), '', AI_COMPONENT_EXTENSIBILITY_RULE].join('\n');
@@ -4261,7 +4261,7 @@ export function buildSkillPromptPack(
   const scopeDirective =
     scope === '2d'
       ? 'SCOPE LOCK: 2D ONLY (Lightweight). Do NOT emit model3d, Three.js primitives, or 3D camera splines.'
-      : 'SCOPE: 2D + 3D HYBRID. You may combine 2D typography/widgets with procedural 3D primitives and GLSL shaders.';
+      : scope === '3d' ? 'SCOPE: 3D-LED. Most beats expect subject-matched 3D heroes; never clone abstract Skill sample geometry onto unrelated subjects.' : 'SCOPE: SUBJECT-LED 2D + 3D HYBRID. 3D is unlocked, never mandatory; pure 2D vectors, typography, 2.5D cards, widgets and metrics are valid (0% 3D). Only use 3D when a concrete topic-relevant object directly serves the narration; inherit material/lighting DNA, not sample geometry.';
 
   return [
     `# M2M Studio Scoped AI Pack — ${skill.name}`,
@@ -4394,6 +4394,13 @@ export function applyTasteSkillToDoc(
   const patchTypo = (patch?.typography ?? {}) as Partial<MotionDoc['typography']>;
   const patchBrand = (patch?.brandKit ?? {}) as Partial<MotionDoc['brandKit']>;
   const patchAudio = (patch?.audio ?? {}) as Partial<MotionDoc['audio']>;
+  const patchMotionBlur = patch?.motionBlur && typeof patch.motionBlur === 'object' ? patch.motionBlur as Partial<NonNullable<MotionDoc['motionBlur']>> : undefined;
+  const ownerAudio = doc.audio.selectionSource === 'user';
+  const effectivePatchAudio = { ...patchAudio };
+  if (doc.audio.selectionSource === 'unset') {
+    if (patchAudio.soundPack && effectivePatchAudio.sfxEnabled === undefined) effectivePatchAudio.sfxEnabled = patchAudio.soundPack !== 'silent';
+    if (patchAudio.musicBed && effectivePatchAudio.musicEnabled === undefined) effectivePatchAudio.musicEnabled = patchAudio.musicBed !== 'none';
+  }
   const patchFormat = (patch?.format ?? {}) as Partial<MotionDoc['format']>;
   const patchMotion = (patch?.motionSignature && typeof patch.motionSignature === 'object' ? patch.motionSignature : {}) as Partial<MotionDoc['motionSignature']>;
   const patchDimension = typeof patch?.dimensionProfile === 'string' && ['2d', '2d+3d', '3d'].includes(patch.dimensionProfile) ? patch.dimensionProfile as DimensionProfile : undefined;
@@ -4439,12 +4446,13 @@ export function applyTasteSkillToDoc(
 
   return {
     ...doc,
-    format: { ...doc.format, ...(patchFormat.fps && [24, 30, 60].includes(patchFormat.fps) ? { fps: patchFormat.fps } : {}), ...(options?.aspectRatio ? { aspectRatio: options.aspectRatio } : {}) },
+    format: { ...doc.format, ...(patchFormat.fps && [24, 30, 60].includes(patchFormat.fps) ? { fps: patchFormat.fps } : {}), ...(options?.aspectRatio ? { aspectRatio: options.aspectRatio } : patchFormat.aspectRatio && ['9:16', '16:9', '1:1', '4:5', '5:4', '4:3'].includes(patchFormat.aspectRatio) ? { aspectRatio: patchFormat.aspectRatio } : {}) },
     tasteSkillId: patchSkillId ?? skill.id,
     thingDefinitions,
     dimensionProfile: patchDimension ?? skill.dimensionProfile,
     renderMode: (patch?.renderMode as RenderMode | undefined) ?? doc.renderMode,
     motionSignature: mergeSkillObjects(mergeSkillObjects(doc.motionSignature, skill.motionSignature), patchMotion),
+    ...(patchMotionBlur ? { motionBlur: mergeSkillObjects(doc.motionBlur, patchMotionBlur) } : {}),
     brandKit: {
       ...mergeSkillObjects(doc.brandKit, keepBrandColors ? userBrand : patchBrand),
       origin: keepBrandColors ? 'user' : (patchBrand.origin ?? doc.brandKit.origin ?? 'template'),
@@ -4472,7 +4480,7 @@ export function applyTasteSkillToDoc(
       displayFont: patchTypo.displayFont ?? skill.fontPairing.display,
       bodyFont: patchTypo.bodyFont ?? skill.fontPairing.body,
     },
-    audio: mergeSkillObjects(doc.audio, patchAudio),
+    audio: ownerAudio ? doc.audio : mergeSkillObjects(doc.audio, effectivePatchAudio),
     globalLayers: buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, remapSkillThingReferences(skill.chrome, resolvedThings.references), 'skill-chrome', chromePalette), remapSkillThingReferences(skill.globalLayers, resolvedThings.references), 'skill-global', chromePalette),
     beats: nextBeats,
   };
@@ -4531,6 +4539,7 @@ export function enforceSkillRulesOnDoc(
       updatedBg.lightingRig = patchBg.lightingRig as LightingRig;
       bgChanged = true;
     }
+    if (patchBg.postFx && typeof patchBg.postFx === 'object') { const merged = mergeSkillObjects(updatedBg.postFx, patchBg.postFx); if (JSON.stringify(merged) !== JSON.stringify(updatedBg.postFx)) { updatedBg.postFx = merged; bgChanged = true; } }
     if (typeof patchBg.textZoneClearMask === 'boolean' && updatedBg.textZoneClearMask !== patchBg.textZoneClearMask) {
       updatedBg.textZoneClearMask = patchBg.textZoneClearMask;
       bgChanged = true;
@@ -4560,6 +4569,9 @@ export function enforceSkillRulesOnDoc(
     }
   }
 
+  const patchMotionBlur = patch?.motionBlur && typeof patch.motionBlur === 'object' ? patch.motionBlur as Partial<NonNullable<MotionDoc['motionBlur']>> : undefined;
+  const nextMotionBlur = patchMotionBlur ? mergeSkillObjects(doc.motionBlur, patchMotionBlur) : doc.motionBlur;
+  if (patchMotionBlur && JSON.stringify(nextMotionBlur) !== JSON.stringify(doc.motionBlur)) fixes.push('Enforced motionBlur from Skill docPatch.');
   let nextAudio = doc.audio;
   if (patch?.audio) {
     const patchAudio = patch.audio as Partial<MotionDoc['audio']>;
@@ -4576,6 +4588,7 @@ export function enforceSkillRulesOnDoc(
         nextAudio = { ...nextAudio, musicEnabled: patchAudio.musicEnabled };
         fixes.push(`Enforced audio.musicEnabled=${patchAudio.musicEnabled} from skill docPatch.`);
       }
+      if (Object.keys(patchAudio).length) { const effective = { ...patchAudio }; if (nextAudio.selectionSource === 'unset') { if (effective.soundPack && effective.sfxEnabled === undefined) effective.sfxEnabled = effective.soundPack !== 'silent'; if (effective.musicBed && effective.musicEnabled === undefined) effective.musicEnabled = effective.musicBed !== 'none'; } nextAudio = mergeSkillObjects(nextAudio, effective); }
     }
   }
 
@@ -4798,6 +4811,7 @@ export function enforceSkillRulesOnDoc(
   const nextDoc: MotionDoc = {
     ...doc,
     renderMode: nextRenderMode,
+    motionBlur: nextMotionBlur,
     background: nextBg,
     typography: nextTypo,
     audio: nextAudio,

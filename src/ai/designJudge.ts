@@ -1,5 +1,7 @@
-import type { CreativeBrief, MotionDoc } from '../types/motionDoc';
-import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import type { CreativeBrief, ImplementationPlanBeat, MotionDoc, ThreeDMode } from '../types/motionDoc';
+import type { DimensionProfile, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import { effectiveDimensionProfile } from './subject3d';
+import { foregroundSplitZ, model3dRenderPlane } from '../stage/three/renderPlanes3d';
 
 /**
  * Phase 6 — Design Verification 2.0 blind judging (closes audit F20).
@@ -13,19 +15,26 @@ import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 export const BLIND_JUDGE_RUBRIC = [
   'You are a blind design judge. You did not build this and you are not told its title or intent.',
   'Score the described frames 0-10: 10 = dealt, template-grade composition with a clear subject and confident typography; 8 = strong, minor flaws; 6 = readable but generic; 4 = primitive shapes with weak hierarchy; 2 = confusing or empty.',
-  'Anchor: award 8+ only when every beat shows grouped illustration, clear type hierarchy and a coherent palette.',
+  'Anchor: award 8+ only when every beat shows grouped illustration, a deliberate hero specimen, or intentional typography composition, clear type hierarchy and a coherent palette. Judge only requirements relevant to the active Skill and the described beat: intentional stillness and 2D-only work are not defects. Never deduct for missing model3d on a beat whose approved heroMedium is not 3d-*. Never demand both Light and Dark grounds in one frame; polarity is cross-beat. Actively penalize semantically irrelevant 3D ornaments and above2d meshes overlapping readable typography or cards.' ,
   'Reply with strict JSON: {"score": number, "subjectGuess": string, "issues": string[] (max 4, concrete)}.',
 ].join('\n');
 
-export function buildBlindJudgeRequest(frameDescriptions: string[], brief?: CreativeBrief, skill?: TasteSkillSpec): { system: string; user: string } {
+export interface JudgeDimensionContext { dimensionProfile?: DimensionProfile; threeDMode?: ThreeDMode }
+
+export function buildBlindJudgeRequest(frameDescriptions: string[], brief?: CreativeBrief, skill?: TasteSkillSpec, planBeat?: Pick<ImplementationPlanBeat, 'n' | 'heroMedium' | 'colorMode'>, context?: JudgeDimensionContext): { system: string; user: string } {
+  const profile = effectiveDimensionProfile({ dimensionProfile: context?.dimensionProfile }, skill);
+  const mode = context?.threeDMode ?? 'auto';
+  const dimension = profile === '2d' || mode === '2d-only' ? '3D is forbidden for this film: do not penalize the absence of 3D.' : mode === '3d-featured' ? '3D Mode: 3d-featured; prefer subject-matched 3D, never invent props or use irrelevant ornaments.' : profile === '3d' ? '3D profile: expect subject-matched 3D heroes across most beats; never infer a prop from an abstract topic.' : '3D Mode: auto, subject-led. Hybrid 3D is unlocked, never mandatory; pure 2D vectors, typography, 2.5D cards, widgets and metrics are valid (0% 3D).';
   return {
     system: BLIND_JUDGE_RUBRIC,
     user: [
       brief ? `Intended subject kind (do not assume the frames achieve it): ${brief.subjectKind}. Illustration style: ${brief.illustrationStyle}.` : '',
-      skill ? `Skill rubric (not the project title): ${skill.visualThesis ?? skill.tagline}. Dimension profile: ${skill.dimensionProfile}. Palette: ${JSON.stringify(skill.palette)}; modes: ${skill.variableModes ? `light=${skill.variableModes.light.surface}, dark=${skill.variableModes.dark.surface}` : 'none'}. Bans: ${skill.antiSlopBans.join('; ')}. ${skill.radiusPx !== undefined ? `Expected radius: ${skill.radiusPx}px.` : ''} Penalize off-skill flat art, missing hybrid 3D, absent polarity and sharp corners where rounded geometry was authored.` : '',
+      skill ? `Skill rubric (not the project title): ${skill.visualThesis ?? skill.tagline}. Dimension profile: ${skill.dimensionProfile}. Palette: ${JSON.stringify(skill.palette)}; modes: ${skill.variableModes ? `light=${skill.variableModes.light.surface}, dark=${skill.variableModes.dark.surface}` : 'none'}. Bans: ${skill.antiSlopBans.join('; ')}. ${skill.radiusPx !== undefined ? `Expected radius: ${skill.radiusPx}px.` : ''} ${profile === '2d' ? (skill.dimensionProfile === '2d' ? 'This Skill is 2D: do not penalize the absence of 3D.' : 'This document is 2D: do not penalize the absence of 3D.') : skill.dimensionProfile === '2d+3d' ? 'Subject-led hybrid: 3D is unlocked, never mandatory. Pure 2D vectors, typography, 2.5D cards, widgets and metrics are valid (0% 3D); judge subject fit and coverage across the film rather than on each beat.' : 'Judge 3D subject/material quality.'} ${skill.variableModes ? 'Polarity should be deliberate across the film, not mandatory on every beat.' : 'No polarity requirement.'} Penalize off-skill rendering and sharp corners only when rounded geometry was authored.` : '',
+      context || !skill ? dimension : '',
+      planBeat ? `Approved plan beat ${planBeat.n}: heroMedium=${planBeat.heroMedium ?? 'unspecified'}; colorMode=${planBeat.colorMode ?? 'unspecified'}. ${planBeat.heroMedium && !planBeat.heroMedium.startsWith('3d-') ? 'Do not deduct for missing model3d on this beat.' : '3D is only relevant when it directly serves the subject.'} ${planBeat.colorMode ? `The approved ground is ${planBeat.colorMode}; do not demand the opposite ground in this same frame.` : ''}` : '',
       'Frames:',
       ...frameDescriptions.slice(0, 8).map((frame, i) => `Frame ${i + 1}: ${frame.slice(0, 600)}`),
-      'Judge only what the frames show.',
+      'Judge only what the frames show. A narrated beat needs safe text and space for artwork; never label intentional text-over-card or grouped UI as overlap.',
     ].filter(Boolean).join('\n'),
   };
 }
@@ -101,8 +110,8 @@ export function judgePasses(verdict: JudgeVerdict, intendedKind: string, thresho
 
 export type JudgeTransport = (system: string, user: string, imageDataUrl?: string) => Promise<string>;
 
-export async function runBlindJudge(transport: JudgeTransport, frameDescriptions: string[], brief?: CreativeBrief, skill?: TasteSkillSpec, imageDataUrl?: string): Promise<JudgeVerdict | null> {
-  const request = buildBlindJudgeRequest(frameDescriptions, brief, skill);
+export async function runBlindJudge(transport: JudgeTransport, frameDescriptions: string[], brief?: CreativeBrief, skill?: TasteSkillSpec, imageDataUrl?: string, planBeat?: Pick<ImplementationPlanBeat, 'n' | 'heroMedium' | 'colorMode'>, context?: JudgeDimensionContext): Promise<JudgeVerdict | null> {
+  const request = buildBlindJudgeRequest(frameDescriptions, brief, skill, planBeat, context);
   const raw = await transport(request.system, request.user, imageDataUrl);
   return parseJudgeVerdict(raw);
 }
@@ -140,7 +149,8 @@ export function describeChangedBeatsForJudge(doc: MotionDoc, changedLayerIds: st
         .map((layer) => {
           const geo = `@x${Math.round(layer.x)},y${Math.round(layer.y)} w${Math.round(layer.widthPct)} z${layer.z ?? 0}`;
           const tone = layer.colorTone === 'custom' && layer.customColor ? ` ${layer.customColor}` : layer.colorTone === 'accent' ? ' ACCENT' : '';
-          return layer.kind === 'text' && layer.text ? `text("${layer.text.slice(0, 48)}" ${geo}${tone})` : `${layer.kind}(${layer.name || layer.id} ${geo}${tone})`;
+          const model = layer.kind === 'model3d' ? ` ${model3dRenderPlane(layer, foregroundSplitZ(doc, beat))} ${layer.assembly3d ?? 'model'} ${layer.primitiveShape ?? ''}` : '';
+          return layer.kind === 'text' && layer.text ? `text("${layer.text.slice(0, 48)}" ${geo}${tone})` : `${layer.kind}(${layer.name || layer.id} ${geo}${tone}${model})`;
         })
         .join(', ');
       return `Beat ${i + 1} (${beat.role}, ${beat.durationSec}s, mood: ${mood}): ${layerDesc || 'empty canvas'}`;

@@ -79,7 +79,7 @@ export function globalLayersForBeat(doc: MotionDoc, beatIndex: number): GlobalOv
     if (!globalLayerCoversBeat(global.beatRange, beatIndex + 1, total)) continue;
     if (EXCLUDED_KINDS.has(global.kind) || global.assembly3d) continue;
     const { beatRange: _beatRange, placement, ...rest } = global;
-    const vertical = doc.format.aspectRatio === '9:16';
+    const vertical = doc.format.aspectRatio === '9:16' || doc.format.aspectRatio === '4:5';
     const x = vertical && rest.x > 15 && rest.x < 85 ? rest.x < 45 ? 28 : rest.x > 55 ? 72 : rest.x : rest.x;
     const y = vertical && rest.y < 15 ? Math.max(4.5, Math.min(6, rest.y)) : vertical && rest.y > 85 ? Math.min(95.5, Math.max(94, rest.y)) : rest.y;
     const palette = resolveAccessibleStagePalette(doc, beat);

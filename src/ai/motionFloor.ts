@@ -1,5 +1,8 @@
 import { layerStartSec } from '../stage/layerTiming';
-import type { CreativeBrief, MotionDoc, StageLayer } from '../types/motionDoc';
+import { layerEasingSchema, type CreativeBrief, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { getSkillById } from '../marketplace/tasteSkillsRegistry';
+import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import { fallbackTransition, sharedMorphAnchors } from './transitionContract';
 import { dealMoment, hashSeed, seededRng } from './designDealers';
 
 /**
@@ -31,10 +34,12 @@ export interface MotionFloorResult {
 }
 
 const hasMotion = (layer: StageLayer): boolean =>
-  Boolean(layer.motionKeyframes?.length || layer.motionModifiers?.length || layer.pathMotion || layer.pathMorph);
+  Boolean(layer.motionKeyframes?.length || layer.motionModifiers?.length || layer.pathMotion || layer.pathMorph || Boolean(layer.spinSpeed) || layer.vectorTrimAnimated || layer.vectorDashOffsetTo !== undefined && layer.vectorDashOffsetTo !== layer.vectorDashOffset || layer.motionTarget && (layer.motionTarget.dxPct || layer.motionTarget.dyPct || layer.motionTarget.dScale || layer.motionTarget.dRotDeg) || layer.states?.length || layer.textRangeAnimator || Boolean(layer.loopMotion && layer.loopMotion !== 'none') || layer.audioReactive || layer.particleBurst);
 
 function mainArtLayer(beat: MotionDoc['beats'][number]): StageLayer | null {
-  const candidates = beat.layers.filter((layer) => (layer.kind === 'vector' || layer.kind === 'shape') && (layer.widthPct ?? 0) < 80);
+  const candidates = beat.layers.filter((layer) => ['vector', 'shape', 'model3d', 'widget', 'metric'].includes(layer.kind) && layer.layerRole !== 'background' && (layer.widthPct ?? 0) < 88);
+  const model = candidates.find((layer) => layer.kind === 'model3d' && !hasMotion(layer));
+  if (model) return model;
   if (!candidates.length) return null;
   const grouped = candidates.filter((layer) => layer.groupId);
   const pool = grouped.length ? grouped : candidates;
@@ -79,17 +84,82 @@ const STILL_CAMERA_TASTE_SKILLS = new Set([
 ]);
 
 function hasDeliberateStaggers(beat: MotionDoc['beats'][number]): boolean {
-  const explicitStarts = beat.layers
-    .filter((layer) => layer.inSec !== undefined)
-    .map((layer) => layer.inSec!);
+  const explicitStarts = beat.layers.filter((layer) => layer.inSec !== undefined || layer.delaySec > 0).map(layerStartSec);
   return explicitStarts.length >= 2 && new Set(explicitStarts).size >= 2;
+}
+
+function easingFor(skill: TasteSkillSpec | undefined, fallback: StageLayer['easing'] = 'easeOut'): StageLayer['easing'] {
+  const value = skill?.motionSignature.easing;
+  return value && value !== 'auto' && layerEasingSchema.options.includes(value as StageLayer['easing']) ? value as StageLayer['easing'] : fallback;
+}
+
+function addKeys(layer: StageLayer, channel: NonNullable<StageLayer['motionKeyframes']>[number]['channel'], values: number[], duration: number, easing: StageLayer['easing']): void {
+  if (layer.motionKeyframes.some((key) => key.channel === channel)) return;
+  const end = Math.max(0.4, duration * 0.85);
+  const start = Math.min(0.18, end * 0.3);
+  const keyEasing = easing === 'auto' ? 'easeInOut' : easing;
+  layer.motionKeyframes = [...layer.motionKeyframes, ...values.map((value, i) => ({ id: `floor-${layer.id}-${channel}-${i + 1}`.slice(0, 120), channel, timeSec: Number((start + (end - start) * i / Math.max(1, values.length - 1)).toFixed(3)), value, easing: keyEasing as never }))];
+}
+
+/** Enrich only still heroes; never replace authored motion/easing or a Skill's deliberate silence. */
+function enrichHero(layer: StageLayer, beat: MotionDoc['beats'][number], doc: MotionDoc, skill: TasteSkillSpec | undefined): string | undefined {
+  if (layer.locked || layer.layerRole === 'background') return undefined;
+  const easing = easingFor(skill, layer.kind === 'model3d' ? 'expoInOut' : 'easeOut');
+  const duration = beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2 ? beat.voiceoverDurationSec : beat.durationSec;
+  const keys = new Set(layer.motionKeyframes.map((key) => key.channel));
+  if (layer.kind === 'model3d') {
+    if (layer.assembly3d === 'VoxelSwarm3D' && !keys.has('formationProgress')) addKeys(layer, 'formationProgress', [0, 1], duration, easing);
+    if (!layer.spinSpeed && !keys.has('rot3dY') && !keys.has('rot3dZ')) {
+      if (skill?.rules?.loopMotion !== 'none') layer.spinSpeed = layer.assembly3d === 'VoxelSwarm3D' ? 0.12 : 0.18;
+      addKeys(layer, 'rot3dY', [layer.rot3dY, Math.min(180, layer.rot3dY + 90), layer.rot3dY], duration, easing);
+    }
+    if (layer.motionKeyframes.length || layer.spinSpeed) return 'continuous 3D rotation/formation';
+  } else if (layer.kind === 'vector' && (layer.vectorPrimitive === 'path' || layer.vectorPathData) && !keys.has('vectorTrimEnd') && !layer.vectorTrimAnimated) {
+    addKeys(layer, 'vectorTrimEnd', [0, 1], duration, easing); layer.vectorTrimAnimated = true; return 'vector trim';
+  } else if (layer.kind === 'vector' && !hasMotion(layer)) {
+    addKeys(layer, 'scale', [0.97, 1.025, 1], duration, easing);
+    return 'subtle vector motion';
+  } else if (layer.kind === 'metric') {
+    if (doc.audio.voiceoverEnabled || doc.audio.musicEnabled) layer.audioReactive ??= { amount: 0.12, band: 'transient', targetChannel: 'scale' };
+    if (!keys.has('scale') && !layer.motionModifiers.length) addKeys(layer, 'scale', [0.92, 1.04, 1], duration, easing);
+    return 'metric motion/audio';
+  } else if (layer.kind === 'widget' && !hasMotion(layer)) {
+    if (skill?.rules?.loopMotion !== 'none') layer.loopMotion = 'floatIdle';
+    addKeys(layer, 'y', [layer.y, Math.max(8, layer.y - 1.5), layer.y], duration, easing);
+    return 'UI idle';
+  } else if (layer.kind === 'shape' && !hasMotion(layer)) {
+    addKeys(layer, 'scale', [0.96, 1.02, 1], duration, easing);
+    return 'subtle shape motion';
+  } else if (layer.kind === 'text' && !hasMotion(layer)) {
+    addKeys(layer, 'y', [layer.y, Math.max(8, layer.y - 0.8), layer.y], duration, easing);
+    return 'subtle typography motion';
+  }
+  return undefined;
+}
+
+function staggerEntrances(beat: MotionDoc['beats'][number], skill: TasteSkillSpec | undefined): void {
+  if (hasDeliberateStaggers(beat) || beat.staggerMode === 'manual' || beat.staggerMode === 'sequentialHold' || beat.staggerMode === 'simultaneous') return;
+  const foreground = beat.layers.filter((layer) => layer.layerRole !== 'background' && layer.kind !== 'adjustment' && !layer.locked && layer.inSec === undefined && layer.delayBeats === undefined && layer.delaySec === 0);
+  const groups = new Map<string, StageLayer[]>();
+  for (const layer of foreground) { const key = layer.groupId ?? layer.id; const group = groups.get(key) ?? []; group.push(layer); groups.set(key, group); }
+  if (groups.size < 2) return;
+  const vo = beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2 ? beat.voiceoverDurationSec : beat.durationSec * 0.82;
+  const window = Math.max(0.4, Math.min(beat.durationSec * 0.65, vo * 0.55));
+  const authoredStep = beat.staggerStepSec ?? skill?.beatDefaults?.staggerStepSec ?? skill?.motionSignature.staggerSec;
+  const step = authoredStep !== undefined ? Math.min(authoredStep, window / (groups.size - 1)) : window / (groups.size - 1);
+  [...groups.values()].sort((a, b) => (a[0].z ?? 0) - (b[0].z ?? 0)).forEach((group, index) => {
+    const start = Number((index * step).toFixed(3));
+    for (const layer of group) { if (layer.entrance === 'none' && skill?.motionSignature.entrance) continue; layer.delaySec = start; }
+  });
 }
 
 export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefined): MotionFloorResult {
   const result: MotionFloorResult = { doc, momentsApplied: [], entrancesVaried: 0, transitionsVaried: 0, cameraMovesDealt: 0 };
-  if (!brief) return result;
+  const skill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
+  if (!brief && !skill) return result;
   const next = structuredClone(doc);
   const preserveSignature = Boolean(next.tasteSkillId || next.motionSignature);
+  const seed = brief?.seed ?? hashSeed(doc.title);
   const filmHasDeliberateStaggers = next.beats.some(hasDeliberateStaggers);
   const cameraExempt = Boolean(
     next.camera3dPath ||
@@ -104,12 +174,30 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
     Math.max(1, filmEntrances.length);
 
   next.beats.forEach((beat, index) => {
-    if (!preserveSignature && !beat.layers.some(hasMotion)) {
-      const art = mainArtLayer(beat);
-      if (art) result.momentsApplied.push(`${beat.displayName || beat.role}: ${applyMoment(art, brief, beat.role, index, beat.durationSec)}`);
+    const art = mainArtLayer(beat);
+    if (art && !hasMotion(art) && !(preserveSignature && hasDeliberateStaggers(beat))) {
+      const enriched = enrichHero(art, beat, next, skill);
+      if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`);
+      else if (brief && !preserveSignature && !beat.layers.some(hasMotion)) result.momentsApplied.push(`${beat.displayName || beat.role}: ${applyMoment(art, brief, beat.role, index, beat.durationSec)}`);
     }
+    if (!beat.layers.some(hasMotion) && !(preserveSignature && hasDeliberateStaggers(beat)) && beat.layers.some((layer) => layer.kind === 'text' && !layer.locked && layer.layerRole !== 'background')) {
+      const type = beat.layers.filter((layer) => layer.kind === 'text' && !layer.locked && layer.layerRole !== 'background').sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
+      const enriched = enrichHero(type, beat, next, skill);
+      if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`);
+    }
+    for (const layer of beat.layers) {
+      if (layer.layerRole === 'background' || layer.locked) continue;
+      if (layer.easing === 'auto') layer.easing = easingFor(skill, layer.kind === 'model3d' ? 'expoInOut' : layer.kind === 'text' ? 'easeOut' : 'springGentle');
+      if (layer.motionKeyframes?.length) layer.motionKeyframes = layer.motionKeyframes.map((key) => String(key.easing) === 'auto' ? { ...key, easing: easingFor(skill, layer.easing) as typeof key.easing } : key);
+      if (layer.kind === 'model3d' && layer !== art && !hasMotion(layer)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
+    }
+    if (preserveSignature) staggerEntrances(beat, skill);
+    if (beat.transitionOut === 'magicMoveMorph' && index < next.beats.length - 1 && next.beats[index + 1].layers.length && !sharedMorphAnchors(beat.layers, next.beats[index + 1].layers).length) beat.transitionOut = fallbackTransition(skill);
+    if (beat.transitionDurationSec === undefined) beat.transitionDurationSec = 0.45;
+    if (beat.transitionOverlapSec === undefined) beat.transitionOverlapSec = skill?.beatDefaults?.transitionOverlapSec as number ?? 0.12;
+    if (!beat.transitionEasing || beat.transitionEasing === 'auto') beat.transitionEasing = skill?.beatDefaults?.transitionEasing as StageLayer['easing'] ?? 'expoInOut';
     // Entrance variety: preserve single Motion Signature / Taste Skill films and deliberate inSec staggers.
-    if (!preserveSignature && !hasDeliberateStaggers(beat)) {
+    if (!preserveSignature && !hasDeliberateStaggers(beat) && brief) {
       const entrances = new Set(beat.layers.map((layer) => layer.entrance));
       const beatEntranceCounts = new Map<string, number>();
       for (const layer of beat.layers) beatEntranceCounts.set(layer.entrance, (beatEntranceCounts.get(layer.entrance) ?? 0) + 1);
@@ -117,7 +205,7 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
         Math.max(0, ...beatEntranceCounts.values()) / Math.max(1, beat.layers.length);
       const filmStamped = next.beats.length >= 6 && filmTopTwoEntranceShare > 0.85 && beatDominantEntranceShare >= 0.55;
       if (beat.layers.length > 1 && (entrances.size === 1 || filmStamped)) {
-        const rng = seededRng(hashSeed(`${brief.seed}:entrance:${index}`));
+        const rng = seededRng(hashSeed(`${seed}:entrance:${index}`));
         const pick = (options: string[]) => options[Math.floor(rng() * options.length)];
         const titlePick = pick(TITLE_ENTRANCES);
         const artPick = pick(ART_ENTRANCES);
@@ -127,7 +215,8 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
         [...beat.layers].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)).forEach((layer, order) => {
           layer.entrance = (layer === titleLayer ? titlePick : layer.kind === 'text' ? textPick : artPick) as StageLayer['entrance'];
           if (!anyDelay) {
-            const startSec = Math.round(order * 0.09 * 100) / 100;
+            const window = Math.max(0.4, Math.min(beat.durationSec * 0.65, (beat.voiceoverDurationSec ?? beat.durationSec * 0.82) * 0.55));
+            const startSec = Number((order * window / Math.max(1, beat.layers.length - 1)).toFixed(3));
             if (layer.inSec !== undefined) layer.inSec = startSec;
             else layer.delaySec = startSec;
           }
@@ -141,13 +230,13 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
   // Transition variety: uniform defaults across a multi-beat film get a dealt rotation,
   // unless a Taste Skill / Motion Signature / deliberate stagger / worldCameraContinuous is active.
   if (
-    !preserveSignature &&
+    brief && !preserveSignature &&
     !filmHasDeliberateStaggers &&
     next.beats.length > 2 &&
     new Set(next.beats.map((beat) => beat.transitionOut)).size === 1 &&
     next.beats[0].transitionOut !== 'worldCameraContinuous'
   ) {
-    const rng = seededRng(hashSeed(`${brief.seed}:transitions`));
+    const rng = seededRng(hashSeed(`${seed}:transitions`));
     let previous: string = next.beats[0].transitionOut;
     next.beats.slice(0, -1).forEach((beat) => {
       let pick = TRANSITION_ROTATION[Math.floor(rng() * TRANSITION_ROTATION.length)];
@@ -159,7 +248,7 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
   }
   // Camera monotony floor: exempt films using camera3dPath, worldCameraContinuous,
   // or editorial-still / swiss-brutalist-grid / kinetic-typography-manifesto Taste Skills.
-  if (!cameraExempt && next.beats.length >= 5) {
+  if (brief && !cameraExempt && next.beats.length >= 5) {
     const outputMoves = next.beats.map((beat) => beat.camera.move);
     const VARIETY: Record<string, string[]> = {
       hook: ['pullOut', 'panRight', 'orbitLeft'],
@@ -220,7 +309,7 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
   }
   // Camera floor: a multi-beat film where every camera is static reads as slides,
   // unless camera-jitter is exempt (camera3dPath, worldCameraContinuous, editorial-still/swiss/manifesto).
-  if (!cameraExempt && next.beats.length > 1 && next.beats.every((beat) => beat.camera.move === 'static')) {
+  if (brief && !cameraExempt && next.beats.length > 1 && next.beats.every((beat) => beat.camera.move === 'static')) {
     const ROLE_MOVES: Record<string, { move: string; amount: number }> = {
       hook: { move: 'pushIn', amount: 0.55 },
       premise: { move: 'panRight', amount: 0.5 },

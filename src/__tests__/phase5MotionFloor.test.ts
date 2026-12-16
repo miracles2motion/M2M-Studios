@@ -78,6 +78,21 @@ describe('Motion floor (Phase 5 x 6)', () => {
     expect(floor.doc.beats[0].layers.find((layer) => layer.id.endsWith('-body'))?.delaySec).toBe(0.5);
   });
 
+  it('preserves authored kinetic type and drift without adding a competing floor', () => {
+    const doc = plainFilm();
+    const beat = doc.beats[0];
+    beat.layers = [
+      { ...beat.layers[0], entrance: 'wordStagger', easing: 'springBouncy', textRangeAnimator: { preset: 'wordStagger', unit: 'word', origin: 'leading', shape: 'rampUp', startPct: 0, endPct: 1, offsetPct: 0, seed: 1 } },
+      { ...beat.layers[1], motionTarget: { dxPct: 4, dyPct: 2, dScale: 0.1, dRotDeg: 8 } },
+    ];
+    const result = applyMotionFloor({ ...doc, tasteSkillId: 'kinetic-typography-manifesto' }, undefined);
+    const layers = result.doc.beats[0].layers;
+    expect(layers[0]).toMatchObject({ entrance: 'wordStagger', easing: 'springBouncy', textRangeAnimator: { preset: 'wordStagger' } });
+    expect(layers[0].motionKeyframes).toEqual([]);
+    expect(layers[1].motionTarget).toEqual(beat.layers[1].motionTarget);
+    expect(layers[1].motionKeyframes).toEqual([]);
+  });
+
   it('is deterministic and inert without a brief', () => {
     const doc = plainFilm();
     const brief = draftCreativeBrief(doc, 'api explainer');

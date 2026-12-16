@@ -1119,6 +1119,7 @@ html, body { overflow-x: hidden; }
 .m2m-agreements-note { font-size: 12px; }
 .m2m-agreements-drawer .m2m-plan-setup-aspects .m2m-btn { height: 30px; min-height: 30px; border-radius: 8px; padding: 3px 9px; }
 .m2m-agreements-beat-n, .m2m-agreements-beat-dur { font-size: 12px; color: var(--m2m-text-tertiary); flex: none; }
+.m2m-agreements-beat-n { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
 .m2m-agreements-beat-title { font-size: 13px; }
 .m2m-agreements-beat-btn { display: flex; align-items: center; gap: 7px; font-size: 12px; flex-wrap: wrap; width: 100%; background: none; border: none; cursor: pointer; padding: 2px 4px; border-radius: 6px; text-align: left; color: inherit; }
 .m2m-agreements-beat-btn:hover { background: var(--m2m-highlight); }

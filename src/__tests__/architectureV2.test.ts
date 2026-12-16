@@ -26,15 +26,17 @@ function native(base = doc(), raw: unknown = { beat: { id: 'second', durationSec
 }
 
 describe('Architecture v2 — native beat transaction', () => {
-  it('extracts fenced JSON and rejects mismatched beat IDs and project patches outside beat 1', () => {
+  it('extracts fenced JSON, rejects mismatched beat IDs and strips project patches outside beat 1', () => {
     expect(extractNativeBeat('<think>hidden</think>\n```json\n{"beat":{"id":"second","layers":[]}}\n```')?.payload?.beat).toEqual({ id: 'second', layers: [] });
     expect(native(doc(), { beat: { id: 'foreign', durationSec: 6, layers: [] } })?.ok).toBe(false);
-    expect(native(doc(), { projectPatch: { title: 'No' }, beat: { id: 'second', durationSec: 6, layers: [] } } as never)?.ok).toBe(false);
-    expect(native(doc(), { beat: { id: 'second', durationSec: 6, layers: [{ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torus', x: 50, y: 55 }] } })?.ok).toBe(true);
+    const stray = native(doc(), { projectPatch: { title: 'No' }, beat: { id: 'second', durationSec: 6, layers: [] } } as never)!;
+    expect(stray.ok).toBe(true); expect(stray.doc?.title).toBe(doc().title); expect(stray.telemetry.autoHealed.some((note) => /stripped projectPatch/.test(note))).toBe(true);
+    expect(native(doc(), { beat: { id: 'second', durationSec: 6, layers: [{ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torus', x: 50, y: 55 }] } })?.ok).toBe(false);
+    expect(native({ ...doc(), tasteSkillId: undefined }, { beat: { id: 'second', durationSec: 6, layers: [{ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torus', x: 50, y: 55 }] } })?.ok).toBe(true);
   });
   it('compiles only the target, binds planned components and preserves adjacent morph anchors', () => {
     const base = doc();
-    const compiled = native(base, { beat: { id: 'second', durationSec: 6, layers: [{ id: 'new', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torus', x: 50, y: 55, widthPct: 35 }] } } as never)!;
+    const compiled = native(base, { beat: { id: 'second', durationSec: 6, layers: [{ id: 'new', kind: 'vector', vectorPrimitive: 'circle', x: 50, y: 55, widthPct: 35 }] } } as never)!;
     expect(compiled.ok, compiled.telemetry.syntaxWarnings.join('; ')).toBe(true);
     expect(compiled.doc!.beats[0]).toEqual(base.beats[0]);
     expect(compiled.doc!.beats[1].layers.some((layer) => layer.componentRef === 'swiss-hero-title')).toBe(true);
@@ -42,22 +44,22 @@ describe('Architecture v2 — native beat transaction', () => {
     expect(scopeDocToBeat({ ...compiled.doc!, beats: compiled.doc!.beats.map((beat) => ({ ...beat, durationSec: 9 })) }, base, 'second').beats[0]).toEqual(base.beats[0]);
   });
   it('rejects model-invented GLB bytes and reports invalid layers without deleting prior work', () => {
-    const base = doc();
+    const base = { ...doc(), tasteSkillId: undefined };
     const failed = native(base, { beat: { id: 'second', layers: [{ id: 'x', kind: 'model3d', assembly3d: 'CustomGlb', glbDataUrl: 'data:model/gltf-binary;base64,AAAA' }] } } as never)!;
     expect(failed.doc?.beats[1].layers.some((layer) => layer.id === 'x')).toBe(false);
     expect(failed.telemetry.autoHealed.some((message) => /asset bytes|Dropped invalid layer/i.test(message))).toBe(true);
     expect(base.beats[1].layers[0].id).toBe('earlier');
   });
-  it('materializes a planned 3D medium when the provider omits it without duplicating hydrated recipes', () => {
+  it('does not materialize generic 3D when the provider omits it or duplicate hydrated recipes', () => {
     const base = doc();
     const result = native(base, { beat: { id: 'second', layers: [{ id: 'title', kind: 'text', text: 'API' }] } })!;
-    expect(result.ok, result.telemetry.rejectedOps.join('; ')).toBe(true); expect(result.doc!.beats[1].layers.some((layer) => layer.kind === 'model3d' && layer.assembly3d === 'Primitive3D')).toBe(true);
+    expect(result.ok, result.telemetry.rejectedOps.join('; ')).toBe(true); expect(result.doc!.beats[1].layers.some((layer) => layer.kind === 'model3d')).toBe(false); expect(result.telemetry.autoHealed.some((note) => /no 3D was injected/i.test(note))).toBe(true);
     const hydrated = { ...base, beats: base.beats.map((beat, index) => index === 1 ? { ...beat, layers: [{ ...beat.layers[0], componentId: 'swiss-hero-title' }] } : beat) };
     const second = native(hydrated, { beat: { id: 'second', layers: [] } })!;
     expect(second.doc!.beats[1].layers.filter((layer) => layer.componentRef === 'swiss-hero-title')).toHaveLength(0);
   });
   it('salvages valid artwork on a new target and supports scoped surgical deletion', () => {
-    const base = doc();
+    const base = { ...doc(), tasteSkillId: undefined };
     const newBeat = compileNativeBeat(JSON.stringify({ beat: { id: 'third', layers: [{ id: 'x', kind: 'model3d', assembly3d: 'CustomGlb', glbDataUrl: 'data:model/gltf-binary;base64,AAAA' }, { id: 'valid', kind: 'text', text: 'Kept' }] } }), { baseDoc: base, beatIndex: 2 })!;
     expect(newBeat.ok).toBe(true); expect(newBeat.doc!.beats[2].layers.map((layer) => layer.id)).toEqual(['valid']);
     expect(newBeat.telemetry.autoHealed.some((message) => /Dropped invalid layer/.test(message))).toBe(true);
@@ -94,7 +96,7 @@ describe('Architecture v2 — plates, macros and 9:16 chrome', () => {
     expect(() => expandVectorMacro({ vectorMacro: 'invented' })).toThrow(/Unknown/);
   });
   it('normalizes provider-friendly 3D and widget fields without dropping authored content', () => {
-    const base = doc(); const group = { ...plan().beats[1], heroMedium: '3d-group' as const };
+    const base = { ...doc(), tasteSkillId: undefined }; const group = { ...plan().beats[1], heroMedium: '3d-group' as const };
     const result = compileNativeBeat(JSON.stringify({ beat: { id: 'second', layers: [{ id: 'group', kind: 'model3d', assembly3d: 'Group3D', parts3d: [{ id: 'part', kind: 'Primitive3D', primitiveShape: 'sphere', position: { x: 0, y: 1, z: 0 } }] }, { id: 'widget', kind: 'widget', widgetKind: 'CodeDiffWindow', widgetData: { title: 'Example', code: 'GET /photos' } }] } }), { baseDoc: base, targetId: 'second', beatIndex: 1, planBeat: group })!;
     expect(result.ok, result.telemetry.rejectedOps.join('; ')).toBe(true); expect(result.doc!.beats[1].layers.find((layer) => layer.id === 'group')?.parts3d?.[0].position).toEqual([0, 1, 0]); expect(result.doc!.beats[1].layers.find((layer) => layer.id === 'widget')).toMatchObject({ widgetTitle: 'Example', widgetData: { items: ['GET /photos'] } });
   });
@@ -167,7 +169,7 @@ describe('Architecture v2 — provider and audio recovery', () => {
     expect(scaled.layers[0]).toMatchObject({ inSec: 2, outSec: 8, motionKeyframes: [{ channel: 'x', timeSec: 4, value: 1 }] });
     const generated = { ...base, beats: [{ ...beat, voiceoverAudioDataUrl: 'data:audio/wav;base64,AA', voiceoverClipSig: voiceoverClipSignature(base, beat), voiceoverDurationSec: 4, durationSec: 6 }] };
     const merged = mergeAutoVoiceoverClips({ ...base, audio: { ...base.audio, voiceAutoSyncEnabled: true }, beats: [beat] }, generated);
-    expect(merged.appliedCount).toBe(1); expect(merged.doc.beats[0].durationSec).toBe(6);
+    expect(merged.appliedCount).toBe(1); expect(merged.doc.beats[0].durationSec).toBe(4.6);
     const stale = mergeAutoVoiceoverClips({ ...base, beats: [{ ...beat, voiceoverLine: 'A changed line.' }] }, generated);
     expect(stale.appliedCount).toBe(0); expect(voiceoverNeedsSynthesis({ ...base, audio: { ...base.audio, voiceoverEnabled: true, ttsEngine: 'byokCloud' }, beats: [beat] })).toBe(true);
     expect(isBackwardPlaybackScrub(10, 8)).toBe(true); expect(isBackwardPlaybackScrub(10, 9.95)).toBe(false);

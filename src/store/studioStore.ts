@@ -2,6 +2,7 @@ import type { ProjectAssetLibrary } from '../assets/projectAssetLibrary';
 import { create } from 'zustand';
 import type { StudioMode } from '../shell/StudioModeSwitch';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
+import { advancePlanAfterCommit, reconcilePlanWithDoc } from '../ai/implementationPlan';
 
 import { draftCreativeBrief } from '../ai/creativeBrief';
 import { applySkillBeatDefaults, getSkillById } from '../marketplace/tasteSkillsRegistry';
@@ -40,6 +41,7 @@ import {
   autoLayoutShrinkReport,
   ensureIntentLedger,
   motionDocSchema,
+  normalizeImplementationPlanBeatNumbers,
   normalizeMotionDoc,
   migrateLoadedProjectRecord,
   resolvePixelDimensions,
@@ -69,7 +71,7 @@ export interface AgentStageTransaction {
   projectId: string;
   baseSignature: string;
   baseDoc: MotionDoc;
-  pending?: { action: string; summary: string; doc: MotionDoc };
+  pending?: { action: string; summary: string; doc: MotionDoc; planBeatN?: number };
 }
 
 /**
@@ -586,7 +588,7 @@ export interface StudioState {
   beginAgentStageStream: () => string | null;
   isAgentStageStreamCurrent: (transactionId: string) => boolean;
   updateAgentStageStreamLive: (nextDoc: MotionDoc, transactionId: string) => boolean;
-  commitAgentStageStream: (actionName: string, summary: string, finalDoc: MotionDoc, transactionId: string, confirmed?: boolean, requireConfirmation?: boolean) => AgentChangeReceipt;
+  commitAgentStageStream: (actionName: string, summary: string, finalDoc: MotionDoc, transactionId: string, confirmed?: boolean, requireConfirmation?: boolean, planBeatN?: number) => AgentChangeReceipt;
   cancelAgentStageStream: (transactionId?: string) => void;
   confirmAgentStageStream: (transactionId: string) => AgentChangeReceipt | null;
   appendRailMessage: (role: 'user' | 'agent' | 'system', text: string) => void;
@@ -2445,10 +2447,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   confirmAgentStageStream: (transactionId) => {
     const pending = get().agentStageTransaction?.pending;
     if (!pending || !get().isAgentStageStreamCurrent(transactionId)) { get().cancelAgentStageStream(transactionId); return null; }
-    return get().commitAgentStageStream(pending.action, pending.summary, pending.doc, transactionId, true);
+    return get().commitAgentStageStream(pending.action, pending.summary, pending.doc, transactionId, true, false, pending.planBeatN);
   },
 
-  commitAgentStageStream: (actionName, summary, finalDoc, transactionId, confirmed = false, requireConfirmation = false) => {
+  commitAgentStageStream: (actionName, summary, finalDoc, transactionId, confirmed = false, requireConfirmation = false, planBeatN) => {
     const proj = get().activeProject;
     const tx = get().agentStageTransaction;
     const rejected = (message: string): AgentChangeReceipt => {
@@ -2472,19 +2474,28 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       validateNewAuthoring(normalized, tx.baseDoc);
     } catch (error) { return rejected(error instanceof Error ? error.message : 'Invalid document; no changes were applied.'); }
     const receipt = describeDocChange(tx.baseDoc, normalized);
-    if (receipt.status === 'no-op') { get().cancelAgentStageStream(transactionId); set({ agentLastReceipt: receipt }); return receipt; }
+    const plan = proj.implementationPlan;
+    const row = planBeatN != null ? plan?.beats.find((beat) => beat.n === planBeatN) : undefined;
+    const target = row ? (row.beatId ? normalized.beats.find((beat) => beat.id === row.beatId) : undefined) ?? normalized.beats.find((beat) => beat.id === `beat-${row.n}`) ?? normalized.beats[row.n - 1] : undefined;
+    const alreadyLinked = Boolean(row && target && row.status === 'done' && row.beatId === target.id);
+    const bind = Boolean(row && target?.layers.length && !alreadyLinked);
+    if (receipt.status === 'no-op' && !bind) { get().cancelAgentStageStream(transactionId); set({ agentLastReceipt: receipt }); return receipt; }
+    if (bind && receipt.status === 'no-op') { receipt.status = 'committed'; receipt.message = `Beat ${row!.n} is already on the canvas; its plan link was repaired.`; }
     if ((receipt.status === 'pending-confirmation' || requireConfirmation) && !confirmed) {
       receipt.status = 'pending-confirmation';
       if (requireConfirmation) receipt.message = 'Preview ready — not applied yet. Confirm before applying it.';
-      set({ agentStageTransaction: { ...tx, pending: { action: actionName, summary, doc: normalized } }, agentPreviewDoc: normalized, agentLastReceipt: receipt });
+      set({ agentStageTransaction: { ...tx, pending: { action: actionName, summary, doc: normalized, ...(planBeatN !== undefined ? { planBeatN } : {}) } }, agentPreviewDoc: normalized, agentLastReceipt: receipt });
       return receipt;
     }
     const qa = lintMotionDoc(normalized);
     const now = Date.now();
+    const reconciled = !bind && plan ? reconcilePlanWithDoc(plan, normalized, new Set(receipt.changedLayerIds)) : undefined;
+    const implementationPlan = bind && plan && row && target ? advancePlanAfterCommit(plan, row.n, target.id).plan : reconciled?.changed ? reconciled.plan : plan;
     const updatedProject: ProjectRecord = {
       ...proj,
       updatedAt: now,
       doc: normalized,
+      ...(implementationPlan ? { implementationPlan } : {}),
       opLog: [
         ...proj.opLog.slice(-99),
         {
@@ -2503,7 +2514,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeProject: updatedProject,
       agentStageTransaction: null,
       agentPreviewDoc: null,
-      agentLastReceipt: { ...receipt, status: 'committed', message: `Applied ${receipt.changedLayerIds.length} layer change(s). Updated ${receipt.changedFields.join(', ')}.` },
+      agentLastReceipt: { ...receipt, status: 'committed', message: bind && !receipt.changedLayerIds.length ? receipt.message : `Applied ${receipt.changedLayerIds.length} layer change(s). Updated ${receipt.changedFields.join(', ')}.` },
       undoStack: [...get().undoStack, tx.baseDoc].slice(-MAX_UNDO_STEPS),
       redoStack: [],
       selectedBeatId: nextBeat?.id ?? null,
@@ -2711,7 +2722,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const updated: ProjectRecord = {
       ...proj,
       updatedAt: now,
-      implementationPlan: plan ? { ...plan, updatedAt: now } : undefined,
+      ...(plan?.threeDMode && plan.threeDMode !== proj.doc.threeDMode ? { doc: { ...proj.doc, threeDMode: plan.threeDMode } } : {}),
+      implementationPlan: plan ? { ...normalizeImplementationPlanBeatNumbers(plan), ...(proj.doc.threeDMode && !plan.threeDMode ? { threeDMode: proj.doc.threeDMode } : {}), updatedAt: now } : undefined,
       ...(event
         ? {
             opLog: [

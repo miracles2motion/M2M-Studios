@@ -148,7 +148,8 @@ describe('Voiceover Cutoff Prevention, Human Breathing Cadence, Hidden Template 
 
     expect(b0Tight.leadInSec).toBeGreaterThanOrEqual(0.2);
     expect(b0Spacious.breathAfterSec).toBeGreaterThan(b0Tight.breathAfterSec);
-    expect(bFinal.breathAfterSec).toBeGreaterThanOrEqual(1.85);
+    expect(bFinal.breathAfterSec).toBeGreaterThanOrEqual(0.55);
+    expect(bFinal.breathAfterSec).toBeLessThanOrEqual(0.8);
 
     // Verify 48kHz mixer inserts quiet breathing lead-in before Beat 1 spoken audio starts
     const baseDoc = createStarterProjectRecord('editorial-pacing-9x16').doc;

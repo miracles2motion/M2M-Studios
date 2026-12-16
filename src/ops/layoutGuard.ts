@@ -1,5 +1,6 @@
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
 import { layersOverlapInTime, measureLayerBox } from './layerBounds';
+import { foregroundSplitZ, model3dHasRenderableSource, model3dRenderPlane } from '../stage/three/renderPlanes3d';
 
 /**
  * Layout Guard — deterministic reading-area protection for agent and human edits.
@@ -26,16 +27,26 @@ type Box = ReturnType<typeof measureLayerBox>;
 interface Placed { layer: StageLayer; box: Box; index: number }
 
 const isTextual = (layer: StageLayer) => layer.kind === 'text' || layer.kind === 'metric';
+const isSubstantialCard = (layer: StageLayer) => layer.kind === 'vector' && (['rectangle', 'roundedRectangle'].includes(layer.vectorPrimitive ?? '') && (layer.vectorFill.kind !== 'none' && layer.vectorFill.opacity > 0 || /card|panel|box/i.test(layer.name)) || layer.vectorMacro === 'exactRoundedCard' || /card|panel|box/i.test(layer.name) && (layer.vectorFill.kind !== 'none' && layer.vectorFill.opacity > 0 || /z\s*$/i.test(layer.vectorPathData ?? ''))) || layer.kind === 'shape' && (/card|panel|box/i.test(layer.name) || layer.shapeKind === 'frameBox' && layer.fillMode !== 'outline');
+const isModelOrWidget = (layer: StageLayer) => layer.kind === 'model3d' || layer.kind === 'widget';
 const overlap1d = (aMin: number, aMax: number, bMin: number, bMax: number) => Math.min(aMax, bMax) - Math.max(aMin, bMin);
 
 function placedLayers(doc: MotionDoc, beat: MotionDoc['beats'][number]): Placed[] {
   return beat.layers
     .map((layer, index) => ({ layer, index, box: measureLayerBox(layer, doc.format.aspectRatio) }))
-    .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && layer.kind !== 'model3d');
+    .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && (layer.kind !== 'model3d' || model3dHasRenderableSource(layer)));
 }
 
 /** Render stacking: higher z wins; on equal z the later layer paints above. */
-function paintsAbove(a: Placed, b: Placed): boolean {
+function paintsAbove(a: Placed, b: Placed, splitZ?: number): boolean {
+  const aModel = a.layer.kind === 'model3d', bModel = b.layer.kind === 'model3d';
+  if (aModel || bModel) {
+    const aPlane = aModel ? model3dRenderPlane(a.layer, splitZ) : undefined;
+    const bPlane = bModel ? model3dRenderPlane(b.layer, splitZ) : undefined;
+    if (aModel && bModel && aPlane !== bPlane) return aPlane === 'above2d';
+    if (aModel && !bModel) return aPlane === 'above2d' && (splitZ === undefined || b.layer.z <= splitZ);
+    if (bModel && !aModel) return bPlane === 'behind2d' || splitZ !== undefined && a.layer.z > splitZ;
+  }
   if ((a.layer.z ?? 0) !== (b.layer.z ?? 0)) return (a.layer.z ?? 0) > (b.layer.z ?? 0);
   return a.index > b.index;
 }
@@ -46,6 +57,7 @@ function contained(inner: Box, outer: Box, slack = 1.5): boolean {
 
 export function analyzeBeatOverlaps(doc: MotionDoc, beat: MotionDoc['beats'][number]): LayoutOverlap[] {
   const placed = placedLayers(doc, beat);
+  const splitZ = foregroundSplitZ(doc, beat);
   const out: LayoutOverlap[] = [];
   for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
     const A = placed[i];
@@ -54,7 +66,9 @@ export function analyzeBeatOverlaps(doc: MotionDoc, beat: MotionDoc['beats'][num
     const ox = overlap1d(A.box.left, A.box.right, B.box.left, B.box.right);
     const oy = overlap1d(A.box.top, A.box.bottom, B.box.top, B.box.bottom);
     if (ox <= 3 || oy <= 2) continue;
-    if (A.layer.groupId && A.layer.groupId === B.layer.groupId) continue; // component internals
+    const aboveModelVsReading = (A.layer.kind === 'model3d' && model3dRenderPlane(A.layer, splitZ) === 'above2d' && (isTextual(B.layer) || isSubstantialCard(B.layer))) || (B.layer.kind === 'model3d' && model3dRenderPlane(B.layer, splitZ) === 'above2d' && (isTextual(A.layer) || isSubstantialCard(A.layer)));
+    if (!aboveModelVsReading && A.layer.groupId && A.layer.groupId === B.layer.groupId) continue; // component internals
+    if (!aboveModelVsReading && ((A.layer.parentLayerId && A.layer.parentLayerId === B.layer.id) || (B.layer.parentLayerId && B.layer.parentLayerId === A.layer.id))) continue;
     const aText = isTextual(A.layer);
     const bText = isTextual(B.layer);
     if (aText && bText) {
@@ -62,7 +76,11 @@ export function analyzeBeatOverlaps(doc: MotionDoc, beat: MotionDoc['beats'][num
       out.push({ beatId: beat.id, textLayerId: A.layer.id, otherLayerId: B.layer.id, kind: 'text-overlaps-text', overlapXPct: ox, overlapYPct: oy, message: `Beat "${beat.displayName || beat.id}": texts "${A.layer.name}" and "${B.layer.name}" overlap (${ox.toFixed(0)}x${oy.toFixed(0)}%).` });
       continue;
     }
-    if (!aText && !bText) continue;
+    if (!aText && !bText) {
+      if ((A.layer.parentLayerId && A.layer.parentLayerId === B.layer.id) || (B.layer.parentLayerId && B.layer.parentLayerId === A.layer.id)) continue;
+      if ((isModelOrWidget(A.layer) && (isModelOrWidget(B.layer) || isSubstantialCard(B.layer)) || isModelOrWidget(B.layer) && isSubstantialCard(A.layer)) && ox > 6 && oy > 5) out.push({ beatId: beat.id, textLayerId: A.layer.id, otherLayerId: B.layer.id, kind: 'artwork-crosses-text', overlapXPct: ox, overlapYPct: oy, message: `Beat "${beat.displayName || beat.id}": artwork "${A.layer.name}" and "${B.layer.name}" overlap (${ox.toFixed(0)}x${oy.toFixed(0)}%).` });
+      continue;
+    }
     const text = aText ? A : B;
     const art = aText ? B : A;
     // Label pattern: text sits on a substantial card/shape it names — readable and intentional.
@@ -70,8 +88,8 @@ export function analyzeBeatOverlaps(doc: MotionDoc, beat: MotionDoc['beats'][num
     // text is exactly the "black line over words" defect this guard exists to catch.
     const artArea = art.box.widthPct * art.box.heightPct;
     const textArea = text.box.widthPct * text.box.heightPct;
-    const isBackdrop = art.layer.vectorPrimitive !== 'line' && art.layer.vectorPrimitive !== 'path' && artArea >= textArea * 1.1;
-    if (isBackdrop && contained(text.box, art.box) && paintsAbove(text, art)) continue;
+    const isBackdrop = art.layer.kind !== 'model3d' && (art.layer.kind !== 'widget' || sharedNameToken(text.layer.name, art.layer.name)) && art.layer.vectorPrimitive !== 'line' && art.layer.vectorPrimitive !== 'path' && artArea >= textArea * 1.1;
+    if (isBackdrop && contained(text.box, art.box) && paintsAbove(text, art, splitZ)) continue;
     // Highlight/pill pairing: a shallow rounded bar centred on the text and
     // painted underneath it is a deliberate highlight, even when the text's
     // conservative box is nearly as tall as the bar. This must not exempt a
@@ -82,7 +100,8 @@ export function analyzeBeatOverlaps(doc: MotionDoc, beat: MotionDoc['beats'][num
     const textCenterX = (text.box.left + text.box.right) / 2;
     const textCenterY = (text.box.top + text.box.bottom) / 2;
     const isAlignedBackdrop =
-      !paintsAbove(art, text) &&
+      art.layer.kind !== 'model3d' && (art.layer.kind !== 'widget' || sharedNameToken(text.layer.name, art.layer.name)) &&
+      !paintsAbove(art, text, splitZ) &&
       art.layer.vectorPrimitive !== 'line' &&
       art.layer.vectorPrimitive !== 'path' &&
       art.box.widthPct >= text.box.widthPct * 0.8 &&
@@ -90,7 +109,7 @@ export function analyzeBeatOverlaps(doc: MotionDoc, beat: MotionDoc['beats'][num
       Math.abs(artCenterX - textCenterX) <= 4 &&
       Math.abs(artCenterY - textCenterY) <= 4;
     if (isAlignedBackdrop) continue;
-    const covers = paintsAbove(art, text);
+    const covers = paintsAbove(art, text, splitZ);
     out.push({
       beatId: beat.id,
       textLayerId: text.layer.id,
@@ -176,7 +195,7 @@ export function analyzeComponentAlignment(
 ): ComponentAlignmentIssue[] {
   const placed = beat.layers
     .map((layer, index) => ({ layer, index, box: authoredBox(doc, layer) }))
-    .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && layer.kind !== 'model3d');
+    .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && (layer.kind !== 'model3d' || model3dHasRenderableSource(layer)));
   const issues: ComponentAlignmentIssue[] = [];
 
   const containers = placed.filter(({ layer }) => isComponentContainer(layer));
@@ -342,9 +361,12 @@ export function repairLayoutOverlaps(doc: MotionDoc): { doc: MotionDoc; movedLay
       if (!issue) break;
       const issueKey = `${issue.kind}:${issue.textLayerId}:${issue.otherLayerId}`;
       const artFirst = issue.kind !== 'text-overlaps-text';
-      const moverId = artFirst ? issue.otherLayerId : issue.otherLayerId;
+      const first = beat.layers.find((layer) => layer.id === issue.textLayerId);
+      const second = beat.layers.find((layer) => layer.id === issue.otherLayerId);
+      const preferFirst = artFirst && first?.kind === 'model3d' && second && (isTextual(second) || second.kind === 'widget' || isSubstantialCard(second)) || artFirst && first?.kind === 'widget' && second && isSubstantialCard(second);
+      const moverId = preferFirst ? issue.textLayerId : issue.otherLayerId;
       const mover = beat.layers.find((layer) => layer.id === moverId);
-      const anchor = beat.layers.find((layer) => layer.id === issue.textLayerId);
+      const anchor = beat.layers.find((layer) => layer.id === (preferFirst ? issue.otherLayerId : issue.textLayerId));
       if (!mover || !anchor || mover.locked || mover.layerRole === 'background') {
         failedIssues.add(issueKey);
         continue;
@@ -364,7 +386,7 @@ export function repairLayoutOverlaps(doc: MotionDoc): { doc: MotionDoc; movedLay
         // a pill or card to the bottom edge even when a two-point nudge
         // upward cleared the text. Distance is measured after clamping.
         .sort((a, b) => Math.hypot(a.x - mover.x, a.y - mover.y) - Math.hypot(b.x - mover.x, b.y - mover.y));
-      const groupMembers = mover.groupId
+      const groupMembers = mover.groupId && !(mover.kind === 'model3d' && anchor && (isTextual(anchor) || isSubstantialCard(anchor)))
         ? beat.layers.filter((layer) => layer.groupId === mover.groupId)
         : [mover];
       if (groupMembers.some((layer) => layer.locked)) {
@@ -561,4 +583,49 @@ export function analyzeDesignRichness(doc: MotionDoc): DesignRichnessFacts {
       splitComponents: componentIssues.length,
     },
   };
+}
+
+/** Build-only geometry contract. Group members move as one composition; global chrome lives outside beat layers. */
+export function guardAgentBeatGeometry(doc: MotionDoc, beatId?: string): { doc: MotionDoc; adjustedLayerIds: string[] } {
+  const next = structuredClone(doc);
+  const adjusted = new Set<string>();
+  const portrait = doc.format.aspectRatio === '9:16' || doc.format.aspectRatio === '4:5';
+  const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+  for (const beat of next.beats) {
+    if (beatId && beat.id !== beatId) continue;
+    for (const layer of beat.layers) {
+      if (layer.locked || layer.layerRole === 'background' || layer.layerRole === 'decoration') continue;
+      if (layer.widthPct > 88) { layer.widthPct = 88; adjusted.add(layer.id); }
+    }
+    const groups = new Map<string, StageLayer[]>();
+    for (const layer of beat.layers) {
+      const key = layer.groupId ? `group:${layer.groupId}` : `layer:${layer.id}`;
+      const members = groups.get(key) ?? []; members.push(layer); groups.set(key, members);
+    }
+    for (const members of groups.values()) {
+      if (members.some((member) => member.locked || member.layerRole === 'background' || member.layerRole === 'decoration')) continue;
+      const boxes = members.map((member) => authoredBox(next, member));
+      let dx = 0, dy = 0;
+      const minX = Math.min(...boxes.map((box) => box.left)); const maxX = Math.max(...boxes.map((box) => box.right));
+      const minY = Math.min(...boxes.map((box) => box.top)); const maxY = Math.max(...boxes.map((box) => box.bottom));
+      const text = members.some(isTextual);
+      const yMin = text ? 9 : 8, yMax = text ? 91 : 92;
+      if (maxX - minX <= 88) { if (minX < 6) dx = 6 - minX; else if (maxX > 94) dx = 94 - maxX; }
+      if (maxY - minY <= yMax - yMin) { if (minY < yMin) dy = yMin - minY; else if (maxY > yMax) dy = yMax - maxY; }
+      if (portrait && members.length === 1) {
+        const member = members[0]; const box = boxes[0]; const label = `${member.name ?? ''} ${member.id}`;
+        const folio = /folio|beat[-_ ]?number|page[-_ ]?number/i.test(label);
+        const caption = member.textRole === 'caption' || /caption|subheading|footnote/i.test(label);
+        const title = member.kind === 'text' && (member.textRole === 'hero' || member.textRole === 'title' || member.fontSizeMu >= 6 || /headline|title/i.test(label));
+        const hero = member.kind === 'model3d' || member.kind === 'widget' || /hero|specimen/i.test(label) && member.kind !== 'text';
+        const band = folio ? [5, 7] : caption ? [78, 89] : title ? [15, 32] : hero ? [48, 66] : undefined;
+        if (band && member.layerRole !== 'component') { const desired = clamp(member.y, band[0], band[1]); if (Math.abs(desired - member.y) > 0.05) dy += desired - member.y; }
+        if (folio) { dy = clamp(member.y + dy, 5, 7) - member.y; }
+        if (caption && box.heightPct <= 11) dy = clamp(member.y + dy, 78 + box.heightPct / 2, 89 - box.heightPct / 2) - member.y;
+      }
+      if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue;
+      for (const member of members) { member.x = Number((member.x + dx).toFixed(3)); member.y = Number((member.y + dy).toFixed(3)); adjusted.add(member.id); }
+    }
+  }
+  return { doc: adjusted.size ? next : doc, adjustedLayerIds: [...adjusted] };
 }

@@ -935,6 +935,7 @@ export async function requestAllBeatsTtsVoiceover(opts: {
   forceRegenerate?: boolean;
   allowBrowserFallback?: boolean;
   onProgress?: (completed: number, total: number, beatIndex: number) => void;
+  beatIds?: readonly string[];
 }): Promise<{
   doc: MotionDoc;
   synthesizedCount: number;
@@ -949,12 +950,14 @@ export async function requestAllBeatsTtsVoiceover(opts: {
     forceRegenerate = false,
     allowBrowserFallback = true,
     onProgress,
+    beatIds,
   } = opts;
   // Speech boundary: even a legacy/imported doc that still stores production
   // notes in narration fields must never send those words to a TTS engine.
   const doc = sanitizeNarrationDoc(rawDoc).doc;
+  const scope = beatIds ? new Set(beatIds) : undefined;
   const scriptedIndices = doc.beats
-    .map((b, idx) => (sanitizeNarrationLine(b.voiceoverLine) ? idx : -1))
+    .map((b, idx) => (sanitizeNarrationLine(b.voiceoverLine) && (!scope || scope.has(b.id)) ? idx : -1))
     .filter((idx) => idx >= 0);
 
   if (scriptedIndices.length === 0) {
@@ -993,9 +996,7 @@ export async function requestAllBeatsTtsVoiceover(opts: {
     if (
       !forceRegenerate &&
       beat.voiceoverAudioDataUrl &&
-      typeof beat.voiceoverDurationSec === 'number' &&
-      beat.voiceoverDurationSec > 0.2 &&
-      beat.voiceoverClipSig === expectedSig
+      (!beat.voiceoverClipSig || beat.voiceoverClipSig === expectedSig && typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2)
     ) {
       reusedCount++;
       continue;
@@ -1385,7 +1386,7 @@ export function useLiveStudioAudioSync(
           currentBeat,
           currentBeatIdx,
           doc.beats.length,
-          doc.audio.voiceBreathPause ?? 1.0
+          doc.audio.voiceBreathPause ?? 0.45
         );
         // Honor the same visual settle & breath intake (`leadInSec`) before speaking!
         if (currentTimeSec >= currentBeatStart + cadence.leadInSec * 0.85) {

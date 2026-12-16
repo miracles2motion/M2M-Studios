@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, ChevronLeft, ChevronRight, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
-import { cloneReceiptForBeat } from '../ai/implementationPlan';
+import { cloneReceiptForBeat, resolveBuildRetryTarget } from '../ai/implementationPlan';
 import { isProviderRecoveryReason } from '../ai/providerRecovery';
 
 const BEAT_STATUS_ICON: Record<string, string> = {
@@ -69,16 +69,18 @@ export const BuildBottomBar: React.FC = () => {
       ? agentActivity.beatN
       : plan?.beats.find((b) => b.status === 'building')?.n;
   const needsChangeN = plan?.beats.find((b) => b.status === 'needs-change')?.n;
+  const failedN = resolveBuildRetryTarget(plan, { lastStopReason })?.n;
   const planPaused = plan?.status === 'paused' || buildPauseRequested;
   const retryVisible =
     plan?.status === 'paused' || plan?.status === 'rejected' || needsChangeN !== undefined;
   const firstPendingN = plan?.beats.find((b) => b.status === 'pending')?.n;
-  const retryTargetN = needsChangeN ?? (total > 0 ? selIdx + 1 : undefined) ?? firstPendingN;
+  const retryTargetN = failedN ?? needsChangeN ?? firstPendingN;
 
   let statusLabel: string;
   if (!plan) statusLabel = 'No plan yet — draft one in Plan mode';
   else if (plan.status === 'complete') statusLabel = `Complete — ${plan.beats.length} beats built`;
   else if (needsChangeN !== undefined) statusLabel = `Beat ${needsChangeN} of ${plan.beats.length} needs changes`;
+  else if (plan.status === 'paused' && failedN !== undefined) statusLabel = `Beat ${failedN} of ${plan.beats.length} needs retry`;
   else if (buildPauseRequested) statusLabel = 'Pause requested — stopping at beat end';
   else if (planPaused) statusLabel = 'Paused';
   else if (buildingBeatN !== undefined) statusLabel = `Building beat ${buildingBeatN} of ${plan.beats.length}`;
@@ -115,7 +117,8 @@ export const BuildBottomBar: React.FC = () => {
         </button>
       </div>
       <div className="m2m-build-chips" role="group" aria-label="Beat status">
-        {beats.map((beat, i) => {
+        {(plan?.beats.length ? plan.beats.map((item) => ({ beat: beats.find((b) => b.id === item.beatId) ?? beats[item.n - 1], item, i: item.n - 1 })) : beats.map((beat, i) => ({ beat, item: undefined, i }))).map(({ beat, item, i }) => {
+          if (!beat) return <button key={`missing-${i}`} type="button" className="m2m-btn m2m-build-chip" title={`Beat ${i + 1}: ${item?.status ?? 'pending'}`} disabled><span aria-hidden="true">{BEAT_STATUS_ICON[item?.status ?? 'pending']}</span> {i + 1}</button>;
           const planBeat = planBeatFor(beat.id, i + 1);
           const status = planBeat?.status;
           const receipt = planBeat ? cloneReceiptForBeat(planBeat, beat) : null;
@@ -140,6 +143,7 @@ export const BuildBottomBar: React.FC = () => {
             </button>
           );
         })}
+        {plan?.beats.filter((item) => item.status === 'needs-change' || item.n === plan.failedBeatNumber).map((item) => <button key={`retry-${item.n}`} type="button" className="m2m-btn m2m-build-chip" aria-label={`Retry beat ${item.n}`} onClick={() => resumeVia(item.n)}><RotateCcw size={12} /> Retry {item.n}</button>)}
       </div>
       <div className="m2m-mono m2m-build-status" data-testid="build-status-label">
         {statusLabel}{buildRetryRequestedBeatN != null ? ` · Retry queued: beat ${buildRetryRequestedBeatN}` : ''}
@@ -157,9 +161,9 @@ export const BuildBottomBar: React.FC = () => {
         </button>
         {retryVisible && (
           <button type="button" className="m2m-btn" disabled={retryTargetN === undefined}
-            title="Flag this beat for rebuild, then resume"
+            title={retryTargetN ? `Retry beat ${retryTargetN}, then resume` : 'No failed beat to retry'}
             onClick={() => { if (retryTargetN !== undefined) resumeVia(retryTargetN); }}>
-            <RotateCcw size={13} /> Retry
+            <RotateCcw size={13} /> Retry{retryTargetN ? ` Beat ${retryTargetN}` : ''}
           </button>
         )}
         {showStop && (

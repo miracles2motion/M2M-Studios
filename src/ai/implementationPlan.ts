@@ -1,9 +1,11 @@
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { chatRailLibrary } from '../openui/chatRailLibrary';
-import type { ImplementationPlan, ImplementationPlanBeat, MotionDoc } from '../types/motionDoc';
+import { normalizeImplementationPlanBeatNumbers, type ImplementationPlan, type ImplementationPlanBeat, type MotionDoc } from '../types/motionDoc';
 import { isConversationOnlyPrompt, parseRequestedBeatCount, parseRequestedFilmDurationSec } from './coDirectorBrain';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
-import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import type { DimensionProfile, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import type { ThreeDMode } from '../types/motionDoc';
+import { effectiveDimensionProfile, mediumForSubject, recipeUses3d, threeDForbidden } from './subject3d';
 
 /**
  * Implementation Plan — pure logic (owner directive 2026-12-02).
@@ -76,52 +78,51 @@ interface StoryboardShotProps {
   estimatedVoSec?: number;
 }
 
-/** Spoken pacing; 0.8s intake/hold plus 2.3 words/s, rounded up to a half second. */
+/** Tight short beats; longer scripts retain a slower comprehension margin and the 30s schema ceiling. */
 export function pacingForNarration(line: string): number {
   const words = sanitizeNarrationLine(line).split(/\s+/).filter(Boolean).length;
-  return words ? Math.min(30, Math.max(3.5, Math.ceil((words / 2.3 + 0.8) * 2) / 2)) : 0;
+  if (!words) return 0;
+  return words <= 12 ? Math.max(3.5, Math.round((words / 2.4 + 0.65) * 2) / 2) : Math.min(30, Math.ceil((words / 2.3 + 0.8) * 2) / 2);
 }
 
 /** Deterministically binds sparse model plans to the active Skill; never invents component IDs. */
-export function enforceSkillPlanContract(beats: ImplementationPlanBeat[], skill: TasteSkillSpec, prompt = ''): ImplementationPlanBeat[] {
+export function enforceSkillPlanContract(beats: ImplementationPlanBeat[], skill: TasteSkillSpec, prompt = '', mode: ThreeDMode = 'auto', dimensionProfile?: DimensionProfile): ImplementationPlanBeat[] {
+  const profile = effectiveDimensionProfile({ dimensionProfile }, skill);
   const recipes = skill.components;
   const plates = skill.plates ?? [];
-  const technical = /\b(api|apis|data|metric|metrics|telemetry|number|numbers|analytics|statistics)\b/i.test(prompt);
-  const hybrid = skill.dimensionProfile === '2d+3d' || skill.dimensionProfile === '3d';
+  const technical = /\b(metric|metrics|widget|widgets|chart|charts|telemetry|statistics)\b/i.test(prompt);
   const modeCount = skill.variableModes ? 2 : 0;
-  const out = beats.map((beat, index) => {
+  const out = beats.map((beat) => {
     const declared = Array.isArray(beat.componentRefs) ? beat.componentRefs : [];
-    const chosen = [...new Set([...declared, ...Object.keys(beat.componentSlots ?? {})])].filter((id) => recipes.some((recipe) => recipe.id === id)).slice(0, 3);
+    const chosen = [...new Set([...declared, ...Object.keys(beat.componentSlots ?? {})])].filter((id) => recipes.some((recipe) => recipe.id === id && (!threeDForbidden(profile, mode) || !recipeUses3d(recipe)))).slice(0, 3);
     const availablePlate = beat.plateId && (plates.some((plate) => plate.id === beat.plateId) || /^(split|solo|stack|warning|cta|autoReflow|2\.5dCards|fullBleed3D|blueprint|console|statPunctuation|colophon)$/i.test(beat.plateId)) ? beat.plateId : undefined;
-    const plate = availablePlate ?? plates[index % Math.max(1, plates.length)]?.id;
-    const component = chosen.length ? chosen : index % 2 === 0 && recipes.length ? [recipes[index % recipes.length].id] : [];
+    const plate = availablePlate;
+    const component = chosen;
     const paced = pacingForNarration(beat.voiceoverLine);
-    return { ...beat, ...(paced ? { durationSec: Math.max(beat.durationSec, paced), estimatedVoSec: beat.estimatedVoSec ?? Number((sanitizeNarrationLine(beat.voiceoverLine).split(/\s+/).filter(Boolean).length / 2.3).toFixed(2)) } : {}), ...(plate ? { plateId: plate } : {}), ...(component.length ? { componentRefs: component } : {}), ...(modeCount && !beat.colorMode ? { colorMode: index === beats.length - 1 && beats.length > 2 ? 'accent' as const : index === 2 ? 'light' as const : 'dark' as const } : {}) };
+    const heroMedium = mediumForSubject(beat, profile, mode);
+    return { ...beat, ...(heroMedium !== beat.heroMedium ? { heroMedium } : {}), ...(paced && !beat.referenceShots?.length ? { durationSec: paced, estimatedVoSec: beat.estimatedVoSec ?? Number((sanitizeNarrationLine(beat.voiceoverLine).split(/\s+/).filter(Boolean).length / 2.4).toFixed(2)) } : {}), ...(plate ? { plateId: plate } : {}), ...(component.length ? { componentRefs: component } : beat.componentRefs?.length ? { componentRefs: [] } : {}) };
   });
-  if (modeCount && out.length > 1) {
-    if (!out.some((beat) => beat.colorMode === 'light')) { const index = out.findIndex((beat, i) => i > 0 && beat.colorMode !== 'accent'); if (index >= 0) out[index] = { ...out[index], colorMode: 'light' }; }
-    if (!out.some((beat) => beat.colorMode === 'accent')) { const index = out.findLastIndex((beat) => beat.colorMode !== 'light'); if (index >= 0) out[index] = { ...out[index], colorMode: 'accent' }; }
-  }
-  const withComponents = out.filter((beat) => beat.componentRefs?.length).length;
-  if (recipes.length && withComponents < Math.ceil(out.length / 2)) {
-    let assigned = withComponents;
-    for (let index = 0; assigned < Math.ceil(out.length / 2) && index < out.length; index++) if (!out[index].componentRefs?.length) { out[index] = { ...out[index], componentRefs: [recipes[index % recipes.length].id] }; assigned++; }
-  }
-  if (hybrid) {
-    const minimum = Math.ceil(out.length * 0.3);
-    let assigned = out.filter((beat) => beat.heroMedium?.startsWith('3d-')).length;
-    const reserved = new Set<number>();
-    if (technical) for (const medium of ['metric', 'widget']) { const index = out.findIndex((beat) => beat.heroMedium === medium); if (index >= 0) reserved.add(index); }
-    for (let i = 0; assigned < minimum && i < out.length; i++) if (!reserved.has(i) && (!out[i].heroMedium || out[i].heroMedium === 'vector-schematic')) { out[i] = { ...out[i], heroMedium: i % 3 === 1 ? '3d-group' : '3d-primitive' }; assigned++; }
-    for (let i = 0; assigned < minimum && i < out.length; i++) if (!reserved.has(i) && !out[i].heroMedium?.startsWith('3d-') && out[i].heroMedium !== 'metric' && out[i].heroMedium !== 'widget') { out[i] = { ...out[i], heroMedium: i % 3 === 1 ? '3d-group' : '3d-primitive' }; assigned++; }
-    if (assigned < minimum) for (let i = 0; assigned < minimum && i < out.length; i++) if (!reserved.has(i) && !out[i].heroMedium?.startsWith('3d-')) { out[i] = { ...out[i], heroMedium: i % 3 === 1 ? '3d-group' : '3d-primitive' }; assigned++; }
+  if (modeCount && out.length) {
+    const primary = skill.variableModes?.activeMode ?? 'dark'; const inverse = primary === 'dark' ? 'light' : 'dark';
+    const explicit = (value: 'dark' | 'light' | 'accent') => out.filter((beat) => beat.colorMode === value).length;
+    const open = () => out.flatMap((beat, index) => beat.colorMode ? [] : [index]);
+    if (out.length > 1) {
+      const inverseTarget = out.length >= 4 ? Math.max(1, Math.round(out.length * 0.3)) : 1;
+      const available = open();
+      if (explicit(inverse) < inverseTarget) {
+        const slots = out.length >= 4 ? Array.from({ length: inverseTarget }, (_, i) => Math.min(out.length - 2, Math.max(1, Math.round((i + 1) * out.length / (inverseTarget + 1)) - 1))) : [1];
+        for (const slot of slots) if (explicit(inverse) < inverseTarget && available.includes(slot)) out[slot] = { ...out[slot], colorMode: inverse };
+        for (const slot of available) if (explicit(inverse) < inverseTarget && !out[slot].colorMode) out[slot] = { ...out[slot], colorMode: inverse };
+      }
+      if (out.length > 2 && !explicit('accent') && !out[out.length - 1].colorMode) out[out.length - 1] = { ...out[out.length - 1], colorMode: 'accent' };
+    }
+    for (const index of open()) out[index] = { ...out[index], colorMode: primary };
   }
   if (technical) {
     for (const medium of ['metric', 'widget'] as const) {
+      if (medium === 'metric' && !/\b(metric|metrics|statistics|telemetry)\b/i.test(prompt) || medium === 'widget' && !/\b(widget|widgets|chart|charts)\b/i.test(prompt)) continue;
       if (out.some((beat) => beat.heroMedium === medium)) continue;
-      const non3d = out.findIndex((beat) => !beat.heroMedium?.startsWith('3d-') && beat.heroMedium !== (medium === 'metric' ? 'widget' : 'metric'));
-      const three = out.filter((beat) => beat.heroMedium?.startsWith('3d-')).length;
-      const i = non3d >= 0 ? non3d : hybrid && three > Math.ceil(out.length * 0.3) ? out.findIndex((beat) => beat.heroMedium?.startsWith('3d-')) : -1;
+      const i = out.findIndex((beat) => beat.heroMedium === undefined);
       if (i >= 0) out[i] = { ...out[i], heroMedium: medium };
     }
   }
@@ -140,7 +141,7 @@ export function enforceSkillPlanContract(beats: ImplementationPlanBeat[], skill:
 }
 
 /** Parse a StoryboardBlueprint OpenUI program into an app-held plan. Throws with a plain message when invalid. */
-export function planFromStoryboardCode(code: string, meta: { sourcePrompt: string; source: 'agent' | 'owner-paste'; skill?: TasteSkillSpec }): ImplementationPlan {
+export function planFromStoryboardCode(code: string, meta: { sourcePrompt: string; source: 'agent' | 'owner-paste'; skill?: TasteSkillSpec; dimensionProfile?: DimensionProfile; threeDMode?: ThreeDMode }): ImplementationPlan {
   const parsed = createParser(chatRailLibrary.toJSONSchema(), 'StoryboardBlueprint').parse(code);
   if (!parsed.root || parsed.root.typeName !== 'StoryboardBlueprint' || parsed.meta.errors.length) {
     throw new Error('The plan draft was incomplete or invalid. No plan was saved and nothing was built.');
@@ -148,6 +149,7 @@ export function planFromStoryboardCode(code: string, meta: { sourcePrompt: strin
   const props = parsed.root.props as Record<string, unknown>;
   const shots = Array.isArray(props.shots) ? props.shots : [];
   if (!shots.length || shots.some((shot) => !isElementNode(shot))) throw new Error('The plan draft had no complete beats. No plan was saved and nothing was built.');
+  if (shots.length > 128) throw new Error('The plan draft had more than 128 beats. No plan was saved and nothing was built.');
   // Truncate every field to the persisted plan schema's limits AT DRAFT
   // TIME. Model prose routinely exceeds them (a 600-char promise), and an
   // over-limit field makes the whole project record fail its strict parse
@@ -159,11 +161,12 @@ export function planFromStoryboardCode(code: string, meta: { sourcePrompt: strin
     const headline = String(p.headline ?? '').trim();
     const moves = String(p.whatMovesAndCamera ?? '').trim();
     const voice = sanitizeNarrationLine(String(p.voiceoverLine ?? ''));
-    const estimated = Number.isFinite(p.estimatedVoSec) ? p.estimatedVoSec : voice ? Number((voice.split(/\s+/).length / 2.3).toFixed(2)) : undefined;
-    const minimum = voice && meta.skill ? pacingForNarration(voice) : 1;
-    const rawDuration = typeof p.durationSec === 'number' ? p.durationSec : 4;
+    const estimated = Number.isFinite(p.estimatedVoSec) ? p.estimatedVoSec : voice ? Number((voice.split(/\s+/).length / 2.4).toFixed(2)) : undefined;
+    const minimum = voice ? pacingForNarration(voice) : 1;
+    const rawDuration = voice && meta.source !== 'owner-paste' ? pacingForNarration(voice) : typeof p.durationSec === 'number' ? p.durationSec : voice ? pacingForNarration(voice) : 4;
     return {
-      n: typeof p.shotNumber === 'number' ? Math.min(128, Math.max(1, Math.round(p.shotNumber))) : index + 1,
+      // The ordered shots list is authoritative. Model-supplied shotNumber can repeat or skip beats.
+      n: index + 1,
       role: p.role ?? 'premise',
       title: clip(headline, 160) || `Beat ${index + 1}`,
       idea: clip(moves || headline, 600),
@@ -181,8 +184,9 @@ export function planFromStoryboardCode(code: string, meta: { sourcePrompt: strin
       durationSec: Math.min(30, Math.max(minimum, rawDuration)),
       status: 'pending' as const,
     };
-  }).sort((a, b) => a.n - b.n);
-  const enforced = meta.skill ? enforceSkillPlanContract(beats, meta.skill, meta.sourcePrompt) : beats;
+  });
+  const threeDMode = meta.threeDMode ?? (['auto', '2d-only', '3d-featured'].includes(String(props.threeDMode)) ? props.threeDMode as ThreeDMode : undefined);
+  const enforced = meta.skill ? enforceSkillPlanContract(beats, meta.skill, meta.sourcePrompt, threeDMode, meta.dimensionProfile) : beats.map((beat) => { const heroMedium = mediumForSubject(beat, meta.dimensionProfile, threeDMode); return heroMedium === beat.heroMedium ? beat : { ...beat, heroMedium }; });
   const totalSeconds = typeof props.totalSeconds === 'number' && !meta.skill ? props.totalSeconds : enforced.reduce((sum, beat) => sum + beat.durationSec, 0);
   const now = Date.now();
   return {
@@ -191,6 +195,7 @@ export function planFromStoryboardCode(code: string, meta: { sourcePrompt: strin
     promise: clip(String((props as { promise?: unknown }).promise ?? '').trim(), 400),
     audience: '',
     soundPlan: clip(String((props as { soundPlan?: unknown }).soundPlan ?? '').trim(), 400),
+    ...(threeDMode ? { threeDMode } : {}),
     totalSeconds,
     sourcePrompt: meta.sourcePrompt.slice(0, 2000),
     source: meta.source,
@@ -212,6 +217,31 @@ export function buildPlanStructureInstruction(ownerPlanText: string): string {
 
 export function nextPendingBeat(plan: ImplementationPlan): ImplementationPlanBeat | undefined {
   return plan.beats.find((beat) => beat.status === 'pending');
+}
+
+/** Resolve a failure independently of the currently previewed document beat. */
+export function resolveBuildRetryTarget(plan: ImplementationPlan | null | undefined, opts?: { requestedBeatN?: number | null; failedBeatNumber?: number | null; needsChangeBeatId?: string | null; lastStopReason?: string | null }): ImplementationPlanBeat | undefined {
+  if (!plan) return undefined;
+  const failed = opts?.failedBeatNumber ?? plan.failedBeatNumber ?? (opts?.lastStopReason ? Number(/\bbeat\s+(\d+)\b/i.exec(opts.lastStopReason)?.[1]) || undefined : undefined);
+  const needsId = opts?.needsChangeBeatId ?? plan.needsChangeBeatId;
+  if (opts?.requestedBeatN != null) return plan.beats.find((beat) => beat.n === opts.requestedBeatN);
+  if (failed != null) { const beat = plan.beats.find((item) => item.n === failed); if (beat) return beat; }
+  if (needsId) { const beat = plan.beats.find((item) => item.beatId === needsId || item.status === 'needs-change' && item.n === Number(/beat[-_ ]?(\d+)$/i.exec(needsId)?.[1])); if (beat) return beat; }
+  return plan.beats.find((beat) => beat.status === 'needs-change') ?? plan.beats.find((beat) => beat.status === 'building') ?? plan.beats.find((beat) => beat.status === 'pending');
+}
+
+/** Ordinary retries preserve prior artwork; only an owner-flagged re-handover requests a replacement. */
+export function planBeatReplacementRequested(plan: ImplementationPlan, n: number, beatId?: string): boolean {
+  const beat = plan.beats.find((item) => item.n === n);
+  if (beat?.status === 'needs-change') return true;
+  if (beatId && plan.needsChangeBeatId === beatId) return true;
+  const snapshot = plan.handoverSnapshot?.beats?.find((item) => item.n === n);
+  return snapshot?.status === 'needs-change';
+}
+
+/** A retry preserves a committed beat link; explicit replacement is still possible, never an append. */
+export function preparePlanBeatRetry(plan: ImplementationPlan, n: number): ImplementationPlan {
+  return { ...plan, failedBeatNumber: undefined, needsChangeBeatId: undefined, beats: plan.beats.map((beat) => beat.n === n ? { ...beat, status: 'pending' as const } : beat), updatedAt: Date.now() };
 }
 
 /**
@@ -249,12 +279,10 @@ export function advanceAfterHandover(plan: ImplementationPlan): ImplementationPl
   return { ...plan, status: 'building', updatedAt: Date.now(), beats: plan.beats.map((beat) => (beat.n === next.n ? { ...beat, status: 'building' as const } : beat)) };
 }
 
-/**
- * Flag one beat for revision: it returns to 'needs-change' and its doc link
- * is cleared so the next build re-creates it. All other beats are untouched.
- */
+/** Flag one beat for revision without losing the committed document link. */
 export function markBeatNeedsChange(plan: ImplementationPlan, beatN: number): ImplementationPlan {
-  return { ...plan, updatedAt: Date.now(), beats: plan.beats.map((beat) => (beat.n === beatN ? { ...beat, status: 'needs-change' as const, beatId: undefined } : beat)) };
+  const target = plan.beats.find((beat) => beat.n === beatN);
+  return { ...plan, ...(target?.beatId ? { needsChangeBeatId: target.beatId } : {}), updatedAt: Date.now(), beats: plan.beats.map((beat) => (beat.n === beatN ? { ...beat, status: 'needs-change' as const } : beat)) };
 }
 
 /** Context captured at handover: everything the Build driver needs, frozen. */
@@ -263,6 +291,8 @@ export interface HandoverContext {
   brand?: unknown;
   skillId?: string;
   palette?: unknown;
+  audio?: unknown;
+  threeDMode?: ThreeDMode;
 }
 
 /**
@@ -282,6 +312,8 @@ export function handOverPlan(plan: ImplementationPlan, ctx: HandoverContext): Im
       ...(ctx.brief !== undefined ? { brief: ctx.brief } : {}),
       ...(ctx.brand !== undefined ? { brand: ctx.brand } : {}),
       ...(ctx.skillId ? { skillId: ctx.skillId } : {}),
+      ...(ctx.threeDMode ?? plan.threeDMode ? { threeDMode: ctx.threeDMode ?? plan.threeDMode } : {}),
+      ...(ctx.audio !== undefined ? { audio: ctx.audio } : {}),
       ...(ctx.palette !== undefined ? { palette: ctx.palette } : {}),
       beats: plan.beats.map((beat) => ({ ...beat }) as Record<string, unknown>),
       ...(referenceShots.length ? { referenceShots } : {}),
@@ -371,7 +403,7 @@ export type AdvanceOutcome = 'continue' | 'complete';
 export function advancePlanAfterCommit(plan: ImplementationPlan, n: number, beatId: string | undefined): { plan: ImplementationPlan; outcome: AdvanceOutcome } {
   const beats = plan.beats.map((beat) => (beat.n === n ? { ...beat, status: 'done' as const, ...(beatId ? { beatId } : {}) } : beat));
   const complete = beats.every((beat) => beat.status === 'done');
-  const next: ImplementationPlan = { ...plan, beats, status: complete ? 'complete' : 'building', updatedAt: Date.now() };
+  const next: ImplementationPlan = { ...plan, beats, status: complete ? 'complete' : 'building', ...(plan.failedBeatNumber === n ? { failedBeatNumber: undefined } : {}), ...(plan.needsChangeBeatId && (plan.needsChangeBeatId === beatId || plan.beats.find((beat) => beat.n === n)?.beatId === plan.needsChangeBeatId) ? { needsChangeBeatId: undefined } : {}), updatedAt: Date.now() };
   return { plan: next, outcome: complete ? 'complete' : 'continue' };
 }
 
@@ -410,6 +442,7 @@ export function reconcilePlanWithDoc(plan: ImplementationPlan, doc: MotionDoc, c
     const docBeat = (beat.beatId ? doc.beats.find((candidate) => candidate.id === beat.beatId) : undefined) ?? doc.beats[beat.n - 1];
     if (!docBeat || docBeat.layers.length === 0) return beat;
     if (beat.status === 'pending' && !(changedLayerIds && docBeat.layers.some((layer) => changedLayerIds.has(layer.id)))) return beat;
+    if (beat.status === 'building' && docBeat.layers.length && (plan.failedBeatNumber === beat.n || plan.needsChangeBeatId === docBeat.id)) return beat;
     changed += 1;
     return { ...beat, status: 'done' as const, beatId: docBeat.id };
   });
@@ -459,6 +492,8 @@ function planBeatContentChanged(old: ImplementationPlanBeat, revised: Implementa
 }
 
 export function applyRevisionPreservingProgress(oldPlan: ImplementationPlan, revised: ImplementationPlan, scopedBeatN?: number | null): { plan: ImplementationPlan; revertedCount: number; countChanged: boolean } {
+  oldPlan = normalizeImplementationPlanBeatNumbers(oldPlan);
+  revised = normalizeImplementationPlanBeatNumbers(revised);
   const oldByN = new Map(oldPlan.beats.map((beat) => [beat.n, beat]));
 
   // Scoped mode: revert any beat other than scopedBeatN that the model changed.
@@ -481,7 +516,7 @@ export function applyRevisionPreservingProgress(oldPlan: ImplementationPlan, rev
           return { ...beat, status: old.status === 'building' ? ('pending' as const) : ('done' as const), beatId: old.beatId };
         }
         if (planBeatContentChanged(old, beat)) {
-          return { ...beat, status: 'needs-change' as const, beatId: undefined };
+          return { ...beat, status: 'needs-change' as const, beatId: old.beatId };
         }
         return beat;
       }
@@ -506,7 +541,7 @@ export function applyRevisionPreservingProgress(oldPlan: ImplementationPlan, rev
       return { ...beat, status: old.status === 'building' ? ('pending' as const) : ('done' as const), beatId: old.beatId };
     }
     if (old && (old.title !== beat.title || old.idea !== beat.idea || old.voiceoverLine !== beat.voiceoverLine || old.visualDirection !== beat.visualDirection)) {
-      return { ...beat, status: 'needs-change' as const, beatId: undefined };
+      return { ...beat, status: 'needs-change' as const, beatId: old.beatId };
     }
     return beat;
   });

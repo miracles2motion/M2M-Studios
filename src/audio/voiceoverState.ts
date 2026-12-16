@@ -13,20 +13,27 @@ export function voiceoverClipSignature(doc: MotionDoc, beat: MotionDoc['beats'][
   });
 }
 
-export function voiceoverNeedsSynthesis(doc: MotionDoc | undefined): boolean {
-  if (!doc?.audio.voiceoverEnabled || doc.audio.ttsEngine === 'browserSystem') return false;
-  return doc.beats.some((beat) => {
+export function remainingVoiceoverBeatIds(doc: MotionDoc | undefined): string[] {
+  if (!doc?.audio.voiceoverEnabled || doc.audio.ttsEngine === 'browserSystem') return [];
+  return doc.beats.filter((beat) => {
     const line = sanitizeNarrationLine(beat.voiceoverLine);
     if (!line) return false;
     if (!beat.voiceoverAudioDataUrl) return true;
     // An uploaded/custom clip has no generated signature: never replace it.
-    return Boolean(beat.voiceoverClipSig && beat.voiceoverClipSig !== voiceoverClipSignature(doc, beat));
-  });
+    return Boolean(beat.voiceoverClipSig && (beat.voiceoverClipSig !== voiceoverClipSignature(doc, beat) || !(beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2)));
+  }).map((beat) => beat.id);
 }
 
-/** Extend a narrated beat without leaving keyframes/holds frozen halfway through speech. */
+export function voiceoverNeedsSynthesis(doc: MotionDoc | undefined): boolean { return remainingVoiceoverBeatIds(doc).length > 0; }
+
+/** Exact post-synthesis pacing: speech plus 0.55s, rounded up to 0.1s, within the 2.8–30s beat schema. */
+export function synthesizedBeatDuration(voDurationSec: number): number {
+  return Math.max(2.8, Math.min(30, Math.ceil((voDurationSec + 0.55) * 10) / 10));
+}
+
+/** Resize narrated timing without leaving keyframes/holds frozen halfway through speech. */
 export function scaleBeatTiming(beat: BeatNode, durationSec: number): BeatNode {
-  if (!Number.isFinite(durationSec) || durationSec <= beat.durationSec + 0.01 || beat.locked) return beat;
+  if (!Number.isFinite(durationSec) || Math.abs(durationSec - beat.durationSec) <= 0.01 || beat.locked) return beat;
   const old = beat.durationSec;
   const next = Math.min(30, durationSec);
   const ratio = next / old;
@@ -34,7 +41,7 @@ export function scaleBeatTiming(beat: BeatNode, durationSec: number): BeatNode {
   return {
     ...beat,
     durationSec: Number(next.toFixed(3)),
-    visualDurationSec: beat.visualDurationSec ?? old,
+    visualDurationSec: beat.visualDurationSec ?? (next > old ? old : undefined),
     layers: beat.layers.map((layer) => ({
       ...layer,
       ...(layer.inSec !== undefined && layer.delayBeats === undefined ? { inSec: scale(layer.inSec, 30) } : {}),
@@ -55,10 +62,15 @@ export function mergeAutoVoiceoverClips(current: MotionDoc, generated: MotionDoc
     const next = nextById.get(beat.id);
     if (!next?.voiceoverAudioDataUrl || next.voiceoverAudioDataUrl === beat.voiceoverAudioDataUrl || sanitizeNarrationLine(beat.voiceoverLine) !== sanitizeNarrationLine(next.voiceoverLine)) return beat;
     if (next.voiceoverClipSig !== voiceoverClipSignature(current, beat)) return beat;
+    if (beat.voiceoverAudioDataUrl && !beat.voiceoverClipSig) return beat;
     const fixed = Boolean(current.constraints || current.audio.voiceAutoSyncEnabled === false || beat.locked);
     if (fixed && (next.voiceoverDurationSec ?? 0) + 0.1 > beat.durationSec) { overflowedIndices.push(index + 1); return beat; }
     appliedCount++;
-    const timed = current.audio.voiceAutoSyncEnabled !== false && !current.constraints && !beat.locked && next.durationSec > beat.durationSec ? scaleBeatTiming(beat, next.durationSec) : beat;
+    const voSec = next.voiceoverDurationSec ?? 0;
+    const target = current.audio.voiceAutoSyncEnabled !== false && !current.constraints && !beat.locked && voSec > 0.2 ? synthesizedBeatDuration(voSec) : next.durationSec;
+    const staleVisual = typeof beat.visualDurationSec === 'number' && voSec > 0.2 && beat.visualDurationSec > voSec + 1.2 && !beat.visualDurationLocked;
+    const baseline = staleVisual ? { ...beat, visualDurationSec: undefined } : beat;
+    const timed = current.audio.voiceAutoSyncEnabled !== false && !current.constraints && !beat.locked ? scaleBeatTiming(baseline, beat.visualDurationLocked ? Math.max(beat.visualDurationSec ?? beat.durationSec, target) : target) : baseline;
     return { ...timed, voiceoverAudioDataUrl: next.voiceoverAudioDataUrl, voiceoverDurationSec: next.voiceoverDurationSec, voiceoverClipSig: next.voiceoverClipSig };
   });
   return { doc: appliedCount ? { ...current, beats } : current, appliedCount, overflowedIndices };

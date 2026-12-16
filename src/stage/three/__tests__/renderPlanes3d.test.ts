@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, model3dRenderPlane } from '../renderPlanes3d';
+import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, model3dHasRenderableSource, model3dRenderPlane } from '../renderPlanes3d';
 import { stageLayerSchema } from '../../../types/motionDoc';
 
 describe('interleaved 3D render planes', () => {
@@ -12,6 +12,11 @@ describe('interleaved 3D render planes', () => {
     expect(layerIn3dPass({ z: 1 }, 'above2d', 0)).toBe(true);
     expect(layerIn3dPass({ z: 1 }, 'behind2d', 0)).toBe(false);
     expect(layerIn3dPass({ z: 1 }, 'all', 0)).toBe(true);
+  });
+
+  it('recognizes explicit Thing instances and does not treat missing GLBs as renderable', () => {
+    expect(model3dHasRenderableSource({ assembly3d: 'CustomGlb', glbDataUrl: undefined })).toBe(false);
+    expect(model3dHasRenderableSource({ assembly3d: undefined, glbDataUrl: undefined, thingInstance: { thingId: 'thing-1' } })).toBe(true);
   });
 
   it('uses beat overrides, ignores non-model kinds and places the 3D split between adjacent 2D z values', () => {

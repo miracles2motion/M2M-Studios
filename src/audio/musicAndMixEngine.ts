@@ -273,7 +273,7 @@ export function renderMasterMixBuffer(
     doc.beats.reduce((sum, b) => sum + b.durationSec, 0)
   );
 
-  const breathPause = doc.audio.voiceBreathPause ?? 1.0;
+  const breathPause = doc.audio.voiceBreathPause ?? 0.45;
   const totalBeats = doc.beats.length;
 
   // Auto-sync mode extends to protect decoded speech; manual timing clips every decoded line at its beat boundary.
@@ -286,7 +286,7 @@ export function renderMasterMixBuffer(
         const cadence = computeBeatVoiceCadence(beat, bIdx, totalBeats, breathPause);
         const tailPad = bIdx === totalBeats - 1 ? Math.max(0.85, cadence.breathAfterSec * 0.5) : 0.25;
         const clipEndSec = cursor + cadence.leadInSec + clip.length / sampleRate + tailPad;
-        if (clipEndSec > requiredVoEndSec) {
+        if (beat.durationSec < clip.length / sampleRate + 0.35 && clipEndSec > requiredVoEndSec) {
           requiredVoEndSec = clipEndSec;
         }
       }

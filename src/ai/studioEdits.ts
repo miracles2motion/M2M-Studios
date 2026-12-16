@@ -19,6 +19,8 @@ import { applySkillBeatDefaults, getSkillById } from '../marketplace/tasteSkills
 import { expandVectorMacro } from '../vector/proceduralMacros';
 import { applySkillBeatPolarity, expandSkillPlate } from '../marketplace/skillPlates';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import { compileNativeSvgLayer, staleSvgContourIds } from '../vector/nativeSvgCompiler';
+import { effectiveDimensionProfile, inheritSkill3dDna, recipeUses3d, threeDForbidden } from './subject3d';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch as T;
@@ -184,6 +186,30 @@ export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, co
   const layer: Record<string, any> = expandVectorMacro(value);
   const noteClamp = (key: string, value: number, min: number, max: number) => { const next = clampNumber(value, min, max); if (next !== value) notes?.push(`layer.${key}: ${value} was clamped to ${next} (allowed ${min}..${max}).`); return next; };
   const effectiveKind = layer.kind ?? context?.layer?.kind;
+  if (typeof layer.left === 'number' && Number.isFinite(layer.left) && layer.x === undefined) { layer.x = layer.left + (typeof layer.widthPct === 'number' ? layer.widthPct : context?.layer?.widthPct ?? 50) / 2; notes?.push('layer.left was converted to center x = left + widthPct/2.'); }
+  delete layer.left;
+  if (layer.kind === 'svg' || layer.svg !== undefined && !layer.vectorPathData) throw new Error('Raw SVG must be expanded at the beat/layer boundary.');
+  if (layer.svg !== undefined) { delete layer.svg; notes?.push('layer.svg was ignored beside canonical vectorPathData.'); }
+  if (effectiveKind === 'shape' && !layer.shapeKind && !layer.componentRef) {
+    const style = isPlainObject(layer.boxStyle) ? layer.boxStyle : undefined;
+    if (style) {
+      layer.kind = 'vector'; layer.vectorPrimitive ??= 'roundedRectangle';
+      if (style.fill && !layer.vectorFill) layer.vectorFill = { kind: 'solid', color: style.fill };
+      if (style.borderColor && !layer.vectorStroke) layer.vectorStroke = { kind: 'solid', color: style.borderColor };
+      if (typeof style.borderWidthPx === 'number' && layer.vectorStrokeWidth === undefined) layer.vectorStrokeWidth = style.borderWidthPx;
+      if (typeof style.radiusPx === 'number' && layer.vectorCornerRadius === undefined) layer.vectorCornerRadius = clampNumber(style.radiusPx, 0, 35);
+      notes?.push('shape.boxStyle was auto-healed into a rounded vector with canonical fill/stroke/radius.');
+    } else if (!layer.vectorPrimitive && !layer.vectorPathData) {
+      const thin = /line|rule|divider|meridian|hairline|bar|underline/i.test(`${layer.id ?? ''} ${layer.name ?? ''}`);
+      if (thin) { layer.kind = 'vector'; layer.vectorPrimitive = 'line'; layer.heightScale ??= 0.1; }
+      else { layer.shapeKind = 'highlightBlock'; layer.heightScale ??= 0.1; }
+      notes?.push('shape without shapeKind was auto-healed into thin native geometry.');
+    }
+  }
+  if ((layer.kind ?? effectiveKind) === 'vector' && !layer.vectorPrimitive && !layer.vectorMacro && !layer.vectorSymbolId && !layer.vectorSymbolSourceId && (!context?.layer || layer.vectorPrimitive !== undefined || layer.vectorPathData !== undefined || layer.vectorMacro !== undefined || layer.vectorSymbolId !== undefined || layer.vectorSymbolSourceId !== undefined)) {
+    if (typeof layer.vectorPathData === 'string' && layer.vectorPathData.trim()) layer.vectorPrimitive = 'path';
+    else { layer.vectorPrimitive = /line|rule|divider|meridian|hairline|bar|underline/i.test(`${layer.id ?? ''} ${layer.name ?? ''}`) ? 'line' : 'roundedRectangle'; notes?.push(`Empty vector was auto-healed to ${layer.vectorPrimitive}.`); }
+  }
   if (effectiveKind === 'vector' && (layer.vectorPrimitive === 'roundedRectangle' || layer.vectorPrimitive === 'roundedrectangle') && (layer.vectorCornerRadius === undefined || layer.vectorCornerRadius === 0)) {
     const radius = layer.mediaCornerRadius ?? layer.cornerRadiusPx;
     if (typeof radius === 'number' && Number.isFinite(radius)) { layer.vectorCornerRadius = noteClamp('vectorCornerRadius', radius, 0, 35); notes?.push('layer.mediaCornerRadius/cornerRadiusPx was mapped to vectorCornerRadius on a roundedRectangle vector.'); }
@@ -248,6 +274,7 @@ export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, co
   if (Array.isArray(layer.parts3d)) {
     layer.parts3d = layer.parts3d.map((rawPart: unknown, idx: number) => normalizeGroup3dPartDialect(rawPart, idx));
   }
+  if (effectiveKind === 'model3d' && layer.assembly3d === 'Group3D' && (!Array.isArray(layer.parts3d) || !layer.parts3d.length) && !layer.thingInstance && !(layer.parts3d === undefined && Array.isArray((context?.layer as Record<string, unknown> | undefined)?.parts3d) && ((context?.layer as Record<string, unknown> | undefined)?.parts3d as unknown[]).length > 0)) throw new Error('Group3D requires non-empty parts3d (or a valid thingInstance); do not emit a bare Group3D.');
   // Models wrap text colors as objects: customColor: {"color":"#hex"} or {"colorTone":"custom","color":"#hex"}.
   if (isPlainObject(layer.customColor) && typeof layer.customColor.colorTone === 'string' && ['primary', 'secondary', 'accent', 'custom'].includes(layer.customColor.colorTone) && layer.colorTone === undefined) layer.colorTone = layer.customColor.colorTone;
   if (layer.customColor !== undefined && typeof layer.customColor !== 'string' && layer.colorTone === undefined && unwrapColorString(layer.customColor) !== undefined) layer.colorTone = 'custom';
@@ -389,6 +416,13 @@ function canonicalMoveForDialect(move: string): string | undefined {
 function normalizeCameraDialect(value: unknown): unknown {
   if (!isPlainObject(value)) return value;
   const camera: Record<string, any> = { ...value };
+  if (Array.isArray(camera.camera2dPath)) camera.camera2dPath = camera.camera2dPath.map((raw: unknown, index: number, all: unknown[]) => {
+    if (!isPlainObject(raw)) return raw;
+    const at = raw.atPct ?? raw.t;
+    const stop = { ...raw, atPct: typeof at === 'number' && Number.isFinite(at) ? clampNumber(at > 1 && at <= 100 ? at / 100 : at, 0, 1) : all.length > 1 ? index / (all.length - 1) : 0 };
+    if ('t' in stop) delete stop.t;
+    return stop;
+  });
   const intensity = typeof camera.intensity === 'number' && Number.isFinite(camera.intensity) ? camera.intensity : undefined;
   if (typeof camera.move === 'string' && CANONICAL_CAMERA_MOVES.includes(camera.move)) {
     if (typeof camera.moveAmount !== 'number' && intensity !== undefined) camera.moveAmount = clampNumber(intensity, 0, 1);
@@ -469,6 +503,7 @@ export function normalizeProjectPatchDialect(value: unknown, notes?: string[]): 
     if (ground) { bg.family = ground[0]; if (typeof bg.preset !== 'string' || MOOD_GROUND_HEAL[bg.preset]) bg.preset = ground[1]; if (typeof bg.stageMood !== 'string') bg.stageMood = fam; notes?.push(`background.family "${fam}" is a stage mood, not a ground family — mapped to ${ground[0]}/${ground[1]}.`); }
     return bg;
   };
+  if (typeof patch.background === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(patch.background.trim())) { patch.background = { family: 'solid', preset: 'solidColor', customBgColor: patch.background.trim() }; notes?.push(`Auto-healed: project.background ${patch.background.customBgColor} was coerced to a solid ground.`); }
   if (isPlainObject(patch.background)) patch.background = healBg({ ...(normalizeSolidGroundInput(patch.background) as Record<string, any>) });
   if (isPlainObject(patch.beatBackground)) patch.beatBackground = healBg({ ...patch.beatBackground });
   if (isPlainObject(patch.audio) && typeof patch.audio.musicBed === 'string') {
@@ -525,12 +560,22 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
   let doc: MotionDoc = structuredClone(base);
   const parsedLibrary = assetLibrary ? parseAssetLibrary(assetLibrary) : null;
   let usedLibraryGlb = false;
-  const expandBeat = (raw: Record<string, unknown>, activeSkill?: TasteSkillSpec): Record<string, unknown> => {
+  const expandBeat = (raw: Record<string, unknown>, activeSkill?: TasteSkillSpec, svgReplacements?: Map<string, Set<string>>): Record<string, unknown> => {
     const skill = activeSkill ?? (doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined);
+    if (Array.isArray(raw.layers)) raw = { ...raw, layers: raw.layers.flatMap((entry, index) => {
+      if (!isPlainObject(entry) || typeof entry.svg !== 'string' || entry.kind !== 'svg' && entry.vectorPathData) return [entry];
+      const prior = typeof entry.id === 'string' ? doc.beats.find((beat) => beat.id === raw.id)?.layers.find((layer) => layer.id === entry.id) : undefined;
+      const compiled = compileNativeSvgLayer({ ...(prior && (raw.replaceLayers !== true || prior.locked) ? canonicalLayer(prior) : {}), ...entry, id: entry.id ?? `${String(raw.id ?? 'beat')}-svg-${index + 1}` }, notes);
+      if (prior) svgReplacements?.set(prior.id, new Set(compiled.map((item) => String(item.id))));
+      return compiled;
+    }) };
     const expanded = expandSkillPlate(raw, skill, doc.format.aspectRatio);
-    if (skill && Array.isArray(expanded.layers)) expanded.layers = expanded.layers.map((entry) => {
-      if (!isPlainObject(entry) || entry.componentRef) return entry;
-      const next = { ...entry };
+    if (Array.isArray(expanded.layers)) expanded.layers = expanded.layers.map((entry) => {
+      if (!isPlainObject(entry)) return entry;
+      if (entry.componentRef && skill?.components.some((recipe) => recipe.id === entry.componentRef && recipeUses3d(recipe)) && threeDForbidden(effectiveDimensionProfile(doc, skill), doc.threeDMode)) throw new Error('3D is forbidden for this film (2d profile or 2d-only mode). Use editable vectors or 2.5D UI.');
+      if (entry.kind === 'model3d' && threeDForbidden(effectiveDimensionProfile(doc, skill), doc.threeDMode)) throw new Error('3D is forbidden for this film (2d profile or 2d-only mode). Use editable vectors or 2.5D UI.');
+      if (!skill || entry.componentRef) return entry;
+      const next = inheritSkill3dDna(entry, skill);
       const entrance = skill.beatDefaults?.childEntrance ?? skill.motionSignature.entrance;
       if (next.entrance === undefined && layerEntranceSchema.options.includes(entrance as never)) next.entrance = entrance;
       if (typeof skill.radiusPx === 'number' && next.vectorPrimitive === 'roundedRectangle' && next.vectorCornerRadius === undefined && next.mediaCornerRadius === undefined && next.cornerRadiusPx === undefined) next.vectorCornerRadius = Math.max(0, Math.min(35, skill.radiusPx));
@@ -604,6 +649,37 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     if (globalLayer) return { layer: globalLayer, globalLayer, isGlobal: true };
     throw new Error(`Layer ${id} does not exist.`);
   };
+  const applyCompiledSvg = (target: ReturnType<typeof findLayer>, raw: Record<string, unknown>, patch: boolean): void => {
+    const { beat, layer, globalLayer, isGlobal } = target;
+    const input = patch ? { ...canonicalLayer(layer), ...raw, id: layer.id, kind: 'svg' } : { ...raw, id: layer.id, kind: 'svg' };
+    const compiled = compileNativeSvgLayer(input, notes).map((entry) => decodeCanonicalLayer(entry, base, beat, notes));
+    const occupied = new Set([...doc.beats.flatMap((item) => item.layers), ...(doc.globalLayers ?? [])].map((item) => item.id));
+    occupied.delete(layer.id);
+    const first = compiled[0];
+    if (layer.locked && raw.locked !== false) throw new Error(`Layer ${layer.id} is locked. Unlock it before replacing its geometry.`);
+    if (raw.groupId === undefined || raw.groupId === '') { const groupId = layer.groupId ?? (compiled.length > 1 ? `${layer.id}-svg` : first.groupId); compiled.forEach((entry) => { entry.groupId = groupId; }); }
+    const replace = (items: StageLayer[], global = false): StageLayer[] => {
+      const newIds = new Set(compiled.map((item) => item.id));
+      const stale = staleSvgContourIds(layer.id, layer.groupId, items, newIds);
+      if (stale.some((item) => item.locked)) throw new Error('A grouped SVG contour is locked. Unlock it before replacing its geometry.');
+      const staleIds = new Set(stale.map((item) => item.id));
+      const out = items.filter((item) => !staleIds.has(item.id)); const position = out.findIndex((item) => item.id === layer.id);
+      if (position < 0) return out;
+      const firstItem = global ? toGlobalLayer(first, raw, globalLayer) : first;
+      out[position] = firstItem;
+      for (const [index, child] of compiled.slice(1).entries()) {
+        let id = child.id; let suffix = 2;
+        while (occupied.has(id) && !out.some((item) => item.id === id && item.groupId === first.groupId)) id = `${child.id.slice(0, 110)}-${suffix++}`;
+        const existing = out.findIndex((item) => item.id === id);
+        const item = { ...child, id };
+        if (existing >= 0) { if (out[existing].locked) throw new Error(`Layer ${id} is locked. Unlock it before replacing its geometry.`); out[existing] = global ? toGlobalLayer(item, raw, globalLayer) : item; }
+        else { out.splice(position + 1 + index, 0, global ? toGlobalLayer(item, raw, globalLayer) : item); occupied.add(id); }
+      }
+      return out;
+    };
+    if (isGlobal) doc.globalLayers = replace(doc.globalLayers ?? [], true) as typeof doc.globalLayers;
+    else if (beat) beat.layers = replace(beat.layers);
+  };
   for (const rawOperation of operations) {
     const { operation, targetIds } = rawOperation;
     let options = rawOperation.options as Record<string, any>;
@@ -631,8 +707,10 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       const resolved = resolvePatchArgument(options);
       if (!isPlainObject(resolved)) throw new Error('Supply a property patch object.');
       if (Object.hasOwn(resolved, 'id')) notes?.push('beat: "id" is not a property and was ignored. To avoid this, leave it out.');
-      const expanded = expandBeat({ ...resolved, id: targetIds[0] });
-      const { layers: inlineLayers, id: _id, ...beatFields } = expanded;
+      const svgReplacements = new Map<string, Set<string>>();
+      const expanded = expandBeat({ ...resolved, id: targetIds[0] }, undefined, svgReplacements);
+      const { layers: inlineLayers, id: _id, replaceLayers: inlineReplace, ...beatFields } = expanded;
+      const replaceLayers = options.replaceLayers === true || resolved.replaceLayers === true || inlineReplace === true;
       const upsertLayers = Array.isArray(inlineLayers) ? inlineLayers : resolved !== options && Array.isArray(options.layers) ? options.layers : undefined;
       const existingBeat = doc.beats.find((item) => item.id === targetIds[0]);
       const skill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
@@ -641,23 +719,39 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         const beat = doc.beats.find((item) => item.id === id); if (!beat) throw new Error(`Beat ${id} does not exist. Use createBeat to add it.`);
         if (skill && !beat.layers.length) Object.assign(beat, applySkillBeatDefaults(beat, skill, true));
         Object.assign(beat, mergeProperties(beat, patch));
+        if (replaceLayers && !Array.isArray(upsertLayers)) throw new Error('replaceLayers requires a complete layers array.');
+        if (replaceLayers && beat.layers.length && Array.isArray(upsertLayers) && upsertLayers.length === 0) throw new Error('A retry replacement must include complete artwork; an empty layer array would destroy the saved beat.');
+        if (!replaceLayers) for (const [rootId, ids] of svgReplacements) {
+          const prior = beat.layers.find((item) => item.id === rootId); if (!prior) continue;
+          const stale = staleSvgContourIds(rootId, prior.groupId, beat.layers, ids);
+          if (stale.some((item) => item.locked)) throw new Error('A grouped SVG contour is locked. Unlock it before replacing its geometry.');
+          const removed = new Set(stale.map((item) => item.id)); beat.layers = beat.layers.filter((item) => !removed.has(item.id));
+        }
+        const replacement: StageLayer[] = [];
+        if (replaceLayers && Array.isArray(upsertLayers)) {
+          const ids = new Set(upsertLayers.filter(isPlainObject).map((item) => item.id));
+          const locked = beat.layers.filter((layer) => layer.locked && !ids.has(layer.id));
+          if (locked.length) throw new Error(`replaceLayers cannot remove locked layer(s): ${locked.map((layer) => layer.id).join(', ')}.`);
+        }
         // Models commonly attach a beat's full layer list to patchBeat; upsert those layers by persistent ID.
         if (upsertLayers) for (const rawLayer of upsertLayers) {
           let layer: StageLayer;
           try {
             const prior = isPlainObject(rawLayer) && typeof rawLayer.id === 'string' ? beat.layers.find((item) => item.id === rawLayer.id) : undefined;
-            layer = decodeCanonicalLayer(prior && isPlainObject(rawLayer) ? { ...canonicalLayer(prior), ...rawLayer } : rawLayer, base, beat, notes);
+            layer = decodeCanonicalLayer(prior && (!replaceLayers || prior.locked) && isPlainObject(rawLayer) ? { ...canonicalLayer(prior), ...rawLayer } : rawLayer, base, beat, notes);
           } catch (err) {
             // H7 per-layer salvage: one unfixable layer must not reject the whole beat.
             // Strictness kept for enums/structure (decode already healed near-miss numerics);
             // the drop is disclosed in notes so nothing vanishes silently.
             const lid = isPlainObject(rawLayer) && typeof rawLayer.id === 'string' ? rawLayer.id : '(unknown id)';
+            if (replaceLayers) throw new Error(`Replacement layer "${lid}" is invalid: ${err instanceof Error ? err.message : 'invalid layer'}. The previous beat was kept.`);
             notes?.push(`Dropped invalid layer "${lid}" in beat ${beat.id} (${err instanceof Error ? err.message : 'invalid layer'}). The rest of the beat was kept — re-send this layer corrected if it is still wanted.`);
             continue;
           }
-          const index = beat.layers.findIndex((item) => item.id === layer.id);
-          if (index >= 0) beat.layers[index] = layer; else beat.layers.push(layer);
+          if (replaceLayers) { const index = replacement.findIndex((item) => item.id === layer.id); if (index >= 0) replacement[index] = layer; else replacement.push(layer); }
+          else { const index = beat.layers.findIndex((item) => item.id === layer.id); if (index >= 0) beat.layers[index] = layer; else beat.layers.push(layer); }
         }
+        if (replaceLayers) beat.layers = replacement;
       }
     } else if (operation === 'createBeat') {
       const rawBeat = isPlainObject(options.beat) ? options.beat : isPlainObject(options) && typeof options.id === 'string' ? options : undefined;
@@ -707,6 +801,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       for (const id of targetIds) {
         const { beat, layer, globalLayer, isGlobal } = findLayer(id);
         const withAsset = isPlainObject(rawPatchObj) ? resolveLayerAssetFields(rawPatchObj, layer.kind, true) : rawPatchObj;
+        if (isPlainObject(withAsset) && typeof withAsset.svg === 'string' && (withAsset.kind === 'svg' || !withAsset.vectorPathData)) { applyCompiledSvg(findLayer(id), withAsset, true); continue; }
         const directDataPatch: Record<string, unknown> = {};
         if (isPlainObject(withAsset) && typeof withAsset.logoDataUrl === 'string') {
           directDataPatch.logoDataUrl = withAsset.logoDataUrl;
@@ -740,8 +835,15 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         }
       }
       if (!isPlainObject(properties)) throw new Error('Supply the new layer object as {layer: {...}}.');
+      if (properties.kind === 'model3d' && threeDForbidden(effectiveDimensionProfile(doc, doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined), doc.threeDMode)) throw new Error('3D is forbidden for this film (2d profile or 2d-only mode). Use editable vectors or 2.5D UI.');
       const hadAssetId = typeof properties.assetId === 'string' && properties.assetId.trim().length > 0;
       properties = resolveLayerAssetFields(properties);
+      if (typeof properties.svg === 'string' && (properties.kind === 'svg' || !properties.vectorPathData)) {
+        const compiled = compileNativeSvgLayer(properties, notes);
+        const output = compiled.map((entry) => decodeCanonicalLayer(entry, base, beat, notes));
+        for (const item of output) { if (doc.beats.some((itemBeat) => itemBeat.layers.some((candidate) => candidate.id === item.id)) || (doc.globalLayers ?? []).some((candidate) => candidate.id === item.id)) throw new Error(`Layer ${item.id} already exists. Use patchLayer.`); if (targetGlobal || properties.placement !== undefined) doc.globalLayers = [...(doc.globalLayers ?? []), toGlobalLayer(item, properties)]; else beat!.layers.push(item); }
+        continue;
+      }
       const layer =
         operation === 'useUploadedModel' || (hadAssetId && (properties.glbDataUrl || properties.logoDataUrl || properties.mediaUrl))
           ? parseOrDescribe('Invalid layer', () => stageLayerSchema.parse(normalizeLayerDialect(properties, aspectRatioValue(doc.format.aspectRatio), { beat }, notes)))
@@ -849,9 +951,11 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     } else if (operation === 'deleteAsset') {
       notes?.push('deleteAsset updates the project asset library.');
     } else if (operation === 'replaceLayer') {
-      const { beat, layer, globalLayer, isGlobal } = findLayer(targetIds[0]);
+      const target = findLayer(targetIds[0]); const { beat, layer, globalLayer, isGlobal } = target;
       const replacementInput = isPlainObject(options.layer) ? options.layer : options;
+      if (typeof replacementInput.svg === 'string' && !replacementInput.vectorPathData) { applyCompiledSvg(target, replacementInput, false); continue; }
       const replacementKind = typeof replacementInput.kind === 'string' ? replacementInput.kind as StageLayer['kind'] : layer.kind;
+      if (replacementKind === 'model3d' && layer.kind !== 'model3d' && threeDForbidden(effectiveDimensionProfile(doc, doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined), doc.threeDMode)) throw new Error('3D is forbidden for this film (2d profile or 2d-only mode). Use editable vectors or 2.5D UI.');
       const rawRep = resolveLayerAssetFields({ ...replacementInput, kind: replacementKind, ...(replacementInput.name === undefined ? { name: layer.name } : {}) }, replacementKind, true);
       const replacement =
         rawRep.glbDataUrl || rawRep.logoDataUrl || rawRep.mediaUrl
