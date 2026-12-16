@@ -128,7 +128,17 @@ test('editor keeps a missing model visible beside authored WebGL and leaves proj
   await expect(layerLocator(page, 'parity-procedural').locator('[data-m2m-model-placeholder]')).toHaveCount(0);
   await expect.poll(() => canvas.locator('canvas').count()).toBeGreaterThan(0);
   await expect.poll(() => canvas.locator('canvas').evaluateAll((nodes) => nodes.some((node) => (node as HTMLCanvasElement).width > 0 && (node as HTMLCanvasElement).height > 0))).toBe(true);
-  await canvas.screenshot({ path: testInfo.outputPath('editor-with-webgl.png'), timeout: 90_000 });
+  // The WebGL compositor can keep the Stage's bounding box changing between RAFs on CI.
+  // This is an artifact, not a pixel assertion: capture the current viewport clip without
+  // locator.screenshot's indefinite stability wait (the canvas readiness checks above still run).
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  const viewport = page.viewportSize()!;
+  const x = Math.max(0, Math.floor(box!.x));
+  const y = Math.max(0, Math.floor(box!.y));
+  const width = Math.min(Math.ceil(box!.width), viewport.width - x);
+  const height = Math.min(Math.ceil(box!.height), viewport.height - y);
+  await page.screenshot({ path: testInfo.outputPath('editor-with-webgl.png'), ...(width > 0 && height > 0 ? { clip: { x, y, width, height } } : {}), animations: 'disabled', timeout: 60_000 });
   await page.goto('/projects');
   await expect(page.getByText('Canvas parity fixture', { exact: true })).toBeVisible();
   const card = page.locator('.m2m-card').filter({ hasText: 'Canvas parity fixture' });
