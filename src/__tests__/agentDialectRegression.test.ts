@@ -76,9 +76,13 @@ describe('Agent dialect regression (flight-log replay)', () => {
     expect(next.beats[0].camera.moveAmount).toBeCloseTo(0.35);
     expect(next.beats[0].camera.zoom).toBe(1);
     // Canonical moves pass through untouched.
-    const canonical = applyStudioEdits(base(), [{ operation: 'patchBeat', targetIds: ['beat-1'], options: { camera: { move: 'orbitLeft', moveAmount: 0.7 } } }]);
+    const with3d = base();
+    with3d.beats[0].layers = [{ ...with3d.beats[0].layers[0], id: 'hero', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torus' } as never];
+    const canonical = applyStudioEdits(with3d, [{ operation: 'patchBeat', targetIds: ['beat-1'], options: { camera: { move: 'orbitLeft', moveAmount: 0.7 } } }]);
     expect(canonical.beats[0].camera.move).toBe('orbitLeft');
     expect(canonical.beats[0].camera.moveAmount).toBeCloseTo(0.7);
+    const empty = applyStudioEdits(base(), [{ operation: 'patchBeat', targetIds: ['beat-1'], options: { camera: { move: 'orbitLeft', moveAmount: 0.7 } } }]);
+    expect(empty.beats[0].camera.move).toBe('static');
   });
 
   it('keeps the canonical wrapped {"patch": ...} shape working', () => {

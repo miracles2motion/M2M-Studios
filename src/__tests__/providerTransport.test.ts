@@ -191,6 +191,19 @@ describe('Serverless and local proxy use the same provider transport', () => {
     expect(body).not.toHaveProperty('max_tokens'); expect(body).not.toHaveProperty('max_completion_tokens');
     expect(events(res).at(-1)).toMatchObject({ type: 'done', proxyDebug: { upstreamParams: { maxTokensField: null, maxTokensValue: null } } });
   });
+  it('maps discovered reasoning for Meta and OpenRouter, and honors explicit unsupported metadata', async () => {
+    const reply = () => sse('data: {"choices":[{"delta":{"content":"Answer"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    vi.mocked(fetch).mockResolvedValue(reply());
+    const meta = new ServerResponse(); await handleAiProxy(request('meta-ai', { model: 'muse-ember-1.1', supportsReasoning: true, reasoningEffort: 'medium' }), meta);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]!.body))).toMatchObject({ reasoning_effort: 'medium', max_tokens: 2048 });
+    expect(events(meta).at(-1)).toMatchObject({ type: 'done', proxyDebug: { upstreamParams: { reasoningEffortPresent: true } } });
+    vi.mocked(fetch).mockResolvedValue(reply());
+    const off = new ServerResponse(); await handleAiProxy(request('meta-ai', { model: 'muse-ember-1.1', supportsReasoning: false, reasoningEffort: 'medium' }), off);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]!.body))).not.toHaveProperty('reasoning_effort');
+    vi.mocked(fetch).mockResolvedValue(reply());
+    const router = new ServerResponse(); await handleAiProxy(request('openrouter', { baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/fixture-reasoner', supportsReasoning: true, reasoningEffort: 'high' }), router);
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[2][1]!.body))).toMatchObject({ reasoning: { effort: 'high' } });
+  });
   it('maps a known GPT-5-class cap to max_completion_tokens without max_tokens', async () => {
     vi.mocked(fetch).mockResolvedValue(sse('data: {"choices":[{"delta":{"content":"Answer"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
     const res = new ServerResponse(); await handleAiProxy(request('meta-ai', { model: 'gpt-5-fixture', max_tokens: 128000 }), res);

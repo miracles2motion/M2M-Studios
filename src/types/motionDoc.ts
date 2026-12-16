@@ -1724,8 +1724,12 @@ export const stageLayerSchema = z.object({
   // Milestone A: Smart Replaceable Media Slots & Skill Component Hydration
   isReplaceableSlot: z.boolean().optional(),
   componentRef: z.string().max(120).optional(),
+  colorMode: z.enum(['auto', 'light', 'dark']).optional(),
   componentSlots: z.record(z.string(), z.string()).optional(),
   slotValues: z.record(z.string(), z.string()).optional(),
+  overrides: z.record(z.string(), z.unknown()).optional(),
+  vectorMacro: z.enum(['exactRoundedCard', 'radialTicks', 'precisionGear', 'nodeConnectorArc', 'deviceFrame']).optional(),
+  vectorMacroParams: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
   slots: z.record(z.string(), z.string()).optional(),
 
   // Milestone B (Phase 4): Roving Keyframes, Time Remap & Deterministic Safe Expressions
@@ -1940,6 +1944,9 @@ export const beatNodeObjectSchema = z.object({
   metricValue: z.string().max(32).optional(),
   metricLabel: z.string().max(64).optional(),
   layout: beatLayoutSchema.default('autoReflow'),
+  plateRef: z.string().max(120).optional(),
+  colorMode: z.enum(['dark', 'light', 'accent']).optional(),
+  slotBindings: z.record(z.string(), z.unknown()).optional(),
   cardWidget: cardWidgetKindSchema.default('none'),
   isHero: z.boolean().default(false),
   morphId: z.string().max(40).optional(),
@@ -2995,7 +3002,7 @@ export const aiFlightEntrySchema = z.object({
   execution: z.object({ status: z.enum(['committed', 'no-op', 'rejected', 'pending-confirmation', 'cancelled', 'proposal', 'reply', 'failed']), message: z.string(), changedLayerIds: z.array(z.string()).optional(), changedFields: z.array(z.string()).optional() }).optional(),
   turnId: z.string(),
   at: z.number(),
-  phase: z.enum(['clarify', 'storyboard', 'build', 'patch', 'vision_ref', 'tts', 'bg_gen', 'keytest']),
+  phase: z.enum(['clarify', 'storyboard', 'build', 'judge', 'patch', 'vision_ref', 'tts', 'bg_gen', 'keytest']),
   provider: z.string(),
   model: z.string(),
   httpStatus: z.number().nullable(),
@@ -3117,7 +3124,7 @@ export const creativeBriefSchema = z.object({
     stage: z.string().max(32).default('#090B12'),
   }).default({}),
   backgroundFamily: z.string().max(60).default('obsidianInk'),
-  typePairing: z.object({ display: z.string().max(60).default(''), body: z.string().max(60).default('') }).default({ display: '', body: '' }),
+  typePairing: z.object({ display: z.string().max(60).default(''), body: z.string().max(60).default(''), mono: z.string().max(60).optional() }).default({ display: '', body: '' }),
   illustrationStyle: z.string().max(60).default('flat-spot'),
   seed: z.number().int().default(1),
   // Phase 7: dealt mascot identity for launch/character films (colors are brief tokens).
@@ -3174,6 +3181,13 @@ export const implementationPlanBeatSchema = z.object({
   durationSec: z.number().min(1).max(30).default(4),
   status: planBeatStatusSchema.default('pending'),
   beatId: z.string().max(120).optional(),
+  plateId: z.string().max(120).optional(),
+  colorMode: z.enum(['dark', 'light', 'accent']).optional(),
+  componentRefs: z.array(z.string().max(120)).max(3).optional(),
+  componentSlots: z.record(z.string(), z.record(z.string(), z.string().max(500))).optional(),
+  heroMedium: z.enum(['3d-primitive', '3d-swarm', '3d-group', 'widget', 'metric', 'vector-schematic', 'interactive-ui', 'kinetic-type']).optional(),
+  morphAnchors: z.array(z.string().max(120)).max(12).optional(),
+  estimatedVoSec: z.number().min(0).max(30).optional(),
   /** Optional director reference stills pinned to this beat (Phase 1 foundation; UI in a later phase). */
   referenceShots: z.array(planReferenceShotSchema).max(32).optional(),
 });

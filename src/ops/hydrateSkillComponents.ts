@@ -1,18 +1,22 @@
-import { stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { isDarkStageMood, stageLayerSchema, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import type { SkillComponentRecipe, SkillVariableModePalette, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { collectSkillSlotTokens, fillSkillSlotTokens, skillRecipeLayerName } from '../marketplace/skillImport';
 import { remapSkillThingReferences, resolveSkillThingDefinitions } from '../marketplace/skillThingReferences';
 import { ensureReadableTextAccent, pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
-import { resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode } from '../stage/stageContrast';
+import { relativeLuminance, resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode, resolveTextLayerColor } from '../stage/stageContrast';
+import { resolveSkillPaletteTokens, skillHex, skillPaletteForMode, type SkillColorMode } from '../marketplace/skillPalette';
+import { expandVectorMacro } from '../vector/proceduralMacros';
 
 export type ComponentRefStampLayer = Partial<StageLayer> & {
   headline?: string;
   caption?: string;
   slotValues?: Record<string, string>;
   slots?: Record<string, string>;
+  colorMode?: SkillColorMode;
+  overrides?: Record<string, unknown>;
 };
 
-export interface HydrateSkillOptions { mode?: 'light' | 'dark'; palette?: Partial<SkillVariableModePalette>; skill?: TasteSkillSpec; occupiedIds?: ReadonlySet<string>; thingDefinitions?: MotionDoc['thingDefinitions'] }
+export interface HydrateSkillOptions { mode?: 'light' | 'dark'; colorMode?: SkillColorMode; palette?: Partial<SkillVariableModePalette>; skill?: TasteSkillSpec; occupiedIds?: ReadonlySet<string>; thingDefinitions?: MotionDoc['thingDefinitions'] }
 const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 const refFields = new Set(['parentLayerId', 'layoutParentId', 'cursorTargetLayerId', 'connectorFromLayerId', 'connectorToLayerId', 'duplicatorPathLayerId', 'frameAssetLayerId', 'sourceLayerId', 'pathLayerId', 'vectorSymbolSourceId', 'focusAnchorA', 'focusAnchorB']);
 
@@ -77,22 +81,28 @@ function hydrateOptions(options?: HydrateSkillOptions | TasteSkillSpec): Hydrate
 function paletteFor(options?: HydrateSkillOptions | TasteSkillSpec): Partial<SkillVariableModePalette> | undefined {
   const opts = hydrateOptions(options);
   const skill = opts.skill;
-  const mode = opts.mode ?? skill?.variableModes?.activeMode;
-  return opts.palette ?? (skill?.variableModes && mode ? skill.variableModes[mode] : skill?.palette);
+  const mode = opts.mode ?? (opts.colorMode && opts.colorMode !== 'auto' ? opts.colorMode : skill?.variableModes?.activeMode);
+  if (skill) return skillPaletteForMode(skill, mode, opts.palette);
+  return opts.palette;
 }
 
-const colorFields = new Set(['color', 'secondaryColor', 'customColor', 'primitiveColor', 'emissiveColor', 'fill', 'borderColor', 'widgetBgColor', 'widgetBorderColor', 'itemColors', 'particlePalette', 'cursorColor', 'envBounceColor']);
-function resolveSemantic(value: unknown, palette?: Partial<SkillVariableModePalette>, field = ''): unknown {
-  if (!palette) return value;
-  if (typeof value === 'string') {
-    const token = value.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/);
-    const key = token?.slice(1).find(Boolean);
-    if (key && (token?.[4] === undefined || colorFields.has(field)) && key in palette && typeof palette[key as keyof SkillVariableModePalette] === 'string') return palette[key as keyof SkillVariableModePalette];
-    return value;
-  }
-  if (Array.isArray(value)) return value.map((v) => resolveSemantic(v, palette, field));
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveSemantic(v, palette, k)]));
-  return value;
+/** The beat override is authoritative when enabled; only otherwise consult the document background. */
+export function resolveSkillStageMode(doc: MotionDoc, beat?: BeatNode | null, skill?: TasteSkillSpec): 'light' | 'dark' {
+  if (!skill) return resolveStageMode(doc, beat);
+  const modes = skill.variableModes ?? doc.brandKit.variableModes;
+  const override = beat?.backgroundOverride?.enabled ? beat.backgroundOverride : undefined;
+  const background = override ?? doc.background;
+  const color = skillHex(background.customBgColor);
+  const preferred = color ? relativeLuminance(color) >= 0.179 ? 'light' : 'dark' : isDarkStageMood(background.stageMood) ? 'dark' : 'light';
+  if (modes?.[preferred]) return preferred;
+  if (modes?.activeMode && modes[modes.activeMode]) return modes.activeMode;
+  if (modes?.dark) return 'dark';
+  if (modes?.light) return 'light';
+  return preferred;
+}
+
+function resolveSemantic(value: unknown, palette?: Partial<SkillVariableModePalette>): unknown {
+  return resolveSkillPaletteTokens(value, palette);
 }
 
 function remapReferences(value: unknown, ids: Map<string, string>, field = ''): unknown {
@@ -136,10 +146,13 @@ export function hydrateSkillComponentRef(
   const anchorX = typeof layer.x === 'number' ? layer.x : 50;
   const anchorY = typeof layer.y === 'number' ? layer.y : 50;
   const baseZ = typeof layer.z === 'number' ? layer.z : 0;
+  const stampScale = typeof layer.scale === 'number' && Number.isFinite(layer.scale) ? layer.scale : 1;
   const groupId = bounded(layer.groupId?.trim() || `skill:${recipe.id}:${baseId}`, 64);
   const ids = new Map<string, string>();
   const partIds: string[] = [];
-  const opts = hydrateOptions(options);
+  const opts = { ...hydrateOptions(options) };
+  const requestedMode = layer.colorMode && layer.colorMode !== 'auto' ? layer.colorMode : opts.colorMode && opts.colorMode !== 'auto' ? opts.colorMode : undefined;
+  if (requestedMode) opts.mode = requestedMode;
   const occupied = new Set<string>(opts.occupiedIds ?? []);
   const thingReferences = opts.skill && opts.thingDefinitions ? resolveSkillThingDefinitions(opts.thingDefinitions, opts.skill.thingDefinitions ?? (Array.isArray(opts.skill.docPatch?.thingDefinitions) ? opts.skill.docPatch.thingDefinitions as MotionDoc['thingDefinitions'] : undefined), opts.skill.id).references : new Map<string, string>();
   recipe.layers.forEach((part, i) => {
@@ -171,7 +184,7 @@ export function hydrateSkillComponentRef(
   if (layer.metricLabel?.trim() && labelSlot && slots[labelSlot] === undefined) slots[labelSlot] = layer.metricLabel;
   if (textIndices.length === 0 && headline && valueSlot && slots[valueSlot] === undefined) slots[valueSlot] = headline;
   if (textIndices.length === 0 && caption && labelSlot && slots[labelSlot] === undefined) slots[labelSlot] = caption;
-  const palette = paletteFor(options);
+  const palette = paletteFor(opts);
   const defaults = skillRecipeSlotDefaults(recipe, palette);
   const values = { ...defaults, ...slots };
 
@@ -182,11 +195,32 @@ export function hydrateSkillComponentRef(
     const localX = typeof part.x === 'number' ? part.x : 0;
     const localY = typeof part.y === 'number' ? part.y : 0;
     const localZ = typeof part.z === 'number' ? part.z : i + 1;
-    const merged = remapReferences(remapSkillThingReferences(resolveSemantic(fillSkillSlotTokens(part, values), palette), thingReferences), ids) as Record<string, unknown>;
+    const perPart = layer.overrides && part.id && layer.overrides[part.id] && typeof layer.overrides[part.id] === 'object' && !Array.isArray(layer.overrides[part.id]) ? layer.overrides[part.id] as Record<string, unknown> : {};
+    const common = layer.overrides && !part.id ? {} : layer.overrides && part.id && !Object.hasOwn(layer.overrides, part.id) && Object.keys(layer.overrides).some((key) => /^(x|y|z|widthPct|customColor|opacity|rotationDeg|scale|vectorFill|vectorStroke|fontSizeMu)$/.test(key)) ? layer.overrides : {};
+    const expanded = expandVectorMacro(fillSkillSlotTokens(part, values) as Record<string, unknown>);
+    const merged = remapReferences(remapSkillThingReferences(resolveSemantic({ ...expanded, ...common, ...perPart }, palette), thingReferences), ids) as Record<string, unknown>;
+    const partX = typeof merged.x === 'number' ? merged.x : localX;
+    const partY = typeof merged.y === 'number' ? merged.y : localY;
     if (part.id) for (const [key, role] of Object.entries(recipe.colorRoles ?? {})) {
       if (!key.startsWith(`${part.id}.`)) continue;
       const color = roleColor(recipe, role, palette, opts.skill);
       if (color) setColorRole(merged, key.slice(part.id.length + 1), color);
+    }
+    if ((part.kind === 'text' || part.kind === 'metric') && palette?.accent) {
+      const boxFill = (merged.boxStyle as { fill?: string } | undefined)?.fill;
+      const accentBacking = boxFill && skillHex(boxFill)?.toLowerCase() === skillHex(palette.accent)?.toLowerCase();
+      const vectorBacking = recipe.category === 'control' && recipe.layers.some((item, index) => {
+        if (item.kind !== 'vector' || (item.z ?? index + 1) > (part.z ?? i + 1)) return false;
+        const paint = item.vectorFill?.color;
+        const resolved = typeof paint === 'string' ? resolveSkillPaletteTokens(paint, palette, { field: 'color' }) : undefined;
+        if (!resolved || item.vectorFill?.kind === 'none' || skillHex(resolved)?.toLowerCase() !== skillHex(palette.accent)?.toLowerCase()) return false;
+        const width = item.widthPct ?? 68;
+        const vb = typeof item.vectorViewBox === 'string' ? item.vectorViewBox.trim().split(/[\s,]+/).map(Number) : [];
+        const ratio = vb.length === 4 && vb[2] > 0 && vb[3] > 0 ? vb[3] / vb[2] : 1;
+        const height = width * ratio * (item.heightScale ?? 1) * (item.vectorPrimitive === 'rectangle' || item.vectorPrimitive === 'roundedRectangle' ? 0.7 : 1);
+        return Math.abs((part.x ?? 0) - (item.x ?? 0)) <= width / 2 && Math.abs((part.y ?? 0) - (item.y ?? 0)) <= Math.max(1, height / 2);
+      });
+      if (accentBacking || recipe.previewFillToken === 'accent' || vectorBacking) merged.customColor = pickReadableInk(palette.accent, palette.inkDark ?? opts.skill?.palette.inkDark ?? palette.ink, palette.inkLight ?? opts.skill?.palette.inkLight);
     }
     if (part.kind === 'widget') {
       const widget = recordWidget(merged.widgetData);
@@ -200,8 +234,10 @@ export function hydrateSkillComponentRef(
     merged.layerRole = part.layerRole || 'component';
     merged.groupId = part.groupId && groups.size > 1 ? bounded(`${groupId}:${part.groupId}`, 64) : part.groupId && part.groupId !== recipe.id && !layer.groupId ? bounded(`${groupId}:${part.groupId}`, 64) : groupId;
     if (part.id && !part.componentSourceId) merged.componentSourceId = part.id;
-    merged.x = clamp(Number((anchorX + localX).toFixed(3)), -500, 600);
-    merged.y = clamp(Number((anchorY + localY).toFixed(3)), -500, 600);
+    if (!merged.componentId && recipe.id.length <= 60) merged.componentId = recipe.id;
+    merged.x = clamp(Number((anchorX + partX * stampScale).toFixed(3)), -500, 600);
+    merged.y = clamp(Number((anchorY + partY * stampScale).toFixed(3)), -500, 600);
+    if (stampScale !== 1) merged.scale = clamp((typeof merged.scale === 'number' ? merged.scale : 1) * stampScale, 0.25, 3.5);
     merged.z = clamp(baseZ + localZ, -240, 240);
     delete merged.componentRef;
     if (typeof layer.inSec === 'number') merged.inSec = layer.inSec;
@@ -241,14 +277,25 @@ export function hydrateDocSkillComponents(
 
   const nextBeats = doc.beats.map((beat) => {
     const opts = hydrateOptions(options);
-    const mode = opts.mode ?? resolveStageMode(doc, beat);
-    const beatOptions = { ...opts, mode, thingDefinitions: opts.thingDefinitions ?? doc.thingDefinitions, ...(opts.palette ? {} : doc.brandKit.variableModes?.[mode] ? { palette: doc.brandKit.variableModes[mode] } : {}) };
+    const autoMode = resolveSkillStageMode(doc, beat, opts.skill);
+    const requestedMode = opts.colorMode && opts.colorMode !== 'auto' ? opts.colorMode : opts.mode;
+    const mode = requestedMode ?? autoMode;
+    const paletteForMode = (selected: 'light' | 'dark') => {
+      const projectPalette = !opts.skill || !doc.tasteSkillId || doc.tasteSkillId === opts.skill.id || doc.tasteSkillId === opts.skill.skillId ? doc.brandKit.variableModes?.[selected] : undefined;
+      const base = opts.palette || projectPalette ? { ...projectPalette, ...opts.palette } : undefined;
+      if (beat.colorMode !== 'accent' || !opts.skill) return base;
+      const palette = skillPaletteForMode(opts.skill, selected, base);
+      const ink = pickReadableInk(palette.accent, palette.inkDark ?? '#090A0D', palette.inkLight ?? '#FFFFFF');
+      return { ...base, surface: palette.accent, ink, mutedInk: ink };
+    };
+    const beatOptions = { ...opts, mode, thingDefinitions: opts.thingDefinitions ?? doc.thingDefinitions, ...(paletteForMode(mode) ? { palette: paletteForMode(mode) } : {}) };
     const usedIds = new Set(beat.layers.filter((l) => !l.componentRef).map((l) => l.id));
     const nextLayers: StageLayer[] = [];
 
     for (const layer of beat.layers) {
       if (layer.componentRef) {
-        const expanded = hydrateSkillComponentRef(layer as ComponentRefStampLayer, recipes, { ...beatOptions, occupiedIds: usedIds });
+        const stampMode = layer.colorMode === 'auto' ? autoMode : layer.colorMode ?? mode;
+        const expanded = hydrateSkillComponentRef(layer as ComponentRefStampLayer, recipes, { ...beatOptions, mode: stampMode, ...(paletteForMode(stampMode) ? { palette: paletteForMode(stampMode) } : {}), occupiedIds: usedIds });
         if (expanded.length > 0) {
           hydratedCount += 1;
           const remapped = new Map<string, string>();
@@ -299,7 +346,8 @@ export function autoFixLowContrastText(
 
   const fixLayer = (layer: StageLayer, bgBaseHex: string, siblings: readonly StageLayer[], beat: MotionDoc['beats'][number]): StageLayer => {
     if (layer.kind !== 'text' && layer.kind !== 'metric') return layer;
-    const rawColor = typeof layer.customColor === 'string' ? layer.customColor.trim() : '';
+    const explicit = typeof layer.customColor === 'string' ? layer.customColor.trim() : '';
+    const rawColor = layer.colorTone === 'custom' && HEX_COLOR_RE.test(explicit) ? explicit : resolveTextLayerColor(layer, resolveAccessibleStagePalette(doc, beat));
     if (!rawColor || !HEX_COLOR_RE.test(rawColor)) return layer;
 
     const surfaceHex = resolveLayerBackingFill(layer, siblings, bgBaseHex, doc, beat);
@@ -311,7 +359,7 @@ export function autoFixLowContrastText(
       lifted = pickReadableInk(surfaceHex);
     }
     fixedCount += 1;
-    return { ...layer, customColor: lifted };
+    return { ...layer, colorTone: 'custom', customColor: lifted };
   };
 
   const nextBeats = doc.beats.map((beat) => {

@@ -1,6 +1,7 @@
 import { creativeBriefSchema, type CreativeBrief, type MotionDoc } from '../types/motionDoc';
 import { CREATIVE_SKILLS, hashSeed, packForBrief, skillForKind, type CreativeSkillPack } from './designDealers';
 import { getSkillById } from '../marketplace/tasteSkillsRegistry';
+import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { lintCopy } from './copyLint';
 
 /**
@@ -10,6 +11,10 @@ import { lintCopy } from './copyLint';
  * pack. The model then states its own subject, skill pack and visual plan with a `setBrief`
  * statement, which `applyModelBrief` applies (see modelBrief.ts). Authored brand kits are kept.
  */
+
+function skillIllustration(skill: TasteSkillSpec): string {
+  return skill.dimensionProfile === '2d+3d' ? skill.id.includes('monograph') ? 'hybrid-2d-3d-monograph' : 'hybrid-2d-3d' : skill.dimensionProfile === '3d' ? '3d-procedural' : '2d-editorial';
+}
 
 const DEFAULT_BAN_LIST = ['buckle up', "let's dive in", 'game-changer', "in today's fast-paced world", 'unlock the power', 'revolutionize', 'stay tuned', 'amazing new features'];
 
@@ -79,10 +84,11 @@ export function draftCreativeBrief(doc: MotionDoc, ownerText = '', entropy = '')
         .sort((a, b) => b.score - a.score);
       if (scored[0] && scored[0].score > 0) pack = scored[0].p;
     }
-    thesisSeed = tasteSkill.tagline ? `Skill direction (${tasteSkill.name}): ${tasteSkill.tagline}` : '';
+    thesisSeed = tasteSkill.visualThesis ?? (tasteSkill.tagline ? `Skill direction (${tasteSkill.name}): ${tasteSkill.tagline}` : '');
   }
   const seed = hashSeed(`${doc.title}:${pack.id}:${entropy}`) % 100000;
-  return buildBrief(doc, pack, seed, { subject: '', visualThesis: thesisSeed }, subjectText);
+  const base = buildBrief(doc, pack, seed, { subject: '', visualThesis: thesisSeed }, subjectText);
+  return tasteSkill ? { ...base, skillPackId: tasteSkill.id.slice(0, 60), typePairing: { display: tasteSkill.fontPairing.display, body: tasteSkill.fontPairing.body, ...(tasteSkill.fontPairing.mono ? { mono: tasteSkill.fontPairing.mono } : {}) }, illustrationStyle: skillIllustration(tasteSkill) } : base;
 }
 
 /**
@@ -90,16 +96,19 @@ export function draftCreativeBrief(doc: MotionDoc, ownerText = '', entropy = '')
  * never silently replaced. A new pack re-deals the palette, type, background and rules from that pack.
  */
 export function applyModelBrief(brief: CreativeBrief, doc: MotionDoc, statement: ModelBriefStatement, notes: string[]): CreativeBrief {
+  const activeSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
   let pack = packForBrief(brief);
   let packChanged = false;
-  if (statement.skillPack) {
+  if (statement.skillPack && activeSkill) {
+    if (statement.skillPack !== activeSkill.id && statement.skillPack !== brief.skillPackId) notes.push(`Active Taste Skill ${activeSkill.id} remains locked; the requested ${statement.skillPack} was not applied.`);
+  } else if (statement.skillPack) {
     const chosen = CREATIVE_SKILLS.find((candidate) => candidate.id === statement.skillPack);
     if (!chosen) notes.push(`Skill pack "${statement.skillPack}" is not one of ${CREATIVE_SKILLS.map((candidate) => candidate.id).join(', ')}. Kept ${brief.skillPackId || 'the general style'}.`);
     else if (chosen.id !== brief.skillPackId) { pack = chosen; packChanged = true; }
   }
   const subject = (statement.subject ?? brief.subject).slice(0, 160);
   const visualThesis = (statement.visualPlan ?? brief.visualThesis).slice(0, 500);
-  if (!packChanged) return creativeBriefSchema.parse({ ...brief, subject, visualThesis, updatedAt: Date.now() });
+  if (!packChanged) return creativeBriefSchema.parse({ ...brief, ...(activeSkill ? { skillPackId: activeSkill.id.slice(0, 60), illustrationStyle: skillIllustration(activeSkill), typePairing: { display: activeSkill.fontPairing.display, body: activeSkill.fontPairing.body, ...(activeSkill.fontPairing.mono ? { mono: activeSkill.fontPairing.mono } : {}) } } : {}), subject, visualThesis, updatedAt: Date.now() });
   return creativeBriefSchema.parse({
     ...brief,
     subjectKind: pack.kinds[0] ?? brief.subjectKind,

@@ -1,6 +1,6 @@
 import type { StageLayer, TextRangeOrigin, TextRangeShape, TextRangeUnit } from '../types/motionDoc';
 import { hashSeed } from '../ai/designDealers';
-import { styledCharLines, tokenizeStyledTextLine, type StyledCharKind } from './styledTextMarkup';
+import { splitStyledTextLines, styledCharLines, tokenizeStyledTextLine, type StyledCharKind } from './styledTextMarkup';
 
 /**
  * Milestone B (Phase 5 item 6): unified kinetic-type range animator.
@@ -124,7 +124,7 @@ export function splitTextRangeUnits(text: string, unit: TextRangeUnit): RangeUni
       unitIndex: -1,
     });
   };
-  const lines = String(text ?? '').split('/');
+  const lines = splitStyledTextLines(String(text ?? ''));
   if (unit === 'line') {
     lines.forEach((line, li) => {
       if (li > 0) {

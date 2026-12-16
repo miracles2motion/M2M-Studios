@@ -11,6 +11,7 @@ import type {
 import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleySynth';
 import { cursorChoreographyClicks, cursorClickCueForIndex } from '../stage/primitives';
 import { computeBeatVoiceCadence, measureScriptSpeechTiming } from './voiceCatalog';
+import { scaleBeatTiming } from './voiceoverState';
 
 /**
  * Picks a tailored, cinema-appropriate Studio Sound Pack + CC0 Music Loop for any MotionDoc
@@ -515,7 +516,7 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
     const syncedSec = Math.min(28.0, Math.max(1.8, preservedVisualSec, readFloor, voFloor));
 
     return {
-      ...beat,
+      ...scaleBeatTiming(beat, syncedSec),
       visualDurationSec: Number(preservedVisualSec.toFixed(2)),
       durationSec: Number(syncedSec.toFixed(2)),
     };

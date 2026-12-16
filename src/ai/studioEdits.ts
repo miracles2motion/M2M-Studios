@@ -15,6 +15,10 @@ import { applyLayoutBentoGrid, applyLayoutFan, applyLayoutRing, measureBeatTelem
 import { getShotRecipe, SHOT_GROUP_ID } from './shotRecipes';
 import { healLayout, healMusicBed, layoutNote, musicBedNote } from './valueAliases';
 import { layerAuthoringBounds, motionChannelValueIssue } from '../types/layerBounds';
+import { applySkillBeatDefaults, getSkillById } from '../marketplace/tasteSkillsRegistry';
+import { expandVectorMacro } from '../vector/proceduralMacros';
+import { applySkillBeatPolarity, expandSkillPlate } from '../marketplace/skillPlates';
+import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch as T;
@@ -139,6 +143,7 @@ function normalizeGroup3dPartDialect(rawPart: unknown, idx: number): unknown {
   if (!isPlainObject(rawPart)) return rawPart;
   const p: Record<string, any> = { ...rawPart };
   if (typeof p.id !== 'string' || !p.id.trim()) p.id = `part-${idx + 1}`;
+  for (const field of ['position', 'rotation', 'scale']) if (isPlainObject(p[field]) && ['x', 'y', 'z'].every((axis) => typeof p[field][axis] === 'number')) p[field] = [p[field].x, p[field].y, p[field].z];
   if (p.primitiveColor === undefined && typeof p.color === 'string') p.primitiveColor = p.color;
   delete p.color;
   clampField(p, 'emissiveIntensity', 0, 2);
@@ -176,14 +181,35 @@ function normalizeGroup3dPartDialect(rawPart: unknown, idx: number): unknown {
 
 export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, context?: { layer?: { kind?: unknown; layerRole?: unknown; assembly3d?: unknown; widgetKind?: unknown; widthPct?: number; vectorViewBox?: string }; beat?: { camera?: { camera2dPath?: readonly unknown[] } | null } }, notes?: string[]): unknown {
   if (!isPlainObject(value)) return value;
-  const layer: Record<string, any> = { ...value };
-  const effectiveKind = layer.kind ?? context?.layer?.kind;
+  const layer: Record<string, any> = expandVectorMacro(value);
   const noteClamp = (key: string, value: number, min: number, max: number) => { const next = clampNumber(value, min, max); if (next !== value) notes?.push(`layer.${key}: ${value} was clamped to ${next} (allowed ${min}..${max}).`); return next; };
+  const effectiveKind = layer.kind ?? context?.layer?.kind;
+  if (effectiveKind === 'vector' && (layer.vectorPrimitive === 'roundedRectangle' || layer.vectorPrimitive === 'roundedrectangle') && (layer.vectorCornerRadius === undefined || layer.vectorCornerRadius === 0)) {
+    const radius = layer.mediaCornerRadius ?? layer.cornerRadiusPx;
+    if (typeof radius === 'number' && Number.isFinite(radius)) { layer.vectorCornerRadius = noteClamp('vectorCornerRadius', radius, 0, 35); notes?.push('layer.mediaCornerRadius/cornerRadiusPx was mapped to vectorCornerRadius on a roundedRectangle vector.'); }
+  }
+  if (effectiveKind === 'vector') { delete layer.mediaCornerRadius; delete layer.cornerRadiusPx; }
+  if (layer.componentRef) for (const field of ['componentSlots', 'slots', 'slotValues']) {
+    const values = layer[field];
+    if (isPlainObject(values) && isPlainObject(values[layer.componentRef])) layer[field] = values[layer.componentRef];
+  }
+  if (layer.componentRef && layer.colorMode === 'accent') { layer.colorMode = 'auto'; notes?.push('component colorMode accent was mapped to auto; use beat.colorMode accent for a full-stage punctuation beat.'); }
+  if (typeof layer.heightScale === 'number' && Number.isFinite(layer.heightScale) && layer.heightScale < 0.1 && layer.heightScale >= 0.05) layer.heightScale = noteClamp('heightScale', layer.heightScale, 0.1, 3);
   // Coerce numeric text / metricValue (e.g. metricValue: 3.4 -> "3.4") so a generation is never rejected for type mismatch.
   if (typeof layer.metricValue === 'number' && Number.isFinite(layer.metricValue)) layer.metricValue = String(layer.metricValue);
   if (typeof layer.text === 'number' && Number.isFinite(layer.text)) layer.text = String(layer.text);
   // Default missing or unrecognized widgetKind on kind='widget' layers so we never leave an unstyled broken widget.
   if (effectiveKind === 'widget') {
+    if (isPlainObject(layer.widgetData)) {
+      const data = { ...layer.widgetData };
+      if (typeof data.title === 'string' && layer.widgetTitle === undefined) layer.widgetTitle = data.title;
+      if (typeof data.code === 'string' && data.items === undefined) data.items = data.code.split(/\r?\n/);
+      if (Array.isArray(data.lines) && data.items === undefined) data.items = data.lines;
+      if (typeof data.subtitle === 'string' && data.secondaryText === undefined) data.secondaryText = data.subtitle;
+      if (typeof data.text === 'string' && data.primaryText === undefined) data.primaryText = data.text;
+      delete data.title; delete data.code; delete data.lines; delete data.subtitle; delete data.text;
+      layer.widgetData = data;
+    }
     const validWidgets = cardWidgetKindSchema.options as readonly string[];
     const currentKind = typeof layer.widgetKind === 'string' ? layer.widgetKind.trim() : '';
     if ((layer.widgetKind !== undefined || context?.layer?.widgetKind === undefined) && (!currentKind || !validWidgets.includes(currentKind))) {
@@ -199,6 +225,13 @@ export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, co
   if (typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)) layer.opacity = clampNumber(layer.opacity, 0, 1);
   for (const k of ['tipFade', 'tubeTaper', 'transmission', 'depthFade', 'backfaceOpacity', 'pointOpacity', 'edgeEmphasis']) clampField(layer, k, 0, 1);
   clampField(layer, 'pointFresnelBoost', 0, 2);
+  if (typeof layer.voxelSize === 'number' && layer.particleSize === undefined) layer.particleSize = layer.voxelSize;
+  if (typeof layer.swarmCount === 'number' && layer.particleCount === undefined) layer.particleCount = Math.round(clampNumber(layer.swarmCount, 1, layer.particleTier === 'massive' ? 100000 : 300));
+  if (typeof layer.swarmSeed === 'number' && layer.vectorSeed === undefined) layer.vectorSeed = Math.round(clampNumber(layer.swarmSeed, 0, 999999));
+  if (typeof layer.swarmShape === 'string' && layer.swarmFormation === undefined) { const shapes: Record<string, string> = { sphere: 'sphere', cube: 'grid', grid: 'grid', torus: 'vortex', ring: 'vortex', wave: 'wave', spiral: 'spiral' }; if (shapes[layer.swarmShape]) layer.swarmFormation = shapes[layer.swarmShape]; }
+  delete layer.voxelSize; delete layer.swarmCount; delete layer.swarmSeed; delete layer.swarmShape;
+  if (typeof layer.primitiveRoughness === 'number' && !isPlainObject(layer.pbr)) layer.pbr = { roughness: clampNumber(layer.primitiveRoughness, 0, 1) };
+  delete layer.primitiveRoughness;
   clampField(layer, 'particleSize', 0.004, 0.15);
   clampField(layer, 'emissiveIntensity', 0, 2);
   const assemblyValue = layer.assembly3d ?? context?.layer?.assembly3d;
@@ -378,7 +411,7 @@ function normalizeCameraDialect(value: unknown): unknown {
 }
 
 /** Map model beat dialect (`name`, free-form roles such as "material"/"close", over-long durations) to canonical BeatNode fields. */
-export function normalizeBeatDialect(value: unknown, notes?: string[]): unknown {
+export function normalizeBeatDialect(value: unknown, notes?: string[], context?: { skill?: TasteSkillSpec; layers?: readonly unknown[] }): unknown {
   if (!isPlainObject(value)) return value;
   const beat: Record<string, any> = { ...value };
   if (typeof beat.name === 'string' && beat.displayName === undefined) beat.displayName = beat.name.slice(0, 120);
@@ -405,6 +438,9 @@ export function normalizeBeatDialect(value: unknown, notes?: string[]): unknown 
     if (Object.keys(flatCamera).length) beat.camera = { ...(isPlainObject(beat.camera) ? beat.camera : {}), ...flatCamera };
   }
   if ('camera' in beat) beat.camera = normalizeCameraDialect(beat.camera);
+  const layers = context?.layers ?? (Array.isArray(beat.layers) ? beat.layers : []);
+  const has3d = layers.some((layer) => isPlainObject(layer) && (layer.kind === 'model3d' || layer.componentRef && context?.skill?.components.some((recipe) => recipe.id === layer.componentRef && recipe.layers.some((part) => part.kind === 'model3d'))));
+  if (isPlainObject(beat.camera) && ['orbitLeft', 'orbitRight'].includes(beat.camera.move) && !has3d && !beat.camera.camera2dPath?.length && !beat.camera.camera3dPath?.length) { beat.camera = { ...beat.camera, move: 'static' }; notes?.push('camera orbit without 3D artwork was downgraded to static.'); }
   if (isPlainObject(beat.backgroundOverride)) beat.backgroundOverride = normalizeSolidGroundInput(beat.backgroundOverride);
   return beat;
 }
@@ -489,6 +525,21 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
   let doc: MotionDoc = structuredClone(base);
   const parsedLibrary = assetLibrary ? parseAssetLibrary(assetLibrary) : null;
   let usedLibraryGlb = false;
+  const expandBeat = (raw: Record<string, unknown>, activeSkill?: TasteSkillSpec): Record<string, unknown> => {
+    const skill = activeSkill ?? (doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined);
+    const expanded = expandSkillPlate(raw, skill, doc.format.aspectRatio);
+    if (skill && Array.isArray(expanded.layers)) expanded.layers = expanded.layers.map((entry) => {
+      if (!isPlainObject(entry) || entry.componentRef) return entry;
+      const next = { ...entry };
+      const entrance = skill.beatDefaults?.childEntrance ?? skill.motionSignature.entrance;
+      if (next.entrance === undefined && layerEntranceSchema.options.includes(entrance as never)) next.entrance = entrance;
+      if (typeof skill.radiusPx === 'number' && next.vectorPrimitive === 'roundedRectangle' && next.vectorCornerRadius === undefined && next.mediaCornerRadius === undefined && next.cornerRadiusPx === undefined) next.vectorCornerRadius = Math.max(0, Math.min(35, skill.radiusPx));
+      if (typeof skill.radiusPx === 'number' && next.vectorMacro === 'exactRoundedCard') { const params = isPlainObject(next.vectorMacroParams) ? next.vectorMacroParams : {}; if (params.radius === undefined) next.vectorMacroParams = { ...params, radius: Math.max(0, Math.min(35, skill.radiusPx)) }; }
+      return next;
+    });
+    if (!expanded.colorMode && Array.isArray(expanded.layers) && expanded.layers.some((layer) => isPlainObject(layer) && layer.componentRef && layer.colorMode === 'accent')) expanded.colorMode = 'accent';
+    return applySkillBeatPolarity(expanded, skill);
+  };
   const resolveLayerAssetFields = (raw: Record<string, any>, fallbackKind?: StageLayer['kind'], resolveLayerRef = false): Record<string, any> => {
     if (!isPlainObject(raw)) return raw;
     const out = { ...raw };
@@ -563,8 +614,10 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     if (!Array.isArray(targetIds) || targetIds.length > 128 || new Set(targetIds).size !== targetIds.length) throw new Error('Use distinct persistent target IDs.');
     if (operation === 'createFilm') {
       if (!Array.isArray(options.beats) || !options.beats.length || options.beats.length > 128) throw new Error('Create a complete film with 1..128 beats.');
-      const beats = dedupeLayerIds(options.beats.map((beat: Record<string, any>) => parseOrDescribe(`Invalid beat ${String(beat?.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beat, notes) as Record<string, any>), layers: (beat.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base, beat, notes)) }))), notes);
-      doc = parseOrDescribe('Invalid film', () => motionDocSchema.parse({ ...mergeProperties(doc, parsePatch(projectPatchSchema, normalizeProjectPatchDialect(options.project ?? {}, notes), notes, 'project')), beats }));
+      const project = parsePatch(projectPatchSchema, normalizeProjectPatchDialect(options.project ?? {}, notes), notes, 'project');
+      const skill = getSkillById(String(project.tasteSkillId ?? doc.tasteSkillId ?? ''));
+      const beats = dedupeLayerIds(options.beats.map((raw: Record<string, any>) => { const beat = expandBeat(raw, skill); return parseOrDescribe(`Invalid beat ${String(beat?.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...applySkillBeatDefaults(normalizeBeatDialect(beat, notes, { skill }) as Record<string, any>, skill, true), layers: (Array.isArray(beat.layers) ? beat.layers : []).map((layer: unknown) => decodeCanonicalLayer(layer, base, beat, notes)) })); }), notes);
+      doc = parseOrDescribe('Invalid film', () => motionDocSchema.parse({ ...mergeProperties(doc, project), beats }));
     } else if (operation.startsWith('vector:')) {
       doc = applyVectorCommand(doc, { operation: operation.slice(7) as VectorCommand['operation'], layerIds: targetIds, options });
     } else if (operation === 'patchProject') {
@@ -577,17 +630,23 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
     } else if (operation === 'patchBeat') {
       const resolved = resolvePatchArgument(options);
       if (!isPlainObject(resolved)) throw new Error('Supply a property patch object.');
-      const { layers: inlineLayers, ...beatFields } = resolved;
+      if (Object.hasOwn(resolved, 'id')) notes?.push('beat: "id" is not a property and was ignored. To avoid this, leave it out.');
+      const expanded = expandBeat({ ...resolved, id: targetIds[0] });
+      const { layers: inlineLayers, id: _id, ...beatFields } = expanded;
       const upsertLayers = Array.isArray(inlineLayers) ? inlineLayers : resolved !== options && Array.isArray(options.layers) ? options.layers : undefined;
-      const patch = parsePatch(beatPatchSchema, normalizeBeatDialect(beatFields, notes), notes, 'beat');
+      const existingBeat = doc.beats.find((item) => item.id === targetIds[0]);
+      const skill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
+      const patch = parsePatch(beatPatchSchema, normalizeBeatDialect(beatFields, notes, { skill, layers: upsertLayers ?? existingBeat?.layers }), notes, 'beat');
       for (const id of targetIds) {
         const beat = doc.beats.find((item) => item.id === id); if (!beat) throw new Error(`Beat ${id} does not exist. Use createBeat to add it.`);
+        if (skill && !beat.layers.length) Object.assign(beat, applySkillBeatDefaults(beat, skill, true));
         Object.assign(beat, mergeProperties(beat, patch));
         // Models commonly attach a beat's full layer list to patchBeat; upsert those layers by persistent ID.
         if (upsertLayers) for (const rawLayer of upsertLayers) {
           let layer: StageLayer;
           try {
-            layer = decodeCanonicalLayer(rawLayer, base, beat, notes);
+            const prior = isPlainObject(rawLayer) && typeof rawLayer.id === 'string' ? beat.layers.find((item) => item.id === rawLayer.id) : undefined;
+            layer = decodeCanonicalLayer(prior && isPlainObject(rawLayer) ? { ...canonicalLayer(prior), ...rawLayer } : rawLayer, base, beat, notes);
           } catch (err) {
             // H7 per-layer salvage: one unfixable layer must not reject the whole beat.
             // Strictness kept for enums/structure (decode already healed near-miss numerics);
@@ -601,9 +660,18 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         }
       }
     } else if (operation === 'createBeat') {
-      const beatInput = isPlainObject(options.beat) ? options.beat : isPlainObject(options) && typeof options.id === 'string' ? options : undefined;
+      const rawBeat = isPlainObject(options.beat) ? options.beat : isPlainObject(options) && typeof options.id === 'string' ? options : undefined;
+      const beatInput = rawBeat ? expandBeat(rawBeat) : undefined;
       if (!beatInput) throw new Error('Supply the new beat object as {beat: {...}, afterId?}.');
-      const beat = parseOrDescribe(`Invalid beat ${String(beatInput.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...(normalizeBeatDialect(beatInput, notes) as Record<string, any>), layers: (beatInput.layers ?? []).map((layer: unknown) => decodeCanonicalLayer(layer, base, beatInput, notes)) }));
+      const skill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
+      const decodedLayers: StageLayer[] = [];
+      for (const rawLayer of Array.isArray(beatInput.layers) ? beatInput.layers : []) {
+        try { decodedLayers.push(decodeCanonicalLayer(rawLayer, base, beatInput, notes)); } catch (error) {
+          const lid = isPlainObject(rawLayer) && typeof rawLayer.id === 'string' ? rawLayer.id : '(unknown id)';
+          notes?.push(`Dropped invalid layer "${lid}" in beat ${String(beatInput.id ?? '')} (${error instanceof Error ? error.message : 'invalid layer'}). The rest of the beat was kept — re-send this layer corrected if it is still wanted.`);
+        }
+      }
+      const beat = parseOrDescribe(`Invalid beat ${String(beatInput.id ?? '')}`.trim(), () => beatNodeSchema.parse({ ...applySkillBeatDefaults(normalizeBeatDialect(beatInput, notes, { skill }) as Record<string, any>, skill, true), layers: decodedLayers }));
       if (doc.beats.some((item) => item.id === beat.id)) throw new Error(`Beat ${beat.id} already exists. Use patchBeat.`);
       const after = options.afterId ? doc.beats.findIndex((item) => item.id === options.afterId) : doc.beats.length - 1;
       if (options.afterId && after < 0) throw new Error('The insertion beat no longer exists.');
@@ -649,7 +717,9 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         const patchFields = isPlainObject(withAsset) ? { ...withAsset } : withAsset;
         if (isPlainObject(patchFields)) { delete patchFields.logoDataUrl; delete patchFields.glbDataUrl; }
         const patch = parsePatch(isGlobal ? globalLayerPatchSchema : layerPatchSchema, normalizeLayerDialect(patchFields, aspectRatioValue(doc.format.aspectRatio), { layer, beat }, notes), notes, isGlobal ? 'global layer' : 'layer');
-        const updated = parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse({ ...mergeProperties(layer, patch), ...directDataPatch }));
+        const merged = mergeProperties(layer, patch);
+        const geometry = merged.vectorMacro && (patch.vectorMacro !== undefined || patch.vectorMacroParams !== undefined) ? normalizeLayerDialect(merged, aspectRatioValue(doc.format.aspectRatio), { layer, beat }, notes) as Record<string, unknown> : merged;
+        const updated = parseOrDescribe(`Invalid layer ${layer.id}`, () => stageLayerSchema.parse({ ...geometry, ...directDataPatch }));
         if (patch.motionKeyframes !== undefined || patch.layerRole !== undefined) assertLayerMotionBounds(updated, beat);
         if (isGlobal) doc.globalLayers = (doc.globalLayers ?? []).map((item) => (item.id === layer.id ? toGlobalLayer(updated, patch, globalLayer) : item));
         else if (beat) beat.layers = beat.layers.map((item) => (item.id === layer.id ? updated : item));

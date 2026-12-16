@@ -43,7 +43,7 @@ import { PlaceholdersPanel } from '../inspector/PlaceholdersPanel';
 import { ProjectAssetsPanel } from '../inspector/ProjectAssetsPanel';
 import { CharactersPanel } from '../inspector/CharactersPanel';
 import { InspectorPanel } from '../inspector/InspectorPanel';
-import { AgentRailPanel } from '../rail/AgentRailPanel';
+import { AgentRailPanel, BuildDriverHost } from '../rail/AgentRailPanel';
 import { StageViewport } from '../stage/StageViewport';
 import { useStudioStore } from '../store/studioStore';
 import { TimelineDock } from '../timeline/TimelineDock';
@@ -516,6 +516,7 @@ export const StudioEditor: React.FC = () => {
         </header>
         <main style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}><StageViewport compact={viewportMode === 'mobilePortrait' || viewportMode === 'compactLandscape'} readOnly /></main>
         <BuildBottomBar />
+        <BuildDriverHost />
         <ProviderSettingsModal />
         <AppToastHost />
       </div>

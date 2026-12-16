@@ -27,6 +27,17 @@ export function describeDocChange(before: MotionDoc, after: MotionDoc): AgentCha
   return { status: !changed ? 'no-op' : destructive ? 'pending-confirmation' : 'committed', message: !changed ? 'No document changes were produced.' : destructive ? `Replacement preview ready: ${removedLayerIds.length} layer(s) and ${removedBeatIds.length} beat(s) removed, ${assetReplacements.length} layer type/asset replacement(s). Confirm to apply.` : `Applied ${changedLayerIds.length} layer change(s); updated ${changedFields.join(', ')}.`, changedLayerIds, removedLayerIds, removedBeatIds, changedFields };
 }
 
+/** Preserve earlier committed beats even when global auto-floors ran on a scoped build. */
+export function scopeDocToBeat(candidate: MotionDoc, base: MotionDoc, targetBeatId: string): MotionDoc {
+  const target = candidate.beats.find((beat) => beat.id === targetBeatId);
+  if (!target) return { ...candidate, beats: base.beats };
+  const existing = base.beats.some((beat) => beat.id === targetBeatId);
+  if (existing) return { ...candidate, beats: base.beats.map((beat) => beat.id === targetBeatId ? target : beat) };
+  const index = candidate.beats.findIndex((beat) => beat.id === targetBeatId);
+  const insertion = index >= 0 ? Math.min(index, base.beats.length) : base.beats.length;
+  return { ...candidate, beats: [...base.beats.slice(0, insertion), target, ...base.beats.slice(insertion)] };
+}
+
 export function assertDocumentLocks(before: MotionDoc, after: MotionDoc): void {
   for (const beat of before.beats) {
     const nextBeat = after.beats.find((next) => next.id === beat.id);

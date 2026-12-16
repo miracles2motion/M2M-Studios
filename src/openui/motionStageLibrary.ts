@@ -339,7 +339,7 @@ export const VectorEditComp = defineComponent({
 });
 
 export const LayerComp = defineComponent({
-  name: 'Layer', description: 'Canonical editable layer: stable id/kind + non-default StageLayer fields. Original vector paths/named parts. Media assetRef = existing upload; never invent bytes. Foreground model3d: Group3D (parts3d, partTemplates3d, radialArray, oscillate, renderOrder), Lathe3D, Tube3D (tubeTaper), Extrude3D, CSG3D, Primitive3D (faceDecals, torusKnot knotP/knotQ 1..12 defaults 2/3, tubeRadius 0.005..0.5 default 0.06), VoxelSwarm3D, ShaderStage3D (presets/customFragmentShader), Asset3D, Scene3D, CustomGlb (user uploads only).',
+  name: 'Layer', description: 'Canonical editable layer: stable id/kind + non-default StageLayer fields. Skill stamps: componentRef, colorMode (auto|light|dark), componentSlots (slot overrides). Original vector paths/named parts. Media assetRef = existing upload; never invent bytes. Foreground model3d: Group3D (parts3d, partTemplates3d, radialArray, oscillate, renderOrder), Lathe3D, Tube3D (tubeTaper), Extrude3D, CSG3D, Primitive3D (faceDecals, torusKnot knotP/knotQ 1..12 defaults 2/3, tubeRadius 0.005..0.5 default 0.06), VoxelSwarm3D, ShaderStage3D (presets/customFragmentShader), Asset3D, Scene3D, CustomGlb (user uploads only).',
   props: z.object({ settings: z.string().max(100000) }), component: noopRenderer,
 });
 

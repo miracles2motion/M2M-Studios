@@ -1,4 +1,5 @@
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
+import { resolveAccessibleStagePalette } from './stageContrast';
 
 /**
  * Blueprint Pillar 1 — persistent global tracks.
@@ -26,15 +27,19 @@ export interface BeatTokenContext {
   index: number;
   total: number;
   sectionLabel: string;
+  fps?: number;
+  title?: string;
 }
 
-/** Replace `{{beat.index}}`, `{{beat.total}}` and `{{beat.sectionLabel}}` with the active beat's values. */
+/** Replace beat, format and document telemetry tokens with runtime values. */
 export function resolveBeatTokens(text: string | undefined, context: BeatTokenContext): string | undefined {
   if (text === undefined || !text.includes('{{')) return text;
   return text
     .replace(/\{\{\s*beat\.index\s*\}\}/g, String(context.index))
     .replace(/\{\{\s*beat\.total\s*\}\}/g, String(context.total))
-    .replace(/\{\{\s*beat\.sectionLabel\s*\}\}/g, context.sectionLabel);
+    .replace(/\{\{\s*beat\.sectionLabel\s*\}\}/g, context.sectionLabel)
+    .replace(/\{\{\s*format\.fps\s*\}\}/g, String(context.fps ?? ''))
+    .replace(/\{\{\s*doc\.title\s*\}\}/g, context.title ?? '');
 }
 
 /** Editor-facing section label for a beat: its display name, else its headline, else its role. */
@@ -67,13 +72,21 @@ export function globalLayersForBeat(doc: MotionDoc, beatIndex: number): GlobalOv
     index: beatIndex + 1,
     total,
     sectionLabel: beatSectionLabel(beat),
+    fps: doc.format.fps,
+    title: doc.title,
   };
   for (const global of doc.globalLayers) {
     if (!globalLayerCoversBeat(global.beatRange, beatIndex + 1, total)) continue;
     if (EXCLUDED_KINDS.has(global.kind) || global.assembly3d) continue;
     const { beatRange: _beatRange, placement, ...rest } = global;
+    const vertical = doc.format.aspectRatio === '9:16';
+    const x = vertical && rest.x > 15 && rest.x < 85 ? rest.x < 45 ? 28 : rest.x > 55 ? 72 : rest.x : rest.x;
+    const y = vertical && rest.y < 15 ? Math.max(4.5, Math.min(6, rest.y)) : vertical && rest.y > 85 ? Math.min(95.5, Math.max(94, rest.y)) : rest.y;
+    const palette = resolveAccessibleStagePalette(doc, beat);
     const layer: StageLayer = {
       ...rest,
+      ...(vertical ? { x, y, ...(rest.kind === 'text' || rest.kind === 'metric' ? { fontSizeMu: Math.min(18, rest.fontSizeMu * 1.35) } : {}) } : {}),
+      ...(rest.customColor?.includes('{{') ? { customColor: rest.customColor.replace(/\{\{\s*palette\.(surface|card|ink|mutedInk|accent|secondary|border)\s*\}\}/g, (_match, key: string) => ({ surface: palette.bgBaseHex, card: palette.cardBg, ink: palette.fgPrimary, mutedInk: palette.fgSecondary, accent: palette.fgAccent, secondary: palette.fgAccent2, border: palette.cardBorder }[key] ?? _match)) } : {}),
       id: `${GLOBAL_LAYER_ID_PREFIX}${global.id}`,
       text: resolveBeatTokens(rest.text, context),
       metricLabel: resolveBeatTokens(rest.metricLabel, context),

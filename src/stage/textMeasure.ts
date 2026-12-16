@@ -1,5 +1,5 @@
 import type { StageLayer } from '../types/motionDoc';
-import { stripStyledTextMarkup } from '../text/styledTextMarkup';
+import { splitStyledTextLines, stripStyledTextMarkup } from '../text/styledTextMarkup';
 
 export interface MeasureTextBoxInput {
   text: string;
@@ -134,13 +134,12 @@ export function measureTextBox(input: MeasureTextBoxInput): MeasuredTextBox {
     return fallback * (Number.isFinite(stretch) ? stretch : 1);
   };
 
-  let rawClean = stripStyledTextMarkup(input.text || 'Text');
+  let rawClean = input.text || 'Text';
   if (explicit && input.textCase === 'uppercase') rawClean = rawClean.toUpperCase();
   else if (explicit && input.textCase === 'lowercase') rawClean = rawClean.toLowerCase();
   else if (explicit && input.textCase === 'capitalize') rawClean = rawClean.replace(/\S+/g, (word) => word.charAt(0).toUpperCase() + word.slice(1));
-  const paragraphs = rawClean
-    .split('/')
-    .map((s: string) => s.trim())
+  const paragraphs = splitStyledTextLines(rawClean)
+    .map((s: string) => stripStyledTextMarkup(s).trim())
     .filter((s: string, _idx: number, arr: string[]) => explicit || s.length > 0 || arr.length === 1);
 
   const lines: string[] = [];

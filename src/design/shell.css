@@ -1139,3 +1139,24 @@ html, body { overflow-x: hidden; }
 .m2m-agreements-handover:disabled { background: var(--m2m-elevated); color: var(--m2m-text-tertiary); border-color: transparent; opacity: 1; }
 .m2m-agreements-reason { font-size: 12px; text-align: left; }
 .m2m-agreements-body[aria-disabled='true'] .m2m-input, .m2m-agreements-body[aria-disabled='true'] .m2m-plan-setup-aspects, .m2m-agreements-body[aria-disabled='true'] .m2m-agreements-swatch, .m2m-agreements-body[aria-disabled='true'] .m2m-agreements-text-btn { opacity: 0.6; pointer-events: none; }
+
+/* Shared Skill deletion uses the same two-step destructive interaction as project deletion. */
+.m2m-skill-delete-scrim { position: fixed; inset: 0; z-index: 1300; background: var(--m2m-overlay-backdrop); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.m2m-skill-delete-dialog { width: 100%; max-width: 430px; background: var(--m2m-bg-elevated); border: 1px solid var(--m2m-border-strong); border-radius: var(--m2m-radius-lg); box-shadow: var(--m2m-shadow-high); padding: 20px; display: flex; flex-direction: column; gap: 14px; color: var(--m2m-text-primary); font-size: 13px; }
+.m2m-skill-delete-dialog[data-step="2"] { border-color: var(--m2m-danger-border); }
+/* Editor composer mirrors Plan: text on top, actions underneath, never a row. */
+.m2m-agent-input.m2m-composer { display: flex; flex-direction: column; align-items: stretch; width: 100%; min-width: 0; box-sizing: border-box; }
+.m2m-agent-input.m2m-composer .m2m-composer-dock { width: 100%; min-width: 0; box-sizing: border-box; }
+.m2m-agent-input.m2m-composer .m2m-composer-footer { width: 100%; }
+.m2m-agent-input.m2m-composer .m2m-provider-pill { flex: none; margin-left: auto; }
+
+.m2m-build-bottombar { flex-wrap: wrap; }
+.m2m-build-activity { order: 0; flex: 1 0 100%; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 12px; border: 1px solid var(--m2m-border-accent); border-radius: var(--m2m-radius-md); background: var(--m2m-accent-soft); color: var(--m2m-text-primary); }
+.m2m-build-activity-icon { display: inline-flex; flex: none; color: var(--m2m-brand); }
+.m2m-build-activity[data-state="building"] .m2m-build-activity-icon, .m2m-build-activity[data-state="responding"] .m2m-build-activity-icon { animation: m2mBuildPulse 1.6s ease-in-out infinite; }
+.m2m-build-activity-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.m2m-build-activity-copy strong { font-size: 12px; }
+.m2m-build-activity-copy > span { color: var(--m2m-text-secondary); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.m2m-build-activity-time { flex: none; color: var(--m2m-text-secondary); font-size: 10px; }
+@keyframes m2mBuildPulse { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .m2m-build-activity-icon { animation: none !important; } }

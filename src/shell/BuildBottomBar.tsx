@@ -1,7 +1,8 @@
-import React, { useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, Square } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Activity, ChevronLeft, ChevronRight, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { cloneReceiptForBeat } from '../ai/implementationPlan';
+import { isProviderRecoveryReason } from '../ai/providerRecovery';
 
 const BEAT_STATUS_ICON: Record<string, string> = {
   pending: '○',
@@ -17,9 +18,8 @@ const BEAT_STATUS_ICON: Record<string, string> = {
  * Prev / "Beat X of Y" / Next move the doc-beat view (selectedBeatId);
  * chips jump, show the plan beat status, and — for clone beats — a compact
  * receipt (ref vs built duration, Δ, contract warning in the tooltip).
- * Pause/Play/Retry/Stop only set transient store flags (+ a Plan mode
- * request for Play/Stop, which need the rail): the driver consumes pause at
- * beat boundaries, and the rail consumes resume/stop on mount. No callback
+ * Pause/Play/Retry/Stop only set transient store flags: the headless driver
+ * consumes requests while Build stays mounted. No callback
  * registry — flags cannot go stale. Nothing here edits the film.
  */
 export const BuildBottomBar: React.FC = () => {
@@ -31,18 +31,19 @@ export const BuildBottomBar: React.FC = () => {
   const buildPauseRequested = useStudioStore((s) => s.buildPauseRequested);
   const setBuildPauseRequested = useStudioStore((s) => s.setBuildPauseRequested);
   const buildRetryRequestedBeatN = useStudioStore((s) => s.buildRetryRequestedBeatN);
+  const lastStopReason = useStudioStore((s) => s.activeProject?.lastStopReason);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (agentActivity.kind !== 'building' && agentActivity.kind !== 'responding') return; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, [agentActivity.kind]);
 
   const resumeVia = (retryN?: number) => {
     const st = useStudioStore.getState();
     if (retryN !== undefined) st.setBuildRetryRequestedBeatN(retryN);
     st.setBuildPauseRequested(false);
     st.setResumeRequestedAt(Date.now());
-    st.setProjectStudioMode('plan', { requestUi: true });
   };
   const stopVia = () => {
     const st = useStudioStore.getState();
     st.setStopRequestedAt(Date.now());
-    st.setProjectStudioMode('plan', { requestUi: true });
   };
 
   const selIdx = Math.max(0, beats.findIndex((b) => b.id === selectedBeatId));
@@ -83,12 +84,23 @@ export const BuildBottomBar: React.FC = () => {
   else if (buildingBeatN !== undefined) statusLabel = `Building beat ${buildingBeatN} of ${plan.beats.length}`;
   else statusLabel = 'Ready to build';
 
+  const isWorking = agentActivity.kind === 'building' || agentActivity.kind === 'responding';
+  const activeBeat = plan?.beats.find((beat) => beat.n === buildingBeatN);
+  const elapsed = isWorking && agentActivity.startedAt ? Math.max(0, Math.floor((now - agentActivity.startedAt) / 1000)) : 0;
+  const timeLabel = elapsed >= 60 ? `${Math.floor(elapsed / 60)}m ${elapsed % 60}s` : `${elapsed}s`;
+  const detail = agentActivity.detail || (plan?.status === 'complete' ? 'All planned beats are on the canvas. Use the stage controls to preview or open Editor for changes.' : activeBeat?.visualDirection || activeBeat?.idea || (lastStopReason ?? 'The Director will report each real step here.'));
   const canPause = buildingBeatN !== undefined && !buildPauseRequested;
   const canPlay = buildPauseRequested || plan?.status === 'paused' || plan?.status === 'awaiting-handover';
   const showStop = agentActivity.kind === 'building' || (plan?.status === 'building' && buildingBeatN !== undefined);
 
   return (
     <footer className="m2m-build-bottombar">
+      <section className="m2m-build-activity" data-testid="build-activity-card" aria-live="polite" aria-label="Director build activity" data-state={agentActivity.kind}>
+        <span className="m2m-build-activity-icon" aria-hidden="true"><Activity size={17} /></span>
+        <div className="m2m-build-activity-copy"><strong>{agentActivity.label || (isWorking ? 'Director is working…' : statusLabel)}</strong><span>{detail}</span></div>
+        {isWorking && <span className="m2m-build-activity-time m2m-mono">{timeLabel}</span>}
+        {isProviderRecoveryReason(lastStopReason) && <button type="button" className="m2m-btn" onClick={() => { const st = useStudioStore.getState(); const project = st.activeProject; if (!project) return; st.setProviderRetryIntent({ projectId: project.id, providerId: st.byok.providerId, model: st.byok.model, ...(buildingBeatN ?? plan?.beats.find((beat) => beat.status === 'pending')?.n ? { beatN: buildingBeatN ?? plan?.beats.find((beat) => beat.status === 'pending')?.n } : {}) , phase: 'build' }); st.setProviderModalOpen(true); }}>Switch provider &amp; retry</button>}
+      </section>
       <div className="m2m-build-nav">
         <button type="button" className="m2m-btn" aria-label="Previous beat" disabled={total === 0 || selIdx <= 0}
           onClick={() => { const prev = beats[selIdx - 1]; if (prev) selectBeat(prev.id); }}>
@@ -139,19 +151,19 @@ export const BuildBottomBar: React.FC = () => {
           <Pause size={13} /> {buildPauseRequested ? 'Pause at beat end' : 'Pause'}
         </button>
         <button type="button" className="m2m-btn" disabled={!canPlay}
-          title={canPlay ? 'Resume the paused build (via Plan, where the driver lives)' : 'Play resumes a paused build'}
+          title={canPlay ? 'Resume the paused build' : 'Play resumes a paused build'}
           onClick={() => { if (canPlay) resumeVia(); }}>
           <Play size={13} /> Play
         </button>
         {retryVisible && (
           <button type="button" className="m2m-btn" disabled={retryTargetN === undefined}
-            title="Flag this beat for rebuild, then resume (via Plan, where the driver lives)"
+            title="Flag this beat for rebuild, then resume"
             onClick={() => { if (retryTargetN !== undefined) resumeVia(retryTargetN); }}>
             <RotateCcw size={13} /> Retry
           </button>
         )}
         {showStop && (
-          <button type="button" className="m2m-btn" title="Stop the build now (halts in place; returns to Plan)" onClick={stopVia}>
+          <button type="button" className="m2m-btn" title="Stop the build now (halts in place)" onClick={stopVia}>
             <Square size={13} /> Stop
           </button>
         )}

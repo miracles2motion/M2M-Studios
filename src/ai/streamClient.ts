@@ -15,6 +15,8 @@ export interface StreamOpenUIOptions {
    * caller is responsible for falling back on rejection (see
    * structuredOutput.ts noteStructuredOutputRejected). */
   structuredContract?: import('./structuredOutput').StructuredOutputContract;
+  /** Native object mode for Build; the schema stays permissive so editable layer fields are not lost. */
+  jsonMode?: boolean;
   /** Outcome annotation: 'structured' when the contract was sent and accepted. */
   structuredMode?: 'structured' | 'prompted-fallback';
   system: string;
@@ -24,6 +26,7 @@ export interface StreamOpenUIOptions {
   visionCapability?: Pick<DiscoveredModel, 'supportsVision' | 'visionSource'>;
   cacheBlocks?: PromptCacheBlock[];
   reasoningEffort?: 'low' | 'medium' | 'high';
+  supportsReasoning?: boolean | null;
   temperature?: number;
   maxOutputTokens?: number | null;
   timeoutMs?: number;
@@ -254,7 +257,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', ...(opts.byok.apiKey.trim() ? local ? { Authorization: `Bearer ${opts.byok.apiKey.trim()}` } : { 'x-m2m-key': opts.byok.apiKey.trim() } : {}) },
-      body: JSON.stringify(local ? { model: opts.byok.model, messages: [...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []), { role: 'user', content }], ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }), ...(reasoningEffort ? { reasoningEffort } : {}), ...(typeof opts.maxOutputTokens === 'number' ? { max_tokens: opts.maxOutputTokens } : {}), stream: true, ...(opts.structuredContract ? structuredDirectExtras(opts) : {}) }
+      body: JSON.stringify(local ? { model: opts.byok.model, messages: [...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []), { role: 'user', content }], ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }), ...(reasoningEffort && opts.supportsReasoning !== false && (opts.supportsReasoning === true || /(?:^|\/)(?:o\d|gpt-5)/i.test(opts.byok.model)) ? { reasoning_effort: reasoningEffort } : {}), ...(typeof opts.maxOutputTokens === 'number' ? { max_tokens: opts.maxOutputTokens } : {}), stream: true, ...(opts.structuredContract ? structuredDirectExtras(opts) : opts.jsonMode ? jsonModeDirectExtras(opts) : {}) }
         : {
             requestId,
             providerId: opts.byok.providerId,
@@ -263,10 +266,12 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
             system: effectiveSystem,
             ...(loweredCache?.proxySystemBlocks ? { systemBlocks: loweredCache.proxySystemBlocks } : {}),
             ...(reasoningEffort ? { reasoningEffort } : {}),
+            ...(typeof opts.supportsReasoning === 'boolean' ? { supportsReasoning: opts.supportsReasoning } : {}),
             userPrompt: opts.userPrompt,
             imageDataUrl: normalizedImageUrl,
             temperature: opts.temperature,
             ...(typeof opts.maxOutputTokens === 'number' ? { max_tokens: opts.maxOutputTokens } : {}),
+            ...(opts.jsonMode ? { jsonMode: true } : {}),
             ...(opts.structuredContract ? { structuredContract: { name: opts.structuredContract.name, description: opts.structuredContract.description, schema: opts.structuredContract.schema } } : {}),
           }),
     }));
@@ -341,7 +346,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       retryAfterMs,
       error,
       proxyDebug,
-      structuredMode: opts.structuredContract ? 'structured' : 'none',
+      structuredMode: opts.structuredContract || opts.jsonMode ? 'structured' : 'none',
       structuredContractName: opts.structuredContract?.name,
     };
   } catch (error) {
@@ -365,7 +370,7 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
       isContextOverflow,
       retryAfterMs,
       proxyDebug,
-      structuredMode: opts.structuredContract ? 'structured' : 'none',
+      structuredMode: opts.structuredContract || opts.jsonMode ? 'structured' : 'none',
       structuredContractName: opts.structuredContract?.name,
       error: upstreamError ?? (cancelled ? undefined : timeoutCode ? { code: timeoutCode, message: `The provider exceeded the ${timeoutCode === 'overall_timeout' ? 'overall deployment' : timeoutCode === 'idle_timeout' ? 'idle progress' : 'initial progress'} budget. The response was cancelled without applying partial changes.` } : { code: 'stream_exception', message: error instanceof Error ? error.message : 'The stream was interrupted.' }),
     };
@@ -380,6 +385,13 @@ export async function streamByokOpenUI(opts: StreamOpenUIOptions): Promise<Strea
  * Anthropic tool calls arrive as tool_use blocks; the consume() path appends
  * their input_json_delta text via the `content` array branch, so the verdict
  * JSON still lands in rawText for parseJudgeVerdict's tolerant ladder. */
+function jsonModeDirectExtras(opts: StreamOpenUIOptions): Record<string, unknown> {
+  const model = opts.byok.model.toLowerCase();
+  if (opts.byok.providerId === 'anthropic' || /api\.anthropic\.com/i.test(opts.byok.baseUrl) || /^claude-/i.test(model.split('/').pop() ?? '')) return {};
+  if (opts.byok.providerId === 'gemini' || /generativelanguage\.googleapis\.com/i.test(opts.byok.baseUrl) || /^gemini-/i.test(model.split('/').pop() ?? '')) return { generationConfig: { responseMimeType: 'application/json' } };
+  return { response_format: { type: 'json_object' } };
+}
+
 function structuredDirectExtras(opts: StreamOpenUIOptions): Record<string, unknown> {
   const c = opts.structuredContract!;
   const provider = opts.byok.providerId;

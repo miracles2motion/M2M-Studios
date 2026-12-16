@@ -51,6 +51,13 @@ export const BeatRowComp = defineComponent({
     voiceoverLine: z.string(),
     whatMovesAndCamera: z.string(),
     morphToNext: z.string().optional(),
+    plateId: z.string().optional(),
+    colorMode: z.enum(['dark', 'light', 'accent']).optional(),
+    componentRefs: z.array(z.string()).max(3).optional(),
+    componentSlots: z.record(z.string(), z.record(z.string(), z.string())).optional(),
+    heroMedium: z.enum(['3d-primitive', '3d-swarm', '3d-group', 'widget', 'metric', 'vector-schematic', 'interactive-ui', 'kinetic-type']).optional(),
+    morphAnchors: z.array(z.string()).max(12).optional(),
+    estimatedVoSec: z.number().optional(),
   }),
   component: ({ props }) => (
     <div
@@ -613,6 +620,7 @@ export function buildStoryboardSystemPrompt(opts: {
   renderMode: RenderMode;
   previousSummary?: string;
   durationDirective?: string;
+  skillPack?: string;
 }): string {
   const base = generateSystemPrompt({
     library: chatRailLibrary.toSpec(),
@@ -628,6 +636,7 @@ export function buildStoryboardSystemPrompt(opts: {
         `Default aspectRatio="${opts.aspectRatio}" and renderMode="${opts.renderMode}" unless user prompt specifies otherwise. If the user asks for a specific duration (e.g. "60 seconds" -> 13-15 BeatRow shots at 4.0-4.6s each totaling ~60.0s; "30s" -> 8-9 shots at ~3.5s each), you MUST generate enough shots so their durations sum to the user's requested duration! NEVER write meta-commentary about beat durations — tell the actual story across all shots!`,
         'Develop a subject-specific visual idea and explain how it is constructed with editable vector geometry, typography, layout and user assets. Cohesion is intentional, not a fixed universal metaphor or layout.',
         'Choose pacing, copy, palette, composition and sound to serve the story. Preserve actual user branding. Silence and text-free visual beats are valid. Foreground 3D is limited to schema-bounded procedural primitives, validated registered decals, deterministic voxel swarms, supported rigs, and user GLBs that are actually available.',
+        'Use plateId, colorMode (dark|light|accent), componentRefs (exact Skill IDs, max 3), heroMedium (3d-primitive|3d-swarm|3d-group|widget|metric|vector-schematic|interactive-ui|kinetic-type), morphAnchors and estimatedVoSec on each row when a Skill is active. Preserve exact component IDs and slot names. If hybrid/3D, at least 30% of beats declare a 3d hero; at least 50% use a component or plate. Do not repeat consecutive centered plates. For data/API/telemetry include a metric and a real widget. Follow deliberate Light/Dark/Accent polarity; avoid random flips.',
         'BeatRow voiceoverLine is spoken narration only. If the sound plan is music-only or silent, leave voiceoverLine empty and say so in soundPlan; never put "music only", "no voiceover", "on-screen text:" or any production direction in the narration field.',
         'Complete every requested shot and duration constraint. Do not invent statistics, promise unsupported mesh/path morphs, or claim a storyboard was applied to the canvas.',
         'Reference video: only claim observations visible in an attached image/contact sheet. If image input is unavailable, direct the owner to a vision model in BYOK Vault; never invent a visual clone or silently substitute a text-only plan.',
@@ -637,6 +646,7 @@ export function buildStoryboardSystemPrompt(opts: {
   });
 
   const sections = [base];
+  if (opts.skillPack) sections.push(`\n## ACTIVE TASTE SKILL LOCK\n${opts.skillPack}`);
   if (opts.durationDirective) {
     sections.push(`\n## Mandatory Target Duration Contract\n${opts.durationDirective}`);
   }

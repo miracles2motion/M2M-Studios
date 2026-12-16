@@ -520,7 +520,8 @@ export async function handleAiProxy(req, res) {
       body.reasoningEffort === 'medium' ||
       body.reasoningEffort === 'high'
         ? body.reasoningEffort
-        : undefined;
+        : body.reasoning_effort === 'low' || body.reasoning_effort === 'medium' || body.reasoning_effort === 'high' ? body.reasoning_effort : undefined;
+    const jsonMode = body.jsonMode === true;
     // H8: strict structured-output contract (judge verdicts only). Sanitized:
     // name is a slug, schema must be a plain object; anything else is ignored
     // so a malformed client payload can never widen the upstream request.
@@ -585,8 +586,7 @@ export async function handleAiProxy(req, res) {
             )
           : systemPrompt || undefined;
 
-      const isAnthropicThinkingModel =
-        /(claude-3[-.]7|claude-4|claude-sonnet-4|claude-opus-4|claude-haiku-4)/i.test(model);
+      const isAnthropicThinkingModel = body.supportsReasoning !== false && (body.supportsReasoning === true || /(claude-3[-.]7|claude-4|claude-sonnet-4|claude-opus-4|claude-haiku-4)/i.test(model));
       const thinkingBudget =
         reasoningEffort && isAnthropicThinkingModel
           ? reasoningEffort === 'high'
@@ -619,7 +619,7 @@ export async function handleAiProxy(req, res) {
               tools: [{ name: structuredContract.name, description: structuredContract.description || 'Return the structured result.', input_schema: structuredContract.schema }],
               tool_choice: { type: 'tool', name: structuredContract.name },
             }
-          : {}),
+          : jsonMode ? { response_format: { type: 'json_object' } } : {}),
         stream: true,
       };
     } else if (providerId === 'gemini' || baseUrl.includes('generativelanguage.googleapis.com')) {
@@ -635,7 +635,7 @@ export async function handleAiProxy(req, res) {
       }
       parts.push({ text: userPrompt });
 
-      const isGeminiThinkingModel = /gemini-(2\.5|3)/i.test(cleanModel);
+      const isGeminiThinkingModel = body.supportsReasoning !== false && (body.supportsReasoning === true || /gemini-(2\.5|3)/i.test(cleanModel));
       const geminiThinkingBudget =
         reasoningEffort && isGeminiThinkingModel
           ? reasoningEffort === 'high'
@@ -653,6 +653,7 @@ export async function handleAiProxy(req, res) {
           ...(typeof body.max_tokens === 'number' ? { maxOutputTokens: body.max_tokens } : {}),
           ...(structuredContract
             ? { responseMimeType: 'application/json', responseSchema: structuredContract.schema }
+            : jsonMode ? { responseMimeType: 'application/json' }
             : geminiThinkingBudget !== undefined
             ? { thinkingConfig: { thinkingBudget: geminiThinkingBudget } }
             : {}),
@@ -694,23 +695,26 @@ export async function handleAiProxy(req, res) {
       const messages =
         body.messages ?? [...(systemMessage ? [systemMessage] : []), { role: 'user', content: userContent }];
 
-      const isReasoningSeries = /^o\d|^gpt-5/i.test(model);
-      const openAiMaxTokensField = typeof body.max_tokens === 'number' ? (isReasoningSeries ? 'max_completion_tokens' : 'max_tokens') : null;
+      const openRouter = providerId === 'openrouter' || baseUrl.includes('openrouter.ai');
+      const bareModel = model.replace(/^models\//i, '').split('/').pop() ?? model;
+      const isReasoningSeries = body.supportsReasoning !== false && (body.supportsReasoning === true || /^(?:o\d|gpt-5)/i.test(bareModel));
+      const openRouterReasoning = openRouter && reasoningEffort && body.supportsReasoning !== false && (body.supportsReasoning === true || /^(?:o\d|gpt-5|claude-(?:3[.-]7|4|sonnet-4|opus-4|haiku-4)|gemini-(?:2\.5|3)|deepseek-(?:r1|reasoner)|grok-(?:3|4)|qwen-?3|qwq|kimi)/i.test(bareModel));
+      const openAiMaxTokensField = typeof body.max_tokens === 'number' ? (/^(?:o\d|gpt-5)/i.test(bareModel) ? 'max_completion_tokens' : 'max_tokens') : null;
       proxyDebugUpstreamParams = {
         model,
         maxTokensField: openAiMaxTokensField,
         maxTokensValue: typeof body.max_tokens === 'number' ? body.max_tokens : null,
-        reasoningEffortPresent: Boolean(isReasoningSeries && reasoningEffort),
-        ...(isReasoningSeries && reasoningEffort ? { reasoningEffortValue: reasoningEffort } : {}),
-        temperaturePresent: !(isReasoningSeries || typeof body.temperature !== 'number'),
+        reasoningEffortPresent: Boolean(isReasoningSeries && reasoningEffort || openRouterReasoning),
+        ...(isReasoningSeries && reasoningEffort || openRouterReasoning ? { reasoningEffortValue: reasoningEffort } : {}),
+        temperaturePresent: !(/^(?:o\d|gpt-5)/i.test(bareModel) || typeof body.temperature !== 'number'),
       };
       upstreamPayload = {
         model,
         messages,
-        ...(isReasoningSeries || typeof body.temperature !== 'number' ? {} : { temperature: body.temperature }),
-        ...(isReasoningSeries && reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+        ...(/^(?:o\d|gpt-5)/i.test(bareModel) || typeof body.temperature !== 'number' ? {} : { temperature: body.temperature }),
+        ...(openRouterReasoning ? { reasoning: { effort: reasoningEffort } } : isReasoningSeries && reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
         ...(typeof body.max_tokens === 'number'
-          ? isReasoningSeries
+          ? /^(?:o\d|gpt-5)/i.test(bareModel)
             ? { max_completion_tokens: body.max_tokens }
             : { max_tokens: body.max_tokens }
           : {}),
@@ -726,7 +730,7 @@ export async function handleAiProxy(req, res) {
                 },
               },
             }
-          : {}),
+          : jsonMode ? { response_format: { type: 'json_object' } } : {}),
         stream: true,
       };
     }
@@ -745,9 +749,9 @@ export async function handleAiProxy(req, res) {
       signal: controller.signal,
     });
 
-    // Automatic 1-shot retry on transient 502 / 503 / 504 gateway hiccups (e.g. NVIDIA NIM shard warmup)
+    // Gateway hiccups can be retried here; 503 capacity failures must reach the owner immediately for the single 3s rail backoff/switch action.
     if (
-      (upstreamRes.status === 502 || upstreamRes.status === 503 || upstreamRes.status === 504) &&
+      (upstreamRes.status === 502 || upstreamRes.status === 504) &&
       !controller.signal.aborted && Date.now() - started < 240000
     ) {
       await upstreamRes.text().catch(() => '');

@@ -233,7 +233,7 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     expect(listMarketplaceSkills()).toEqual([]);
   });
 
-  it('preserves imported Skills in My Library and deletes them immediately from cards and details', async () => {
+  it('preserves imported Skills in My Library and deletes them from cards and details after confirmation', async () => {
     const markdown = '---\nid: local-delete\nname: Local Delete\n---\n# Local Delete';
     const imported = importMarkdownSkill(markdown);
     const kept = saveSkillToLibrary(importMarkdownSkill('---\nid: local-keep\nname: Local Keep\n---\n# Local Keep'));
@@ -256,6 +256,10 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     fireEvent.click(screen.getByTestId(`skill-card-${imported.id}`));
     const sheet = screen.getByTestId('skill-detail-sheet');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Delete Skill' }));
+    const dialog = screen.getByRole('dialog', { name: 'Confirm Delete Skill' });
+    expect(getSkillById(imported.id)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete Skill' }));
     expect(screen.queryByTestId('skill-detail-sheet')).toBeNull();
     expect(screen.queryByTestId(`skill-card-${imported.id}`)).toBeNull();
     expect(screen.getByRole('tab', { name: 'My Library (1)' })).toBeTruthy();
@@ -263,6 +267,9 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     expect(listLibrarySkills().map((skill) => skill.id)).toEqual([kept.id]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete Local Keep' }));
+    const keepDialog = screen.getByRole('dialog', { name: 'Confirm Delete Skill' });
+    fireEvent.click(within(keepDialog).getByRole('button', { name: 'Continue' }));
+    fireEvent.click(within(keepDialog).getByRole('button', { name: 'Delete Skill' }));
     expect(screen.queryByTestId(`skill-card-${kept.id}`)).toBeNull();
     expect(screen.getByText('Your Skill Library is empty')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'My Library (0)' })).toBeTruthy();
@@ -284,6 +291,9 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     expect(within(picker).queryByText(skill.name)).toBeNull();
     fireEvent.click(within(picker).getByRole('tab', { name: 'My Library (1)' }));
     fireEvent.click(within(picker).getByRole('button', { name: `Delete ${skill.name}` }));
+    const dialog = screen.getByRole('dialog', { name: 'Confirm Delete Skill' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete Skill' }));
     expect(within(picker).getByRole('tab', { name: 'My Library (0)' })).toBeTruthy();
     expect(within(picker).queryByText(skill.name)).toBeNull();
     expect(listLibrarySkills()).toEqual([]);

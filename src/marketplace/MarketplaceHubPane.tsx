@@ -19,6 +19,8 @@ import {
   skillRevisionKey,
 } from './tasteSkillsRegistry';
 import { compileTasteSkillImport } from './skillImport';
+import { useSkillDeleteConfirmation } from './SkillDeleteConfirmation';
+import { CopyDiagnosticsButton } from '../shell/CopyDiagnosticsButton';
 
 export type MarketplaceFilterId = 'all' | '2d-editorial-ui' | '2d-3d-hybrid' | 'os-design-systems';
 
@@ -62,12 +64,6 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
 
   const refresh = () => setRevision((r) => r + 1);
 
-  const handleToggleStar = (e: React.MouseEvent, skillId: string) => {
-    e.stopPropagation();
-    toggleStarSkill(skillId);
-    refresh();
-  };
-
   const handleDeleteSkill = (skillId: string) => {
     const stored = getLibrarySkillById(skillId);
     if (!stored) return;
@@ -76,6 +72,15 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
     setPendingImport((pending) => pending?.id === skillId ? null : pending);
     setImportDiagnostics(null);
     setImportNotice({ kind: 'ok', text: `Deleted "${stored.name}" from My Library.` });
+    refresh();
+  };
+
+  const deletion = useSkillDeleteConfirmation(handleDeleteSkill);
+  const handleToggleStar = (e: React.MouseEvent, skillId: string) => {
+    e.stopPropagation();
+    const stored = getLibrarySkillById(skillId);
+    if (stored) { deletion.request(stored); return; }
+    toggleStarSkill(skillId);
     refresh();
   };
 
@@ -305,6 +310,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
           }}
         >
           <span>{importNotice.text}</span>
+          {importNotice.kind === 'error' && <CopyDiagnosticsButton text={[importNotice.text, importDiagnostics ? JSON.stringify(importDiagnostics, null, 2) : ''].filter(Boolean).join('\n\n')} />}
           <button
             type="button"
             className="m2m-icon-btn"
@@ -550,7 +556,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                     aria-label={`Delete ${skill.name}`}
                     title="Delete Skill from My Library"
                     style={{ padding: '0 8px', minWidth: '34px', justifyContent: 'center', fontSize: '12px', color: 'var(--m2m-danger-text)' }}
-                    onClick={(e) => { e.stopPropagation(); handleDeleteSkill(skill.id); }}
+                    onClick={(e) => { e.stopPropagation(); deletion.request(skill); }}
                   >
                     <Trash2 size={13} /> Delete
                   </button>}
@@ -570,9 +576,11 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
             refresh();
           }}
           onSkillDeleted={handleDeleteSkill}
+          onRequestDelete={deletion.request}
           onUseInNewFilm={onUseInNewFilm}
         />
       )}
+      {deletion.modal}
     </div>
   );
 };

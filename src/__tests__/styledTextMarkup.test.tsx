@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { renderStyledCharRuns, renderStyledTextMarkup, styledCharStyle } from '../stage/StageViewport';
-import { encodeStyledCharLines, parseStyledTextLine, scrambleDecodeLines, SCRAMBLE_GLYPHS, sliceStyledTextMarkup, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine } from '../text/styledTextMarkup';
+import { encodeStyledCharLines, parseStyledTextLine, scrambleDecodeLines, SCRAMBLE_GLYPHS, sliceStyledTextMarkup, splitStyledTextLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine } from '../text/styledTextMarkup';
 
 describe('inline rich-text background highlights', () => {
   it('parses ==word== as a background token without changing existing accent and underline marks', () => {
@@ -104,5 +104,28 @@ describe('animated rich-text parity (Stage and Canvas share these helpers)', () 
     expect(html.replace(/<[^>]+>/g, '')).toBe('go fast');
     expect(styledCharStyle('underline', '#00ff00', '#111318')).toMatchObject({ textDecoration: 'underline' });
     expect(styledCharStyle('accent', '#00ff00', '#111318')).toMatchObject({ color: '#00ff00' });
+  });
+});
+
+
+describe('explicit line breaks and literal technical slashes', () => {
+  it('preserves legacy slash separators, newlines and leading slash heuristics', () => {
+    expect(splitStyledTextLines('Hello/World')).toEqual(['Hello', 'World']);
+    expect(splitStyledTextLines('Hello /World')).toEqual(['Hello ', 'World']);
+    expect(splitStyledTextLines('one / two\nthree\rfour')).toEqual(['one ', ' two', 'three', 'four']);
+    expect(splitStyledTextLines('GET /photos')).toEqual(['GET /photos']);
+  });
+
+  it('preserves escaped slashes and technical paths across line splitting, markup and animation', () => {
+    const escaped = 'and\\/or';
+    expect(splitStyledTextLines(escaped)).toEqual(['and/or']);
+    expect(stripStyledTextMarkup(escaped)).toBe('and/or');
+    expect(styledCharLines(escaped).flat().map((c) => c.ch).join('')).toBe('and/or');
+    expect(sliceStyledTextMarkup(escaped, 6)).toBe('and\\/or');
+    expect(splitStyledTextLines(sliceStyledTextMarkup(escaped, 6))).toEqual(['and/or']);
+    expect(splitStyledTextLines('/api/v1/users')).toEqual(['/api/v1/users']);
+    expect(splitStyledTextLines('https://example.com/api/users')).toEqual(['https://example.com/api/users']);
+    expect(styledCharLines('https://example.com/api/users').flat().map((c) => c.ch).join('')).toBe('https://example.com/api/users');
+    expect(encodeStyledCharLines(scrambleDecodeLines(styledCharLines(escaped), 1, 4))).toBe('and\\/or');
   });
 });

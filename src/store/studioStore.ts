@@ -4,6 +4,7 @@ import type { StudioMode } from '../shell/StudioModeSwitch';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
 
 import { draftCreativeBrief } from '../ai/creativeBrief';
+import { applySkillBeatDefaults, getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { clearProviderVisionRejections, MODEL_CATALOG_VERSION, normalizeVisionPreference, restoreDiscoveredModelCatalog } from '../ai/modelCapabilityCatalog';
 import { isRetiredAsset, validateNewAuthoring } from '../ops/creationPolicy';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
@@ -32,6 +33,7 @@ import {
 } from '../persist/db';
 import { redactSecrets } from '../persist/redactSecrets';
 import { layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
+import { splitStyledTextLines } from '../text/styledTextMarkup';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import {
   AI_PROVIDER_PRESETS,
@@ -75,11 +77,17 @@ export interface AgentStageTransaction {
  * the project record; Phase 2.5/3 will drive it from the rail/build loop).
  */
 export type AgentActivityKind = 'idle' | 'responding' | 'building' | 'paused' | 'needs-decision' | 'complete';
+export interface ProviderRetryIntent { projectId: string; providerId: string; model: string; prompt?: string; beatN?: number; phase?: 'storyboard' | 'build' | 'patch' | 'conversation' }
+
 export interface AgentActivity {
   kind: AgentActivityKind;
   beatN?: number;
   beatM?: number;
   label?: string;
+  detail?: string;
+  phase?: 'planning' | 'provider' | 'writing' | 'checking' | 'applying' | 'judging' | 'revising' | 'retrying';
+  startedAt?: number;
+  updatedAt?: number;
 }
 
 /**
@@ -373,7 +381,7 @@ export function estimateLayerVisualHeightPct(layer: StageLayer, aspectRatio: Asp
 
   if (layer.kind === 'text') {
     const rawText = (layer.text || 'Text').replace(/[*~]/g, '');
-    const explicitLines = rawText.split('/');
+    const explicitLines = splitStyledTextLines(rawText);
     const boxWidthInMu = (layer.widthPct / 100) * (dims.width / (minDim / 100));
     const charsPerLine = Math.max(7, Math.floor(boxWidthInMu / Math.max(1.2, layer.fontSizeMu * 0.56)));
     let totalLines = 0;
@@ -445,6 +453,8 @@ export interface StudioState {
   buildPauseRequested: boolean;
   /** Phase 2: transient retry target beat for the build loop (never persisted; Phase 3 consumes it). */
   buildRetryRequestedBeatN: number | null;
+  providerRetryIntent: ProviderRetryIntent | null;
+  setProviderRetryIntent: (intent: ProviderRetryIntent | null) => void;
 
   // Transport & stage HUD
   isPlaying: boolean;
@@ -682,6 +692,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   agentActivity: { kind: 'idle' },
   buildPauseRequested: false,
   buildRetryRequestedBeatN: null,
+  providerRetryIntent: null,
+  setProviderRetryIntent: (intent) => set({ providerRetryIntent: intent }),
   resumeRequestedAt: null,
   stopRequestedAt: null,
   studioModeRequest: null,
@@ -1819,7 +1831,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       0,
       proj.doc.beats.findIndex((b) => b.id === selId)
     );
-    const newBeat: BeatNode = {
+    const skill = proj.doc.tasteSkillId ? getSkillById(proj.doc.tasteSkillId) : undefined;
+    const newBeat: BeatNode = applySkillBeatDefaults<BeatNode>({
       id: `beat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
       role: 'mechanism',
       durationSec: 3.0,
@@ -1849,7 +1862,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         aperture: 8,
       },
       locked: false,
-    };
+    }, skill);
     get().mutateDoc('add_beat', `Added clean beat #${idx + 2}`, (doc) => {
       const beats = [...doc.beats];
       beats.splice(idx + 1, 0, newBeat);
@@ -2668,7 +2681,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       // H10: attribute per beat — a shared commit summary ("Plan beat 5: …")
       // stamped on every changed beat made beats 3/4/5 all read "Plan beat 5".
       const docBeat = proj.doc.beats.find((b) => b.id === beatId);
-      const beatNote = docBeat ? `${docBeat.displayName || docBeat.role}: ${docBeat.layers.length} layer(s) committed (${note.slice(0, 160)})` : note;
+      const plan = proj.implementationPlan;
+      const summaryN = changedBeatIds.length === 1 ? /\bPlan beat (\d+)\b/i.exec(note)?.[1] : undefined;
+      const planBeat = plan?.beats.find((entry) => entry.beatId === beatId) ?? (summaryN ? plan?.beats.find((entry) => entry.n === Number(summaryN)) : undefined) ?? (changedBeatIds.length === 1 ? plan?.beats.find((entry) => entry.status === 'building') : undefined) ?? (docBeat ? plan?.beats[proj.doc.beats.findIndex((entry) => entry.id === beatId)] : undefined);
+      const noteForBeat = note.replace(/\bPlan beat (\d+)\s*:\s*/i, (match, value: string) => changedBeatIds.length === 1 && (!planBeat || planBeat.n === Number(value)) ? match : '');
+      const beatNote = docBeat ? `${planBeat ? `Plan beat ${planBeat.n} · ` : ''}${docBeat.displayName || docBeat.role}: ${docBeat.layers.length} layer(s) committed (${noteForBeat.slice(0, 160)})` : noteForBeat;
       const idx = beats.findIndex((entry) => entry.beatId === beatId);
       if (idx >= 0) {
         if (beats[idx].status !== 'owner-approved') beats[idx] = { ...beats[idx], status: 'done', note: beatNote.slice(0, 300) };
@@ -2710,7 +2727,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   // Transient activity readout: never persisted, never fakes a build.
   setAgentActivity: (activity) => {
-    set({ agentActivity: activity ?? { kind: 'idle' } });
+    if (!activity) { set({ agentActivity: { kind: 'idle' } }); return; }
+    const previous = get().agentActivity;
+    const sameBeat = previous.kind === activity.kind && previous.beatN === activity.beatN && previous.beatM === activity.beatM;
+    const startedAt = activity.startedAt ?? (sameBeat ? previous.startedAt : undefined) ?? Date.now();
+    if (sameBeat && previous.phase === activity.phase && previous.label === activity.label && previous.detail === activity.detail) return;
+    set({ agentActivity: { ...activity, startedAt, updatedAt: Date.now() } });
   },
 
   // Phase 2 build-loop requests: transient flags only. Nothing here drives or

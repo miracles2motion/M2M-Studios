@@ -1,4 +1,5 @@
 import type { CreativeBrief, MotionDoc } from '../types/motionDoc';
+import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 
 /**
  * Phase 6 — Design Verification 2.0 blind judging (closes audit F20).
@@ -16,11 +17,12 @@ export const BLIND_JUDGE_RUBRIC = [
   'Reply with strict JSON: {"score": number, "subjectGuess": string, "issues": string[] (max 4, concrete)}.',
 ].join('\n');
 
-export function buildBlindJudgeRequest(frameDescriptions: string[], brief?: CreativeBrief): { system: string; user: string } {
+export function buildBlindJudgeRequest(frameDescriptions: string[], brief?: CreativeBrief, skill?: TasteSkillSpec): { system: string; user: string } {
   return {
     system: BLIND_JUDGE_RUBRIC,
     user: [
       brief ? `Intended subject kind (do not assume the frames achieve it): ${brief.subjectKind}. Illustration style: ${brief.illustrationStyle}.` : '',
+      skill ? `Skill rubric (not the project title): ${skill.visualThesis ?? skill.tagline}. Dimension profile: ${skill.dimensionProfile}. Palette: ${JSON.stringify(skill.palette)}; modes: ${skill.variableModes ? `light=${skill.variableModes.light.surface}, dark=${skill.variableModes.dark.surface}` : 'none'}. Bans: ${skill.antiSlopBans.join('; ')}. ${skill.radiusPx !== undefined ? `Expected radius: ${skill.radiusPx}px.` : ''} Penalize off-skill flat art, missing hybrid 3D, absent polarity and sharp corners where rounded geometry was authored.` : '',
       'Frames:',
       ...frameDescriptions.slice(0, 8).map((frame, i) => `Frame ${i + 1}: ${frame.slice(0, 600)}`),
       'Judge only what the frames show.',
@@ -97,11 +99,11 @@ export function judgePasses(verdict: JudgeVerdict, intendedKind: string, thresho
   return aliases.some((alias) => guess.includes(alias)) || intendedKind.split(/[- ]/).some((word) => word.length > 3 && guess.includes(word));
 }
 
-export type JudgeTransport = (system: string, user: string) => Promise<string>;
+export type JudgeTransport = (system: string, user: string, imageDataUrl?: string) => Promise<string>;
 
-export async function runBlindJudge(transport: JudgeTransport, frameDescriptions: string[], brief?: CreativeBrief): Promise<JudgeVerdict | null> {
-  const request = buildBlindJudgeRequest(frameDescriptions, brief);
-  const raw = await transport(request.system, request.user);
+export async function runBlindJudge(transport: JudgeTransport, frameDescriptions: string[], brief?: CreativeBrief, skill?: TasteSkillSpec, imageDataUrl?: string): Promise<JudgeVerdict | null> {
+  const request = buildBlindJudgeRequest(frameDescriptions, brief, skill);
+  const raw = await transport(request.system, request.user, imageDataUrl);
   return parseJudgeVerdict(raw);
 }
 
@@ -127,11 +129,11 @@ export interface JudgeRevisionRequest {
  * judge. No project title and no builder claims leak in — same blindness
  * contract as the manual critique, but scoped to what was just committed.
  */
-export function describeChangedBeatsForJudge(doc: MotionDoc, changedLayerIds: string[]): string[] {
+export function describeChangedBeatsForJudge(doc: MotionDoc, changedLayerIds: string[], targetBeatId?: string): string[] {
   const changed = new Set(changedLayerIds);
   return doc.beats
-    .filter((beat) => beat.layers.some((layer) => changed.has(layer.id)))
-    .map((beat, i) => {
+    .flatMap((beat, index) => targetBeatId ? beat.id === targetBeatId ? [{ beat, index }] : [] : beat.layers.some((layer) => changed.has(layer.id)) ? [{ beat, index }] : [])
+    .map(({ beat, index: i }) => {
       const mood = beat.backgroundOverride?.enabled ? beat.backgroundOverride.stageMood : doc.background.stageMood;
       const layerDesc = beat.layers
         .slice(0, 12)
@@ -155,7 +157,7 @@ export function buildJudgeRevisionInstruction(verdict: JudgeVerdict, beatId: str
       `A blind design judge scored the beat you just built ${verdict.score}/10 and guessed the subject was "${verdict.subjectGuess || 'unclear'}".`,
       `Fix these concrete issues on beat ${beatId} only, keeping existing layer IDs:`,
       ...issues.map((issue) => `- ${issue}`),
-      'Re-emit ONE complete EditBatch revising only that beat (StudioEdit batch, root = EditBatch([...], 1)). Do not add beats or touch other beats.',
+      'Return only one native JSON beat object for that target (preferred); legacy surgical EditBatch is accepted only for patch-mode fallback. Do not add beats or touch other beats.',
     ].join('\n'),
   };
 }

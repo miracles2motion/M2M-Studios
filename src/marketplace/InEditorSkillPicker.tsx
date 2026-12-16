@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom';
 import { Check, Eye, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { SkillDetailSheet } from './SkillDetailSheet';
+import { useSkillDeleteConfirmation } from './SkillDeleteConfirmation';
 import type { TasteSkillSpec } from './tasteSkillTypes';
 import {
   applyTasteSkillToDoc,
   listMarketplaceSkills,
   listLibrarySkills,
+  getLibrarySkillById,
   removeSkillFromLibrary,
   toggleStarSkill,
 } from './tasteSkillsRegistry';
@@ -39,10 +41,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
   const marketplaceSkills = useMemo(() => listMarketplaceSkills(), [revision, isOpen, tab]);
   const libraryIds = useMemo(() => new Set(librarySkills.map((s) => s.id)), [librarySkills]);
 
-  if (!isOpen || !activeProject) return null;
 
-  const activeSkillId = activeProject.doc.tasteSkillId;
-  const visible = tab === 'library' ? librarySkills : marketplaceSkills;
 
   const handleApplySkill = (skill: TasteSkillSpec) => {
     mutateDoc('apply_taste_skill', `Applied Taste Skill "${skill.name}"`, (doc) =>
@@ -55,6 +54,8 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
 
   const handleToggleStar = (e: React.MouseEvent, skillId: string) => {
     e.stopPropagation();
+    const stored = getLibrarySkillById(skillId);
+    if (stored) { deletion.request(stored); return; }
     toggleStarSkill(skillId);
     setRevision((r) => r + 1);
   };
@@ -64,6 +65,11 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
     setInspectSkill((selected) => selected?.id === skillId && (tab === 'library' || !marketplaceSkills.some((skill) => skill.id === skillId)) ? null : selected);
     setRevision((r) => r + 1);
   };
+
+  const deletion = useSkillDeleteConfirmation(handleDeleteSkill);
+  if (!isOpen || !activeProject) return null;
+  const activeSkillId = activeProject.doc.tasteSkillId;
+  const visible = tab === 'library' ? librarySkills : marketplaceSkills;
 
   const drawerNode = (
     <>
@@ -288,7 +294,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
                           style={{ width: '26px', height: '26px', color: 'var(--m2m-danger-text)' }}
                           aria-label={`Delete ${skill.name}`}
                           title="Delete Skill from My Library"
-                          onClick={(e) => { e.stopPropagation(); handleDeleteSkill(skill.id); }}
+                          onClick={(e) => { e.stopPropagation(); deletion.request(skill); }}
                         >
                           <Trash2 size={13} />
                         </button>}
@@ -340,12 +346,14 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
             setRevision((r) => r + 1);
           }}
           onSkillDeleted={handleDeleteSkill}
+          onRequestDelete={deletion.request}
           onApplyToProject={(skill) => {
             handleApplySkill(skill);
             onClose();
           }}
         />
       )}
+      {deletion.modal}
     </>
   );
 
