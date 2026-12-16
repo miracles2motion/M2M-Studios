@@ -18,14 +18,16 @@ export function proceduralVectorPath(macro: string, raw: Record<string, unknown>
   }
   if (macro === 'radialTicks') {
     const count = Math.round(number(params.count, 60, 2, 180)), majorEvery = Math.round(number(params.majorEvery, 5, 1, 180));
-    const outer = number(params.outerR, 88, 1, 100), inner = number(params.innerR, 72, 0, outer);
+    const outer = number(params.outerR, 88, 1, 1000), inner = number(params.innerR, 72, 0, outer);
+    const extent = Math.max(100, outer + Math.max(2, outer * 0.05));
+    const majorExtension = Math.min(7, Math.max(0, inner - 0.001));
     const commands: string[] = [];
     for (let i = 0; i < count; i++) {
       const a = i / count * Math.PI * 2 - Math.PI / 2;
-      const r = i % majorEvery === 0 ? Math.max(0, inner - 7) : inner;
-      commands.push(`M ${point(100 + Math.cos(a) * r, 100 + Math.sin(a) * r)} L ${point(100 + Math.cos(a) * outer, 100 + Math.sin(a) * outer)}`);
+      const r = i % majorEvery === 0 ? Math.max(0, inner - majorExtension) : inner;
+      commands.push(`M ${point(extent + Math.cos(a) * r, extent + Math.sin(a) * r)} L ${point(extent + Math.cos(a) * outer, extent + Math.sin(a) * outer)}`);
     }
-    return { vectorPrimitive: 'path', vectorPathData: commands.join(' '), vectorViewBox: '0 0 200 200', heightScale: 1 };
+    return { vectorPrimitive: 'path', vectorPathData: commands.join(' '), vectorViewBox: `0 0 ${n(extent * 2)} ${n(extent * 2)}`, heightScale: 1 };
   }
   if (macro === 'precisionGear') {
     const teeth = Math.round(number(params.teeth, 16, 4, 64)), hole = number(params.innerHoleRatio, 0.3, 0.05, 0.8);

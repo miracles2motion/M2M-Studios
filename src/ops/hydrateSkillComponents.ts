@@ -243,7 +243,8 @@ export function hydrateSkillComponentRef(
     if (typeof layer.inSec === 'number') merged.inSec = layer.inSec;
     if (typeof layer.outSec === 'number') merged.outSec = layer.outSec;
     if (layer.entrance) merged.entrance = layer.entrance;
-    if (layer.easing) merged.easing = layer.easing;
+    if (layer.easing && layer.easing !== 'auto') merged.easing = layer.easing;
+    else if (part.easing && part.easing !== 'auto') merged.easing = part.easing;
     if (layer.exitAnimation) merged.exitAnimation = layer.exitAnimation;
     if (typeof layer.opacity === 'number') merged.opacity = layer.opacity;
     if (layer.morphId && i === 0) merged.morphId = layer.morphId;

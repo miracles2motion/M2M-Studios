@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   advancePlanAfterCommit, applyRevisionPreservingProgress, enforceSkillPlanContract, isBuildRequest, nextPendingBeat, pacingForNarration,
-  planFromStoryboardCode, summarizePlanDiff, tickAwaitingBeat,
+  planFromStoryboardCode, planBeatReplacementRequested, summarizePlanDiff, tickAwaitingBeat,
 } from '../ai/implementationPlan';
 import { filterStudioEditsToBeatScope, type StudioEditRequest } from '../ai/studioEdits';
 import { compileOpenUILangToDoc } from '../openui/motionStageLibrary';
@@ -238,19 +238,32 @@ describe('applyRevisionPreservingProgress — scoped beat guardrail', () => {
 
 describe('Architecture v2 — Skill Plan contract', () => {
   const skill = { ...getSkillById('swiss-brutalist-grid')!, id: 'obsidian-atelier-monograph', dimensionProfile: '2d+3d' as const };
-  const input = () => Array.from({ length: 6 }, (_, index) => ({ n: index + 1, role: 'premise' as const, title: `Beat ${index + 1}`, idea: '', headline: '', voiceoverLine: '', visualDirection: '', motionNotes: '', durationSec: 4, status: 'pending' as const }));
+  const input = (): ImplementationPlan['beats'] => Array.from({ length: 6 }, (_, index) => ({ n: index + 1, role: 'premise' as const, title: `Beat ${index + 1}`, idea: '', headline: '', voiceoverLine: '', visualDirection: '', motionNotes: '', durationSec: 4, status: 'pending' as const }));
 
-  it('binds real component IDs, authored plates, hybrid cadence and deliberate polarity', () => {
-    const rows = input(); rows[0] = { ...rows[0], componentRefs: ['invented', skill.components[0].id, skill.components[1].id, skill.components[2].id, skill.components[3].id] } as typeof rows[number];
+  it('binds only declared component IDs and authored plates, subject-led hybrid and deliberate polarity', () => {
+    const rows = input(); rows[0] = { ...rows[0], plateId: skill.plates?.[0]?.id, componentRefs: ['invented', skill.components[0].id, skill.components[1].id, skill.components[2].id, skill.components[3].id] } as typeof rows[number];
     const plan = enforceSkillPlanContract(rows, skill, 'What is an API? Show a metric and widget.');
     expect(plan[0].componentRefs).toEqual(skill.components.slice(0, 3).map((component) => component.id));
-    expect(plan.filter((beat) => beat.componentRefs?.length).length).toBeGreaterThanOrEqual(3);
-    expect(plan.filter((beat) => beat.heroMedium?.startsWith('3d-')).length).toBeGreaterThanOrEqual(2);
+    expect(plan.filter((beat) => beat.componentRefs?.length).length).toBe(1);
+    expect(plan.filter((beat) => beat.heroMedium?.startsWith('3d-')).length).toBe(0);
     expect(plan.some((beat) => beat.heroMedium === 'metric')).toBe(true);
     expect(plan.some((beat) => beat.heroMedium === 'widget')).toBe(true);
     expect(new Set(plan.map((beat) => beat.colorMode))).toEqual(new Set(['dark', 'light', 'accent']));
-    expect(plan.every((beat) => skill.plates?.some((plate) => plate.id === beat.plateId))).toBe(true);
+    expect(plan[0].plateId).toBe(skill.plates?.[0]?.id); expect(plan.slice(1).every((beat) => beat.plateId === undefined)).toBe(true);
     expect(plan[0].morphAnchors).toContain('meridian-rule'); expect(plan[1].morphAnchors).toContain('meridian-rule');
+    const conceptual = enforceSkillPlanContract(input(), skill, 'What’s an API? Explain the request and response with data and software.');
+    expect(conceptual.every((beat) => !beat.componentRefs?.length && !beat.heroMedium?.startsWith('3d-') && beat.heroMedium !== 'metric' && beat.heroMedium !== 'widget')).toBe(true);
+  });
+
+  it('enforces document 2D over a hybrid Skill and never stamps conceptual 3D', () => {
+    const rows = input(); rows[0] = { ...rows[0], heroMedium: '3d-primitive', idea: 'Show a 3D object' };
+    expect(enforceSkillPlanContract(rows, skill, 'What’s an API?', 'auto', '2d')[0].heroMedium).toBe('vector-schematic');
+    const explicit = input(); explicit[1] = { ...explicit[1], idea: 'A 3D object serves the narration' };
+    expect(enforceSkillPlanContract(explicit, skill, 'Show a 3D object')[1].heroMedium).toBe('3d-primitive');
+    expect(enforceSkillPlanContract(input(), skill, 'What’s an API?').every((beat) => !beat.heroMedium?.startsWith('3d-'))).toBe(true);
+    const code = 's = BeatRow(1, "hook", 4, "API", "", "A 3D object serves the narration", "", "", "dark", [], {}, "3d-primitive")\nroot = StoryboardBlueprint("API", "16:9", "2.5dSpatial", 4, [s])';
+    expect(planFromStoryboardCode(code, { sourcePrompt: 'What’s an API?', source: 'agent', skill, dimensionProfile: '2d' }).beats[0].heroMedium).toBe('vector-schematic');
+    expect(planBeatReplacementRequested({ ...planFromStoryboardCode(PLAN_CODE, { sourcePrompt: 'api', source: 'agent' }), beats: [{ ...input()[0], beatId: 'beat-1', status: 'needs-change' }] }, 1)).toBe(true);
   });
 
   it('paces spoken copy and catches Skill-only revisions, including slots and anchors', () => {

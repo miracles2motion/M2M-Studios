@@ -11,7 +11,7 @@ import type {
 import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleySynth';
 import { cursorChoreographyClicks, cursorClickCueForIndex } from '../stage/primitives';
 import { computeBeatVoiceCadence, measureScriptSpeechTiming } from './voiceCatalog';
-import { scaleBeatTiming } from './voiceoverState';
+import { scaleBeatTiming, synthesizedBeatDuration } from './voiceoverState';
 
 /**
  * Picks a tailored, cinema-appropriate Studio Sound Pack + CC0 Music Loop for any MotionDoc
@@ -458,11 +458,11 @@ export function estimateVoiceoverDurationSec(
     beat,
     beatIndex,
     totalBeats,
-    opts.breathPause ?? 1.0
+    opts.breathPause ?? 0.45
   );
 
   if (typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2) {
-    return Number((cadence.leadInSec + beat.voiceoverDurationSec + cadence.breathAfterSec).toFixed(2));
+    return synthesizedBeatDuration(beat.voiceoverDurationSec);
   }
 
   const script = sanitizeNarrationLine(beat.voiceoverLine);
@@ -485,7 +485,7 @@ export function estimateVoiceoverDurationSec(
  */
 export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
   const voiceRate = doc.audio.voiceRate ?? 1.0;
-  const breathPause = doc.audio.voiceBreathPause ?? 1.0;
+  const breathPause = doc.audio.voiceBreathPause ?? 0.45;
   const totalBeats = doc.beats.length;
 
   const nextBeats = doc.beats.map((beat, idx) => {
@@ -497,10 +497,9 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
       Boolean(beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2);
     if (!hasVo) return beat;
 
-    const preservedVisualSec =
-      typeof beat.visualDurationSec === 'number' && beat.visualDurationSec >= 0.8
-        ? beat.visualDurationSec
-        : beat.durationSec;
+    const measuredVo = typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2 ? beat.voiceoverDurationSec : undefined;
+    const staleVisual = measuredVo !== undefined && typeof beat.visualDurationSec === 'number' && beat.visualDurationSec > measuredVo + 1.2 && !beat.visualDurationLocked;
+    const preservedVisualSec = typeof beat.visualDurationSec === 'number' && beat.visualDurationSec >= 0.8 && !staleVisual ? beat.visualDurationSec : measuredVo !== undefined && beat.durationSec > measuredVo + 1.2 && !beat.visualDurationLocked ? undefined : beat.durationSec;
 
     const readFloor = computeBeatReadTimeFloorSec(beat);
     const voFloor = estimateVoiceoverDurationSec(beat, {
@@ -511,13 +510,13 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
       totalBeats,
       breathPause,
     });
-    // Auto-sync may extend a visual beat for speech, but must never shorten the user's
-    // authored visual timing (including long-form vector showcase pacing).
-    const syncedSec = Math.min(28.0, Math.max(1.8, preservedVisualSec, readFloor, voFloor));
+    const syncedSec = measuredVo !== undefined
+      ? beat.visualDurationLocked ? Math.max(preservedVisualSec ?? 0, voFloor) : voFloor
+      : Math.min(30.0, Math.max(1.8, preservedVisualSec ?? 0, readFloor, voFloor));
 
     return {
-      ...scaleBeatTiming(beat, syncedSec),
-      visualDurationSec: Number(preservedVisualSec.toFixed(2)),
+      ...scaleBeatTiming(staleVisual ? { ...beat, visualDurationSec: undefined } : beat, syncedSec),
+      visualDurationSec: preservedVisualSec !== undefined ? Number(preservedVisualSec.toFixed(2)) : undefined,
       durationSec: Number(syncedSec.toFixed(2)),
     };
   });
@@ -568,7 +567,7 @@ export function computeEffectivePlaybackDurationSec(doc: MotionDoc): number {
     return nominalTotal;
   }
 
-  const breathPause = doc.audio.voiceBreathPause ?? 1.0;
+  const breathPause = doc.audio.voiceBreathPause ?? 0.45;
   const totalBeats = doc.beats.length;
   let maxRequiredEnd = nominalTotal;
   let cursor = 0;
@@ -577,9 +576,10 @@ export function computeEffectivePlaybackDurationSec(doc: MotionDoc): number {
     const isFinal = idx === totalBeats - 1;
     const cadence = computeBeatVoiceCadence(beat, idx, totalBeats, breathPause);
     if (typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2) {
-      const endNeeded =
-        cursor + cadence.leadInSec + beat.voiceoverDurationSec + (isFinal ? 0.85 : 0.25);
-      if (endNeeded > maxRequiredEnd) maxRequiredEnd = endNeeded;
+      if (beat.durationSec < beat.voiceoverDurationSec + 0.35) {
+        const endNeeded = cursor + cadence.leadInSec + beat.voiceoverDurationSec + (isFinal ? 0.85 : 0.25);
+        if (endNeeded > maxRequiredEnd) maxRequiredEnd = endNeeded;
+      }
     } else if (isFinal && sanitizeNarrationLine(beat.voiceoverLine)) {
       const measured = measureScriptSpeechTiming(
         sanitizeNarrationLine(beat.voiceoverLine),

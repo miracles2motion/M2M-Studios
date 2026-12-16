@@ -225,8 +225,7 @@ describe('Multi-Voice AI TTS Platform, Co-Director Voice Casting, ON/OFF Switch 
     expect(numericTiming.spokenWordUnits).toBeGreaterThan(9);
     expect(numericTiming.estimatedSpokenSec).toBeGreaterThan(4.2);
 
-    // Even when the final beat is NOT role === 'cta' (e.g. 'consequence') AND voiceRate is slow (0.8x),
-    // computeVoiceoverAutoSyncDoc leaves >= 1.65s completion hold after full spoken duration!
+    // Even when the final beat is NOT a CTA, exact speech gets a tight 0.55s pacing pad, rounded up to 0.1s.
     const lastIdx = proj.doc.beats.length - 1;
     const customFinalDoc = {
       ...proj.doc,
@@ -249,8 +248,10 @@ describe('Multi-Voice AI TTS Platform, Co-Director Voice Casting, ON/OFF Switch 
 
     const synced = computeVoiceoverAutoSyncDoc(customFinalDoc);
     const syncedFinalBeat = synced.beats[lastIdx];
-    // 0.08s lead-in + 5.4s clip + 1.65s non-CTA final hold = 7.13s (never clipped at 2.2s or +0.4s!)
-    expect(syncedFinalBeat.durationSec).toBeGreaterThanOrEqual(7.1);
+    // 5.4s speech + 0.55s = 5.95s, rounded up to 6.0s; never clip at 2.2s or add a 1.65s frozen tail.
+    expect(syncedFinalBeat.durationSec).toBe(6);
+    expect(syncedFinalBeat.durationSec - 5.4).toBeGreaterThanOrEqual(0.35);
+    expect(syncedFinalBeat.durationSec - 5.4).toBeLessThanOrEqual(1);
 
     // Also verify script-only slow-rate final beat scales longer than 1.0x rate
     const fastEst = estimateVoiceoverDurationSec(
@@ -293,7 +294,7 @@ describe('Multi-Voice AI TTS Platform, Co-Director Voice Casting, ON/OFF Switch 
 
     const nominalSum = shrunkFinalDoc.beats.reduce((s, b) => s + b.durationSec, 0);
     const effectiveEnd = computeEffectivePlaybackDurationSec(shrunkFinalDoc);
-    // Beat 1 (2.0s) + 0.08s lead-in + 4.5s clip + 0.55s hold = 7.13s > 4.0s nominal!
+    // The safeguard still extends a manually shrunk final beat enough to play the full decoded clip.
     expect(effectiveEnd).toBeGreaterThan(nominalSum + 3.0);
 
     const mix = renderMasterMixBuffer(shrunkFinalDoc, {

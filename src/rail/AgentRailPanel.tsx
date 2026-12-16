@@ -23,7 +23,7 @@ import { computeMessageBudget, resolveRequestMaxOutputTokens } from '../ai/messa
 import { chatRailLibrary, buildStoryboardSystemPrompt, OpenUIRailCardRenderer } from '../openui/chatRailLibrary';
 import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/motionStageLibrary';
 import { applyStudioEdits } from '../ai/studioEdits';
-import { analyzeBeatOverlaps, analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
+import { analyzeBeatOverlaps, analyzeDesignRichness, analyzeLayoutOverlaps, guardAgentBeatGeometry, repairLayoutOverlaps } from '../ops/layoutGuard';
 import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicLoop } from '../audio/openverseAudioClient';
 import { markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
@@ -31,7 +31,7 @@ import { traceLogoDataUrl } from '../vector/logoDnaEngine';
 import { parseAssetLibrary, removeAsset, resolveProjectAsset } from '../assets/projectAssetLibrary';
 import { AI_PROVIDER_PRESETS, ensureIntentLedger, implementationPlanStatusSchema, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord, type RailEntry } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, buildHandoverPacket } from '../ai/continuity';
-import { advanceAfterHandover, advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, beatsNeedingRehandover, buildPlanStructureInstruction, flagUnmetCloneContracts, formatPlanChecklist, formatPlanForPrompt, handOverPlan, isBuildRequest, isCompletePlanRequest, markBeatBuilding, markBeatNeedsChange, nextPendingBeat, planFromStoryboardCode, planSummaryText, reconcilePlanWithDoc, tickAwaitingBeat, withBeatStatus, withPlanStatus } from '../ai/implementationPlan';
+import { advanceAfterHandover, advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, beatsNeedingRehandover, buildPlanStructureInstruction, flagUnmetCloneContracts, formatPlanChecklist, formatPlanForPrompt, handOverPlan, isBuildRequest, isCompletePlanRequest, markBeatBuilding, markBeatNeedsChange, nextPendingBeat, planBeatReplacementRequested, planFromStoryboardCode, planSummaryText, preparePlanBeatRetry, reconcilePlanWithDoc, resolveBuildRetryTarget, tickAwaitingBeat, withBeatStatus, withPlanStatus } from '../ai/implementationPlan';
 import { applyModelBrief, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
 import { extractModelBriefStatement } from '../ai/modelBrief';
 import { REVIEW_SYSTEM_PROMPT, buildReviewInstruction, reviewVerdict } from '../ai/beatReview';
@@ -397,6 +397,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     // plan build is still running (buildOnePlanBeat owns 'building').
     const planNow = state().activeProject?.implementationPlan;
     if (planNow?.status !== 'building') {
+      if (g.phase === 'build' && (planNow?.status === 'complete' || planNow?.status === 'paused')) state().cancelAgentStageStream(g.transactionId);
       if (planNow?.status === 'paused' && state().agentActivity.kind === 'needs-decision') return;
       state().setAgentActivity(
         planNow?.status === 'complete' ? { kind: 'complete' }
@@ -428,6 +429,8 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     if (originalPrompt && generationRef.current?.id === g.id) setRetryPrompt(originalPrompt);
     // Phase 2.5: build-related failures leave a reason + needs-decision (consumed by the status card).
     if (opts?.buildBeatN != null && state().activeProject?.id === g.project.id) {
+      const livePlan = state().activeProject?.implementationPlan;
+      if (livePlan) state().setImplementationPlan({ ...livePlan, failedBeatNumber: opts.buildBeatN }, { summary: `Beat ${opts.buildBeatN} failed; retry is scoped to this beat.` });
       state().setLastStopReason(`Beat ${opts.buildBeatN}: ${message.split('\n')[0].trim().slice(0, 120)}`);
       state().setAgentActivity({ kind: 'needs-decision' });
     }
@@ -592,9 +595,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     // the chat receipt below is one short plain sentence.
     const brief = g.project.creativeBrief;
     const activeSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
+    const artworkChanged = g.phase === 'build' || doc.beats.length !== g.project.doc.beats.length || doc.beats.some((beat, index) => JSON.stringify(beat.layers) !== JSON.stringify(g.project.doc.beats[index]?.layers));
     if (brief) doc = enforceBriefTokens(doc, brief).doc;
-    if (brief) doc = applyMotionFloor(doc, brief).doc;
-    if (brief) doc = applyLaunchFloor(doc, brief).doc;
+    if (artworkChanged && (brief || activeSkill)) doc = applyMotionFloor(doc, brief).doc;
+    if (artworkChanged && brief) doc = applyLaunchFloor(doc, brief).doc;
     if (brief) {
       if (!doc.tasteSkillId) {
         doc = applyBackgroundFloor(doc, g.project.doc, brief).doc;
@@ -604,9 +608,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     if (activeSkill?.components?.length) {
       doc = hydrateDocSkillComponents(doc, activeSkill.components, { skill: activeSkill }).doc;
     }
-    if (activeSkill) {
+    if (activeSkill && artworkChanged) {
       doc = enforceSkillRulesOnDoc(doc, activeSkill).doc;
     }
+    if (scopeBeatId || g.phase === 'build') doc = guardAgentBeatGeometry(doc, scopeBeatId).doc;
     doc = autoFixLowContrastText(doc).doc;
     // Phase 1 quality loop: deterministic audit of the exact doc about to
     // commit (heal+lint+design+overlaps). Advisory at this layer — the
@@ -616,7 +621,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       const preCommitAudit = auditDocQuality(doc, { base: g.project.doc, brief });
       note = note ? `${note} Quality audit: ${formatAuditSummary(preCommitAudit)}.` : `Quality audit: ${formatAuditSummary(preCommitAudit)}.`;
     } catch { /* audit is advisory; never block a commit */ }
-    doc = ensureSoundPlan(doc, g.project.doc).doc;
+    doc = ensureSoundPlan(doc, g.project.doc, state().activeProject?.implementationPlan?.soundPlan, g.project.doc.tasteSkillId ? getSkillById(g.project.doc.tasteSkillId) : undefined).doc;
     // The one sound fact the owner needs in plain words: narration exists but
     // the voice clips are still generating.
     let voiceNote = '';
@@ -625,14 +630,15 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       if (pendingVoice) voiceNote = 'The voiceover is still generating — wait a few seconds before exporting if you need the voice.';
     }
     if (g.failoverNote) note = note ? `${note} ${g.failoverNote}` : g.failoverNote;
-    if (scopeBeatId) doc = scopeDocToBeat(doc, g.project.doc, scopeBeatId);
+    if (scopeBeatId) doc = scopeDocToBeat(doc, g.project.doc, scopeBeatId, g.phase === 'judge' || buildBeatRef.current !== null && buildBeatRef.current !== 1);
     const guard = scopeBeatId ? { blockedBeatIds: [], blockedBeatNames: [] } : guardFinishedBeats(g.project.doc, doc, ensureIntentLedger(g.project.intentLedger), g.prompt);
     if (!current(g)) throw new Error('The project changed or generation was cancelled. No late changes were applied.');
     phase('Applying to your stage…');
     g.committing = true;
-    const result = guard.blockedBeatIds.length
-      ? state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId, false, true)
-      : state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId);
+    const automatedBuild = Boolean(scopeBeatId && (buildBeatRef.current !== null || g.phase === 'judge' && state().activeProject?.implementationPlan?.status === 'building'));
+    const result = guard.blockedBeatIds.length && !automatedBuild
+      ? state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId, false, true, g.phase === 'build' && buildBeatRef.current !== null ? buildBeatRef.current : undefined)
+      : state().commitAgentStageStream('agent_explicit_edit', summary, doc, g.transactionId, automatedBuild, false, g.phase === 'build' && buildBeatRef.current !== null ? buildBeatRef.current : undefined);
     if (result.status === 'committed') {
       g.committedAny = true; g.partialReply = undefined;
       // Live canvas follow (v0.08.05): while the agent works, the stage
@@ -787,7 +793,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       let image: string | undefined;
       if (vision()) { try { const { renderCanonicalBeatSnapshot } = await import('../export/videoExportEngine'); const frames = await Promise.all([renderCanonicalBeatSnapshot(project.doc, beatId, 0.15), renderCanonicalBeatSnapshot(project.doc, beatId, 0.55), renderCanonicalBeatSnapshot(project.doc, beatId, 0.88)]); image = frames[1].dataUrl; if (typeof document !== 'undefined') { const imgs = await Promise.all(frames.map((frame) => new Promise<HTMLImageElement>((resolve, reject) => { const el = new Image(); el.onload = () => resolve(el); el.onerror = reject; el.src = frame.dataUrl; }))); const width = Math.max(160, Math.min(360, imgs[1].width || 320)); const height = Math.max(90, Math.round(width * ((imgs[1].height || 180) / Math.max(1, imgs[1].width || 320)))); const sheet = document.createElement('canvas'); sheet.width = width * 3; sheet.height = height; const ctx = sheet.getContext('2d'); if (ctx) { imgs.forEach((img, index) => ctx.drawImage(img, index * width, 0, width, height)); image = sheet.toDataURL('image/jpeg', 0.86); } } } catch { /* Text descriptions still allow a blind verdict if a frame cannot render. */ } }
       let verdict: Awaited<ReturnType<typeof runBlindJudge>> = null;
-      try { verdict = await runBlindJudge(transport, describeChangedBeatsForJudge(project.doc, [], beatId), project.creativeBrief, skill, image); }
+      try { verdict = await runBlindJudge(transport, describeChangedBeatsForJudge(project.doc, [], beatId), project.creativeBrief, skill, image, project.implementationPlan?.beats.find((beat) => beat.beatId === beatId) ?? project.implementationPlan?.beats[beatIndex], { dimensionProfile: project.doc.dimensionProfile, threeDMode: project.implementationPlan?.threeDMode ?? project.doc.threeDMode }); }
       catch { judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'call-failed' }; }
       if (!verdict) { if (!judgeDiag?.judgeOutcome) judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'unparseable' }; finish('failed', 'no structured verdict, so the committed change stands.', lastCompiled); return; }
       let audit: ReturnType<typeof auditBeatQuality>;
@@ -810,7 +816,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       if (!parsed.openUiCode && !extractNativeBeat(outcome.rawText)) { finish('reply', `judge scored ${verdict.score}/10; no revision returned, committed change stands.`, lastCompiled); return; }
       const latest = state().activeProject;
       if (!latest || latest.id !== g.project.id || !current(g)) return;
-      let compiled = compileNativeBeat(outcome.rawText, { baseDoc: latest.doc, targetId: beatId, beatIndex, assetLibrary: latest.assetLibrary, revision: true, planBeat }) ?? compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary, beatScope: { currentBeatId: beatId, allowCreateBeat: false, beatIndex } });
+      let compiled = compileNativeBeat(outcome.rawText, { baseDoc: latest.doc, targetId: beatId, beatIndex, assetLibrary: latest.assetLibrary, revision: true, planBeat, nextPlanBeat: project.implementationPlan?.beats.find((item) => item.n === beatIndex + 2) }) ?? compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary, beatScope: { currentBeatId: beatId, allowCreateBeat: false, beatIndex } });
       lastCompiled = compiled;
       if (!compiled.ok && current(g, false)) {
         const reason = compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable';
@@ -818,7 +824,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         outcome = await request(g, revisionSystem, `${revisionContext}\n\nPrevious revision was rejected: ${reason}. Return only the corrected native beat JSON for ${beatId}.`, image, true, undefined, undefined, 0.25);
         if (!outcome.ok) { log(g, outcome, revisionSystem, 'judge', { status: 'failed', message: `Judge revision retry provider failure (${outcome.httpStatus ?? 'no HTTP status'}): ${outcome.error?.code ?? 'unknown'} ${outcome.error?.message ?? ''}` }); finish('failed', 'the revision retry failed; the committed change stands.', lastCompiled); return; }
         parsed = parseCoDirectorStream(outcome.rawText);
-        compiled = compileNativeBeat(outcome.rawText, { baseDoc: latest.doc, targetId: beatId, beatIndex, assetLibrary: latest.assetLibrary, revision: true, planBeat }) ?? compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary, beatScope: { currentBeatId: beatId, allowCreateBeat: false, beatIndex } });
+        compiled = compileNativeBeat(outcome.rawText, { baseDoc: latest.doc, targetId: beatId, beatIndex, assetLibrary: latest.assetLibrary, revision: true, planBeat, nextPlanBeat: project.implementationPlan?.beats.find((item) => item.n === beatIndex + 2) }) ?? compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary, beatScope: { currentBeatId: beatId, allowCreateBeat: false, beatIndex } });
         lastCompiled = compiled;
       }
       if (!compiled.ok || !compiled.doc) { finish('rejected', `the judge revision was rejected (${compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable'}). The committed change stands.`, compiled); return; }
@@ -1325,7 +1331,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       const parsed = parseCoDirectorStream(outcome.rawText);
       let plan: ImplementationPlan;
       try {
-        plan = planFromStoryboardCode(parsed.openUiCode || outcome.rawText, { sourcePrompt: opts?.ownerPlanText ? 'Owner-pasted plan' : text, source: opts?.ownerPlanText ? 'owner-paste' : 'agent', skill: g.project.doc.tasteSkillId ? getSkillById(g.project.doc.tasteSkillId) : undefined });
+        plan = planFromStoryboardCode(parsed.openUiCode || outcome.rawText, { sourcePrompt: opts?.ownerPlanText ? 'Owner-pasted plan' : text, source: opts?.ownerPlanText ? 'owner-paste' : 'agent', skill: g.project.doc.tasteSkillId ? getSkillById(g.project.doc.tasteSkillId) : undefined, dimensionProfile: g.project.doc.dimensionProfile, threeDMode: g.project.doc.threeDMode });
       } catch (error) {
         log(g, outcome, system, 'storyboard', { status: 'rejected', message: error instanceof Error ? error.message : 'Invalid plan draft.' });
         fail(g, 'The plan draft did not come back complete, so nothing was saved and nothing was built. Try again.', opts?.visualReference ? '' : text);
@@ -1368,7 +1374,9 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
   const pausePlanForBeat = (n: number, beatStatus: 'pending' | 'needs-change', summary: string) => {
     const plan = state().activeProject?.implementationPlan;
     if (!plan) return;
-    state().setImplementationPlan(withPlanStatus(withBeatStatus(plan, n, beatStatus), 'paused'), { summary });
+    const target = plan.beats.find((beat) => beat.n === n);
+    const scoped = withBeatStatus(plan, n, beatStatus);
+    state().setImplementationPlan({ ...withPlanStatus(scoped, 'paused'), ...(beatStatus === 'needs-change' && target?.beatId ? { needsChangeBeatId: target.beatId } : {}) }, { summary });
   };
 
   /**
@@ -1455,7 +1463,9 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length, label: `Preparing beat ${n}: ${beat.title}`, phase: 'checking' });
     g.phase = 'build';
     buildBeatRef.current = n;
-    const docBeatId = beat.beatId ?? state().activeProject!.doc.beats[n - 1]?.id;
+    const docBeatId = beat.beatId ?? state().activeProject!.doc.beats.find((item) => item.id === `beat-${n}`)?.id ?? state().activeProject!.doc.beats[n - 1]?.id;
+    const rebuilding = Boolean(docBeatId && planBeatReplacementRequested(planAtStart, n, docBeatId) && state().activeProject!.doc.beats.find((item) => item.id === docBeatId)?.layers.length);
+    const targetInstruction = rebuilding ? ` This is an owner-approved atomic rebuild of existing beat ${n}; return beat.replaceLayers:true and a complete layer array. Do not merge old artwork.` : docBeatId && state().activeProject!.doc.beats.find((item) => item.id === docBeatId)?.layers.length ? ` Existing artwork on beat ${n} is preserved. Upsert by exact layer ID; do not replace unmentioned artwork unless explicitly requested.` : '';
     if (docBeatId) state().selectBeat(docBeatId);
 
     let inspection = '';
@@ -1469,7 +1479,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       const promptCacheBlocks = buildStaticBuildContext(skill);
       const system = promptCacheBlocks.map((block) => block.text).join('\n\n');
       const model = enrichDiscoveredModel(state().byok.providerId, state().byokProfiles[state().byok.providerId]?.discoveredModels.find((item) => item.id === state().byok.model) ?? { id: state().byok.model, label: state().byok.model });
-      const instruction = buildBeatUserContext({ doc: freshProject.doc, plan: livePlan, beat, tier: contextTier(model), targetId: docBeatId, queueNotes, inspection });
+      const instruction = buildBeatUserContext({ doc: freshProject.doc, plan: livePlan, beat, tier: contextTier(model), targetId: docBeatId, queueNotes, inspection: `${inspection}${targetInstruction}` });
       let outcome = await request(g, system, instruction, undefined, true, undefined, promptCacheBlocks);
       // OpenCode SessionRetry for plan beats: automatically retry transient 429/5xx/timeouts
       // AND zero-chunk reasoning-budget burns (finish: length, chunks: 0) before halting.
@@ -1506,7 +1516,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         const native = extractNativeBeat(outcome.rawText);
         if (parsed.replyText.trim() && !native) g.replyText = parsed.replyText;
         if (native) {
-          compiled = compileNativeBeat(outcome.rawText, { baseDoc: freshProject.doc, targetId: docBeatId, beatIndex: n - 1, assetLibrary: freshProject.assetLibrary, planBeat: beat }) ?? undefined;
+          compiled = compileNativeBeat(outcome.rawText, { baseDoc: freshProject.doc, targetId: docBeatId, beatIndex: n - 1, assetLibrary: freshProject.assetLibrary, planBeat: beat, nextPlanBeat: livePlan.beats.find((item) => item.n === n + 1), rebuild: rebuilding }) ?? undefined;
         } else if (!parsed.validationError && !parsed.inCodeBlock && (parsed.actionKind !== 'stage' || !parsed.openUiCode)) {
           // Plan-change protocol: the model says this beat cannot be built as
           // planned. Halt in BOTH modes; only the owner can change the plan.
@@ -1530,10 +1540,11 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         // Truncated mid-beat: salvage whatever complete scoped work exists.
         const partial = parseCoDirectorStream(outcome.rawText);
         if (partial.openUiCode || extractNativeBeat(outcome.rawText)) {
-          try { compiled = compileNativeBeat(outcome.rawText, { baseDoc: freshProject.doc, targetId: docBeatId, beatIndex: n - 1, assetLibrary: freshProject.assetLibrary, planBeat: beat }) ?? (partial.openUiCode ? compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: freshProject.doc, isPatch: true, assetLibrary: freshProject.assetLibrary, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } }) : undefined); } catch { compiled = undefined; }
+          try { compiled = compileNativeBeat(outcome.rawText, { baseDoc: freshProject.doc, targetId: docBeatId, beatIndex: n - 1, assetLibrary: freshProject.assetLibrary, planBeat: beat, nextPlanBeat: livePlan.beats.find((item) => item.n === n + 1), rebuild: rebuilding }) ?? (partial.openUiCode ? compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: freshProject.doc, isPatch: true, assetLibrary: freshProject.assetLibrary, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } }) : undefined); } catch { compiled = undefined; }
           if (compiled?.ok) salvagedNote = 'Part of that reply was cut off; I kept the finished part.';
         }
       }
+      if (!current(g, false)) return 'halted';
       if (!outcome.ok && !compiled?.ok) {
         log(g, outcome, system, 'build', { status: outcome.aborted ? 'cancelled' : 'failed', message: `Plan beat ${n} failed at the provider.` });
         pausePlanForBeat(n, 'pending', `Beat ${n} build stopped (provider). Plan paused.`);
@@ -1557,7 +1568,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       // waste 2+ minutes re-generating it.
       const scopedBeat = (docBeatId ? compiled.doc.beats.find((candidate) => candidate.id === docBeatId) : undefined) ?? compiled.doc.beats[n - 1];
       state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length, label: 'Checking layout and Skill rules…', detail: 'Validating the beat, checking overlaps and contrast before it is applied.', phase: 'checking' });
-      const beatOverlaps = scopedBeat ? analyzeBeatOverlaps(compiled.doc, scopedBeat) : [];
+      const geometry = guardAgentBeatGeometry(compiled.doc, scopedBeat?.id);
+      const guardedDoc = geometry.doc;
+      compiled = { ...compiled, doc: guardedDoc };
+      const beatOverlaps = scopedBeat ? analyzeBeatOverlaps(guardedDoc, guardedDoc.beats.find((item) => item.id === scopedBeat.id) ?? scopedBeat) : [];
       if (beatOverlaps.length > 0 && round < 1 && current(g)) {
         const facts = beatOverlaps.slice(0, 6).map((overlap) => `- ${overlap.message}`).join('\n');
         inspection = `Your previous native beat JSON for beat ${n} had layout overlaps:\n${facts}\nRe-emit ONLY beat ${n}, moving artwork or labels so nothing covers or crosses text. Do not rebuild other beats.`;
@@ -1567,7 +1581,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       }
       // Ahead-of-plan work is set aside by the beat-scope compile; the owner
       // hears only that this beat was built (the plan panel shows the rest).
-      const repaired = repairLayoutOverlaps(compiled.doc);
+      const repaired = repairLayoutOverlaps(guardedDoc);
       const result = await apply(g, repaired.doc, `Plan beat ${n}: ${beat.title}`, true, salvagedNote, docBeatId ?? scopedBeat?.id);
       log(g, outcome, system, 'build', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled);
       if (result.status !== 'committed') {
@@ -1586,7 +1600,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         g.signature = JSON.stringify(committedProject.doc);
       }
       const fresh = state().activeProject!;
-      const docBeatNow = (docBeatId ? fresh.doc.beats.find((candidate) => candidate.id === docBeatId) : undefined) ?? fresh.doc.beats[n - 1];
+      const docBeatNow = (docBeatId ? fresh.doc.beats.find((candidate) => candidate.id === docBeatId) : undefined) ?? fresh.doc.beats.find((candidate) => candidate.id === `beat-${n}`) ?? fresh.doc.beats[n - 1];
       const progressed = Boolean(docBeatNow) && (result.changedLayerIds.length > 0 || (docBeatNow?.layers.length ?? 0) > 0);
       if (!progressed && round < 2 && current(g)) {
         inspection = `Your edits produced no visible change on beat ${n} (everything landed outside this beat's scope or was empty). Emit native JSON that builds beat ${n} itself: artwork layers, text and motion on ${docBeatId ? `beat "${docBeatId}"` : 'a fresh createBeat'}.`;
@@ -1620,6 +1634,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       state().setImplementationPlan(ticked.plan, { summary: 'Legacy review beat ticked done (Auto-only).', source: 'system' });
     }
     const g = begin('Build the handed-over plan: ' + startProject.implementationPlan.title, false);
+    g.phase = 'build';
     state().clearLastStopReason();
     let lastBuiltN = fromN;
     let justCompletedN: number | null = null;
@@ -1665,16 +1680,16 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         const fresh = state().activeProject!;
         const livePlan = fresh.implementationPlan!;
         const planTarget = livePlan.beats.find((beat) => beat.n === n);
-        const docBeatNow = (planTarget?.beatId ? fresh.doc.beats.find((beat) => beat.id === planTarget.beatId) : undefined) ?? fresh.doc.beats[n - 1];
+        const docBeatNow = (planTarget?.beatId ? fresh.doc.beats.find((beat) => beat.id === planTarget.beatId) : undefined) ?? fresh.doc.beats.find((beat) => beat.id === `beat-${n}`) ?? fresh.doc.beats[n - 1];
         const advanced = advancePlanAfterCommit(livePlan, n, docBeatNow?.id);
-        state().setImplementationPlan(advanced.plan, { summary: 'Beat ' + n + ' of ' + livePlan.beats.length + ' committed: ' + (livePlan.beats.find((beat) => beat.n === n)?.title ?? '') + '.' });
+        if (advanced.plan !== livePlan && (planTarget?.status !== 'done' || planTarget.beatId !== docBeatNow?.id)) state().setImplementationPlan(advanced.plan, { summary: 'Beat ' + n + ' of ' + livePlan.beats.length + ' committed: ' + (livePlan.beats.find((beat) => beat.n === n)?.title ?? '') + '.' });
         if (advanced.outcome === 'complete') {
           const flagged = flagUnmetCloneContracts(advanced.plan, fresh.doc);
           if (fresh.doc.tasteSkillId) {
             const finalAudit = auditDocQuality(fresh.doc, { brief: fresh.creativeBrief });
             if (finalAudit.qa.score < 85) {
-              const weakest = advanced.plan.beats.map((beat) => ({ beat, audit: (beat.beatId ? fresh.doc.beats.find((item) => item.id === beat.beatId) : fresh.doc.beats[beat.n - 1]) ? auditBeatQuality(fresh.doc, (beat.beatId ?? fresh.doc.beats[beat.n - 1]?.id)!, fresh.creativeBrief) : undefined })).filter((entry) => entry.audit && entry.audit.qa.score < 85).sort((a, b) => a.audit!.qa.score - b.audit!.qa.score)[0]?.beat;
-              const next = weakest ? { ...advanced.plan, status: 'paused' as const, beats: advanced.plan.beats.map((beat) => beat.n === weakest.n ? { ...beat, status: 'needs-change' as const } : beat) } : { ...advanced.plan, status: 'paused' as const };
+              const weakest = advanced.plan.beats.map((beat) => ({ beat, audit: (beat.beatId ? fresh.doc.beats.find((item) => item.id === beat.beatId) : fresh.doc.beats[beat.n - 1]) ? auditBeatQuality(fresh.doc, (beat.beatId ?? fresh.doc.beats[beat.n - 1]?.id)!, fresh.creativeBrief) : undefined })).filter((entry) => entry.audit).sort((a, b) => a.audit!.qa.score - b.audit!.qa.score)[0]?.beat;
+              const next = weakest ? { ...markBeatNeedsChange(advanced.plan, weakest.n), status: 'paused' as const } : { ...advanced.plan, status: 'paused' as const };
               state().setImplementationPlan(next, { summary: `Final Skill QA ${finalAudit.qa.score}/100${weakest ? `; beat ${weakest.n} needs a focused revision` : '; review the remaining quality findings'}.`, source: 'system' });
               state().setLastStopReason(`Final Skill QA ${finalAudit.qa.score}/100${weakest ? `; beat ${weakest.n} needs a focused revision` : '; review the remaining quality findings'}.`);
               state().appendRailMessage('agent', `The artwork is saved, but final Skill QA is ${finalAudit.qa.score}/100 (target 85). ${weakest ? `Beat ${weakest.n} needs a focused revision before completion; earlier work is preserved.` : 'Review the remaining quality findings before completing the film.'}`);
@@ -1700,10 +1715,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       }
     } catch (error) {
       const plan = state().activeProject?.implementationPlan;
-      if (plan && plan.status === 'building') pausePlanForBeat(lastBuiltN, 'pending', 'Plan paused after an interruption.');
+      if (current(g, false) && plan?.status === 'building') pausePlanForBeat(lastBuiltN, 'pending', 'Plan paused after an interruption.');
       if (current(g, false)) fail(g, error instanceof Error ? error.message : 'The plan build stopped safely. The plan is paused; nothing half-built was applied.', '', { buildBeatN: lastBuiltN });
     } finally {
+      const ownsGeneration = (generationRef.current as Generation | null)?.id === g.id;
       finish(g);
+      if (!ownsGeneration) return;
       buildBeatRef.current = null;
       const project = state().activeProject;
       const plan = project?.implementationPlan;
@@ -1732,10 +1749,14 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     const rehandover = beatsNeedingRehandover(plan);
     if (plan.status !== 'draft' && plan.status !== 'paused' && !rehandover.length) return;
     state().setProjectBlueprint({ approved: true, shotsSummary: planSummaryText(plan) });
+    const sound = ensureSoundPlan(project.doc, project.doc, plan.soundPlan, project.doc.tasteSkillId ? getSkillById(project.doc.tasteSkillId) : undefined);
+    if (sound.doc.audio !== project.doc.audio) state().mutateDoc('handover_sound', 'Enabled the approved sound plan at handover', (d) => ({ ...d, audio: sound.doc.audio }));
     const handed = handOverPlan(plan, {
       brief: project.creativeBrief,
       brand: project.doc.brandKit,
       skillId: project.doc.tasteSkillId,
+      threeDMode: plan.threeDMode ?? project.doc.threeDMode,
+      audio: sound.doc.audio,
       palette: { accent: project.doc.brandKit.accent, secondary: project.doc.brandKit.secondary },
     });
     state().setImplementationPlan(handed, { summary: (rehandover.length ? 'Re-handed over ' + rehandover.length + ' changed beat(s): ' : 'Handed over to Build: ') + plan.title + '.', source: 'user' });
@@ -1769,7 +1790,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     const plan = st.activeProject?.implementationPlan;
     if (plan?.handoverSnapshot && plan.status !== 'draft') {
       st.setImplementationPlan(
-        { ...plan, status: 'draft', beats: plan.beats.map((b) => (b.status === 'done' || b.status === 'building' ? { ...b, status: 'needs-change' as const, beatId: undefined } : b)), updatedAt: Date.now() },
+        { ...plan, status: 'draft', beats: plan.beats.map((b) => (b.status === 'done' || b.status === 'building' ? { ...b, status: 'needs-change' as const } : b)), updatedAt: Date.now() },
         { summary: `Orientation changed to ${aspect} after handover — re-handover required.`, source: 'user' }
       );
       st.appendRailMessage('agent', `Orientation is now ${aspect}. That change came after handover, so built beats are flagged needs-change — review the plan and Re-handover to rebuild them for ${aspect}.`);
@@ -1793,7 +1814,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     }
     const stuck = plan.beats.find((beat) => beat.status === 'needs-change');
     if (stuck && plan.status !== 'awaiting-handover') { state().appendRailMessage('agent', 'Beat ' + stuck.n + ' needs a plan decision first. Revise the plan, then Re-hand over — or keep the plan and retry beat ' + stuck.n + ' from the plan panel.'); return; }
-    const next = plan.beats.find((beat) => beat.status === 'pending' || beat.status === 'building') ?? nextPendingBeat(plan);
+    const next = resolveBuildRetryTarget(plan, { lastStopReason: state().activeProject?.lastStopReason }) ?? plan.beats.find((beat) => beat.status === 'pending' || beat.status === 'building') ?? nextPendingBeat(plan);
     if (next) { state().setImplementationPlan(withPlanStatus(plan, 'building'), { summary: 'Build resumed.', source: 'user' }); void runPlanDriver(next.n); }
   };
   const continuePlan = resumePlan;
@@ -1812,29 +1833,30 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
 
   /**
    * Phase 3 resume-from-Build: reset a retry beat needs-change→pending
-   * (beatId stays cleared so the driver recreates it), clear transient
+   * (beatId stays linked so the driver atomically replaces it), clear transient
    * flags, then resume the driver. No chat message appended.
    */
   const resumePausedBuild = () => {
-    if (generationRef.current) return;
     const st = state();
+    const explicit = st.buildRetryRequestedBeatN;
+    if (generationRef.current) {
+      if (explicit == null) return;
+      const old = generationRef.current; generationRef.current = null; old.controller.abort(); st.cancelAgentStageStream(old.transactionId); setIsStreaming(false);
+    }
     const proj = st.activeProject;
     const livePlan = proj?.implementationPlan;
     if (!proj || !livePlan) return;
-    const retryN = st.buildRetryRequestedBeatN;
+    const retryN = explicit ?? resolveBuildRetryTarget(livePlan, { lastStopReason: proj.lastStopReason })?.n;
     if (retryN != null) {
       const target = livePlan.beats.find((beat) => beat.n === retryN);
-      if (target) {
-        st.setImplementationPlan(
-          { ...livePlan, beats: livePlan.beats.map((beat) => (beat.n === retryN ? { ...beat, status: 'pending' as const, beatId: undefined } : beat)), updatedAt: Date.now() },
-          { summary: `Beat ${retryN} reset to pending for retry from Build controls.` }
-        );
+      if (target && (explicit != null || target.status === 'needs-change' || target.status === 'pending' || target.status === 'building')) {
+        st.setImplementationPlan(preparePlanBeatRetry(livePlan, retryN), { summary: `Beat ${retryN} reset to pending for retry from Build controls.` });
       }
       st.setBuildRetryRequestedBeatN(null);
     }
     st.setBuildPauseRequested(false);
     st.clearLastStopReason();
-    continuePlan();
+    if (retryN != null) { const nextPlan = state().activeProject?.implementationPlan; if (nextPlan) { state().setImplementationPlan(withPlanStatus(nextPlan, 'building'), { summary: `Retrying beat ${retryN}.`, source: 'user' }); void runPlanDriver(retryN); } } else continuePlan();
   };
 
   useEffect(() => {
@@ -1848,7 +1870,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     if (intent.beatN && st.activeProject?.implementationPlan) {
       const plan = st.activeProject.implementationPlan;
       if (plan.status === 'building') pausePlanForBeat(intent.beatN, 'pending', 'Provider switched by owner; retrying this beat.');
-      if (plan.beats.some((beat) => beat.n === intent.beatN && beat.status === 'needs-change')) st.setBuildRetryRequestedBeatN(intent.beatN);
+      st.setBuildRetryRequestedBeatN(intent.beatN);
       st.setResumeRequestedAt(Date.now());
     } else if (intent.prompt) {
       if (intent.phase === 'storyboard') void draftPlan(intent.prompt);
@@ -2023,7 +2045,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       // Legacy storyboard cards become Implementation Plans: approval starts
       // the plan driver (one beat per turn), never a whole-film build.
       try {
-        const plan = planFromStoryboardCode(code, { sourcePrompt: 'Approved storyboard card', source: 'agent' });
+        const plan = planFromStoryboardCode(code, { sourcePrompt: 'Approved storyboard card', source: 'agent', dimensionProfile: state().activeProject?.doc.dimensionProfile, threeDMode: state().activeProject?.doc.threeDMode });
         state().updateRailCard(entryId, { cardState: 'approved' });
         state().setProjectBlueprint({ approved: true, shotsSummary: String(event.params.shotsSummary ?? event.params.title ?? planSummaryText(plan)) });
         state().setImplementationPlan(plan, { summary: `Implementation plan drafted from storyboard card: ${plan.title} (${plan.beats.length} beats).`, source: 'user' });
@@ -2037,7 +2059,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       const existing = state().activeProject?.implementationPlan;
       if (existing) void draftPlan(note, { revisionNotes: note, basePlan: existing, displayPrompt: `Revise plan: ${note}` });
       else {
-        try { const plan = planFromStoryboardCode(code, { sourcePrompt: 'Storyboard card', source: 'agent' }); state().setImplementationPlan(plan, { summary: `Implementation plan drafted from storyboard card: ${plan.title}.` }); void draftPlan(note, { revisionNotes: note, basePlan: plan, displayPrompt: `Revise plan: ${note}` }); }
+        try { const plan = planFromStoryboardCode(code, { sourcePrompt: 'Storyboard card', source: 'agent', dimensionProfile: state().activeProject?.doc.dimensionProfile, threeDMode: state().activeProject?.doc.threeDMode }); state().setImplementationPlan(plan, { summary: `Implementation plan drafted from storyboard card: ${plan.title}.` }); void draftPlan(note, { revisionNotes: note, basePlan: plan, displayPrompt: `Revise plan: ${note}` }); }
         catch (error) { state().appendRailMessage('agent', error instanceof Error ? error.message : 'Invalid storyboard.'); }
       }
     }

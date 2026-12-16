@@ -9,8 +9,8 @@ export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d'
 }
 
 /** A procedural assembly is authored artwork; a missing CustomGlb is not a substitute model. */
-export function model3dHasRenderableSource(layer: Pick<StageLayer, 'assembly3d' | 'glbDataUrl'>): boolean {
-  return isProceduralForegroundAssembly(layer.assembly3d) || Boolean(layer.glbDataUrl);
+export function model3dHasRenderableSource(layer: Pick<StageLayer, 'assembly3d' | 'glbDataUrl'> & Partial<Pick<StageLayer, 'thingInstance'>>): boolean {
+  return isProceduralForegroundAssembly(layer.assembly3d) || Boolean(layer.glbDataUrl || layer.thingInstance?.thingId);
 }
 
 /** Beat override wins; a document value is a default for all beats. */

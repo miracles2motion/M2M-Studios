@@ -28,14 +28,15 @@ export function describeDocChange(before: MotionDoc, after: MotionDoc): AgentCha
 }
 
 /** Preserve earlier committed beats even when global auto-floors ran on a scoped build. */
-export function scopeDocToBeat(candidate: MotionDoc, base: MotionDoc, targetBeatId: string): MotionDoc {
+export function scopeDocToBeat(candidate: MotionDoc, base: MotionDoc, targetBeatId: string, preserveProject = false): MotionDoc {
   const target = candidate.beats.find((beat) => beat.id === targetBeatId);
-  if (!target) return { ...candidate, beats: base.beats };
+  if (!target) return base;
+  const project = preserveProject ? { ...base, audio: base.audio.selectionSource === 'user' ? base.audio : { ...base.audio, ...(candidate.audio.voiceoverEnabled !== base.audio.voiceoverEnabled ? { voiceoverEnabled: candidate.audio.voiceoverEnabled, ...(base.audio.selectionSource === 'unset' && candidate.audio.selectionSource === 'agent' ? { selectionSource: 'agent' as const } : {}) } : {}) } } : candidate;
   const existing = base.beats.some((beat) => beat.id === targetBeatId);
-  if (existing) return { ...candidate, beats: base.beats.map((beat) => beat.id === targetBeatId ? target : beat) };
+  if (existing) return { ...project, beats: base.beats.map((beat) => beat.id === targetBeatId ? target : beat) };
   const index = candidate.beats.findIndex((beat) => beat.id === targetBeatId);
   const insertion = index >= 0 ? Math.min(index, base.beats.length) : base.beats.length;
-  return { ...candidate, beats: [...base.beats.slice(0, insertion), target, ...base.beats.slice(insertion)] };
+  return { ...project, beats: [...base.beats.slice(0, insertion), target, ...base.beats.slice(insertion)] };
 }
 
 export function assertDocumentLocks(before: MotionDoc, after: MotionDoc): void {

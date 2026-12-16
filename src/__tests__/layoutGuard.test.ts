@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { analyzeDesignRichness, analyzeLayoutOverlaps, repairLayoutOverlaps } from '../ops/layoutGuard';
+import { resolveLayerBackingFill } from '../stage/stageContrast';
 import { measureLayerBox } from '../ops/layerBounds';
 import { motionDocSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 
@@ -60,6 +61,22 @@ describe('layout guard analysis', () => {
     const found = analyzeLayoutOverlaps(doc);
     expect(found.some((o) => o.otherLayerId === 'card')).toBe(false);
     expect(found.some((o) => o.kind === 'artwork-covers-text' && o.textLayerId === 'victim')).toBe(true);
+  });
+
+  it('honors document and beat split-Z for model-over-text/cards and ignores missing GLBs', () => {
+    const title = text('title', 50, 50, { z: 4, widthPct: 50 });
+    const card = layer({ id: 'card', kind: 'vector', name: 'Exact card', vectorMacro: 'exactRoundedCard', vectorPrimitive: 'path', vectorPathData: 'M 0 0 L 100 0 L 100 100 L 0 100 Z', vectorFill: { kind: 'solid', color: '#111111' }, widthPct: 65, x: 50, y: 50, z: 0 });
+    const model = layer({ id: 'model', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'sphere', widthPct: 48, x: 50, y: 50, z: 6 });
+    const doc = { ...docWith([card, title, model]), foregroundSplitZ: 5 };
+    const above = analyzeLayoutOverlaps(doc);
+    expect(above.some((overlap) => overlap.kind === 'artwork-covers-text' && overlap.otherLayerId === 'model')).toBe(true);
+    expect(above.some((overlap) => overlap.otherLayerId === 'card' && overlap.textLayerId === 'model' || overlap.otherLayerId === 'model' && overlap.textLayerId === 'card')).toBe(true);
+    expect(resolveLayerBackingFill(title, [card, title, model], '#FFFFFF', doc, doc.beats[0])).toBe('#FFFFFF');
+    const override = { ...doc, beats: [{ ...doc.beats[0], foregroundSplitZ: 8 }] };
+    expect(analyzeLayoutOverlaps(override).some((overlap) => overlap.otherLayerId === 'model' && overlap.kind === 'artwork-covers-text')).toBe(false);
+    expect(resolveLayerBackingFill(title, [card, title, model], '#FFFFFF', override, override.beats[0])).toBe('#111111');
+    const missing = { ...doc, beats: [{ ...doc.beats[0], layers: [title, { ...model, assembly3d: 'CustomGlb' as const, glbDataUrl: undefined }] }] };
+    expect(analyzeLayoutOverlaps(missing)).toHaveLength(0);
   });
 
   it('flags text-on-text reading collisions', () => {

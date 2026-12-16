@@ -141,7 +141,7 @@ export const AudioStudioSection: React.FC = () => {
         voiceRate: doc.audio.voiceRate ?? 1.0,
         beatIndex: activeBeatIdx,
         totalBeats: doc.beats.length,
-        breathPause: doc.audio.voiceBreathPause ?? 1.0,
+        breathPause: doc.audio.voiceBreathPause ?? 0.45,
       })
     : 3.0;
   const activeVoiceProfile = resolveStudioVoiceProfile(
@@ -607,11 +607,11 @@ export const AudioStudioSection: React.FC = () => {
               voiceRate: d.audio.voiceRate ?? 1.0,
               beatIndex: idx,
               totalBeats: d.beats.length,
-              breathPause: d.audio.voiceBreathPause ?? 1.0,
+              breathPause: d.audio.voiceBreathPause ?? 0.45,
             });
             return {
               ...updatedBeat,
-              durationSec: Math.max(b.durationSec, minRequired),
+              durationSec: b.visualDurationLocked ? Math.max(b.visualDurationSec ?? b.durationSec, minRequired) : minRequired,
             };
           }),
         })
@@ -2204,16 +2204,16 @@ export const AudioStudioSection: React.FC = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }} className="m2m-mono">
                   <span style={{ color: 'var(--m2m-text-muted)' }}>Breath</span>
                   <span style={{ color: 'var(--m2m-text-primary)' }}>
-                    {(doc.audio.voiceBreathPause ?? 1.0).toFixed(2)}x
+                    {(doc.audio.voiceBreathPause ?? 0.45).toFixed(2)}x
                   </span>
                 </div>
                 <input
                   aria-label="Breathing Gap"
                   type="range"
-                  min={0.5}
+                  min={0.4}
                   max={1.6}
                   step={0.05}
-                  value={doc.audio.voiceBreathPause ?? 1.0}
+                  value={doc.audio.voiceBreathPause ?? 0.45}
                   onChange={(e) => {
                     const nextBreath = Number(e.target.value);
                     mutateDoc(
@@ -2233,7 +2233,7 @@ export const AudioStudioSection: React.FC = () => {
                       }
                     );
                   }}
-                  title="Natural breathing & dramatic silence between beats (0.5x tight .. 1.6x spacious)"
+                  title="Natural breathing & dramatic silence between beats (0.4x tight .. 1.6x spacious)"
                   style={{ width: '100%' }}
                 />
               </div>
@@ -2267,7 +2267,7 @@ export const AudioStudioSection: React.FC = () => {
               />
               {(Math.abs((doc.audio.voiceRate ?? 1.0) - 1.0) > 0.01 ||
                 Math.abs(doc.audio.voicePitch ?? 0) > 0.05 ||
-                Math.abs((doc.audio.voiceBreathPause ?? 1.0) - 1.0) > 0.01) && (
+                Math.abs((doc.audio.voiceBreathPause ?? 0.45) - 0.45) > 0.01) && (
                 <button
                   type="button"
                   className="m2m-btn m2m-btn-ghost m2m-mono"
@@ -2280,7 +2280,7 @@ export const AudioStudioSection: React.FC = () => {
                           ...d.audio,
                           voiceRate: 1.0,
                           voicePitch: 0,
-                          voiceBreathPause: 1.0,
+                          voiceBreathPause: 0.45,
                           voiceStyle: 'natural' as const,
                         },
                       };
@@ -2289,7 +2289,7 @@ export const AudioStudioSection: React.FC = () => {
                         : next;
                     })
                   }
-                  title="Reset speed to 1.00x, pitch to 0.0 st, and breath to 1.00x"
+                  title="Reset speed to 1.00x, pitch to 0.0 st, and breath to 0.45x"
                 >
                   <RotateCcw size={9} /> Reset
                 </button>

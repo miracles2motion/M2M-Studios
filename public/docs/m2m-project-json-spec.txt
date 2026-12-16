@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.12.01** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.12.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -50,7 +50,8 @@ Companion files:
 | `title` | string (1–90) | Film title. |
 | `templateId` | string | Use `"blank"`. |
 | `tasteSkillId` | string (≤80) | Optional active Taste Skill id (e.g. `"swiss-brutalist-grid"`). Locks visual/motion grammar across beats. |
-| `dimensionProfile` | enum | Optional: `2d` · `2d+3d` · `3d`. Keep 2D/UI films strictly `2d` (no 3D primitives or `orbit*` camera moves). |
+| `dimensionProfile` | enum | Optional: `2d` · `2d+3d` · `3d`. `2d` forbids foreground 3D and `orbit*`; `2d+3d` unlocks subject-led 3D (0% is valid); `3d` expects topic-matched heroes. Either document or active Skill `2d` vetoes 3D; otherwise `3d` wins across either source. |
+| `threeDMode` | enum | Optional: `auto` (subject-led) · `2d-only` (forbids foreground 3D) · `3d-featured` (prefers topic-relevant 3D; never invents props). Featured is unavailable when either document or Skill is `2d`. |
 | `motionSignature` | object | Optional root motion lock: `{ entrance, easing, transitionOut, staggerSec }` (canonical beat cascade uses `staggerStepSec`). |
 | `renderMode` | enum | `2dMinimal` · `2.5dSpatial` (default) · `3dTactileClay` · `hybridCinema` |
 | `format` | object | See §1.1 |
@@ -63,7 +64,7 @@ Companion files:
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
 | `globalLayers` | array (≤16) | Optional document-level persistent overlays drawn over/under every beat. See §5b. |
-| `foregroundSplitZ` | number −240..240 | Optional document-wide z split for model3d versus 2D; a beat may override it. |
+| `foregroundSplitZ` | number −240..240 | Optional document-wide z split for `model3d` versus 2D; a beat may override it. Without an explicit layer `renderPlane`, `z` above the effective split is `above2d`; at or below it is `behind2d`. |
 | `thingDefinitions` | array | Optional reusable 3D object definitions instantiated via `thingInstance` layers. See §11. |
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
 | `camera3dPath` | object `{ points }` | Optional film-wide 3D camera path: `points` is 2–8 `{ x, y, z }` each −12…12. Overrides the per-beat `camera.splinePoints` and the orbit. Progress is film time over total beat duration. Optional `lookAt` (2–8 `{ x, y, z }`) spline companion and `focalMm` (2–8 numbers 16–200) focal ramp; both default to the static lookAt / beat focal length. |
@@ -104,7 +105,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 ### 1.4 `audio`
 - `sfxEnabled` bool, `soundPack`: `warmTactile` · `cleanGlass` · `editorialAnalog` · `silent`
 - `musicEnabled` bool, `musicBed`: `none` · `warmPulse` · `minimalPluck` · `editorialDrone` · `lofiChord` · `pianoChord` · `analogGroove` · `acousticMarimba` · `electricChill`, `musicVolume` 0–1, `bpm`: `97`·`110`·`120`·`128`
-- `voiceoverEnabled` bool — set `true` only if beats carry speakable narration.
+- `voiceoverEnabled` bool — set `true` only if beats carry speakable narration. A Skill’s explicit `musicBed: "none"` / `soundPack: "silent"` is honored unless an owner or Storyboard directive explicitly overrides it. “No sound effects” disables SFX, not narration; “silent” disables music, SFX and voiceover.
 - `ttsVoice`: `onyx` `nova` `alloy` `sage` `echo` `coral` `ash` `fable` `shimmer` `aria` `brian` `emma` `ryan` `sonia` `william` `ezinne`
 - `ttsEngine`: `auto` · `studioNeural` · `browserSystem` · `byokCloud`
 - `voiceStyle`: `natural` · `cinematic` · `energetic` · `calm` · `documentary`
@@ -134,6 +135,8 @@ Optional `variableModes: { activeMode: "light"|"dark", light?: { surface, card, 
 | `transitionOut` | enum | §2.1 |
 | `voiceoverLine` | string ≤320 | **Spoken words only** (see design rules). Empty if music-only. |
 | `visualDurationSec` | number 0.8–30 | Optional: hold visuals this long even if narration is shorter. |
+| `visualDurationLocked` | boolean | Optional: a manual visual-duration lock; auto-sync may extend playback for narration but never shortens this visual hold. |
+| `foregroundSplitZ` | number −240..240 | Optional beat override of the document 3D/2D stacking split. |
 | `voiceoverDeliveryNote` | string ≤120 | Optional delivery hint; not spoken. |
 | `beatVoice` | ttsVoice enum | Optional per-beat voice override. |
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
@@ -143,6 +146,8 @@ Optional `variableModes: { activeMode: "light"|"dark", light?: { surface, card, 
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset, customBgColor, envPreset, envIntensity, envBounceColor, envBounceIntensity }` per-beat ground/environment change; `{ enabled: true, customBgColor: "#123456" }` selects solid for that beat. Disabled overrides inherit the global ground. Bounce color and intensity inherit independently; `envBounceIntensity: 0..2` defaults to `0.6`. |
 | `locked` | boolean | Leave false. |
+
+Studio's Plan / Agreements labels are assigned from beat order, starting at 1 (maximum 128); they are not MotionDoc beat IDs. In raw JSON, supply unique `id` values and keep `beats` in playback order; do not add a display-number field.
 
 ### 2.1 `transitionOut` enum
 `blurCrossfade` `floodShapeMorph` `magicMoveMorph` `zPortalFlyThrough`
@@ -263,11 +268,13 @@ Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 `pie` `capsule` `diamond` `trapezoid` `parallelogram` `chevron` `cross`
 `cloud` `superellipse` `arrow`.
 Paint: `vectorFill` / `vectorStroke` = `{ kind: "none"|"solid"|"linearGradient"|"radialGradient", color, secondaryColor, angleDeg, opacity, stops: [{offset, color, opacity}] }` — colours are CSS colours (hex), never URLs.
-Geometry: `vectorViewBox` `"0 0 100 100"`, `vectorPathData` (for `path`, valid SVG path ≤24000 chars), `vectorCornerRadius` (schema accepts 0–50; rounded-rectangle path uses viewBox units and caps at 35, while `capsule` uses its fixed 35-unit radius), `vectorPoints` (star/polygon), `vectorInnerRadius`, `vectorArcStart/End`, `vectorTurns`, `vectorWaves`, `vectorAmplitude`, `vectorStrokeWidth`, `vectorDashArray`, `vectorTrimStart/End` + `vectorTrimAnimated` (draw-on), `vectorRepeaterCopies` (+ rotation/scale/opacity-end), `vectorRoughness`, `vectorSeed`.
+Geometry: `vectorViewBox` `"0 0 100 100"`, `vectorPathData` (for `path`, valid SVG path ≤24000 chars), `vectorCornerRadius` (schema accepts 0–50; rounded-rectangle path uses viewBox units and caps at 35, while `capsule` uses its fixed 35-unit radius), `vectorPoints` (star/polygon), `vectorInnerRadius`, `vectorArcStart/End`, `vectorTurns`, `vectorWaves`, `vectorAmplitude`, `vectorStrokeWidth`, `vectorDashArray`, `vectorTrimStart/End` + `vectorTrimAnimated` (draw-on; explicit dashes are retained when the trim reveals only part of a path), `vectorRepeaterCopies` (+ rotation/scale/opacity-end), `vectorRoughness`, `vectorSeed`.
 
 Vector sizing and corner radius:
 - For Canvas export, the vector's untransformed width comes from `widthPct` of stage width. Its height is approximately `widthPx × (viewBoxHeight / viewBoxWidth) × heightScale`, before layer scale/rotation. Other layer kinds use their own sizing rules; `heightScale` is not a universal width-to-height formula. Keep it within the schema range 0.1–3 and check the actual aspect ratio and export.
 - `vectorCornerRadius` is geometry/viewBox space, **not** a percentage of the rendered pixel box or its shorter side. A non-1 `heightScale` can stretch rounded corners vertically. Use a modest value for device frames; values near 30–35 make a strongly rounded rectangle, and values above 35 do not enlarge the rounded-rectangle path. For pills, use `capsule` or a rounded rectangle at its effective maximum, then preview it with the final `heightScale`.
+
+Native `svg` input is bounded and compiled into editable grouped vector layers (paths/rect/circle/ellipse/line/polyline/polygon and `g` transforms); styles, paint, opacity and group transforms are preserved. The root retains its stable ID; additional contours receive IDs prefixed with it. Editing that root prunes only stale generated same-group children; other artwork and locked contours are protected. An owner-approved replacement may replace artwork, but a nonempty complete set is required when saved artwork exists.
 
 Pills/badges: use `roundedRectangle` or `capsule` + a centred text layer, same `groupId`; do not treat `vectorCornerRadius: 50` as a radius equal to 50% of the rendered box.
 Advanced vector fields: `vectorFillRule`: `evenodd` `nonzero` (holes in paths);

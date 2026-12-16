@@ -723,20 +723,20 @@ export function computeBeatVoiceCadence(
   // 2. Post-speech breathing & comprehension pause (`breathAfterSec`):
   let baseBreathAfter: number;
   if (isFinalCta) {
-    baseBreathAfter = 2.15 + unitJitter * 0.2;
+    baseBreathAfter = 0.62 + unitJitter * 0.13;
   } else if (isFinalBeat) {
-    baseBreathAfter = 1.85 + unitJitter * 0.2;
+    baseBreathAfter = 0.55 + unitJitter * 0.12;
   } else {
-    // Story beats: 0.62s .. 0.96s natural pause so sentences never collide back-to-back!
-    baseBreathAfter = 0.62 + unitJitter * 0.26;
-    if (endsWithQuestion) baseBreathAfter += 0.18; // let a question hang in the air
-    else if (endsWithSuspension) baseBreathAfter += 0.16;
-    if (beat.role === 'consequence') baseBreathAfter += 0.12;
+    // Tight middle cuts: a short breath, with only rhetorical punctuation earning extra air.
+    baseBreathAfter = 0.35 + unitJitter * 0.16;
+    if (endsWithQuestion) baseBreathAfter += 0.12;
+    else if (endsWithSuspension) baseBreathAfter += 0.10;
+    if (beat.role === 'consequence') baseBreathAfter += 0.06;
   }
 
   const leadInSec = Number((baseLeadIn * (0.65 + 0.35 * scale)).toFixed(3));
   const breathAfterSec = Number(
-    (isFinalBeat ? Math.max(1.65, baseBreathAfter * (0.75 + 0.25 * scale)) : baseBreathAfter * scale).toFixed(3)
+    (isFinalBeat ? Math.max(0.35, baseBreathAfter * (0.75 + 0.25 * scale)) : Math.max(0.2, baseBreathAfter * scale)).toFixed(3)
   );
 
   return {

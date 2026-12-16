@@ -120,13 +120,14 @@ describe('Phase 1 — handover helpers (pure, immutable)', () => {
     expect(advanceAfterHandover(finished)).toBe(finished);
   });
 
-  it('markBeatNeedsChange only touches the target beat and clears its doc link', () => {
+  it('markBeatNeedsChange only touches the target beat and preserves its doc link', () => {
     const plan: ImplementationPlan = {
       ...draftPlan(),
       beats: draftPlan().beats.map((beat) => ({ ...beat, status: 'done' as const, beatId: `doc-${beat.n}` })),
     };
     const next = markBeatNeedsChange(plan, 2);
-    expect(next.beats[1]).toMatchObject({ status: 'needs-change', beatId: undefined });
+    expect(next.beats[1]).toMatchObject({ status: 'needs-change', beatId: 'doc-2' });
+    expect(next.needsChangeBeatId).toBe('doc-2');
     expect(next.beats[0]).toMatchObject({ status: 'done', beatId: 'doc-1' });
     expect(next.beats[2]).toMatchObject({ status: 'done', beatId: 'doc-3' });
     expect(plan.beats[1].status).toBe('done');

@@ -264,17 +264,33 @@ export function vectorDash(
     start +
     (Math.max(start, layer.vectorTrimEnd) - start) *
       (layer.vectorTrimAnimated ? Math.max(0, Math.min(1, progress)) : 1);
+  const explicit = layer.vectorDashArray.trim() ? layer.vectorDashArray.split(/[ ,]+/).map(Number).filter((n) => Number.isFinite(n) && n >= 0) : [];
+  const trim = start > 0 || end < 1 || layer.vectorTrimAnimated;
+  const visible = Math.max(0, (end - start) * length);
+  let array = explicit;
+  if (trim && (!explicit.length || !explicit.some((n) => n > 0))) array = [Math.max(0.00001, visible), Math.max(0.00001, length - visible)];
+  else if (trim && visible < length - 1e-8 && length > 0) {
+    if (visible <= 1e-8) array = [0.00001, Math.max(0.00001, length)];
+    else {
+      const pattern = explicit.length % 2 ? [...explicit, ...explicit] : explicit;
+      const period = pattern.reduce((sum, value) => sum + value, 0);
+      const repeats = Math.max(1, Math.floor(62 / pattern.length));
+      const scale = Math.max(1, visible / (period * repeats));
+      const out: number[] = [];
+      let covered = 0;
+      while (covered < visible - 1e-8 && out.length < 62) {
+        const value = pattern[out.length % pattern.length] * scale;
+        const part = Math.min(value, visible - covered);
+        out.push(part); covered += part;
+      }
+      const gap = Math.max(0.00001, length - visible);
+      if (out.length % 2) out.push(gap); else out[out.length - 1] += gap;
+      array = out;
+    }
+  }
   return {
-    array: layer.vectorDashArray.trim()
-      ? layer.vectorDashArray
-          .split(/[ ,]+/)
-          .map(Number)
-          .filter((n) => Number.isFinite(n) && n >= 0)
-      : start > 0 || end < 1 || layer.vectorTrimAnimated
-        ? [Math.max(0.00001, (end - start) * length), Math.max(0.00001, (1 - end + start) * length)]
-        : [],
-    // Phase B (R3.5): the offset can animate across the beat, so a dashed path
-    // marches or flows. Static layers return the authored offset unchanged.
+    array,
+    // The trim offset moves the start; authored dash offset still marches within it.
     offset: -start * length + resolveDashOffset(layer, progress),
   };
 }

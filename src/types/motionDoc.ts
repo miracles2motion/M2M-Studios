@@ -1938,6 +1938,7 @@ export const beatNodeObjectSchema = z.object({
   voiceoverDurationSec: z.number().min(0).max(60).optional(),
   voiceoverClipSig: z.string().max(180).optional(),
   visualDurationSec: z.number().min(0.8).max(30.0).optional(),
+  visualDurationLocked: z.boolean().optional(),
   voiceoverDeliveryNote: z.string().max(120).optional(),
   beatVoice: ttsVoiceSchema.optional(),
   calloutPill: z.string().max(90).optional(),
@@ -2142,6 +2143,9 @@ export const watermarkSchema = z.object({
 });
 export type WatermarkSpec = z.infer<typeof watermarkSchema>;
 
+export const threeDModeSchema = z.enum(['auto', '2d-only', '3d-featured']);
+export type ThreeDMode = z.infer<typeof threeDModeSchema>;
+
 export const globalLayerMetadataSchema = z.object({
   beatRange: z.tuple([z.number().int().min(1).max(999), z.number().int().min(1).max(999)]).refine(([start, end]) => start <= end, 'The starting beat must not exceed the ending beat.').optional(),
   placement: z.enum(['belowBeat', 'aboveBeat']).default('aboveBeat'),
@@ -2160,6 +2164,7 @@ export const motionDocSchema = z.object({
   // Milestone A: Anti-Slop Taste Skill, Dimension Profile & Single Motion Signature Lock
   tasteSkillId: z.string().max(80).optional(),
   dimensionProfile: z.enum(['2d', '2d+3d', '3d']).optional(),
+  threeDMode: threeDModeSchema.optional(),
   motionSignature: z
     .object({
       entrance: z.string().max(60),
@@ -2264,7 +2269,7 @@ export const motionDocSchema = z.object({
       sfxSearchQuery: z.string().max(120).default(''),
       voiceoverEnabled: z.boolean().default(false),
       voiceoverVolume: z.number().min(0).max(1).default(0.95),
-      voiceBreathPause: z.number().min(0.4).max(1.8).default(1.0),
+      voiceBreathPause: z.number().min(0.4).max(1.8).default(0.45),
       voiceAutoSyncEnabled: z.boolean().default(true),
       metronomeEnabled: z.boolean().default(false),
       customMusicName: z.string().default(''),
@@ -3196,12 +3201,13 @@ export type ImplementationPlanBeat = z.infer<typeof implementationPlanBeatSchema
 export const implementationPlanStatusSchema = z.enum(['draft', 'building', 'awaiting-handover', 'paused', 'complete', 'rejected', 'superseded']);
 export type ImplementationPlanStatus = z.infer<typeof implementationPlanStatusSchema>;
 
-export const implementationPlanSchema = z.object({
+const implementationPlanShape = z.object({
   id: z.string().min(1),
   title: z.string().max(200).default(''),
   promise: z.string().max(400).default(''),
   audience: z.string().max(200).default(''),
   soundPlan: z.string().max(400).default(''),
+  threeDMode: threeDModeSchema.optional(),
   totalSeconds: z.number().min(0).max(3600).default(0),
   sourcePrompt: z.string().max(2000).default(''),
   source: z.enum(['agent', 'owner-paste']).default('agent'),
@@ -3211,11 +3217,15 @@ export const implementationPlanSchema = z.object({
    * Handover snapshot (Phase 1 foundation; captured at hand-off, read by a later phase).
    * Beats are loose records (not beat-schema refs) so old snapshots stay parseable.
    */
+  failedBeatNumber: z.number().int().min(1).max(128).optional(),
+  needsChangeBeatId: z.string().max(120).optional(),
   handoverSnapshot: z.object({
     capturedAt: z.number().optional(),
     brief: z.unknown().optional(),
     brand: z.unknown().optional(),
     skillId: z.string().max(120).optional(),
+    threeDMode: threeDModeSchema.optional(),
+    audio: z.unknown().optional(),
     palette: z.unknown().optional(),
     beats: z.array(z.record(z.string(), z.unknown())).max(128).optional(),
     referenceShots: z.array(planReferenceShotSchema).max(64).optional(),
@@ -3223,7 +3233,35 @@ export const implementationPlanSchema = z.object({
   createdAt: z.number().default(0),
   updatedAt: z.number().default(0),
 });
-export type ImplementationPlan = z.infer<typeof implementationPlanSchema>;
+export type ImplementationPlan = z.infer<typeof implementationPlanShape>;
+
+/** Older provider plans could repeat a shot number. Array order is the authored order; repair only numbering. */
+export function normalizeImplementationPlanBeatNumbers(plan: ImplementationPlan): ImplementationPlan {
+  const beats = plan.beats.map((beat, index) => beat.n === index + 1 ? beat : { ...beat, n: index + 1 });
+  const beatsChanged = beats.some((beat, index) => beat !== plan.beats[index]);
+  const snapshot = plan.handoverSnapshot;
+  const snapshotBeats = snapshot?.beats?.map((beat, index) => typeof beat.n === 'number' && beat.n !== index + 1 ? { ...beat, n: index + 1 } : beat);
+  const snapshotChanged = snapshotBeats?.some((beat, index) => beat !== snapshot?.beats?.[index]);
+  if (!beatsChanged && !snapshotChanged) return plan;
+
+  let failedBeatNumber = plan.failedBeatNumber;
+  if (beatsChanged && failedBeatNumber != null) {
+    const matches = plan.beats.flatMap((beat, index) => beat.n === failedBeatNumber ? [index] : []);
+    const linked = matches.find((index) => plan.needsChangeBeatId && plan.beats[index].beatId === plan.needsChangeBeatId);
+    const actionable = matches.filter((index) => plan.beats[index].status === 'building' || plan.beats[index].status === 'needs-change');
+    // A linked beat disambiguates duplicate legacy numbers; otherwise prefer a single active beat, then the historical first match.
+    const target = linked ?? (actionable.length === 1 ? actionable[0] : matches[0]);
+    failedBeatNumber = target != null ? target + 1 : undefined;
+  }
+  return {
+    ...plan,
+    ...(beatsChanged ? { beats } : {}),
+    ...(failedBeatNumber !== plan.failedBeatNumber ? { failedBeatNumber } : {}),
+    ...(snapshotChanged && snapshot ? { handoverSnapshot: { ...snapshot, beats: snapshotBeats } } : {}),
+  };
+}
+
+export const implementationPlanSchema = Object.assign(implementationPlanShape.transform(normalizeImplementationPlanBeatNumbers), { shape: implementationPlanShape.shape });
 
 export const buildModeSchema = z.enum(['manual', 'auto']);
 export type BuildMode = z.infer<typeof buildModeSchema>;
@@ -3296,8 +3334,10 @@ export function migrateLoadedProjectRecord(record: ProjectRecord): ProjectRecord
   if (next.buildMode === 'manual' || next.buildMode === 'auto') {
     next = { ...next, buildMode: undefined };
   }
-  if (next.implementationPlan?.status === 'building') {
-    next = { ...next, implementationPlan: { ...next.implementationPlan, status: 'paused' } };
+  if (next.implementationPlan) {
+    let plan = normalizeImplementationPlanBeatNumbers(next.implementationPlan);
+    if (plan.status === 'building') plan = { ...plan, status: 'paused' };
+    if (plan !== next.implementationPlan) next = { ...next, implementationPlan: plan };
   }
   return next;
 }

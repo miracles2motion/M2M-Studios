@@ -40,7 +40,7 @@ import {
   stopPreviewAudioUrl,
   useLiveStudioAudioSync,
 } from '../audio/liveStudioAudioPlayer';
-import { mergeAutoVoiceoverClips, voiceoverClipSignature, voiceoverNeedsSynthesis } from '../audio/voiceoverState';
+import { mergeAutoVoiceoverClips, remainingVoiceoverBeatIds, voiceoverClipSignature, voiceoverNeedsSynthesis } from '../audio/voiceoverState';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { HEIGHT_SCALE_RANGE, SHAPE_NATIVE_MU } from '../types/layerBoxModel';
 import { pickReadableInk } from '../marketplace/wcagContrast';
@@ -2027,6 +2027,8 @@ export function StageLayerVisual({
 
 export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, readOnly = false }) => {
   const activeProject = useStudioStore((s) => s.activeProject);
+  const voiceProviderId = useStudioStore((s) => s.byok.providerId);
+  const voiceModel = useStudioStore((s) => s.byok.model);
   const agentPreviewDoc = useStudioStore((s) => s.agentPreviewDoc);
   const agentStageTransaction = useStudioStore((s) => s.agentStageTransaction);
   const selectedBeatId = useStudioStore((s) => s.selectedBeatId);
@@ -2181,6 +2183,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   const voAutoSynthBusyRef = useRef(false);
   const voGenerationRef = useRef(0);
   const voQueuedRef = useRef(false);
+  const voRetryRef = useRef({ key: '', attempts: 0 });
   const [voWake, setVoWake] = useState(0);
   const voDesiredSig = useMemo(() => {
     if (!doc || !doc.audio.voiceoverEnabled || doc.audio.ttsEngine === 'browserSystem') {
@@ -2206,18 +2209,25 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     const latest = useStudioStore.getState().activeProject?.doc;
     if (!latest || !latest.audio.voiceoverEnabled) return;
 
-    if (!voiceoverNeedsSynthesis(latest)) return;
+    const remaining = remainingVoiceoverBeatIds(latest);
+    if (!remaining.length) { voRetryRef.current = { key: '', attempts: 0 }; return; }
+    const remainingKey = JSON.stringify([activeProject?.id, voiceProviderId, voiceModel, latest.audio.ttsEngine, latest.audio.ttsVoice, latest.audio.voiceRate, latest.audio.voicePitch, latest.audio.voiceStyle, remaining.map((id) => { const beat = latest.beats.find((item) => item.id === id)!; return [id, voiceoverClipSignature(latest, beat)]; })]);
+    if (voRetryRef.current.key !== remainingKey) voRetryRef.current = { key: remainingKey, attempts: 0 };
     if (voAutoSynthBusyRef.current) { voQueuedRef.current = true; return; }
+    if (voRetryRef.current.attempts >= 2) return;
 
     let cancelled = false;
     const generation = ++voGenerationRef.current;
+    let retryTimer: number | undefined;
     const timer = window.setTimeout(async () => {
       if (cancelled || voAutoSynthBusyRef.current) return;
       const curDoc = useStudioStore.getState().activeProject?.doc;
       const curByok = useStudioStore.getState().byok;
       if (!curDoc || !curDoc.audio.voiceoverEnabled) return;
       const projectId = useStudioStore.getState().activeProject?.id;
-
+      const targets = remainingVoiceoverBeatIds(curDoc).filter((id) => remaining.includes(id));
+      if (!targets.length) return;
+      voRetryRef.current.attempts += 1;
       voAutoSynthBusyRef.current = true;
       try {
         const batch = await requestAllBeatsTtsVoiceover({
@@ -2225,28 +2235,39 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
           byok: curByok,
           autoSyncTiming: curDoc.audio.voiceAutoSyncEnabled !== false,
           allowBrowserFallback: false,
+          beatIds: targets,
         });
         const postDoc = useStudioStore.getState().activeProject?.doc;
-        if (projectId === useStudioStore.getState().activeProject?.id && voGenerationRef.current === generation && postDoc?.audio.voiceoverEnabled && batch.synthesizedCount > 0) {
-          const merged = mergeAutoVoiceoverClips(postDoc, batch.doc);
-          if (merged.overflowedIndices.length) {
-            useStudioStore.getState().appendRailMessage('system', `Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; kept other fitting clips.`);
+        if (projectId === useStudioStore.getState().activeProject?.id && voGenerationRef.current === generation && postDoc?.audio.voiceoverEnabled) {
+          if (batch.synthesizedCount > 0) {
+            const merged = mergeAutoVoiceoverClips(postDoc, batch.doc);
+            if (merged.overflowedIndices.length) {
+              useStudioStore.getState().appendRailMessage('system', `Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; kept other fitting clips.`);
+            }
+            if (merged.appliedCount > 0) useStudioStore.getState().mutateDoc('stage_auto_neural_vo', `Auto-synthesized ${merged.appliedCount} Studio Neural voiceover clip(s)`, () => merged.doc);
           }
-          if (merged.appliedCount > 0) {
-            useStudioStore.getState().mutateDoc('stage_auto_neural_vo', `Auto-synthesized ${merged.appliedCount} Studio Neural voiceover clip(s)`, () => merged.doc);
-          }
+          if (remainingVoiceoverBeatIds(useStudioStore.getState().activeProject?.doc).some((id) => targets.includes(id))) voQueuedRef.current = true;
         }
+      } catch {
+        voQueuedRef.current = true;
       } finally {
         voAutoSynthBusyRef.current = false;
-        if (voQueuedRef.current) { voQueuedRef.current = false; if (voiceoverNeedsSynthesis(useStudioStore.getState().activeProject?.doc)) setVoWake((value) => value + 1); }
+        if (voQueuedRef.current) {
+          voQueuedRef.current = false;
+          if (voiceoverNeedsSynthesis(useStudioStore.getState().activeProject?.doc)) {
+            const retryDelay = projectId !== useStudioStore.getState().activeProject?.id ? 0 : voRetryRef.current.attempts >= 2 ? -1 : 1500;
+            if (retryDelay >= 0) retryTimer = window.setTimeout(() => { if (voGenerationRef.current === generation) setVoWake((value) => value + 1); }, retryDelay);
+          }
+        }
       }
     }, 450);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [voDesiredSig, agentStageTransaction?.id, voWake]);
+  }, [voDesiredSig, agentStageTransaction?.id, activeProject?.id, voiceProviderId, voiceModel, voWake]);
 
   if (!doc) return null;
 

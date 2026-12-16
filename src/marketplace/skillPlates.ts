@@ -27,7 +27,7 @@ export function expandSkillPlate(beat: Record<string, unknown>, skill: TasteSkil
   const bindings = object(beat.slotBindings) ?? {};
   const existing = Array.isArray(beat.layers) ? beat.layers.filter((item) => object(item)) as Record<string, unknown>[] : [];
   const generated: Record<string, unknown>[] = [];
-  const vertical = aspect === '9:16';
+  const vertical = aspect === '9:16' || aspect === '4:5';
   for (const slot of plate.slots ?? []) {
     if (!Object.hasOwn(bindings, slot.slot)) continue;
     const raw = bindings[slot.slot];
