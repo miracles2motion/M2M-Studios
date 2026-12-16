@@ -16,29 +16,30 @@ A great Taste Skill is a **focused, anti-slop visual & motion system** (~700–1
 Every M2M Taste Skill must define **6 parts**:
 
 1. **Identity & Dimension Profile**
-   - \`id\`: kebab-case slug (e.g. \`tokyo-editorial-noir\`)
+   - \`id\`: kebab-case slug (e.g. \`tokyo-editorial-noir\`). It is preserved when unused; existing IDs are never overwritten silently. Optional \`skillId\` may identify the original authoring system when distinct from a copied library ID.
    - \`name\`: crisp 2–4 word title
    - \`dimensionProfile\`: \`2d\` (pure lightweight 2D/UI/typography), \`2d+3d\` (hybrid 2D + Three.js 3D), or \`3d\` (3D-led). Hybrid and 3D Skills must include at least one bounded \`model3d\` component (for example \`Primitive3D\` with \`torusKnot\`, or \`VoxelSwarm3D\`).
    - \`tagline\`: 1 sentence describing the mood and visual grammar
 2. **WCAG AA Color System (Light & Dark Modes)**
    - Define **60-30-10** semantic tokens for BOTH Light and Dark modes:
      - \`surface\` (60% canvas ground), \`card\` (30% elevated container), \`ink\` (primary text), \`mutedInk\` (captions), \`border\` (hairline divider), \`accent\` (10% focal color), \`secondary\` (supporting tone).
+   - Author Light and Dark independently. Do not reuse a dark palette for Light, and never swap \`accent\` and \`secondary\` to hide a contrast problem.
    - **Mandatory WCAG AA Rule (\`>= 4.5:1\` contrast):**
      - \`ink\` on \`surface\` and \`ink\` on \`card\` MUST be \`>= 7:1\` (AAA) or at minimum \`>= 4.5:1\`.
-     - Never put white text on bright yellow, cyan, lime, or pastel accents — use dark ink (\`#111111\`) on bright accents and pure white (\`#FFFFFF\`) on deep accents.
+     - Never put white text on bright yellow, cyan, lime, or pastel accents — use dark ink (\`#111111\`) on bright accents and pure white (\`#FFFFFF\`) on deep accents. M2M compares the authored \`inkDark\`/\`inkLight\` pair (or safe defaults) and picks the higher-contrast ink for generated filled controls.
      - Never use colored drop-shadows behind body/headline text (causes blurry haloing).
 3. **Typography Pairing**
    - Pick from M2M's guaranteed offline Google Fonts (\`Inter\`, \`Space Grotesk\`, \`Bricolage Grotesque\`, \`Plus Jakarta Sans\`, \`Figtree\`, \`IBM Plex Sans\`, \`Instrument Serif\`, \`JetBrains Mono\`) or specify a custom uploaded font.
 4. **Single Motion Signature & Motion DNA**
    - Pick **ONE** consistent motion grammar per Skill (no random motion salad!):
      - \`entrance\`: e.g. \`editorialMaskSlide\`, \`wordBlurRise\`, \`popSpring\`, \`scaleSnapLock\`, \`slideUp\`
-     - \`easing\` (must be one of: \`auto\`, \`linear\`, \`easeIn\`, \`easeOut\`, \`easeInOut\`, \`springGentle\`, \`springBouncy\`, \`overshootSnap\`, \`elasticBounce\`)
+     - \`easing\` (canonical: \`auto\`, \`linear\`, \`easeIn\`, \`easeOut\`, \`easeInOut\`, \`expoOut\`, \`expoInOut\`, \`quintOut\`, \`quintInOut\`, \`springGentle\`, \`springBouncy\`, \`overshootSnap\`, \`elasticBounce\`). Legacy aliases such as \`easeOutExpo\` map to \`easeOut\` with an explicit notice; native values are preserved.
      - \`transitionOut\`: e.g. \`baselineMaskWipe\`, \`magicMoveMorph\`, \`blurCrossfade\`, \`worldCameraContinuous\`
-     - \`staggerCadenceMs\`: \`40\`–\`140\` ms
+     - \`motionSignature.staggerSec\` is in seconds; \`motionDna.staggerCadenceMs\` is in milliseconds (typically \`40\`–\`140\`). Authored motion and typography values are preserved; only omitted fields receive visible fallbacks.
 5. **Anti-Slop Bans (3–5 explicit prohibitions)**
    - Name the exact clichés forbidden in this Skill (e.g. *"No rainbow gradients"*, *"No centered totem-pole slide stacks"*, *"No generic bounce springs"*).
-6. **6–10 Curated Motion Components**
-   - Define the core visual building blocks the AI and \`+ Layers → Skill Kit\` should reuse:
+6. **6–10 Curated Motion Components** (recommended; every listed entry is parsed)
+   - Define the core visual building blocks the AI and \`+ Layers → Skill Kit\` should reuse. List exact IDs under \`## Component Cheat-Sheet\` as \`- <component-id> (category): description [slots: slot1, slot2]\`. The importer preserves those IDs and synthesizes only entries without authored JSON.
      - \`text\` (Hero headline / kicker lockup)
      - \`card\` (Primary framed surface card with exact corner radius & border)
      - \`callout\` (Compact info/highlight strip or toast)
@@ -46,6 +47,7 @@ Every M2M Taste Skill must define **6 parts**:
      - \`control\` (Pill badge & primary CTA button)
      - \`surface\` (Progress meter / browser or device frame)
      - \`3d\` *(required for \`2d+3d\` and \`3d\` skills)*: bounded procedural hero prop / \`Primitive3D\` / \`VoxelSwarm3D\`; set \`renderPlane: above2d\` when it should sit above 2D typography.
+   - Synthesized headline lockups use an accent kicker at \`1.8mu\` and headline \`lineHeight: 0.96\`; controls are centered, with CTA labels at \`1.8mu\`/\`800\`. Charts use minimal chrome, a \`0.25\` border opacity and semantic muted/ink/accent series colors. Explicit authored layers and their styling are preserved instead.
 
 ---
 
@@ -54,6 +56,7 @@ Every M2M Taste Skill must define **6 parts**:
 \`\`\`markdown
 ---
 id: your-skill-slug
+skillVersion: "2.0"
 name: Your Skill Name
 dimensionProfile: 2d
 category: editorial
@@ -74,6 +77,11 @@ motionDna:
   overshootRatio: 0.0
   velocityPeak: 1.4
   spatialAxes: [y]
+tasteDials:
+  motionIntensity: 68
+  visualDensity: 58
+  spatialVariance: 45
+radiusPx: 12
 palette:
   surface: "#F6F5F0"
   card: "#FFFFFF"
@@ -82,6 +90,8 @@ palette:
   accent: "#D9381E"
   secondary: "#1D4ED8"
   border: "#D4D4D8"
+  inkDark: "#111111"
+  inkLight: "#FFFFFF"
 variableModes:
   activeMode: light
   light:
@@ -91,6 +101,7 @@ variableModes:
     mutedInk: "#52525B"
     border: "#D4D4D8"
     accent: "#D9381E"
+    secondary: "#1D4ED8"
   dark:
     surface: "#0D0F14"
     card: "#161922"
@@ -98,6 +109,7 @@ variableModes:
     mutedInk: "#A1A1AA"
     border: "#27272A"
     accent: "#FF5A3D"
+    secondary: "#60A5FA"
 ---
 
 # Taste Skill: Your Skill Name
@@ -150,7 +162,29 @@ Use the following fenced blocks inside the same \`.md\` to preserve exact author
 }
 \`\`\`
 
-For \`2d+3d\` or \`3d\`, include a \`3d\` recipe with a real \`model3d\` layer (for example \`assembly3d: "Primitive3D"\`, \`primitiveShape: "torusKnot"\`, \`renderPlane: "above2d"\`). A bounded prop is synthesized with a warning only when no 3D component is authored. Every declared slot must occur as \`{{slot}}\` in the recipe, and every component token must be declared; global tokens such as \`{{beat.index}}\` are reserved for chrome. Chart \`values\` slots accept comma-separated finite numbers or a JSON numeric array; color slots default to the selected palette accent.
+For \`2d+3d\` or \`3d\`, include a \`3d\` recipe with a real \`model3d\` layer. If neither a 3D Cheat-Sheet entry nor an authored 3D recipe exists, a bounded prop is synthesized with a warning. Generic props default to \`torusKnot\`; names that explicitly say cube, sphere, ring, etc. select that primitive. Optional massive dot swarms use \`VoxelSwarm3D\`, \`particleTier: massive\`, \`particleShape3d: dot\` and a bounded default of 10,000 particles with shadows disabled. Example entry for the \`skill-components\` array:
+
+\`\`\`json
+{
+  "id": "your-skill-orbit-prop",
+  "name": "Orbit Prop",
+  "category": "3d",
+  "description": "Bounded procedural hero prop.",
+  "slots": [],
+  "layers": [{ "id": "prop", "kind": "model3d", "assembly3d": "Primitive3D", "primitiveShape": "torusKnot", "primitiveColor": "{{palette.accent}}", "renderPlane": "above2d", "envPreset": "studioSoftbox", "envIntensity": 1, "castShadow3d": true, "shadowSoftness3d": 4, "x": 0, "y": 0, "z": 2, "widthPct": 42 }]
+}
+\`\`\`
+
+A model layer may instead use \`thingInstance: { "thingId": "hero" }\` without \`assembly3d\` when a matching \`thingDefinitions\` entry is provided. For vector \`liveBlend\`, \`targetFill\` accepts either a hex string or a Paint object such as \`{ "kind": "solid", "color": "#FF7A18" }\`.
+
+Every declared slot must occur as \`{{slot}}\` in the recipe, and every component token must be declared. Semantic palette tokens such as \`{{palette.accent}}\`, \`token:accent\`, and \`var(--skill-accent)\` are distinct from editable slots; \`{{beat.index}}\`, \`{{beat.total}}\`, and \`{{beat.sectionLabel}}\` are reserved for chrome. Chart \`values\` slots accept 1–64 finite numbers as comma-separated input or a JSON numeric array; a single number such as \`12\` is valid. The default chart sample is \`32, 56, 78\`; scalar metric \`value\` defaults to \`0\`. Color slots default to the selected palette accent (secondary color slots use the selected secondary).
+
+## Import, Diagnostics & Round-Trip Packages
+
+- Marketplace accepts a Markdown Skill alone, \`skill.json\` plus \`components.json\`, or a Markdown file with labeled \`json skill-components\` and \`json skill-doc-patch\` fences. You can select companions together; their IDs and versions must match.
+- The importer reports exact parsed tokens, authored versus synthesized component counts, fallbacks, alias mappings, collisions, and Light/Dark WCAG contrast. If legacy \`tokens\` and canonical \`palette\` conflict, the palette wins for that key and a warning preserves both authored values. Warnings are visible; compiler errors require an explicit **Save incomplete result** choice. An existing ID offers **Save copy** (deterministic \`-2\`, \`-3\`, …) or **Update existing**; nothing is overwritten silently.
+- Export includes Markdown plus both package JSON files. \`components.json\` carries \`fontPairing\`, \`motionSignature\`, palette/modes, DNA, and authored recipes so it can round-trip without losing the Skill's identity or 3D data.
+- \`componentSlots\`, \`slotValues\`, and \`slots\` apply when the Inspector or AI workshop expands a \`componentRef\`; raw project import/load preserves the reference without expanding it. Precedence is \`componentSlots\` > \`slotValues\` > \`slots\`.
 
 ## Tip: Importing an Existing OS / Brand Design System (\`openui-1.0\`)
 

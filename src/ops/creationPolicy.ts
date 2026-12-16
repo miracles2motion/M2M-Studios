@@ -1,6 +1,7 @@
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
 
 export const RETIRED_WIDGETS = new Set(['ClayDominoChain', 'ExpressiveClayOrb', 'Text3DMonument']);
+const MAX_GLB_BYTES = 25 * 1024 * 1024;
 
 export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'> & { thingInstance?: { thingId?: string } }, definitions?: unknown): boolean {
   const validThing = !layer.assembly3d && typeof layer.thingInstance?.thingId === 'string' && Array.isArray(definitions) && definitions.some((def) => def && typeof def === 'object' && (def as { id?: unknown }).id === layer.thingInstance!.thingId);
@@ -44,16 +45,18 @@ export function validateEmbeddedSkillGlb(dataUrl: string): void {
   const comma = dataUrl.indexOf(',');
   if (comma < 0) throw new Error('The embedded GLB data URL is invalid.');
   const header = dataUrl.slice(0, comma), payload = dataUrl.slice(comma + 1);
-  if (payload.length > 34_000_000) throw new Error('GLB uploads are limited to 25 MB.');
+  const base64 = /;base64$/i.test(header);
+  const encodedLimit = base64 ? 4 * Math.ceil(MAX_GLB_BYTES / 3) : MAX_GLB_BYTES * 3;
+  if (payload.length > encodedLimit) throw new Error('GLB uploads are limited to 25 MB.');
   let bytes: Uint8Array;
-  if (/;base64$/i.test(header)) {
+  if (base64) {
     try { const binary = atob(payload); bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0)); }
     catch { throw new Error('The embedded GLB data URL has invalid base64.'); }
   } else {
     try { bytes = new TextEncoder().encode(decodeURIComponent(payload)); }
     catch { throw new Error('The embedded GLB data URL is invalid.'); }
   }
-  if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('GLB uploads are limited to 25 MB.');
+  if (bytes.byteLength > MAX_GLB_BYTES) throw new Error('GLB uploads are limited to 25 MB.');
   const leading = new TextDecoder().decode(bytes.subarray(0, 32)).trimStart();
   if (leading.startsWith('{')) { validateGlbJson(JSON.parse(new TextDecoder().decode(bytes))); return; }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -64,7 +67,7 @@ export function validateEmbeddedSkillGlb(dataUrl: string): void {
 }
 
 export async function readUserGlb(file: File): Promise<string> {
-  if (file.size > 25 * 1024 * 1024) throw new Error('GLB uploads are limited to 25 MB.');
+  if (file.size > MAX_GLB_BYTES) throw new Error('GLB uploads are limited to 25 MB.');
   const bytes = await file.arrayBuffer();
   const header = new DataView(bytes);
   let json: Record<string, any>;

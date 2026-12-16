@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.11.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -197,7 +197,7 @@ Common fields (defaults in brackets):
 | `lineHeight` | number `0.7..2.4` | Optional exact em multiplier for `kind: "text"`; overrides legacy `lineHeightOverride` and the `heightScale` leading multiplier. Omit to retain archetype-based legacy leading (including its 1.25 Stage/Canvas floor). Used for `/` lines and wrapping in Stage, `measureTextBox`, auto-layout and MP4 Export. |
 | `locked` | boolean | Leave false. |
 | `componentRef` | string ≤120 | Optional Taste Skill recipe id. The hydrator expands this layer into editable grouped layers from the skill's components (text/headline overrides honoured). See art-director §3. Absent/unknown id = layer kept as-is. |
-| `componentSlots` / `slotValues` / `slots` | record<string,string> | Optional recipe-token overrides for `componentRef`. Precedence: `componentSlots` > `slotValues` > `slots`; values bind `{{slot}}` recursively. Semantic palette tokens such as `{{palette.accent}}` are separate from editable slots. |
+| `componentSlots` / `slotValues` / `slots` | record<string,string> | Optional recipe-token overrides for `componentRef`. Precedence: `componentSlots` > `slotValues` > `slots`; values bind `{{slot}}` recursively. Semantic palette tokens such as `{{palette.accent}}` are separate from editable slots. Overrides apply only when the Skill hydration flow expands the reference (Inspector stamping or the AI workshop); raw project import/load preserves the reference without expanding it. |
 | `vectorModifiers` | array | Optional on `kind:"vector"` layers. Exact schema in §3.3. |
 
 ### 3.1 `entrance` enum

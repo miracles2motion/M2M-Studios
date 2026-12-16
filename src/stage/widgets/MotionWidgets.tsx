@@ -20,12 +20,26 @@ import {
 export function widgetBorderColorWithOpacity(color: string, opacity?: number): string {
   if (opacity === undefined) return color;
   const a = clamp(opacity, 0, 1);
-  const short = color.match(/^#([\da-f])([\da-f])([\da-f])$/i);
+  const short = color.match(/^#([\da-f])([\da-f])([\da-f])([\da-f])?$/i);
   const hex = color.match(/^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i);
-  if (short) return `rgba(${parseInt(short[1] + short[1], 16)}, ${parseInt(short[2] + short[2], 16)}, ${parseInt(short[3] + short[3], 16)}, ${a})`;
+  if (short) return `rgba(${parseInt(short[1] + short[1], 16)}, ${parseInt(short[2] + short[2], 16)}, ${parseInt(short[3] + short[3], 16)}, ${a * (short[4] ? parseInt(short[4] + short[4], 16) / 255 : 1)})`;
   if (hex) return `rgba(${parseInt(hex[1], 16)}, ${parseInt(hex[2], 16)}, ${parseInt(hex[3], 16)}, ${a * (hex[4] ? parseInt(hex[4], 16) / 255 : 1)})`;
-  const rgba = color.match(/^rgba?\(([^)]+)\)$/i);
-  if (rgba) { const parts = rgba[1].split(',').map((v) => v.trim()); return `rgba(${parts.slice(0, 3).join(', ')}, ${a * (parts[3] === undefined ? 1 : Number(parts[3]) || 0)})`; }
+  const rgba = color.match(/^rgba?\(\s*([^)]*)\s*\)$/i);
+  if (rgba) {
+    const body = rgba[1].trim();
+    let channels: string[], alpha: string | undefined;
+    if (body.includes(',')) { const parts = body.split(',').map((v) => v.trim()); channels = parts.slice(0, 3); alpha = parts[3]; if (parts.length > 4) return `color-mix(in srgb, ${color} ${a * 100}%, transparent)`; }
+    else { const parts = body.split(/\s*\/\s*/); channels = parts[0].trim().split(/\s+/); alpha = parts[1]?.trim(); if (parts.length > 2) return `color-mix(in srgb, ${color} ${a * 100}%, transparent)`; }
+    const number = (value: string, percentScale: number): number | undefined => {
+      const match = value.match(/^([+-]?(?:\d+\.?\d*|\.\d+))(%)?$/);
+      if (!match) return undefined;
+      const parsed = Number(match[1]);
+      return Number.isFinite(parsed) ? match[2] ? parsed / 100 * percentScale : parsed : undefined;
+    };
+    const rgb = channels.length === 3 ? channels.map((value) => number(value, 255)) : [];
+    const alphaValue = alpha === undefined ? 1 : number(alpha, 1);
+    if (rgb.length === 3 && rgb.every((value): value is number => value !== undefined) && alphaValue !== undefined) return `rgba(${rgb.map((value) => clamp(value!, 0, 255)).join(', ')}, ${a * clamp(alphaValue, 0, 1)})`;
+  }
   return `color-mix(in srgb, ${color} ${a * 100}%, transparent)`;
 }
 

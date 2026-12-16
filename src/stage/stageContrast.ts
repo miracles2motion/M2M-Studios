@@ -18,7 +18,7 @@ export interface AccessibleStagePalette {
 
 function parseHexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '').trim();
-  if (clean.length === 3) {
+  if (clean.length === 3 || clean.length === 4) {
     return [
       parseInt(clean[0] + clean[0], 16) || 0,
       parseInt(clean[1] + clean[1], 16) || 0,
@@ -165,38 +165,84 @@ export function resolveStageMode(doc: MotionDoc, beat?: BeatNode | null): 'light
 }
 
 export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly StageLayer[], fallback: string, doc?: MotionDoc, beat?: BeatNode | null, palette?: object): string {
-  const hex = (value: unknown): string | undefined => typeof value === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(value) ? value : undefined;
+  const channels = (value: unknown): [number, number, number, number] | undefined => {
+    if (typeof value !== 'string') return undefined;
+    const hex = value.trim().match(/^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i);
+    if (hex) {
+      let clean = hex[1]; if (clean.length <= 4) clean = clean.split('').map((ch) => ch + ch).join('');
+      return [parseInt(clean.slice(0, 2), 16), parseInt(clean.slice(2, 4), 16), parseInt(clean.slice(4, 6), 16), clean.length === 8 ? parseInt(clean.slice(6, 8), 16) / 255 : 1];
+    }
+    if (/^transparent$/i.test(value.trim())) return [0, 0, 0, 0];
+    if (/^(black|white)$/i.test(value.trim())) return value.trim().toLowerCase() === 'black' ? [0, 0, 0, 1] : [255, 255, 255, 1];
+    const rgb = value.trim().match(/^rgba?\(\s*([^)]*)\s*\)$/i);
+    if (!rgb) return undefined;
+    const body = rgb[1].trim();
+    const parts = body.includes(',') ? body.split(',').map((part) => part.trim()) : body.split(/\s*\/\s*/);
+    const colors = body.includes(',') ? parts.slice(0, 3) : parts[0].trim().split(/\s+/);
+    const alpha = body.includes(',') ? parts[3] : parts[1]?.trim();
+    if (colors.length !== 3 || parts.length > (body.includes(',') ? 4 : 2)) return undefined;
+    const numeric = (entry: string, scale: number): number | undefined => { const match = entry.match(/^([+-]?(?:\d+\.?\d*|\.\d+))(%)?$/); return match ? Number(match[1]) * (match[2] ? scale / 100 : 1) : undefined; };
+    const rgbValues = colors.map((entry) => numeric(entry, 255));
+    const a = alpha === undefined ? 1 : numeric(alpha, 1);
+    if (rgbValues.some((entry) => entry === undefined) || a === undefined) return undefined;
+    return [Math.max(0, Math.min(255, rgbValues[0]!)), Math.max(0, Math.min(255, rgbValues[1]!)), Math.max(0, Math.min(255, rgbValues[2]!)), Math.max(0, Math.min(1, a))];
+  };
   const semantic = (value: unknown): string | undefined => {
     if (typeof value !== 'string') return undefined;
     const token = value.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/)?.slice(1).find(Boolean);
     if (!token) return undefined;
-    if (palette && token in palette) return hex((palette as Record<string, unknown>)[token]);
+    if (palette && token in palette) { const entry = (palette as Record<string, unknown>)[token]; if (channels(entry)) return entry as string; }
     if (!doc) return undefined;
     const mode = doc.brandKit.variableModes?.[resolveStageMode(doc, beat)];
-    if (mode && token in mode) return hex((mode as unknown as Record<string, unknown>)[token]);
-    if (token === 'accent') return hex(doc.brandKit.accent);
-    if (token === 'secondary') return hex(doc.brandKit.secondary);
+    if (mode && token in mode) { const entry = (mode as unknown as Record<string, unknown>)[token]; if (channels(entry)) return entry as string; }
+    if (token === 'accent' && channels(doc.brandKit.accent)) return doc.brandKit.accent;
+    if (token === 'secondary' && channels(doc.brandKit.secondary)) return doc.brandKit.secondary;
     return undefined;
   };
-  const box = hex(layer.boxStyle?.fill) ?? semantic(layer.boxStyle?.fill);
-  if (box) return box;
+  const color = (value: unknown): string | undefined => channels(value) ? value as string : semantic(value);
+  const composite = (foreground: string | undefined, backing: string, opacity = 1): string => {
+    const fg = channels(foreground), bg = channels(backing);
+    if (!fg || !bg || fg[3] * opacity <= 0) return backing;
+    const alpha = Math.min(1, fg[3] * opacity);
+    if (alpha >= 1 && /^#[\da-f]{3,8}$/i.test(foreground!)) return foreground!;
+    if (alpha >= 1) return rgbToHex(fg[0], fg[1], fg[2]);
+    if (bg[3] < 1) return backing;
+    return rgbToHex(fg[0] * alpha + bg[0] * (1 - alpha), fg[1] * alpha + bg[1] * (1 - alpha), fg[2] * alpha + bg[2] * (1 - alpha));
+  };
+  let backing = fallback;
   if (layer.groupId) {
     const aspect = doc?.format.aspectRatio ?? '16:9';
     const target = measureLayerBox(layer, aspect);
     const cx = (target.left + target.right) / 2, cy = (target.top + target.bottom) / 2;
-    const backing = siblings.filter((other) => other.id !== layer.id && other.groupId === layer.groupId && other.z <= layer.z && other.opacity > 0.25 && (other.kind === 'vector' || other.kind === 'shape'))
-      .map((other, index) => {
-        const paint = other.vectorFill?.kind === 'solid' && (other.vectorFill.opacity ?? 1) > 0.25 ? other.vectorFill.color : undefined;
-        const fill = hex(other.boxStyle?.fill) ?? semantic(other.boxStyle?.fill) ?? (other.kind === 'vector' ? hex(paint) ?? semantic(paint) : hex(other.customColor) ?? semantic(other.customColor) ?? (paint !== '#FFFFFF' ? hex(paint) ?? semantic(paint) : undefined));
-        const bounds = fill ? measureLayerBox(other, aspect) : undefined;
-        const covers = bounds && cx >= bounds.left - 0.5 && cx <= bounds.right + 0.5 && cy >= bounds.top - 0.5 && cy <= bounds.bottom + 0.5;
-        return { other, index, fill, covers };
-      })
-      .filter((entry) => entry.fill && entry.covers)
-      .sort((a, b) => b.other.z - a.other.z || b.index - a.index)[0];
-    if (backing?.fill) return backing.fill;
+    const stagePalette = doc ? resolveAccessibleStagePalette(doc, beat) : undefined;
+    const tone = (other: StageLayer): string | undefined => {
+      if (other.colorTone === 'custom') return color(other.customColor);
+      if (other.colorTone === 'accent') return stagePalette?.fgAccent ?? color('accent');
+      if (other.colorTone === 'secondary') return stagePalette?.fgSecondary ?? color('mutedInk');
+      return stagePalette?.fgPrimary ?? color('ink');
+    };
+    const candidates = siblings.map((other, index) => ({ other, index })).filter(({ other }) => other.id !== layer.id && other.groupId === layer.groupId && other.z <= layer.z && other.opacity > 0 && (other.kind === 'vector' || other.kind === 'shape'));
+    candidates.sort((a, b) => a.other.z - b.other.z || a.index - b.index);
+    for (const { other } of candidates) {
+      const bounds = measureLayerBox(other, aspect);
+      if (cx < bounds.left - 0.5 || cx > bounds.right + 0.5 || cy < bounds.top - 0.5 || cy > bounds.bottom + 0.5) continue;
+      if (other.kind === 'vector') {
+        if (other.vectorPrimitive === 'line') continue;
+        const paints = other.vectorFills?.length ? other.vectorFills : [other.vectorFill];
+        for (const paint of paints) if (paint?.kind === 'solid' && paint.color !== 'none') backing = composite(color(paint.color), backing, other.opacity * (paint.opacity ?? 1));
+      } else {
+        const shape = other.shapeKind ?? 'pillLine';
+        if (shape === 'pillLine') backing = composite(tone(other), backing, other.opacity);
+        else if (shape === 'frameBox' || shape === 'highlightBlock') {
+          if (other.fillMode === 'outline') continue;
+          if (other.fillMode === 'glass') backing = composite(stagePalette?.cardBg ?? color('card'), backing, other.opacity);
+          else backing = composite(tone(other), backing, other.opacity * (0x22 / 255));
+        }
+      }
+    }
   }
-  return fallback;
+  const box = color(layer.boxStyle?.fill);
+  return box ? composite(box, backing, layer.opacity) : backing;
 }
 
 export function resolveAccessibleStagePalette(

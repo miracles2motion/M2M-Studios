@@ -36,7 +36,7 @@ import {
 } from '../marketplace/tasteSkillsRegistry';
 import { useStudioStore } from '../store/studioStore';
 import { readUserGlb, validateEmbeddedSkillGlb } from '../ops/creationPolicy';
-import { hydrateSkillComponentRef } from '../ops/hydrateSkillComponents';
+import { allocateSkillStampBase, hydrateSkillComponentRef, skillRecipeSlotDefaults } from '../ops/hydrateSkillComponents';
 import { collectSkillSlotTokens } from '../marketplace/skillImport';
 import { resolveStageMode } from '../stage/stageContrast';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
@@ -109,14 +109,12 @@ export const ComponentPalette: React.FC = () => {
     setStampError('');
     try {
     const occupied = new Set(currentBeat.layers.map((layer) => layer.id));
-    let base = `stamp-${recipe.id}`;
-    let suffix = 2;
-    while ([...occupied].some((id) => id === base || id.startsWith(`${base}__`))) base = `stamp-${recipe.id}-${suffix++}`;
+    const base = allocateSkillStampBase(recipe.id, occupied);
     const mode = resolveStageMode(activeProject.doc, currentBeat);
     const groups = new Set(currentBeat.layers.map((layer) => layer.groupId).filter(Boolean));
     let hash = 2166136261; for (const ch of base) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
     let groupId = `stamp-${(hash >>> 0).toString(36)}`; let groupSuffix = 2; while (groups.has(groupId)) groupId = `stamp-${(hash >>> 0).toString(36)}-${groupSuffix++}`;
-    const expanded = hydrateSkillComponentRef({ id: base, groupId, kind: 'shape', componentRef: recipe.id, x: 50, y: 50, slotValues }, [recipe], { skill: activeSkill, mode, ...(mode && activeProject.doc.brandKit.variableModes?.[mode] ? { palette: activeProject.doc.brandKit.variableModes[mode] } : {}) });
+    const expanded = hydrateSkillComponentRef({ id: base, groupId, kind: 'shape', componentRef: recipe.id, x: 50, y: 50, slotValues }, [recipe], { skill: activeSkill, mode, occupiedIds: occupied, thingDefinitions: activeProject.doc.thingDefinitions, ...(mode && activeProject.doc.brandKit.variableModes?.[mode] ? { palette: activeProject.doc.brandKit.variableModes[mode] } : {}) });
     if (expanded.length) {
       for (const layer of expanded) if (layer.kind === 'model3d' && layer.glbDataUrl) validateEmbeddedSkillGlb(layer.glbDataUrl);
       mutateDoc('skill_component_stamp', `Stamped ${recipe.name}`, (doc) => ({ ...doc, beats: doc.beats.map((beat) => beat.id === currentBeat.id ? { ...beat, layers: [...beat.layers, ...expanded] } : beat) }));
@@ -130,7 +128,7 @@ export const ComponentPalette: React.FC = () => {
   const handleStampSkillRecipe = (recipe: SkillComponentRecipe) => {
     const tokens = new Set<string>([...(recipe.slots ?? []), ...collectSkillSlotTokens(recipe.layers, recipe.slots ?? [])]);
     if (tokens.size === 0) { stampRecipeLayers(recipe, {}); return; }
-    setSlotPrompt({ recipe, slots: [...tokens], values: Object.fromEntries([...tokens].map((slot) => [slot, /color$/i.test(slot) ? (activeSkillPalette.accent ?? DEFAULT_PRIMITIVE_3D_COLOR) : slot.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase())])) });
+    setSlotPrompt({ recipe, slots: [...tokens], values: skillRecipeSlotDefaults(recipe, activeSkillPalette) });
   };
 
   const confirmSlotPrompt = () => {

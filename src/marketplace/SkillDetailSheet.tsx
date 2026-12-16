@@ -209,8 +209,12 @@ export const SkillComponentPreviewCard: React.FC<{
   const renderLayer = (layer: any, idx: number) => {
     const sample = (v: unknown, fb: string) => (typeof v === 'string' && v.trim() && !/^\{\{[^}]+\}\}$/.test(v.trim()) ? v : fb);
     const palette = { surface: surfaceBg, card: cardBg, ink, mutedInk, border, accent, secondary };
-    const semantic = (value: unknown): keyof typeof palette | undefined => typeof value === 'string' ? (value.match(/^\{\{\s*palette\.(surface|card|ink|mutedInk|border|accent|secondary)\s*\}\}$/)?.[1] as keyof typeof palette | undefined) : undefined;
-    const roleColor = (id: string | undefined, field: string): string | undefined => { const role = id ? recipe.colorRoles?.[`${id}.${field}`] : undefined; return role ? palette[role] : undefined; };
+    const semantic = (value: unknown): keyof typeof palette | undefined => {
+      if (typeof value !== 'string') return undefined;
+      const token = value.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/)?.slice(1).find(Boolean);
+      return token && token in palette ? token as keyof typeof palette : undefined;
+    };
+    const roleColor = (id: string | undefined, field: string): string | undefined => { const role = id ? recipe.colorRoles?.[`${id}.${field}`] : undefined; return role === 'contrastInk' ? fg : role ? palette[role] : undefined; };
     const alignItems = layer?.align === 'center' ? 'center' : layer?.align === 'right' ? 'flex-end' : 'flex-start';
     const textAlign = layer?.align === 'center' ? 'center' : layer?.align === 'right' ? 'right' : 'left';
     const box = layer?.boxStyle as { radiusPx?: number } | undefined;
@@ -261,8 +265,8 @@ export const SkillComponentPreviewCard: React.FC<{
         const line = layer.vectorPrimitive === 'line';
         const round = layer.vectorPrimitive === 'ellipse' || layer.vectorPrimitive === 'circle';
         const width = Math.max(8, Math.min(100, Number(layer.widthPct) || 68));
-        const stroke = paint(layer.vectorStroke, brd);
-        const fill = paint(layer.vectorFill, line ? stroke : cardBg);
+        const stroke = roleColor(layer.id, 'vectorStroke.color') ?? paint(layer.vectorStroke, brd);
+        const fill = roleColor(layer.id, 'vectorFill.color') ?? paint(layer.vectorFill, line ? stroke : cardBg);
         if (layer.vectorPathData) return <svg key={idx} viewBox={typeof layer.vectorViewBox === 'string' ? layer.vectorViewBox : Array.isArray(layer.vectorViewBox) ? layer.vectorViewBox.join(' ') : '0 0 100 100'} style={{ width: `${width}%`, height: compact ? 28 : 36, alignSelf: alignItems }}><path d={layer.vectorPathData} fill={fill} stroke={stroke} strokeWidth={Number(layer.vectorStrokeWidth) || 1} /></svg>;
         return <span key={idx} style={{ alignSelf: alignItems, width: `${width}%`, height: line ? Math.max(2, Number(layer.vectorStrokeWidth) || 2) : compact ? 26 : 34, flexShrink: 0, borderRadius: round ? '999px' : `${Math.min(Number(layer.vectorCornerRadius) || radius, 16)}px`, background: line ? stroke : fill, border: line ? 'none' : `1px solid ${stroke}`, boxShadow: line ? undefined : cardShadow }} />;
       }

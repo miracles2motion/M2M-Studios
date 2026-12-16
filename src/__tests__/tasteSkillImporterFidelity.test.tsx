@@ -6,7 +6,7 @@ import { SkillDetailSheet } from '../marketplace/SkillDetailSheet';
 import { M2M_CREATE_SKILL_GUIDE_MD } from '../marketplace/skillAuthoringGuide';
 import {
   collectSkillSlotTokens, compileTasteSkillImport, exportSkillPackage, fillSkillSlotTokens,
-  getSkillChromeLayers, importSkillJson, parseSkillFrontmatter, parseSkillFrontmatterWithDiagnostics,
+  getSkillChromeLayers, importSkillJson, parseSkillFrontmatter, parseSkillFrontmatterWithDiagnostics, synthesizeSkillComponent,
   TasteSkillFrontmatterSchema,
 } from '../marketplace/skillImport';
 import {
@@ -44,6 +44,11 @@ motionDna:
   overshootRatio: 0
   velocityPeak: 1.4
   spatialAxes: [x, y, z]
+tasteDials:
+  motionIntensity: 71
+  visualDensity: 42
+  spatialVariance: 36
+radiusPx: 12
 palette:
   surface: "#090A0D"
   card: "#161922"
@@ -140,6 +145,8 @@ describe('Taste Skill importer and component compiler v2 fidelity', () => {
     expect(skill.variableModes).toMatchObject({ dark: { surface: '#090A0D', accent: '#FF4D24', secondary: '#94A3B8' }, light: { surface: '#F4F1EA', accent: '#D9381E', secondary: '#94A3B8' } });
     expect(skill.motionSignature).toEqual({ entrance: 'editorialMaskSlide', easing: 'easeOut', transitionOut: 'magicMoveMorph', staggerSec: 0.08 });
     expect(skill.motionDna).toMatchObject({ overshootRatio: 0, staggerCadenceMs: 80 });
+    expect(skill.tasteDials).toEqual({ motionIntensity: 71, visualDensity: 42, spatialVariance: 36 });
+    expect(skill.radiusPx).toBe(12);
     expect(JSON.stringify(skill.components)).not.toContain('wordBlurRise');
     for (const component of skill.components) {
       expect(new Set(collectSkillSlotTokens(component.layers))).toEqual(new Set(component.slots ?? []));
@@ -147,23 +154,27 @@ describe('Taste Skill importer and component compiler v2 fidelity', () => {
       expect(JSON.stringify(filled)).not.toMatch(/\{\{[^}]+\}\}/);
       for (const layer of component.layers) {
         expect(layer.x).toBeTypeOf('number'); expect(layer.y).toBeTypeOf('number'); expect(layer.z).toBeTypeOf('number'); expect(layer.groupId).toBe(component.id);
+        expect(stageLayerSchema.safeParse(layer).success).toBe(true);
         if (component.category !== 'hud') expect(layer).toMatchObject({ entrance: 'editorialMaskSlide', easing: 'easeOut' });
       }
     }
     const [text, card, callout, hud, chip, cta, chart, prop] = skill.components;
     expect(text.layers.map((l) => l.name)).toEqual(['Kicker', 'Headline', 'Rule']);
+    expect(text.layers[0]).toMatchObject({ kind: 'text', fontSizeMu: 1.8, textRole: 'monoLabel', customColor: '#FF4D24', fontFamilyOverride: expect.stringContaining('JetBrains Mono Variable') });
+    expect(text.layers[1]).toMatchObject({ kind: 'text', textRole: 'hero', lineHeight: 0.96, fontFamilyOverride: expect.stringContaining('Bricolage Grotesque Variable') });
     expect(text.layers[2]).toMatchObject({ kind: 'vector', vectorPrimitive: 'line', vectorStroke: { color: '#FF4D24' } });
     expect(card.layers[0]).toMatchObject({ kind: 'vector', vectorPrimitive: 'roundedRectangle', vectorCornerRadius: 12, vectorFill: { color: '#161922' } });
     expect(card.layers.slice(1).map((l) => l.text)).toEqual(['{{badge}}', '{{title}}', '{{body}}']);
+    expect(card.layers[3].fontFamilyOverride).toContain('IBM Plex Sans');
     expect(callout.layers[0]).toMatchObject({ kind: 'vector', vectorFill: { color: '#161922' } });
     expect(callout.layers[1]).toMatchObject({ kind: 'vector', vectorFill: { color: '#FF4D24' } });
     expect(hud.layers[0]).toMatchObject({ kind: 'metric', entrance: 'popSpring', easing: 'springGentle', countUp: true, metricValue: '{{value}}', metricLabel: '{{label}}' });
-    expect(chip.layers[0]).toMatchObject({ kind: 'text', align: 'left', boxStyle: { fill: '#161922', radiusPx: 999 } });
-    expect(cta.layers[0]).toMatchObject({ kind: 'text', align: 'center', boxStyle: { fill: '#FF4D24' }, customColor: '#090A0D' });
+    expect(chip.layers[0]).toMatchObject({ kind: 'text', textRole: 'monoLabel', align: 'center', boxStyle: { fill: '#161922', radiusPx: 999 } });
+    expect(cta.layers[0]).toMatchObject({ kind: 'text', textRole: 'monoLabel', align: 'center', fontSizeMu: 1.8, fontWeight: 800, boxStyle: { fill: '#FF4D24' }, customColor: '#090A0D' });
     expect(cta.previewInk).toBe(cta.layers[0].customColor);
     expect(pickReadableInk('#FF4D24', '#090A0D', '#FFFFFF')).toBe('#090A0D');
-    expect(chart.layers[0]).toMatchObject({ kind: 'widget', widgetKind: 'BarGrowth', cardChrome: 'solid', widgetBgColor: '#161922', widgetBorderColor: '#27272A', widgetCornerRadius: 12, widgetData: { itemColors: ['#FF4D24', '#94A3B8', '#F4F1EA'], items: ['{{itemA}}', '{{itemB}}', '{{itemC}}'] } });
-    expect(prop.layers[0]).toMatchObject({ kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torusKnot', renderPlane: 'above2d' });
+    expect(chart.layers[0]).toMatchObject({ kind: 'widget', widgetKind: 'BarGrowth', cardChrome: 'minimal', widgetBgColor: '#161922', widgetBorderColor: '#27272A', widgetBorderOpacity: 0.25, widgetCornerRadius: 12, widgetData: { itemColors: ['#94A3B8', '#F4F1EA', '#FF4D24'], items: ['{{itemA}}', '{{itemB}}', '{{itemC}}'], values: [32, 56, 78] } });
+    expect(prop.layers[0]).toMatchObject({ kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torusKnot', renderPlane: 'above2d', envPreset: 'studioSoftbox', envIntensity: 1, castShadow3d: true, shadowSoftness3d: 4 });
     for (const mode of ['light', 'dark'] as const) {
       const p = skill.variableModes![mode];
       expect(diagnostics.contrast[mode].inkOnSurface).toBe(wcagContrastRatio(p.ink, p.surface));
@@ -175,6 +186,16 @@ describe('Taste Skill importer and component compiler v2 fidelity', () => {
     expect(diagnostics.contrast.light.ctaInk).toBe('#FFFFFF');
     expect(diagnostics.warnings.some((w) => w.includes('light accentOnSurface') && w.includes('below 4.5'))).toBe(true);
     expect(skill.variableModes!.light.accent).toBe('#D9381E');
+  });
+
+  it('synthesizes a bounded optional massive dot swarm and explicit primitive shapes without changing generic props', () => {
+    const skill = compileTasteSkillImport({ markdown: fixture }).skill;
+    const dot = synthesizeSkillComponent({ id: 'massive-dots', name: 'Massive Dot Swarm', category: '3d', description: 'Optional bounded dot field.', slots: ['color'] }, skill);
+    const hydrated = hydrateSkillComponentRef({ id: 'dots', componentRef: dot.id }, [dot], { skill, mode: 'light' })[0];
+    expect(hydrated).toMatchObject({ assembly3d: 'VoxelSwarm3D', particleTier: 'massive', particleCount: 10000, particleShape3d: 'dot', particlePalette: ['#D9381E', '#94A3B8'], castShadow3d: false });
+    expect(motionDocSchema.safeParse({ title: 'Dots', beats: [{ id: 'b1', durationSec: 2, layers: [hydrated] }] }).success).toBe(true);
+    const cube = synthesizeSkillComponent({ id: 'cube', name: '3D Cube', category: '3d', description: 'Explicit primitive.', slots: [] }, skill);
+    expect(cube.layers[0]).toMatchObject({ assembly3d: 'Primitive3D', primitiveShape: 'roundedCube', envPreset: 'studioSoftbox', castShadow3d: true });
   });
 
   it('preserves embedded authored JSON and doc patches verbatim and round-trips full and component kits', () => {
@@ -198,6 +219,8 @@ describe('Taste Skill importer and component compiler v2 fidelity', () => {
     expect(round.variableModes).toEqual(compiled.skill.variableModes);
     expect(round.fontPairing).toEqual(compiled.skill.fontPairing);
     expect(round.motionSignature).toEqual(compiled.skill.motionSignature);
+    expect(round.tasteDials).toEqual(compiled.skill.tasteDials);
+    expect(round.radiusPx).toBe(12);
     expect(round.docPatch).toEqual(patch.docPatch);
     expect(round.beatDefaults).toEqual(patch.beatDefaults);
     expect(round.chrome).toEqual(patch.chrome);
@@ -206,6 +229,8 @@ describe('Taste Skill importer and component compiler v2 fidelity', () => {
     const markdownRound = importMarkdownSkill(renderSkillMarkdown(round));
     expect(markdownRound.skillId).toBe('forensic-reference');
     expect(markdownRound.components).toEqual(round.components);
+    expect(markdownRound.tasteDials).toEqual(round.tasteDials);
+    expect(markdownRound.radiusPx).toBe(12);
   });
 
   it('hydrates authored IDs, grouped local coordinates, references, slots, 3D PBR and surfaceMap', () => {
@@ -281,6 +306,14 @@ describe('Taste Skill importer and component compiler v2 fidelity', () => {
     expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('json skill-doc-patch');
     expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('2d+3d');
     expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('model3d');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('skillVersion: "2.0"');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('thingInstance');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('targetFill');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('32, 56, 78');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('Save incomplete result');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('raw project import/load');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('10,000 particles');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('envPreset');
   });
 
   it('uses shared workshop synthesis with bound slots and the Skill motion rather than generic glass/blur layers', async () => {
@@ -305,6 +338,7 @@ describe('Taste Skill importer and component compiler v2 fidelity', () => {
       expect(JSON.stringify(recipe.layers)).not.toMatch(/wordBlurRise|\"fillMode\":\"glass\"/);
       expect(recipe.layers[0].entrance).toBe('editorialMaskSlide');
       if (name === '3d Cube') {
+        expect(recipe.layers[0].primitiveShape).toBe('roundedCube');
         expect(recipe.layers[0].primitiveColor).toBe('{{color}}');
         expect(hydrateSkillComponentRef({ id: 'cube', componentRef: recipe.id }, [recipe], { skill })[0].primitiveColor).toBe('#FF4D24');
       }

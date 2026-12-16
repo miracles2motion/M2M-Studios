@@ -42,7 +42,7 @@ export interface SkillComponentRecipe {
   previewBorder?: string;
   previewRadiusPx?: number;
   previewFillToken?: 'surface' | 'card' | 'accent';
-  colorRoles?: Record<string, 'surface' | 'card' | 'ink' | 'mutedInk' | 'border' | 'accent' | 'secondary'>;
+  colorRoles?: Record<string, 'surface' | 'card' | 'ink' | 'mutedInk' | 'border' | 'accent' | 'secondary' | 'contrastInk'>;
   slots?: string[];
   layers: SkillRecipeLayer[];
 }
@@ -192,6 +192,10 @@ export interface TasteSkillSpec {
     visualDensity: number;
     spatialVariance: number;
   };
+  tokens?: Record<string, unknown>;
+  radiusPx?: number;
+  cornerRadius?: number;
+  radii?: Record<string, unknown>;
   palette: {
     surface: string;
     card: string;

@@ -1,4 +1,5 @@
 import {
+  normalizeSolidGroundInput,
   stageLayerSchema,
   type AspectRatio,
   type BackgroundFamily,
@@ -25,12 +26,14 @@ import type {
 import { pickReadableInk, wcagContrastRatio } from './wcagContrast';
 import { dump } from 'js-yaml';
 import { compileTasteSkillImport, encodeSkillRecipes, getSkillChromeLayers } from './skillImport';
+import { remapSkillThingReferences, resolveSkillThingDefinitions } from './skillThingReferences';
 import { resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode } from '../stage/stageContrast';
 export { TasteSkillFrontmatterSchema, parseSkillFrontmatter, parseSkillFrontmatterWithDiagnostics, importMarkdownSkillWithDiagnostics, importSkillJson, exportSkillPackage, isSkillPackageJson, getSkillChromeLayers } from './skillImport';
 
 const LIBRARY_STORAGE_KEY = 'm2m_taste_skill_library_v1';
 
 const VALID_BACKGROUND_PRESETS = new Set<string>([
+  'solidColor',
   'swissHairlineGrid',
   'crosshairLedger',
   'dotMatrixMargin',
@@ -105,8 +108,9 @@ export function renderSkillMarkdown(
   const frontmatter = dump({
     id: spec.id, ...(spec.skillId ? { skillId: spec.skillId } : {}), ...(spec.skillVersion ? { skillVersion: spec.skillVersion } : {}), name: spec.name,
     dimensionProfile: spec.dimensionProfile, category: spec.category, autoinvoke: spec.autoinvoke, tagline: spec.tagline,
-    fontPairing: spec.fontPairing, motionSignature: spec.motionSignature, motionDna: spec.motionDna,
-    palette: spec.palette, ...(spec.variableModes ? { variableModes: spec.variableModes } : {}),
+    fontPairing: spec.fontPairing, motionSignature: spec.motionSignature, motionDna: spec.motionDna, tasteDials: spec.tasteDials,
+    ...(spec.radiusPx !== undefined ? { radiusPx: spec.radiusPx } : {}), ...(spec.cornerRadius !== undefined ? { cornerRadius: spec.cornerRadius } : {}), ...(spec.radii ? { radii: spec.radii } : {}),
+    palette: spec.palette, ...(spec.tokens ? { tokens: spec.tokens } : {}), ...(spec.variableModes ? { variableModes: spec.variableModes } : {}),
     ...(spec.source !== 'builtin' ? { keywords: spec.keywords, antiSlopBans: spec.antiSlopBans, backgroundPreset: spec.backgroundPreset, stageMood: spec.stageMood } : {}),
   }, { lineWidth: -1, noRefs: true, sortKeys: false }).trimEnd();
   if (options?.lean) {
@@ -4191,7 +4195,7 @@ export function applyTasteSkillToDoc(
   options?: ApplyTasteSkillOptions
 ): MotionDoc {
   const patch = skill.docPatch;
-  const patchBg = (patch?.background ?? {}) as Partial<MotionDoc['background']>;
+  const patchBg = (normalizeSolidGroundInput(patch?.background ?? {}) ?? {}) as Partial<MotionDoc['background']>;
   const patchTypo = (patch?.typography ?? {}) as Partial<MotionDoc['typography']>;
   const patchBrand = (patch?.brandKit ?? {}) as Partial<MotionDoc['brandKit']>;
   const patchAudio = (patch?.audio ?? {}) as Partial<MotionDoc['audio']>;
@@ -4227,7 +4231,8 @@ export function applyTasteSkillToDoc(
     : doc.beats;
 
   const skillDefinitions = skill.thingDefinitions ?? (Array.isArray(patch?.thingDefinitions) ? patch.thingDefinitions as MotionDoc['thingDefinitions'] : undefined);
-  const thingDefinitions = skillDefinitions?.length ? [...new Map([...skillDefinitions, ...(doc.thingDefinitions ?? [])].map((entry) => [entry.id, entry])).values()] : doc.thingDefinitions ?? [];
+  const resolvedThings = resolveSkillThingDefinitions(doc.thingDefinitions, skillDefinitions, skill.id);
+  const thingDefinitions = resolvedThings.definitions;
 
   const effectiveAccent = keepBrandColors
     ? (userBrand?.accent ?? doc.brandKit.accent)
@@ -4292,7 +4297,7 @@ export function applyTasteSkillToDoc(
       bodyFont: patchTypo.bodyFont ?? skill.fontPairing.body,
     },
     audio: { ...doc.audio, ...patchAudio },
-    globalLayers: buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, skill.chrome), skill.globalLayers, 'skill-global'),
+    globalLayers: buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, remapSkillThingReferences(skill.chrome, resolvedThings.references)), remapSkillThingReferences(skill.globalLayers, resolvedThings.references), 'skill-global'),
     beats: nextBeats,
   };
 }
@@ -4327,7 +4332,7 @@ export function enforceSkillRulesOnDoc(
 
   let nextBg = doc.background;
   if (patch?.background) {
-    const patchBg = patch.background as Partial<MotionDoc['background']>;
+    const patchBg = normalizeSolidGroundInput(patch.background) as Partial<MotionDoc['background']>;
     const updatedBg = { ...nextBg };
     let bgChanged = false;
     if (patchBg.family && updatedBg.family !== patchBg.family) {
@@ -4340,6 +4345,10 @@ export function enforceSkillRulesOnDoc(
     }
     if (patchBg.stageMood && VALID_STAGE_MOODS.has(patchBg.stageMood) && updatedBg.stageMood !== patchBg.stageMood) {
       updatedBg.stageMood = patchBg.stageMood as StageMood;
+      bgChanged = true;
+    }
+    if (typeof patchBg.customBgColor === 'string' && updatedBg.customBgColor !== patchBg.customBgColor) {
+      updatedBg.customBgColor = patchBg.customBgColor;
       bgChanged = true;
     }
     if (patchBg.lightingRig && updatedBg.lightingRig !== patchBg.lightingRig) {
@@ -4503,10 +4512,10 @@ export function enforceSkillRulesOnDoc(
 
       // Phase 2c visual quality: contrast floor for custom-colored text/metric layers.
       if (rules?.minContrast && (updated.kind === 'text' || updated.kind === 'metric') && updated.colorTone === 'custom' && updated.customColor && /^#[0-9A-Fa-f]{6}$/.test(updated.customColor)) {
-        const activeSkill = doc.tasteSkillId === skill.id;
-        const mode = resolveStageMode(doc, beat);
+        const effectiveDoc = { ...doc, background: nextBg };
+        const mode = resolveStageMode(effectiveDoc, beat);
         const palette = skill.variableModes?.[mode] ?? skill.palette;
-        const baseHex = resolveLayerBackingFill(updated, beat.layers, activeSkill ? resolveAccessibleStagePalette(doc, beat).bgBaseHex : palette.surface, activeSkill ? doc : undefined, beat, palette);
+        const baseHex = resolveLayerBackingFill(updated, beat.layers, resolveAccessibleStagePalette(effectiveDoc, beat).bgBaseHex, effectiveDoc, beat, palette);
         const need = (updated.fontSizeMu ?? 5) >= 6 ? rules.minContrast.largeText : rules.minContrast.smallText;
         const ratioNow = wcagContrastRatio(updated.customColor, baseHex);
         if (ratioNow < need) {
@@ -4581,7 +4590,9 @@ export function enforceSkillRulesOnDoc(
     };
   });
 
-  const nextGlobalLayers = buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, skill.chrome), skill.globalLayers, 'skill-global');
+  const skillDefinitions = skill.thingDefinitions ?? (Array.isArray(patch?.thingDefinitions) ? patch.thingDefinitions as MotionDoc['thingDefinitions'] : undefined);
+  const resolvedThings = resolveSkillThingDefinitions(doc.thingDefinitions, skillDefinitions, skill.id);
+  const nextGlobalLayers = buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, remapSkillThingReferences(skill.chrome, resolvedThings.references)), remapSkillThingReferences(skill.globalLayers, resolvedThings.references), 'skill-global');
 
   const nextDoc: MotionDoc = {
     ...doc,
@@ -4590,6 +4601,7 @@ export function enforceSkillRulesOnDoc(
     typography: nextTypo,
     audio: nextAudio,
     globalLayers: nextGlobalLayers,
+    thingDefinitions: resolvedThings.definitions,
     beats: nextBeats,
   };
 

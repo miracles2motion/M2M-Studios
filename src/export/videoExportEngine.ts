@@ -4220,9 +4220,10 @@ export function renderMotionDocSubframeToCtx(params: {
           }
         } else {
           drawRoundedRect(dst, -bw * 0.5, -bh * 0.5, bw, bh, mu * 2.4);
-          if (effectiveLayer.fillMode === 'solid') {
+          if (effectiveLayer.fillMode === 'solid' || effectiveLayer.fillMode === 'glass') {
             dst.save();
-            dst.globalAlpha *= 0.22;
+            if (effectiveLayer.fillMode === 'glass') dst.fillStyle = passPalette.cardBg;
+            else dst.globalAlpha *= 0x22 / 255;
             dst.fill();
             dst.restore();
             dst.stroke();

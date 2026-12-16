@@ -1,6 +1,7 @@
 import { stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import type { SkillComponentRecipe, SkillVariableModePalette, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
-import { collectSkillSlotTokens, fillSkillSlotTokens } from '../marketplace/skillImport';
+import { collectSkillSlotTokens, fillSkillSlotTokens, skillRecipeLayerName } from '../marketplace/skillImport';
+import { remapSkillThingReferences, resolveSkillThingDefinitions } from '../marketplace/skillThingReferences';
 import { ensureReadableTextAccent, pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
 import { resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode } from '../stage/stageContrast';
 
@@ -11,7 +12,7 @@ export type ComponentRefStampLayer = Partial<StageLayer> & {
   slots?: Record<string, string>;
 };
 
-export interface HydrateSkillOptions { mode?: 'light' | 'dark'; palette?: Partial<SkillVariableModePalette>; skill?: TasteSkillSpec }
+export interface HydrateSkillOptions { mode?: 'light' | 'dark'; palette?: Partial<SkillVariableModePalette>; skill?: TasteSkillSpec; occupiedIds?: ReadonlySet<string>; thingDefinitions?: MotionDoc['thingDefinitions'] }
 const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 const refFields = new Set(['parentLayerId', 'layoutParentId', 'cursorTargetLayerId', 'connectorFromLayerId', 'connectorToLayerId', 'duplicatorPathLayerId', 'frameAssetLayerId', 'sourceLayerId', 'pathLayerId', 'vectorSymbolSourceId', 'focusAnchorA', 'focusAnchorB']);
 
@@ -26,18 +27,55 @@ function recordWidget(value: unknown): Record<string, unknown> { return value &&
 
 function numericWidgetValues(value: string): number[] {
   let parsed: unknown;
-  try { parsed = JSON.parse(value); } catch { parsed = value.trim().split(/[,;\s]+/).filter(Boolean).map(Number); }
+  const trimmed = value.trim();
+  if (trimmed.startsWith('[')) {
+    try { parsed = JSON.parse(trimmed); } catch { throw new Error('Invalid values slot: provide 1–64 finite numbers separated by commas.'); }
+  } else parsed = trimmed.split(/[,;\s]+/).filter(Boolean).map(Number);
   if (!Array.isArray(parsed) || !parsed.length || parsed.length > 64 || !parsed.every((entry) => typeof entry === 'number' && Number.isFinite(entry))) throw new Error('Invalid values slot: provide 1–64 finite numbers separated by commas.');
   return parsed;
+}
+
+/** Keep distinguishing stamp suffixes inside every scoped child/reference ID. */
+export function allocateSkillStampBase(recipeId: string, occupiedIds: Iterable<string>): string {
+  const occupied = new Set(occupiedIds);
+  const stem = bounded(`stamp-${recipeId}`, 34);
+  let base = stem, suffix = 2;
+  while (occupied.has(base) || [...occupied].some((id) => id.startsWith(`${base}__`))) base = bounded(`${stem}-${suffix++}`, 42);
+  return base;
 }
 
 function slotLabel(slot: string): string {
   return slot.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
 
+function chartValueSlot(part: SkillComponentRecipe['layers'][number], declared: readonly string[]): string | undefined {
+  if (part.kind !== 'widget') return undefined;
+  const direct = collectSkillSlotTokens(part.widgetData?.values, declared)[0];
+  if (direct) return direct;
+  const primary = collectSkillSlotTokens(part.widgetData?.primaryText, declared).find((slot) => /^(values?|data)$/i.test(slot));
+  return primary ?? (part.widgetData?.values === undefined ? declared.find((slot) => /^(values|data)$/i.test(slot)) : undefined);
+}
+
+export function skillRecipeSlotDefaults(recipe: SkillComponentRecipe, palette?: Partial<SkillVariableModePalette>): Record<string, string> {
+  const declared = recipe.slots ?? [];
+  const tokens = new Set([...declared, ...collectSkillSlotTokens(recipe.layers, declared)]);
+  const chartSlots = new Set(recipe.layers.map((part) => chartValueSlot(part, declared)).filter((slot): slot is string => Boolean(slot)));
+  const scalarSlots = new Set(recipe.layers.flatMap((part) => part.kind === 'metric' ? collectSkillSlotTokens(part.metricValue, declared) : []));
+  return Object.fromEntries([...tokens].map((slot) => [slot,
+    scalarSlots.has(slot) || /^(value|metric|stat|number)$/i.test(slot) && !chartSlots.has(slot) ? '0'
+      : chartSlots.has(slot) || /^(values|data)$/i.test(slot) ? '32, 56, 78'
+      : /color$/i.test(slot) || /^(accent|secondary)$/i.test(slot) ? (/secondary/i.test(slot) ? palette?.secondary : palette?.accent) ?? '#6366F1'
+      : slotLabel(slot),
+  ]));
+}
+
+function hydrateOptions(options?: HydrateSkillOptions | TasteSkillSpec): HydrateSkillOptions {
+  if (!options) return {};
+  return 'components' in options && 'id' in options ? { skill: options as TasteSkillSpec } : options as HydrateSkillOptions;
+}
+
 function paletteFor(options?: HydrateSkillOptions | TasteSkillSpec): Partial<SkillVariableModePalette> | undefined {
-  if (!options) return undefined;
-  const opts = 'skill' in options || 'mode' in options || 'palette' in options ? options as HydrateSkillOptions : { skill: options as TasteSkillSpec };
+  const opts = hydrateOptions(options);
   const skill = opts.skill;
   const mode = opts.mode ?? skill?.variableModes?.activeMode;
   return opts.palette ?? (skill?.variableModes && mode ? skill.variableModes[mode] : skill?.palette);
@@ -64,6 +102,25 @@ function remapReferences(value: unknown, ids: Map<string, string>, field = ''): 
   return value;
 }
 
+function setColorRole(target: Record<string, unknown>, path: string, value: string): void {
+  const keys = path.split('.');
+  let current: unknown = target;
+  for (let i = 0; i < keys.length - 1; i++) {
+    if (!current || typeof current !== 'object') return;
+    current = (current as Record<string, unknown>)[keys[i]];
+  }
+  if (current && typeof current === 'object' && Object.prototype.hasOwnProperty.call(current, keys[keys.length - 1])) (current as Record<string, unknown>)[keys[keys.length - 1]] = value;
+}
+
+function roleColor(recipe: SkillComponentRecipe, role: NonNullable<SkillComponentRecipe['colorRoles']>[string], palette: Partial<SkillVariableModePalette> | undefined, skill?: TasteSkillSpec): string | undefined {
+  if (role !== 'contrastInk') return palette?.[role];
+  const surface = palette?.[recipe.previewFillToken ?? 'card'] ?? palette?.surface;
+  if (!surface) return undefined;
+  const dark = palette?.inkDark ?? skill?.palette.inkDark ?? skill?.variableModes?.light.inkDark ?? skill?.variableModes?.light.ink ?? palette?.ink;
+  const light = palette?.inkLight ?? skill?.palette.inkLight ?? skill?.variableModes?.dark.inkLight ?? skill?.variableModes?.dark.ink;
+  return pickReadableInk(surface, dark, light);
+}
+
 /** Expand a Skill recipe at the stamp anchor. Authored IDs become instance-scoped IDs; internal refs are remapped. */
 export function hydrateSkillComponentRef(
   layer: ComponentRefStampLayer,
@@ -75,16 +132,19 @@ export function hydrateSkillComponentRef(
   const recipe = recipes.find((r) => r.id === refId);
   if (!recipe || !Array.isArray(recipe.layers) || recipe.layers.length === 0) return [];
   const baseId = layer.id?.trim() || `comp-${recipe.id}`;
+  const scope = bounded(baseId, 48);
   const anchorX = typeof layer.x === 'number' ? layer.x : 50;
   const anchorY = typeof layer.y === 'number' ? layer.y : 50;
   const baseZ = typeof layer.z === 'number' ? layer.z : 0;
   const groupId = bounded(layer.groupId?.trim() || `skill:${recipe.id}:${baseId}`, 64);
   const ids = new Map<string, string>();
   const partIds: string[] = [];
-  const occupied = new Set<string>();
+  const opts = hydrateOptions(options);
+  const occupied = new Set<string>(opts.occupiedIds ?? []);
+  const thingReferences = opts.skill && opts.thingDefinitions ? resolveSkillThingDefinitions(opts.thingDefinitions, opts.skill.thingDefinitions ?? (Array.isArray(opts.skill.docPatch?.thingDefinitions) ? opts.skill.docPatch.thingDefinitions as MotionDoc['thingDefinitions'] : undefined), opts.skill.id).references : new Map<string, string>();
   recipe.layers.forEach((part, i) => {
     if (!part.id) { partIds[i] = ''; return; }
-    const raw = `${baseId}__${part.id}`;
+    const raw = `${scope}__${part.id}`;
     let candidate = bounded(raw, 108);
     let suffix = 2;
     while (occupied.has(candidate)) candidate = bounded(`${raw}-${suffix++}`, 108);
@@ -112,29 +172,31 @@ export function hydrateSkillComponentRef(
   if (textIndices.length === 0 && headline && valueSlot && slots[valueSlot] === undefined) slots[valueSlot] = headline;
   if (textIndices.length === 0 && caption && labelSlot && slots[labelSlot] === undefined) slots[labelSlot] = caption;
   const palette = paletteFor(options);
-  const defaults: Record<string, string> = {};
-  for (const slot of new Set([...declared, ...allTokens])) if (slots[slot] === undefined) defaults[slot] = /^(values?|data)$/i.test(slot) ? '32, 56, 78' : /^(value|metric|stat|number)$/i.test(slot) ? '0' : /color$/i.test(slot) || /^(accent|secondary)$/i.test(slot) ? (/secondary/i.test(slot) ? palette?.secondary : palette?.accent) ?? '#6366F1' : slotLabel(slot);
+  const defaults = skillRecipeSlotDefaults(recipe, palette);
   const values = { ...defaults, ...slots };
 
   return recipe.layers.map((part, i) => {
-    let id = part.id ? partIds[i] : bounded(`${baseId}__p${i + 1}`, 108);
-    let suffix = 2; while (occupied.has(id) && !part.id) id = bounded(`${baseId}__p${i + 1}-${suffix++}`, 108);
+    let id = part.id ? partIds[i] : bounded(`${scope}__p${i + 1}`, 108);
+    let suffix = 2; while (occupied.has(id) && !part.id) id = bounded(`${scope}__p${i + 1}-${suffix++}`, 108);
     occupied.add(id);
     const localX = typeof part.x === 'number' ? part.x : 0;
     const localY = typeof part.y === 'number' ? part.y : 0;
     const localZ = typeof part.z === 'number' ? part.z : i + 1;
-    const merged = remapReferences(resolveSemantic(fillSkillSlotTokens(part, values), palette), ids) as Record<string, unknown>;
-    if (part.id) for (const [key, role] of Object.entries(recipe.colorRoles ?? {})) if (key === `${part.id}.customColor` && typeof palette?.[role] === 'string') merged.customColor = palette[role];
+    const merged = remapReferences(remapSkillThingReferences(resolveSemantic(fillSkillSlotTokens(part, values), palette), thingReferences), ids) as Record<string, unknown>;
+    if (part.id) for (const [key, role] of Object.entries(recipe.colorRoles ?? {})) {
+      if (!key.startsWith(`${part.id}.`)) continue;
+      const color = roleColor(recipe, role, palette, opts.skill);
+      if (color) setColorRole(merged, key.slice(part.id.length + 1), color);
+    }
     if (part.kind === 'widget') {
       const widget = recordWidget(merged.widgetData);
-      const valuesSlot = declared.find((slot) => /^values?$|^data$/i.test(slot)) ?? allTokens.find((slot) => /^values?$|^data$/i.test(slot));
-      const rawValues = part.widgetData?.values;
-      if (valuesSlot && slots[valuesSlot] !== undefined && (typeof rawValues === 'string' || typeof part.widgetData?.primaryText === 'string' && part.widgetData.primaryText.includes(`{{${valuesSlot}}}`))) widget.values = numericWidgetValues(slots[valuesSlot]);
-      else if (typeof widget.values === 'string') widget.values = [32, 56, 78];
+      const valuesSlot = chartValueSlot(part, declared);
+      if (valuesSlot && slots[valuesSlot] !== undefined) widget.values = numericWidgetValues(slots[valuesSlot]);
+      else if (typeof widget.values === 'string') widget.values = numericWidgetValues(widget.values);
       if (Object.keys(widget).length) merged.widgetData = widget;
     }
     merged.id = id;
-    merged.name = part.name || `${recipe.name} part ${i + 1}`;
+    merged.name = part.name || skillRecipeLayerName(recipe.name, i);
     merged.layerRole = part.layerRole || 'component';
     merged.groupId = part.groupId && groups.size > 1 ? bounded(`${groupId}:${part.groupId}`, 64) : part.groupId && part.groupId !== recipe.id && !layer.groupId ? bounded(`${groupId}:${part.groupId}`, 64) : groupId;
     if (part.id && !part.componentSourceId) merged.componentSourceId = part.id;
@@ -178,16 +240,15 @@ export function hydrateDocSkillComponents(
   let hydratedCount = 0;
 
   const nextBeats = doc.beats.map((beat) => {
-    const explicitMode = options && 'mode' in options ? options.mode : undefined;
-    const mode = explicitMode ?? resolveStageMode(doc, beat);
-    const opts = options && ('skill' in options || 'mode' in options || 'palette' in options) ? options as HydrateSkillOptions : options ? { skill: options as TasteSkillSpec } : {};
-    const beatOptions = { ...opts, mode, ...(opts.palette ? {} : doc.brandKit.variableModes?.[mode] ? { palette: doc.brandKit.variableModes[mode] } : {}) };
+    const opts = hydrateOptions(options);
+    const mode = opts.mode ?? resolveStageMode(doc, beat);
+    const beatOptions = { ...opts, mode, thingDefinitions: opts.thingDefinitions ?? doc.thingDefinitions, ...(opts.palette ? {} : doc.brandKit.variableModes?.[mode] ? { palette: doc.brandKit.variableModes[mode] } : {}) };
     const usedIds = new Set(beat.layers.filter((l) => !l.componentRef).map((l) => l.id));
     const nextLayers: StageLayer[] = [];
 
     for (const layer of beat.layers) {
       if (layer.componentRef) {
-        const expanded = hydrateSkillComponentRef(layer as ComponentRefStampLayer, recipes, beatOptions);
+        const expanded = hydrateSkillComponentRef(layer as ComponentRefStampLayer, recipes, { ...beatOptions, occupiedIds: usedIds });
         if (expanded.length > 0) {
           hydratedCount += 1;
           const remapped = new Map<string, string>();

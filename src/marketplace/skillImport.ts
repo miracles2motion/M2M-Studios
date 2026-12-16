@@ -85,6 +85,10 @@ function slug(value: string): string { return value.toLowerCase().replace(/[^a-z
 function cleanName(id: string): string {
   return id.replace(/[_-]+/g, ' ').replace(/([a-z\d])([A-Z])/g, '$1 $2').split(/\s+/).filter(Boolean).map((part) => /^(hud|cta|ui|ux|3d|2d|kpi|api)$/i.test(part) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
 }
+export function skillRecipeLayerName(name: string, index: number): string {
+  const suffix = ` part ${index + 1}`;
+  return `${(name || 'Component').slice(0, 60 - suffix.length).trimEnd()}${suffix}`;
+}
 function issue(issues: SkillImportIssue[], severity: SkillImportIssue['severity'], code: string, message: string, path?: string): void {
   if (!issues.some((i) => i.code === code && i.message === message && i.path === path)) issues.push({ severity, code, message, ...(path ? { path } : {}) });
 }
@@ -319,6 +323,17 @@ function contrastDiagnostics(skill: Pick<TasteSkillSpec, 'palette' | 'variableMo
   return { contrast, contrastChecks: checks };
 }
 
+const OFFLINE_VARIABLE_FONTS = new Set(['Inter', 'Plus Jakarta Sans', 'Figtree', 'Space Grotesk', 'Bricolage Grotesque', 'JetBrains Mono']);
+function recipeFont(value: string | undefined, fallback: 'sans-serif' | 'serif' | 'monospace'): string | undefined {
+  if (!value?.trim()) return undefined;
+  const name = value.trim();
+  const known = [...OFFLINE_VARIABLE_FONTS].find((font) => font.toLowerCase() === name.toLowerCase() || `${font.toLowerCase()} variable` === name.toLowerCase());
+  const quoted = (font: string) => `"${font.replace(/["\\]/g, '')}"`;
+  const generic = fallback === 'sans-serif' && name.toLowerCase() === 'instrument serif' ? 'serif' : fallback;
+  const font = known ? `${quoted(`${known} Variable`)}, ${quoted(known)}, ${generic}` : `${quoted(name)}, ${generic}`;
+  return font.length <= 80 ? font : undefined;
+}
+
 function motionFor(skill: TasteSkillSpec, category: string, metric = false): Pick<StageLayer, 'entrance' | 'easing'> & { countUp?: boolean } {
   const entrance = skill.motionSignature.entrance as StageLayer['entrance'];
   const easing = skill.motionSignature.easing as StageLayer['easing'];
@@ -329,7 +344,7 @@ function motionFor(skill: TasteSkillSpec, category: string, metric = false): Pic
 
 function synthesize(entry: { id: string; name: string; category: string; description: string; slots?: string[] }, skill: TasteSkillSpec, issues: SkillImportIssue[], radius?: number): SkillComponentRecipe {
   const palette = skill.palette;
-  const ruleRadius = typeof skill.rules?.maxRadiusPx === 'number' ? skill.rules.maxRadiusPx : undefined;
+  const ruleRadius = typeof skill.rules?.maxRadiusPx === 'number' && Number.isFinite(skill.rules.maxRadiusPx) ? Math.max(0, Math.min(999, skill.rules.maxRadiusPx)) : undefined;
   const cap = (value: number) => Math.max(0, Math.min(ruleRadius ?? 999, value));
   const baseRadius = cap(radius ?? 12);
   const slots = entry.slots ?? [];
@@ -344,48 +359,56 @@ function synthesize(entry: { id: string; name: string; category: string; descrip
     x: 0, y: 0, z: index + 1, ...motionFor(skill, entry.category, metric),
     delaySec: Number((index * skill.motionSignature.staggerSec).toFixed(3)), ...spec,
   });
-  const add = (spec: SkillRecipeLayer, metric = false) => { layers.push(layer(spec, layers.length, metric)); if (typeof spec.customColor === 'string') { const role = (['ink', 'mutedInk', 'accent', 'secondary', 'border'] as const).find((key) => palette[key] === spec.customColor); if (role) colorRoles[`${entry.id}-${layers.length}.customColor`] = role; } };
+  const add = (spec: SkillRecipeLayer, metric = false, roles: Record<string, NonNullable<SkillComponentRecipe['colorRoles']>[string]> = {}) => {
+    layers.push(layer(spec, layers.length, metric));
+    for (const [field, role] of Object.entries(roles)) colorRoles[`${entry.id}-${layers.length}.${field}`] = role;
+  };
   const solid = (value: string) => ({ kind: 'solid' as const, color: value, opacity: 1, secondaryColor: value, angleDeg: 0 });
   const none = { kind: 'none' as const, color: '#FFFFFF', secondaryColor: '#FFFFFF', angleDeg: 0, opacity: 1 };
   const vector = (name: string, x: number, y: number, widthPct: number, heightScale: number, fill: string, border?: string, corner = baseRadius): SkillRecipeLayer => ({ kind: 'vector', name, vectorPrimitive: corner > 0 ? 'roundedRectangle' : 'rectangle', vectorCornerRadius: Math.min(50, corner), vectorFill: solid(fill), ...(border ? { vectorStroke: solid(border), vectorStrokeWidth: 1 } : { vectorStroke: none }), x, y, widthPct, heightScale, fillMode: 'solid' });
-  const txt = (name: string, slot: string | undefined, x: number, y: number, widthPct: number, fontSizeMu: number, opts: SkillRecipeLayer = {}): SkillRecipeLayer => ({ kind: 'text', name, text: token(slot), textRole: 'title', x, y, widthPct, fontSizeMu, align: 'left', colorTone: 'custom', customColor: palette.ink, ...opts });
+  const txt = (name: string, slot: string | undefined, x: number, y: number, widthPct: number, fontSizeMu: number, opts: SkillRecipeLayer = {}): SkillRecipeLayer => {
+    const role = opts.textRole ?? 'title';
+    const font = role === 'monoLabel' ? recipeFont(skill.fontPairing.mono, 'monospace') : role === 'subtitle' || role === 'caption' ? recipeFont(skill.fontPairing.body, 'sans-serif') : recipeFont(skill.fontPairing.display, 'sans-serif');
+    return { kind: 'text', name, text: token(slot), textRole: 'title', x, y, widthPct, fontSizeMu, align: 'left', colorTone: 'custom', customColor: palette.ink, ...(font ? { fontFamilyOverride: font } : {}), ...opts };
+  };
   let previewBg = palette.card;
   let previewFillToken: SkillComponentRecipe['previewFillToken'] = 'card';
   const colorRoles: NonNullable<SkillComponentRecipe['colorRoles']> = {};
   let previewInk = pickReadableInk(previewBg, ...inkPair(skill));
+  const readableRole = (): 'ink' | 'contrastInk' => previewInk === palette.ink ? 'ink' : 'contrastInk';
   switch (entry.category) {
     case 'text': {
       previewBg = palette.surface; previewFillToken = 'surface'; previewInk = pickReadableInk(previewBg, ...inkPair(skill));
       const kicker = find([/^kicker$|^eyebrow$|^tag$/i]);
       const headline = find([/^headline$|^title$|^heading$|^text$/i]) ?? slots.find((s) => s !== kicker);
-      add(txt('Kicker', kicker, -1, -8, 68, 2.8, { text: token(kicker) ?? '', textRole: 'monoLabel', colorTone: 'custom', customColor: palette.secondary, fontWeight: 700 }));
-      add(txt('Headline', headline, 0, 0, 78, 6.6, { text: token(headline) ?? entry.name, textRole: 'hero', fontWeight: 800 }));
-      add({ ...vector('Rule', 0, 9, 62, 0.1, palette.accent), vectorPrimitive: 'line', vectorStroke: solid(palette.accent), vectorFill: none, vectorStrokeWidth: 2 });
+      add(txt('Kicker', kicker, -1, -8, 68, 1.8, { text: token(kicker) ?? '', textRole: 'monoLabel', colorTone: 'custom', customColor: palette.accent, fontWeight: 700 }), false, { customColor: 'accent' });
+      add(txt('Headline', headline, 0, 0, 78, 6.6, { text: token(headline) ?? entry.name, textRole: 'hero', fontWeight: 800, lineHeight: 0.96 }), false, { customColor: 'ink' });
+      add({ ...vector('Rule', 0, 9, 62, 0.1, palette.accent), vectorPrimitive: 'line', vectorStroke: solid(palette.accent), vectorFill: none, vectorStrokeWidth: 2 }, false, { 'vectorStroke.color': 'accent' });
       break;
     }
     case 'card': {
       const badge = find([/^badge$|^tag$|^kicker$|^index$/i]);
       const title = find([/^title$|^headline$|^heading$|^text$/i]) ?? slots.find((s) => s !== badge);
       const body = find([/^body$|^caption$|^description$|^subtitle$|^message$/i]) ?? slots.find((s) => s !== badge && s !== title);
-      add(vector('Card frame', 0, 0, 70, 0.62, palette.card, palette.border, baseRadius));
-      add(txt('Badge', badge, -3, -8, 56, 2.8, { text: token(badge) ?? '', textRole: 'monoLabel', fontWeight: 700, colorTone: 'custom', customColor: palette.secondary }));
-      add(txt('Title', title, -3, badge ? -1 : -4, 56, 4.2, { text: token(title) ?? entry.name, fontWeight: 700, customColor: previewInk }));
-      add(txt('Body', body, -3, 7, 56, 2.8, { text: token(body) ?? '', textRole: 'caption', colorTone: 'custom', customColor: palette.mutedInk, fontWeight: 500 }));
+      add(vector('Card frame', 0, 0, 70, 0.62, palette.card, palette.border, baseRadius), false, { 'vectorFill.color': 'card', 'vectorStroke.color': 'border' });
+      add(txt('Badge', badge, -3, -8, 56, 2.8, { text: token(badge) ?? '', textRole: 'monoLabel', fontWeight: 700, colorTone: 'custom', customColor: palette.secondary }), false, { customColor: 'secondary' });
+      add(txt('Title', title, -3, badge ? -1 : -4, 56, 4.2, { text: token(title) ?? entry.name, fontWeight: 700, customColor: previewInk }), false, { customColor: readableRole() });
+      add(txt('Body', body, -3, 7, 56, 2.8, { text: token(body) ?? '', textRole: 'caption', colorTone: 'custom', customColor: palette.mutedInk, fontWeight: 500 }), false, { customColor: 'mutedInk' });
       break;
     }
     case 'callout': {
       const label = find([/^label$|^text$|^title$|^message$|^callout$/i]) ?? slots[0];
       previewBg = palette.card;
       previewInk = pickReadableInk(previewBg, ...inkPair(skill));
-      add(vector('Callout box', 0, 0, 58, 0.2, previewBg, palette.border, baseRadius));
-      add(vector('Accent bar', -25, 0, 2, 0.2, palette.accent, undefined, 0));
-      add(txt('Callout label', label, 2, 0, 48, 3.2, { text: token(label) ?? entry.name, textRole: 'monoLabel', customColor: previewInk, fontWeight: 700 }));
+      add(vector('Callout box', 0, 0, 58, 0.2, previewBg, palette.border, baseRadius), false, { 'vectorFill.color': 'card', 'vectorStroke.color': 'border' });
+      add(vector('Accent bar', -25, 0, 2, 0.2, palette.accent, undefined, 0), false, { 'vectorFill.color': 'accent' });
+      add(txt('Callout label', label, 2, 0, 48, 3.2, { text: token(label) ?? entry.name, textRole: 'monoLabel', customColor: previewInk, fontWeight: 700 }), false, { customColor: readableRole() });
       break;
     }
     case 'hud': {
       const value = find([/^value$|^metric$|^stat$|^number$/i]) ?? slots[0];
       const label = find([/^label$|^caption$|^unit$|^title$/i]) ?? slots.find((s) => s !== value);
-      add({ kind: 'metric', name: 'Metric', metricValue: token(value) ?? '0', metricLabel: token(label) ?? entry.name, fontSizeMu: 10.5, widthPct: 62, align: 'left', colorTone: 'custom', customColor: palette.ink, countUp: true }, true);
+      add({ kind: 'metric', name: 'Metric', metricValue: token(value) ?? '0', metricLabel: token(label) ?? entry.name, fontSizeMu: 10.5, widthPct: 62, align: 'left', colorTone: 'custom', customColor: palette.ink, countUp: true }, true, { customColor: 'ink' });
       break;
     }
     case 'control': {
@@ -394,28 +417,32 @@ function synthesize(entry: { id: string; name: string; category: string; descrip
       if (filled) { previewBg = palette.accent; previewFillToken = 'accent'; previewInk = pickReadableInk(previewBg, ...inkPair(skill)); }
       else { previewBg = palette.card; previewInk = pickReadableInk(previewBg, ...inkPair(skill)); }
       const radiusPx = cap(isChip && !isCta ? 999 : baseRadius);
-      add({ kind: 'text', name: isCta ? 'CTA' : 'Chip', text: token(label) ?? entry.name, textRole: isCta ? 'title' : 'monoLabel', align: isCta ? 'center' : 'left', widthPct: isCta ? 42 : 34, fontSizeMu: isCta ? 4.2 : 2.8, fontWeight: 700, colorTone: 'custom', customColor: previewInk, boxStyle: { fill: previewBg, borderColor: palette.border, borderWidthPx: 1, radiusPx, paddingXMu: isCta ? 1.6 : 1.4, paddingYMu: isCta ? 0.8 : 0.7, hugContent: true } });
+      const font = recipeFont(skill.fontPairing.mono, 'monospace');
+      add({ kind: 'text', name: isCta ? 'CTA' : 'Chip', text: token(label) ?? entry.name, textRole: 'monoLabel', ...(font ? { fontFamilyOverride: font } : {}), align: 'center', widthPct: isCta ? 42 : 34, fontSizeMu: 1.8, fontWeight: isCta ? 800 : 700, colorTone: 'custom', customColor: previewInk, boxStyle: { fill: previewBg, borderColor: palette.border, borderWidthPx: 1, radiusPx, paddingXMu: isCta ? 1.6 : 1.4, paddingYMu: isCta ? 0.8 : 0.7, hugContent: true } }, false, { customColor: readableRole(), 'boxStyle.fill': filled ? 'accent' : 'card', 'boxStyle.borderColor': 'border' });
       break;
     }
     case 'surface': {
       const title = find([/^title$|^heading$|^headline$|^caption$|^label$/i]);
       const items = slots.filter((s) => /item|label|series|name/i.test(s) && s !== title);
       const values = find([/^values?$|^data$/i]);
-      add({ kind: 'widget', name: 'Chart', widgetKind: 'BarGrowth', widgetTitle: token(title) ?? entry.name, widgetCornerRadius: Math.min(48, baseRadius), widgetBgColor: palette.card, widgetBorderColor: palette.border, widgetPadding: 14, widgetBorderOpacity: 1, cardChrome: 'solid', widthPct: 78, widgetData: { ...(items.length ? { items: items.map((s) => token(s)!) } : {}), ...(values ? { primaryText: token(values) } : {}), itemColors: [palette.accent, palette.secondary, palette.ink], values: values ? token(values) as unknown as number[] : [32, 56, 78] } });
+      add({ kind: 'widget', name: 'Chart', widgetKind: 'BarGrowth', widgetTitle: token(title) ?? entry.name, widgetCornerRadius: Math.min(48, baseRadius), widgetBgColor: palette.card, widgetBorderColor: palette.border, widgetPadding: 14, widgetBorderOpacity: 0.25, cardChrome: 'minimal', widthPct: 78, widgetData: { ...(items.length ? { items: items.map((s) => token(s)!) } : {}), ...(values ? { primaryText: token(values) } : {}), itemColors: [palette.mutedInk, palette.ink, palette.accent], values: values ? token(values) as unknown as number[] : [32, 56, 78] } }, false, { widgetBgColor: 'card', widgetBorderColor: 'border', 'widgetData.itemColors.0': 'mutedInk', 'widgetData.itemColors.1': 'ink', 'widgetData.itemColors.2': 'accent' });
       break;
     }
     case '3d': {
-      const swarm = /swarm|particle|voxel/i.test(`${entry.id} ${entry.name} ${entry.description}`);
+      const hint = `${entry.id} ${entry.name} ${entry.description}`;
+      const swarm = /swarm|particle|voxel|\bdots?\b|\bpoints?\b/i.test(hint);
+      const massive = swarm && /massive|\bdots?\b|\bpoints?\b/i.test(hint);
       const color = find([/^color$|^primaryColor$|^accentColor$/i]);
-      add({ kind: 'model3d', name: swarm ? 'Voxel Swarm' : '3D prop', assembly3d: swarm ? 'VoxelSwarm3D' : 'Primitive3D', ...(swarm ? { swarmFormation: 'vortex', particleCount: 120, particleShape3d: 'cube', particlePalette: [token(color) ?? palette.accent, palette.secondary] } : { primitiveShape: 'torusKnot', primitiveColor: token(color) ?? palette.accent, material3d: 'glossyVinylToy', pbr: { roughness: 0.28, metalness: 0.35 } }), renderPlane: 'above2d', widthPct: 42, heightScale: 1, rot3dX: 12, rot3dY: -18, spinSpeed: 0 });
+      const shape = /torus[\s_-]*knot/i.test(hint) ? 'torusKnot' : /\b(cube|box)\b/i.test(hint) ? 'roundedCube' : /\b(sphere|orb|ball)\b/i.test(hint) ? 'sphere' : /\bcylinder\b/i.test(hint) ? 'cylinder' : /\b(coin|disc|disk)\b/i.test(hint) ? 'coin' : /\b(torus|ring|donut|doughnut)\b/i.test(hint) ? 'torus' : /\b(capsule|pill)\b/i.test(hint) ? 'capsule' : /\b(plane|panel)\b/i.test(hint) ? 'plane' : /\b(phone|handset)\b/i.test(hint) ? 'phone' : 'torusKnot';
+      add({ kind: 'model3d', name: swarm ? massive ? 'Dot Swarm' : 'Voxel Swarm' : '3D prop', assembly3d: swarm ? 'VoxelSwarm3D' : 'Primitive3D', ...(swarm ? { swarmFormation: 'vortex', particleTier: massive ? 'massive' : 'standard', particleCount: massive ? 10000 : 120, particleShape3d: massive ? 'dot' : 'cube', particlePalette: [token(color) ?? palette.accent, palette.secondary] } : { primitiveShape: shape, primitiveColor: token(color) ?? palette.accent, material3d: 'glossyVinylToy', pbr: { roughness: 0.28, metalness: 0.35 } }), renderPlane: 'above2d', widthPct: 42, heightScale: 1, rot3dX: 12, rot3dY: -18, spinSpeed: 0, envPreset: 'studioSoftbox', envIntensity: 1, castShadow3d: !massive, ...(massive ? {} : { shadowSoftness3d: 4 }) }, false, swarm ? { ...(color ? {} : { 'particlePalette.0': 'accent' }), 'particlePalette.1': 'secondary' } : color ? {} : { primitiveColor: 'accent' });
       break;
     }
     default:
       issue(issues, 'warning', 'component-category', `Component ${entry.id} has unrecognized category "${entry.category}"; preserved category and synthesized a bounded card.`, entry.id);
-      add(vector('Surface', 0, 0, 64, 0.5, palette.card, palette.border, baseRadius));
+      add(vector('Surface', 0, 0, 64, 0.5, palette.card, palette.border, baseRadius), false, { 'vectorFill.color': 'card', 'vectorStroke.color': 'border' });
   }
-  for (const slot of slots) if (!used.has(slot)) add(txt(cleanName(slot), slot, 0, Math.min(14, 10 + (layers.length - 2) * 4), 58, 2.8, { textRole: 'caption', customColor: palette.mutedInk }));
-  if (!layers.length) add(txt(entry.name, undefined, 0, 0, 60, 4.2));
+  for (const slot of slots) if (!used.has(slot)) add(txt(cleanName(slot), slot, 0, Math.min(14, 10 + (layers.length - 2) * 4), 58, 2.8, { textRole: 'caption', customColor: palette.mutedInk }), false, { customColor: 'mutedInk' });
+  if (!layers.length) add(txt(entry.name, undefined, 0, 0, 60, 4.2), false, { customColor: 'ink' });
   return { id: entry.id, name: entry.name, category: entry.category, description: entry.description, previewBg, previewAccent: palette.accent, previewInk, previewBorder: palette.border, previewRadiusPx: entry.category === 'control' && isChip && !isCta ? cap(999) : baseRadius, previewFillToken, ...(Object.keys(colorRoles).length ? { colorRoles } : {}), ...(entry.slots ? { slots } : {}), layers };
 }
 
@@ -465,13 +492,18 @@ function normalizeBeatDefaults(value: unknown, issues: SkillImportIssue[]): Tast
   return safe as TasteSkillSpec['beatDefaults'];
 }
 
-function validateLayer(value: unknown, id: string, path: string, issues: SkillImportIssue[], defaultKind?: string): boolean {
+function validateLayer(value: unknown, id: string, path: string, issues: SkillImportIssue[], defaultKind?: string, defaultName = id): boolean {
   const raw = record(value);
   const prepare = (v: unknown, field = ''): unknown => {
-    if (typeof v === 'string' && /^\{\{[^}]+\}\}$/.test(v)) {
-      if (COLOR_FIELDS.has(field)) return '#6366F1';
-      if (field === 'easing') return 'easeOut';
-      if (field === 'values') return [32, 56, 78];
+    if (typeof v === 'string') {
+      if (COLOR_FIELDS.has(field)) {
+        const token = v.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/)?.slice(1).find(Boolean);
+        if (token && PALETTE_KEYS.has(token) || /^\{\{[^}]+\}\}$/.test(v)) return '#6366F1';
+      }
+      if (/^\{\{[^}]+\}\}$/.test(v)) {
+        if (field === 'easing') return 'easeOut';
+        if (field === 'values') return [32, 56, 78];
+      }
       return v;
     }
     if (Array.isArray(v)) return v.map((entry) => prepare(entry, field));
@@ -480,7 +512,7 @@ function validateLayer(value: unknown, id: string, path: string, issues: SkillIm
   };
   const prepared = prepare(raw) as Record<string, unknown>;
   if (typeof prepared.groupId === 'string') prepared.groupId = prepared.groupId.slice(0, 64);
-  const layer = stageLayerSchema.safeParse({ ...prepared, id: typeof raw.id === 'string' && raw.id ? raw.id : id, kind: raw.kind ?? defaultKind, name: raw.name ?? id });
+  const layer = stageLayerSchema.safeParse({ ...prepared, id: typeof raw.id === 'string' && raw.id ? raw.id : id, kind: raw.kind ?? defaultKind, name: raw.name ?? defaultName });
   if (layer.success) return true;
   for (const entry of layer.error.issues) issue(issues, 'error', 'layer-schema', `${path}${entry.path.length ? `.${entry.path.join('.')}` : ''}: ${entry.message}.`, path);
   return false;
@@ -509,7 +541,7 @@ function decodeRecipes(raw: unknown[], issues: SkillImportIssue[], label: string
     const parsed = recipeSchema.safeParse(item);
     if (!parsed.success) { issue(issues, 'error', 'component-schema', `${label} recipe is invalid: ${parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'} ${i.message}`).join('; ')}.`); continue; }
     const recipe = item as SkillComponentRecipe;
-    const valid = recipe.layers.map((layer, index) => validateLayer(layer, `${recipe.id}-${index + 1}`, `${label}.${recipe.id}.layers[${index}]`, issues));
+    const valid = recipe.layers.map((layer, index) => validateLayer(layer, `${recipe.id}-${index + 1}`, `${label}.${recipe.id}.layers[${index}]`, issues, undefined, skillRecipeLayerName(recipe.name ?? cleanName(recipe.id), index)));
     if (valid.some((entry) => !entry)) continue;
     const prior = originals.get(recipe.id);
     if (prior && JSON.stringify(prior) === JSON.stringify(recipe)) continue;
@@ -541,13 +573,22 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
   const pkg = extractPackage(options.packageJson);
   const external = extractPackage(options.componentsJson);
   const identity = (data: Record<string, unknown>) => typeof data.skillId === 'string' ? data.skillId : typeof data.id === 'string' ? data.id : undefined;
-  const pkgIdentity = identity(pkg.data), externalIdentity = identity(external.data);
-  const frontIdentity = identity(parsed.data);
-  if (frontIdentity && externalIdentity && frontIdentity !== externalIdentity) issue(issues, 'error', 'package-identity', `Markdown and component kit identity mismatch: ${frontIdentity} and ${externalIdentity}. Select files from the same Skill.`, 'skillId');
-  if (pkgIdentity && externalIdentity && pkgIdentity !== externalIdentity) issue(issues, 'error', 'package-identity', `Package identity mismatch: ${pkgIdentity} and ${externalIdentity}. Select files from the same Skill.`, 'skillId');
-  const version = (value: unknown) => String(value).replace(/^v/i, '').replace(/\.0+$/, '');
-  if (pkg.data.skillVersion !== undefined && external.data.skillVersion !== undefined && version(pkg.data.skillVersion) !== version(external.data.skillVersion)) issue(issues, 'error', 'package-version', `Package version mismatch: ${pkg.data.skillVersion} and ${external.data.skillVersion}.`, 'skillVersion');
-  if (parsed.data.skillVersion !== undefined && external.data.skillVersion !== undefined && version(parsed.data.skillVersion) !== version(external.data.skillVersion)) issue(issues, 'error', 'package-version', `Markdown and component kit version mismatch: ${parsed.data.skillVersion} and ${external.data.skillVersion}.`, 'skillVersion');
+  const compareIdentity = (left: Record<string, unknown>, right: Record<string, unknown>, label: string) => {
+    const shared = ['id', 'skillId'].filter((key) => typeof left[key] === 'string' && typeof right[key] === 'string');
+    const key = shared.find((entry) => left[entry] !== right[entry]);
+    const a = key ? left[key] : identity(left), b = key ? right[key] : identity(right);
+    if (a && b && (key || !shared.length && a !== b)) issue(issues, 'error', 'package-identity', `${label} identity mismatch: ${a} and ${b}. Select files from the same Skill.`, 'skillId');
+  };
+  compareIdentity(parsed.data, external.data, 'Markdown and component kit');
+  compareIdentity(pkg.data, external.data, 'Package');
+  compareIdentity(parsed.data, pkg.data, 'Markdown and package');
+  const version = (value: unknown) => String(value).trim().replace(/^v/i, '').replace(/(?:\.0+)+$/, '');
+  const compareVersion = (left: Record<string, unknown>, right: Record<string, unknown>, label: string) => {
+    if (left.skillVersion !== undefined && right.skillVersion !== undefined && version(left.skillVersion) !== version(right.skillVersion)) issue(issues, 'error', 'package-version', `${label} version mismatch: ${left.skillVersion} and ${right.skillVersion}.`, 'skillVersion');
+  };
+  compareVersion(pkg.data, external.data, 'Package');
+  compareVersion(parsed.data, external.data, 'Markdown and component kit');
+  compareVersion(parsed.data, pkg.data, 'Markdown and package');
   const embedded = parseBlocks(markdown, issues);
   const front = parsed.data;
   const data = { ...external.data, ...front, ...pkg.data };
@@ -565,9 +606,10 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
   const rawModes = record(data.variableModes);
   const activeMode = rawModes.activeMode === 'light' || rawModes.activeMode === 'dark' ? rawModes.activeMode : 'dark';
   if (rawModes.activeMode !== 'light' && rawModes.activeMode !== 'dark') fallback(issues, 'variableModes.activeMode', activeMode);
-  const authoredPalette = record(data.palette ?? data.tokens);
-  if (!data.palette && data.tokens) issue(issues, 'info', 'tokens-alias', 'Frontmatter tokens → palette (legacy Skill v2 alias); authored values preserved.');
-  const darkInput = record(rawModes.dark), lightInput = record(rawModes.light);
+  const authoredPalette = { ...record(data.tokens), ...record(data.palette) };
+  if (data.tokens && !data.palette) issue(issues, 'info', 'tokens-alias', 'Frontmatter tokens → palette (legacy Skill v2 alias); authored values preserved.');
+  if (data.tokens && data.palette) for (const [key, value] of Object.entries(record(data.tokens))) if (Object.prototype.hasOwnProperty.call(record(data.palette), key) && JSON.stringify(value) !== JSON.stringify(record(data.palette)[key])) issue(issues, 'warning', 'token-conflict', `Both palette.${key} and legacy tokens.${key} were authored with different values; palette.${key} wins and both are preserved in parsed tokens.`, `palette.${key}`);
+  const darkInput = { ...record(rawModes.dark) }, lightInput = { ...record(rawModes.light) };
   const globalColors = Object.fromEntries(Object.entries(authoredPalette).filter(([k, v]) => k in PALETTE_DEFAULTS.dark && hex(v)));
   const darkDefaults = { ...PALETTE_DEFAULTS.dark, ...(activeMode === 'dark' || !Object.keys(darkInput).length && activeMode !== 'light' ? globalColors : {}) };
   const lightDefaults = { ...PALETTE_DEFAULTS.light, ...(activeMode === 'light' ? globalColors : {}) };
@@ -614,9 +656,10 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
   if (typeof data.autoinvoke !== 'boolean') fallback(issues, 'autoinvoke', autoinvoke);
   const rawDials = record(data.tasteDials);
   const tasteDials = { ...rawDials, motionIntensity: number(rawDials.motionIntensity) ?? 68, visualDensity: number(rawDials.visualDensity) ?? 58, spatialVariance: number(rawDials.spatialVariance) ?? 45 };
-  const bans = strings(data.antiSlopBans) ?? antiSlop(markdown);
+  const authoredBans = strings(data.antiSlopBans);
+  const bans = authoredBans ?? antiSlop(markdown);
   const defaultBans = ['Follow imported SKILL.md rules strictly', 'Maintain consistent typography and spacing rhythm'];
-  if (!bans.length) fallback(issues, 'antiSlopBans', defaultBans);
+  if (!authoredBans && !bans.length) fallback(issues, 'antiSlopBans', defaultBans);
   const beatDefaults = normalizeBeatDefaults(embeddedPatch.beatDefaults ?? data.beatDefaults, issues);
   const chrome = normalizeChrome(embeddedPatch.chrome ?? data.chrome, issues);
   const globalRaw = embeddedPatch.globalLayers ?? data.globalLayers ?? patch.globalLayers;
@@ -642,7 +685,7 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
     motionDna: motionDna as TasteSkillSpec['motionDna'], tasteDials: tasteDials as TasteSkillSpec['tasteDials'], palette, variableModes,
     backgroundPreset: text(data.backgroundPreset) ?? text(patch.background && record(patch.background).preset) ?? (profile === '2d' ? 'swissHairlineGrid' : 'flutedGlassRefraction'),
     stageMood: text(data.stageMood) ?? text(patch.background && record(patch.background).stageMood) ?? 'obsidianInk',
-    antiSlopBans: bans.length ? bans : defaultBans, components,
+    antiSlopBans: authoredBans || bans.length ? bans : defaultBans, components,
     ...(Object.keys(patch).length ? { docPatch: patch } : {}), ...(beatDefaults ? { beatDefaults } : {}), ...(chrome ? { chrome } : {}), ...(globalLayers ? { globalLayers } : {}), ...(definitions.length ? { thingDefinitions: definitions } : {}),
     ...(Object.keys(rawRules).length ? { rules: rawRules as TasteSkillSpec['rules'] } : {}),
     ...(grid ? { grid } : {}), ...Object.fromEntries(['plates', 'copyRules', 'goldenExemplar', 'variationKnobs'].filter((key) => embeddedPatch[key] !== undefined || data[key] !== undefined).map((key) => [key, embeddedPatch[key] ?? data[key]])),
@@ -652,6 +695,10 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
   const known = new Set(authoredIds);
   let synthesized = 0, fallbackCount = 0;
   const radius = number(data.radiusPx) ?? number(data.cornerRadius) ?? number(record(data.radii).card);
+  const radiusLimit = number(rawRules.maxRadiusPx);
+  if (rawRules.maxRadiusPx !== undefined && radiusLimit === undefined) issue(issues, 'warning', 'radius-clamp', 'rules.maxRadiusPx must be a finite number; synthesized components ignore that limit.', 'rules.maxRadiusPx');
+  if (radiusLimit !== undefined && (radiusLimit < 0 || radiusLimit > 999)) issue(issues, 'warning', 'radius-clamp', `rules.maxRadiusPx ${radiusLimit} exceeds the supported 0–999 range; synthesized components use a bounded radius.`, 'rules.maxRadiusPx');
+  if (radius !== undefined && (radius < 0 || radius > Math.min(999, radiusLimit ?? 999))) issue(issues, 'warning', 'radius-clamp', `Authored radius ${radius}px exceeds the supported range; synthesized components use ${Math.max(0, Math.min(999, radiusLimit ?? 999, radius))}px. The authored radius is preserved.`, 'radiusPx');
   for (const entry of cheat) {
     if (authoredIds.has(entry.id)) continue;
     const id = uniqueId(entry.id, known, issues, 'component');
@@ -698,7 +745,7 @@ export function importSkillJson(primary: unknown, componentsJson?: unknown, mark
 export function exportSkillPackage(skill: TasteSkillSpec): { skillJson: Record<string, unknown>; componentsJson: Record<string, unknown> } {
   const { diagnostics: _diagnostics, ...rest } = skill;
   const skillJson = { ...rest, skillId: skill.skillId ?? skill.id };
-  const componentsJson = { id: skill.id, skillId: skill.skillId ?? skill.id, ...(skill.skillVersion ? { skillVersion: skill.skillVersion } : {}), name: skill.name, dimensionProfile: skill.dimensionProfile, palette: skill.palette, variableModes: skill.variableModes, fontPairing: skill.fontPairing, motionSignature: skill.motionSignature, motionDna: skill.motionDna, components: skill.components, ...(skill.docPatch ? { docPatch: skill.docPatch } : {}), ...(skill.beatDefaults ? { beatDefaults: skill.beatDefaults } : {}), ...(skill.chrome ? { chrome: skill.chrome } : {}), ...(skill.globalLayers ? { globalLayers: skill.globalLayers } : {}), ...(skill.thingDefinitions ? { thingDefinitions: skill.thingDefinitions } : {}), ...(skill.grid ? { grid: skill.grid } : {}), ...(skill.plates ? { plates: skill.plates } : {}), ...(skill.rules ? { rules: skill.rules } : {}) };
+  const componentsJson = { id: skill.id, skillId: skill.skillId ?? skill.id, ...(skill.skillVersion ? { skillVersion: skill.skillVersion } : {}), name: skill.name, tagline: skill.tagline, dimensionProfile: skill.dimensionProfile, category: skill.category, autoinvoke: skill.autoinvoke, keywords: skill.keywords, antiSlopBans: skill.antiSlopBans, backgroundPreset: skill.backgroundPreset, stageMood: skill.stageMood, palette: skill.palette, variableModes: skill.variableModes, ...(skill.tokens ? { tokens: skill.tokens } : {}), ...(skill.radiusPx !== undefined ? { radiusPx: skill.radiusPx } : {}), ...(skill.cornerRadius !== undefined ? { cornerRadius: skill.cornerRadius } : {}), ...(skill.radii ? { radii: skill.radii } : {}), fontPairing: skill.fontPairing, motionSignature: skill.motionSignature, motionDna: skill.motionDna, tasteDials: skill.tasteDials, components: skill.components, ...(skill.docPatch ? { docPatch: skill.docPatch } : {}), ...(skill.beatDefaults ? { beatDefaults: skill.beatDefaults } : {}), ...(skill.chrome ? { chrome: skill.chrome } : {}), ...(skill.globalLayers ? { globalLayers: skill.globalLayers } : {}), ...(skill.thingDefinitions ? { thingDefinitions: skill.thingDefinitions } : {}), ...(skill.grid ? { grid: skill.grid } : {}), ...(skill.plates ? { plates: skill.plates } : {}), ...(skill.rules ? { rules: skill.rules } : {}), ...(skill.copyRules ? { copyRules: skill.copyRules } : {}), ...(skill.goldenExemplar ? { goldenExemplar: skill.goldenExemplar } : {}), ...(skill.variationKnobs ? { variationKnobs: skill.variationKnobs } : {}) };
   return { skillJson, componentsJson };
 }
 
