@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, Sparkles, Star, Upload, X } from 'lucide-react';
+import { Download, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 import { compileOpenUiDesignSystem } from './openUiCompiler';
 import { M2M_CREATE_SKILL_GUIDE_MD } from './skillAuthoringGuide';
 import { SkillArtworkPreview } from './SkillArtworkPreview';
@@ -8,9 +8,11 @@ import { pickReadableInk } from './wcagContrast';
 import type { SkillImportDiagnostics, TasteSkillSpec } from './tasteSkillTypes';
 import {
   availableSkillId,
+  getLibrarySkillById,
   getSkillById,
-  listAllSkills,
+  listMarketplaceSkills,
   listLibrarySkills,
+  removeSkillFromLibrary,
   saveSkillToLibrary,
   toggleStarSkill,
   isSkillPackageJson,
@@ -36,12 +38,13 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
   const [pendingTargetRevision, setPendingTargetRevision] = useState<string | undefined>();
   const importRequest = useRef(0);
 
-  const allSkills = useMemo(() => listAllSkills(), [revision]);
-  const librarySkills = useMemo(() => listLibrarySkills(), [revision]);
+  const marketplaceSkills = useMemo(() => listMarketplaceSkills(), [revision, subTab]);
+  const librarySkills = useMemo(() => listLibrarySkills(), [revision, subTab]);
   const libraryIds = useMemo(() => new Set(librarySkills.map((s) => s.id)), [librarySkills]);
+  const isCatalogEmpty = subTab === 'library' ? librarySkills.length === 0 : marketplaceSkills.length === 0;
 
   const visibleSkills = useMemo(() => {
-    const base = subTab === 'library' ? librarySkills : allSkills;
+    const base = subTab === 'library' ? librarySkills : marketplaceSkills;
     return base.filter((skill) => {
       if (filter === 'all') return true;
       if (filter === '2d-editorial-ui') {
@@ -55,13 +58,24 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
       }
       return true;
     });
-  }, [subTab, filter, allSkills, librarySkills]);
+  }, [subTab, filter, marketplaceSkills, librarySkills]);
 
   const refresh = () => setRevision((r) => r + 1);
 
   const handleToggleStar = (e: React.MouseEvent, skillId: string) => {
     e.stopPropagation();
     toggleStarSkill(skillId);
+    refresh();
+  };
+
+  const handleDeleteSkill = (skillId: string) => {
+    const stored = getLibrarySkillById(skillId);
+    if (!stored) return;
+    removeSkillFromLibrary(skillId);
+    setSelectedSkill((selected) => selected?.id === skillId && (subTab === 'library' || !marketplaceSkills.some((skill) => skill.id === skillId)) ? null : selected);
+    setPendingImport((pending) => pending?.id === skillId ? null : pending);
+    setImportDiagnostics(null);
+    setImportNotice({ kind: 'ok', text: `Deleted "${stored.name}" from My Library.` });
     refresh();
   };
 
@@ -266,6 +280,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
       {/* Import feedback banner */}
       {importNotice && (
         <div
+          role={importNotice.kind === 'error' ? 'alert' : 'status'}
           style={{
             padding: '10px 14px',
             borderRadius: 'var(--m2m-radius-md)',
@@ -341,22 +356,22 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
           }}
         >
           <div style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--m2m-text-primary)' }}>
-            {subTab === 'library'
-              ? 'Your Skill Library is empty'
+            {isCatalogEmpty
+              ? subTab === 'library' ? 'Your Skill Library is empty' : 'No Marketplace Skills available yet'
               : 'No Taste Skills match this filter'}
           </div>
           <p style={{ margin: 0, fontSize: 'var(--m2m-font-base)', color: 'var(--m2m-text-secondary)', maxWidth: '420px' }}>
-            {subTab === 'library'
-              ? 'Star any built-in Skill from Discover or import a SKILL.md / openui-1.0 JSON design system to build your reusable studio kit.'
-              : 'Try switching to All or import a custom OpenUI 1.0 Design System JSON.'}
+            {isCatalogEmpty
+              ? subTab === 'library' ? 'Import a SKILL.md or OpenUI design system to build your reusable studio kit.' : 'New Skills will appear here when added. You can import your own Skills into My Library now.'
+              : 'Try switching to All or import your own Skill.'}
           </p>
-          {subTab === 'library' && (
+          {subTab === 'library' && isCatalogEmpty && (
             <button
               type="button"
               className="m2m-btn m2m-btn-primary"
-              onClick={() => setSubTab('discover')}
+              onClick={() => fileInputRef.current?.click()}
             >
-              Browse Discover
+              Import a Skill
             </button>
           )}
         </div>
@@ -379,6 +394,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                 className="m2m-card"
                 onClick={() => setSelectedSkill(skill)}
                 onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     setSelectedSkill(skill);
@@ -515,7 +531,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                   >
                     Inspect
                   </button>
-                  <button
+                  {(!starred || subTab === 'discover') && <button
                     type="button"
                     className={`m2m-btn ${starred ? 'm2m-btn-primary' : ''}`}
                     data-testid={`skill-card-star-${skill.id}`}
@@ -526,7 +542,18 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
                     onClick={(e) => handleToggleStar(e, skill.id)}
                   >
                     <Star size={13} fill={starred ? 'currentColor' : 'none'} />
-                  </button>
+                  </button>}
+                  {starred && <button
+                    type="button"
+                    className="m2m-btn"
+                    data-testid={`skill-card-delete-${skill.id}`}
+                    aria-label={`Delete ${skill.name}`}
+                    title="Delete Skill from My Library"
+                    style={{ padding: '0 8px', minWidth: '34px', justifyContent: 'center', fontSize: '12px', color: 'var(--m2m-danger-text)' }}
+                    onClick={(e) => { e.stopPropagation(); handleDeleteSkill(skill.id); }}
+                  >
+                    <Trash2 size={13} /> Delete
+                  </button>}
                 </div>
               </div>
             );
@@ -539,9 +566,10 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
           skill={selectedSkill}
           onClose={() => setSelectedSkill(null)}
           onSkillUpdated={(updated) => {
-            setSelectedSkill(updated);
+            setSelectedSkill((selected) => getLibrarySkillById(updated.id) || (selected?.id === updated.id ? updated : selected));
             refresh();
           }}
+          onSkillDeleted={handleDeleteSkill}
           onUseInNewFilm={onUseInNewFilm}
         />
       )}

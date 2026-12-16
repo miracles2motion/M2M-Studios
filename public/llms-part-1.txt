@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.11.17 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.11.18 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.11.17** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -126,7 +126,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.11.17** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -193,6 +193,8 @@ Companion files:
 | `thingDefinitions` | array | Optional reusable 3D object definitions instantiated via `thingInstance` layers. See §11. |
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
 | `camera3dPath` | object `{ points }` | Optional film-wide 3D camera path: `points` is 2–8 `{ x, y, z }` each −12…12. Overrides the per-beat `camera.splinePoints` and the orbit. Progress is film time over total beat duration. Optional `lookAt` (2–8 `{ x, y, z }`) spline companion and `focalMm` (2–8 numbers 16–200) focal ramp; both default to the static lookAt / beat focal length. |
+
+Taste Skills: `tasteSkillId` is a project reference, not a Marketplace listing. Discover shows only published Skills; imported Skills remain in My Library until deleted there. Deleting a library entry does not rewrite existing films; re-import the Skill if a film still needs its recipes. Legacy built-in IDs remain available for compatibility, even when not published in Discover.
 
 ### 1.1 `format`
 `aspectRatio`: `9:16` · `4:5` · `1:1` · `5:4` · `4:3` · `16:9` ·

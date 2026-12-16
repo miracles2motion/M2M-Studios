@@ -13,6 +13,7 @@ import {
   Sparkles,
   Star,
   Sun,
+  Trash2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -26,7 +27,9 @@ import {
   buildSkillPromptPack,
   getBuiltinSkillById,
   isSkillInLibrary,
+  listMarketplaceSkills,
   resetLibrarySkillToDefault,
+  removeSkillFromLibrary,
   toggleStarSkill,
   exportSkillPackage,
 } from './tasteSkillsRegistry';
@@ -35,6 +38,7 @@ export interface SkillDetailSheetProps {
   skill: TasteSkillSpec;
   onClose: () => void;
   onSkillUpdated?: (skill: TasteSkillSpec) => void;
+  onSkillDeleted?: (skillId: string) => void;
   onUseInNewFilm?: (skill: TasteSkillSpec) => void;
   onApplyToProject?: (skill: TasteSkillSpec) => void;
 }
@@ -380,6 +384,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
   skill: initialSkill,
   onClose,
   onSkillUpdated,
+  onSkillDeleted,
   onUseInNewFilm,
   onApplyToProject,
 }) => {
@@ -450,6 +455,27 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
     if (res.skill) {
       setSkill(res.skill);
       onSkillUpdated?.(res.skill);
+    } else if (!res.inLibrary) {
+      onSkillDeleted?.(skill.id);
+      onClose();
+    }
+  };
+
+  const handleDeleteSkill = () => {
+    if (!isSkillInLibrary(skill.id)) return;
+    const builtin = getBuiltinSkillById(skill.id);
+    const published = listMarketplaceSkills().some((entry) => entry.id === skill.id);
+    if (onSkillDeleted) onSkillDeleted(skill.id);
+    else removeSkillFromLibrary(skill.id);
+    setInLibrary(false);
+    if (builtin && published) {
+      setSkill(builtin);
+      onSkillUpdated?.(builtin);
+    } else if (builtin && !onSkillDeleted) {
+      setSkill(builtin);
+      onSkillUpdated?.(builtin);
+    } else {
+      onClose();
     }
   };
 
@@ -1107,14 +1133,23 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button
+            {inLibrary && <button
               type="button"
-              className={`m2m-btn ${inLibrary ? 'm2m-btn-primary' : ''}`}
+              className="m2m-btn"
+              style={{ color: 'var(--m2m-danger-text)' }}
+              onClick={handleDeleteSkill}
+            >
+              <Trash2 size={14} />
+              <span>Delete Skill</span>
+            </button>}
+            {!inLibrary && <button
+              type="button"
+              className="m2m-btn"
               onClick={handleToggleLibrary}
             >
               <Star size={14} />
-              <span>{inLibrary ? '★ In Library' : '+ Add to Library'}</span>
-            </button>
+              <span>+ Add to Library</span>
+            </button>}
 
             {canResetDefault && (
               <button

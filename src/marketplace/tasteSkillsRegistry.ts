@@ -3959,6 +3959,19 @@ export function getSkillById(skillId: string): TasteSkillSpec | undefined {
   return getBuiltinSkillById(skillId);
 }
 
+// Published Marketplace catalog. Legacy built-ins remain available to existing projects and internal tools,
+// but are not advertised in the Marketplace until explicitly published here again.
+export const MARKETPLACE_TASTE_SKILLS: readonly TasteSkillSpec[] = [];
+
+export function listMarketplaceSkills(): TasteSkillSpec[] {
+  const library = new Map(readLibraryStorage().map((skill) => [skill.id, skill]));
+  return MARKETPLACE_TASTE_SKILLS.map((skill) => library.get(skill.id) ?? skill);
+}
+
+export function getLibrarySkillById(id: string): TasteSkillSpec | undefined {
+  return readLibraryStorage().find((skill) => skill.id === id);
+}
+
 export function listAllSkills(): TasteSkillSpec[] {
   const lib = readLibraryStorage();
   const libMap = new Map(lib.map((s) => [s.id, s]));

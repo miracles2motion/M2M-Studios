@@ -1,14 +1,19 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileOpenUiDesignSystem } from '../marketplace/openUiCompiler';
+import { InEditorSkillPicker } from '../marketplace/InEditorSkillPicker';
 import { MarketplaceHubPane } from '../marketplace/MarketplaceHubPane';
 import { ensureReadableTextAccent, pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
+import { createBlankProjectRecord } from '../data/starterProjects';
+import { useStudioStore } from '../store/studioStore';
 import {
   appendComponentToLibrarySkill,
   BUILTIN_TASTE_SKILLS,
+  getSkillById,
   importMarkdownSkill,
   listLibrarySkills,
+  listMarketplaceSkills,
   parseSkillFrontmatter,
   removeSkillFromLibrary,
   resetLibrarySkillToDefault,
@@ -161,7 +166,7 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     expect(listLibrarySkills().some((s) => s.id === 'editorial-daylight-glass')).toBe(false);
   });
 
-  it('4. renders MarketplaceHubPane with Discover & My Library sub-tabs and opens SkillDetailSheet with visual component previews & AI workshop', async () => {
+  it('4. keeps Discover empty and opens a saved Skill from My Library with visual component previews & AI workshop', async () => {
     const onUse = vi.fn();
     render(<MarketplaceHubPane onUseInNewFilm={onUse} />);
 
@@ -169,8 +174,12 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     const libraryTab = screen.getByRole('tab', { name: /My Library \(0\)/i });
     expect(discoverTab.getAttribute('aria-selected')).toBe('true');
     expect(libraryTab.getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByText('No Marketplace Skills available yet')).toBeTruthy();
+    expect(screen.queryByTestId('skill-card-swiss-brutalist-grid')).toBeNull();
 
-    // Click Swiss Brutalist Grid card -> opens SkillDetailSheet
+    // A previously saved built-in remains available in My Library, not Discover.
+    toggleStarSkill('swiss-brutalist-grid');
+    fireEvent.click(libraryTab);
     fireEvent.click(screen.getByTestId('skill-card-swiss-brutalist-grid'));
 
     const sheet = screen.getByTestId('skill-detail-sheet');
@@ -198,7 +207,7 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     expect(within(sheet).getByTestId('skill-mode-dark')).toBeTruthy();
   });
 
-  it('5. passes WCAG AA (>= 4.5:1) contrast audit across all 10 Taste Skills in Light & Dark modes and renders Skill Guide download + card Star shortcut', () => {
+  it('5. passes WCAG AA (>= 4.5:1) contrast audit across all 10 Taste Skills in Light & Dark modes and renders the Skill Guide download with an empty Discover', () => {
     for (const skill of BUILTIN_TASTE_SKILLS) {
       expect(skill.variableModes?.light).toBeTruthy();
       expect(skill.variableModes?.dark).toBeTruthy();
@@ -218,9 +227,67 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
       }
     }
 
-    const { getByTestId } = render(<MarketplaceHubPane onUseInNewFilm={() => {}} />);
+    const { getByTestId, queryByTestId } = render(<MarketplaceHubPane onUseInNewFilm={() => {}} />);
     expect(getByTestId('download-skill-authoring-guide')).toBeTruthy();
-    expect(getByTestId('skill-card-star-vox-documentary-explainer')).toBeTruthy();
+    expect(queryByTestId('skill-card-star-vox-documentary-explainer')).toBeNull();
+    expect(listMarketplaceSkills()).toEqual([]);
+  });
+
+  it('preserves imported Skills in My Library and deletes them immediately from cards and details', async () => {
+    const markdown = '---\nid: local-delete\nname: Local Delete\n---\n# Local Delete';
+    const imported = importMarkdownSkill(markdown);
+    const kept = saveSkillToLibrary(importMarkdownSkill('---\nid: local-keep\nname: Local Keep\n---\n# Local Keep'));
+    render(<MarketplaceHubPane onUseInNewFilm={() => {}} />);
+
+    expect(screen.getByText('No Marketplace Skills available yet')).toBeTruthy();
+    expect(screen.queryByTestId(`skill-card-${imported.id}`)).toBeNull();
+    const file = new File([markdown], 'local-delete.md', { type: 'text/markdown' });
+    Object.defineProperty(file, 'text', { value: async () => markdown });
+    fireEvent.change(screen.getByTestId('skill-import-input'), { target: { files: [file] } });
+    const importedSheet = await screen.findByTestId('skill-detail-sheet');
+    expect(within(importedSheet).getByRole('button', { name: 'Delete Skill' })).toBeTruthy();
+    fireEvent.click(within(importedSheet).getByRole('button', { name: 'Close Skill Detail Sheet' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Discover' }));
+    expect(screen.queryByTestId(`skill-card-${imported.id}`)).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'My Library (2)' }));
+    expect(screen.getByTestId(`skill-card-${imported.id}`)).toBeTruthy();
+    expect(screen.getByTestId(`skill-card-${kept.id}`)).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId(`skill-card-${imported.id}`));
+    const sheet = screen.getByTestId('skill-detail-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Delete Skill' }));
+    expect(screen.queryByTestId('skill-detail-sheet')).toBeNull();
+    expect(screen.queryByTestId(`skill-card-${imported.id}`)).toBeNull();
+    expect(screen.getByRole('tab', { name: 'My Library (1)' })).toBeTruthy();
+    expect(getSkillById(imported.id)).toBeUndefined();
+    expect(listLibrarySkills().map((skill) => skill.id)).toEqual([kept.id]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Local Keep' }));
+    expect(screen.queryByTestId(`skill-card-${kept.id}`)).toBeNull();
+    expect(screen.getByText('Your Skill Library is empty')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'My Library (0)' })).toBeTruthy();
+    expect(listLibrarySkills()).toEqual([]);
+    expect(screen.getByText(/Deleted "Local Keep"/)).toBeTruthy();
+    expect(listMarketplaceSkills()).toEqual([]);
+  });
+
+  it('keeps the in-editor Marketplace empty and refreshes My Library after deleting an import', () => {
+    const project = createBlankProjectRecord();
+    useStudioStore.setState({ activeProject: project });
+    const skill = saveSkillToLibrary(importMarkdownSkill('---\nid: picker-delete\nname: Picker Delete\n---\n# Picker Delete'));
+    render(<InEditorSkillPicker isOpen onClose={() => {}} />);
+
+    const picker = screen.getByTestId('in-editor-skill-picker');
+    expect(within(picker).getByRole('tab', { name: 'My Library (1)' })).toBeTruthy();
+    fireEvent.click(within(picker).getByRole('tab', { name: 'Browse Marketplace (0)' }));
+    expect(within(picker).getByText('No Marketplace Skills available yet')).toBeTruthy();
+    expect(within(picker).queryByText(skill.name)).toBeNull();
+    fireEvent.click(within(picker).getByRole('tab', { name: 'My Library (1)' }));
+    fireEvent.click(within(picker).getByRole('button', { name: `Delete ${skill.name}` }));
+    expect(within(picker).getByRole('tab', { name: 'My Library (0)' })).toBeTruthy();
+    expect(within(picker).queryByText(skill.name)).toBeNull();
+    expect(listLibrarySkills()).toEqual([]);
+    act(() => { useStudioStore.setState({ activeProject: null }); });
   });
 
   it('importMarkdownSkill honors the create-skill guide frontmatter (motion, fonts, palette, bans)', () => {
