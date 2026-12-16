@@ -26,6 +26,7 @@ import { ensureReadableTextAccent, pickReadableInk } from './wcagContrast';
 import { resolveSkillPaletteTokens, skillPaletteForMode, skillPreviewColor } from './skillPalette';
 import { stageLayerSchema } from '../types/motionDoc';
 import { parseVectorViewBox, vectorPrimitiveToPath } from '../vector/pathEditing';
+import { skillPreview3dLabel, skillPreviewGeometry, skillPreviewLayerWidth, skillPreviewTransform, skillPreviewWidgetReadout, SKILL_PREVIEW_STAGE_HEIGHT, SKILL_PREVIEW_STAGE_WIDTH } from './skillPreviewGeometry';
 import { vectorSvgMarkup } from '../vector/vectorRendering';
 import {
   appendComponentToLibrarySkill,
@@ -38,6 +39,8 @@ import {
   toggleStarSkill,
   exportSkillPackage,
   fullSkillMarkdown,
+  skillMarkdownTokenCounts,
+  formatSkillTokenCount,
 } from './tasteSkillsRegistry';
 
 export interface SkillDetailSheetProps {
@@ -212,7 +215,10 @@ export const SkillComponentPreviewCard: React.FC<{
   const brd = skillPreviewColor(recipe.previewBorder, palette) ?? border;
   const radius = recipe.previewRadiusPx ?? 10;
   const singleControl = recipe.layers.length === 1 && recipe.category === 'control';
-  const positioned = recipe.layers.some((layer) => typeof layer.x === 'number' || typeof layer.y === 'number');
+  const geometry = skillPreviewGeometry(recipe);
+  const positioned = geometry.positioned;
+  const hasText = recipe.layers.some((layer) => layer.kind === 'text');
+  const modelTags = [...new Set(recipe.layers.filter((layer) => layer.kind === 'model3d').map(skillPreview3dLabel))];
   const layer0 = recipe.layers[0];
   const anim = resolveSkillAnimation(
     skillId,
@@ -226,19 +232,6 @@ export const SkillComponentPreviewCard: React.FC<{
     onClick?.();
   };
 
-  const layerWidth = (layer: SkillComponentRecipe['layers'][number]) => typeof layer.widthPct === 'number' ? Math.max(0.5, Math.min(100, layer.widthPct)) : 68;
-  const geometry = recipe.layers.map((layer) => {
-    const width = layerWidth(layer);
-    const box = layer.kind === 'vector' ? parseVectorViewBox(typeof layer.vectorViewBox === 'string' ? layer.vectorViewBox : undefined) : undefined;
-    const height = box ? width * box.height / box.width * (layer.heightScale ?? 1) : layer.kind === 'text' ? Math.max(8, Math.min(19, (layer.fontSizeMu ?? 4) * 2.3)) : layer.kind === 'metric' ? 22 : layer.kind === 'widget' ? 28 : layer.kind === 'model3d' ? 42 : 24;
-    return { x: layer.x ?? 0, y: layer.y ?? 0, width, height };
-  });
-  const bounds = geometry.length ? { left: Math.min(...geometry.map((entry) => entry.x - entry.width / 2)), right: Math.max(...geometry.map((entry) => entry.x + entry.width / 2)), top: Math.min(...geometry.map((entry) => entry.y - entry.height / 2)), bottom: Math.max(...geometry.map((entry) => entry.y + entry.height / 2)) } : { left: -40, right: 40, top: -20, bottom: 20 };
-  const centerX = (bounds.left + bounds.right) / 2;
-  const centerY = (bounds.top + bounds.bottom) / 2;
-  const yUnit = compact ? 0.95 : 1.2;
-  const stageHeight = positioned ? Math.max(compact ? 70 : 94, Math.min(compact ? 112 : 150, (bounds.bottom - bounds.top) * yUnit + 24)) : undefined;
-
   const renderLayer = (layer: any, idx: number) => {
     const sample = (value: unknown, fallback: string) => typeof value === 'string' && value.trim() && !/^\{\{[^}]+\}\}$/.test(value.trim()) ? value : fallback;
     const roleColor = (field: string): string | undefined => {
@@ -248,11 +241,13 @@ export const SkillComponentPreviewCard: React.FC<{
     const color = (value: unknown, fallback: string) => skillPreviewColor(value, palette) ?? fallback;
     const textAlign = layer.align === 'center' ? 'center' : layer.align === 'right' ? 'right' : 'left';
     const box = layer.boxStyle as { fill?: string; borderColor?: string; borderWidthPx?: number; radiusPx?: number; paddingXMu?: number; paddingYMu?: number; hugContent?: boolean } | undefined;
-    const width = layerWidth(layer);
-    const widthStyle = typeof layer.widthPct === 'number' ? `${width}%` : undefined;
+    const width = skillPreviewLayerWidth(layer);
+    const widthStyle = positioned ? '100%' : typeof layer.widthPct === 'number' ? `${width}%` : undefined;
+    const fit = positioned ? geometry.fitScale : 1;
+    const fontPx = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value * fit));
     const boxFill = box?.fill !== undefined ? roleColor('boxStyle.fill') ?? color(box.fill, 'transparent') : undefined;
     const boxBorder = box?.borderColor !== undefined ? roleColor('boxStyle.borderColor') ?? color(box.borderColor, brd) : undefined;
-    const boxPadding = box ? `${box.paddingYMu !== undefined ? box.paddingYMu * 2 : 3}px ${box.paddingXMu !== undefined ? box.paddingXMu * 2 : 8}px` : undefined;
+    const boxPadding = box ? `${box.paddingYMu !== undefined ? box.paddingYMu * 2 * fit : 3}px ${box.paddingXMu !== undefined ? box.paddingXMu * 2 * fit : 8}px` : undefined;
     switch (layer.kind) {
       case 'text': {
         const hero = layer.textRole === 'hero';
@@ -262,10 +257,14 @@ export const SkillComponentPreviewCard: React.FC<{
         const authoredColor = roleColor('customColor') ?? explicit;
         const fallback = isAccentFilled ? fg : hero || title ? pickReadableInk(bg, ink, surfaceBg) : mono ? readableAccentOnSurface : pickReadableInk(bg, mutedInk, ink);
         const resolved = authoredColor ?? (layer.colorTone === 'secondary' ? mutedInk : layer.colorTone === 'accent' ? readableAccentOnSurface : fallback);
-        const fontSize = typeof layer.fontSizeMu === 'number' ? Math.max(compact ? 8 : 9, Math.min(compact ? 19 : 24, layer.fontSizeMu * (compact ? 2.1 : 2.4))) : hero ? (compact ? 15 : 19) : title ? (compact ? 11 : 13) : compact ? 8 : 9;
+        const fontSize = typeof layer.fontSizeMu === 'number' ? fontPx(layer.fontSizeMu * (compact ? 2.1 : 2.4), compact ? 7 : 9, compact ? 22 : 28) : fontPx(hero ? (compact ? 15 : 19) : title ? (compact ? 11 : 13) : compact ? 8 : 9, compact ? 7 : 9, compact ? 22 : 28);
+        const previewText = sample(layer.text, recipe.name);
+        const textLength = previewText.replace(/[*=]/g, '').length;
+        const availablePct = (geometry.entries[idx]?.width ?? width) * fit;
+        const fittedFont = positioned && textLength > 8 ? `clamp(${compact ? 7 : 9}px, ${availablePct / (textLength * (mono ? 0.72 : 0.65))}cqw, ${fontSize}px)` : fontSize;
         return (
-          <span key={idx} data-skill-text="true" style={{ display: 'inline-block', boxSizing: 'border-box', width: box?.hugContent === true ? 'max-content' : widthStyle, maxWidth: singleControl && box?.hugContent === true ? '100%' : widthStyle ?? '100%', fontFamily: layer.fontFamilyOverride ?? (hero || title ? displayFont : monoFont), fontSize, fontWeight: layer.fontWeight ?? (hero ? 900 : 700), letterSpacing: hero ? '-0.02em' : mono ? '0.08em' : undefined, textTransform: mono ? 'uppercase' : undefined, color: resolved, background: boxFill ?? (isAccentFilled ? 'transparent' : undefined), border: boxBorder !== undefined ? `${box?.borderWidthPx ?? 1}px solid ${boxBorder}` : undefined, borderRadius: box?.radiusPx !== undefined ? `${box.radiusPx}px` : undefined, padding: boxPadding, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign, lineHeight: layer.lineHeight ?? 1.15 }}>
-            {renderInlineMarkup(sample(layer.text, recipe.name), readableAccentOnSurface)}
+          <span key={idx} data-skill-text="true" style={{ display: 'inline-block', boxSizing: 'border-box', width: box?.hugContent === true ? 'max-content' : widthStyle, maxWidth: singleControl && box?.hugContent === true ? '100%' : widthStyle ?? '100%', fontFamily: layer.fontFamilyOverride ?? (hero || title ? displayFont : monoFont), fontSize: fittedFont, fontWeight: layer.fontWeight ?? (hero ? 900 : 700), letterSpacing: hero ? '-0.02em' : mono ? positioned && textLength > 8 ? '0.03em' : '0.08em' : undefined, textTransform: mono ? 'uppercase' : undefined, color: resolved, background: boxFill ?? (isAccentFilled ? 'transparent' : undefined), border: boxBorder !== undefined ? `${box?.borderWidthPx ?? 1}px solid ${boxBorder}` : undefined, borderRadius: box?.radiusPx !== undefined ? `${box.radiusPx}px` : undefined, padding: boxPadding, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign, lineHeight: layer.lineHeight ?? 1.15 }}>
+            {renderInlineMarkup(previewText, readableAccentOnSurface)}
           </span>
         );
       }
@@ -280,7 +279,7 @@ export const SkillComponentPreviewCard: React.FC<{
         const outline = layer.fillMode === 'outline';
         const glass = layer.fillMode === 'glass';
         const paint = roleColor('customColor') ?? skillPreviewColor(layer.customColor, palette) ?? accentColor;
-        return <span key={idx} style={{ display: 'block', width: widthStyle ?? '100%', height: (compact ? 26 : 34) * (layer.heightScale ?? 1), borderRadius: layer.shapeKind === 'circleOrb' ? '999px' : `${Math.min(radius, 16)}px`, background: outline ? 'transparent' : glass ? cardBg : paint, opacity: glass ? 0.65 : 1, border: `2px solid ${outline ? paint : brd}`, boxShadow: cardShadow }} />;
+        return <span key={idx} style={{ display: 'block', boxSizing: 'border-box', width: widthStyle ?? '100%', height: positioned ? '100%' : (compact ? 26 : 34) * (layer.heightScale ?? 1), borderRadius: layer.shapeKind === 'circleOrb' ? '999px' : `${Math.min(radius, 16)}px`, background: outline ? 'transparent' : glass ? cardBg : paint, opacity: glass ? 0.65 : 1, border: `2px solid ${outline ? paint : brd}`, boxShadow: cardShadow }} />;
       }
       case 'vector': {
         const viewBox = typeof layer.vectorViewBox === 'string' ? layer.vectorViewBox : Array.isArray(layer.vectorViewBox) ? layer.vectorViewBox.join(' ') : '0 0 100 100';
@@ -303,7 +302,7 @@ export const SkillComponentPreviewCard: React.FC<{
         };
         const fill = paint(layer.vectorFill, fallbackFill);
         const stroke = paint(layer.vectorStroke, fallbackStroke);
-        return <svg key={idx} data-skill-vector="true" viewBox={viewBox} preserveAspectRatio="none" style={{ display: 'block', width: widthStyle ?? '68%', height: 'auto', aspectRatio: `${box.width} / ${box.height * (layer.heightScale ?? 1)}`, overflow: 'visible', flexShrink: 0 }}>
+        return <svg key={idx} data-skill-vector="true" viewBox={viewBox} preserveAspectRatio="none" style={{ display: 'block', width: widthStyle ?? '68%', height: positioned ? '100%' : 'auto', aspectRatio: `${box.width} / ${box.height * (layer.heightScale ?? 1)}`, overflow: 'visible', flexShrink: 0 }}>
           {markup ? <g dangerouslySetInnerHTML={{ __html: markup }} /> : path ? <path d={path} fill={fill} stroke={stroke} strokeWidth={layer.vectorStrokeWidth ?? 2} /> : null}
         </svg>;
       }
@@ -311,17 +310,17 @@ export const SkillComponentPreviewCard: React.FC<{
         const bgColor = roleColor('widgetBgColor') ?? skillPreviewColor(layer.widgetBgColor, palette) ?? cardBg;
         const borderColor = roleColor('widgetBorderColor') ?? skillPreviewColor(layer.widgetBorderColor, palette) ?? brd;
         return (
-          <span key={idx} style={{ width: widthStyle, maxWidth: '100%', borderRadius: `${Math.min(layer.widgetCornerRadius ?? radius, 12)}px`, border: `1px solid ${borderColor}`, background: bgColor, padding: compact ? '6px 8px' : '8px 10px', display: 'flex', flexDirection: 'column', gap: '5px', boxShadow: cardShadow }}>
-            <span style={{ display: 'flex', justifyContent: 'space-between', fontFamily: monoFont, fontSize: 8.5, fontWeight: 700, color: pickReadableInk(bgColor, ink) }}><span>{sample(layer.widgetTitle, String(layer.widgetKind ?? 'Widget')).toUpperCase()}</span><span style={{ color: readableAccentOnCard, fontWeight: 800 }}>{layer.widthPct ? `${layer.widthPct}%` : ''}</span></span>
-            <span style={{ height: 7, borderRadius: 999, background: surfaceBg, border: `1px solid ${borderColor}`, overflow: 'hidden', display: 'block' }}><span style={{ display: 'block', width: '78%', height: '100%', background: accentColor }} /></span>
+          <span key={idx} data-skill-widget="true" style={{ width: widthStyle ?? '100%', minWidth: 0, maxWidth: '100%', minHeight: 29, boxSizing: 'border-box', overflow: 'hidden', borderRadius: `${Math.min(layer.widgetCornerRadius ?? radius, 12)}px`, border: `1px solid ${borderColor}`, background: bgColor, padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: '3px', boxShadow: cardShadow }}>
+            <span data-skill-widget-header="true" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', width: '100%', minWidth: 0, flexShrink: 0, fontFamily: monoFont, fontSize: 8.5, lineHeight: 1, fontWeight: 700, color: pickReadableInk(bgColor, ink) }}><span data-skill-widget-title="true" style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sample(layer.widgetTitle, recipe.name || String(layer.widgetKind ?? 'Widget')).toUpperCase()}</span><span data-skill-widget-value="true" style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', color: readableAccentOnCard, fontWeight: 800 }}>{skillPreviewWidgetReadout(layer)}</span></span>
+            <span style={{ height: 6, minHeight: 3, flex: '0 1 6px', borderRadius: 999, background: surfaceBg, border: `1px solid ${borderColor}`, overflow: 'hidden', display: 'block' }}><span style={{ display: 'block', width: '78%', height: '100%', background: accentColor }} /></span>
           </span>
         );
       }
       case 'model3d':
         return (
-          <span key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: widthStyle }}>
-            <svg viewBox="0 0 140 68" width="120" height={compact ? 48 : 62}><ellipse cx="70" cy="58" rx="34" ry="6" fill={ink} opacity="0.22" /><polygon points="70,8 106,24 70,40 34,24" fill={cardBg} stroke={readableAccentOnSurface} strokeWidth="1.8" /><polygon points="34,24 70,40 70,56 34,40" fill={surfaceBg} stroke={brd} strokeWidth="1.2" /><polygon points="106,24 70,40 70,56 106,40" fill={accentColor} fillOpacity="0.28" stroke={readableAccentOnSurface} strokeWidth="1.5" /></svg>
-            <span style={{ fontFamily: monoFont, fontSize: 8.5, color: readableAccentOnSurface, fontWeight: 700 }}>{sample(layer.primitiveShape ?? layer.shaderPreset, '3D')}</span>
+          <span key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, width: widthStyle ?? '100%', maxWidth: '100%', ...(positioned ? { height: '100%' } : {}) }}>
+            <svg viewBox="0 0 140 68" width="120" height={compact ? 48 : 62} style={{ width: '100%', maxWidth: 120, height: positioned ? 'auto' : compact ? 48 : 62, flexShrink: 1, minHeight: 0 }}><ellipse cx="70" cy="58" rx="34" ry="6" fill={ink} opacity="0.22" /><polygon points="70,8 106,24 70,40 34,24" fill={cardBg} stroke={readableAccentOnSurface} strokeWidth="1.8" /><polygon points="34,24 70,40 70,56 34,40" fill={surfaceBg} stroke={brd} strokeWidth="1.2" /><polygon points="106,24 70,40 70,56 106,40" fill={accentColor} fillOpacity="0.28" stroke={readableAccentOnSurface} strokeWidth="1.5" /></svg>
+            {!hasText && <span data-skill-3d-caption="true" style={{ fontFamily: monoFont, fontSize: 8.5, color: readableAccentOnSurface, fontWeight: 700, flexShrink: 0, whiteSpace: 'nowrap' }}>{skillPreview3dLabel(layer)}</span>}
           </span>
         );
       default:
@@ -330,11 +329,13 @@ export const SkillComponentPreviewCard: React.FC<{
   };
 
   const renderSpecimen = () => (
-    <div data-skill-specimen="true" style={{ width: '100%', position: positioned ? 'relative' : undefined, height: stageHeight, display: positioned ? 'block' : 'flex', flexDirection: positioned ? undefined : 'column', gap: positioned ? undefined : compact ? 5 : 7, alignItems: positioned ? undefined : 'stretch', isolation: 'isolate', borderRadius: isAccentFilled ? '12px' : undefined, background: isAccentFilled ? accent : undefined, padding: isAccentFilled && !positioned ? (compact ? '6px 8px' : '8px 10px') : 0 }}>
+    <div data-skill-specimen="true" data-skill-fit={geometry.fitScale} data-skill-bounds={`${geometry.bounds.left},${geometry.bounds.top},${geometry.bounds.right},${geometry.bounds.bottom}`} style={{ width: '100%', position: positioned ? 'relative' : undefined, aspectRatio: '16 / 9', display: positioned ? 'block' : 'flex', flexDirection: positioned ? undefined : 'column', justifyContent: positioned ? undefined : 'center', gap: positioned ? undefined : compact ? 5 : 7, alignItems: positioned ? undefined : 'stretch', isolation: 'isolate', borderRadius: isAccentFilled ? '12px' : undefined, background: isAccentFilled ? accent : undefined, padding: isAccentFilled && !positioned ? (compact ? '6px 8px' : '8px 10px') : 0 }}>
       {recipe.layers.map((layer, index) => ({ layer, index })).sort((a, b) => (a.layer.z ?? a.index + 1) - (b.layer.z ?? b.index + 1) || a.index - b.index).map(({ layer, index }) => {
-        const entry = geometry[index];
+        const entry = geometry.entries[index];
         const alignment = layer.align === 'center' ? 'center' : layer.align === 'right' ? 'flex-end' : 'flex-start';
-        return <div key={layer.id ?? index} data-skill-layer-id={layer.id ?? index} data-skill-layer-kind={layer.kind} data-local-x={entry.x} data-local-y={entry.y} data-local-z={layer.z ?? index + 1} style={positioned ? { position: 'absolute', left: `${50 + entry.x - centerX}%`, top: `calc(50% + ${(entry.y - centerY) * yUnit}px)`, width: '100%', transform: 'translate(-50%, -50%)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: layer.z ?? index + 1, pointerEvents: 'none' } : { display: 'flex', justifyContent: alignment, width: '100%' }}>{renderLayer(layer, index)}</div>;
+        const left = 50 + (entry.x * SKILL_PREVIEW_STAGE_WIDTH / 100 - geometry.centerX) / SKILL_PREVIEW_STAGE_WIDTH * 100 * geometry.fitScale;
+        const top = 50 + (entry.y * SKILL_PREVIEW_STAGE_HEIGHT / 100 - geometry.centerY) / SKILL_PREVIEW_STAGE_HEIGHT * 100 * geometry.fitScale;
+        return <div key={layer.id ?? index} data-skill-layer-id={layer.id ?? index} data-skill-layer-kind={layer.kind} data-local-x={entry.x} data-local-y={entry.y} data-local-z={layer.z ?? index + 1} style={positioned ? { position: 'absolute', left: `${left}%`, top: `${top}%`, width: `${entry.width * geometry.fitScale}%`, height: `${entry.height * geometry.fitScale}%`, transform: skillPreviewTransform(layer, true, geometry.fitScale), transformOrigin: 'center', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: layer.z ?? index + 1, pointerEvents: 'none' } : { display: 'flex', justifyContent: alignment, width: '100%', transform: skillPreviewTransform(layer, false) }}>{renderLayer(layer, index)}</div>;
       })}
     </div>
   );
@@ -354,6 +355,7 @@ export const SkillComponentPreviewCard: React.FC<{
       data-testid={`skill-component-preview-${recipe.id}`}
       style={{
         borderRadius: 'var(--m2m-radius-md)',
+        minWidth: 0,
         border: '1px solid var(--m2m-border-subtle)',
         background: 'var(--m2m-bg-panel)',
         overflow: 'hidden',
@@ -365,6 +367,9 @@ export const SkillComponentPreviewCard: React.FC<{
       {/* Interactive Animated Specimen Stage */}
       <div
         style={{
+          position: 'relative',
+          containerType: 'inline-size',
+          boxSizing: 'border-box',
           background: singleControl && recipe.previewBg ? bg : surfaceBg,
           padding: compact ? '10px' : '14px',
           minHeight: compact ? '66px' : '96px',
@@ -388,6 +393,7 @@ export const SkillComponentPreviewCard: React.FC<{
         >
           {renderSpecimen()}
         </div>
+        {hasText && modelTags.length > 0 && <span data-skill-3d-badge="true" style={{ position: 'absolute', top: 6, right: 6, zIndex: 1000, maxWidth: 'calc(100% - 12px)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: monoFont, fontSize: 8, lineHeight: 1, fontWeight: 700, color: readableAccentOnSurface, opacity: 0.72, pointerEvents: 'none' }}>{modelTags.join(' · ')}</span>}
       </div>
 
       {/* Tokenized Metadata Footer */}
@@ -601,7 +607,8 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
     }
   };
 
-  const approxTokens = Math.round(skill.skillMarkdown.length / 4);
+  const tokenCounts = useMemo(() => skillMarkdownTokenCounts(skill), [skill]);
+  const tokenLabel = tokenCounts.hasImplementation ? `SKILL.md · AI Pack ~${formatSkillTokenCount(tokenCounts.lean)} tok (full bundle ~${formatSkillTokenCount(tokenCounts.full)})` : `SKILL.md (~${formatSkillTokenCount(tokenCounts.full)} tok)`;
 
   const modalNode = (
     <div
@@ -1109,9 +1116,12 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                 className="m2m-btn"
                 style={{ height: '28px', padding: '0 10px', fontSize: 'var(--m2m-font-md)' }}
                 onClick={() => setShowMarkdown((v) => !v)}
+                data-testid="skill-markdown-toggle"
+                aria-expanded={showMarkdown}
+                title={tokenCounts.hasImplementation ? `AI Pack: ~${tokenCounts.lean} tokens; full bundle: ~${tokenCounts.full} tokens` : undefined}
               >
                 {showMarkdown ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                <span>SKILL.md (~{approxTokens} tok)</span>
+                <span>{tokenLabel}</span>
               </button>
             </div>
 
@@ -1142,7 +1152,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                   color: 'var(--m2m-text-primary)',
                 }}
               >
-                {skill.skillMarkdown}
+                {tokenCounts.hasImplementation ? fullSkillMarkdown(skill) : skill.skillMarkdown}
               </pre>
             )}
           </section>
