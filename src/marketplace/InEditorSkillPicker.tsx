@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Eye, Sparkles, Star, X } from 'lucide-react';
+import { Check, Eye, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
 import { SkillDetailSheet } from './SkillDetailSheet';
 import type { TasteSkillSpec } from './tasteSkillTypes';
 import {
   applyTasteSkillToDoc,
-  listAllSkills,
+  listMarketplaceSkills,
   listLibrarySkills,
+  removeSkillFromLibrary,
   toggleStarSkill,
 } from './tasteSkillsRegistry';
 
@@ -34,14 +35,14 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, inspectSkill, onClose]);
 
-  const librarySkills = useMemo(() => listLibrarySkills(), [revision, isOpen]);
-  const allSkills = useMemo(() => listAllSkills(), [revision, isOpen]);
+  const librarySkills = useMemo(() => listLibrarySkills(), [revision, isOpen, tab]);
+  const marketplaceSkills = useMemo(() => listMarketplaceSkills(), [revision, isOpen, tab]);
   const libraryIds = useMemo(() => new Set(librarySkills.map((s) => s.id)), [librarySkills]);
 
   if (!isOpen || !activeProject) return null;
 
   const activeSkillId = activeProject.doc.tasteSkillId;
-  const visible = tab === 'library' ? librarySkills : allSkills;
+  const visible = tab === 'library' ? librarySkills : marketplaceSkills;
 
   const handleApplySkill = (skill: TasteSkillSpec) => {
     mutateDoc('apply_taste_skill', `Applied Taste Skill "${skill.name}"`, (doc) =>
@@ -55,6 +56,12 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
   const handleToggleStar = (e: React.MouseEvent, skillId: string) => {
     e.stopPropagation();
     toggleStarSkill(skillId);
+    setRevision((r) => r + 1);
+  };
+
+  const handleDeleteSkill = (skillId: string) => {
+    removeSkillFromLibrary(skillId);
+    setInspectSkill((selected) => selected?.id === skillId && (tab === 'library' || !marketplaceSkills.some((skill) => skill.id === skillId)) ? null : selected);
     setRevision((r) => r + 1);
   };
 
@@ -150,7 +157,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
               style={{ height: '30px', fontSize: '12px' }}
               onClick={() => setTab('marketplace')}
             >
-              Browse Marketplace ({allSkills.length})
+              Browse Marketplace ({marketplaceSkills.length})
             </button>
           </div>
 
@@ -204,19 +211,19 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
                 }}
               >
                 <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--m2m-text-primary)' }}>
-                  No saved skills in My Library yet
+                  {tab === 'library' ? 'No saved skills in My Library yet' : 'No Marketplace Skills available yet'}
                 </div>
                 <p style={{ margin: 0, fontSize: '12px', color: 'var(--m2m-text-secondary)' }}>
-                  Switch to Browse Marketplace to star your favorite Taste Skills or apply one immediately.
+                  {tab === 'library' ? 'Import a Skill in the Marketplace to add it to your library.' : 'New Skills will appear here when added. You can import your own Skills into My Library.'}
                 </p>
-                <button
+                {tab === 'library' && <button
                   type="button"
                   className="m2m-btn m2m-btn-primary"
                   style={{ fontSize: '12px' }}
                   onClick={() => setTab('marketplace')}
                 >
                   Browse Marketplace
-                </button>
+                </button>}
               </div>
             ) : (
               visible.map((skill) => {
@@ -266,7 +273,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
                         <span className="m2m-badge m2m-mono" style={{ fontSize: 'var(--m2m-font-xs)' }}>
                           {skill.dimensionProfile.toUpperCase()}
                         </span>
-                        <button
+                        {(!starred || tab === 'marketplace') && <button
                           type="button"
                           className="m2m-icon-btn"
                           style={{ width: '26px', height: '26px' }}
@@ -274,7 +281,17 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
                           onClick={(e) => handleToggleStar(e, skill.id)}
                         >
                           <Star size={13} fill={starred ? 'currentColor' : 'none'} />
-                        </button>
+                        </button>}
+                        {starred && <button
+                          type="button"
+                          className="m2m-icon-btn"
+                          style={{ width: '26px', height: '26px', color: 'var(--m2m-danger-text)' }}
+                          aria-label={`Delete ${skill.name}`}
+                          title="Delete Skill from My Library"
+                          onClick={(e) => { e.stopPropagation(); handleDeleteSkill(skill.id); }}
+                        >
+                          <Trash2 size={13} />
+                        </button>}
                       </div>
                     </div>
 
@@ -322,6 +339,7 @@ export const InEditorSkillPicker: React.FC<InEditorSkillPickerProps> = ({ isOpen
             setInspectSkill(updated);
             setRevision((r) => r + 1);
           }}
+          onSkillDeleted={handleDeleteSkill}
           onApplyToProject={(skill) => {
             handleApplySkill(skill);
             onClose();

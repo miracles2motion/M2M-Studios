@@ -33,6 +33,7 @@ import {
   applyTasteSkillToDoc,
   BUILTIN_TASTE_SKILLS,
   getSkillById,
+  removeSkillFromLibrary,
 } from '../marketplace/tasteSkillsRegistry';
 import { useStudioStore } from '../store/studioStore';
 import { readUserGlb, validateEmbeddedSkillGlb } from '../ops/creationPolicy';
@@ -1225,6 +1226,11 @@ export const ComponentPalette: React.FC = () => {
           onClose={() => setDetailSkill(null)}
           onSkillUpdated={(updated) => {
             setDetailSkill(updated);
+            setSkillRevision((r) => r + 1);
+          }}
+          onSkillDeleted={(skillId) => {
+            removeSkillFromLibrary(skillId);
+            setDetailSkill(null);
             setSkillRevision((r) => r + 1);
           }}
           onApplyToProject={(sk) => {

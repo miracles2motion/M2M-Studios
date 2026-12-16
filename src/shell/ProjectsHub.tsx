@@ -31,7 +31,7 @@ import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { MarketplaceHubPane } from '../marketplace/MarketplaceHubPane';
 import { NewFilmFromSkillModal, type NewFilmFromSkillOptions } from '../marketplace/NewFilmFromSkillModal';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
-import { applyTasteSkillToDoc, BUILTIN_TASTE_SKILLS } from '../marketplace/tasteSkillsRegistry';
+import { applyTasteSkillToDoc, listMarketplaceSkills } from '../marketplace/tasteSkillsRegistry';
 import { BrandLogo } from './LlmGuideModal';
 import { ShareModal } from './ShareModal';
 import { AppToastHost, showAppToast } from './appToast';
@@ -544,7 +544,7 @@ export const ProjectsHub: React.FC = () => {
           >
             <span>Marketplace</span>
             <span className="m2m-badge m2m-mono" style={{ fontSize: '10px', padding: '1px 6px' }}>
-              {BUILTIN_TASTE_SKILLS.length}
+              {listMarketplaceSkills().length}
             </span>
           </button>
 
