@@ -33,6 +33,36 @@ export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUser
   }
 }
 
+function validateGlbJson(json: Record<string, any>): void {
+  if (json.asset?.version !== '2.0') throw new Error('Use a GLB or self-contained glTF 2.0 model.');
+  for (const entry of [...(json.buffers ?? []), ...(json.images ?? [])]) if (entry.uri && !String(entry.uri).startsWith('data:')) throw new Error('Embed external buffers and textures before uploading the GLB.');
+}
+
+/** Validate an embedded Skill model without fetching any referenced asset. */
+export function validateEmbeddedSkillGlb(dataUrl: string): void {
+  if (!dataUrl.startsWith('data:')) throw new Error('Skill models must embed a self-contained GLB data URL.');
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) throw new Error('The embedded GLB data URL is invalid.');
+  const header = dataUrl.slice(0, comma), payload = dataUrl.slice(comma + 1);
+  if (payload.length > 34_000_000) throw new Error('GLB uploads are limited to 25 MB.');
+  let bytes: Uint8Array;
+  if (/;base64$/i.test(header)) {
+    try { const binary = atob(payload); bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0)); }
+    catch { throw new Error('The embedded GLB data URL has invalid base64.'); }
+  } else {
+    try { bytes = new TextEncoder().encode(decodeURIComponent(payload)); }
+    catch { throw new Error('The embedded GLB data URL is invalid.'); }
+  }
+  if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('GLB uploads are limited to 25 MB.');
+  const leading = new TextDecoder().decode(bytes.subarray(0, 32)).trimStart();
+  if (leading.startsWith('{')) { validateGlbJson(JSON.parse(new TextDecoder().decode(bytes))); return; }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2 || view.getUint32(8, true) !== bytes.byteLength) throw new Error('Upload a valid, self-contained GLB 2.0 file.');
+  const jsonLength = view.getUint32(12, true);
+  if (view.getUint32(16, true) !== 0x4e4f534a || jsonLength > bytes.byteLength - 20) throw new Error('The GLB JSON chunk is invalid.');
+  validateGlbJson(JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)).trim()));
+}
+
 export async function readUserGlb(file: File): Promise<string> {
   if (file.size > 25 * 1024 * 1024) throw new Error('GLB uploads are limited to 25 MB.');
   const bytes = await file.arrayBuffer();
@@ -45,8 +75,7 @@ export async function readUserGlb(file: File): Promise<string> {
     if (header.getUint32(16, true) !== 0x4e4f534a || jsonLength > bytes.byteLength - 20) throw new Error('The GLB JSON chunk is invalid.');
     json = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, jsonLength)).trim());
   }
-  if (json.asset?.version !== '2.0') throw new Error('Use a GLB or self-contained glTF 2.0 model.');
-  for (const entry of [...(json.buffers ?? []), ...(json.images ?? [])]) if (entry.uri && !String(entry.uri).startsWith('data:')) throw new Error('Embed external buffers and textures before uploading the GLB.');
+  validateGlbJson(json);
   return await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read the GLB.'));

@@ -156,6 +156,7 @@ export const SkillComponentPreviewCard: React.FC<{
   mutedInk: string;
   border: string;
   accent: string;
+  secondary?: string;
   displayFont?: string;
   monoFont?: string;
   entrance?: string;
@@ -173,6 +174,7 @@ export const SkillComponentPreviewCard: React.FC<{
   mutedInk,
   border,
   accent,
+  secondary = accent,
   displayFont = 'Inter, sans-serif',
   monoFont = 'JetBrains Mono, ui-monospace, monospace',
   entrance,
@@ -206,6 +208,9 @@ export const SkillComponentPreviewCard: React.FC<{
 
   const renderLayer = (layer: any, idx: number) => {
     const sample = (v: unknown, fb: string) => (typeof v === 'string' && v.trim() && !/^\{\{[^}]+\}\}$/.test(v.trim()) ? v : fb);
+    const palette = { surface: surfaceBg, card: cardBg, ink, mutedInk, border, accent, secondary };
+    const semantic = (value: unknown): keyof typeof palette | undefined => typeof value === 'string' ? (value.match(/^\{\{\s*palette\.(surface|card|ink|mutedInk|border|accent|secondary)\s*\}\}$/)?.[1] as keyof typeof palette | undefined) : undefined;
+    const roleColor = (id: string | undefined, field: string): string | undefined => { const role = id ? recipe.colorRoles?.[`${id}.${field}`] : undefined; return role ? palette[role] : undefined; };
     const alignItems = layer?.align === 'center' ? 'center' : layer?.align === 'right' ? 'flex-end' : 'flex-start';
     const textAlign = layer?.align === 'center' ? 'center' : layer?.align === 'right' ? 'right' : 'left';
     const box = layer?.boxStyle as { radiusPx?: number } | undefined;
@@ -214,7 +219,7 @@ export const SkillComponentPreviewCard: React.FC<{
         const hero = layer.textRole === 'hero';
         const title = layer.textRole === 'title';
         return (
-          <span key={idx} style={{ alignSelf: alignItems, fontFamily: hero || title ? displayFont : monoFont, fontSize: hero ? (compact ? 15 : 19) : title ? (compact ? 11 : 13) : compact ? 8 : 9, fontWeight: layer.fontWeight ?? (hero ? 900 : 700), letterSpacing: hero ? '-0.02em' : '0.08em', textTransform: hero || title ? 'none' : 'uppercase', color: recipe.previewFillToken && layer.customColor === recipe.previewInk ? fg : recipe.previewFillToken && layer.customColor ? layer.customColor : isAccentFilled ? fg : hero ? pickReadableInk(surfaceBg, ink) : readableAccentOnSurface, background: isAccentFilled ? 'transparent' : undefined, borderRadius: box?.radiusPx ? `${Math.min(box.radiusPx, 999)}px` : undefined, padding: box ? '3px 8px' : undefined, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign, lineHeight: 1.15 }}>
+          <span key={idx} style={{ alignSelf: alignItems, fontFamily: hero || title ? displayFont : monoFont, fontSize: hero ? (compact ? 15 : 19) : title ? (compact ? 11 : 13) : compact ? 8 : 9, fontWeight: layer.fontWeight ?? (hero ? 900 : 700), letterSpacing: hero ? '-0.02em' : '0.08em', textTransform: hero || title ? 'none' : 'uppercase', color: roleColor(layer.id, 'customColor') ?? (recipe.previewFillToken && layer.customColor === recipe.previewInk ? fg : recipe.previewFillToken && layer.customColor ? semantic(layer.customColor) ? palette[semantic(layer.customColor)!] : layer.customColor : isAccentFilled ? fg : hero ? pickReadableInk(surfaceBg, ink) : readableAccentOnSurface), background: isAccentFilled ? 'transparent' : undefined, borderRadius: box?.radiusPx ? `${Math.min(box.radiusPx, 999)}px` : undefined, padding: box ? '3px 8px' : undefined, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign, lineHeight: 1.15 }}>
             {renderInlineMarkup(sample(layer.text, recipe.name), readableAccentOnSurface)}
           </span>
         );
@@ -244,10 +249,12 @@ export const SkillComponentPreviewCard: React.FC<{
             return c;
           };
           if (typeof value === 'string' && /^#[\da-f]{3,8}$/i.test(value)) return color(value);
+          if (typeof value === 'string' && semantic(value)) return palette[semantic(value)!];
           if (value && typeof value === 'object') {
             const p = value as { kind?: string; color?: string };
             if (p.kind === 'none') return 'transparent';
             if (p.color && /^#[\da-f]{3,8}$/i.test(p.color)) return color(p.color);
+            if (p.color && semantic(p.color)) return palette[semantic(p.color)!];
           }
           return fallback;
         };
@@ -256,7 +263,7 @@ export const SkillComponentPreviewCard: React.FC<{
         const width = Math.max(8, Math.min(100, Number(layer.widthPct) || 68));
         const stroke = paint(layer.vectorStroke, brd);
         const fill = paint(layer.vectorFill, line ? stroke : cardBg);
-        if (layer.vectorPathData) return <svg key={idx} viewBox={Array.isArray(layer.vectorViewBox) ? layer.vectorViewBox.join(' ') : '0 0 100 100'} style={{ width: `${width}%`, height: compact ? 28 : 36, alignSelf: alignItems }}><path d={layer.vectorPathData} fill={fill} stroke={stroke} strokeWidth={Number(layer.vectorStrokeWidth) || 1} /></svg>;
+        if (layer.vectorPathData) return <svg key={idx} viewBox={typeof layer.vectorViewBox === 'string' ? layer.vectorViewBox : Array.isArray(layer.vectorViewBox) ? layer.vectorViewBox.join(' ') : '0 0 100 100'} style={{ width: `${width}%`, height: compact ? 28 : 36, alignSelf: alignItems }}><path d={layer.vectorPathData} fill={fill} stroke={stroke} strokeWidth={Number(layer.vectorStrokeWidth) || 1} /></svg>;
         return <span key={idx} style={{ alignSelf: alignItems, width: `${width}%`, height: line ? Math.max(2, Number(layer.vectorStrokeWidth) || 2) : compact ? 26 : 34, flexShrink: 0, borderRadius: round ? '999px' : `${Math.min(Number(layer.vectorCornerRadius) || radius, 16)}px`, background: line ? stroke : fill, border: line ? 'none' : `1px solid ${stroke}`, boxShadow: line ? undefined : cardShadow }} />;
       }
       case 'widget':
@@ -958,6 +965,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                       mutedInk={activePalette.mutedInk}
                       border={activePalette.border}
                       accent={activePalette.accent}
+                      secondary={activePalette.secondary}
                     />
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                       <button
@@ -1004,6 +1012,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                   mutedInk={activePalette.mutedInk}
                   border={activePalette.border}
                   accent={activePalette.accent}
+                      secondary={activePalette.secondary}
                   displayFont={skill.fontPairing.display}
                   monoFont={skill.fontPairing.mono}
                   entrance={skill.motionSignature.entrance}

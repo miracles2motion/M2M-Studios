@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.11.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -585,7 +585,7 @@ https://m2m-studios.vercel.app/docs/examples/point-cloud-storyboard.json
   - `radialArray` (`{ count: 2..48, radius: 0..3, phaseStep, yOffset, tiltOutDeg, jitterSeed }`) distributes `Primitive3D`, `Extrude3D`, `Sheet3D`, `Lathe3D`, `Tube3D`, `CSG3D`, and `Pivot3D` parts at true assembly radius without scaling `radius` down by `part.scale`.
   - Optional `pbr` overrides on `model3d` and `Group3D` parts: `{ roughness?: 0..1, metalness?: 0..1, clearcoat?: 0..1, clearcoatRoughness?: 0..1, sheen?: 0..1, sheenColor?: "#RRGGBB", sheenRoughness?: 0..1, iridescence?: 0..1, iridescenceIOR?: 1..2.33, envMapIntensity?: 0..2, specularIntensity?: 0..1 }`. Child parts with explicit colors/materials are strictly isolated from parent `materialGraph` bleed, and dark albedos (`< 6%` luma) preserve deep obsidian contrast.
 - **Artifact-Free Stage Ground Compositing (`background.floorMode`):** `"auto" | "none" | "shadowCatcher" | "reflectiveStudio"`. `"shadowCatcher"` uses a radial-alpha-faded shadow-only catcher with zero visible plane edge over shader or splat backdrops.
-- **Declarative Object Definitions (`thingDefinitions` & `thingInstance`):** Define reusable symmetric 3D objects at the document root (`thingDefinitions: [{ id, name, defaultSlots: { wing: "#FF7A18" }, parts: [{ ...Group3DPart, colorSlot?: "wing", symmetry?: { kind: "mirror"|"radial"|"grid", axis?: "x"|"y"|"z", count?, radius?, cols?, rows?, spacing? } }] }]`) and instantiate with one layer (`{ id: "hero", kind: "model3d", thingInstance: { thingId: "monarch", slots: { wing: "#22D3EE" } } }`). A matching `thingInstance.thingId` is valid without `assembly3d`; a missing definition or an unapproved explicit assembly is rejected.
+- **Declarative Object Definitions (`thingDefinitions` & `thingInstance`):** Define reusable symmetric 3D objects at the document root (`thingDefinitions: [{ id, name, defaultSlots: { wing: "#FF7A18" }, parts: [{ ...Group3DPart, colorSlot?: "wing", symmetry?: { kind: "mirror"|"radial"|"grid", axis?: "x"|"y"|"z", count?, radius?, cols?, rows?, spacing? } }] }]`) and instantiate with one layer (`{ id: "hero", kind: "model3d", thingInstance: { thingId: "monarch", slots: { wing: "#22D3EE" } } }`). A matching `thingInstance.thingId` is valid without `assembly3d`; a missing definition is rejected when no explicit approved assembly is supplied, and an unapproved explicit assembly is rejected.
 
 ```json
 {

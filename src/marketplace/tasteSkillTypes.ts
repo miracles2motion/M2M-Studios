@@ -1,4 +1,4 @@
-import type { StageLayer } from '../types/motionDoc';
+import type { MotionDoc, StageLayer } from '../types/motionDoc';
 
 export type DimensionProfile = '2d' | '2d+3d' | '3d';
 
@@ -42,6 +42,7 @@ export interface SkillComponentRecipe {
   previewBorder?: string;
   previewRadiusPx?: number;
   previewFillToken?: 'surface' | 'card' | 'accent';
+  colorRoles?: Record<string, 'surface' | 'card' | 'ink' | 'mutedInk' | 'border' | 'accent' | 'secondary'>;
   slots?: string[];
   layers: SkillRecipeLayer[];
 }
@@ -211,6 +212,7 @@ export interface TasteSkillSpec {
   beatDefaults?: SkillBeatDefaults;
   chrome?: SkillChrome;
   globalLayers?: SkillChromeLayer[];
+  thingDefinitions?: MotionDoc['thingDefinitions'];
   grid?: SkillGridSpec;
   plates?: SkillPlateSpec[];
   rules?: SkillRulesSpec;

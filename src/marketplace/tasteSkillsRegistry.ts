@@ -24,7 +24,7 @@ import type {
 } from './tasteSkillTypes';
 import { pickReadableInk, wcagContrastRatio } from './wcagContrast';
 import { dump } from 'js-yaml';
-import { compileTasteSkillImport, getSkillChromeLayers } from './skillImport';
+import { compileTasteSkillImport, encodeSkillRecipes, getSkillChromeLayers } from './skillImport';
 import { resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode } from '../stage/stageContrast';
 export { TasteSkillFrontmatterSchema, parseSkillFrontmatter, parseSkillFrontmatterWithDiagnostics, importMarkdownSkillWithDiagnostics, importSkillJson, exportSkillPackage, isSkillPackageJson, getSkillChromeLayers } from './skillImport';
 
@@ -90,7 +90,8 @@ export const AI_COMPONENT_EXTENSIBILITY_RULE = [
 ].join('\n');
 
 export function renderSkillMarkdown(
-  spec: Omit<TasteSkillSpec, 'skillMarkdown'>
+  spec: Omit<TasteSkillSpec, 'skillMarkdown'>,
+  options?: { lean?: boolean }
 ): string {
   const modeSummary = spec.variableModes
     ? `Light(surface=${spec.variableModes.light.surface}, card=${spec.variableModes.light.card}, ink=${spec.variableModes.light.ink}, accent=${spec.variableModes.light.accent}) | Dark(surface=${spec.variableModes.dark.surface}, card=${spec.variableModes.dark.card}, ink=${spec.variableModes.dark.ink}, accent=${spec.variableModes.dark.accent})`
@@ -108,9 +109,14 @@ export function renderSkillMarkdown(
     palette: spec.palette, ...(spec.variableModes ? { variableModes: spec.variableModes } : {}),
     ...(spec.source !== 'builtin' ? { keywords: spec.keywords, antiSlopBans: spec.antiSlopBans, backgroundPreset: spec.backgroundPreset, stageMood: spec.stageMood } : {}),
   }, { lineWidth: -1, noRefs: true, sortKeys: false }).trimEnd();
+  if (options?.lean) {
+    const compactLines = spec.components.map((c) => `- \`${c.id}\` (${c.category}): ${c.name}`);
+    return ['---', frontmatter, '---', '', `# Taste Skill: ${spec.name}`, '', '## Component Cheat-Sheet', ...compactLines, '', AI_COMPONENT_EXTENSIBILITY_RULE, '', '## Authored Skill v2 Recipes', '```json skill-components', JSON.stringify(encodeSkillRecipes(spec.components)), '```'].join('\n');
+  }
+
   const embedded = spec.source === 'builtin' ? [] : [
     '', '## Authored Skill v2 Recipes', '```json skill-components', JSON.stringify(spec.components, null, 2), '```',
-    ...(spec.docPatch || spec.beatDefaults || spec.chrome || spec.globalLayers || spec.grid || spec.plates || spec.rules ? ['', '## Authored Skill v2 Document Patch', '```json skill-doc-patch', JSON.stringify({ ...(spec.docPatch ? { docPatch: spec.docPatch } : {}), ...(spec.beatDefaults ? { beatDefaults: spec.beatDefaults } : {}), ...(spec.chrome ? { chrome: spec.chrome } : {}), ...(spec.globalLayers ? { globalLayers: spec.globalLayers } : {}), ...(spec.grid ? { grid: spec.grid } : {}), ...(spec.plates ? { plates: spec.plates } : {}), ...(spec.rules ? { rules: spec.rules } : {}), ...(spec.copyRules ? { copyRules: spec.copyRules } : {}), ...(spec.goldenExemplar ? { goldenExemplar: spec.goldenExemplar } : {}), ...(spec.variationKnobs ? { variationKnobs: spec.variationKnobs } : {}) }, null, 2), '```'] : []),
+    ...(spec.docPatch || spec.beatDefaults || spec.chrome || spec.globalLayers || spec.grid || spec.plates || spec.rules || spec.copyRules || spec.goldenExemplar || spec.variationKnobs || spec.thingDefinitions ? ['', '## Authored Skill v2 Document Patch', '```json skill-doc-patch', JSON.stringify({ ...(spec.docPatch ? { docPatch: spec.docPatch } : {}), ...(spec.beatDefaults ? { beatDefaults: spec.beatDefaults } : {}), ...(spec.chrome ? { chrome: spec.chrome } : {}), ...(spec.globalLayers ? { globalLayers: spec.globalLayers } : {}), ...(spec.thingDefinitions ? { thingDefinitions: spec.thingDefinitions } : {}), ...(spec.grid ? { grid: spec.grid } : {}), ...(spec.plates ? { plates: spec.plates } : {}), ...(spec.rules ? { rules: spec.rules } : {}), ...(spec.copyRules ? { copyRules: spec.copyRules } : {}), ...(spec.goldenExemplar ? { goldenExemplar: spec.goldenExemplar } : {}), ...(spec.variationKnobs ? { variationKnobs: spec.variationKnobs } : {}) }, null, 2), '```'] : []),
   ];
 
   return [
@@ -3977,7 +3983,7 @@ export function availableSkillId(id: string): string {
 function copySkillMarkdownIdentity(markdown: string, oldId: string, id: string, skillId?: string): string {
   if (!markdown) return markdown;
   const match = markdown.match(/^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n---[ \t]*(?=\r?\n|$))/);
-  if (!match) return markdown;
+  if (!match) return `---\nid: ${JSON.stringify(id)}${skillId ? `\nskillId: ${JSON.stringify(skillId)}` : ''}\n---\n${markdown}`;
   const lines = match[2].split(/\r?\n/);
   const replace = (key: string, value: string): boolean => {
     const i = lines.findIndex((line) => new RegExp(`^${key}\\s*:`).test(line));
@@ -3990,8 +3996,11 @@ function copySkillMarkdownIdentity(markdown: string, oldId: string, id: string, 
   return `${match[1]}${lines.join('\n')}${match[3]}${markdown.slice(match[0].length)}`;
 }
 
-export function saveSkillToLibrary(skill: TasteSkillSpec, options?: { collision?: 'copy' | 'update' }): TasteSkillSpec {
+export function skillRevisionKey(skill?: TasteSkillSpec): string | undefined { return skill ? JSON.stringify(skill) : undefined; }
+
+export function saveSkillToLibrary(skill: TasteSkillSpec, options?: { collision?: 'copy' | 'update'; expectedRevision?: string }): TasteSkillSpec {
   const lib = readLibraryStorage();
+  if (options && 'expectedRevision' in options && skillRevisionKey(getSkillById(skill.id)) !== options.expectedRevision) throw new Error('The target Skill changed after the collision prompt. Re-import and choose again.');
   const collision = Boolean(getBuiltinSkillById(skill.id) || lib.some((s) => s.id === skill.id));
   const copy = collision && options?.collision !== 'update' && (options?.collision === 'copy' || Boolean(skill.diagnostics) || skill.source === 'imported-md' || skill.source === 'imported-openui' || skill.source === 'extracted');
   const id = copy ? availableSkillId(skill.id) : skill.id;
@@ -4139,14 +4148,15 @@ export function applySkillVariationSeed(
 
 function buildSkillGlobalLayers(
   existing: MotionDoc['globalLayers'],
-  chrome: TasteSkillSpec['chrome']
+  chrome: TasteSkillSpec['chrome'],
+  namespace = 'skill-chrome'
 ): MotionDoc['globalLayers'] {
   const layers = getSkillChromeLayers(chrome);
   if (!layers.length) return existing ?? [];
   const next = [...(existing ?? [])];
   for (let i = 0; i < layers.length; i++) {
     const raw = layers[i];
-    const id = raw.id?.trim() || `skill-chrome-${i + 1}`;
+    const id = raw.id?.trim() || `${namespace}-${i + 1}`;
     const { placement = 'aboveBeat', beatRange, ...layerRest } = raw;
     const parsedLayer = stageLayerSchema.parse({
       ...layerRest,
@@ -4202,7 +4212,8 @@ export function applyTasteSkillToDoc(
   const dark = skill.variableModes?.dark;
 
   const bd = skill.beatDefaults;
-  const { childEntrance, transitionOut, staggerMode, staggerStepSec, camera, ...beatPatch } = bd ?? {};
+  const { childEntrance, childExit, transitionOut, transitionDurationSec, transitionOverlapSec, transitionEasing, transitionBezier, staggerMode, staggerStepSec, camera, foregroundSplitZ, backgroundOverride } = bd ?? {};
+  const beatPatch = { ...(childExit ? { childExit } : {}), ...(transitionDurationSec !== undefined ? { transitionDurationSec } : {}), ...(transitionOverlapSec !== undefined ? { transitionOverlapSec } : {}), ...(transitionEasing ? { transitionEasing } : {}), ...(transitionBezier ? { transitionBezier } : {}), ...(foregroundSplitZ !== undefined ? { foregroundSplitZ } : {}), ...(backgroundOverride ? { backgroundOverride } : {}) };
   const nextBeats = bd
     ? doc.beats.map((beat) => ({
         ...beat,
@@ -4214,6 +4225,9 @@ export function applyTasteSkillToDoc(
         ...(camera ? { camera: { ...beat.camera, ...camera } as MotionDoc['beats'][number]['camera'] } : {}),
       }))
     : doc.beats;
+
+  const skillDefinitions = skill.thingDefinitions ?? (Array.isArray(patch?.thingDefinitions) ? patch.thingDefinitions as MotionDoc['thingDefinitions'] : undefined);
+  const thingDefinitions = skillDefinitions?.length ? [...new Map([...skillDefinitions, ...(doc.thingDefinitions ?? [])].map((entry) => [entry.id, entry])).values()] : doc.thingDefinitions ?? [];
 
   const effectiveAccent = keepBrandColors
     ? (userBrand?.accent ?? doc.brandKit.accent)
@@ -4228,6 +4242,7 @@ export function applyTasteSkillToDoc(
       ? { ...doc.format, aspectRatio: options.aspectRatio }
       : doc.format,
     tasteSkillId: skill.id,
+    thingDefinitions,
     dimensionProfile: skill.dimensionProfile,
     renderMode: (patch?.renderMode as RenderMode | undefined) ?? doc.renderMode,
     motionSignature: {
@@ -4257,8 +4272,8 @@ export function applyTasteSkillToDoc(
       variableModes: skill.variableModes
         ? {
             ...skill.variableModes,
-            light: { ...skill.variableModes.light, ...(keepBrandColors ? { accent: effectiveAccent } : {}) },
-            dark: { ...skill.variableModes.dark, ...(keepBrandColors ? { accent: effectiveAccent } : {}) },
+            light: { ...skill.variableModes.light, ...(keepBrandColors ? { accent: effectiveAccent, secondary: effectiveSecondary } : {}) },
+            dark: { ...skill.variableModes.dark, ...(keepBrandColors ? { accent: effectiveAccent, secondary: effectiveSecondary } : {}) },
           }
         : doc.brandKit.variableModes,
     },
@@ -4277,7 +4292,7 @@ export function applyTasteSkillToDoc(
       bodyFont: patchTypo.bodyFont ?? skill.fontPairing.body,
     },
     audio: { ...doc.audio, ...patchAudio },
-    globalLayers: buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, skill.chrome), skill.globalLayers),
+    globalLayers: buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, skill.chrome), skill.globalLayers, 'skill-global'),
     beats: nextBeats,
   };
 }
@@ -4566,7 +4581,7 @@ export function enforceSkillRulesOnDoc(
     };
   });
 
-  const nextGlobalLayers = buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, skill.chrome), skill.globalLayers);
+  const nextGlobalLayers = buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, skill.chrome), skill.globalLayers, 'skill-global');
 
   const nextDoc: MotionDoc = {
     ...doc,

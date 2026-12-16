@@ -124,7 +124,7 @@ If a film needs a UI card, HUD, or prop not listed above, synthesize a new compo
 
 ## Optional Authored Skill v2 JSON (Verbatim Recipes & Document Patch)
 
-Use the following fenced blocks inside the same \`.md\` to preserve exact authored component layers and document settings. The importer reads only these labeled JSON blocks; prose and ordinary JSON fences are not treated as recipes. Authored JSON wins over Cheat-Sheet synthesis; missing IDs are synthesized deterministically and reported in import diagnostics.
+Use the following fenced blocks inside the same \`.md\` to preserve exact authored component layers and document settings. The importer reads only these labeled JSON blocks; prose and ordinary JSON fences are not treated as recipes. Authored JSON wins over Cheat-Sheet synthesis. Every authored recipe must include an ID; only Cheat-Sheet entries whose IDs have no authored recipe are synthesized, and are reported in import diagnostics.
 
 \`\`\`json skill-components
 [
@@ -144,13 +144,13 @@ Use the following fenced blocks inside the same \`.md\` to preserve exact author
   "docPatch": { "renderMode": "2dMinimal", "background": { "stageMood": "warmPaper" } },
   "beatDefaults": { "childEntrance": "editorialMaskSlide", "transitionOut": "baselineMaskWipe", "staggerStepSec": 0.08 },
   "chrome": { "globalLayers": [] },
-  "grid": { "columns": 6 },
+  "grid": { "columns": 6, "marginPct": 8, "gutterPct": 2, "columnStartsPct": [8, 23, 38, 53, 68, 83], "spanWidthsPct": { "1": 13, "2": 28, "3": 43, "6": 88 }, "bands": { "headerY": [8, 22], "bodyY": [28, 80], "footerY": [84, 94] } },
   "plates": [],
   "rules": { "maxRadiusPx": 12 }
 }
 \`\`\`
 
-For \`2d+3d\` or \`3d\`, include a \`3d\` recipe with a real \`model3d\` layer (for example \`assembly3d: "Primitive3D"\`, \`primitiveShape: "torusKnot"\`, \`renderPlane: "above2d"\`). A bounded prop is synthesized with a warning only when no 3D component is authored. Every declared slot must occur as \`{{slot}}\` in the recipe, and every component token must be declared; global tokens such as \`{{beat.index}}\` are reserved for chrome.
+For \`2d+3d\` or \`3d\`, include a \`3d\` recipe with a real \`model3d\` layer (for example \`assembly3d: "Primitive3D"\`, \`primitiveShape: "torusKnot"\`, \`renderPlane: "above2d"\`). A bounded prop is synthesized with a warning only when no 3D component is authored. Every declared slot must occur as \`{{slot}}\` in the recipe, and every component token must be declared; global tokens such as \`{{beat.index}}\` are reserved for chrome. Chart \`values\` slots accept comma-separated finite numbers or a JSON numeric array; color slots default to the selected palette accent.
 
 ## Tip: Importing an Existing OS / Brand Design System (\`openui-1.0\`)
 

@@ -99,7 +99,7 @@ import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmPr
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
-import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
+import { getDefaultWidgetData, widgetBorderColorWithOpacity } from '../stage/widgets/MotionWidgets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
 import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
 import {
@@ -2586,7 +2586,7 @@ function paintWidgetLayerCanvas(
     ctx.restore();
 
     ctx.save();
-    ctx.strokeStyle = layer.widgetBorderColor ?? (
+    ctx.strokeStyle = layer.widgetBorderColor ? widgetBorderColorWithOpacity(layer.widgetBorderColor, layer.widgetBorderOpacity) : (
       layer.widgetBorderOpacity !== undefined
         ? palette.isDarkStage
           ? `rgba(255,255,255,${clamp(layer.widgetBorderOpacity, 0, 1).toFixed(2)})`

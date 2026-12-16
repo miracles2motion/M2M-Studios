@@ -1,4 +1,5 @@
 import { isDarkStageMood, isSolidBackground, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { measureLayerBox } from '../ops/layerBounds';
 
 export interface AccessibleStagePalette {
   isDarkStage: boolean;
@@ -180,10 +181,19 @@ export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly St
   const box = hex(layer.boxStyle?.fill) ?? semantic(layer.boxStyle?.fill);
   if (box) return box;
   if (layer.groupId) {
-    const backing = siblings.filter((other) => other.id !== layer.id && other.groupId === layer.groupId && other.z <= layer.z && (other.kind === 'vector' || other.kind === 'shape'))
-      .map((other) => ({ other, fill: hex(other.vectorFill?.kind === 'solid' ? other.vectorFill.color : undefined) ?? semantic(other.vectorFill?.kind === 'solid' ? other.vectorFill.color : undefined) ?? hex(other.boxStyle?.fill) ?? semantic(other.boxStyle?.fill) }))
-      .filter((entry) => entry.fill)
-      .sort((a, b) => b.other.widthPct - a.other.widthPct || a.other.z - b.other.z)[0];
+    const aspect = doc?.format.aspectRatio ?? '16:9';
+    const target = measureLayerBox(layer, aspect);
+    const cx = (target.left + target.right) / 2, cy = (target.top + target.bottom) / 2;
+    const backing = siblings.filter((other) => other.id !== layer.id && other.groupId === layer.groupId && other.z <= layer.z && other.opacity > 0.25 && (other.kind === 'vector' || other.kind === 'shape'))
+      .map((other, index) => {
+        const paint = other.vectorFill?.kind === 'solid' && (other.vectorFill.opacity ?? 1) > 0.25 ? other.vectorFill.color : undefined;
+        const fill = hex(other.boxStyle?.fill) ?? semantic(other.boxStyle?.fill) ?? (other.kind === 'vector' ? hex(paint) ?? semantic(paint) : hex(other.customColor) ?? semantic(other.customColor) ?? (paint !== '#FFFFFF' ? hex(paint) ?? semantic(paint) : undefined));
+        const bounds = fill ? measureLayerBox(other, aspect) : undefined;
+        const covers = bounds && cx >= bounds.left - 0.5 && cx <= bounds.right + 0.5 && cy >= bounds.top - 0.5 && cy <= bounds.bottom + 0.5;
+        return { other, index, fill, covers };
+      })
+      .filter((entry) => entry.fill && entry.covers)
+      .sort((a, b) => b.other.z - a.other.z || b.index - a.index)[0];
     if (backing?.fill) return backing.fill;
   }
   return fallback;

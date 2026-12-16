@@ -1,6 +1,6 @@
 # M2M Studio — Taste Extractor (Reference → Reusable Skill)
 
-> **Guide version: v0.11.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Use this workflow to reverse-engineer **any reference video, storyboard, design system, or existing `.project.json`** into a standardized M2M Taste Skill (`SKILL.md` + `components.json`) that any AI assistant can reuse deterministically.
 
@@ -88,7 +88,7 @@ Follow the frontmatter with:
 - **Component Cheat-Sheet** (6–8 compact one-line entries listing `id` + role + slots)
 - **AI Component Extensibility Rule** (allowing direct `componentRef` stamping AND inventing new skill-matched components with optional `newSkillComponent` JSON)
 
-Marketplace accepts `SKILL.md` alone, `skill.json` plus `components.json`, or a Markdown file with labeled `json skill-components` and `json skill-doc-patch` fences. Authored recipe IDs and nested layer data win over Cheat-Sheet synthesis; missing IDs are synthesized and explicitly reported. Import diagnostics show parsed tokens, authored/synthesized counts, WCAG ratios in both modes, and collisions. Re-importing an existing ID offers **Save copy** (`id-2`, `id-3`, …) or **Update existing**; it never overwrites silently. Export provides Markdown plus both package JSON files and preserves `skillId` when distinct from `id`.
+Marketplace accepts `SKILL.md` alone, `skill.json` plus `components.json`, or a Markdown file with labeled `json skill-components` and `json skill-doc-patch` fences. Authored recipe IDs and nested layer data win over Cheat-Sheet synthesis. Every authored recipe must include an ID; only Cheat-Sheet entries whose IDs have no authored recipe are synthesized and explicitly reported. Import diagnostics show parsed tokens, authored/synthesized counts, WCAG ratios in both modes, and collisions. Re-importing an existing ID offers **Save copy** (`id-2`, `id-3`, …) or **Update existing**; it never overwrites silently. Export provides Markdown plus both package JSON files and preserves `skillId` when distinct from `id`. Compiler errors stay visible and require an explicit save choice; companion IDs and versions must match. OpenUI imports stay on the OpenUI compiler and may use a compact, lossless recipe block in their lean Markdown.
 
 ---
 
@@ -98,6 +98,7 @@ Save to `public/docs/skills/<skill-id>/components.json` as a JSON array of `Skil
 - Author every child layer's `x` and `y` as **local offsets relative to `(0, 0)`** (the stamp anchor). When hydrated at `(targetX, targetY)`, M2M adds `(targetX, targetY)` to each child's local `(x, y)` and assigns a shared `groupId`.
 - Keep `z` ordered cleanly (`1` for backgrounds/frames, `2` for accents/rules, `3` for primary text/metrics).
 - Declare `slots` (e.g., `["text"]`, `["headline", "caption"]`) so `componentRef` overrides map predictably. Every declared slot must have a matching `{{slot}}` token in the recipe; undeclared tokens are also reported. `{{palette.accent}}` and other semantic palette tokens are distinct from editable slots; `{{beat.index}}`, `{{beat.total}}` and `{{beat.sectionLabel}}` are reserved chrome tokens.
+- Chart `values` slots accept comma-separated finite numbers or a JSON numeric array; color slots default to the selected palette accent.
 - Cover core archetypes: `surface`, `card`, `callout`, `control`, `text`, `hud` (and `3d` for `2d+3d` skills). A hybrid/3D recipe must contain a real `model3d` assembly or a `thingInstance.thingId` matching a document definition.
 
 ```json
@@ -133,7 +134,7 @@ Save to `public/docs/skills/<skill-id>/components.json` as a JSON array of `Skil
         "kind": "text",
         "name": "Badge label",
         "layerRole": "component",
-        "text": "ISSUE 01",
+        "text": "{{text}}",
         "textRole": "monoLabel",
         "align": "center",
         "fontSizeMu": 2.2,

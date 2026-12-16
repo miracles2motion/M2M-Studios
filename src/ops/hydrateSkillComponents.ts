@@ -15,6 +15,22 @@ export interface HydrateSkillOptions { mode?: 'light' | 'dark'; palette?: Partia
 const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 const refFields = new Set(['parentLayerId', 'layoutParentId', 'cursorTargetLayerId', 'connectorFromLayerId', 'connectorToLayerId', 'duplicatorPathLayerId', 'frameAssetLayerId', 'sourceLayerId', 'pathLayerId', 'vectorSymbolSourceId', 'focusAnchorA', 'focusAnchorB']);
 
+function bounded(value: string, max: number): string {
+  if (value.length <= max) return value;
+  let hash = 2166136261; for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+  const suffix = `-${(hash >>> 0).toString(36)}`;
+  return `${value.slice(0, max - suffix.length)}${suffix}`;
+}
+
+function recordWidget(value: unknown): Record<string, unknown> { return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+
+function numericWidgetValues(value: string): number[] {
+  let parsed: unknown;
+  try { parsed = JSON.parse(value); } catch { parsed = value.trim().split(/[,;\s]+/).filter(Boolean).map(Number); }
+  if (!Array.isArray(parsed) || !parsed.length || parsed.length > 64 || !parsed.every((entry) => typeof entry === 'number' && Number.isFinite(entry))) throw new Error('Invalid values slot: provide 1–64 finite numbers separated by commas.');
+  return parsed;
+}
+
 function slotLabel(slot: string): string {
   return slot.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
@@ -62,15 +78,16 @@ export function hydrateSkillComponentRef(
   const anchorX = typeof layer.x === 'number' ? layer.x : 50;
   const anchorY = typeof layer.y === 'number' ? layer.y : 50;
   const baseZ = typeof layer.z === 'number' ? layer.z : 0;
-  const groupId = (layer.groupId?.trim() || `skill:${recipe.id}:${baseId}`).slice(0, 64);
+  const groupId = bounded(layer.groupId?.trim() || `skill:${recipe.id}:${baseId}`, 64);
   const ids = new Map<string, string>();
   const partIds: string[] = [];
   const occupied = new Set<string>();
   recipe.layers.forEach((part, i) => {
     if (!part.id) { partIds[i] = ''; return; }
-    let candidate = `${baseId}__${part.id}`;
+    const raw = `${baseId}__${part.id}`;
+    let candidate = bounded(raw, 108);
     let suffix = 2;
-    while (occupied.has(candidate)) candidate = `${baseId}__${part.id}-${suffix++}`;
+    while (occupied.has(candidate)) candidate = bounded(`${raw}-${suffix++}`, 108);
     occupied.add(candidate); partIds[i] = candidate; if (!ids.has(part.id)) ids.set(part.id, candidate);
   });
   const groups = new Set(recipe.layers.map((part) => part.groupId).filter(Boolean));
@@ -81,31 +98,45 @@ export function hydrateSkillComponentRef(
   const headline = layer.headline?.trim() || layer.text?.trim();
   const caption = layer.caption?.trim();
   const declared = recipe.slots ?? [];
-  const allTokens = collectSkillSlotTokens(recipe.layers);
+  const allTokens = collectSkillSlotTokens(recipe.layers, declared);
   const findSlot = (patterns: RegExp[]) => declared.find((slot) => patterns.some((p) => p.test(slot))) ?? allTokens.find((slot) => patterns.some((p) => p.test(slot)));
   const headlineSlot = findSlot([/^headline$|^title$|^heading$|^text$/i]);
   const captionSlot = findSlot([/^caption$|^body$|^subtitle$|^message$/i]);
+  const metricSlot = (field: 'metricValue' | 'metricLabel', patterns: RegExp[]) => recipe.layers.flatMap((part) => part.kind === 'metric' && typeof part[field] === 'string' ? [...part[field]!.matchAll(/\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}/g)].map((match) => match[1]) : []).find((slot) => patterns.some((pattern) => pattern.test(slot)));
+  const valueSlot = metricSlot('metricValue', [/^value$|^metric$|^stat$|^number$/i]);
+  const labelSlot = metricSlot('metricLabel', [/^label$|^unit$/i]);
   if (headline && headlineSlot && slots[headlineSlot] === undefined) slots[headlineSlot] = headline;
   if (caption && captionSlot && slots[captionSlot] === undefined) slots[captionSlot] = caption;
-  if (layer.metricValue?.trim()) { const slot = findSlot([/^value$|^metric$|^stat$|^number$/i]); if (slot && slots[slot] === undefined) slots[slot] = layer.metricValue; }
-  if (layer.metricLabel?.trim()) { const slot = findSlot([/^label$|^unit$/i]); if (slot && slots[slot] === undefined) slots[slot] = layer.metricLabel; }
+  if (layer.metricValue?.trim() && valueSlot && slots[valueSlot] === undefined) slots[valueSlot] = layer.metricValue;
+  if (layer.metricLabel?.trim() && labelSlot && slots[labelSlot] === undefined) slots[labelSlot] = layer.metricLabel;
+  if (textIndices.length === 0 && headline && valueSlot && slots[valueSlot] === undefined) slots[valueSlot] = headline;
+  if (textIndices.length === 0 && caption && labelSlot && slots[labelSlot] === undefined) slots[labelSlot] = caption;
   const palette = paletteFor(options);
   const defaults: Record<string, string> = {};
-  for (const slot of new Set([...declared, ...allTokens])) if (slots[slot] === undefined) defaults[slot] = /^(value|metric|stat|number)$/i.test(slot) ? '0' : /^(color|primaryColor|accentColor)$/i.test(slot) ? palette?.accent ?? '#6366F1' : slotLabel(slot);
+  for (const slot of new Set([...declared, ...allTokens])) if (slots[slot] === undefined) defaults[slot] = /^(values?|data)$/i.test(slot) ? '32, 56, 78' : /^(value|metric|stat|number)$/i.test(slot) ? '0' : /color$/i.test(slot) || /^(accent|secondary)$/i.test(slot) ? (/secondary/i.test(slot) ? palette?.secondary : palette?.accent) ?? '#6366F1' : slotLabel(slot);
   const values = { ...defaults, ...slots };
 
   return recipe.layers.map((part, i) => {
-    let id = part.id ? partIds[i] : `${baseId}__p${i + 1}`;
-    let suffix = 2; while (occupied.has(id) && !part.id) id = `${baseId}__p${i + 1}-${suffix++}`;
+    let id = part.id ? partIds[i] : bounded(`${baseId}__p${i + 1}`, 108);
+    let suffix = 2; while (occupied.has(id) && !part.id) id = bounded(`${baseId}__p${i + 1}-${suffix++}`, 108);
     occupied.add(id);
     const localX = typeof part.x === 'number' ? part.x : 0;
     const localY = typeof part.y === 'number' ? part.y : 0;
     const localZ = typeof part.z === 'number' ? part.z : i + 1;
     const merged = remapReferences(resolveSemantic(fillSkillSlotTokens(part, values), palette), ids) as Record<string, unknown>;
+    if (part.id) for (const [key, role] of Object.entries(recipe.colorRoles ?? {})) if (key === `${part.id}.customColor` && typeof palette?.[role] === 'string') merged.customColor = palette[role];
+    if (part.kind === 'widget') {
+      const widget = recordWidget(merged.widgetData);
+      const valuesSlot = declared.find((slot) => /^values?$|^data$/i.test(slot)) ?? allTokens.find((slot) => /^values?$|^data$/i.test(slot));
+      const rawValues = part.widgetData?.values;
+      if (valuesSlot && slots[valuesSlot] !== undefined && (typeof rawValues === 'string' || typeof part.widgetData?.primaryText === 'string' && part.widgetData.primaryText.includes(`{{${valuesSlot}}}`))) widget.values = numericWidgetValues(slots[valuesSlot]);
+      else if (typeof widget.values === 'string') widget.values = [32, 56, 78];
+      if (Object.keys(widget).length) merged.widgetData = widget;
+    }
     merged.id = id;
     merged.name = part.name || `${recipe.name} part ${i + 1}`;
     merged.layerRole = part.layerRole || 'component';
-    merged.groupId = part.groupId && groups.size > 1 ? `${groupId}:${part.groupId}`.slice(0, 64) : part.groupId && part.groupId !== recipe.id && !layer.groupId ? `${groupId}:${part.groupId}`.slice(0, 64) : groupId;
+    merged.groupId = part.groupId && groups.size > 1 ? bounded(`${groupId}:${part.groupId}`, 64) : part.groupId && part.groupId !== recipe.id && !layer.groupId ? bounded(`${groupId}:${part.groupId}`, 64) : groupId;
     if (part.id && !part.componentSourceId) merged.componentSourceId = part.id;
     merged.x = clamp(Number((anchorX + localX).toFixed(3)), -500, 600);
     merged.y = clamp(Number((anchorY + localY).toFixed(3)), -500, 600);
@@ -123,10 +154,10 @@ export function hydrateSkillComponentRef(
       else if (i === secondary && caption && !captionSlot) merged.text = caption;
     }
     if (part.kind === 'metric') {
-      if (layer.metricValue?.trim()) merged.metricValue = layer.metricValue;
-      else if (textIndices.length === 0 && headline && !findSlot([/^value$|^metric$|^stat$|^number$/i])) merged.metricValue = headline.slice(0, 32);
-      if (layer.metricLabel?.trim()) merged.metricLabel = layer.metricLabel;
-      else if (caption && !findSlot([/^label$|^unit$/i])) merged.metricLabel = caption.slice(0, 80);
+      if (layer.metricValue?.trim() && !valueSlot) merged.metricValue = layer.metricValue;
+      else if (textIndices.length === 0 && headline && !valueSlot) merged.metricValue = headline.slice(0, 32);
+      if (layer.metricLabel?.trim() && !labelSlot) merged.metricLabel = layer.metricLabel;
+      else if (caption && !labelSlot) merged.metricLabel = caption.slice(0, 80);
     }
     return stageLayerSchema.parse(merged);
   });
@@ -163,7 +194,7 @@ export function hydrateDocSkillComponents(
           for (const child of expanded) {
             let uniqueId = child.id;
             let suffix = 2;
-            while (usedIds.has(uniqueId)) uniqueId = `${child.id}-${suffix++}`;
+            while (usedIds.has(uniqueId)) uniqueId = bounded(`${child.id}-${suffix++}`, 120);
             usedIds.add(uniqueId);
             if (uniqueId !== child.id) remapped.set(child.id, uniqueId);
           }

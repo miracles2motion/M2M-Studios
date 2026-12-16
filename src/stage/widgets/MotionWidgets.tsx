@@ -17,6 +17,18 @@ import {
   tabIndicatorState,
 } from './chartModel';
 
+export function widgetBorderColorWithOpacity(color: string, opacity?: number): string {
+  if (opacity === undefined) return color;
+  const a = clamp(opacity, 0, 1);
+  const short = color.match(/^#([\da-f])([\da-f])([\da-f])$/i);
+  const hex = color.match(/^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i);
+  if (short) return `rgba(${parseInt(short[1] + short[1], 16)}, ${parseInt(short[2] + short[2], 16)}, ${parseInt(short[3] + short[3], 16)}, ${a})`;
+  if (hex) return `rgba(${parseInt(hex[1], 16)}, ${parseInt(hex[2], 16)}, ${parseInt(hex[3], 16)}, ${a * (hex[4] ? parseInt(hex[4], 16) / 255 : 1)})`;
+  const rgba = color.match(/^rgba?\(([^)]+)\)$/i);
+  if (rgba) { const parts = rgba[1].split(',').map((v) => v.trim()); return `rgba(${parts.slice(0, 3).join(', ')}, ${a * (parts[3] === undefined ? 1 : Number(parts[3]) || 0)})`; }
+  return `color-mix(in srgb, ${color} ${a * 100}%, transparent)`;
+}
+
 export interface WidgetFieldDescriptor {
   primaryLabel?: string;
   secondaryLabel?: string;
@@ -357,7 +369,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const hMul = clamp(heightScale, 0.1, 2.8) * vDensity;
   const padX = widgetPadding !== undefined ? widgetPadding : mu * 2.8;
   const padY = widgetPadding !== undefined ? widgetPadding * hMul : mu * 2.5 * hMul;
-  const borderColor = widgetBorderColor ?? (
+  const borderColor = widgetBorderColor ? widgetBorderColorWithOpacity(widgetBorderColor, widgetBorderOpacity) : (
     widgetBorderOpacity !== undefined
       ? palette.isDarkStage
         ? `rgba(255,255,255,${clamp(widgetBorderOpacity, 0, 1).toFixed(2)})`

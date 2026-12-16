@@ -1,6 +1,7 @@
 import { CORE_SCHEMA, load } from 'js-yaml';
+import { deflateSync, Inflate, strFromU8, strToU8 } from 'fflate';
 import { z } from 'zod/v3';
-import { layerEntranceSchema, transitionPresetSchema, type StageLayer } from '../types/motionDoc';
+import { beatNodeObjectSchema, cameraRigSchema, globalLayerMetadataSchema, layerEasingSchema, layerEntranceSchema, stageLayerSchema, thingDefinitionSchema, transitionPresetSchema, type StageLayer } from '../types/motionDoc';
 import type {
   DimensionProfile, SkillChrome, SkillChromeLayer, SkillComponentRecipe, SkillContrastCheck,
   SkillContrastPair, SkillImportDiagnostics, SkillImportIssue, SkillRecipeLayer, SkillVariableModePalette,
@@ -37,8 +38,8 @@ const recipeSchema = z.object({
   description: z.string().optional(), slots: z.array(z.string()).optional(), layers: z.array(z.record(z.unknown())),
 }).passthrough();
 
-const EASINGS = new Set(['auto', 'linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce']);
-const EASING_ALIASES: Record<string, string> = { easeOutExpo: 'easeOut', expoOut: 'easeOut', easeOutQuint: 'easeOut', quintOut: 'easeOut', easeInExpo: 'easeIn', expoIn: 'easeIn', easeInOutExpo: 'easeInOut', expoInOut: 'easeInOut', quintInOut: 'easeInOut', easeInOutQuint: 'easeInOut' };
+const EASINGS = new Set<string>(layerEasingSchema.options);
+const EASING_ALIASES: Record<string, string> = { easeOutExpo: 'easeOut', easeOutQuint: 'easeOut', easeInExpo: 'easeIn', easeInOutExpo: 'easeInOut', easeInOutQuint: 'easeInOut' };
 const HEX = /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i;
 const SLOT = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}/g;
 const RESERVED = new Set(['beat.index', 'beat.total', 'beat.sectionLabel']);
@@ -91,12 +92,12 @@ function fallback(issues: SkillImportIssue[], path: string, value: unknown): voi
   issue(issues, 'warning', 'fallback', `Fallback: ${path} was missing or invalid; using ${typeof value === 'string' ? value : JSON.stringify(value)}.`, path);
 }
 
-export function collectSkillSlotTokens(value: unknown): string[] {
+export function collectSkillSlotTokens(value: unknown, declared: readonly string[] = []): string[] {
   const found = new Set<string>();
   const visit = (v: unknown, field = ''): void => {
     if (typeof v === 'string') {
       for (const m of v.matchAll(SLOT)) {
-        if (!RESERVED.has(m[1]) && !/^(?:palette|skill|tokens)\./.test(m[1]) && !(COLOR_FIELDS.has(field) && PALETTE_KEYS.has(m[1]))) found.add(m[1]);
+        if (!RESERVED.has(m[1]) && !/^(?:palette|skill|tokens)\./.test(m[1]) && !(COLOR_FIELDS.has(field) && PALETTE_KEYS.has(m[1]) && !declared.includes(m[1]))) found.add(m[1]);
       }
     } else if (Array.isArray(v)) v.forEach((entry) => visit(entry, field));
     else if (v && typeof v === 'object') Object.entries(v).forEach(([key, entry]) => visit(entry, key));
@@ -117,22 +118,56 @@ export function getSkillChromeLayers(chrome?: SkillChrome): SkillChromeLayer[] {
   return chrome && typeof chrome === 'object' && Array.isArray((chrome as unknown as { globalLayers?: unknown }).globalLayers) ? (chrome as unknown as { globalLayers: SkillChromeLayer[] }).globalLayers : [];
 }
 
-function fencedBlocks(markdown: string): Record<string, unknown[]> {
+function fencedBlocks(markdown: string, issues: SkillImportIssue[]): Record<string, unknown[]> {
   const blocks: Record<string, unknown[]> = { 'skill-components': [], 'skill-doc-patch': [] };
   const lines = markdown.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const open = lines[i].match(/^[ \t]*(`{3,}|~{3,})[ \t]*(?:json[ \t]+)?(skill-components|skill-doc-patch)[ \t]*$/i);
-    if (!open) continue;
-    const marker = open[1], kind = open[2].toLowerCase();
-    const content: string[] = [];
-    for (i++; i < lines.length && !new RegExp(`^[ \\t]*${marker[0]}{${marker.length},}[ \\t]*$`).test(lines[i]); i++) content.push(lines[i]);
-    blocks[kind].push(content.join('\n'));
+  let outer: { marker: string; kind?: string; content: string[] } | undefined;
+  for (const line of lines) {
+    const fence = line.match(/^[ \t]*(`{3,}|~{3,})[ \t]*(.*)$/);
+    if (outer) {
+      if (fence && fence[1][0] === outer.marker[0] && fence[1].length >= outer.marker.length && !fence[2].trim()) {
+        if (outer.kind) blocks[outer.kind].push(outer.content.join('\n'));
+        outer = undefined;
+      } else if (outer.kind) outer.content.push(line);
+      continue;
+    }
+    if (fence) {
+      const kind = fence[2].trim().match(/^(?:json[ \t]+)?(skill-components|skill-doc-patch)$/i)?.[1].toLowerCase();
+      outer = { marker: fence[1], ...(kind ? { kind } : {}), content: [] };
+    }
+  }
+  if (outer?.kind) {
+    blocks[outer.kind].push(outer.content.join('\n'));
+    issue(issues, 'error', 'unclosed-fence', `The ${outer.kind} Markdown fence is not closed; its content cannot be trusted.`, outer.kind);
   }
   return blocks;
 }
 
+export function encodeSkillRecipes(components: SkillComponentRecipe[]): { encoding: 'm2m-deflate-base64'; data: string } {
+  const bytes = deflateSync(strToU8(JSON.stringify(components)), { level: 9 });
+  let binary = ''; for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return { encoding: 'm2m-deflate-base64', data: btoa(binary) };
+}
+
+function decodeSkillRecipes(value: unknown): unknown[] {
+  const data = record(value).data;
+  if (typeof data !== 'string' || data.length > 64_000 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Error('Invalid or oversized encoded component data.');
+  const binary = atob(data), bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+  const chunks: Uint8Array[] = []; let size = 0; let failure: Error | undefined;
+  const stream = new Inflate((chunk, final) => {
+    if (chunk instanceof Uint8Array) { size += chunk.length; if (size > 2_000_000) { failure = new Error('Encoded component data exceeds 2 MB.'); return; } chunks.push(chunk.slice()); }
+    if (final && !chunks.length && size === 0) failure = new Error('Encoded component data is empty.');
+  });
+  stream.push(bytes, true);
+  if (failure) throw failure;
+  const output = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.length; }
+  const parsed = JSON.parse(strFromU8(output));
+  if (!Array.isArray(parsed)) throw new Error('Encoded component data must contain an array.');
+  return parsed;
+}
+
 function parseBlocks(markdown: string, issues: SkillImportIssue[]): { components: unknown[]; componentsPresent: boolean; patch: Record<string, unknown>; patchPresent: boolean } {
-  const fences = fencedBlocks(markdown);
+  const fences = fencedBlocks(markdown, issues);
   const components: unknown[] = [];
   let componentsPresent = false;
   for (const source of fences['skill-components']) {
@@ -140,6 +175,7 @@ function parseBlocks(markdown: string, issues: SkillImportIssue[]): { components
     try {
       const parsed = JSON.parse(String(source));
       if (Array.isArray(parsed)) components.push(...parsed);
+      else if (record(parsed).encoding === 'm2m-deflate-base64') components.push(...decodeSkillRecipes(parsed));
       else if (Array.isArray(record(parsed).components)) components.push(...record(parsed).components as unknown[]);
       else issue(issues, 'error', 'components-json', 'skill-components JSON must be an array or an object containing components: [...].');
     } catch (error) { issue(issues, 'error', 'components-json', `Invalid skill-components JSON: ${error instanceof Error ? error.message : String(error)}`); }
@@ -193,7 +229,7 @@ function antiSlop(markdown: string): string[] {
 function resolveEasing(value: unknown, issues: SkillImportIssue[]): string {
   if (typeof value !== 'string' || !value.trim()) { fallback(issues, 'motionSignature.easing', 'easeOut'); return 'easeOut'; }
   if (EASINGS.has(value)) return value;
-  if (EASING_ALIASES[value]) {
+  if (Object.prototype.hasOwnProperty.call(EASING_ALIASES, value)) {
     issue(issues, 'info', 'easing-alias', `Easing alias: ${value} → ${EASING_ALIASES[value]} (canonical engine easing).`, 'motionSignature.easing');
     return EASING_ALIASES[value];
   }
@@ -240,23 +276,39 @@ function inkPair(skill: Pick<TasteSkillSpec, 'palette' | 'variableModes' | 'docP
   return [dark, light];
 }
 
+function colorChannels(value: string): [number, number, number, number] | undefined {
+  const clean = value.replace(/^#/, '');
+  if (!/^(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(clean)) return undefined;
+  const full = clean.length === 3 ? clean.split('').map((ch) => ch + ch).join('') : clean;
+  return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16), full.length === 8 ? parseInt(full.slice(6, 8), 16) / 255 : 1];
+}
+function compositeColor(foreground: string, background: string): string | undefined {
+  const fg = colorChannels(foreground), bg = colorChannels(background);
+  if (!fg || !bg || bg[3] < 1) return undefined;
+  if (fg[3] === 1) return foreground;
+  return `#${fg.slice(0, 3).map((channel, index) => Math.round(channel * fg[3] + bg[index] * (1 - fg[3])).toString(16).padStart(2, '0')).join('')}`;
+}
+
 function contrastDiagnostics(skill: Pick<TasteSkillSpec, 'palette' | 'variableModes' | 'docPatch'>, issues: SkillImportIssue[]): Pick<SkillImportDiagnostics, 'contrast' | 'contrastChecks'> {
   const modes = skill.variableModes!;
   const contrast = {} as SkillImportDiagnostics['contrast'];
   const checks: SkillContrastCheck[] = [];
   for (const mode of ['light', 'dark'] as const) {
     const pal = modes[mode];
-    const ctaInk = pickReadableInk(pal.accent, ...inkPair(skill));
+    const ctaInk = pickReadableInk(compositeColor(pal.accent, pal.surface) ?? pal.accent, ...inkPair(skill));
     const pairs: Array<[SkillContrastPair, string, string]> = [
       ['inkOnSurface', pal.ink, pal.surface], ['inkOnCard', pal.ink, pal.card], ['mutedInkOnCard', pal.mutedInk ?? pal.ink, pal.card],
       ['autoCtaInkOnAccent', ctaInk, pal.accent], ['accentOnSurface', pal.accent, pal.surface],
     ];
     const values = { ctaInk } as SkillImportDiagnostics['contrast'][typeof mode];
     for (const [pair, foreground, background] of pairs) {
-      const ratio = wcagContrastRatio(foreground, background);
+      const backing = compositeColor(background, pal.surface);
+      const visible = backing ? compositeColor(foreground, backing) : undefined;
+      const ratio = visible && backing ? wcagContrastRatio(visible, backing) : 1;
       values[pair] = ratio;
-      checks.push({ mode, pair, foreground, background, ratio, minimum: 4.5, passes: ratio >= 4.5 });
-      if (ratio < 4.5) issue(issues, 'warning', 'contrast', `WCAG: ${mode} ${pair} is ${ratio.toFixed(2)}:1 (${foreground} on ${background}); below 4.5:1. Authored colors were not swapped.`, `${mode}.${pair}`);
+      checks.push({ mode, pair, foreground, background, ratio, minimum: 4.5, passes: Boolean(visible && ratio >= 4.5) });
+      if (!visible) issue(issues, 'warning', 'contrast', `WCAG: ${mode} ${pair} is indeterminate because its backing is transparent; no contrast pass was reported.`, `${mode}.${pair}`);
+      else if (ratio < 4.5) issue(issues, 'warning', 'contrast', `WCAG: ${mode} ${pair} is ${ratio.toFixed(2)}:1 (${foreground} on ${background}); below 4.5:1. Authored colors were not swapped.`, `${mode}.${pair}`);
     }
     Object.defineProperties(values, {
       inkSurface: { value: values.inkOnSurface }, inkCard: { value: values.inkOnCard }, mutedInkCard: { value: values.mutedInkOnCard },
@@ -292,13 +344,14 @@ function synthesize(entry: { id: string; name: string; category: string; descrip
     x: 0, y: 0, z: index + 1, ...motionFor(skill, entry.category, metric),
     delaySec: Number((index * skill.motionSignature.staggerSec).toFixed(3)), ...spec,
   });
-  const add = (spec: SkillRecipeLayer, metric = false) => { layers.push(layer(spec, layers.length, metric)); };
+  const add = (spec: SkillRecipeLayer, metric = false) => { layers.push(layer(spec, layers.length, metric)); if (typeof spec.customColor === 'string') { const role = (['ink', 'mutedInk', 'accent', 'secondary', 'border'] as const).find((key) => palette[key] === spec.customColor); if (role) colorRoles[`${entry.id}-${layers.length}.customColor`] = role; } };
   const solid = (value: string) => ({ kind: 'solid' as const, color: value, opacity: 1, secondaryColor: value, angleDeg: 0 });
   const none = { kind: 'none' as const, color: '#FFFFFF', secondaryColor: '#FFFFFF', angleDeg: 0, opacity: 1 };
   const vector = (name: string, x: number, y: number, widthPct: number, heightScale: number, fill: string, border?: string, corner = baseRadius): SkillRecipeLayer => ({ kind: 'vector', name, vectorPrimitive: corner > 0 ? 'roundedRectangle' : 'rectangle', vectorCornerRadius: Math.min(50, corner), vectorFill: solid(fill), ...(border ? { vectorStroke: solid(border), vectorStrokeWidth: 1 } : { vectorStroke: none }), x, y, widthPct, heightScale, fillMode: 'solid' });
   const txt = (name: string, slot: string | undefined, x: number, y: number, widthPct: number, fontSizeMu: number, opts: SkillRecipeLayer = {}): SkillRecipeLayer => ({ kind: 'text', name, text: token(slot), textRole: 'title', x, y, widthPct, fontSizeMu, align: 'left', colorTone: 'custom', customColor: palette.ink, ...opts });
   let previewBg = palette.card;
   let previewFillToken: SkillComponentRecipe['previewFillToken'] = 'card';
+  const colorRoles: NonNullable<SkillComponentRecipe['colorRoles']> = {};
   let previewInk = pickReadableInk(previewBg, ...inkPair(skill));
   switch (entry.category) {
     case 'text': {
@@ -348,7 +401,7 @@ function synthesize(entry: { id: string; name: string; category: string; descrip
       const title = find([/^title$|^heading$|^headline$|^caption$|^label$/i]);
       const items = slots.filter((s) => /item|label|series|name/i.test(s) && s !== title);
       const values = find([/^values?$|^data$/i]);
-      add({ kind: 'widget', name: 'Chart', widgetKind: 'BarGrowth', widgetTitle: token(title) ?? entry.name, widgetCornerRadius: Math.min(48, baseRadius), widgetBgColor: palette.card, widgetBorderColor: palette.border, widgetPadding: 14, widgetBorderOpacity: 1, cardChrome: 'solid', widthPct: 78, widgetData: { ...(items.length ? { items: items.map((s) => token(s)!) } : {}), ...(values ? { primaryText: token(values) } : {}), itemColors: [palette.accent, palette.secondary, palette.ink], values: [32, 56, 78] } });
+      add({ kind: 'widget', name: 'Chart', widgetKind: 'BarGrowth', widgetTitle: token(title) ?? entry.name, widgetCornerRadius: Math.min(48, baseRadius), widgetBgColor: palette.card, widgetBorderColor: palette.border, widgetPadding: 14, widgetBorderOpacity: 1, cardChrome: 'solid', widthPct: 78, widgetData: { ...(items.length ? { items: items.map((s) => token(s)!) } : {}), ...(values ? { primaryText: token(values) } : {}), itemColors: [palette.accent, palette.secondary, palette.ink], values: values ? token(values) as unknown as number[] : [32, 56, 78] } });
       break;
     }
     case '3d': {
@@ -363,7 +416,7 @@ function synthesize(entry: { id: string; name: string; category: string; descrip
   }
   for (const slot of slots) if (!used.has(slot)) add(txt(cleanName(slot), slot, 0, Math.min(14, 10 + (layers.length - 2) * 4), 58, 2.8, { textRole: 'caption', customColor: palette.mutedInk }));
   if (!layers.length) add(txt(entry.name, undefined, 0, 0, 60, 4.2));
-  return { id: entry.id, name: entry.name, category: entry.category, description: entry.description, previewBg, previewAccent: palette.accent, previewInk, previewBorder: palette.border, previewRadiusPx: entry.category === 'control' && isChip && !isCta ? cap(999) : baseRadius, previewFillToken, ...(entry.slots ? { slots } : {}), layers };
+  return { id: entry.id, name: entry.name, category: entry.category, description: entry.description, previewBg, previewAccent: palette.accent, previewInk, previewBorder: palette.border, previewRadiusPx: entry.category === 'control' && isChip && !isCta ? cap(999) : baseRadius, previewFillToken, ...(Object.keys(colorRoles).length ? { colorRoles } : {}), ...(entry.slots ? { slots } : {}), layers };
 }
 
 export function synthesizeSkillComponent(entry: { id: string; name: string; category: string; description: string; slots?: string[] }, skill: TasteSkillSpec, issues: SkillImportIssue[] = [], radius?: number): SkillComponentRecipe {
@@ -381,7 +434,7 @@ const FALLBACK_CHEAT = [
 ];
 
 function recipeWarnings(recipe: SkillComponentRecipe, issues: SkillImportIssue[]): void {
-  const declared = new Set(recipe.slots ?? []), tokens = new Set(collectSkillSlotTokens(recipe.layers));
+  const declared = new Set(recipe.slots ?? []), tokens = new Set(collectSkillSlotTokens(recipe.layers, recipe.slots ?? []));
   for (const slot of declared) if (!tokens.has(slot)) issue(issues, 'warning', 'slot-unbound', `Component ${recipe.id}: slot "${slot}" has no matching {{${slot}}} token. Authored recipe preserved.`, recipe.id);
   for (const token of tokens) if (!declared.has(token)) issue(issues, 'warning', 'token-unbound', `Component ${recipe.id}: {{${token}}} has no declared slot. Authored recipe preserved.`, recipe.id);
 }
@@ -394,9 +447,57 @@ function uniqueId(id: string, occupied: Set<string>, issues: SkillImportIssue[],
   return next;
 }
 
-function normalizeChrome(value: unknown): SkillChrome | undefined {
-  if (Array.isArray(value)) return value as SkillChrome;
-  if (value && typeof value === 'object' && Array.isArray(record(value).globalLayers)) return value as unknown as SkillChrome;
+const pct = z.number().finite().min(0).max(100);
+const band = z.tuple([pct, pct]).refine(([start, end]) => start <= end, 'Band start must not exceed its end.');
+const gridSchema = z.object({ columns: z.number().int().min(1), marginPct: pct, gutterPct: pct, columnStartsPct: z.array(pct).min(1), spanWidthsPct: z.record(pct), bands: z.object({ headerY: band, bodyY: band, footerY: band }) }).passthrough().refine((grid) => grid.columnStartsPct.length === grid.columns, 'columnStartsPct must contain one entry per column.');
+const beatDefaultKeys = new Set(['childEntrance', 'childExit', 'transitionOut', 'transitionDurationSec', 'transitionOverlapSec', 'transitionEasing', 'transitionBezier', 'staggerMode', 'staggerStepSec', 'camera', 'foregroundSplitZ', 'backgroundOverride']);
+function normalizeBeatDefaults(value: unknown, issues: SkillImportIssue[]): TasteSkillSpec['beatDefaults'] {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) { issue(issues, 'error', 'beat-defaults', 'beatDefaults must be an object.', 'beatDefaults'); return undefined; }
+  const raw = record(value), safe: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(raw)) {
+    if (!beatDefaultKeys.has(key)) { issue(issues, 'error', 'beat-defaults', `beatDefaults.${key} is not a Skill default; beat identity and content cannot be replaced.`, `beatDefaults.${key}`); continue; }
+    if (key === 'camera' && (!entry || typeof entry !== 'object' || Array.isArray(entry))) { issue(issues, 'error', 'beat-defaults', 'beatDefaults.camera must be an object.', 'beatDefaults.camera'); continue; }
+    const validator = key === 'camera' ? cameraRigSchema.partial() : beatNodeObjectSchema.shape[key as keyof typeof beatNodeObjectSchema.shape];
+    if (validator) { const result = validator.safeParse(entry); if (!result.success) { for (const problem of result.error.issues) issue(issues, 'error', 'beat-defaults', `beatDefaults.${key}${problem.path.length ? `.${problem.path.join('.')}` : ''}: ${problem.message}.`, `beatDefaults.${key}`); continue; } }
+    safe[key] = entry;
+  }
+  return safe as TasteSkillSpec['beatDefaults'];
+}
+
+function validateLayer(value: unknown, id: string, path: string, issues: SkillImportIssue[], defaultKind?: string): boolean {
+  const raw = record(value);
+  const prepare = (v: unknown, field = ''): unknown => {
+    if (typeof v === 'string' && /^\{\{[^}]+\}\}$/.test(v)) {
+      if (COLOR_FIELDS.has(field)) return '#6366F1';
+      if (field === 'easing') return 'easeOut';
+      if (field === 'values') return [32, 56, 78];
+      return v;
+    }
+    if (Array.isArray(v)) return v.map((entry) => prepare(entry, field));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([key, entry]) => [key, prepare(entry, key)]));
+    return v;
+  };
+  const prepared = prepare(raw) as Record<string, unknown>;
+  if (typeof prepared.groupId === 'string') prepared.groupId = prepared.groupId.slice(0, 64);
+  const layer = stageLayerSchema.safeParse({ ...prepared, id: typeof raw.id === 'string' && raw.id ? raw.id : id, kind: raw.kind ?? defaultKind, name: raw.name ?? id });
+  if (layer.success) return true;
+  for (const entry of layer.error.issues) issue(issues, 'error', 'layer-schema', `${path}${entry.path.length ? `.${entry.path.join('.')}` : ''}: ${entry.message}.`, path);
+  return false;
+}
+
+function validateGlobalLayers(value: unknown, issues: SkillImportIssue[], path: string): SkillChromeLayer[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((entry, index) => {
+    const metadata = globalLayerMetadataSchema.safeParse({ placement: record(entry).placement ?? 'aboveBeat', ...(record(entry).beatRange !== undefined ? { beatRange: record(entry).beatRange } : {}) });
+    if (!metadata.success) for (const problem of metadata.error.issues) issue(issues, 'error', 'layer-schema', `${path}[${index}].${problem.path.join('.')}: ${problem.message}.`, path);
+    return validateLayer(entry, `skill-chrome-${index + 1}`, `${path}[${index}]`, issues, 'text') && metadata.success;
+  }) as SkillChromeLayer[];
+}
+
+function normalizeChrome(value: unknown, issues: SkillImportIssue[]): SkillChrome | undefined {
+  if (Array.isArray(value)) return validateGlobalLayers(value, issues, 'chrome') as SkillChrome;
+  if (value && typeof value === 'object' && Array.isArray(record(value).globalLayers)) return { ...record(value), globalLayers: validateGlobalLayers(record(value).globalLayers, issues, 'chrome.globalLayers')! } as unknown as SkillChrome;
   return undefined;
 }
 
@@ -408,6 +509,8 @@ function decodeRecipes(raw: unknown[], issues: SkillImportIssue[], label: string
     const parsed = recipeSchema.safeParse(item);
     if (!parsed.success) { issue(issues, 'error', 'component-schema', `${label} recipe is invalid: ${parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'} ${i.message}`).join('; ')}.`); continue; }
     const recipe = item as SkillComponentRecipe;
+    const valid = recipe.layers.map((layer, index) => validateLayer(layer, `${recipe.id}-${index + 1}`, `${label}.${recipe.id}.layers[${index}]`, issues));
+    if (valid.some((entry) => !entry)) continue;
     const prior = originals.get(recipe.id);
     if (prior && JSON.stringify(prior) === JSON.stringify(recipe)) continue;
     const id = uniqueId(recipe.id, seen, issues, label);
@@ -437,9 +540,18 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
   const issues = [...parsed.issues];
   const pkg = extractPackage(options.packageJson);
   const external = extractPackage(options.componentsJson);
+  const identity = (data: Record<string, unknown>) => typeof data.skillId === 'string' ? data.skillId : typeof data.id === 'string' ? data.id : undefined;
+  const pkgIdentity = identity(pkg.data), externalIdentity = identity(external.data);
+  const frontIdentity = identity(parsed.data);
+  if (frontIdentity && externalIdentity && frontIdentity !== externalIdentity) issue(issues, 'error', 'package-identity', `Markdown and component kit identity mismatch: ${frontIdentity} and ${externalIdentity}. Select files from the same Skill.`, 'skillId');
+  if (pkgIdentity && externalIdentity && pkgIdentity !== externalIdentity) issue(issues, 'error', 'package-identity', `Package identity mismatch: ${pkgIdentity} and ${externalIdentity}. Select files from the same Skill.`, 'skillId');
+  const version = (value: unknown) => String(value).replace(/^v/i, '').replace(/\.0+$/, '');
+  if (pkg.data.skillVersion !== undefined && external.data.skillVersion !== undefined && version(pkg.data.skillVersion) !== version(external.data.skillVersion)) issue(issues, 'error', 'package-version', `Package version mismatch: ${pkg.data.skillVersion} and ${external.data.skillVersion}.`, 'skillVersion');
+  if (parsed.data.skillVersion !== undefined && external.data.skillVersion !== undefined && version(parsed.data.skillVersion) !== version(external.data.skillVersion)) issue(issues, 'error', 'package-version', `Markdown and component kit version mismatch: ${parsed.data.skillVersion} and ${external.data.skillVersion}.`, 'skillVersion');
   const embedded = parseBlocks(markdown, issues);
   const front = parsed.data;
   const data = { ...external.data, ...front, ...pkg.data };
+  const { grid: _grid, beatDefaults: _beatDefaults, chrome: _chrome, globalLayers: _globalLayers, docPatch: _docPatch, rules: _rules, thingDefinitions: _thingDefinitions, ...skillData } = data;
   const embeddedPatch = embedded.patch;
   const patch = { ...record(data.docPatch), ...record(embeddedPatch.docPatch ?? (embeddedPatch.renderMode || embeddedPatch.background || embeddedPatch.typography || embeddedPatch.brandKit || embeddedPatch.audio ? embeddedPatch : undefined)) };
   const rawRules = { ...record(data.rules), ...record(embeddedPatch.rules) };
@@ -455,12 +567,15 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
   if (rawModes.activeMode !== 'light' && rawModes.activeMode !== 'dark') fallback(issues, 'variableModes.activeMode', activeMode);
   const authoredPalette = record(data.palette ?? data.tokens);
   if (!data.palette && data.tokens) issue(issues, 'info', 'tokens-alias', 'Frontmatter tokens → palette (legacy Skill v2 alias); authored values preserved.');
-  const darkInput = record(rawModes.dark);
-  const darkDefaults = { ...PALETTE_DEFAULTS.dark, ...(Object.keys(darkInput).length ? {} : Object.fromEntries(Object.entries(authoredPalette).filter(([k, v]) => k in PALETTE_DEFAULTS.dark && hex(v)))) };
-  const lightDefaults = { ...PALETTE_DEFAULTS.light };
+  const darkInput = record(rawModes.dark), lightInput = record(rawModes.light);
+  const globalColors = Object.fromEntries(Object.entries(authoredPalette).filter(([k, v]) => k in PALETTE_DEFAULTS.dark && hex(v)));
+  const darkDefaults = { ...PALETTE_DEFAULTS.dark, ...(activeMode === 'dark' || !Object.keys(darkInput).length && activeMode !== 'light' ? globalColors : {}) };
+  const lightDefaults = { ...PALETTE_DEFAULTS.light, ...(activeMode === 'light' ? globalColors : {}) };
+  if (activeMode === 'light' && Object.keys(lightInput).length) for (const [key, value] of Object.entries(globalColors)) if (lightInput[key] === undefined) lightInput[key] = value;
+  if (activeMode === 'dark' && Object.keys(darkInput).length) for (const [key, value] of Object.entries(globalColors)) if (darkInput[key] === undefined) darkInput[key] = value;
   if (!rawModes.light) issue(issues, 'warning', 'mode-missing', 'variableModes.light is missing; a deterministic light palette was synthesized. Authored dark/global colors were not swapped.', 'variableModes.light');
   if (!rawModes.dark) issue(issues, 'warning', 'mode-missing', 'variableModes.dark is missing; a deterministic dark palette was synthesized. Authored light/global colors were not swapped.', 'variableModes.dark');
-  const variableModes: SkillVariableModes = { activeMode, light: resolveMode(rawModes.light, lightDefaults, 'variableModes.light', issues), dark: resolveMode(rawModes.dark, darkDefaults, 'variableModes.dark', issues) };
+  const variableModes: SkillVariableModes = { activeMode, light: resolveMode(Object.keys(lightInput).length ? lightInput : rawModes.light, lightDefaults, 'variableModes.light', issues), dark: resolveMode(Object.keys(darkInput).length ? darkInput : rawModes.dark, darkDefaults, 'variableModes.dark', issues) };
   if (Object.keys(authoredPalette).length === 0) issue(issues, 'warning', 'palette-missing', 'palette is missing; deterministic colors were selected from the active mode or defaults.');
   // Legacy prose hex scraping is allowed only when no palette and no mode tokens were authored.
   const legacyHexes = !Object.keys(authoredPalette).length && !Object.keys(rawModes).length ? [...new Set(markdown.match(/#[\da-fA-F]{6}\b/g) ?? [])] : [];
@@ -502,25 +617,35 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
   const bans = strings(data.antiSlopBans) ?? antiSlop(markdown);
   const defaultBans = ['Follow imported SKILL.md rules strictly', 'Maintain consistent typography and spacing rhythm'];
   if (!bans.length) fallback(issues, 'antiSlopBans', defaultBans);
-  const beatDefaults = (embeddedPatch.beatDefaults ?? data.beatDefaults) as TasteSkillSpec['beatDefaults'];
-  const chrome = normalizeChrome(embeddedPatch.chrome ?? data.chrome);
-  const globalLayers = Array.isArray(embeddedPatch.globalLayers) ? embeddedPatch.globalLayers as SkillChromeLayer[] : Array.isArray(data.globalLayers) ? data.globalLayers as SkillChromeLayer[] : Array.isArray(patch.globalLayers) ? patch.globalLayers as SkillChromeLayer[] : undefined;
+  const beatDefaults = normalizeBeatDefaults(embeddedPatch.beatDefaults ?? data.beatDefaults, issues);
+  const chrome = normalizeChrome(embeddedPatch.chrome ?? data.chrome, issues);
+  const globalRaw = embeddedPatch.globalLayers ?? data.globalLayers ?? patch.globalLayers;
+  const globalLayers = validateGlobalLayers(globalRaw, issues, 'globalLayers');
+  const rawDefinitions = embeddedPatch.thingDefinitions ?? data.thingDefinitions ?? patch.thingDefinitions;
+  const definitions: NonNullable<TasteSkillSpec['thingDefinitions']> = [];
+  if (rawDefinitions !== undefined) {
+    if (!Array.isArray(rawDefinitions)) issue(issues, 'error', 'thing-definition', 'thingDefinitions must be an array.', 'thingDefinitions');
+    else rawDefinitions.forEach((entry, index) => { const parsed = thingDefinitionSchema.safeParse(entry); if (parsed.success) definitions.push(entry as NonNullable<TasteSkillSpec['thingDefinitions']>[number]); else for (const problem of parsed.error.issues) issue(issues, 'error', 'thing-definition', `thingDefinitions[${index}].${problem.path.join('.')}: ${problem.message}.`, 'thingDefinitions'); });
+  }
+  const gridRaw = embeddedPatch.grid ?? data.grid;
+  let grid: TasteSkillSpec['grid'];
+  if (gridRaw !== undefined) { const parsedGrid = gridSchema.safeParse(gridRaw); if (parsedGrid.success) grid = parsedGrid.data as TasteSkillSpec['grid']; else for (const entry of parsedGrid.error.issues) issue(issues, 'error', 'grid-schema', `grid.${entry.path.join('.') || '(root)'}: ${entry.message}.`, 'grid'); }
   const authored = decodeRecipes([...(external.components ?? []), ...(pkg.components ?? []), ...embedded.components], issues, 'authored JSON');
   const byId = new Map<string, SkillComponentRecipe>();
   for (const recipe of authored) if (!byId.has(recipe.id)) byId.set(recipe.id, recipe);
   const cheat = cheatSheet(markdown);
   const components: SkillComponentRecipe[] = [...byId.values()];
   const preliminary: TasteSkillSpec = {
-    ...data, id, skillId: text(data.skillId) ?? id, ...(text(data.skillVersion) || typeof data.skillVersion === 'number' ? { skillVersion: typeof data.skillVersion === 'number' ? data.skillVersion === 2 ? '2.0' : String(data.skillVersion) : data.skillVersion as string } : {}), name, tagline, dimensionProfile: profile as DimensionProfile, category, autoinvoke,
+    ...skillData, id, skillId: text(data.skillId) ?? id, ...(text(data.skillVersion) || typeof data.skillVersion === 'number' ? { skillVersion: typeof data.skillVersion === 'number' ? data.skillVersion === 2 ? '2.0' : String(data.skillVersion) : data.skillVersion as string } : {}), name, tagline, dimensionProfile: profile as DimensionProfile, category, autoinvoke,
     keywords: strings(data.keywords) ?? [slug(name), 'imported', 'custom'], fontPairing: fonts as TasteSkillSpec['fontPairing'],
     motionSignature: { entrance, easing: resolveEasing(rawMotion.easing, issues), transitionOut, staggerSec, ...Object.fromEntries(Object.entries(rawMotion).filter(([key]) => !['entrance', 'easing', 'transitionOut', 'staggerSec'].includes(key))) },
     motionDna: motionDna as TasteSkillSpec['motionDna'], tasteDials: tasteDials as TasteSkillSpec['tasteDials'], palette, variableModes,
     backgroundPreset: text(data.backgroundPreset) ?? text(patch.background && record(patch.background).preset) ?? (profile === '2d' ? 'swissHairlineGrid' : 'flutedGlassRefraction'),
     stageMood: text(data.stageMood) ?? text(patch.background && record(patch.background).stageMood) ?? 'obsidianInk',
     antiSlopBans: bans.length ? bans : defaultBans, components,
-    ...(Object.keys(patch).length ? { docPatch: patch } : {}), ...(beatDefaults ? { beatDefaults } : {}), ...(chrome ? { chrome } : {}), ...(globalLayers ? { globalLayers } : {}),
+    ...(Object.keys(patch).length ? { docPatch: patch } : {}), ...(beatDefaults ? { beatDefaults } : {}), ...(chrome ? { chrome } : {}), ...(globalLayers ? { globalLayers } : {}), ...(definitions.length ? { thingDefinitions: definitions } : {}),
     ...(Object.keys(rawRules).length ? { rules: rawRules as TasteSkillSpec['rules'] } : {}),
-    ...Object.fromEntries(['grid', 'plates', 'copyRules', 'goldenExemplar', 'variationKnobs'].filter((key) => embeddedPatch[key] !== undefined || data[key] !== undefined).map((key) => [key, embeddedPatch[key] ?? data[key]])),
+    ...(grid ? { grid } : {}), ...Object.fromEntries(['plates', 'copyRules', 'goldenExemplar', 'variationKnobs'].filter((key) => embeddedPatch[key] !== undefined || data[key] !== undefined).map((key) => [key, embeddedPatch[key] ?? data[key]])),
     skillMarkdown: markdown, source: ['builtin', 'imported-md', 'imported-openui', 'extracted', 'customized'].includes(String(data.source)) ? data.source as TasteSkillSpec['source'] : 'imported-md', starred: typeof data.starred === 'boolean' ? data.starred : true,
   };
   const authoredIds = new Set(components.map((c) => c.id));
@@ -540,7 +665,9 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
       issue(issues, 'warning', 'component-fallback', `Fallback: synthesized standard component "${fallbackId}" because no component JSON or Component Cheat-Sheet entries were present.`, fallbackId);
     }
   }
-  if (profile !== '2d' && !components.some((c) => c.layers.some((l) => l.kind === 'model3d' && (['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D'].includes(l.assembly3d ?? '') || l.thingInstance?.thingId)))) {
+  const resolvedThing = (id: string) => definitions.some((entry) => record(entry).id === id);
+  for (const recipe of components) for (const layer of recipe.layers) if (layer.kind === 'model3d' && !layer.assembly3d && layer.thingInstance?.thingId && !resolvedThing(layer.thingInstance.thingId)) issue(issues, 'warning', 'thing-dependency', `Component ${recipe.id} references Thing ${layer.thingInstance.thingId}; a matching definition must exist in the destination project.`, recipe.id);
+  if (profile !== '2d' && !components.some((c) => c.layers.some((l) => l.kind === 'model3d' && (['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D'].includes(l.assembly3d ?? '') || l.thingInstance?.thingId && resolvedThing(l.thingInstance.thingId))))) {
     const propId = `${id}-3d-prop`;
     const unique = uniqueId(propId, known, issues, 'component');
     components.push(synthesize({ id: unique, name: '3D Prop', category: '3d', description: 'Bounded procedural 3D prop for the hybrid dimension profile.', slots: [] }, preliminary, issues, radius)); fallbackCount++;
@@ -571,12 +698,13 @@ export function importSkillJson(primary: unknown, componentsJson?: unknown, mark
 export function exportSkillPackage(skill: TasteSkillSpec): { skillJson: Record<string, unknown>; componentsJson: Record<string, unknown> } {
   const { diagnostics: _diagnostics, ...rest } = skill;
   const skillJson = { ...rest, skillId: skill.skillId ?? skill.id };
-  const componentsJson = { skillId: skill.skillId ?? skill.id, ...(skill.skillVersion ? { skillVersion: skill.skillVersion } : {}), name: skill.name, dimensionProfile: skill.dimensionProfile, palette: skill.palette, variableModes: skill.variableModes, fontPairing: skill.fontPairing, motionSignature: skill.motionSignature, motionDna: skill.motionDna, components: skill.components, ...(skill.docPatch ? { docPatch: skill.docPatch } : {}), ...(skill.beatDefaults ? { beatDefaults: skill.beatDefaults } : {}), ...(skill.chrome ? { chrome: skill.chrome } : {}), ...(skill.globalLayers ? { globalLayers: skill.globalLayers } : {}), ...(skill.grid ? { grid: skill.grid } : {}), ...(skill.plates ? { plates: skill.plates } : {}), ...(skill.rules ? { rules: skill.rules } : {}) };
+  const componentsJson = { id: skill.id, skillId: skill.skillId ?? skill.id, ...(skill.skillVersion ? { skillVersion: skill.skillVersion } : {}), name: skill.name, dimensionProfile: skill.dimensionProfile, palette: skill.palette, variableModes: skill.variableModes, fontPairing: skill.fontPairing, motionSignature: skill.motionSignature, motionDna: skill.motionDna, components: skill.components, ...(skill.docPatch ? { docPatch: skill.docPatch } : {}), ...(skill.beatDefaults ? { beatDefaults: skill.beatDefaults } : {}), ...(skill.chrome ? { chrome: skill.chrome } : {}), ...(skill.globalLayers ? { globalLayers: skill.globalLayers } : {}), ...(skill.thingDefinitions ? { thingDefinitions: skill.thingDefinitions } : {}), ...(skill.grid ? { grid: skill.grid } : {}), ...(skill.plates ? { plates: skill.plates } : {}), ...(skill.rules ? { rules: skill.rules } : {}) };
   return { skillJson, componentsJson };
 }
 
 export function isSkillPackageJson(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0 && value.every((v) => record(v).id && record(v).category && Array.isArray(record(v).layers));
   const data = record(value);
+  if (data.openuiTheme && !data.skillVersion && !data.skillId && !data.motionSignature && !data.docPatch && !data.beatDefaults && !data.chrome && !data.dimensionProfile && !data.palette && !data.variableModes) return false;
   return Boolean(data.skillVersion || data.skillId || data.motionSignature || data.docPatch || data.beatDefaults || data.chrome || (data.id && (Array.isArray(data.components) || data.name || data.dimensionProfile || data.palette || data.variableModes)));
 }

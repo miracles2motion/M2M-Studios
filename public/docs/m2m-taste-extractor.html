@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Taste Extractor (Reference → Reusable Skill) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Taste Extractor (Reference → Reusable Skill) — part of the M2M Studio guide for AI assistants (Guide v0.11.14). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.11.14" />
+<meta name="description" content="M2M Studio — Taste Extractor (Reference → Reusable Skill) — part of the M2M Studio guide for AI assistants (Guide v0.11.15). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.11.15" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-taste-extractor.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Taste Extractor (Reference → Reusable Skill)</h1>
-<p><strong>M2M AI Guide v0.11.14</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-taste-extractor.txt">/docs/m2m-taste-extractor.txt</a></p>
+<p><strong>M2M AI Guide v0.11.15</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-taste-extractor.txt">/docs/m2m-taste-extractor.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Taste Extractor (Reference → Reusable Skill)
 
-&gt; **Guide version: v0.11.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.11.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 Use this workflow to reverse-engineer **any reference video, storyboard, design system, or existing `.project.json`** into a standardized M2M Taste Skill (`SKILL.md` + `components.json`) that any AI assistant can reuse deterministically.
 
@@ -102,7 +102,7 @@ Follow the frontmatter with:
 - **Component Cheat-Sheet** (6–8 compact one-line entries listing `id` + role + slots)
 - **AI Component Extensibility Rule** (allowing direct `componentRef` stamping AND inventing new skill-matched components with optional `newSkillComponent` JSON)
 
-Marketplace accepts `SKILL.md` alone, `skill.json` plus `components.json`, or a Markdown file with labeled `json skill-components` and `json skill-doc-patch` fences. Authored recipe IDs and nested layer data win over Cheat-Sheet synthesis; missing IDs are synthesized and explicitly reported. Import diagnostics show parsed tokens, authored/synthesized counts, WCAG ratios in both modes, and collisions. Re-importing an existing ID offers **Save copy** (`id-2`, `id-3`, …) or **Update existing**; it never overwrites silently. Export provides Markdown plus both package JSON files and preserves `skillId` when distinct from `id`.
+Marketplace accepts `SKILL.md` alone, `skill.json` plus `components.json`, or a Markdown file with labeled `json skill-components` and `json skill-doc-patch` fences. Authored recipe IDs and nested layer data win over Cheat-Sheet synthesis. Every authored recipe must include an ID; only Cheat-Sheet entries whose IDs have no authored recipe are synthesized and explicitly reported. Import diagnostics show parsed tokens, authored/synthesized counts, WCAG ratios in both modes, and collisions. Re-importing an existing ID offers **Save copy** (`id-2`, `id-3`, …) or **Update existing**; it never overwrites silently. Export provides Markdown plus both package JSON files and preserves `skillId` when distinct from `id`. Compiler errors stay visible and require an explicit save choice; companion IDs and versions must match. OpenUI imports stay on the OpenUI compiler and may use a compact, lossless recipe block in their lean Markdown.
 
 ---
 
@@ -112,6 +112,7 @@ Save to `public/docs/skills/&lt;skill-id&gt;/components.json` as a JSON array of
 - Author every child layer's `x` and `y` as **local offsets relative to `(0, 0)`** (the stamp anchor). When hydrated at `(targetX, targetY)`, M2M adds `(targetX, targetY)` to each child's local `(x, y)` and assigns a shared `groupId`.
 - Keep `z` ordered cleanly (`1` for backgrounds/frames, `2` for accents/rules, `3` for primary text/metrics).
 - Declare `slots` (e.g., `[&quot;text&quot;]`, `[&quot;headline&quot;, &quot;caption&quot;]`) so `componentRef` overrides map predictably. Every declared slot must have a matching `{{slot}}` token in the recipe; undeclared tokens are also reported. `{{palette.accent}}` and other semantic palette tokens are distinct from editable slots; `{{beat.index}}`, `{{beat.total}}` and `{{beat.sectionLabel}}` are reserved chrome tokens.
+- Chart `values` slots accept comma-separated finite numbers or a JSON numeric array; color slots default to the selected palette accent.
 - Cover core archetypes: `surface`, `card`, `callout`, `control`, `text`, `hud` (and `3d` for `2d+3d` skills). A hybrid/3D recipe must contain a real `model3d` assembly or a `thingInstance.thingId` matching a document definition.
 
 ```json
@@ -147,7 +148,7 @@ Save to `public/docs/skills/&lt;skill-id&gt;/components.json` as a JSON array of
         &quot;kind&quot;: &quot;text&quot;,
         &quot;name&quot;: &quot;Badge label&quot;,
         &quot;layerRole&quot;: &quot;component&quot;,
-        &quot;text&quot;: &quot;ISSUE 01&quot;,
+        &quot;text&quot;: &quot;{{text}}&quot;,
         &quot;textRole&quot;: &quot;monoLabel&quot;,
         &quot;align&quot;: &quot;center&quot;,
         &quot;fontSizeMu&quot;: 2.2,

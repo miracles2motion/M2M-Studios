@@ -14,6 +14,7 @@ import {
   saveSkillToLibrary,
   toggleStarSkill,
   isSkillPackageJson,
+  skillRevisionKey,
 } from './tasteSkillsRegistry';
 import { compileTasteSkillImport } from './skillImport';
 
@@ -32,6 +33,8 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
   const [importNotice, setImportNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [importDiagnostics, setImportDiagnostics] = useState<SkillImportDiagnostics | null>(null);
   const [pendingImport, setPendingImport] = useState<TasteSkillSpec | null>(null);
+  const [pendingTargetRevision, setPendingTargetRevision] = useState<string | undefined>();
+  const importRequest = useRef(0);
 
   const allSkills = useMemo(() => listAllSkills(), [revision]);
   const librarySkills = useMemo(() => listLibrarySkills(), [revision]);
@@ -63,7 +66,9 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
   };
 
   const finishImport = (compiled: TasteSkillSpec, collision?: 'copy' | 'update') => {
-    const saved = saveSkillToLibrary(compiled, collision ? { collision } : undefined);
+    let saved: TasteSkillSpec;
+    try { saved = saveSkillToLibrary(compiled, collision === 'update' ? { collision, expectedRevision: pendingTargetRevision } : collision ? { collision } : undefined); }
+    catch (error) { setImportNotice({ kind: 'error', text: error instanceof Error ? error.message : 'The target Skill changed; re-import and choose again.' }); return; }
     refresh();
     setSubTab('library');
     setPendingImport(null);
@@ -76,27 +81,38 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
     if (files.length === 0) return;
+    const request = ++importRequest.current;
     try {
       setImportNotice(null); setImportDiagnostics(null); setPendingImport(null);
       const read = await Promise.all(files.map(async (file) => ({ file, text: await file.text() })));
+      if (request !== importRequest.current) return;
       const md = read.find(({ file }) => /\.(md|markdown|txt)$/i.test(file.name));
       const json = read.filter(({ file }) => /\.json$/i.test(file.name)).map(({ file, text }) => ({ file, data: JSON.parse(text) as unknown }));
-      const isKit = (entry: typeof json[number]) => /components\.json$/i.test(entry.file.name) || Array.isArray(entry.data);
+      const isOpenUi = (entry: typeof json[number]) => Boolean(entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data) && (entry.data as Record<string, unknown>).openuiTheme);
+      const isKit = (entry: typeof json[number]) => Array.isArray(entry.data) || /components\.json$/i.test(entry.file.name) && !isOpenUi(entry);
       const kit = json.find(isKit);
       const full = json.find((entry) => entry !== kit && isSkillPackageJson(entry.data));
+      const openUiEntry = json.find(isOpenUi);
       let compiled: TasteSkillSpec;
       if (md) compiled = compileTasteSkillImport({ markdown: md.text, filename: md.file.name, packageJson: full?.data, componentsJson: kit?.data }).skill;
+      else if (openUiEntry) { const openui = compileOpenUiDesignSystem(openUiEntry.data, json.find((entry) => entry !== openUiEntry)?.data); compiled = { ...openui, diagnostics: compileTasteSkillImport({ packageJson: openui }).diagnostics }; }
       else if (full || kit) compiled = compileTasteSkillImport({ packageJson: full?.data ?? kit?.data, componentsJson: kit && kit !== full ? kit.data : undefined, filename: (full ?? kit)!.file.name }).skill;
       else if (json.length) {
         const openui = compileOpenUiDesignSystem(json[0].data, json[1]?.data);
         compiled = { ...openui, diagnostics: compileTasteSkillImport({ packageJson: openui }).diagnostics };
       } else compiled = compileTasteSkillImport({ markdown: read[0].text, filename: read[0].file.name }).skill;
       setImportDiagnostics(compiled.diagnostics ?? null);
-      if (getSkillById(compiled.id)) {
+      if (compiled.diagnostics?.errors.length) {
+        setPendingTargetRevision(skillRevisionKey(getSkillById(compiled.id)));
+        setPendingImport(compiled);
+        setImportNotice({ kind: 'error', text: 'Import contains errors. Review the diagnostics; explicitly save it only if you want to keep the incomplete result.' });
+      } else if (getSkillById(compiled.id)) {
+        setPendingTargetRevision(skillRevisionKey(getSkillById(compiled.id)));
         setPendingImport(compiled);
         setImportNotice({ kind: 'ok', text: `ID collision: "${compiled.id}" already exists. Update it explicitly or save a copy as "${availableSkillId(compiled.id)}".` });
       } else finishImport(compiled);
     } catch (err) {
+      if (request !== importRequest.current) return;
       setImportNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to import Skill or OpenUI JSON.' });
     }
   };
@@ -288,8 +304,10 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
       {pendingImport && (
         <div className="m2m-card" style={{ padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <strong>Choose how to save “{pendingImport.name}”</strong>
-          <button type="button" className="m2m-btn" onClick={() => finishImport(pendingImport, 'copy')}>Save copy as {availableSkillId(pendingImport.id)}</button>
-          <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => finishImport(pendingImport, 'update')}>Update existing {pendingImport.id}</button>
+          {getSkillById(pendingImport.id) ? <>
+            <button type="button" className="m2m-btn" onClick={() => finishImport(pendingImport, 'copy')}>Save copy as {availableSkillId(pendingImport.id)}</button>
+            <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => finishImport(pendingImport, 'update')}>Update existing {pendingImport.id}</button>
+          </> : <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => finishImport(pendingImport)}>Save incomplete result</button>}
         </div>
       )}
 

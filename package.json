@@ -1,7 +1,7 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.11.14",
+  "version": "0.11.15",
   "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
   "type": "module",
   "engines": {
@@ -44,6 +44,7 @@
     "@openuidev/lang-core": "^1.2.0",
     "@openuidev/react-lang": "^1.2.0",
     "@sparkjsdev/spark": "2.1.0",
+    "fflate": "^0.8.4",
     "gifenc": "^1.0.3",
     "idb": "^8.0.2",
     "imagetracerjs": "^1.2.6",
