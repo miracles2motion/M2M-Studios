@@ -134,6 +134,13 @@ function skillProseSections(markdown: string | undefined, match: RegExp): string
   return sections;
 }
 
+function boundedSkillProse(value: string, limit: number): string {
+  if (value.length <= limit) return value;
+  const cut = value.slice(0, limit);
+  const newline = cut.lastIndexOf('\n');
+  return `${(newline > limit * 0.65 ? cut.slice(0, newline) : cut).trimEnd()}…`;
+}
+
 function compactSkillGridPlates(spec: Omit<TasteSkillSpec, 'skillMarkdown'>, includeSlots = true): string[] {
   const out: string[] = [];
   if (spec.grid) {
@@ -167,16 +174,17 @@ export function renderSkillMarkdown(
   }, { lineWidth: -1, noRefs: true, sortKeys: false }).trimEnd();
   if (options?.lean) {
     const originalSheet = skillProseSections(spec.skillMarkdown, /^Component Cheat-Sheet\b/i)[0];
-    const ids = new Set([...((originalSheet ?? '').matchAll(/^[ \t]*-\s+`?([\w.-]+)`?\s*\(/gm))].map((entry) => entry[1]));
+    const sheetProse = originalSheet ? boundedSkillProse(originalSheet, 2000) : undefined;
+    const ids = new Set([...((sheetProse ?? '').matchAll(/^[ \t]*-\s+`?([\w.-]+)`?\s*\(/gm))].map((entry) => entry[1]));
     const missing = componentLines.filter((_, index) => !ids.has(spec.components[index].id));
-    const sheet = options.inline && spec.source === 'builtin' ? [] : originalSheet ? [originalSheet, ...missing] : ['## Component Cheat-Sheet', ...componentLines];
-    const blueprint = options.inline && spec.source === 'builtin' ? [] : skillProseSections(spec.skillMarkdown, /beat|storyboard|narrative|sequence|golden exemplar/i).map((section) => section.length > 1600 ? `${section.slice(0, 1600).trimEnd()}…` : section).slice(0, 2);
+    const sheet = options.inline && spec.source === 'builtin' ? [] : sheetProse ? [sheetProse, ...missing] : ['## Component Cheat-Sheet', ...componentLines];
+    const blueprint = options.inline && spec.source === 'builtin' ? [] : skillProseSections(spec.skillMarkdown, /beat|storyboard|narrative|sequence|golden exemplar/i).map((section) => boundedSkillProse(section, 900)).slice(0, 2);
     const beat = spec.beatDefaults;
     const beatSummary = beat && !(options.inline && spec.source === 'builtin') ? `Beat defaults: ${[beat.childEntrance ? `entrance=${beat.childEntrance}` : '', beat.transitionOut ? `transition=${beat.transitionOut}` : '', beat.staggerStepSec !== undefined ? `stagger=${beat.staggerStepSec}s` : '', beat.camera ? `camera=${Object.entries(beat.camera).map(([key, value]) => `${key}:${value}`).join(',')}` : ''].filter(Boolean).join('; ')}.` : '';
     const identity = options.inline ? [] : ['---', frontmatter, '---', '', `# Taste Skill: ${spec.name}`, `Profile: ${spec.dimensionProfile} | BG: ${spec.backgroundPreset} | StageMood: ${spec.stageMood}`, ''];
     const inlinePalette = options.inline ? [`Palette: ${modeSummary}. Fonts: "${spec.fontPairing.display}" / "${spec.fontPairing.body}"${spec.fontPairing.mono ? ` / "${spec.fontPairing.mono}"` : ''}.`, ''] : [];
     const audio = spec.docPatch?.audio && typeof spec.docPatch.audio === 'object' ? `Audio defaults: ${Object.entries(spec.docPatch.audio).filter(([key]) => ['soundPack', 'musicBed', 'bpm', 'musicEnabled', 'voiceoverEnabled'].includes(key)).map(([key, value]) => `${key}=${String(value)}`).join(', ')}.` : '';
-    const bans = options.inline && spec.source === 'builtin' ? spec.antiSlopBans.slice(0, 2) : spec.antiSlopBans;
+    const bans = (options.inline && spec.source === 'builtin' ? spec.antiSlopBans.slice(0, 2) : spec.antiSlopBans).map((ban) => boundedSkillProse(ban, 240));
     const golden = !(options.inline && spec.source === 'builtin') ? spec.goldenExemplar?.slopSummary?.slice(0, 500) : undefined;
     return [...identity, ...inlinePalette, '## Anti-Slop Bans', ...bans.map((ban) => `- BAN: ${ban}`), '', ...sheet, '', ...compactSkillGridPlates(spec, !(options.inline && spec.source === 'builtin')), ...(audio ? [audio] : []), ...(blueprint.length ? ['', ...blueprint] : beatSummary || golden ? ['', '## Beat Blueprint', ...(beatSummary ? [beatSummary] : []), ...(golden ? [golden] : [])] : []), '', AI_COMPONENT_EXTENSIBILITY_RULE].join('\n');
   }
@@ -4262,6 +4270,21 @@ export function buildSkillPromptPack(
     '',
     renderSkillMarkdown(skill, { lean: true }),
   ].join('\n');
+}
+
+/** The accordion and copy action share the exact same lean payload; the full count is the displayed Markdown. */
+export function skillMarkdownTokenCounts(skill: TasteSkillSpec): { lean: number; full: number; hasImplementation: boolean } {
+  const markdown = skill.skillMarkdown?.trim() ? skill.skillMarkdown : fullSkillMarkdown(skill);
+  const hasImplementation = hasSkillImplementationFence(markdown, 'skill-components') || hasSkillImplementationFence(markdown, 'skill-doc-patch');
+  return {
+    lean: Math.round(buildSkillPromptPack(skill).length / 4),
+    full: Math.round((hasImplementation ? fullSkillMarkdown(skill) : markdown).length / 4),
+    hasImplementation,
+  };
+}
+
+export function formatSkillTokenCount(tokens: number): string {
+  return tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : String(tokens);
 }
 
 const GRID_ANCHOR_OPTIONS: ReadonlyArray<'left' | 'right'> = ['left', 'right'];
