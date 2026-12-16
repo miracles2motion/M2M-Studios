@@ -17,9 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
-import type { StageLayer } from '../types/motionDoc';
 import type { SkillComponentRecipe, TasteSkillSpec } from './tasteSkillTypes';
 import { SkillArtworkPreview } from './SkillArtworkPreview';
+import { synthesizeSkillComponent } from './skillImport';
 import { ensureReadableTextAccent, pickReadableInk } from './wcagContrast';
 import {
   appendComponentToLibrarySkill,
@@ -28,6 +28,7 @@ import {
   isSkillInLibrary,
   resetLibrarySkillToDefault,
   toggleStarSkill,
+  exportSkillPackage,
 } from './tasteSkillsRegistry';
 
 export interface SkillDetailSheetProps {
@@ -53,151 +54,33 @@ function triggerTextDownload(filename: string, content: string, mime = 'text/pla
 function synthesizeComponentRecipe(
   prompt: string,
   skill: TasteSkillSpec,
-  mode: 'light' | 'dark'
+  mode: 'light' | 'dark',
+  overrides: Partial<Pick<SkillComponentRecipe, 'name' | 'description' | 'category' | 'slots'>> = {},
+  existingId?: string,
 ): SkillComponentRecipe {
   const cleanPrompt = prompt.trim();
   const lower = cleanPrompt.toLowerCase();
-  const modePalette = skill.variableModes ? skill.variableModes[mode] : skill.palette;
-  const baseRadius = skill.components[0]?.previewRadiusPx ?? 10;
-
-  let category: SkillComponentRecipe['category'] = 'card';
-  let slots = ['title', 'body'];
-  let accentFill = false;
-  let layers: Array<Partial<StageLayer>> = [];
-
-  if (/\b(toast|alert|notification|callout|banner)\b/.test(lower)) {
-    category = 'callout';
-    slots = ['title', 'message', 'status'];
-    layers = [
-      {
-        kind: 'widget',
-        name: cleanPrompt.slice(0, 42),
-        widgetKind: 'NotificationToast',
-        widthPct: 68,
-        entrance: 'popSpring',
-      },
-    ];
-  } else if (/\b(button|cta|pill|badge|chip|tag)\b/.test(lower)) {
-    category = 'control';
-    slots = ['label'];
-    accentFill = true;
-    layers = [
-      {
-        kind: 'shape',
-        name: cleanPrompt.slice(0, 42),
-        shapeKind: 'pillLine',
-        widthPct: 38,
-        fillMode: 'solid',
-        colorTone: 'accent',
-        entrance: 'popSpring',
-      },
-    ];
-  } else if (/\b(stat|metric|kpi|counter|price|pricing)\b/.test(lower)) {
-    category = /\b(pricing|card)\b/.test(lower) ? 'card' : 'hud';
-    slots = ['value', 'label', 'cta'];
-    layers = [
-      {
-        kind: 'shape',
-        name: `${cleanPrompt.slice(0, 32)} Frame`,
-        shapeKind: 'frameBox',
-        widthPct: 64,
-        fillMode: 'glass',
-        colorTone: 'accent',
-        entrance: 'slideUp',
-      },
-      {
-        kind: 'metric',
-        name: `${cleanPrompt.slice(0, 32)} Metric`,
-        metricValue: '$49/mo',
-        metricLabel: 'Pro tier highlight',
-        fontSizeMu: 9.5,
-        widthPct: 54,
-        align: 'left',
-        entrance: 'scaleSnapLock',
-      },
-    ];
-  } else if (/\b(3d|cube|orb|hardware|shader|glass)\b/.test(lower)) {
-    category = '3d';
-    slots = ['color', 'angle'];
-    layers = [
-      {
-        kind: 'model3d',
-        name: cleanPrompt.slice(0, 42),
-        assembly3d: 'Primitive3D',
-        primitiveShape: 'roundedCube',
-        material3d: 'fresnelGlass',
-        primitiveColor: modePalette.accent,
-        widthPct: 38,
-        entrance: 'popSpring',
-      },
-    ];
-  } else if (/\b(title|headline|quote|heading)\b/.test(lower)) {
-    category = 'text';
-    slots = ['headline', 'subhead'];
-    layers = [
-      {
-        kind: 'text',
-        name: cleanPrompt.slice(0, 42),
-        text: cleanPrompt.slice(0, 48),
-        textRole: 'hero',
-        fontSizeMu: 6.0,
-        fontWeight: 800,
-        widthPct: 78,
-        align: 'left',
-        entrance: 'wordBlurRise',
-      },
-    ];
-  } else {
-    category = 'card';
-    slots = ['title', 'body', 'badge'];
-    layers = [
-      {
-        kind: 'shape',
-        name: `${cleanPrompt.slice(0, 32)} Surface`,
-        shapeKind: 'frameBox',
-        widthPct: 68,
-        fillMode: 'glass',
-        colorTone: 'accent',
-        entrance: 'slideUp',
-      },
-      {
-        kind: 'text',
-        name: `${cleanPrompt.slice(0, 32)} Copy`,
-        text: cleanPrompt.slice(0, 48),
-        textRole: 'title',
-        fontSizeMu: 4.0,
-        fontWeight: 700,
-        widthPct: 58,
-        align: 'left',
-        entrance: 'slideUp',
-      },
-    ];
-  }
-
   const normalizedName = cleanPrompt
     .replace(/^(add|create|make|build|generate)\s+(a|an|the)?\s*/i, '')
-    .trim()
-    .replace(/\b\w/g, (ch) => ch.toUpperCase()) || 'Custom Component';
-
-  const slug =
-    normalizedName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'custom-component';
-
-  return {
-    id: `${skill.id}-${slug}-${Date.now().toString(36).slice(-4)}`,
-    name: normalizedName.slice(0, 48),
-    category,
-    description: `Token-matched ${category} synthesized for ${skill.name} (${skill.fontPairing.display}, ${skill.motionDna.staggerCadenceMs}ms cadence).`,
-    previewBg: accentFill ? modePalette.accent : modePalette.card,
-    previewAccent: accentFill ? modePalette.surface : modePalette.accent,
-    previewInk: accentFill ? modePalette.surface : modePalette.ink,
-    previewBorder: modePalette.border ?? skill.palette.border,
-    previewRadiusPx: category === 'control' ? 999 : baseRadius,
-    slots,
-    layers,
-  };
+    .trim().replace(/\b\w/g, (ch) => ch.toUpperCase()) || 'Custom Component';
+  const slug = normalizedName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'custom-component';
+  const id = existingId ?? `${skill.id}-${slug}-${Date.now().toString(36).slice(-4)}`;
+  let category: SkillComponentRecipe['category'] = 'card';
+  let slots = ['title', 'body', 'badge'];
+  if (/\b(toast|alert|notification|callout|banner)\b/.test(lower)) { category = 'callout'; slots = ['title', 'message', 'status']; }
+  else if (/\b(button|cta|pill|badge|chip|tag)\b/.test(lower)) { category = 'control'; slots = ['label']; }
+  else if (/\b(stat|metric|kpi|counter|price|pricing)\b/.test(lower)) { category = /\b(pricing|card)\b/.test(lower) ? 'card' : 'hud'; slots = category === 'card' ? ['title', 'value', 'label', 'cta'] : ['value', 'label']; }
+  else if (/\b(3d|cube|orb|hardware|shader|glass)\b/.test(lower)) { category = '3d'; slots = ['color']; }
+  else if (/\b(title|headline|quote|heading)\b/.test(lower)) { category = 'text'; slots = ['headline', 'subhead']; }
+  else if (/\b(chart|graph|plot|series|surface)\b/.test(lower)) { category = 'surface'; slots = ['title', 'itemA', 'itemB', 'itemC']; }
+  const name = overrides.name?.trim() || normalizedName.slice(0, 48);
+  const resolvedCategory = overrides.category ?? category;
+  const description = overrides.description?.trim() || `Token-matched ${resolvedCategory} synthesized for ${skill.name} (${skill.fontPairing.display}, ${skill.motionDna.staggerCadenceMs}ms cadence).`;
+  const categorySlots: Record<string, string[]> = { card: ['title', 'body', 'badge'], callout: ['title', 'message', 'status'], control: ['label'], hud: ['value', 'label'], '3d': ['color'], text: ['headline', 'subhead'], surface: ['title', 'itemA', 'itemB', 'itemC'] };
+  const resolvedSlots = overrides.slots ? [...new Set(overrides.slots.map((slot) => String(slot).trim()).filter(Boolean))].slice(0, 8) : resolvedCategory === category ? slots : categorySlots[resolvedCategory] ?? slots;
+  const modePalette = skill.variableModes?.[mode];
+  const localSkill = modePalette ? { ...skill, palette: { ...skill.palette, ...modePalette } } : skill;
+  return synthesizeSkillComponent({ id, name, category: resolvedCategory, description, slots: resolvedSlots }, localSkill, [], skill.components[0]?.previewRadiusPx ?? skill.rules?.maxRadiusPx);
 }
 
 function resolveSkillAnimation(
@@ -300,11 +183,9 @@ export const SkillComponentPreviewCard: React.FC<{
   onClick,
 }) => {
   const [localReplay, setLocalReplay] = useState(0);
-  const isAccentFilled =
-    recipe.category === 'callout' ||
-    (recipe.category === 'control' && /trigger|cta|button|primary|takeaway/i.test(recipe.name));
-  const bg = isAccentFilled ? accent : cardBg;
-  const fg = pickReadableInk(bg, ink, surfaceBg);
+  const isAccentFilled = recipe.previewFillToken ? recipe.previewFillToken === 'accent' : recipe.category === 'callout' || (recipe.category === 'control' && /trigger|cta|button|primary|takeaway/i.test(recipe.name));
+  const bg = recipe.previewFillToken === 'surface' ? surfaceBg : recipe.previewFillToken === 'card' ? cardBg : isAccentFilled ? accent : cardBg;
+  const fg = recipe.previewFillToken ? pickReadableInk(bg, ink, surfaceBg) : recipe.previewInk && recipe.previewInk !== 'none' ? pickReadableInk(bg, recipe.previewInk, ink) : pickReadableInk(bg, ink, surfaceBg);
   const accentColor = accent;
   const readableAccentOnSurface = ensureReadableTextAccent(accentColor, surfaceBg, 4.5);
   const readableAccentOnCard = ensureReadableTextAccent(accentColor, cardBg, 4.5);
@@ -333,7 +214,7 @@ export const SkillComponentPreviewCard: React.FC<{
         const hero = layer.textRole === 'hero';
         const title = layer.textRole === 'title';
         return (
-          <span key={idx} style={{ alignSelf: alignItems, fontFamily: hero || title ? displayFont : monoFont, fontSize: hero ? (compact ? 15 : 19) : title ? (compact ? 11 : 13) : compact ? 8 : 9, fontWeight: layer.fontWeight ?? (hero ? 900 : 700), letterSpacing: hero ? '-0.02em' : '0.08em', textTransform: hero || title ? 'none' : 'uppercase', color: isAccentFilled ? fg : hero ? pickReadableInk(surfaceBg, ink) : readableAccentOnSurface, background: isAccentFilled ? 'transparent' : undefined, borderRadius: box?.radiusPx ? `${Math.min(box.radiusPx, 999)}px` : undefined, padding: box ? '3px 8px' : undefined, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign, lineHeight: 1.15 }}>
+          <span key={idx} style={{ alignSelf: alignItems, fontFamily: hero || title ? displayFont : monoFont, fontSize: hero ? (compact ? 15 : 19) : title ? (compact ? 11 : 13) : compact ? 8 : 9, fontWeight: layer.fontWeight ?? (hero ? 900 : 700), letterSpacing: hero ? '-0.02em' : '0.08em', textTransform: hero || title ? 'none' : 'uppercase', color: recipe.previewFillToken && layer.customColor === recipe.previewInk ? fg : recipe.previewFillToken && layer.customColor ? layer.customColor : isAccentFilled ? fg : hero ? pickReadableInk(surfaceBg, ink) : readableAccentOnSurface, background: isAccentFilled ? 'transparent' : undefined, borderRadius: box?.radiusPx ? `${Math.min(box.radiusPx, 999)}px` : undefined, padding: box ? '3px 8px' : undefined, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign, lineHeight: 1.15 }}>
             {renderInlineMarkup(sample(layer.text, recipe.name), readableAccentOnSurface)}
           </span>
         );
@@ -351,6 +232,32 @@ export const SkillComponentPreviewCard: React.FC<{
         return (
           <span key={idx} style={{ alignSelf: 'stretch', height: compact ? 26 : 34, borderRadius: layer.shapeKind === 'circleOrb' ? '999px' : `${Math.min(radius, 16)}px`, background: outline ? 'transparent' : glass ? cardBg : accentColor, opacity: glass ? 0.65 : 1, border: `2px solid ${outline ? readableAccentOnSurface : brd}`, boxShadow: cardShadow }} />
         );
+      }
+      case 'vector': {
+        const paint = (value: unknown, fallback: string): string => {
+          const color = (c: string): string => {
+            if (!recipe.previewFillToken) return c;
+            if (c === recipe.previewBg) return bg;
+            if (c === recipe.previewInk) return fg;
+            if (c === recipe.previewBorder) return brd;
+            if (c === recipe.previewAccent && c !== recipe.previewInk) return accent;
+            return c;
+          };
+          if (typeof value === 'string' && /^#[\da-f]{3,8}$/i.test(value)) return color(value);
+          if (value && typeof value === 'object') {
+            const p = value as { kind?: string; color?: string };
+            if (p.kind === 'none') return 'transparent';
+            if (p.color && /^#[\da-f]{3,8}$/i.test(p.color)) return color(p.color);
+          }
+          return fallback;
+        };
+        const line = layer.vectorPrimitive === 'line';
+        const round = layer.vectorPrimitive === 'ellipse' || layer.vectorPrimitive === 'circle';
+        const width = Math.max(8, Math.min(100, Number(layer.widthPct) || 68));
+        const stroke = paint(layer.vectorStroke, brd);
+        const fill = paint(layer.vectorFill, line ? stroke : cardBg);
+        if (layer.vectorPathData) return <svg key={idx} viewBox={Array.isArray(layer.vectorViewBox) ? layer.vectorViewBox.join(' ') : '0 0 100 100'} style={{ width: `${width}%`, height: compact ? 28 : 36, alignSelf: alignItems }}><path d={layer.vectorPathData} fill={fill} stroke={stroke} strokeWidth={Number(layer.vectorStrokeWidth) || 1} /></svg>;
+        return <span key={idx} style={{ alignSelf: alignItems, width: `${width}%`, height: line ? Math.max(2, Number(layer.vectorStrokeWidth) || 2) : compact ? 26 : 34, flexShrink: 0, borderRadius: round ? '999px' : `${Math.min(Number(layer.vectorCornerRadius) || radius, 16)}px`, background: line ? stroke : fill, border: line ? 'none' : `1px solid ${stroke}`, boxShadow: line ? undefined : cardShadow }} />;
       }
       case 'widget':
         return (
@@ -510,6 +417,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
         mutedInk: m.mutedInk ?? skill.palette.mutedInk,
         border: m.border ?? skill.palette.border,
         accent: m.accent,
+        secondary: m.secondary ?? skill.palette.secondary,
       };
     }
     return {
@@ -519,6 +427,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
       mutedInk: skill.palette.mutedInk,
       border: skill.palette.border,
       accent: skill.palette.accent,
+      secondary: skill.palette.secondary,
     };
   }, [skill, previewMode]);
 
@@ -553,24 +462,10 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
   };
 
   const handleDownloadBundle = () => {
+    const bundle = exportSkillPackage(skill);
     triggerTextDownload(`${skill.id}.SKILL.md`, skill.skillMarkdown, 'text/markdown;charset=utf-8');
-    triggerTextDownload(
-      `${skill.id}.components.json`,
-      JSON.stringify(
-        {
-          skillId: skill.id,
-          name: skill.name,
-          dimensionProfile: skill.dimensionProfile,
-          palette: skill.palette,
-          variableModes: skill.variableModes,
-          motionDna: skill.motionDna,
-          components: skill.components,
-        },
-        null,
-        2
-      ),
-      'application/json;charset=utf-8'
-    );
+    triggerTextDownload(`${skill.id}.skill.json`, JSON.stringify(bundle.skillJson, null, 2), 'application/json;charset=utf-8');
+    triggerTextDownload(`${skill.id}.components.json`, JSON.stringify(bundle.componentsJson, null, 2), 'application/json;charset=utf-8');
   };
 
   const handleGenerateComponent = async () => {
@@ -613,15 +508,13 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
           const jsonMatch = text.match(/\{[\s\S]*\}/);
           if (jsonMatch) {
             const parsed = JSON.parse(jsonMatch[0]) as Partial<SkillComponentRecipe>;
-            generated = {
-              ...generated,
-              name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : generated.name,
-              description:
-                typeof parsed.description === 'string' && parsed.description.trim()
-                  ? parsed.description.trim()
-                  : generated.description,
-              slots: Array.isArray(parsed.slots) ? parsed.slots.map(String).slice(0, 5) : generated.slots,
-            };
+            const categories = new Set(['surface', 'card', 'callout', 'control', 'text', 'hud', '3d']);
+            generated = synthesizeComponentRecipe(trimmed, skill, previewMode, {
+              ...(typeof parsed.name === 'string' && parsed.name.trim() ? { name: parsed.name.trim() } : {}),
+              ...(typeof parsed.description === 'string' && parsed.description.trim() ? { description: parsed.description.trim() } : {}),
+              ...(typeof parsed.category === 'string' && categories.has(parsed.category) ? { category: parsed.category } : {}),
+              ...(Array.isArray(parsed.slots) ? { slots: parsed.slots } : {}),
+            }, generated.id);
           }
         }
       } catch {
@@ -835,6 +728,16 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
             gap: '18px',
           }}
         >
+          {skill.diagnostics && (
+            <details data-testid="skill-detail-import-diagnostics" className="m2m-card" style={{ padding: '10px 14px' }} open={skill.diagnostics.errors.length > 0 || skill.diagnostics.warnings.length > 0}>
+              <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Import diagnostics · {skill.diagnostics.authoredJson} authored JSON · {skill.diagnostics.synthesizedFromCheatSheet} synthesized</summary>
+              <div style={{ display: 'grid', gap: 6, marginTop: 8, fontSize: 12 }}>
+                {[...skill.diagnostics.errors, ...skill.diagnostics.warnings].map((warning, i) => <div key={i}>{warning}</div>)}
+                {(['light', 'dark'] as const).map((mode) => <div key={mode}>{mode}: ink/surface {skill.diagnostics!.contrast[mode].inkOnSurface.toFixed(2)} · ink/card {skill.diagnostics!.contrast[mode].inkOnCard.toFixed(2)} · mutedInk/card {skill.diagnostics!.contrast[mode].mutedInkOnCard.toFixed(2)} · CTA {skill.diagnostics!.contrast[mode].autoCtaInkOnAccent.toFixed(2)} · accent/surface {skill.diagnostics!.contrast[mode].accentOnSurface.toFixed(2)}</div>)}
+              </div>
+            </details>
+          )}
+
           {/* 1. Live Motion & Palette Preview with Light / Dark Mode Toggle */}
           <section
             style={{

@@ -231,19 +231,19 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
       'dimensionProfile: 2d',
       'tagline: Rain-slick neon with strict grid discipline.',
       'fontPairing:',
-      'display: Space Grotesk',
-      'body: Inter',
-      'mono: JetBrains Mono',
+      '  display: Space Grotesk',
+      '  body: Inter',
+      '  mono: JetBrains Mono',
       'motionSignature:',
-      'entrance: editorialMaskSlide',
-      'easing: easeOutExpo',
-      'transitionOut: baselineMaskWipe',
-      'staggerSec: 0.12',
+      '  entrance: editorialMaskSlide',
+      '  easing: easeOutExpo',
+      '  transitionOut: baselineMaskWipe',
+      '  staggerSec: 0.12',
       'palette:',
-      'surface: "#101014"',
-      'card: "#1A1A22"',
-      'ink: "#F4F4F5"',
-      'accent: "#E11D48"',
+      '  surface: "#101014"',
+      '  card: "#1A1A22"',
+      '  ink: "#F4F4F5"',
+      '  accent: "#E11D48"',
       '---',
       '',
       '# Taste Skill: Tokyo Noir Test',
@@ -261,8 +261,9 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     expect(skill.name).toBe('Tokyo Noir Test');
     expect(skill.tagline).toContain('Rain-slick neon');
     expect(skill.motionSignature.entrance).toBe('editorialMaskSlide');
-    // easeOutExpo is not a real engine easing — it must fall back, not leak.
-    expect(skill.motionSignature.easing).toBe('springGentle');
+    // easeOutExpo is a documented alias; normalize to the canonical engine easing.
+    expect(skill.motionSignature.easing).toBe('easeOut');
+    expect(skill.diagnostics?.warnings.some((w) => w.includes('easeOutExpo → easeOut'))).toBe(true);
     expect(skill.motionSignature.transitionOut).toBe('baselineMaskWipe');
     expect(skill.motionSignature.staggerSec).toBe(0.12);
     expect(skill.palette.surface).toBe('#101014');

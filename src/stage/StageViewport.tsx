@@ -1522,6 +1522,7 @@ export function StageLayerVisual({
         widgetCornerRadius={layer.widgetCornerRadius}
         widgetPadding={layer.widgetPadding}
         widgetBgColor={layer.widgetBgColor}
+        widgetBorderColor={layer.widgetBorderColor}
         widgetBorderOpacity={layer.widgetBorderOpacity}
         widgetAreaFill={layer.widgetAreaFill}
         widgetArcSpanDeg={layer.widgetArcSpanDeg}

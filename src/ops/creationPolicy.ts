@@ -2,9 +2,10 @@ import type { MotionDoc, StageLayer } from '../types/motionDoc';
 
 export const RETIRED_WIDGETS = new Set(['ClayDominoChain', 'ExpressiveClayOrb', 'Text3DMonument']);
 
-export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'>): boolean {
+export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'> & { thingInstance?: { thingId?: string } }, definitions?: unknown): boolean {
+  const validThing = !layer.assembly3d && typeof layer.thingInstance?.thingId === 'string' && Array.isArray(definitions) && definitions.some((def) => def && typeof def === 'object' && (def as { id?: unknown }).id === layer.thingInstance!.thingId);
   return layer.kind === 'model3d'
-    ? !['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D'].includes(layer.assembly3d ?? '')
+    ? !validThing && !['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D'].includes(layer.assembly3d ?? '')
     : layer.kind === 'widget' && RETIRED_WIDGETS.has(layer.widgetKind ?? '');
 }
 
@@ -12,7 +13,7 @@ export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUser
   if (next.beats.length > Math.max(128, base.beats.length)) throw new Error('Create at most 128 beats in a new film.');
   const uploads = new Set(base.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl));
   const preExistingRetired = new Set(
-    base.beats.flatMap((beat) => beat.layers).filter((layer) => isRetiredAsset(layer)).map((layer) => `${layer.id}:${layer.kind}:${layer.assembly3d ?? ''}:${layer.widgetKind ?? ''}`)
+    base.beats.flatMap((beat) => beat.layers).filter((layer) => isRetiredAsset(layer, base.thingDefinitions)).map((layer) => `${layer.id}:${layer.kind}:${layer.assembly3d ?? ''}:${layer.widgetKind ?? ''}`)
   );
   const beats = new Set<string>();
   for (const beat of next.beats) {
@@ -23,7 +24,7 @@ export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUser
       if (ids.has(layer.id)) throw new Error(`Duplicate layer ID: ${layer.id}`);
       ids.add(layer.id);
       const retiredKey = `${layer.id}:${layer.kind}:${layer.assembly3d ?? ''}:${layer.widgetKind ?? ''}`;
-      if (isRetiredAsset(layer) && !(allowUserUploads && preExistingRetired.has(retiredKey))) {
+      if (isRetiredAsset(layer, next.thingDefinitions) && !(allowUserUploads && preExistingRetired.has(retiredKey))) {
         throw new Error('Unsupported foreground 3D assembly. Use an approved procedural primitive, voxel swarm, parametric geometry (Extrude3D, Lathe3D, Tube3D), an existing rig, or a human-uploaded GLB.');
       }
       if (layer.kind === 'model3d' && layer.assembly3d === 'CustomGlb' && (!layer.glbDataUrl || !uploads.has(layer.glbDataUrl) && !(allowUserUploads && layer.glbDataUrl.startsWith('data:')))) throw new Error('A CustomGlb layer must reference a GLB already uploaded by the user. Upload a model in Add before asking the agent to use it.');

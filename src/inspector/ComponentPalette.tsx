@@ -36,12 +36,17 @@ import {
 } from '../marketplace/tasteSkillsRegistry';
 import { useStudioStore } from '../store/studioStore';
 import { readUserGlb } from '../ops/creationPolicy';
+import { hydrateSkillComponentRef } from '../ops/hydrateSkillComponents';
+import { collectSkillSlotTokens } from '../marketplace/skillImport';
+import { relativeLuminance } from '../stage/stageContrast';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
   cardWidgetKindSchema,
   DEFAULT_PRIMITIVE_3D_COLOR,
   DEFAULT_VOXEL_PARTICLE_PALETTE,
+  isDarkStageMood,
+  isSolidBackground,
   primitive3dShapeSchema,
   type Primitive3DShape,
   type CardWidgetKind,
@@ -100,47 +105,25 @@ export const ComponentPalette: React.FC = () => {
   const savableComponentLayers = resolveSelectedGroupLayers();
 
   const stampRecipeLayers = (recipe: SkillComponentRecipe, slotValues: Record<string, string>) => {
-    const fill = (value: unknown): unknown => {
-      if (typeof value === 'string') {
-        return value.replace(/\{\{\s*([a-zA-Z]+)\s*\}\}/g, (whole, slot: string) => slotValues[slot]?.trim() || whole);
-      }
-      if (Array.isArray(value)) return value.map(fill);
-      if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, fill(v)]));
-      }
-      return value;
-    };
-    for (const layerSpec of recipe.layers) {
-      const filled = fill(layerSpec) as Partial<typeof layerSpec>;
-      addLayerToSelectedBeat({
-        ...filled,
-        kind: filled.kind ?? 'text',
-        name: (filled.name as string) || recipe.name,
-      });
+    const occupied = new Set(currentBeat.layers.map((layer) => layer.id));
+    let base = `stamp-${recipe.id}`;
+    let suffix = 2;
+    while ([...occupied].some((id) => id === base || id.startsWith(`${base}__`))) base = `stamp-${recipe.id}-${suffix++}`;
+    const override = currentBeat.backgroundOverride;
+    const solid = override?.enabled && isSolidBackground(override) ? override.customBgColor : undefined;
+    const mode = solid ? (relativeLuminance(solid) < 0.179 ? 'dark' : 'light') : override?.enabled ? (isDarkStageMood(override.stageMood) ? 'dark' : 'light') : activeProject.doc.brandKit.variableModes?.activeMode;
+    const expanded = hydrateSkillComponentRef({ id: base, kind: 'shape', componentRef: recipe.id, x: 50, y: 50, slotValues }, [recipe], { skill: activeSkill, mode, ...(mode && activeProject.doc.brandKit.variableModes?.[mode] ? { palette: activeProject.doc.brandKit.variableModes[mode] } : {}) });
+    if (expanded.length) {
+      mutateDoc('skill_component_stamp', `Stamped ${recipe.name}`, (doc) => ({ ...doc, beats: doc.beats.map((beat) => beat.id === currentBeat.id ? { ...beat, layers: [...beat.layers, ...expanded] } : beat) }));
+      selectLayer(expanded[0].id);
     }
     setInspectorTab('properties');
   };
 
   const handleStampSkillRecipe = (recipe: SkillComponentRecipe) => {
-    // Unresolved {{tokens}} on the stage read as slop (and the preview card
-    // shows styled sample text instead), so ask for slot values first when
-    // the recipe declares any.
-    const tokens = new Set<string>();
-    const scan = (value: unknown) => {
-      if (typeof value === 'string') for (const m of value.matchAll(/\{\{\s*([a-zA-Z]+)\s*\}\}/g)) tokens.add(m[1]);
-      else if (Array.isArray(value)) value.forEach(scan);
-      else if (value && typeof value === 'object') Object.values(value).forEach(scan);
-    };
-    recipe.layers.forEach(scan);
-    if (tokens.size === 0) {
-      stampRecipeLayers(recipe, {});
-      return;
-    }
-    setSlotPrompt({
-      recipe,
-      slots: [...tokens],
-      values: Object.fromEntries([...tokens].map((slot) => [slot, slot.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase())])),
-    });
+    const tokens = new Set<string>([...(recipe.slots ?? []), ...collectSkillSlotTokens(recipe.layers)]);
+    if (tokens.size === 0) { stampRecipeLayers(recipe, {}); return; }
+    setSlotPrompt({ recipe, slots: [...tokens], values: Object.fromEntries([...tokens].map((slot) => [slot, slot.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase())])) });
   };
 
   const confirmSlotPrompt = () => {

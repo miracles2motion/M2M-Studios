@@ -289,6 +289,7 @@ interface MotionWidgetProps {
   widgetCornerRadius?: number;
   widgetPadding?: number;
   widgetBgColor?: string;
+  widgetBorderColor?: string;
   widgetBorderOpacity?: number;
   widgetAreaFill?: boolean;
   widgetArcSpanDeg?: number;
@@ -314,6 +315,7 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   widgetCornerRadius,
   widgetPadding,
   widgetBgColor,
+  widgetBorderColor,
   widgetBorderOpacity,
   widgetAreaFill = true,
   widgetArcSpanDeg = 360,
@@ -355,12 +357,12 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const hMul = clamp(heightScale, 0.1, 2.8) * vDensity;
   const padX = widgetPadding !== undefined ? widgetPadding : mu * 2.8;
   const padY = widgetPadding !== undefined ? widgetPadding * hMul : mu * 2.5 * hMul;
-  const borderColor =
+  const borderColor = widgetBorderColor ?? (
     widgetBorderOpacity !== undefined
       ? palette.isDarkStage
         ? `rgba(255,255,255,${clamp(widgetBorderOpacity, 0, 1).toFixed(2)})`
         : `rgba(15,23,42,${clamp(widgetBorderOpacity, 0, 1).toFixed(2)})`
-      : palette.cardBorder;
+      : palette.cardBorder);
 
   const baseFontPx = Math.max(10.5, mu * (isLandscapeCanvas ? 2.55 : 2.85));
 

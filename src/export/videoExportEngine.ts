@@ -2586,12 +2586,12 @@ function paintWidgetLayerCanvas(
     ctx.restore();
 
     ctx.save();
-    ctx.strokeStyle =
+    ctx.strokeStyle = layer.widgetBorderColor ?? (
       layer.widgetBorderOpacity !== undefined
         ? palette.isDarkStage
           ? `rgba(255,255,255,${clamp(layer.widgetBorderOpacity, 0, 1).toFixed(2)})`
           : `rgba(15,23,42,${clamp(layer.widgetBorderOpacity, 0, 1).toFixed(2)})`
-        : palette.cardBorder;
+        : palette.cardBorder);
     ctx.lineWidth = Math.max(1, mu * 0.14);
     drawRoundedRect(ctx, bx, by, bw, cardH, radius);
     ctx.stroke();

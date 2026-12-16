@@ -61,12 +61,18 @@ export function contrastRatio(hexA: string, hexB: string): number {
  * explicit custom hex stays exact, and local-surface contrast remains an authoring choice. */
 export function resolveTextLayerColor(
   layer: Pick<StageLayer, 'colorTone' | 'customColor'>,
-  palette: Pick<AccessibleStagePalette, 'fgPrimary' | 'fgSecondary' | 'fgAccent'>
+  palette: Pick<AccessibleStagePalette, 'fgPrimary' | 'fgSecondary' | 'fgAccent'> & Partial<AccessibleStagePalette>
 ): string {
   if (layer.colorTone === 'accent') return palette.fgAccent;
   if (layer.colorTone === 'secondary') return palette.fgSecondary;
-  if (layer.colorTone === 'custom' && layer.customColor) return layer.customColor;
+  if (layer.colorTone === 'custom' && layer.customColor) return resolveStageColorToken(layer.customColor, palette) ?? layer.customColor;
   return palette.fgPrimary;
+}
+
+function resolveStageColorToken(value: string, palette: Partial<AccessibleStagePalette>): string | undefined {
+  const token = value.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/)?.slice(1).find(Boolean);
+  const colors: Record<string, string | undefined> = { surface: palette.bgBaseHex, card: palette.cardBg, ink: palette.fgPrimary, mutedInk: palette.fgSecondary, border: palette.cardBorder, accent: palette.fgAccent, secondary: palette.fgAccent2 };
+  return token ? colors[token] : undefined;
 }
 
 /**
@@ -149,6 +155,40 @@ export function resolveBeatEffectiveDoc(doc: MotionDoc, beat?: BeatNode | null):
   };
 }
 
+export function resolveStageMode(doc: MotionDoc, beat?: BeatNode | null): 'light' | 'dark' {
+  const effective = resolveBeatEffectiveDoc(doc, beat);
+  const solid = isSolidBackground(effective.background) ? effective.background.customBgColor : undefined;
+  if (solid) return relativeLuminance(solid) < 0.179 ? 'dark' : 'light';
+  if (beat?.backgroundOverride?.enabled) return isDarkStageMood(beat.backgroundOverride.stageMood) ? 'dark' : 'light';
+  return doc.brandKit.variableModes?.activeMode ?? (isDarkStageMood(effective.background.stageMood) ? 'dark' : 'light');
+}
+
+export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly StageLayer[], fallback: string, doc?: MotionDoc, beat?: BeatNode | null, palette?: object): string {
+  const hex = (value: unknown): string | undefined => typeof value === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(value) ? value : undefined;
+  const semantic = (value: unknown): string | undefined => {
+    if (typeof value !== 'string') return undefined;
+    const token = value.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/)?.slice(1).find(Boolean);
+    if (!token) return undefined;
+    if (palette && token in palette) return hex((palette as Record<string, unknown>)[token]);
+    if (!doc) return undefined;
+    const mode = doc.brandKit.variableModes?.[resolveStageMode(doc, beat)];
+    if (mode && token in mode) return hex((mode as unknown as Record<string, unknown>)[token]);
+    if (token === 'accent') return hex(doc.brandKit.accent);
+    if (token === 'secondary') return hex(doc.brandKit.secondary);
+    return undefined;
+  };
+  const box = hex(layer.boxStyle?.fill) ?? semantic(layer.boxStyle?.fill);
+  if (box) return box;
+  if (layer.groupId) {
+    const backing = siblings.filter((other) => other.id !== layer.id && other.groupId === layer.groupId && other.z <= layer.z && (other.kind === 'vector' || other.kind === 'shape'))
+      .map((other) => ({ other, fill: hex(other.vectorFill?.kind === 'solid' ? other.vectorFill.color : undefined) ?? semantic(other.vectorFill?.kind === 'solid' ? other.vectorFill.color : undefined) ?? hex(other.boxStyle?.fill) ?? semantic(other.boxStyle?.fill) }))
+      .filter((entry) => entry.fill)
+      .sort((a, b) => b.other.widthPct - a.other.widthPct || a.other.z - b.other.z)[0];
+    if (backing?.fill) return backing.fill;
+  }
+  return fallback;
+}
+
 export function resolveAccessibleStagePalette(
   doc: MotionDoc,
   beat?: BeatNode | null
@@ -157,7 +197,9 @@ export function resolveAccessibleStagePalette(
   const { stageMood, counterLightTone } = effectiveDoc.background;
   const { brandKit } = effectiveDoc;
   const solidColor = isSolidBackground(effectiveDoc.background) ? effectiveDoc.background.customBgColor : undefined;
-  const isDarkStage = solidColor ? relativeLuminance(solidColor) < 0.179 : isDarkStageMood(stageMood);
+  const modeName = resolveStageMode(doc, beat);
+  const mode = brandKit.variableModes?.[modeName];
+  const isDarkStage = solidColor ? relativeLuminance(solidColor) < 0.179 : mode ? modeName === 'dark' : isDarkStageMood(stageMood);
 
   let bgBaseHex = brandKit.paperWarm || '#F6F5F0';
   let bgGradient = bgBaseHex;
@@ -231,18 +273,19 @@ export function resolveAccessibleStagePalette(
   }
 
   if (solidColor) { bgBaseHex = solidColor; bgGradient = solidColor; }
+  else if (mode?.surface) { bgBaseHex = mode.surface; bgGradient = mode.surface; }
   else if (isSolidBackground(effectiveDoc.background)) bgGradient = bgBaseHex;
 
-  const rawPrimary = isDarkStage ? brandKit.inkLight || '#F5F6FA' : brandKit.inkDark || '#0B0D14';
-  const rawSecondary = isDarkStage ? '#B4BCD0' : '#3E4352';
+  const rawPrimary = mode?.ink ?? (isDarkStage ? brandKit.inkLight || '#F5F6FA' : brandKit.inkDark || '#0B0D14');
+  const rawSecondary = mode?.mutedInk ?? (isDarkStage ? '#B4BCD0' : '#3E4352');
 
   const fgPrimary = ensureMinContrast(rawPrimary, bgBaseHex, 7.0);
   const fgSecondary = ensureMinContrast(rawSecondary, bgBaseHex, 4.6);
-  const fgAccent = ensureMinContrast(brandKit.accent || '#6A3FD0', bgBaseHex, 4.6);
-  const fgAccent2 = ensureMinContrast(brandKit.secondary || '#2BB8E6', bgBaseHex, 4.5);
+  const fgAccent = ensureMinContrast(mode?.accent ?? brandKit.accent ?? '#6A3FD0', bgBaseHex, 4.6);
+  const fgAccent2 = ensureMinContrast(mode?.secondary ?? brandKit.secondary ?? '#2BB8E6', bgBaseHex, 4.5);
 
-  const cardBg = isDarkStage ? 'rgba(22, 26, 38, 0.84)' : 'rgba(255, 255, 255, 0.90)';
-  const cardBorder = isDarkStage ? 'rgba(255, 255, 255, 0.14)' : 'rgba(11, 13, 20, 0.11)';
+  const cardBg = mode?.card ?? (isDarkStage ? 'rgba(22, 26, 38, 0.84)' : 'rgba(255, 255, 255, 0.90)');
+  const cardBorder = mode?.border ?? (isDarkStage ? 'rgba(255, 255, 255, 0.14)' : 'rgba(11, 13, 20, 0.11)');
   const gridStroke = isDarkStage ? 'rgba(255, 255, 255, 0.08)' : 'rgba(11, 13, 20, 0.075)';
 
   return {

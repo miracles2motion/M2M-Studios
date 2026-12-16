@@ -18,7 +18,7 @@ Every M2M Taste Skill must define **6 parts**:
 1. **Identity & Dimension Profile**
    - \`id\`: kebab-case slug (e.g. \`tokyo-editorial-noir\`)
    - \`name\`: crisp 2–4 word title
-   - \`dimensionProfile\`: \`2d\` (pure lightweight 2D/UI/typography) OR \`2d+3d\` (hybrid 2D + Three.js 3D)
+   - \`dimensionProfile\`: \`2d\` (pure lightweight 2D/UI/typography), \`2d+3d\` (hybrid 2D + Three.js 3D), or \`3d\` (3D-led). Hybrid and 3D Skills must include at least one bounded \`model3d\` component (for example \`Primitive3D\` with \`torusKnot\`, or \`VoxelSwarm3D\`).
    - \`tagline\`: 1 sentence describing the mood and visual grammar
 2. **WCAG AA Color System (Light & Dark Modes)**
    - Define **60-30-10** semantic tokens for BOTH Light and Dark modes:
@@ -45,7 +45,7 @@ Every M2M Taste Skill must define **6 parts**:
      - \`hud\` (Tabular-nums stat / metric readout)
      - \`control\` (Pill badge & primary CTA button)
      - \`surface\` (Progress meter / browser or device frame)
-     - \`3d\` *(only for \`2d+3d\` skills)*: Hero 3D prop / \`Sheet3D\` / glass lens
+     - \`3d\` *(required for \`2d+3d\` and \`3d\` skills)*: bounded procedural hero prop / \`Primitive3D\` / \`VoxelSwarm3D\`; set \`renderPlane: above2d\` when it should sit above 2D typography.
 
 ---
 
@@ -65,7 +65,7 @@ fontPairing:
   mono: JetBrains Mono
 motionSignature:
   entrance: editorialMaskSlide
-  easing: easeOutExpo
+  easing: easeOut
   transitionOut: baselineMaskWipe
   staggerSec: 0.08
 motionDna:
@@ -121,6 +121,36 @@ If a film needs a UI card, HUD, or prop not listed above, synthesize a new compo
 \`\`\`
 
 ---
+
+## Optional Authored Skill v2 JSON (Verbatim Recipes & Document Patch)
+
+Use the following fenced blocks inside the same \`.md\` to preserve exact authored component layers and document settings. The importer reads only these labeled JSON blocks; prose and ordinary JSON fences are not treated as recipes. Authored JSON wins over Cheat-Sheet synthesis; missing IDs are synthesized deterministically and reported in import diagnostics.
+
+\`\`\`json skill-components
+[
+  {
+    "id": "your-skill-hero-title",
+    "name": "Hero Title",
+    "category": "text",
+    "description": "Authored headline lockup.",
+    "slots": ["headline"],
+    "layers": [{"id":"headline","kind":"text","text":"{{headline}}","x":0,"y":0,"z":1,"widthPct":78,"entrance":"editorialMaskSlide","easing":"easeOut"}]
+  }
+]
+\`\`\`
+
+\`\`\`json skill-doc-patch
+{
+  "docPatch": { "renderMode": "2dMinimal", "background": { "stageMood": "warmPaper" } },
+  "beatDefaults": { "childEntrance": "editorialMaskSlide", "transitionOut": "baselineMaskWipe", "staggerStepSec": 0.08 },
+  "chrome": { "globalLayers": [] },
+  "grid": { "columns": 6 },
+  "plates": [],
+  "rules": { "maxRadiusPx": 12 }
+}
+\`\`\`
+
+For \`2d+3d\` or \`3d\`, include a \`3d\` recipe with a real \`model3d\` layer (for example \`assembly3d: "Primitive3D"\`, \`primitiveShape: "torusKnot"\`, \`renderPlane: "above2d"\`). A bounded prop is synthesized with a warning only when no 3D component is authored. Every declared slot must occur as \`{{slot}}\` in the recipe, and every component token must be declared; global tokens such as \`{{beat.index}}\` are reserved for chrome.
 
 ## Tip: Importing an Existing OS / Brand Design System (\`openui-1.0\`)
 

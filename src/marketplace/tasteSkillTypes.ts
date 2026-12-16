@@ -17,6 +17,9 @@ export interface SkillVariableModePalette {
   mutedInk?: string;
   border?: string;
   accent: string;
+  secondary?: string;
+  inkDark?: string;
+  inkLight?: string;
 }
 
 export interface SkillVariableModes {
@@ -25,18 +28,22 @@ export interface SkillVariableModes {
   dark: SkillVariableModePalette;
 }
 
+type DeepPartial<T> = T extends readonly (infer Item)[] ? DeepPartial<Item>[] : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T;
+export type SkillRecipeLayer = DeepPartial<StageLayer>;
+
 export interface SkillComponentRecipe {
   id: string;
   name: string;
-  category: 'surface' | 'card' | 'callout' | 'control' | 'text' | 'hud' | '3d';
+  category: 'surface' | 'card' | 'callout' | 'control' | 'text' | 'hud' | '3d' | (string & {});
   description: string;
   previewBg?: string;
   previewAccent?: string;
   previewInk?: string;
   previewBorder?: string;
   previewRadiusPx?: number;
+  previewFillToken?: 'surface' | 'card' | 'accent';
   slots?: string[];
-  layers: Array<Partial<StageLayer>>;
+  layers: SkillRecipeLayer[];
 }
 
 export interface SkillDocPatch {
@@ -45,6 +52,7 @@ export interface SkillDocPatch {
   typography?: Record<string, unknown>;
   brandKit?: Record<string, unknown>;
   audio?: Record<string, unknown>;
+  [key: string]: unknown;
 }
 
 export interface SkillBeatDefaults {
@@ -56,8 +64,15 @@ export interface SkillBeatDefaults {
     preset?: string;
     move?: string;
     moveAmount?: number;
+    [key: string]: unknown;
   };
+  [key: string]: unknown;
 }
+
+export type SkillChromeLayer = SkillRecipeLayer & { placement?: 'belowBeat' | 'aboveBeat'; beatRange?: [number, number] };
+// Builtins are arrays; authored v2 packages may retain the object envelope.
+// The array-compatible view keeps existing callers typed while `globalLayers` remains available.
+export type SkillChrome = (SkillChromeLayer[] & { globalLayers?: SkillChromeLayer[] }) | { globalLayers: SkillChromeLayer[]; length?: undefined; some?: undefined; [key: string]: unknown };
 
 export interface SkillGridSpec {
   columns: number;
@@ -121,13 +136,42 @@ export interface SkillVariationKnobs {
   heroScale: 'standard' | 'oversized';
 }
 
+export type SkillImportIssue = { severity: 'info' | 'warning' | 'error'; code: string; message: string; path?: string };
+export type SkillContrastPair = 'inkOnSurface' | 'inkOnCard' | 'mutedInkOnCard' | 'autoCtaInkOnAccent' | 'accentOnSurface';
+export interface SkillContrastCheck {
+  mode: 'light' | 'dark';
+  pair: SkillContrastPair;
+  foreground: string;
+  background: string;
+  ratio: number;
+  minimum: number;
+  passes: boolean;
+}
+export interface SkillImportDiagnostics {
+  frontmatterFound: boolean;
+  frontmatter: Record<string, unknown>;
+  parsedTokens: Record<string, unknown>;
+  tokens: Record<string, unknown>;
+  authoredJson: number;
+  synthesizedFromCheatSheet: number;
+  componentCounts: { authoredJson: number; synthesizedFromCheatSheet: number; fallback: number };
+  warnings: string[];
+  notices: string[];
+  errors: string[];
+  issues: SkillImportIssue[];
+  contrast: Record<'light' | 'dark', Record<SkillContrastPair, number> & { ctaInk: string; inkSurface?: number; inkCard?: number; mutedInkCard?: number; ctaInkAccent?: number; accentSurface?: number }>;
+  contrastChecks: SkillContrastCheck[];
+  collisions: string[];
+}
+
 export interface TasteSkillSpec {
   id: string;
+  skillId?: string;
   skillVersion?: string;
   name: string;
   tagline: string;
   dimensionProfile: DimensionProfile;
-  category: 'editorial' | 'ui-demo' | 'os-design-system' | 'cinema-3d' | 'custom';
+  category: 'editorial' | 'ui-demo' | 'os-design-system' | 'cinema-3d' | 'custom' | (string & {});
   autoinvoke: boolean;
   keywords: string[];
   fontPairing: {
@@ -155,6 +199,8 @@ export interface TasteSkillSpec {
     accent: string;
     secondary: string;
     border: string;
+    inkDark?: string;
+    inkLight?: string;
   };
   variableModes?: SkillVariableModes;
   backgroundPreset: string;
@@ -163,7 +209,8 @@ export interface TasteSkillSpec {
   components: SkillComponentRecipe[];
   docPatch?: SkillDocPatch;
   beatDefaults?: SkillBeatDefaults;
-  chrome?: Array<Partial<StageLayer> & { placement?: 'belowBeat' | 'aboveBeat'; beatRange?: [number, number] }>;
+  chrome?: SkillChrome;
+  globalLayers?: SkillChromeLayer[];
   grid?: SkillGridSpec;
   plates?: SkillPlateSpec[];
   rules?: SkillRulesSpec;
@@ -171,6 +218,7 @@ export interface TasteSkillSpec {
   goldenExemplar?: { slopSummary: string; skillBeatJson: Record<string, unknown> };
   variationKnobs?: SkillVariationKnobs;
   skillMarkdown: string;
+  diagnostics?: SkillImportDiagnostics;
   source: 'builtin' | 'imported-md' | 'imported-openui' | 'extracted' | 'customized';
   starred?: boolean;
   updatedAt?: number;

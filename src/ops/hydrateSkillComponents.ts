@@ -1,82 +1,116 @@
 import { stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
-import type { SkillComponentRecipe } from '../marketplace/tasteSkillTypes';
+import type { SkillComponentRecipe, SkillVariableModePalette, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import { collectSkillSlotTokens, fillSkillSlotTokens } from '../marketplace/skillImport';
 import { ensureReadableTextAccent, pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
-import { resolveAccessibleStagePalette } from '../stage/stageContrast';
+import { resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode } from '../stage/stageContrast';
 
 export type ComponentRefStampLayer = Partial<StageLayer> & {
   headline?: string;
   caption?: string;
+  slotValues?: Record<string, string>;
+  slots?: Record<string, string>;
 };
 
+export interface HydrateSkillOptions { mode?: 'light' | 'dark'; palette?: Partial<SkillVariableModePalette>; skill?: TasteSkillSpec }
 const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
+const refFields = new Set(['parentLayerId', 'layoutParentId', 'cursorTargetLayerId', 'connectorFromLayerId', 'connectorToLayerId', 'duplicatorPathLayerId', 'frameAssetLayerId', 'sourceLayerId', 'pathLayerId', 'vectorSymbolSourceId', 'focusAnchorA', 'focusAnchorB']);
 
-/**
- * Deterministically expands a single layer carrying `componentRef` (matching `recipe.id`)
- * into concrete editable `StageLayer[]` positioned around `(layer.x, layer.y)` with unique
- * IDs, a shared `groupId`, and preserved `text` / `headline` / `caption` / `metricValue` overrides.
- *
- * Returns an empty array if `layer.componentRef` is absent or does not match any recipe.
- */
+function slotLabel(slot: string): string {
+  return slot.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+}
+
+function paletteFor(options?: HydrateSkillOptions | TasteSkillSpec): Partial<SkillVariableModePalette> | undefined {
+  if (!options) return undefined;
+  const opts = 'skill' in options || 'mode' in options || 'palette' in options ? options as HydrateSkillOptions : { skill: options as TasteSkillSpec };
+  const skill = opts.skill;
+  const mode = opts.mode ?? skill?.variableModes?.activeMode;
+  return opts.palette ?? (skill?.variableModes && mode ? skill.variableModes[mode] : skill?.palette);
+}
+
+const colorFields = new Set(['color', 'secondaryColor', 'customColor', 'primitiveColor', 'emissiveColor', 'fill', 'borderColor', 'widgetBgColor', 'widgetBorderColor', 'itemColors', 'particlePalette', 'cursorColor', 'envBounceColor']);
+function resolveSemantic(value: unknown, palette?: Partial<SkillVariableModePalette>, field = ''): unknown {
+  if (!palette) return value;
+  if (typeof value === 'string') {
+    const token = value.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/);
+    const key = token?.slice(1).find(Boolean);
+    if (key && (token?.[4] === undefined || colorFields.has(field)) && key in palette && typeof palette[key as keyof SkillVariableModePalette] === 'string') return palette[key as keyof SkillVariableModePalette];
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((v) => resolveSemantic(v, palette, field));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveSemantic(v, palette, k)]));
+  return value;
+}
+
+function remapReferences(value: unknown, ids: Map<string, string>, field = ''): unknown {
+  if (typeof value === 'string') return refFields.has(field) ? ids.get(value) ?? value : value;
+  if (Array.isArray(value)) return value.map((v) => field === 'vectorSourceIds' && typeof v === 'string' ? ids.get(v) ?? v : remapReferences(v, ids, field));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, remapReferences(v, ids, k)]));
+  return value;
+}
+
+/** Expand a Skill recipe at the stamp anchor. Authored IDs become instance-scoped IDs; internal refs are remapped. */
 export function hydrateSkillComponentRef(
   layer: ComponentRefStampLayer,
-  recipes: SkillComponentRecipe[]
+  recipes: SkillComponentRecipe[],
+  options?: HydrateSkillOptions | TasteSkillSpec
 ): StageLayer[] {
   const refId = layer.componentRef?.trim();
   if (!refId) return [];
-
   const recipe = recipes.find((r) => r.id === refId);
   if (!recipe || !Array.isArray(recipe.layers) || recipe.layers.length === 0) return [];
-
-  const baseId = (layer.id && layer.id.trim()) || `comp-${recipe.id}`;
+  const baseId = layer.id?.trim() || `comp-${recipe.id}`;
   const anchorX = typeof layer.x === 'number' ? layer.x : 50;
   const anchorY = typeof layer.y === 'number' ? layer.y : 50;
   const baseZ = typeof layer.z === 'number' ? layer.z : 0;
-  const groupId = ((layer.groupId && layer.groupId.trim()) || `skill:${recipe.id}:${baseId}`).slice(0, 64);
-
-  const headlineOverride = typeof layer.headline === 'string' && layer.headline.trim().length > 0 ? layer.headline : undefined;
-  const textOverride = typeof layer.text === 'string' && layer.text.trim().length > 0 ? layer.text : undefined;
-  const captionOverride = typeof layer.caption === 'string' && layer.caption.trim().length > 0 ? layer.caption : undefined;
-  const metricValueOverride =
-    typeof layer.metricValue === 'string' && layer.metricValue.trim().length > 0 ? layer.metricValue : undefined;
-  const metricLabelOverride =
-    typeof layer.metricLabel === 'string' && layer.metricLabel.trim().length > 0 ? layer.metricLabel : undefined;
-
-  // Identify primary and secondary text layer indices in the recipe for clean slot mapping.
-  const textIndices: number[] = [];
-  recipe.layers.forEach((part, idx) => {
-    if (part.kind === 'text') textIndices.push(idx);
+  const groupId = (layer.groupId?.trim() || `skill:${recipe.id}:${baseId}`).slice(0, 64);
+  const ids = new Map<string, string>();
+  const partIds: string[] = [];
+  const occupied = new Set<string>();
+  recipe.layers.forEach((part, i) => {
+    if (!part.id) { partIds[i] = ''; return; }
+    let candidate = `${baseId}__${part.id}`;
+    let suffix = 2;
+    while (occupied.has(candidate)) candidate = `${baseId}__${part.id}-${suffix++}`;
+    occupied.add(candidate); partIds[i] = candidate; if (!ids.has(part.id)) ids.set(part.id, candidate);
   });
-  const primaryTextIdx =
-    textIndices.find((idx) => {
-      const role = recipe.layers[idx]?.textRole;
-      return role === 'hero' || role === 'title';
-    }) ?? textIndices[0];
-  const secondaryTextIdx = textIndices.find((idx) => idx !== primaryTextIdx);
+  const groups = new Set(recipe.layers.map((part) => part.groupId).filter(Boolean));
+  const slots = { ...(layer.slots ?? {}), ...(layer.slotValues ?? {}), ...(layer.componentSlots ?? {}) };
+  const textIndices = recipe.layers.flatMap((part, i) => part.kind === 'text' ? [i] : []);
+  const primary = textIndices.find((i) => ['hero', 'title'].includes(recipe.layers[i].textRole ?? '')) ?? textIndices[0];
+  const secondary = textIndices.find((i) => i !== primary);
+  const headline = layer.headline?.trim() || layer.text?.trim();
+  const caption = layer.caption?.trim();
+  const declared = recipe.slots ?? [];
+  const allTokens = collectSkillSlotTokens(recipe.layers);
+  const findSlot = (patterns: RegExp[]) => declared.find((slot) => patterns.some((p) => p.test(slot))) ?? allTokens.find((slot) => patterns.some((p) => p.test(slot)));
+  const headlineSlot = findSlot([/^headline$|^title$|^heading$|^text$/i]);
+  const captionSlot = findSlot([/^caption$|^body$|^subtitle$|^message$/i]);
+  if (headline && headlineSlot && slots[headlineSlot] === undefined) slots[headlineSlot] = headline;
+  if (caption && captionSlot && slots[captionSlot] === undefined) slots[captionSlot] = caption;
+  if (layer.metricValue?.trim()) { const slot = findSlot([/^value$|^metric$|^stat$|^number$/i]); if (slot && slots[slot] === undefined) slots[slot] = layer.metricValue; }
+  if (layer.metricLabel?.trim()) { const slot = findSlot([/^label$|^unit$/i]); if (slot && slots[slot] === undefined) slots[slot] = layer.metricLabel; }
+  const palette = paletteFor(options);
+  const defaults: Record<string, string> = {};
+  for (const slot of new Set([...declared, ...allTokens])) if (slots[slot] === undefined) defaults[slot] = /^(value|metric|stat|number)$/i.test(slot) ? '0' : /^(color|primaryColor|accentColor)$/i.test(slot) ? palette?.accent ?? '#6366F1' : slotLabel(slot);
+  const values = { ...defaults, ...slots };
 
-  const expanded: StageLayer[] = [];
-
-  for (let i = 0; i < recipe.layers.length; i++) {
-    const part = recipe.layers[i];
-    const partId = `${baseId}__p${i + 1}`;
+  return recipe.layers.map((part, i) => {
+    let id = part.id ? partIds[i] : `${baseId}__p${i + 1}`;
+    let suffix = 2; while (occupied.has(id) && !part.id) id = `${baseId}__p${i + 1}-${suffix++}`;
+    occupied.add(id);
     const localX = typeof part.x === 'number' ? part.x : 0;
     const localY = typeof part.y === 'number' ? part.y : 0;
     const localZ = typeof part.z === 'number' ? part.z : i + 1;
-
-    const merged: Record<string, unknown> = {
-      ...part,
-      id: partId,
-      name: part.name || `${recipe.name} part ${i + 1}`,
-      layerRole: part.layerRole || 'component',
-      groupId,
-      x: clamp(Number((anchorX + localX).toFixed(3)), -30, 130),
-      y: clamp(Number((anchorY + localY).toFixed(3)), -30, 130),
-      z: clamp(baseZ + localZ, -240, 240),
-    };
-
-    // Never leave componentRef on expanded children so re-hydration is idempotent.
+    const merged = remapReferences(resolveSemantic(fillSkillSlotTokens(part, values), palette), ids) as Record<string, unknown>;
+    merged.id = id;
+    merged.name = part.name || `${recipe.name} part ${i + 1}`;
+    merged.layerRole = part.layerRole || 'component';
+    merged.groupId = part.groupId && groups.size > 1 ? `${groupId}:${part.groupId}`.slice(0, 64) : part.groupId && part.groupId !== recipe.id && !layer.groupId ? `${groupId}:${part.groupId}`.slice(0, 64) : groupId;
+    if (part.id && !part.componentSourceId) merged.componentSourceId = part.id;
+    merged.x = clamp(Number((anchorX + localX).toFixed(3)), -500, 600);
+    merged.y = clamp(Number((anchorY + localY).toFixed(3)), -500, 600);
+    merged.z = clamp(baseZ + localZ, -240, 240);
     delete merged.componentRef;
-
-    // Inherit optional timing/motion overrides from the stamp layer when provided.
     if (typeof layer.inSec === 'number') merged.inSec = layer.inSec;
     if (typeof layer.outSec === 'number') merged.outSec = layer.outSec;
     if (layer.entrance) merged.entrance = layer.entrance;
@@ -84,42 +118,18 @@ export function hydrateSkillComponentRef(
     if (layer.exitAnimation) merged.exitAnimation = layer.exitAnimation;
     if (typeof layer.opacity === 'number') merged.opacity = layer.opacity;
     if (layer.morphId && i === 0) merged.morphId = layer.morphId;
-
-    // Apply text / headline / caption slot overrides.
     if (part.kind === 'text') {
-      if (i === primaryTextIdx) {
-        if (headlineOverride !== undefined) {
-          merged.text = headlineOverride;
-        } else if (textOverride !== undefined) {
-          merged.text = textOverride;
-        }
-      } else if (i === secondaryTextIdx) {
-        if (captionOverride !== undefined) {
-          merged.text = captionOverride;
-        } else if (headlineOverride !== undefined && textOverride !== undefined) {
-          merged.text = textOverride;
-        }
-      }
+      if (i === primary && headline && !headlineSlot) merged.text = headline;
+      else if (i === secondary && caption && !captionSlot) merged.text = caption;
     }
-
-    // Apply metric overrides if present on a metric part.
     if (part.kind === 'metric') {
-      if (metricValueOverride !== undefined) {
-        merged.metricValue = metricValueOverride;
-      } else if (textIndices.length === 0 && (headlineOverride || textOverride)) {
-        merged.metricValue = (headlineOverride || textOverride)!.slice(0, 32);
-      }
-      if (metricLabelOverride !== undefined) {
-        merged.metricLabel = metricLabelOverride;
-      } else if (captionOverride !== undefined) {
-        merged.metricLabel = captionOverride.slice(0, 80);
-      }
+      if (layer.metricValue?.trim()) merged.metricValue = layer.metricValue;
+      else if (textIndices.length === 0 && headline && !findSlot([/^value$|^metric$|^stat$|^number$/i])) merged.metricValue = headline.slice(0, 32);
+      if (layer.metricLabel?.trim()) merged.metricLabel = layer.metricLabel;
+      else if (caption && !findSlot([/^label$|^unit$/i])) merged.metricLabel = caption.slice(0, 80);
     }
-
-    expanded.push(stageLayerSchema.parse(merged));
-  }
-
-  return expanded;
+    return stageLayerSchema.parse(merged);
+  });
 }
 
 /**
@@ -129,30 +139,35 @@ export function hydrateSkillComponentRef(
  */
 export function hydrateDocSkillComponents(
   doc: MotionDoc,
-  recipes: SkillComponentRecipe[]
+  recipes: SkillComponentRecipe[],
+  options?: HydrateSkillOptions | TasteSkillSpec
 ): { doc: MotionDoc; hydratedCount: number } {
   if (!recipes.length) return { doc, hydratedCount: 0 };
 
   let hydratedCount = 0;
 
   const nextBeats = doc.beats.map((beat) => {
-    const usedIds = new Set<string>();
+    const explicitMode = options && 'mode' in options ? options.mode : undefined;
+    const mode = explicitMode ?? resolveStageMode(doc, beat);
+    const opts = options && ('skill' in options || 'mode' in options || 'palette' in options) ? options as HydrateSkillOptions : options ? { skill: options as TasteSkillSpec } : {};
+    const beatOptions = { ...opts, mode, ...(opts.palette ? {} : doc.brandKit.variableModes?.[mode] ? { palette: doc.brandKit.variableModes[mode] } : {}) };
+    const usedIds = new Set(beat.layers.filter((l) => !l.componentRef).map((l) => l.id));
     const nextLayers: StageLayer[] = [];
 
     for (const layer of beat.layers) {
       if (layer.componentRef) {
-        const expanded = hydrateSkillComponentRef(layer as ComponentRefStampLayer, recipes);
+        const expanded = hydrateSkillComponentRef(layer as ComponentRefStampLayer, recipes, beatOptions);
         if (expanded.length > 0) {
           hydratedCount += 1;
+          const remapped = new Map<string, string>();
           for (const child of expanded) {
             let uniqueId = child.id;
             let suffix = 2;
-            while (usedIds.has(uniqueId)) {
-              uniqueId = `${child.id}_${suffix++}`;
-            }
+            while (usedIds.has(uniqueId)) uniqueId = `${child.id}-${suffix++}`;
             usedIds.add(uniqueId);
-            nextLayers.push(uniqueId === child.id ? child : { ...child, id: uniqueId });
+            if (uniqueId !== child.id) remapped.set(child.id, uniqueId);
           }
+          for (const child of expanded) nextLayers.push(remapped.size ? { ...remapReferences(child, remapped) as StageLayer, id: remapped.get(child.id) ?? child.id } : child);
           continue;
         }
       }
@@ -190,13 +205,12 @@ export function autoFixLowContrastText(
 ): { doc: MotionDoc; fixedCount: number } {
   let fixedCount = 0;
 
-  const fixLayer = (layer: StageLayer, bgBaseHex: string): StageLayer => {
+  const fixLayer = (layer: StageLayer, bgBaseHex: string, siblings: readonly StageLayer[], beat: MotionDoc['beats'][number]): StageLayer => {
     if (layer.kind !== 'text' && layer.kind !== 'metric') return layer;
     const rawColor = typeof layer.customColor === 'string' ? layer.customColor.trim() : '';
     if (!rawColor || !HEX_COLOR_RE.test(rawColor)) return layer;
 
-    const rawBoxFill = typeof layer.boxStyle?.fill === 'string' ? layer.boxStyle.fill.trim() : '';
-    const surfaceHex = rawBoxFill && HEX_COLOR_RE.test(rawBoxFill) ? rawBoxFill : bgBaseHex;
+    const surfaceHex = resolveLayerBackingFill(layer, siblings, bgBaseHex, doc, beat);
 
     if (wcagContrastRatio(rawColor, surfaceHex) >= minRatio) return layer;
 
@@ -212,7 +226,7 @@ export function autoFixLowContrastText(
     const bgBaseHex = resolveAccessibleStagePalette(doc, beat).bgBaseHex;
     let beatChanged = false;
     const nextLayers = beat.layers.map((layer) => {
-      const updated = fixLayer(layer, bgBaseHex);
+      const updated = fixLayer(layer, bgBaseHex, beat.layers, beat);
       if (updated !== layer) beatChanged = true;
       return updated;
     });

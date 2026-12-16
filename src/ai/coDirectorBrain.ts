@@ -198,7 +198,7 @@ const COMMON_LAYER_KEYS = new Set([
   'autoLayout', 'layoutParentId', 'audioReactive', 'locked', 'motionTarget', 'motionKeyframes', 'parentLayerId',
   'parentFollow', 'motionConstraints', 'pathMotion', 'motionModifiers', 'pathMorph', 'wordTimingsSec', 'wordTimingSource',
   'particleBurst', 'rig', 'rigJointId', 'rigPartId', 'rigClipTimeSec', 'componentId', 'componentSourceId',
-  'shadow', 'blurPx', 'backdropBlurPx', 'glassmorphic', 'blendMode', 'easingBezier', 'states', 'isReplaceableSlot', 'componentRef',
+  'shadow', 'blurPx', 'backdropBlurPx', 'glassmorphic', 'blendMode', 'easingBezier', 'states', 'isReplaceableSlot', 'componentRef', 'componentSlots', 'slotValues', 'slots',
   'frameDecoration', 'revealEffect', 'revealSeed', 'clipContent', 'cornerRadiusPx', 'scrollX', 'scrollY', 'stickyEdge',
   'layoutShrunk', 'generative', 'physics2d', 'motionBlur', 'trackMatte', 'hideMatteSource', 'spring', 'description', 'rot3dZ', 'zDepth', 'perspectivePx',
   'rovingKeyframes', 'timeRemap', 'expressions',
@@ -207,7 +207,7 @@ const COMMON_LAYER_KEYS = new Set([
 const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   text: new Set(['text', 'textRole', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'cursorStyle', 'cursorColor', 'textPathData', 'textPathStart', 'textPathTracking', 'textPathAlign', 'textPathFlip', 'kerningMode', 'kerningPairs', 'textMaskMode', 'textMaskPaint', 'fontFamilyOverride', 'lineHeight', 'lineHeightOverride', 'fontStyleOverride', 'textCaseOverride', 'fontAxisWeight', 'fontAxisWidth', 'fontAxisSlant', 'textRangeAnimator', 'letterSpacingEm', 'rollStyle']),
   metric: new Set(['metricValue', 'metricLabel', 'countUp', 'align', 'fontSizeMu', 'fontWeight', 'colorTone', 'customColor', 'boxStyle', 'rollStyle', 'fontFamilyOverride', 'lineHeightOverride', 'fontStyleOverride', 'textCaseOverride', 'fontAxisWeight', 'fontAxisWidth', 'fontAxisSlant', 'letterSpacingEm', 'textRangeAnimator']),
-  widget: new Set(['widgetKind', 'widgetTitle', 'widgetData', 'widgetCornerRadius', 'widgetPadding', 'widgetBgColor', 'widgetBorderOpacity', 'widgetAreaFill', 'widgetArcSpanDeg', 'colorTone', 'customColor']),
+  widget: new Set(['widgetKind', 'widgetTitle', 'widgetData', 'widgetCornerRadius', 'widgetPadding', 'widgetBgColor', 'widgetBorderColor', 'widgetBorderOpacity', 'widgetAreaFill', 'widgetArcSpanDeg', 'colorTone', 'customColor']),
   shape: new Set(['shapeKind', 'fillMode', 'colorTone', 'customColor', 'particleConfig']),
   vector: new Set([
     'vectorPrimitive', 'vectorPathData', 'vectorClipPathData', 'vectorFillRule', 'vectorNodeTypes', 'vectorNodeKeys', 'vectorMaskMode',

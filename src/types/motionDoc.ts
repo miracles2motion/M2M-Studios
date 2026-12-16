@@ -721,7 +721,7 @@ export const vectorModifierSchema = z.object({
      from the layer fill to `targetFill`. Over-budget step counts clamp down to
      the 24k-char/2048-node pathValidation caps (see liveBlendGhosts). */
   targetPathData: vectorPathDataSchema.optional(),
-  targetFill: vectorColorSchema.optional(),
+  targetFill: z.union([vectorColorSchema, vectorPaintSchema]).optional(),
   steps: z.number().int().min(4).max(80).default(12),
   /* copyToPoints (Phase 6 C1a): scatter a stamp shape along the base curve
      (tangent-aligned) or a viewBox grid. Deterministic seeded jitter only —
@@ -1386,6 +1386,7 @@ export const stageLayerSchema = z.object({
   widgetCornerRadius: z.number().min(0).max(48).optional(),
   widgetPadding: z.number().min(4).max(32).optional(),
   widgetBgColor: z.string().max(40).optional(),
+  widgetBorderColor: z.string().max(40).optional(),
   widgetBorderOpacity: z.number().min(0).max(1).optional(),
   widgetAreaFill: z.boolean().optional(),
   widgetArcSpanDeg: z.number().min(90).max(360).optional(),
@@ -1723,6 +1724,9 @@ export const stageLayerSchema = z.object({
   // Milestone A: Smart Replaceable Media Slots & Skill Component Hydration
   isReplaceableSlot: z.boolean().optional(),
   componentRef: z.string().max(120).optional(),
+  componentSlots: z.record(z.string(), z.string()).optional(),
+  slotValues: z.record(z.string(), z.string()).optional(),
+  slots: z.record(z.string(), z.string()).optional(),
 
   // Milestone B (Phase 4): Roving Keyframes, Time Remap & Deterministic Safe Expressions
   rovingKeyframes: z.boolean().optional(),
@@ -2100,6 +2104,9 @@ export const brandKitSchema = z.object({
           mutedInk: z.string().optional(),
           border: z.string().optional(),
           accent: z.string(),
+          secondary: z.string().optional(),
+          inkDark: z.string().optional(),
+          inkLight: z.string().optional(),
         })
         .optional(),
       dark: z
@@ -2110,6 +2117,9 @@ export const brandKitSchema = z.object({
           mutedInk: z.string().optional(),
           border: z.string().optional(),
           accent: z.string(),
+          secondary: z.string().optional(),
+          inkDark: z.string().optional(),
+          inkLight: z.string().optional(),
         })
         .optional(),
     })

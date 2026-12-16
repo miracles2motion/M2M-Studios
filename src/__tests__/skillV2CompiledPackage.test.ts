@@ -6,6 +6,7 @@ import {
   applyTasteSkillToDoc,
   enforceSkillRulesOnDoc,
   getSkillById,
+  getSkillChromeLayers,
 } from '../marketplace/tasteSkillsRegistry';
 import { wcagContrastRatio } from '../marketplace/wcagContrast';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
@@ -61,8 +62,8 @@ describe('Skill v2 Compiled & Enforced Packages', () => {
     expect(wcagContrastRatio(swiss!.palette.border, swiss!.palette.surface)).toBeGreaterThanOrEqual(10);
 
     // Chrome, 6-col grid, 6 plates, rules, copyRules, goldenExemplar, variationKnobs
-    expect(swiss!.chrome?.length).toBeGreaterThanOrEqual(2);
-    expect(swiss!.chrome?.some((c) => c.text === '{{beat.index}} · {{beat.total}}')).toBe(true);
+    expect(getSkillChromeLayers(swiss!.chrome).length).toBeGreaterThanOrEqual(2);
+    expect(getSkillChromeLayers(swiss!.chrome).some((c) => c.text === '{{beat.index}} · {{beat.total}}')).toBe(true);
     expect(swiss!.grid?.columns).toBe(6);
     expect(swiss!.grid?.columnStartsPct).toEqual([8, 22.3, 36.7, 51, 65.3, 79.7]);
     expect(swiss!.plates?.map((p) => p.id)).toEqual([

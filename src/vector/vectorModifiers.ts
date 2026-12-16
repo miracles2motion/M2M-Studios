@@ -10,7 +10,7 @@
  * order, and boil only displaces along deterministic seeded noise).
  */
 
-import type { StageLayer, VectorModifier } from '../types/motionDoc';
+import type { StageLayer, VectorModifier, VectorPaint } from '../types/motionDoc';
 import {
   createVectorGeometry,
   flipVectorPath,
@@ -52,7 +52,7 @@ function hashModifier(mod: VectorModifier): string {
     case 'sketchBoil':
       return `boil:${mod.boilFps},${mod.amount},${mod.seed}`;
     case 'liveBlend':
-      return `blend:${mod.steps}:${mod.targetPathData ?? ''}:${mod.targetFill ?? ''}`;
+      return `blend:${mod.steps}:${mod.targetPathData ?? ''}:${typeof mod.targetFill === 'string' ? mod.targetFill : mod.targetFill ? JSON.stringify(mod.targetFill) : ''}`;
     case 'copyToPoints':
       return `copy:${mod.stamp}:${mod.copyMode}:${mod.count}:${mod.spacing}:${mod.jitter}:${mod.seed}`;
     case 'envelopeWarp':
@@ -197,9 +197,17 @@ export function liveBlendGhosts(
  * OKLab fill ramp for blend ghosts: perceptually uniform steps from the base
  * fill to the target fill (`targetFill` unset = solid base fill on ghosts).
  */
-export function liveBlendGhostFills(fromFill: string, targetFill: string | undefined, stepsUsed: number): string[] {
+export function liveBlendTargetColor(target: string | VectorPaint | undefined): string | undefined {
+  if (typeof target === 'string') return target;
+  if (!target || target.kind === 'none') return undefined;
+  if (target.kind !== 'solid' && target.stops?.length) return [...target.stops].sort((a, b) => a.offset - b.offset)[0].color;
+  return target.color;
+}
+
+export function liveBlendGhostFills(fromFill: string, targetFill: string | VectorPaint | undefined, stepsUsed: number): string[] {
   const from = cssToOklab(fromFill);
-  const to = targetFill ? cssToOklab(targetFill) : from;
+  const color = liveBlendTargetColor(targetFill);
+  const to = color ? cssToOklab(color) : from;
   const n = Math.max(1, Math.round(stepsUsed));
   const fills: string[] = [];
   for (let g = 0; g < n; g++) fills.push(oklabToCss(mixOklab(from, to, n === 1 ? 1 : g / (n - 1))));
