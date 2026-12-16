@@ -29,6 +29,7 @@ import {
   SkillDetailSheet,
 } from '../marketplace/SkillDetailSheet';
 import type { SkillComponentRecipe, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
+import { useSkillDeleteConfirmation } from '../marketplace/SkillDeleteConfirmation';
 import {
   applyTasteSkillToDoc,
   BUILTIN_TASTE_SKILLS,
@@ -37,9 +38,9 @@ import {
 } from '../marketplace/tasteSkillsRegistry';
 import { useStudioStore } from '../store/studioStore';
 import { readUserGlb, validateEmbeddedSkillGlb } from '../ops/creationPolicy';
-import { allocateSkillStampBase, hydrateSkillComponentRef, skillRecipeSlotDefaults } from '../ops/hydrateSkillComponents';
+import { allocateSkillStampBase, hydrateSkillComponentRef, resolveSkillStageMode, skillRecipeSlotDefaults } from '../ops/hydrateSkillComponents';
 import { collectSkillSlotTokens } from '../marketplace/skillImport';
-import { resolveStageMode } from '../stage/stageContrast';
+import { skillPaletteForMode, type SkillColorMode } from '../marketplace/skillPalette';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
@@ -59,6 +60,7 @@ export const ComponentPalette: React.FC = () => {
   const glbInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadStatus, setUploadStatus] = useState('');
   const [stampError, setStampError] = useState('');
+  const [stampColorMode, setStampColorMode] = useState<SkillColorMode>('auto');
   const [detailSkill, setDetailSkill] = useState<TasteSkillSpec | null>(null);
   const [skillRevision, setSkillRevision] = useState(0);
   const [slotPrompt, setSlotPrompt] = useState<{ recipe: SkillComponentRecipe; slots: string[]; values: Record<string, string> } | null>(null);
@@ -85,12 +87,18 @@ export const ComponentPalette: React.FC = () => {
     return BUILTIN_TASTE_SKILLS[0];
   }, [activeProject?.doc.tasteSkillId, skillRevision]);
 
+  const deletion = useSkillDeleteConfirmation((skillId) => {
+    removeSkillFromLibrary(skillId);
+    setDetailSkill(null);
+    setSkillRevision((r) => r + 1);
+  });
+
   if (!activeProject) return null;
   const currentBeat =
     activeProject.doc.beats.find((b) => b.id === selectedBeatId) ?? activeProject.doc.beats[0];
   const componentDefs = activeProject.doc.componentDefinitions ?? [];
-  const activeMode = resolveStageMode(activeProject.doc, currentBeat);
-  const activeSkillPalette = (activeProject.doc.tasteSkillId === activeSkill.id ? activeProject.doc.brandKit.variableModes?.[activeMode] : undefined) ?? activeSkill.variableModes?.[activeMode] ?? activeSkill.palette;
+  const activeMode = stampColorMode === 'auto' ? resolveSkillStageMode(activeProject.doc, currentBeat, activeSkill) : stampColorMode;
+  const activeSkillPalette = skillPaletteForMode(activeSkill, activeMode, activeProject.doc.tasteSkillId === activeSkill.id ? activeProject.doc.brandKit.variableModes?.[activeMode] : undefined);
 
   const resolveSelectedGroupLayers = () => {
     const pickedIds = new Set<string>(selectedLayerIds);
@@ -111,11 +119,11 @@ export const ComponentPalette: React.FC = () => {
     try {
     const occupied = new Set(currentBeat.layers.map((layer) => layer.id));
     const base = allocateSkillStampBase(recipe.id, occupied);
-    const mode = resolveStageMode(activeProject.doc, currentBeat);
+    const mode = stampColorMode === 'auto' ? resolveSkillStageMode(activeProject.doc, currentBeat, activeSkill) : stampColorMode;
     const groups = new Set(currentBeat.layers.map((layer) => layer.groupId).filter(Boolean));
     let hash = 2166136261; for (const ch of base) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
     let groupId = `stamp-${(hash >>> 0).toString(36)}`; let groupSuffix = 2; while (groups.has(groupId)) groupId = `stamp-${(hash >>> 0).toString(36)}-${groupSuffix++}`;
-    const expanded = hydrateSkillComponentRef({ id: base, groupId, kind: 'shape', componentRef: recipe.id, x: 50, y: 50, slotValues }, [recipe], { skill: activeSkill, mode, occupiedIds: occupied, thingDefinitions: activeProject.doc.thingDefinitions, ...(mode && activeProject.doc.brandKit.variableModes?.[mode] ? { palette: activeProject.doc.brandKit.variableModes[mode] } : {}) });
+    const expanded = hydrateSkillComponentRef({ id: base, groupId, kind: 'shape', componentRef: recipe.id, colorMode: stampColorMode, x: 50, y: 50, slotValues }, [recipe], { skill: activeSkill, mode, occupiedIds: occupied, thingDefinitions: activeProject.doc.thingDefinitions, ...(mode && activeProject.doc.tasteSkillId === activeSkill.id && activeProject.doc.brandKit.variableModes?.[mode] ? { palette: activeProject.doc.brandKit.variableModes[mode] } : {}) });
     if (expanded.length) {
       for (const layer of expanded) if (layer.kind === 'model3d' && layer.glbDataUrl) validateEmbeddedSkillGlb(layer.glbDataUrl);
       mutateDoc('skill_component_stamp', `Stamped ${recipe.name}`, (doc) => ({ ...doc, beats: doc.beats.map((beat) => beat.id === currentBeat.id ? { ...beat, layers: [...beat.layers, ...expanded] } : beat) }));
@@ -583,6 +591,12 @@ export const ComponentPalette: React.FC = () => {
             </div>
           </div>
 
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+            <span>Stamp color mode</span>
+            <select aria-label="Stamp color mode" value={stampColorMode} onChange={(e) => setStampColorMode(e.target.value as SkillColorMode)} style={{ marginLeft: 'auto', maxWidth: 120 }}>
+              <option value="auto">Auto (stage)</option><option value="light">Light</option><option value="dark">Dark</option>
+            </select>
+          </label>
           {stampError && <p role="alert" className="m2m-vector-hint" style={{ color: 'var(--m2m-danger-text)' }}>{stampError}</p>}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
             {activeSkill.components.map((recipe) => (
@@ -1233,6 +1247,7 @@ export const ComponentPalette: React.FC = () => {
             setDetailSkill(null);
             setSkillRevision((r) => r + 1);
           }}
+          onRequestDelete={deletion.request}
           onApplyToProject={(sk) => {
             mutateDoc('apply_taste_skill', `Applied Taste Skill "${sk.name}"`, (doc) =>
               applyTasteSkillToDoc(doc, sk)
@@ -1241,6 +1256,7 @@ export const ComponentPalette: React.FC = () => {
           }}
         />
       )}
+      {deletion.modal}
     </div>
   );
 };

@@ -2,7 +2,7 @@ import { buildFailureDigest, formatIntentLedger, summarizeRailHistory } from './
 import { buildCacheBlocks, type PromptCacheBlock } from './cachePolicy';
 import { formatCreativeBrief } from './creativeBrief';
 import { formatDealtGuidance } from './designDealers';
-import { getSkillById } from '../marketplace/tasteSkillsRegistry';
+import { getSkillById, renderSkillMarkdown } from '../marketplace/tasteSkillsRegistry';
 import { buildMotionStageSystemPrompt, extractOpenUICodeAndReasoning } from '../openui/motionStageLibrary';
 import { buildStoryboardSystemPrompt } from '../openui/chatRailLibrary';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
@@ -198,7 +198,7 @@ const COMMON_LAYER_KEYS = new Set([
   'autoLayout', 'layoutParentId', 'audioReactive', 'locked', 'motionTarget', 'motionKeyframes', 'parentLayerId',
   'parentFollow', 'motionConstraints', 'pathMotion', 'motionModifiers', 'pathMorph', 'wordTimingsSec', 'wordTimingSource',
   'particleBurst', 'rig', 'rigJointId', 'rigPartId', 'rigClipTimeSec', 'componentId', 'componentSourceId',
-  'shadow', 'blurPx', 'backdropBlurPx', 'glassmorphic', 'blendMode', 'easingBezier', 'states', 'isReplaceableSlot', 'componentRef', 'componentSlots', 'slotValues', 'slots',
+  'shadow', 'blurPx', 'backdropBlurPx', 'glassmorphic', 'blendMode', 'easingBezier', 'states', 'isReplaceableSlot', 'componentRef', 'colorMode', 'componentSlots', 'slotValues', 'slots', 'overrides',
   'frameDecoration', 'revealEffect', 'revealSeed', 'clipContent', 'cornerRadiusPx', 'scrollX', 'scrollY', 'stickyEdge',
   'layoutShrunk', 'generative', 'physics2d', 'motionBlur', 'trackMatte', 'hideMatteSource', 'spring', 'description', 'rot3dZ', 'zDepth', 'perspectivePx',
   'rovingKeyframes', 'timeRemap', 'expressions',
@@ -215,7 +215,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
     'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'vectorStrokeLinecap', 'vectorStrokeLinejoin', 'vectorMiterLimit',
     'vectorDashOffset', 'vectorDashOffsetTo', 'vectorDashArray', 'vectorMaskReveal', 'vectorMaskRevealStart', 'vectorMaskRevealEnd', 'vectorTrimStart', 'vectorTrimEnd', 'vectorTrimAnimated', 'vectorPoints',
     'vectorInnerRadius', 'vectorCornerRadius', 'vectorOuterRadius', 'vectorArcStart', 'vectorArcEnd', 'vectorTurns',
-    'vectorWaves', 'vectorAmplitude', 'vectorRepeaterCopies', 'vectorRepeaterRotation', 'vectorRepeaterScale',
+    'vectorWaves', 'vectorAmplitude', 'vectorMacro', 'vectorMacroParams', 'vectorRepeaterCopies', 'vectorRepeaterRotation', 'vectorRepeaterScale',
     'vectorRepeaterOpacityEnd', 'vectorRoughness', 'vectorSeed', 'vectorSemanticParts', 'vectorModifiers', 'vectorFills', 'vectorStrokes', 'vectorCornerSmoothing', 'vectorOuterGlow', 'vectorInnerShadow', 'colorTone', 'customColor',
   ]),
   logo: new Set(['logoDataUrl', 'logoAspectRatio', 'logoCaption']),
@@ -236,7 +236,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
     'swarmFormation', 'particleCount', 'particleTier', 'particleShape3d', 'particleSize', 'particlePalette', 'swarmSource',
     'pointSamplingMode', 'pointOpacity', 'pointFresnelBoost', 'edgeEmphasis', 'earthSilhouetteDots', 'colorGradient', 'depthFade', 'vectorSeed',
     'backfaceOpacity', 'swarmTargetShape', 'formationProgress', 'materialGraph', 'splinePath3dPoints', 'splinePath3dDurationSec',
-    'geometryPathData', 'extrudeDepth', 'bevelSize', 'bevelThickness', 'bevelSegments', 'subdivisions', 'latheProfile',
+    'geometryPathData', 'vectorMacro', 'vectorMacroParams', 'extrudeDepth', 'bevelSize', 'bevelThickness', 'bevelSegments', 'subdivisions', 'latheProfile',
     'tubePoints', 'tubeRadius', 'tubeTaper', 'frameId', 'csgOperation', 'csgBaseShape', 'csgToolShape', 'csgToolOffset',
     'csgToolScale', 'geometrySegments', 'text', 'text3dString', 'text3dFontFamily', 'text3dFontSize', 'fontWeight', 'fontAxisWeight', 'letterSpacingEm', 'fontStyleOverride',
   ]),
@@ -375,33 +375,21 @@ export function formatActiveTasteSkillLock(doc: MotionDoc): string {
   if (!doc.tasteSkillId) return '';
   const skill = getSkillById(doc.tasteSkillId);
   if (!skill) return '';
-  const paletteLine = skill.variableModes
-    ? `Light(${skill.variableModes.light.surface}/${skill.variableModes.light.card}, ink=${skill.variableModes.light.ink}, accent=${skill.variableModes.light.accent}) | Dark(${skill.variableModes.dark.surface}/${skill.variableModes.dark.card}, ink=${skill.variableModes.dark.ink}, accent=${skill.variableModes.dark.accent})`
-    : `surface=${skill.palette.surface}, card=${skill.palette.card}, ink=${skill.palette.ink}, accent=${skill.palette.accent}`;
   const componentSheet = skill.components.map((c) => c.id).join(', ');
-  const bans = skill.antiSlopBans.slice(0, 2).join('; ');
   const staggerStepSec = skill.beatDefaults?.staggerStepSec ?? skill.motionSignature.staggerSec;
-  const platesLine = skill.plates?.length
-    ? `Plates: ${skill.plates.map((p) => p.id).join(' | ')} — never repeat same plate twice.`
-    : '';
-  const gridLine = skill.grid
-    ? `Grid: ${skill.grid.columns}-col starts=[${skill.grid.columnStartsPct.join(', ')}]% (margin ${skill.grid.marginPct}%, gutter ${skill.grid.gutterPct}%).`
-    : '';
   const ownerBrandLine =
     doc.brandKit.origin === 'user'
       ? `COLOR OVERRIDE: Owner chose their own Brand Colors (accent=${doc.brandKit.accent}, secondary=${doc.brandKit.secondary}) — use the owner's brand accents instead of the Skill's default accent while keeping the Skill's grid, plates, typography, radii & Motion Signature.`
       : '';
   return [
     `## ACTIVE TASTE SKILL LOCK: ${skill.name} (${skill.id})`,
-    `Profile: ${skill.dimensionProfile} | BG: ${skill.backgroundPreset} | StageMood: ${skill.stageMood} (LOCKED: never ping-pong light/dark across beats; max 1 contrasting CTA beat).`,
-    `Palette: ${paletteLine}. Fonts: "${skill.fontPairing.display}" / "${skill.fontPairing.body}"${skill.fontPairing.mono ? ` / "${skill.fontPairing.mono}"` : ''}.`,
+    `Profile: ${skill.dimensionProfile} | BG: ${skill.backgroundPreset} | StageMood: ${skill.stageMood} (LOCKED: follow the Skill polarity rhythm; deliberate Light/Dark/Accent beats, never random ping-pong).`,
     ownerBrandLine,
     'WCAG AA (>= 4.5:1): Never emit low-contrast mid-gray text (#6F6C6A, #7C818B, #818181), dark ink on dark stages, or pale ink on light stages.',
     `Motion Signature: entrance="${skill.motionSignature.entrance}", easing="${skill.motionSignature.easing}", transitionOut="${skill.motionSignature.transitionOut}", staggerStepSec=${staggerStepSec}. Follow this single Motion Signature curve; do NOT mix random bouncy entrances or transition roulette.`,
-    gridLine,
-    platesLine,
-    componentSheet ? `componentRef IDs: ${componentSheet}.` : '',
-    `Anti-Slop: ${bans ? `${bans}. ` : ''}Do NOT stamp an M2 Logo layer unless the owner asks for it.`,
+    componentSheet ? `componentRef IDs: ${componentSheet}. Stamps accept colorMode=auto|light|dark; auto follows the beat/stage.` : '',
+    'Do NOT stamp an M2 Logo layer unless the owner asks for it.',
+    renderSkillMarkdown(skill, { lean: true, inline: true }),
   ].filter(Boolean).join('\n');
 }
 

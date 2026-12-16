@@ -51,7 +51,7 @@ import {
   resolveHighlightMarker,
   type AccessibleStagePalette,
 } from '../stage/stageContrast';
-import { sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines, SELECTION_EDGE, SELECTION_FILL } from '../text/styledTextMarkup';
+import { splitStyledTextLines, sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines, SELECTION_EDGE, SELECTION_FILL } from '../text/styledTextMarkup';
 import { addLetterSpacingEm, evaluateTextRange, resolveTextRangeParams } from '../text/textRangeAnimator';
 import { globalLayersForBeat } from '../stage/globalLayers';
 import { clipMediaShapeCanvas, resolveMediaAspectRatio } from '../stage/mediaShapeUtils';
@@ -990,7 +990,7 @@ function wrapRichLines(
   maxWidth: number,
   explicitLeading = false
 ): RichWordToken[][] {
-  const explicitLines = rawText.split('/').map((s) => s.trim());
+  const explicitLines = splitStyledTextLines(rawText).map((s) => s.trim());
   const wrapped: RichWordToken[][] = [];
 
   for (const exp of explicitLines) {
@@ -3349,7 +3349,7 @@ export function renderMotionDocSubframeToCtx(params: {
         // Phase B (R2.4): text on a path. Same layout function as Stage, so the
         // glyph positions match; only the measuring context differs.
         if (effectiveLayer.textPathData) {
-          const pathText = stripStyledTextMarkup(effectiveLayer.text || '').replace(/\s*\/\s*/g, ' ');
+          const pathText = splitStyledTextLines(effectiveLayer.text || '').map(stripStyledTextMarkup).join(' ');
           const glyphs = layoutTextOnPath(
             pathText,
             effectiveLayer.textPathData,
@@ -3452,8 +3452,7 @@ export function renderMotionDocSubframeToCtx(params: {
           let showCaret = false;
           let caretAlpha = 1;
           if (effectiveLayer.entrance === 'typewriter' || effectiveLayer.entrance === 'typewriterCursor') {
-            const normalizedClean = stripStyledTextMarkup(displayRaw)
-              .split('/')
+            const normalizedClean = splitStyledTextLines(displayRaw).map(stripStyledTextMarkup)
               .map((s) => s.trim())
               .join('/');
             const cp = clamp(tRelText / inDurText, 0, 1);

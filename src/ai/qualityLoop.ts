@@ -96,6 +96,13 @@ export function auditDocQuality(
   return { doc, qa, design, overlaps, issues: pass ? [] : issues, rejectedOps, pass };
 }
 
+/** Scope QA to the committed beat, never to unrelated earlier work. */
+export function auditBeatQuality(doc: MotionDoc, beatId: string, brief?: CreativeBrief): QualityAudit | undefined {
+  const beat = doc.beats.find((item) => item.id === beatId);
+  if (!beat) return undefined;
+  return auditDocQuality({ ...doc, beats: [beat] }, { brief });
+}
+
 /** One concrete revision instruction from a failed audit. */
 export function buildRepairInstruction(audit: QualityAudit, opts: { beatId: string; request: string }): string {
   const lines = audit.issues.length
@@ -105,7 +112,7 @@ export function buildRepairInstruction(audit: QualityAudit, opts: { beatId: stri
     `Quality audit FAILED before commit (QA ${audit.qa.score}/100, design ${audit.design.score}/100). Owner request: ${opts.request}`,
     `Fix these concrete issues on beat ${opts.beatId} only, keeping existing layer IDs:`,
     ...lines.map((line) => `- ${line}`),
-    'Re-emit ONE complete EditBatch revising only that beat (root = EditBatch([...], 1)). Do not add beats, do not touch other beats, do not restyle anything not listed above.',
+    'Return only one native JSON beat object for that target (preferred); legacy surgical EditBatch is accepted only for patch-mode fallback. Do not add beats, do not touch other beats, do not restyle anything not listed above.',
   ].join('\n');
 }
 

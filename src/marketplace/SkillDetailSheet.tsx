@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -20,8 +20,13 @@ import {
 import { useStudioStore } from '../store/studioStore';
 import type { SkillComponentRecipe, TasteSkillSpec } from './tasteSkillTypes';
 import { SkillArtworkPreview } from './SkillArtworkPreview';
+import { useSkillDeleteConfirmation } from './SkillDeleteConfirmation';
 import { synthesizeSkillComponent } from './skillImport';
 import { ensureReadableTextAccent, pickReadableInk } from './wcagContrast';
+import { resolveSkillPaletteTokens, skillPaletteForMode, skillPreviewColor } from './skillPalette';
+import { stageLayerSchema } from '../types/motionDoc';
+import { parseVectorViewBox, vectorPrimitiveToPath } from '../vector/pathEditing';
+import { vectorSvgMarkup } from '../vector/vectorRendering';
 import {
   appendComponentToLibrarySkill,
   buildSkillPromptPack,
@@ -32,6 +37,7 @@ import {
   removeSkillFromLibrary,
   toggleStarSkill,
   exportSkillPackage,
+  fullSkillMarkdown,
 } from './tasteSkillsRegistry';
 
 export interface SkillDetailSheetProps {
@@ -39,6 +45,7 @@ export interface SkillDetailSheetProps {
   onClose: () => void;
   onSkillUpdated?: (skill: TasteSkillSpec) => void;
   onSkillDeleted?: (skillId: string) => void;
+  onRequestDelete?: (skill: TasteSkillSpec) => void;
   onUseInNewFilm?: (skill: TasteSkillSpec) => void;
   onApplyToProject?: (skill: TasteSkillSpec) => void;
 }
@@ -82,8 +89,8 @@ function synthesizeComponentRecipe(
   const description = overrides.description?.trim() || `Token-matched ${resolvedCategory} synthesized for ${skill.name} (${skill.fontPairing.display}, ${skill.motionDna.staggerCadenceMs}ms cadence).`;
   const categorySlots: Record<string, string[]> = { card: ['title', 'body', 'badge'], callout: ['title', 'message', 'status'], control: ['label'], hud: ['value', 'label'], '3d': ['color'], text: ['headline', 'subhead'], surface: ['title', 'itemA', 'itemB', 'itemC'] };
   const resolvedSlots = overrides.slots ? [...new Set(overrides.slots.map((slot) => String(slot).trim()).filter(Boolean))].slice(0, 8) : resolvedCategory === category ? slots : categorySlots[resolvedCategory] ?? slots;
-  const modePalette = skill.variableModes?.[mode];
-  const localSkill = modePalette ? { ...skill, palette: { ...skill.palette, ...modePalette } } : skill;
+  const modePalette = skillPaletteForMode(skill, mode);
+  const localSkill = { ...skill, palette: { ...skill.palette, ...modePalette, mutedInk: modePalette.mutedInk ?? skill.palette.mutedInk, border: modePalette.border ?? skill.palette.border, secondary: modePalette.secondary ?? skill.palette.secondary } };
   return synthesizeSkillComponent({ id, name, category: resolvedCategory, description, slots: resolvedSlots }, localSkill, [], skill.components[0]?.previewRadiusPx ?? skill.rules?.maxRadiusPx);
 }
 
@@ -161,6 +168,8 @@ export const SkillComponentPreviewCard: React.FC<{
   border: string;
   accent: string;
   secondary?: string;
+  inkDark?: string;
+  inkLight?: string;
   displayFont?: string;
   monoFont?: string;
   entrance?: string;
@@ -179,6 +188,8 @@ export const SkillComponentPreviewCard: React.FC<{
   border,
   accent,
   secondary = accent,
+  inkDark,
+  inkLight,
   displayFont = 'Inter, sans-serif',
   monoFont = 'JetBrains Mono, ui-monospace, monospace',
   entrance,
@@ -189,14 +200,19 @@ export const SkillComponentPreviewCard: React.FC<{
   onClick,
 }) => {
   const [localReplay, setLocalReplay] = useState(0);
-  const isAccentFilled = recipe.previewFillToken ? recipe.previewFillToken === 'accent' : recipe.category === 'callout' || (recipe.category === 'control' && /trigger|cta|button|primary|takeaway/i.test(recipe.name));
-  const bg = recipe.previewFillToken === 'surface' ? surfaceBg : recipe.previewFillToken === 'card' ? cardBg : isAccentFilled ? accent : cardBg;
-  const fg = recipe.previewFillToken ? pickReadableInk(bg, ink, surfaceBg) : recipe.previewInk && recipe.previewInk !== 'none' ? pickReadableInk(bg, recipe.previewInk, ink) : pickReadableInk(bg, ink, surfaceBg);
+  const previewId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const palette = { surface: surfaceBg, card: cardBg, ink, mutedInk, border, accent, secondary, inkDark, inkLight };
+  const isAccentFilled = recipe.previewFillToken ? recipe.previewFillToken === 'accent' : !recipe.previewBg && (recipe.category === 'callout' || (recipe.category === 'control' && /trigger|cta|button|primary|takeaway/i.test(recipe.name)));
+  const bg = recipe.previewFillToken ? palette[recipe.previewFillToken] : skillPreviewColor(recipe.previewBg, palette) ?? (isAccentFilled ? accent : cardBg);
+  const previewInk = skillPreviewColor(recipe.previewInk, palette);
+  const fg = recipe.previewFillToken === 'accent' ? pickReadableInk(bg, inkDark ?? ink, inkLight ?? surfaceBg) : previewInk && previewInk !== 'none' && previewInk !== 'transparent' ? previewInk : pickReadableInk(bg, inkDark ?? ink, inkLight ?? surfaceBg);
   const accentColor = accent;
   const readableAccentOnSurface = ensureReadableTextAccent(accentColor, surfaceBg, 4.5);
   const readableAccentOnCard = ensureReadableTextAccent(accentColor, cardBg, 4.5);
-  const brd = border;
+  const brd = skillPreviewColor(recipe.previewBorder, palette) ?? border;
   const radius = recipe.previewRadiusPx ?? 10;
+  const singleControl = recipe.layers.length === 1 && recipe.category === 'control';
+  const positioned = recipe.layers.some((layer) => typeof layer.x === 'number' || typeof layer.y === 'number');
   const layer0 = recipe.layers[0];
   const anim = resolveSkillAnimation(
     skillId,
@@ -210,92 +226,116 @@ export const SkillComponentPreviewCard: React.FC<{
     onClick?.();
   };
 
+  const layerWidth = (layer: SkillComponentRecipe['layers'][number]) => typeof layer.widthPct === 'number' ? Math.max(0.5, Math.min(100, layer.widthPct)) : 68;
+  const geometry = recipe.layers.map((layer) => {
+    const width = layerWidth(layer);
+    const box = layer.kind === 'vector' ? parseVectorViewBox(typeof layer.vectorViewBox === 'string' ? layer.vectorViewBox : undefined) : undefined;
+    const height = box ? width * box.height / box.width * (layer.heightScale ?? 1) : layer.kind === 'text' ? Math.max(8, Math.min(19, (layer.fontSizeMu ?? 4) * 2.3)) : layer.kind === 'metric' ? 22 : layer.kind === 'widget' ? 28 : layer.kind === 'model3d' ? 42 : 24;
+    return { x: layer.x ?? 0, y: layer.y ?? 0, width, height };
+  });
+  const bounds = geometry.length ? { left: Math.min(...geometry.map((entry) => entry.x - entry.width / 2)), right: Math.max(...geometry.map((entry) => entry.x + entry.width / 2)), top: Math.min(...geometry.map((entry) => entry.y - entry.height / 2)), bottom: Math.max(...geometry.map((entry) => entry.y + entry.height / 2)) } : { left: -40, right: 40, top: -20, bottom: 20 };
+  const centerX = (bounds.left + bounds.right) / 2;
+  const centerY = (bounds.top + bounds.bottom) / 2;
+  const yUnit = compact ? 0.95 : 1.2;
+  const stageHeight = positioned ? Math.max(compact ? 70 : 94, Math.min(compact ? 112 : 150, (bounds.bottom - bounds.top) * yUnit + 24)) : undefined;
+
   const renderLayer = (layer: any, idx: number) => {
-    const sample = (v: unknown, fb: string) => (typeof v === 'string' && v.trim() && !/^\{\{[^}]+\}\}$/.test(v.trim()) ? v : fb);
-    const palette = { surface: surfaceBg, card: cardBg, ink, mutedInk, border, accent, secondary };
-    const semantic = (value: unknown): keyof typeof palette | undefined => {
-      if (typeof value !== 'string') return undefined;
-      const token = value.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/)?.slice(1).find(Boolean);
-      return token && token in palette ? token as keyof typeof palette : undefined;
+    const sample = (value: unknown, fallback: string) => typeof value === 'string' && value.trim() && !/^\{\{[^}]+\}\}$/.test(value.trim()) ? value : fallback;
+    const roleColor = (field: string): string | undefined => {
+      const role = layer.id ? recipe.colorRoles?.[`${layer.id}.${field}`] : undefined;
+      return role === 'contrastInk' ? fg : role ? palette[role as keyof typeof palette] : undefined;
     };
-    const roleColor = (id: string | undefined, field: string): string | undefined => { const role = id ? recipe.colorRoles?.[`${id}.${field}`] : undefined; return role === 'contrastInk' ? fg : role ? palette[role] : undefined; };
-    const alignItems = layer?.align === 'center' ? 'center' : layer?.align === 'right' ? 'flex-end' : 'flex-start';
-    const textAlign = layer?.align === 'center' ? 'center' : layer?.align === 'right' ? 'right' : 'left';
-    const box = layer?.boxStyle as { radiusPx?: number } | undefined;
-    switch (layer?.kind) {
+    const color = (value: unknown, fallback: string) => skillPreviewColor(value, palette) ?? fallback;
+    const textAlign = layer.align === 'center' ? 'center' : layer.align === 'right' ? 'right' : 'left';
+    const box = layer.boxStyle as { fill?: string; borderColor?: string; borderWidthPx?: number; radiusPx?: number; paddingXMu?: number; paddingYMu?: number; hugContent?: boolean } | undefined;
+    const width = layerWidth(layer);
+    const widthStyle = typeof layer.widthPct === 'number' ? `${width}%` : undefined;
+    const boxFill = box?.fill !== undefined ? roleColor('boxStyle.fill') ?? color(box.fill, 'transparent') : undefined;
+    const boxBorder = box?.borderColor !== undefined ? roleColor('boxStyle.borderColor') ?? color(box.borderColor, brd) : undefined;
+    const boxPadding = box ? `${box.paddingYMu !== undefined ? box.paddingYMu * 2 : 3}px ${box.paddingXMu !== undefined ? box.paddingXMu * 2 : 8}px` : undefined;
+    switch (layer.kind) {
       case 'text': {
         const hero = layer.textRole === 'hero';
         const title = layer.textRole === 'title';
+        const mono = layer.textRole === 'monoLabel';
+        const explicit = skillPreviewColor(layer.customColor, palette);
+        const authoredColor = roleColor('customColor') ?? explicit;
+        const fallback = isAccentFilled ? fg : hero || title ? pickReadableInk(bg, ink, surfaceBg) : mono ? readableAccentOnSurface : pickReadableInk(bg, mutedInk, ink);
+        const resolved = authoredColor ?? (layer.colorTone === 'secondary' ? mutedInk : layer.colorTone === 'accent' ? readableAccentOnSurface : fallback);
+        const fontSize = typeof layer.fontSizeMu === 'number' ? Math.max(compact ? 8 : 9, Math.min(compact ? 19 : 24, layer.fontSizeMu * (compact ? 2.1 : 2.4))) : hero ? (compact ? 15 : 19) : title ? (compact ? 11 : 13) : compact ? 8 : 9;
         return (
-          <span key={idx} style={{ alignSelf: alignItems, fontFamily: hero || title ? displayFont : monoFont, fontSize: hero ? (compact ? 15 : 19) : title ? (compact ? 11 : 13) : compact ? 8 : 9, fontWeight: layer.fontWeight ?? (hero ? 900 : 700), letterSpacing: hero ? '-0.02em' : '0.08em', textTransform: hero || title ? 'none' : 'uppercase', color: roleColor(layer.id, 'customColor') ?? (recipe.previewFillToken && layer.customColor === recipe.previewInk ? fg : recipe.previewFillToken && layer.customColor ? semantic(layer.customColor) ? palette[semantic(layer.customColor)!] : layer.customColor : isAccentFilled ? fg : hero ? pickReadableInk(surfaceBg, ink) : readableAccentOnSurface), background: isAccentFilled ? 'transparent' : undefined, borderRadius: box?.radiusPx ? `${Math.min(box.radiusPx, 999)}px` : undefined, padding: box ? '3px 8px' : undefined, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign, lineHeight: 1.15 }}>
+          <span key={idx} data-skill-text="true" style={{ display: 'inline-block', boxSizing: 'border-box', width: box?.hugContent === true ? 'max-content' : widthStyle, maxWidth: singleControl && box?.hugContent === true ? '100%' : widthStyle ?? '100%', fontFamily: layer.fontFamilyOverride ?? (hero || title ? displayFont : monoFont), fontSize, fontWeight: layer.fontWeight ?? (hero ? 900 : 700), letterSpacing: hero ? '-0.02em' : mono ? '0.08em' : undefined, textTransform: mono ? 'uppercase' : undefined, color: resolved, background: boxFill ?? (isAccentFilled ? 'transparent' : undefined), border: boxBorder !== undefined ? `${box?.borderWidthPx ?? 1}px solid ${boxBorder}` : undefined, borderRadius: box?.radiusPx !== undefined ? `${box.radiusPx}px` : undefined, padding: boxPadding, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign, lineHeight: layer.lineHeight ?? 1.15 }}>
             {renderInlineMarkup(sample(layer.text, recipe.name), readableAccentOnSurface)}
           </span>
         );
       }
       case 'metric':
         return (
-          <span key={idx} style={{ alignSelf: alignItems, display: 'flex', alignItems: 'baseline', gap: '8px', fontFamily: displayFont, maxWidth: '100%' }}>
-            <b style={{ fontSize: compact ? 17 : 23, fontWeight: 900, fontVariantNumeric: 'tabular-nums', color: readableAccentOnCard, lineHeight: 1 }}>{sample(layer.metricValue, '+142%')}</b>
+          <span key={idx} style={{ display: 'flex', alignItems: 'baseline', gap: '8px', fontFamily: displayFont, width: widthStyle, maxWidth: '100%' }}>
+            <b style={{ fontSize: compact ? 17 : 23, fontWeight: 900, fontVariantNumeric: 'tabular-nums', color: roleColor('customColor') ?? skillPreviewColor(layer.customColor, palette) ?? readableAccentOnCard, lineHeight: 1 }}>{sample(layer.metricValue, '+142%')}</b>
             <span style={{ fontFamily: monoFont, fontSize: compact ? 8 : 9, color: pickReadableInk(cardBg, mutedInk, ink), textTransform: 'uppercase', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sample(layer.metricLabel, recipe.name)}</span>
           </span>
         );
       case 'shape': {
         const outline = layer.fillMode === 'outline';
         const glass = layer.fillMode === 'glass';
-        return (
-          <span key={idx} style={{ alignSelf: 'stretch', height: compact ? 26 : 34, borderRadius: layer.shapeKind === 'circleOrb' ? '999px' : `${Math.min(radius, 16)}px`, background: outline ? 'transparent' : glass ? cardBg : accentColor, opacity: glass ? 0.65 : 1, border: `2px solid ${outline ? readableAccentOnSurface : brd}`, boxShadow: cardShadow }} />
-        );
+        const paint = roleColor('customColor') ?? skillPreviewColor(layer.customColor, palette) ?? accentColor;
+        return <span key={idx} style={{ display: 'block', width: widthStyle ?? '100%', height: (compact ? 26 : 34) * (layer.heightScale ?? 1), borderRadius: layer.shapeKind === 'circleOrb' ? '999px' : `${Math.min(radius, 16)}px`, background: outline ? 'transparent' : glass ? cardBg : paint, opacity: glass ? 0.65 : 1, border: `2px solid ${outline ? paint : brd}`, boxShadow: cardShadow }} />;
       }
       case 'vector': {
+        const viewBox = typeof layer.vectorViewBox === 'string' ? layer.vectorViewBox : Array.isArray(layer.vectorViewBox) ? layer.vectorViewBox.join(' ') : '0 0 100 100';
+        const box = parseVectorViewBox(viewBox);
+        const raw = resolveSkillPaletteTokens(layer, palette) as Record<string, unknown>;
+        for (const [field, role] of Object.entries(recipe.colorRoles ?? {})) if (layer.id && field.startsWith(`${layer.id}.vector`)) {
+          const parts = field.slice(layer.id.length + 1).split('.');
+          if (parts.length === 2 && raw[parts[0]] && typeof raw[parts[0]] === 'object') (raw[parts[0]] as Record<string, unknown>)[parts[1]] = role === 'contrastInk' ? fg : palette[role as keyof typeof palette];
+        }
+        const vector = stageLayerSchema.safeParse({ ...raw, id: layer.id ?? `preview-${idx}`, kind: 'vector', name: layer.name ?? 'Preview vector', vectorViewBox: viewBox });
+        const line = layer.vectorPrimitive === 'line';
+        const fallbackFill = line ? 'none' : cardBg;
+        const fallbackStroke = line ? accentColor : brd;
+        const path = typeof layer.vectorPathData === 'string' && layer.vectorPathData.trim() ? layer.vectorPathData : vectorPrimitiveToPath(layer.vectorPrimitive ?? 'path', layer.vectorPoints, layer.vectorInnerRadius, layer.vectorCornerRadius, { outerRadius: layer.vectorOuterRadius, arcStart: layer.vectorArcStart, arcEnd: layer.vectorArcEnd, turns: layer.vectorTurns, waves: layer.vectorWaves, amplitude: layer.vectorAmplitude });
+        const markup = vector.success ? vectorSvgMarkup(vector.data, 1, `skill-${previewId}-${idx}`, accentColor) : '';
         const paint = (value: unknown, fallback: string): string => {
-          const color = (c: string): string => {
-            if (!recipe.previewFillToken) return c;
-            if (c === recipe.previewBg) return bg;
-            if (c === recipe.previewInk) return fg;
-            if (c === recipe.previewBorder) return brd;
-            if (c === recipe.previewAccent && c !== recipe.previewInk) return accent;
-            return c;
-          };
-          if (typeof value === 'string' && /^#[\da-f]{3,8}$/i.test(value)) return color(value);
-          if (typeof value === 'string' && semantic(value)) return palette[semantic(value)!];
-          if (value && typeof value === 'object') {
-            const p = value as { kind?: string; color?: string };
-            if (p.kind === 'none') return 'transparent';
-            if (p.color && /^#[\da-f]{3,8}$/i.test(p.color)) return color(p.color);
-            if (p.color && semantic(p.color)) return palette[semantic(p.color)!];
-          }
+          if (typeof value === 'string') return color(value, fallback);
+          if (value && typeof value === 'object') { const p = value as { kind?: string; color?: string }; return p.kind === 'none' || p.color === 'none' ? 'none' : color(p.color, fallback); }
           return fallback;
         };
-        const line = layer.vectorPrimitive === 'line';
-        const round = layer.vectorPrimitive === 'ellipse' || layer.vectorPrimitive === 'circle';
-        const width = Math.max(8, Math.min(100, Number(layer.widthPct) || 68));
-        const stroke = roleColor(layer.id, 'vectorStroke.color') ?? paint(layer.vectorStroke, brd);
-        const fill = roleColor(layer.id, 'vectorFill.color') ?? paint(layer.vectorFill, line ? stroke : cardBg);
-        if (layer.vectorPathData) return <svg key={idx} viewBox={typeof layer.vectorViewBox === 'string' ? layer.vectorViewBox : Array.isArray(layer.vectorViewBox) ? layer.vectorViewBox.join(' ') : '0 0 100 100'} style={{ width: `${width}%`, height: compact ? 28 : 36, alignSelf: alignItems }}><path d={layer.vectorPathData} fill={fill} stroke={stroke} strokeWidth={Number(layer.vectorStrokeWidth) || 1} /></svg>;
-        return <span key={idx} style={{ alignSelf: alignItems, width: `${width}%`, height: line ? Math.max(2, Number(layer.vectorStrokeWidth) || 2) : compact ? 26 : 34, flexShrink: 0, borderRadius: round ? '999px' : `${Math.min(Number(layer.vectorCornerRadius) || radius, 16)}px`, background: line ? stroke : fill, border: line ? 'none' : `1px solid ${stroke}`, boxShadow: line ? undefined : cardShadow }} />;
+        const fill = paint(layer.vectorFill, fallbackFill);
+        const stroke = paint(layer.vectorStroke, fallbackStroke);
+        return <svg key={idx} data-skill-vector="true" viewBox={viewBox} preserveAspectRatio="none" style={{ display: 'block', width: widthStyle ?? '68%', height: 'auto', aspectRatio: `${box.width} / ${box.height * (layer.heightScale ?? 1)}`, overflow: 'visible', flexShrink: 0 }}>
+          {markup ? <g dangerouslySetInnerHTML={{ __html: markup }} /> : path ? <path d={path} fill={fill} stroke={stroke} strokeWidth={layer.vectorStrokeWidth ?? 2} /> : null}
+        </svg>;
       }
-      case 'widget':
+      case 'widget': {
+        const bgColor = roleColor('widgetBgColor') ?? skillPreviewColor(layer.widgetBgColor, palette) ?? cardBg;
+        const borderColor = roleColor('widgetBorderColor') ?? skillPreviewColor(layer.widgetBorderColor, palette) ?? brd;
         return (
-          <span key={idx} style={{ alignSelf: 'stretch', borderRadius: `${Math.min(layer.widgetCornerRadius ?? radius, 12)}px`, border: `1px solid ${brd}`, background: cardBg, padding: compact ? '6px 8px' : '8px 10px', display: 'flex', flexDirection: 'column', gap: '5px', boxShadow: cardShadow }}>
-            <span style={{ display: 'flex', justifyContent: 'space-between', fontFamily: monoFont, fontSize: 8.5, fontWeight: 700, color: pickReadableInk(cardBg, ink) }}><span>{String(layer.widgetKind ?? 'Widget').toUpperCase()}</span><span style={{ color: readableAccentOnCard, fontWeight: 800 }}>{layer.widthPct ? `${layer.widthPct}%` : ''}</span></span>
-            <span style={{ height: 7, borderRadius: 999, background: surfaceBg, border: `1px solid ${brd}`, overflow: 'hidden', display: 'block' }}><span style={{ display: 'block', width: '78%', height: '100%', background: accentColor }} /></span>
+          <span key={idx} style={{ width: widthStyle, maxWidth: '100%', borderRadius: `${Math.min(layer.widgetCornerRadius ?? radius, 12)}px`, border: `1px solid ${borderColor}`, background: bgColor, padding: compact ? '6px 8px' : '8px 10px', display: 'flex', flexDirection: 'column', gap: '5px', boxShadow: cardShadow }}>
+            <span style={{ display: 'flex', justifyContent: 'space-between', fontFamily: monoFont, fontSize: 8.5, fontWeight: 700, color: pickReadableInk(bgColor, ink) }}><span>{sample(layer.widgetTitle, String(layer.widgetKind ?? 'Widget')).toUpperCase()}</span><span style={{ color: readableAccentOnCard, fontWeight: 800 }}>{layer.widthPct ? `${layer.widthPct}%` : ''}</span></span>
+            <span style={{ height: 7, borderRadius: 999, background: surfaceBg, border: `1px solid ${borderColor}`, overflow: 'hidden', display: 'block' }}><span style={{ display: 'block', width: '78%', height: '100%', background: accentColor }} /></span>
           </span>
         );
+      }
       case 'model3d':
         return (
-          <span key={idx} style={{ alignSelf: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+          <span key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: widthStyle }}>
             <svg viewBox="0 0 140 68" width="120" height={compact ? 48 : 62}><ellipse cx="70" cy="58" rx="34" ry="6" fill={ink} opacity="0.22" /><polygon points="70,8 106,24 70,40 34,24" fill={cardBg} stroke={readableAccentOnSurface} strokeWidth="1.8" /><polygon points="34,24 70,40 70,56 34,40" fill={surfaceBg} stroke={brd} strokeWidth="1.2" /><polygon points="106,24 70,40 70,56 106,40" fill={accentColor} fillOpacity="0.28" stroke={readableAccentOnSurface} strokeWidth="1.5" /></svg>
             <span style={{ fontFamily: monoFont, fontSize: 8.5, color: readableAccentOnSurface, fontWeight: 700 }}>{sample(layer.primitiveShape ?? layer.shaderPreset, '3D')}</span>
           </span>
         );
       default:
-        return <span key={idx} style={{ fontFamily: monoFont, fontSize: 9, color: mutedInk }}>{String(layer?.name ?? layer?.kind ?? '')}</span>;
+        return <span key={idx} style={{ fontFamily: monoFont, fontSize: 9, color: mutedInk }}>{String(layer.name ?? layer.kind ?? '')}</span>;
     }
   };
 
   const renderSpecimen = () => (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: compact ? 5 : 7, alignItems: 'stretch', borderRadius: isAccentFilled ? '12px' : undefined, background: isAccentFilled ? accent : undefined, padding: isAccentFilled ? (compact ? '6px 8px' : '8px 10px') : 0 }}>
-      {recipe.layers.map((layer, i) => renderLayer(layer, i))}
+    <div data-skill-specimen="true" style={{ width: '100%', position: positioned ? 'relative' : undefined, height: stageHeight, display: positioned ? 'block' : 'flex', flexDirection: positioned ? undefined : 'column', gap: positioned ? undefined : compact ? 5 : 7, alignItems: positioned ? undefined : 'stretch', isolation: 'isolate', borderRadius: isAccentFilled ? '12px' : undefined, background: isAccentFilled ? accent : undefined, padding: isAccentFilled && !positioned ? (compact ? '6px 8px' : '8px 10px') : 0 }}>
+      {recipe.layers.map((layer, index) => ({ layer, index })).sort((a, b) => (a.layer.z ?? a.index + 1) - (b.layer.z ?? b.index + 1) || a.index - b.index).map(({ layer, index }) => {
+        const entry = geometry[index];
+        const alignment = layer.align === 'center' ? 'center' : layer.align === 'right' ? 'flex-end' : 'flex-start';
+        return <div key={layer.id ?? index} data-skill-layer-id={layer.id ?? index} data-skill-layer-kind={layer.kind} data-local-x={entry.x} data-local-y={entry.y} data-local-z={layer.z ?? index + 1} style={positioned ? { position: 'absolute', left: `${50 + entry.x - centerX}%`, top: `calc(50% + ${(entry.y - centerY) * yUnit}px)`, width: '100%', transform: 'translate(-50%, -50%)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: layer.z ?? index + 1, pointerEvents: 'none' } : { display: 'flex', justifyContent: alignment, width: '100%' }}>{renderLayer(layer, index)}</div>;
+      })}
     </div>
   );
 
@@ -325,7 +365,7 @@ export const SkillComponentPreviewCard: React.FC<{
       {/* Interactive Animated Specimen Stage */}
       <div
         style={{
-          background: surfaceBg,
+          background: singleControl && recipe.previewBg ? bg : surfaceBg,
           padding: compact ? '10px' : '14px',
           minHeight: compact ? '66px' : '96px',
           display: 'flex',
@@ -385,6 +425,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
   onClose,
   onSkillUpdated,
   onSkillDeleted,
+  onRequestDelete,
   onUseInNewFilm,
   onApplyToProject,
 }) => {
@@ -424,27 +465,8 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
   }, [onClose]);
 
   const activePalette = useMemo(() => {
-    if (skill.variableModes) {
-      const m = skill.variableModes[previewMode];
-      return {
-        surface: m.surface,
-        card: m.card,
-        ink: m.ink,
-        mutedInk: m.mutedInk ?? skill.palette.mutedInk,
-        border: m.border ?? skill.palette.border,
-        accent: m.accent,
-        secondary: m.secondary ?? skill.palette.secondary,
-      };
-    }
-    return {
-      surface: skill.palette.surface,
-      card: skill.palette.card,
-      ink: skill.palette.ink,
-      mutedInk: skill.palette.mutedInk,
-      border: skill.palette.border,
-      accent: skill.palette.accent,
-      secondary: skill.palette.secondary,
-    };
+    const palette = skillPaletteForMode(skill, previewMode);
+    return { ...palette, mutedInk: palette.mutedInk ?? skill.palette.mutedInk, border: palette.border ?? skill.palette.border, secondary: palette.secondary ?? skill.palette.secondary };
   }, [skill, previewMode]);
 
   const canResetDefault = Boolean(getBuiltinSkillById(skill.id)) && skill.source === 'customized';
@@ -461,7 +483,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
     }
   };
 
-  const handleDeleteSkill = () => {
+  const handleDeleteSkill = (_skillId?: string) => {
     if (!isSkillInLibrary(skill.id)) return;
     const builtin = getBuiltinSkillById(skill.id);
     const published = listMarketplaceSkills().some((entry) => entry.id === skill.id);
@@ -478,6 +500,9 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
       onClose();
     }
   };
+
+  const deletion = useSkillDeleteConfirmation(handleDeleteSkill);
+  const requestDelete = () => onRequestDelete ? onRequestDelete(skill) : deletion.request(skill);
 
   const handleResetDefault = () => {
     const reset = resetLibrarySkillToDefault(skill.id);
@@ -500,7 +525,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
 
   const handleDownloadBundle = () => {
     const bundle = exportSkillPackage(skill);
-    triggerTextDownload(`${skill.id}.SKILL.md`, skill.skillMarkdown, 'text/markdown;charset=utf-8');
+    triggerTextDownload(`${skill.id}.SKILL.md`, fullSkillMarkdown(skill), 'text/markdown;charset=utf-8');
     triggerTextDownload(`${skill.id}.skill.json`, JSON.stringify(bundle.skillJson, null, 2), 'application/json;charset=utf-8');
     triggerTextDownload(`${skill.id}.components.json`, JSON.stringify(bundle.componentsJson, null, 2), 'application/json;charset=utf-8');
   };
@@ -996,6 +1021,8 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                       border={activePalette.border}
                       accent={activePalette.accent}
                       secondary={activePalette.secondary}
+                      inkDark={activePalette.inkDark}
+                      inkLight={activePalette.inkLight}
                     />
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                       <button
@@ -1042,7 +1069,9 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
                   mutedInk={activePalette.mutedInk}
                   border={activePalette.border}
                   accent={activePalette.accent}
-                      secondary={activePalette.secondary}
+                  secondary={activePalette.secondary}
+                  inkDark={activePalette.inkDark}
+                  inkLight={activePalette.inkLight}
                   displayFont={skill.fontPairing.display}
                   monoFont={skill.fontPairing.mono}
                   entrance={skill.motionSignature.entrance}
@@ -1137,7 +1166,7 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
               type="button"
               className="m2m-btn"
               style={{ color: 'var(--m2m-danger-text)' }}
-              onClick={handleDeleteSkill}
+              onClick={requestDelete}
             >
               <Trash2 size={14} />
               <span>Delete Skill</span>
@@ -1212,5 +1241,6 @@ export const SkillDetailSheet: React.FC<SkillDetailSheetProps> = ({
     </div>
   );
 
-  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
+  const content = <>{modalNode}{deletion.modal}</>;
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };

@@ -48,7 +48,10 @@ export interface SkillComponentRecipe {
 }
 
 export interface SkillDocPatch {
+  dimensionProfile?: DimensionProfile;
   renderMode?: string;
+  motionSignature?: Partial<TasteSkillSpec['motionSignature']>;
+  tasteSkillId?: string;
   background?: Record<string, unknown>;
   typography?: Record<string, unknown>;
   brandKit?: Record<string, unknown>;
@@ -104,16 +107,21 @@ export interface SkillPlateSpec {
   name: string;
   description: string;
   slots: SkillPlateSlot[];
+  camera?: SkillBeatDefaults['camera'];
+  colorMode?: 'dark' | 'light' | 'accent';
+  backgroundOverride?: Record<string, unknown>;
 }
 
 export interface SkillRulesSpec {
   allowedTransitions?: string[];
+  forbiddenTransitions?: string[];
   forbiddenEntrances?: string[];
   loopMotion?: 'none' | 'subtle' | 'any';
   particleBurst?: 'forbidden' | 'allowed';
   shadow?: 'none' | 'hard' | 'soft';
-  glassmorphic?: 'forbidden' | 'allowed';
+  glassmorphic?: boolean | 'forbidden' | 'allowed';
   maxRadiusPx?: number;
+  pillRadiusExempt?: boolean;
   maxAccentLayersPerBeat?: number;
   maxDistinctLeftEdgesPerBeat?: number;
   maxLayersPerBeat?: number;
@@ -121,6 +129,7 @@ export interface SkillRulesSpec {
   accentTextMinFontSizeMu?: number;
   minContrast?: { smallText: number; largeText: number };
   bannedCopyPhrases?: string[];
+  [key: string]: unknown;
 }
 
 export interface SkillCopyRules {
@@ -171,6 +180,7 @@ export interface TasteSkillSpec {
   skillVersion?: string;
   name: string;
   tagline: string;
+  visualThesis?: string;
   dimensionProfile: DimensionProfile;
   category: 'editorial' | 'ui-demo' | 'os-design-system' | 'cinema-3d' | 'custom' | (string & {});
   autoinvoke: boolean;

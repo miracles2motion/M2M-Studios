@@ -1,6 +1,6 @@
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.11.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.12.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -60,7 +60,7 @@ Author the `MotionDoc` JSON strictly inside your Phase 1 lock. Stamp `componentR
 > **For ChatGPT, Claude, Gemini, OpenCode, Cursor, and M2M Co-Director:**
 
 When an active Taste Skill (`public/docs/skills/<id>/SKILL.md` + `components.json`) ships starter components:
-1. **Direct Stamping (`componentRef`)** — You **may stamp starter component IDs directly** in any beat's `layers` array using `componentRef: "<recipe-id>"` with `(x, y)` placement and optional `text` / `headline` overrides. M2M's deterministic hydrator expands `componentRef` into editable grouped `StageLayer[]` automatically.
+1. **Direct Stamping (`componentRef`)** — You **may stamp starter component IDs directly** in any beat's `layers` array using `componentRef: "<recipe-id>"` with `(x, y)` placement, optional `text` / `headline` overrides, and `colorMode: "auto"|"light"|"dark"`. `auto` follows the beat/stage; explicit modes override it. M2M's deterministic hydrator expands `componentRef` into editable grouped `StageLayer[]` automatically; recipe coordinates are local offsets and `z` is ascending paint order.
 2. **Skill-Consistent Invention** — You are **never limited** to the starter components. Whenever the story calls for a card, chart frame, ticker, split banner, or HUD element not present in `components.json`, **you may invent new matching components** as grouped `StageLayer[]` — provided they strictly follow the Skill's exact corner radii, border widths, shadows, typography pairing, `motionSignature`, and Light/Dark semantic tokens.
 3. **Optional `newSkillComponent` Export** — When you invent a high-craft reusable component, you may include an optional `newSkillComponent` JSON block in your response (outside the film JSON, or in a separate code block) matching `SkillComponentRecipe` so the user can save it straight into their Library Skill:
 
@@ -86,11 +86,11 @@ When an active Taste Skill (`public/docs/skills/<id>/SKILL.md` + `components.jso
 
 Standardized Taste Skills live in `public/docs/skills/<id>/` with `SKILL.md`, `components.json`, and an optional compiled **`skill.json`** (`skillVersion: "2.0"` — reference package: `public/docs/skills/swiss-brutalist-grid/skill.json`):
 
-- **`docPatch`** — Root `MotionDoc` defaults (`renderMode`, `background`, `typography`, `audio`, `brandKit`).
-- **`beatDefaults`** — Per-beat motion & camera lock (`childEntrance`, `transitionOut`, `staggerMode`, canonical `staggerStepSec`, `camera: { preset, move, moveAmount }`).
+- **`docPatch`** — Root `MotionDoc` defaults (`renderMode`, `dimensionProfile`, `motionSignature`, `tasteSkillId`, `background`, `typography`, `audio`, `brandKit`). Nested objects merge and patch values override Skill top-level defaults.
+- **`beatDefaults`** — Per-beat motion & camera lock (`childEntrance`, `childExit`, `transitionOut`, transition timing/easing, `staggerMode`, canonical `staggerStepSec`, `camera`, `foregroundSplitZ`, `backgroundOverride`). Applies to existing beats when a Skill is applied and new editor/AI beats; explicit AI fields win on creation.
 - **`chrome`** — Persistent `globalLayers` (e.g., running folio `{{beat.index}} · {{beat.total}}` and hairline rules) rendered above or below every beat.
 - **`grid`** — Explicit column lookup table (`columns`, `marginPct`, `gutterPct`, `columnStartsPct`, `spanWidthsPct`, `bands: { headerY, bodyY, footerY }`).
 - **`plates`** — Named beat layout blueprints (`cover`, `index`, `specSheet`, `dataPlate`, `statement`, `colophon`) with pre-aligned slot coordinates.
-- **`rules` & `copyRules`** — Machine-checkable invariants (`allowedTransitions`, `forbiddenEntrances`, `glassmorphic`, `maxRadiusPx`, `fontSizeMuScale`, `minContrast`, `bannedCopyPhrases`, `requireBriefNumbersOnly`).
+- **`rules` & `copyRules`** — Machine-checkable invariants (`allowedTransitions`, `forbiddenTransitions`, `forbiddenEntrances`, `glassmorphic: false|forbidden`, `maxRadiusPx`, `pillRadiusExempt`, `fontSizeMuScale`, `minContrast`, `bannedCopyPhrases`, `requireBriefNumbersOnly`). QA checks beat and global chrome; a `999` hugging pill/chip/badge/tag radius is exempt unless explicitly disabled.
 - **`goldenExemplar`** — One concrete slop-vs-skill beat pair (`slopSummary` + schema-valid `skillBeatJson`).
 - **`components`** — Reusable `SkillComponentRecipe[]` using native `boxStyle`, `{{placeholder}}` tokens (zero fabricated stats), and WCAG AA (`>= 4.5:1`) contrast.

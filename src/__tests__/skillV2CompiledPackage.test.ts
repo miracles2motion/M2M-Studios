@@ -268,3 +268,21 @@ describe('Skill v2 Compiled & Enforced Packages', () => {
     expect(lockText).toContain('6-col starts=[8, 22.3, 36.7, 51, 65.3, 79.7]%');
   });
 });
+
+
+describe('Skill radius checks only inspect applicable native fields', () => {
+  it('ignores default media radius on text/vector/widget and still flags real media and vector radii', () => {
+    const skill = getSkillById('swiss-brutalist-grid')!;
+    const doc = motionDocSchema.parse({ title: 'Radius', tasteSkillId: skill.id, beats: [{ id: 'radius', layers: [
+      { id: 'text', kind: 'text', text: 'Title', x: 50, y: 30 },
+      { id: 'vector', kind: 'vector', vectorPrimitive: 'rectangle', x: 50, y: 50, vectorCornerRadius: 0 },
+      { id: 'media', kind: 'media', x: 50, y: 65, mediaCornerRadius: 16 },
+    ] }] });
+    const checks = lintMotionDoc(doc).checks.filter((item) => item.id.startsWith('skill-radius'));
+    expect(checks.map((item) => item.id)).toEqual(['skill-radius-radius-media']);
+    const fixed = enforceSkillRulesOnDoc(doc, skill).doc;
+    expect(fixed.beats[0].layers.find((layer) => layer.id === 'media')?.mediaCornerRadius).toBe(4);
+    expect(fixed.beats[0].layers.find((layer) => layer.id === 'text')?.mediaCornerRadius).toBe(16);
+    expect(lintMotionDoc({ ...doc, beats: [{ ...doc.beats[0], layers: [{ ...doc.beats[0].layers[1], vectorCornerRadius: 12 }] }] }).checks.some((item) => item.id === 'skill-radius-radius-vector')).toBe(true);
+  });
+});

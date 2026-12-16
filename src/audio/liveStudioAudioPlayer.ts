@@ -1,3 +1,4 @@
+import { isBackwardPlaybackScrub } from './voiceoverState';
 import { useEffect, useRef, useState } from 'react';
 import type { ByokConfig } from '../store/studioStore';
 import type {
@@ -1110,6 +1111,8 @@ export function useLiveStudioAudioSync(
   const startWallCtxTimeRef = useRef<number>(0);
   const startDocOffsetRef = useRef<number>(0);
   const lastSpokenBeatIdRef = useRef<string | null>(null);
+  const lastSpokenSignatureRef = useRef<string | null>(null);
+  const previousPlaybackTimeRef = useRef<number | null>(null);
   const [bufferReadyRev, setBufferReadyRev] = useState(0);
 
   const sfxActive = doc?.audio.sfxEnabled !== false;
@@ -1183,9 +1186,22 @@ export function useLiveStudioAudioSync(
       })
     : 'none';
 
+  const stopActiveSource = () => {
+    if (sourceRef.current) {
+      try {
+        sourceRef.current.stop();
+        sourceRef.current.disconnect();
+      } catch {
+        // already stopped
+      }
+      sourceRef.current = null;
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     audioBufferRef.current = null;
+    stopActiveSource();
 
     if (
       !doc ||
@@ -1287,23 +1303,12 @@ export function useLiveStudioAudioSync(
     };
   }, [audioSignature, hasAnyActiveAudio]);
 
-  const stopActiveSource = () => {
-    if (sourceRef.current) {
-      try {
-        sourceRef.current.stop();
-        sourceRef.current.disconnect();
-      } catch {
-        // already stopped
-      }
-      sourceRef.current = null;
-    }
-  };
-
   // Immediately cancel any live browser speech when the user flips Voiceover OFF
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     if (!doc?.audio.voiceoverEnabled) {
       lastSpokenBeatIdRef.current = null;
+      lastSpokenSignatureRef.current = null;
       window.speechSynthesis.cancel();
     }
   }, [doc?.audio.voiceoverEnabled]);
@@ -1315,6 +1320,7 @@ export function useLiveStudioAudioSync(
 
     if (!doc || !isPlaying || !hasAnyActiveAudio) {
       stopActiveSource();
+      previousPlaybackTimeRef.current = null;
       const finishedAtEndOfFilm =
         Boolean(doc) &&
         !isPlaying &&
@@ -1333,10 +1339,14 @@ export function useLiveStudioAudioSync(
     const buf = audioBufferRef.current;
     if (!ctx || !buf) return;
 
+    const previousTime = previousPlaybackTimeRef.current;
+    const backwardScrub = isBackwardPlaybackScrub(previousTime, currentTimeSec);
+    previousPlaybackTimeRef.current = currentTimeSec;
     const expectedDocTime =
       startDocOffsetRef.current + (ctx.currentTime - startWallCtxTimeRef.current);
     const driftedOrScrubbed =
       !sourceRef.current || Math.abs(expectedDocTime - currentTimeSec) > 0.22;
+    if (backwardScrub) { lastSpokenBeatIdRef.current = null; lastSpokenSignatureRef.current = null; if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }
 
     if (driftedOrScrubbed) {
       stopActiveSource();
@@ -1368,7 +1378,9 @@ export function useLiveStudioAudioSync(
         }
         acc += b.durationSec;
       }
-      if (currentBeat && lastSpokenBeatIdRef.current !== currentBeat.id) {
+      const speakableLine = currentBeat ? sanitizeNarrationLine(currentBeat.voiceoverLine) : '';
+      const spokenSignature = currentBeat ? `${currentBeat.id}:${currentBeat.beatVoice ?? doc.audio.ttsVoice}:${speakableLine}:${doc.audio.voiceRate}:${doc.audio.voicePitch}:${doc.audio.voiceStyle}` : '';
+      if (currentBeat && (lastSpokenBeatIdRef.current !== currentBeat.id || lastSpokenSignatureRef.current !== spokenSignature)) {
         const cadence = computeBeatVoiceCadence(
           currentBeat,
           currentBeatIdx,
@@ -1379,6 +1391,7 @@ export function useLiveStudioAudioSync(
         if (currentTimeSec >= currentBeatStart + cadence.leadInSec * 0.85) {
           if (doc.audio.voiceAutoSyncEnabled === false) window.speechSynthesis.cancel();
           lastSpokenBeatIdRef.current = currentBeat.id;
+          lastSpokenSignatureRef.current = spokenSignature;
           // Voice honesty: when the neural engine is selected, a beat whose clip is still
           // synthesizing must stay silent — never speak with a browser fallback, or one film
           // plays in two different voices.
@@ -1388,7 +1401,6 @@ export function useLiveStudioAudioSync(
             : !doc.audio.voiceoverEnabled
               ? !currentBeat.voiceoverAudioDataUrl
               : false;
-          const speakableLine = sanitizeNarrationLine(currentBeat.voiceoverLine);
           if (useLiveWebSpeech && speakableLine) {
             speakBrowserSystemUtterance({
               text: speakableLine,

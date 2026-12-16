@@ -1,4 +1,5 @@
 import type { AdjustmentParams, StageLayer, TrackMatteMode } from '../types/motionDoc';
+import { splitStyledTextLines } from '../text/styledTextMarkup';
 
 /**
  * Phase 6 (C2a) — shared track-matte + adjustment-layer helpers.
@@ -248,8 +249,7 @@ function buildTextMatteMask(
   const posX = ((srcBox.left - contentBox.left) / contentBox.widthPct) * 100;
   const posY = ((srcBox.top - contentBox.top) / contentBox.heightPct) * 100;
 
-  const lines = rawText
-    .split('/')
+  const lines = splitStyledTextLines(rawText)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
   if (!lines.length) return undefined;

@@ -498,7 +498,7 @@ export function compileOpenUiDesignSystem(
     updatedAt: Date.now(),
   };
 
-  const skillMarkdown = renderSkillMarkdown(specBase, { lean: true });
+  const skillMarkdown = renderSkillMarkdown(specBase, { compact: true });
 
   return {
     ...specBase,

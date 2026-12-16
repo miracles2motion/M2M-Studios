@@ -35,6 +35,7 @@ import { applyTasteSkillToDoc, listMarketplaceSkills } from '../marketplace/tast
 import { BrandLogo } from './LlmGuideModal';
 import { ShareModal } from './ShareModal';
 import { AppToastHost, showAppToast } from './appToast';
+import { CopyDiagnosticsButton } from './CopyDiagnosticsButton';
 import { TrashBinSection } from './SettingsScreen';
 
 export type HubTabId = 'projects' | 'templates' | 'marketplace';
@@ -585,6 +586,7 @@ export const ProjectsHub: React.FC = () => {
           }}
         >
           <span>Import failed: {importError}</span>
+          <CopyDiagnosticsButton text={`Import failed: ${importError}`} />
           <button
             type="button"
             className="m2m-icon-btn"

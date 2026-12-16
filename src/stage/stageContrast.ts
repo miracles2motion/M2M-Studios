@@ -210,7 +210,7 @@ export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly St
     return rgbToHex(fg[0] * alpha + bg[0] * (1 - alpha), fg[1] * alpha + bg[1] * (1 - alpha), fg[2] * alpha + bg[2] * (1 - alpha));
   };
   let backing = fallback;
-  if (layer.groupId) {
+  {
     const aspect = doc?.format.aspectRatio ?? '16:9';
     const target = measureLayerBox(layer, aspect);
     const cx = (target.left + target.right) / 2, cy = (target.top + target.bottom) / 2;
@@ -221,17 +221,21 @@ export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly St
       if (other.colorTone === 'secondary') return stagePalette?.fgSecondary ?? color('mutedInk');
       return stagePalette?.fgPrimary ?? color('ink');
     };
-    const candidates = siblings.map((other, index) => ({ other, index })).filter(({ other }) => other.id !== layer.id && other.groupId === layer.groupId && other.z <= layer.z && other.opacity > 0 && (other.kind === 'vector' || other.kind === 'shape'));
+    const candidates = siblings.map((other, index) => ({ other, index })).filter(({ other }) => other.id !== layer.id && other.z <= layer.z && other.opacity > 0 && (other.kind === 'vector' || other.kind === 'shape' || other.kind === 'widget'));
     candidates.sort((a, b) => a.other.z - b.other.z || a.index - b.index);
     for (const { other } of candidates) {
       const bounds = measureLayerBox(other, aspect);
       if (cx < bounds.left - 0.5 || cx > bounds.right + 0.5 || cy < bounds.top - 0.5 || cy > bounds.bottom + 0.5) continue;
-      if (other.kind === 'vector') {
-        if (other.vectorPrimitive === 'line') continue;
+      const grouped = Boolean(layer.groupId && other.groupId === layer.groupId);
+      if (!grouped && (bounds.widthPct < target.widthPct * 0.8 || bounds.heightPct < target.heightPct * 0.8)) continue;
+      if (other.kind === 'widget') { const fill = color(other.widgetBgColor); if (fill) backing = composite(fill, backing, other.opacity); }
+      else if (other.kind === 'vector') {
+        if (other.vectorPrimitive === 'line' || !grouped && other.vectorPrimitive === 'path' && !/z\s*$/i.test(other.vectorPathData ?? '')) continue;
         const paints = other.vectorFills?.length ? other.vectorFills : [other.vectorFill];
         for (const paint of paints) if (paint?.kind === 'solid' && paint.color !== 'none') backing = composite(color(paint.color), backing, other.opacity * (paint.opacity ?? 1));
       } else {
         const shape = other.shapeKind ?? 'pillLine';
+        if (!grouped && !['frameBox', 'highlightBlock', 'pillLine', 'circleOrb'].includes(shape) && !/card|panel|box|pill|highlight|bar|backdrop/i.test(other.name ?? '')) continue;
         if (shape === 'pillLine') backing = composite(tone(other), backing, other.opacity);
         else if (shape === 'frameBox' || shape === 'highlightBlock') {
           if (other.fillMode === 'outline') continue;

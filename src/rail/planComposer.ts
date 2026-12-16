@@ -91,7 +91,7 @@ export function isBareCreationIntent(text: string): boolean {
   const t = text.trim().toLowerCase();
   if (!/^(create|make|build|generate)\b/.test(t)) return false;
   if (!/\b(film|video|ad|clip|explainer|reel|movie|animation|project)\b/.test(t)) return false;
-  const hasTopic = /\b(?:about|for|on|with|regarding|topic|subject|theme|story|narrative|concept|idea|based on|inspired by|called|titled|named|describing)\b/.test(t);
+  const hasTopic = /\b(?:about|for|on|with|regarding|topic|subject|theme|story|narrative|concept|idea|based on|inspired by|called|titled|named|describing|explaining|using)\b/.test(t);
   if (hasTopic) return false;
   const filmNounMatch = t.match(/\b(film|video|ad|clip|explainer|reel|movie|animation|project)\b/);
   if (!filmNounMatch) return true;
@@ -127,6 +127,14 @@ const ASPECT_WORDS: Array<[RegExp, AspectRatioValue]> = [
   [/\b5:4\b/, '5:4'],
   [/\b4:3\b/, '4:3'],
 ];
+
+export function isStandaloneOrientationIntent(text: string): boolean {
+  const t = text.trim();
+  if (!aspectFromOrientationText(t)) return false;
+  if (/^(?:please\s+)?(?:make|set|switch|change)\s+(?:the|my|this|that|it)\s+(?:film|video|project|canvas|stage)\s+(?:to\s+)?(?:9:16|16:9|1:1|4:5|5:4|4:3|vertical|portrait|widescreen|landscape|horizontal|square)(?:\s+please)?[.!?]*$/i.test(t)) return true;
+  if (/\b(?:film|video|project|explainer|reel|movie|animation|story|storyboard|presentation)\b/i.test(t) && /\b(?:create|make|build|draft|plan|generate|produce|design|explaining|about|on|for)\b/i.test(t) && !/^(?:please\s+)?(?:make|set|switch|change)\s+(?:the|my|this|that|it)\s+(?:film|video|project|canvas|stage)\s+(?:to\s+)?(?:9:16|16:9|1:1|4:5|5:4|4:3|vertical|portrait|widescreen|landscape|horizontal|square)(?:\s+please)?[.!?]*$/i.test(t)) return false;
+  return /^(?:(?:please\s+)?(?:make|set|switch|change)(?:\s+(?:the|my|this|that|it|canvas|stage|aspect(?:\s+ratio)?|orientation|format|to))*)?\s*(?:9:16|16:9|1:1|4:5|5:4|4:3|vertical|portrait|widescreen|landscape|horizontal|square|reels?|tiktok)(?:\s+(?:please|mode|format|orientation|aspect(?:\s+ratio)?))?[.!?]*$/i.test(t) || /\b(?:set|switch|change)\s+(?:the\s+)?(?:canvas|stage|aspect(?:\s+ratio)?|orientation|format)\b/i.test(t) && !/\b(?:film|video|project|explainer|reel|movie|animation)\b/i.test(t);
+}
 
 /** Orientation intent in chat ("make it vertical") → an existing aspect value, or null. Pure. */
 export function aspectFromOrientationText(text: string): AspectRatioValue | null {

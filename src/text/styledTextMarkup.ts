@@ -10,9 +10,41 @@ export interface StyledTextRun {
 
 const STYLED_MARKUP = /(==[^=]+==|\[\[[^\]]+\]\]|\*[^*]+\*|~~[^~]+~~|~[^~]+~)/g;
 
+/** Legacy slash line breaks stay intact; escaped and technical slashes stay literal on Stage and export. */
+export function splitStyledTextLines(text: string): string[] {
+  const raw = String(text ?? '');
+  const lines: string[] = [];
+  let line = '';
+  for (let index = 0; index < raw.length; index++) {
+    const ch = raw[index];
+    if (ch === '\\' && raw[index + 1] === '/') { line += '/'; index++; continue; }
+    if (ch === '\n' || ch === '\r') { if (ch === '\r' && raw[index + 1] === '\n') index++; lines.push(line); line = ''; continue; }
+    if (ch !== '/') { line += ch; continue; }
+    const before = raw.slice(0, index), after = raw.slice(index + 1);
+    const prev = before.match(/([A-Za-z0-9_.-]+)$/)?.[1] ?? '';
+    const next = after.match(/^([A-Za-z0-9_.-]+)/)?.[1] ?? '';
+    const endpoint = /^(?:api|v\d+|graphql|rest|https?|www|localhost|users?|photos?|posts?|items?|orders?|products?|auth|login|health|search|status|data|widgets?|requests?|responses?|endpoints?|assets?|files?|docs?)$/i;
+    const technical = Boolean(
+      (prev && endpoint.test(prev) && next) ||
+      (prev && /\.[a-z]{2,}$/i.test(prev) && /\b(?:https?:\/\/|www\.)[^\s]+$/i.test(before) && next) ||
+      (prev === '' && next && (index === 0 || /(?:[(:])$/.test(before) || /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|FETCH|API|HTTP|HTTPS|URL|endpoint|path|route)\s+$/i.test(before))) ||
+      (prev && /^(?:v\d+|api|graphql|rest)$/i.test(prev)) ||
+      (before.endsWith(':') && after.startsWith('/')) ||
+      (before.endsWith('/') && next) ||
+      (next && endpoint.test(next) && /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|FETCH|API|HTTP|HTTPS|URL|endpoint|path|route)\s*$/i.test(before))
+    );
+    if (technical) line += '/'; else { lines.push(line); line = ''; }
+  }
+  lines.push(line);
+  return lines;
+}
+
+/** Retain authored literal slashes when animated characters are re-encoded as rich text. */
+export function escapeStyledTextSlashes(line: string): string { return line.replace(/\//g, '\\/'); }
+
 /** Parse one slash-delimited rich-text line while preserving ordinary text and whitespace. */
 export function parseStyledTextLine(line: string): StyledTextRun[] {
-  return line.split(STYLED_MARKUP).filter(Boolean).map((part) => {
+  return line.replace(/\\\//g, '/').split(STYLED_MARKUP).filter(Boolean).map((part) => {
     const highlight = part.startsWith('==') && part.endsWith('==') && part.length > 4;
     const strikethrough =
       !highlight && part.startsWith('~~') && part.endsWith('~~') && part.length > 4;
@@ -56,7 +88,7 @@ export function parseStyledTextLine(line: string): StyledTextRun[] {
 
 /** Remove rich-text delimiters without changing the authored text. */
 export function stripStyledTextMarkup(text: string): string {
-  return text.replace(STYLED_MARKUP, (part) => {
+  return text.replace(/\\\//g, '/').replace(STYLED_MARKUP, (part) => {
     if (part.startsWith('==') || part.startsWith('~~') || part.startsWith('[['))
       return part.slice(2, -2);
     return part.slice(1, -1);
@@ -66,7 +98,7 @@ export function stripStyledTextMarkup(text: string): string {
 /** Return a visible-character prefix while retaining markup wrappers for Stage/export parity. */
 export function sliceStyledTextMarkup(text: string, visibleCharacters: number): string {
   let remaining = Math.max(0, Math.floor(visibleCharacters));
-  const lines = text.split('/');
+  const lines = splitStyledTextLines(text);
   const output: string[] = [];
 
   for (let index = 0; index < lines.length && remaining > 0; index++) {
@@ -87,7 +119,7 @@ export function sliceStyledTextMarkup(text: string, visibleCharacters: number): 
     if (index < lines.length - 1 && remaining > 0) remaining--;
   }
 
-  return output.join('/');
+  return output.map(escapeStyledTextSlashes).join('/');
 }
 
 /** Split parsed runs into words while retaining token style for staggered and canvas rendering. */
@@ -110,7 +142,7 @@ export interface StyledChar {
  * underlines, highlight pills and selection boxes instead of stripping the markup.
  */
 export function styledCharLines(text: string): StyledChar[][] {
-  return text.split('/').map((line) =>
+  return splitStyledTextLines(text).map((line) =>
     parseStyledTextLine(line.trim()).flatMap((run) => {
       const kind: StyledCharKind = run.highlight
         ? 'highlight'
@@ -156,7 +188,7 @@ export function encodeStyledCharLines(lines: StyledChar[][]): string {
         const delimiter = MARKUP_DELIMITERS[kind];
         out += delimiter.open && text ? `${delimiter.open}${text}${delimiter.close}` : text;
       }
-      return out;
+      return escapeStyledTextSlashes(out);
     })
     .join('/');
 }

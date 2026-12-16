@@ -28,6 +28,8 @@ export function applyLaunchFloor(doc: MotionDoc, brief: CreativeBrief | undefine
   const result: LaunchFloorResult = { doc, wordSyncedBeats: 0 };
   if (!brief) return result;
   const next = structuredClone(doc);
+  const skillLocked = Boolean(doc.tasteSkillId || doc.motionSignature);
+  const signatureEntrance = doc.motionSignature?.entrance;
 
   for (const beat of next.beats) {
     const line = sanitizeNarrationLine(beat.voiceoverLine);
@@ -38,6 +40,8 @@ export function applyLaunchFloor(doc: MotionDoc, brief: CreativeBrief | undefine
     let bestRatio = 0;
     for (const layer of beat.layers) {
       if (layer.kind !== 'text' || !layer.text?.trim() || layer.wordTimingsSec?.length) continue;
+      if (skillLocked && signatureEntrance !== 'wordStagger' && layer.entrance !== 'wordStagger') continue;
+      if (layer.entrance && layer.entrance !== 'wordBlurRise' && layer.entrance !== 'wordStagger') continue;
       const layerWords = wordsOf(layer.text);
       if (!layerWords.length) continue;
       const hits = layerWords.filter((word) => lineWords.has(word)).length;

@@ -40,7 +40,7 @@ import {
   stopPreviewAudioUrl,
   useLiveStudioAudioSync,
 } from '../audio/liveStudioAudioPlayer';
-import { computeVoiceClipSignature } from '../audio/voiceCatalog';
+import { mergeAutoVoiceoverClips, voiceoverClipSignature, voiceoverNeedsSynthesis } from '../audio/voiceoverState';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { HEIGHT_SCALE_RANGE, SHAPE_NATIVE_MU } from '../types/layerBoxModel';
 import { pickReadableInk } from '../marketplace/wcagContrast';
@@ -84,7 +84,7 @@ import {
   resolveHighlightMarker,
   type AccessibleStagePalette,
 } from './stageContrast';
-import { parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, SELECTION_EDGE, SELECTION_FILL, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
+import { splitStyledTextLines, parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, SELECTION_EDGE, SELECTION_FILL, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
 import { addLetterSpacingEm, evaluateTextRange, resolveTextRangeParams, type TextRangeEvaluation } from '../text/textRangeAnimator';
 import { globalLayersForBeat, isGlobalOverlayLayerId } from './globalLayers';
 import {
@@ -275,7 +275,7 @@ export function renderStyledTextMarkup(
   foregroundColor = '#111318',
   visibleCharacters = Number.POSITIVE_INFINITY
 ): React.ReactNode[] {
-  const lines = text.split('/').map((s) => s.trim());
+  const lines = splitStyledTextLines(text).map((s) => s.trim());
   const out: React.ReactNode[] = [];
   let remaining = visibleCharacters;
 
@@ -888,7 +888,7 @@ export function StageLayerVisual({
         <textarea
           autoFocus
           defaultValue={layer.text ?? ''}
-          rows={Math.max(2, (layer.text ?? '').split('/').length + 1)}
+          rows={Math.max(2, splitStyledTextLines(layer.text ?? '').length + 1)}
           onBlur={(e) => {
             onPatchLayer?.('Edited text inline on canvas', { text: e.target.value });
             onEndInlineEdit?.();
@@ -1030,7 +1030,7 @@ export function StageLayerVisual({
     // Glyph widths are measured in a hidden span using the layer's own font, so
     // the layout matches what the browser will actually paint.
     if (layer.textPathData) {
-      const pathText = stripStyledTextMarkup(rawText).replace(/\s*\/\s*/g, ' ');
+      const pathText = splitStyledTextLines(rawText).map(stripStyledTextMarkup).join(' ');
       const measureCtx = document.createElement('canvas').getContext('2d');
       const fontShorthand = `${axisCss.fontStyle ?? 'normal'} ${axisCss.fontWeight} ${fontPx}px ${effStack.fontFamily}`;
       if (measureCtx) measureCtx.font = fontShorthand;
@@ -1083,7 +1083,7 @@ export function StageLayerVisual({
 
     // 1. Typewriter Kinetic Reveal (character-by-character typing + blinking styled caret)
     if (isPlaying && (layer.entrance === 'typewriter' || layer.entrance === 'typewriterCursor')) {
-      const fullFlat = stripStyledTextMarkup(rawText).split('/').map((s) => s.trim()).join('\n');
+      const fullFlat = splitStyledTextLines(rawText).map(stripStyledTextMarkup).map((s) => s.trim()).join('\n');
       const totalChars = Math.max(1, fullFlat.length);
       const charProgress = clamp(tRelText / inDurText, 0, 1);
       const shownCount = Math.floor(charProgress * totalChars);
@@ -1127,7 +1127,7 @@ export function StageLayerVisual({
         );
       }
       const isFocusDim = layer.entrance === 'wordFocusDim';
-      const segments = rawText.split('/').map((s) => s.trim());
+      const segments = splitStyledTextLines(rawText).map((s) => s.trim());
       const allWords = segments.flatMap((seg) => tokenizeStyledTextLine(seg).filter((token) => !/^\s+$/.test(token.text)));
       const wordCount = Math.max(1, allWords.length);
       let globalWordIdx = 0;
@@ -2179,6 +2179,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   // Automatic background Studio Neural voiceover synthesizer whenever `voiceoverEnabled` is ON
   // and any beat has missing or stale neural audio (e.g. after switching template, voice, speed, or script!)
   const voAutoSynthBusyRef = useRef(false);
+  const voGenerationRef = useRef(0);
+  const voQueuedRef = useRef(false);
+  const [voWake, setVoWake] = useState(0);
   const voDesiredSig = useMemo(() => {
     if (!doc || !doc.audio.voiceoverEnabled || doc.audio.ttsEngine === 'browserSystem') {
       return '';
@@ -2186,13 +2189,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     return doc.beats
       .map((b) =>
         sanitizeNarrationLine(b.voiceoverLine)
-          ? `${b.id}:${computeVoiceClipSignature({
-              voice: b.beatVoice || doc.audio.ttsVoice || 'onyx',
-              rate: doc.audio.voiceRate ?? 1.0,
-              pitch: doc.audio.voicePitch ?? 0,
-              style: doc.audio.voiceStyle ?? 'natural',
-              text: sanitizeNarrationLine(b.voiceoverLine),
-            })}:${b.voiceoverAudioDataUrl ? b.voiceoverClipSig ?? 'custom' : 'missing'}`
+          ? `${b.id}:${voiceoverClipSignature(doc, b)}:${b.voiceoverAudioDataUrl ? b.voiceoverClipSig ?? 'custom' : 'missing'}`
           : ''
       )
       .join('||');
@@ -2209,31 +2206,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     const latest = useStudioStore.getState().activeProject?.doc;
     if (!latest || !latest.audio.voiceoverEnabled) return;
 
-    const anyMissingOrStale = latest.beats.some((b) => {
-      const line = sanitizeNarrationLine(b.voiceoverLine);
-      if (!line) return false;
-      if (!b.voiceoverAudioDataUrl) return true;
-      if (!b.voiceoverClipSig) return false;
-      const expected = computeVoiceClipSignature({
-        voice: b.beatVoice || latest.audio.ttsVoice || 'onyx',
-        rate: latest.audio.voiceRate ?? 1.0,
-        pitch: latest.audio.voicePitch ?? 0,
-        style: latest.audio.voiceStyle ?? 'natural',
-        text: line,
-      });
-      return b.voiceoverClipSig !== expected;
-    });
-
-    if (!anyMissingOrStale || voAutoSynthBusyRef.current) return;
+    if (!voiceoverNeedsSynthesis(latest)) return;
+    if (voAutoSynthBusyRef.current) { voQueuedRef.current = true; return; }
 
     let cancelled = false;
+    const generation = ++voGenerationRef.current;
     const timer = window.setTimeout(async () => {
       if (cancelled || voAutoSynthBusyRef.current) return;
       const curDoc = useStudioStore.getState().activeProject?.doc;
       const curByok = useStudioStore.getState().byok;
       if (!curDoc || !curDoc.audio.voiceoverEnabled) return;
       const projectId = useStudioStore.getState().activeProject?.id;
-      const signature = JSON.stringify(curDoc);
 
       voAutoSynthBusyRef.current = true;
       try {
@@ -2244,49 +2227,18 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
           allowBrowserFallback: false,
         });
         const postDoc = useStudioStore.getState().activeProject?.doc;
-        if (!cancelled && projectId === useStudioStore.getState().activeProject?.id && JSON.stringify(postDoc) === signature && postDoc?.audio.voiceoverEnabled && batch.synthesizedCount > 0) {
-          let appliedCount = 0;
-          const overflowedIndices: number[] = [];
-          const mergedBeats = curDoc.beats.map((origBeat, idx) => {
-            const nextBeat = batch.doc.beats[idx];
-            if (!nextBeat || !nextBeat.voiceoverAudioDataUrl) return origBeat;
-            const fits = !curDoc.constraints || (nextBeat.voiceoverDurationSec ?? 0) + 0.1 <= origBeat.durationSec;
-            if (!fits) {
-              overflowedIndices.push(idx + 1);
-              return origBeat;
-            }
-            appliedCount += 1;
-            return {
-              ...origBeat,
-              voiceoverAudioDataUrl: nextBeat.voiceoverAudioDataUrl,
-              voiceoverDurationSec: nextBeat.voiceoverDurationSec,
-              voiceoverClipSig: nextBeat.voiceoverClipSig,
-            };
-          });
-          if (overflowedIndices.length > 0) {
-            useStudioStore.getState().appendRailMessage(
-              'system',
-              `Voiceover exceeded fixed beat duration on Beat(s) ${overflowedIndices.join(', ')}; kept other fitting clips.`
-            );
+        if (projectId === useStudioStore.getState().activeProject?.id && voGenerationRef.current === generation && postDoc?.audio.voiceoverEnabled && batch.synthesizedCount > 0) {
+          const merged = mergeAutoVoiceoverClips(postDoc, batch.doc);
+          if (merged.overflowedIndices.length) {
+            useStudioStore.getState().appendRailMessage('system', `Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; kept other fitting clips.`);
           }
-          if (appliedCount > 0) {
-            const nextMergedDoc = { ...curDoc, beats: mergedBeats };
-            const allClipsReady = mergedBeats.every((beat) => !sanitizeNarrationLine(beat.voiceoverLine) || beat.voiceoverAudioDataUrl);
-            if (allClipsReady && useStudioStore.getState().isPlaying) {
-              useStudioStore.getState().setPlaying(false);
-              useStudioStore.getState().seekTo(0);
-            }
-            useStudioStore
-              .getState()
-              .mutateDoc(
-                'stage_auto_neural_vo',
-                `Auto-synthesized ${appliedCount} Studio Neural voiceover clip(s)`,
-                () => nextMergedDoc
-              );
+          if (merged.appliedCount > 0) {
+            useStudioStore.getState().mutateDoc('stage_auto_neural_vo', `Auto-synthesized ${merged.appliedCount} Studio Neural voiceover clip(s)`, () => merged.doc);
           }
         }
       } finally {
         voAutoSynthBusyRef.current = false;
+        if (voQueuedRef.current) { voQueuedRef.current = false; if (voiceoverNeedsSynthesis(useStudioStore.getState().activeProject?.doc)) setVoWake((value) => value + 1); }
       }
     }, 450);
 
@@ -2294,7 +2246,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [voDesiredSig, agentStageTransaction?.id]);
+  }, [voDesiredSig, agentStageTransaction?.id, voWake]);
 
   if (!doc) return null;
 

@@ -23,7 +23,8 @@ Every M2M Taste Skill must define **6 parts**:
 2. **WCAG AA Color System (Light & Dark Modes)**
    - Define **60-30-10** semantic tokens for BOTH Light and Dark modes:
      - \`surface\` (60% canvas ground), \`card\` (30% elevated container), \`ink\` (primary text), \`mutedInk\` (captions), \`border\` (hairline divider), \`accent\` (10% focal color), \`secondary\` (supporting tone).
-   - Author Light and Dark independently. Do not reuse a dark palette for Light, and never swap \`accent\` and \`secondary\` to hide a contrast problem.
+   - Author Light and Dark independently. Do not reuse a dark palette for Light, and never swap \`accent\` and \`secondary\` to hide a contrast problem. Optional \`inkDark\` and \`inkLight\` are the authored pair used to choose readable ink on filled controls; a missing pair falls back to the mode inks, then safe black/white.
+   - \`variableModes.activeMode\` is the authored default. The Inspector's **Stamp color mode** can select \`auto\`, \`light\`, or \`dark\`; \`auto\` follows an enabled beat override, then the film ground. Project mode palettes are used only when that project is already attached to the same Skill.
    - **Mandatory WCAG AA Rule (\`>= 4.5:1\` contrast):**
      - \`ink\` on \`surface\` and \`ink\` on \`card\` MUST be \`>= 7:1\` (AAA) or at minimum \`>= 4.5:1\`.
      - Never put white text on bright yellow, cyan, lime, or pastel accents — use dark ink (\`#111111\`) on bright accents and pure white (\`#FFFFFF\`) on deep accents. M2M compares the authored \`inkDark\`/\`inkLight\` pair (or safe defaults) and picks the higher-contrast ink for generated filled controls.
@@ -177,14 +178,30 @@ For \`2d+3d\` or \`3d\`, include a \`3d\` recipe with a real \`model3d\` layer. 
 
 A model layer may instead use \`thingInstance: { "thingId": "hero" }\` without \`assembly3d\` when a matching \`thingDefinitions\` entry is provided. For vector \`liveBlend\`, \`targetFill\` accepts either a hex string or a Paint object such as \`{ "kind": "solid", "color": "#FF7A18" }\`.
 
-Every declared slot must occur as \`{{slot}}\` in the recipe, and every component token must be declared. Semantic palette tokens such as \`{{palette.accent}}\`, \`token:accent\`, and \`var(--skill-accent)\` are distinct from editable slots; \`{{beat.index}}\`, \`{{beat.total}}\`, and \`{{beat.sectionLabel}}\` are reserved for chrome. Chart \`values\` slots accept 1–64 finite numbers as comma-separated input or a JSON numeric array; a single number such as \`12\` is valid. The default chart sample is \`32, 56, 78\`; scalar metric \`value\` defaults to \`0\`. Color slots default to the selected palette accent (secondary color slots use the selected secondary).
+Every declared slot must occur as \`{{slot}}\` in the recipe, and every component token must be declared. Semantic palette tokens such as \`{{palette.accent}}\`, \`token:accent\`, and \`var(--skill-accent)\` are distinct from editable slots; \`{{beat.index}}\`, \`{{beat.total}}\`, and \`{{beat.sectionLabel}}\` are reserved for chrome. Bare semantic names are accepted in color fields for compatibility. Supported keys: \`surface\`, \`card\`, \`ink\`, \`mutedInk\`, \`border\`, \`accent\`, \`secondary\`, \`inkDark\`, \`inkLight\`. Unknown explicit tokens are errors with their exact nested path; authored colors remain unchanged in the recipe.
+
+Chart \`values\` slots accept 1–64 finite numbers as comma-separated input or a JSON numeric array; a single number such as \`12\` is valid. The default chart sample is \`32, 56, 78\`; scalar metric \`value\` defaults to \`0\`. Color slots default to the selected palette accent (secondary color slots use the selected secondary).
+
+### Recipe geometry & thumbnail parity
+
+- Component \`x\`/\`y\` are local offsets around the stamp anchor; \`z\` is ascending paint order (background frames lower, text higher). Use explicit coordinates for composites. If no coordinates are authored, the gallery uses a safe legacy stack; hydration still defaults local offsets to zero.
+- Vector \`widthPct\` is a stage-width percentage; \`vectorViewBox\` is \`minX minY width height\`; \`heightScale\` multiplies its native height. Thin rules should use a matching viewBox/path and a small width or height scale, not a full-card rectangle.
+- Single controls/badges honor \`previewBg\`, \`previewInk\`, and native \`boxStyle\` (fill, border color/width, radius, padding and \`hugContent\`). Text \`customColor\` takes precedence over an accent fallback; use semantic tokens when the color must follow Light/Dark mode.
+- Vector gradient stops are objects \`{ offset, color, opacity? }\`; swarm \`colorGradient.stops\` is a hex-string array. \`widgetData.itemColors\` and \`particleConfig.colors\` are also hex arrays. Duplicator \`bg\`/\`color\` and cursor \`labelBgColor\`/\`labelTextColor\` are token-aware color fields.
+
+### Document patch, beat defaults & runtime rules
+
+- \`docPatch\` may set \`renderMode\`, \`dimensionProfile\`, \`motionSignature\`, \`tasteSkillId\`, \`background\`, \`typography\`, \`brandKit\` and \`audio\`. Nested objects merge; authored patch values override Skill top-level defaults. A color-only background selects solid ground. Existing beat IDs, content and layers are never replaced by a Skill patch.
+- \`beatDefaults\` is a whitelist: \`childEntrance\`, \`childExit\`, \`transitionOut\`, \`transitionDurationSec\`, \`transitionOverlapSec\`, \`transitionEasing\`, \`transitionBezier\`, \`staggerMode\`, \`staggerStepSec\`, \`camera\`, \`foregroundSplitZ\`, \`backgroundOverride\`. It applies to existing beats when a Skill is applied, and to editor/AI-created beats. Explicit AI beat fields win on creation; Skill application still applies its authored defaults.
+- \`rules\` supports \`allowedTransitions\`, \`forbiddenTransitions\`, \`forbiddenEntrances\`, \`glassmorphic\` (\`false\` or \`forbidden\`), \`maxRadiusPx\`, \`pillRadiusExempt\`, \`loopMotion\`, \`particleBurst\`, \`shadow\`, \`fontSizeMuScale\`, \`minContrast\`, and copy bans. A \`999\` radius on a hugging pill/chip/badge/tag is exempt by default; explicit \`pillRadiusExempt: false\` keeps the cap. QA also checks global chrome and beat/layer copy.
+- \`grid\` and \`plates\` are optional but recommended for repeatable composition. A plate is a named layout with slots; it is not a replacement for authored component layers. Preserve any authored Beat Blueprint / Storyboard prose: lean AI packs retain it while omitting implementation JSON fences.
 
 ## Import, Diagnostics & Round-Trip Packages
 
 - Marketplace accepts a Markdown Skill alone, \`skill.json\` plus \`components.json\`, or a Markdown file with labeled \`json skill-components\` and \`json skill-doc-patch\` fences. You can select companions together; their IDs and versions must match.
 - The importer reports exact parsed tokens, authored versus synthesized component counts, fallbacks, alias mappings, collisions, and Light/Dark WCAG contrast. If legacy \`tokens\` and canonical \`palette\` conflict, the palette wins for that key and a warning preserves both authored values. Warnings are visible; compiler errors require an explicit **Save incomplete result** choice. An existing ID offers **Save copy** (deterministic \`-2\`, \`-3\`, …) or **Update existing**; nothing is overwritten silently.
-- Export includes Markdown plus both package JSON files. \`components.json\` carries \`fontPairing\`, \`motionSignature\`, palette/modes, DNA, and authored recipes so it can round-trip without losing the Skill's identity or 3D data.
-- \`componentSlots\`, \`slotValues\`, and \`slots\` apply when the Inspector or AI workshop expands a \`componentRef\`; raw project import/load preserves the reference without expanding it. Precedence is \`componentSlots\` > \`slotValues\` > \`slots\`.
+- Export includes Markdown plus both package JSON files. \`components.json\` carries \`fontPairing\`, \`motionSignature\`, palette/modes, DNA, and authored recipes so it can round-trip without losing the Skill's identity or 3D data. Downloaded Markdown preserves authored prose and appends missing implementation fences; the copied AI pack is lean and omits those JSON fences. OpenUI imports use compact encoded recipes so they can round-trip without bloating context.
+- \`componentSlots\`, \`slotValues\`, and \`slots\` apply when the Inspector or AI workshop expands a \`componentRef\`; raw project import/load preserves the reference without expanding it. Precedence is \`componentSlots\` > \`slotValues\` > \`slots\`. Optional \`colorMode: auto|light|dark\` on a stamp overrides the global selection; \`auto\` follows the beat/stage.
 
 ## Tip: Importing an Existing OS / Brand Design System (\`openui-1.0\`)
 

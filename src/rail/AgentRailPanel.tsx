@@ -7,10 +7,13 @@ import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, isTechnicalExplanationRequest, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn, visibleConversationReply } from '../ai/coDirectorBrain';
 import { buildCacheBlocks, type PromptCacheBlock } from '../ai/cachePolicy';
+import { buildBeatUserContext, buildStaticBuildContext, contextTier } from '../ai/buildContext';
+import { compileNativeBeat, extractNativeBeat } from '../ai/nativeBeat';
 import { classifyProviderError, computeRetryDelayMs, isVisionInputRejection, isVisionUnavailableReply } from '../ai/providerErrors';
-import { enforceSkillRulesOnDoc, getSkillById } from '../marketplace/tasteSkillsRegistry';
+import { isProviderCapacityFailure, isProviderRecoveryReason, PROVIDER_CAPACITY_BACKOFF_MS, providerRecoveryMessage } from '../ai/providerRecovery';
+import { applyTasteSkillToDoc, buildSkillPromptPack, enforceSkillRulesOnDoc, getSkillById, resolveNamedSkillRequest } from '../marketplace/tasteSkillsRegistry';
 import { autoFixLowContrastText, hydrateDocSkillComponents } from '../ops/hydrateSkillComponents';
-import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, type AgentChangeReceipt } from '../ai/changeReceipt';
+import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, scopeDocToBeat, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildReferenceCloneDecompositionPrompt } from '../ai/referenceVideoCloner';
 import { buildJudgeRevisionInstruction, describeChangedBeatsForJudge, judgeFixPolicy, runBlindJudge, type JudgeTransport } from '../ai/designJudge';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
@@ -32,12 +35,12 @@ import { advanceAfterHandover, advancePlanAfterCommit, applyRevisionPreservingPr
 import { applyModelBrief, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
 import { extractModelBriefStatement } from '../ai/modelBrief';
 import { REVIEW_SYSTEM_PROMPT, buildReviewInstruction, reviewVerdict } from '../ai/beatReview';
-import { auditDocQuality, buildRepairInstruction, formatAuditSummary } from '../ai/qualityLoop';
+import { auditBeatQuality, auditDocQuality, buildRepairInstruction, formatAuditSummary } from '../ai/qualityLoop';
 import { dealMusicBed, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
 import { buildSalvageBatchCode, countCompleteBeatStatements, decideDurationAction, extractCompleteEditStatements, humanizeRejection, rescaleDocToDuration, sanitizeOwnerText } from '../ai/buildSalvage';
-import { classifyQueuedMessage, greetingText, hasConversationEntries, isBuildProgressQuestion, isBuildStopWord, shortModelLabel, aspectFromOrientationText, isHandoverIntent, isExplicitPlanIntent, isInterrogative, parseScopedBeat } from './planComposer';
+import { classifyQueuedMessage, greetingText, hasConversationEntries, isBuildProgressQuestion, isBuildStopWord, shortModelLabel, aspectFromOrientationText, isStandaloneOrientationIntent, isHandoverIntent, isExplicitPlanIntent, isInterrogative, parseScopedBeat } from './planComposer';
 
 /**
  * Resume-from-Build: when the rail unmounts for a mode switch while a driver
@@ -128,7 +131,7 @@ export function buildTruncationRetryPrompt(original: string): string {
 /** Historical API retained for callers; missing scenes are never fabricated. */
 export function enforceVectorSequencePostcondition(candidate: MotionDoc, _base: MotionDoc, _prompt: string): MotionDoc { return candidate; }
 
-interface Generation { id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; partialReply?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
+interface Generation { phase?: 'storyboard' | 'build' | 'judge' | 'patch' | 'conversation'; id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; partialReply?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
 
 type RailCardAction = { type: string; params: Record<string, unknown>; humanFriendlyMessage: string };
 
@@ -230,10 +233,12 @@ const referenceGateCode = (choices: Array<{ label: string; action: string }>): s
   `root = ClarifyChoice("Reference video options", [${choices.map((_, index) => `choice${index}`).join(', ')}])`,
 ].join('\n');
 
-export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = false }) => {
+export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean }> = ({ planOnly = false, driverOnly = false }) => {
   const [prompt, setPrompt] = useState(() => typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('prompt') ?? '');
   const [isStreaming, setIsStreaming] = useState(false);
   const [retryPrompt, setRetryPrompt] = useState('');
+  const providerRetryIntent = useStudioStore((s) => s.providerRetryIntent);
+  const lastProviderReason = useStudioStore((s) => s.activeProject?.lastStopReason);
   const [urlBarOpen, setUrlBarOpen] = useState(false);
   const [brandUrlDraft, setBrandUrlDraft] = useState('');
   // The plan panel rests MINIMISED so it can never block the chat (owner
@@ -274,6 +279,8 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
   const byok = useStudioStore((state) => state.byok);
   const profiles = useStudioStore((state) => state.byokProfiles);
   const transaction = useStudioStore((state) => state.agentStageTransaction);
+  const resumeRequestedAt = useStudioStore((s) => s.resumeRequestedAt);
+  const stopRequestedAt = useStudioStore((s) => s.stopRequestedAt);
   const receipt = useStudioStore((state) => state.agentLastReceipt);
   const mobileActiveTab = useStudioStore((state) => state.mobileActiveTab);
   const desktopLeftTab = useStudioStore((state) => state.desktopLeftTab);
@@ -358,6 +365,11 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
 
   if (!activeProject) return null;
   const provider = AI_PROVIDER_PRESETS.find((item) => item.id === byok.providerId) ?? AI_PROVIDER_PRESETS[0];
+  const switchProvider = () => {
+    const st = state(); const project = st.activeProject; if (!project) return;
+    st.setProviderRetryIntent({ projectId: project.id, providerId: st.byok.providerId, model: st.byok.model, ...(retryPrompt || sharedGenerationRef.current?.prompt ? { prompt: retryPrompt || sharedGenerationRef.current?.prompt } : {}), ...(sharedBuildBeatRef.current ? { beatN: sharedBuildBeatRef.current } : {}), ...(sharedGenerationRef.current?.phase ? { phase: sharedGenerationRef.current.phase === 'judge' ? 'build' : sharedGenerationRef.current.phase } : {}) });
+    st.setProviderModalOpen(true);
+  };
   const configuredForStreaming = (config: ByokConfig) => Boolean(config.model.trim() && (config.apiKey.trim() || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/.test(config.baseUrl)));
   const canStream = configuredForStreaming(byok);
   const discovered = profiles[byok.providerId]?.discoveredModels.find((model) => model.id === byok.model);
@@ -385,6 +397,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     // plan build is still running (buildOnePlanBeat owns 'building').
     const planNow = state().activeProject?.implementationPlan;
     if (planNow?.status !== 'building') {
+      if (planNow?.status === 'paused' && state().agentActivity.kind === 'needs-decision') return;
       state().setAgentActivity(
         planNow?.status === 'complete' ? { kind: 'complete' }
         : planNow?.status === 'paused' ? { kind: 'paused' }
@@ -422,7 +435,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     // the fail card is visible (Build has no rail). Draft-plan fails are
     // Plan-only by construction and never switch; salvage-success paths never
     // call fail(). Never switches on a user Pause (pause never calls fail).
-    if ((opts?.buildBeatN != null || g.chunkedRebuild === true) && state().activeProject?.studioMode === 'build') {
+    if ((opts?.buildBeatN != null || g.chunkedRebuild === true) && state().activeProject?.studioMode === 'build' && !isProviderRecoveryReason(message)) {
       state().setProjectStudioMode('plan', { requestUi: true });
     }
   };
@@ -441,7 +454,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       openUiParse: { validStatements: compiled?.telemetry.validStatements ?? 0, recoveredStatements: compiled?.telemetry.recoveredStatements ?? 0, syntaxWarnings: compiled?.telemetry.syntaxWarnings ?? [], unknownComponents: compiled?.telemetry.unknownComponents ?? [] },
       linterReactions: { autoHealed: compiled?.telemetry.autoHealed ?? [], rejectedOps: compiled?.telemetry.rejectedOps ?? [], autoRetryTriggered: retried }, error: outcome.error, execution, ...diagnostics }, g.project.id);
   };
-  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }, cacheBlocks?: PromptCacheBlock[]) => {
+  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }, cacheBlocks?: PromptCacheBlock[], temperatureOverride?: number) => {
     const activeByok = override?.byok ?? byok;
     const rawDiscovered = override ? override.discoveredModel : state().byokProfiles[activeByok.providerId]?.discoveredModels.find((model) => model.id === activeByok.model) ?? discovered;
     const activeDiscovered = enrichDiscoveredModel(activeByok.providerId, rawDiscovered ?? { id: activeByok.model, label: activeByok.model });
@@ -466,24 +479,42 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     // "clicking won't work until I allow it to cool"). 150ms still reads as
     // live typing; commits/receipts land through apply() as before.
     let lastUiPushMs = 0;
+    let firstOutput = false;
+    let lastActivityMs = 0;
+    const reportProvider = (label: string, phase: 'provider' | 'writing' | 'judging', detail?: string) => {
+      if (g.phase === 'storyboard') { state().setAgentActivity({ kind: 'responding', label, detail, phase }); return; }
+      if (g.phase !== 'build' && g.phase !== 'judge') return;
+      const n = buildBeatRef.current; const plan = state().activeProject?.implementationPlan;
+      if (n && plan) state().setAgentActivity({ kind: 'building', beatN: n, beatM: plan.beats.length, label, detail, phase: g.phase === 'judge' ? 'judging' : phase });
+    };
+    reportProvider(g.phase === 'judge' ? 'Checking this beat with the Judge…' : g.phase === 'storyboard' ? 'Drafting the implementation plan…' : 'Connecting to the provider…', 'provider', g.phase === 'build' ? 'Only the current beat is being sent; earlier beats stay untouched.' : undefined);
     const uiPushDue = () => { const now = Date.now(); if (now - lastUiPushMs < 150) return false; lastUiPushMs = now; return true; };
     // Instrumentation-only census (logging-only): the requested max tokens below
     // is recorded on the outcome; null means the field is omitted on the wire.
     const isAnthropicDialect = activeByok.providerId === 'anthropic' || activeByok.baseUrl.includes('api.anthropic.com');
+    const nativeJson = (g.phase === 'build' || g.phase === 'judge') && activeDiscovered.supportsStructuredOutput === true && !structuredOutputRejected(activeByok.providerId, `${activeByok.model}:native-json`);
     const requestedMaxOutputTokens = resolveRequestMaxOutputTokens(budget, isAnthropicDialect);
-    const outcome: StreamOpenUIOutcome = budget.exceeded ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, visionCapability: rawDiscovered, cacheBlocks: resolvedCacheBlocks, reasoningEffort: activeByok.reasoningEffort ?? 'medium', temperature: creative ? 0.7 : 0.35, maxOutputTokens: requestedMaxOutputTokens, signal: g.controller.signal,
+    let outcome: StreamOpenUIOutcome = budget.exceeded ? { ok: false, httpStatus: null, rawText: '', ttftMs: null, totalMs: 0, streamChunks: 0, aborted: false, completed: false, requestId: crypto.randomUUID(), reasoningCharsStripped: 0, error: { code: 'context_budget_exceeded', message: 'This project context exceeds the selected model budget. Inspect a smaller scope or select a larger-context model; no context was silently discarded.' } } : await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, visionCapability: rawDiscovered, supportsReasoning: activeDiscovered.supportsReasoning, cacheBlocks: resolvedCacheBlocks, reasoningEffort: activeByok.reasoningEffort ?? 'medium', temperature: temperatureOverride ?? (g.phase === 'storyboard' ? 0.65 : g.phase === 'build' ? 0.25 : g.phase === 'judge' ? 0.1 : creative ? 0.7 : 0.35), maxOutputTokens: requestedMaxOutputTokens, signal: g.controller.signal, ...(nativeJson ? { jsonMode: true } : {}),
     onProgress: (_ms) => { /* dot loading only — no waiting-for-provider text */ },
     onReasoning: (_chars) => { if (current(g) && uiPushDue()) { /* no-op: status label removed */ } },
-    onText: (text) => { if (!current(g) || !uiPushDue()) return; const preserve = isTechnicalExplanationRequest(g.prompt) && isConversationOnlyPrompt(g.prompt); const visible = visibleConversationReply(text, preserve);
+    onText: (text) => { if (!current(g)) return; if (g.phase === 'build' && (!firstOutput || Date.now() - lastActivityMs > 2500)) { firstOutput = true; lastActivityMs = Date.now(); if (text.trim()) reportProvider('Writing artwork and narration…', 'writing', 'Receiving the beat from the provider; nothing is applied until it validates.'); } if (!uiPushDue()) return; const preserve = isTechnicalExplanationRequest(g.prompt) && isConversationOnlyPrompt(g.prompt); const visible = visibleConversationReply(text, preserve);
       // Preserve the model's markdown prose as it writes; only fall back to a
       // neutral line before any prose exists (v0.08.02).
       state().updateRailCard(g.replyId, { text: visible.trim() ? sanitizeOwnerText(visible, preserve) : 'Preparing a proposal. No changes have been applied yet.' }); },
     });
+    if (nativeJson && !outcome.ok && outcome.httpStatus && [400, 404, 415, 422].includes(outcome.httpStatus)) {
+      noteStructuredOutputRejected(activeByok.providerId, `${activeByok.model}:native-json`);
+      const fallback = await streamByokOpenUI({ byok: activeByok, system, userPrompt: text, imageDataUrl, visionCapability: rawDiscovered, supportsReasoning: activeDiscovered.supportsReasoning, cacheBlocks: resolvedCacheBlocks, reasoningEffort: activeByok.reasoningEffort ?? 'medium', temperature: temperatureOverride ?? (g.phase === 'judge' ? 0.1 : 0.25), maxOutputTokens: requestedMaxOutputTokens, signal: g.controller.signal });
+      if (fallback.requestId) { Object.assign(outcome, fallback, { structuredMode: 'prompted-fallback' }); }
+    }
     outcome.requestedMaxOutputTokens = requestedMaxOutputTokens;
     outcome.reasoningEffort = activeByok.reasoningEffort ?? 'medium';
     outcome.userPromptChars = text.length;
     outcome.transport = /localhost|127\.0\.0\.1/.test(activeByok.baseUrl) ? 'local-direct' : 'proxy';
     g.lastAttempt = { outcome, system };
+    if (isProviderCapacityFailure(outcome) && !outcome.aborted && current(g, false)) {
+      state().setLastStopReason(providerRecoveryMessage(g.phase === 'build' ? buildBeatRef.current ?? undefined : undefined));
+    } else if (outcome.ok && isProviderRecoveryReason(state().activeProject?.lastStopReason)) state().clearLastStopReason();
     if (outcome.ok) g.partialReply = undefined;
     if (!outcome.ok && !outcome.aborted && outcome.rawText) {
       const preserve = isTechnicalExplanationRequest(g.prompt) && isConversationOnlyPrompt(g.prompt);
@@ -546,10 +577,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     if (rec.changed) state().setImplementationPlan(rec.plan, { summary: 'Plan updated to match the canvas.', source: 'system' });
   };
 
-  const apply = async (g: Generation, candidate: MotionDoc, summary: string, audio = false, extraNote = ''): Promise<AgentChangeReceipt> => {
+  const apply = async (g: Generation, candidate: MotionDoc, summary: string, audio = false, extraNote = '', scopeBeatId?: string): Promise<AgentChangeReceipt> => {
     let note = ''; let doc = candidate;
     // Live activity (v0.08.02): the purple bar tracks the real commit phases.
-    const phase = (_label: string) => { /* no-op: status label removed */ };
+    const phase = (label: string) => { const n = buildBeatRef.current; const plan = state().activeProject?.implementationPlan; if (n && plan && g.phase === 'build') state().setAgentActivity({ kind: 'building', beatN: n, beatM: plan.beats.length, label, phase: label.includes('motion') ? 'checking' : 'applying' }); };
     phase(audio ? 'Finding music & sounds…' : 'Directing the scene…');
     if (audio) try { const resolved = await resolveAudio(g, candidate); doc = resolved.doc; note = resolved.note; } catch (error) { if (!current(g)) throw error; doc = { ...candidate, audio: g.project.doc.audio }; note = 'Audio lookup failed; existing audio was preserved.'; }
     phase('Directing the motion…');
@@ -568,7 +599,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       if (!doc.tasteSkillId) {
         doc = applyBackgroundFloor(doc, g.project.doc, brief).doc;
       }
-      doc = dealMusicBed(doc, g.project.doc, brief).doc;
+      if (!activeSkill?.docPatch?.audio || !Object.hasOwn(activeSkill.docPatch.audio, 'musicBed')) doc = dealMusicBed(doc, g.project.doc, brief).doc;
     }
     if (activeSkill?.components?.length) {
       doc = hydrateDocSkillComponents(doc, activeSkill.components, { skill: activeSkill }).doc;
@@ -594,7 +625,8 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       if (pendingVoice) voiceNote = 'The voiceover is still generating — wait a few seconds before exporting if you need the voice.';
     }
     if (g.failoverNote) note = note ? `${note} ${g.failoverNote}` : g.failoverNote;
-    const guard = guardFinishedBeats(g.project.doc, doc, ensureIntentLedger(g.project.intentLedger), g.prompt);
+    if (scopeBeatId) doc = scopeDocToBeat(doc, g.project.doc, scopeBeatId);
+    const guard = scopeBeatId ? { blockedBeatIds: [], blockedBeatNames: [] } : guardFinishedBeats(g.project.doc, doc, ensureIntentLedger(g.project.intentLedger), g.prompt);
     if (!current(g)) throw new Error('The project changed or generation was cancelled. No late changes were applied.');
     phase('Applying to your stage…');
     g.committing = true;
@@ -608,7 +640,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       // film assemble beat by beat. Only the canvas moves; the owner's sheet
       // tab and scroll position are never touched.
       const changedBeat = result.changedLayerIds.length ? doc.beats.find((beat) => beat.layers.some((layer) => result.changedLayerIds.includes(layer.id))) : undefined;
-      const navBeat = changedBeat ?? [...doc.beats].reverse().find((beat) => beat.layers.length);
+      const navBeat = scopeBeatId ? doc.beats.find((beat) => beat.id === scopeBeatId) ?? changedBeat : changedBeat ?? [...doc.beats].reverse().find((beat) => beat.layers.length);
       if (navBeat && state().activeProject?.id === g.project.id) state().selectBeat(navBeat.id);
     }
     if (g.chunkedRebuild && result.status === 'committed') { for (const beat of doc.beats) if (beat.id !== doc.beats[0]?.id) state().setBeatProgress(beat.id, 'in-progress', 'Building in parts.'); note = `${note ? `${note} ` : ''}Building in parts — the build continues automatically.`; }
@@ -623,7 +655,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     }
     // The plan must always match the canvas, whichever road built the work:
     // a commit that built into pending plan beats ticks them here.
-    if (result.status === 'committed') syncPlanAfterExternalCommit(new Set(result.changedLayerIds));
+    if (result.status === 'committed' && !(scopeBeatId && buildBeatRef.current)) syncPlanAfterExternalCommit(new Set(result.changedLayerIds));
     return result;
   };
 
@@ -639,7 +671,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
   // Self-check (generic): one render of the committed beat goes back to the model with the owner's request. It either
   // confirms the beat or returns one revision batch. A revision must touch only that beat, or it is not applied.
   // Every outcome is logged once, so the flight log shows what the review did.
-  const reviewCommitted = async (g: Generation, text: string, changedLayerIds: string[], mode: 'build' | 'patch', base: StreamOpenUIOutcome, system: string): Promise<void> => {
+  const reviewCommitted = async (g: Generation, text: string, changedLayerIds: string[], mode: 'build' | 'patch', base: StreamOpenUIOutcome, system: string, targetBeatId?: string): Promise<void> => {
     let last = base;
     const finish = (status: NonNullable<AIFlightEntry['execution']>['status'], message: string, compiled?: OpenUICompileResult, receipt?: AgentChangeReceipt) => {
       if (!current(g, false)) return;
@@ -647,7 +679,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     };
     const fresh = state().activeProject;
     if (!fresh || fresh.id !== g.project.id) return;
-    const beatId = fresh.doc.beats.find((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id)))?.id ?? fresh.doc.beats[0]?.id;
+    const beatId = targetBeatId ?? fresh.doc.beats.find((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id)))?.id ?? fresh.doc.beats[0]?.id;
     if (!beatId) return;
     let image: string;
     try {
@@ -705,7 +737,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     if (reviewVerdict(parsed.openUiCode) === 'ok') { finish('reply', 'the beat matches the request. No change.'); return; }
     const latest = state().activeProject;
     if (!latest || latest.id !== g.project.id || !current(g)) return;
-    const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary });
+    const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary, beatScope: { currentBeatId: beatId, allowCreateBeat: false, beatIndex: latest.doc.beats.findIndex((beat) => beat.id === beatId) } });
     if (!compiled.ok || !compiled.doc) {
       finish('rejected', `the revision was rejected (${compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable'}). The committed change stands.`, compiled);
       return;
@@ -717,82 +749,86 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     finish(receipt.status, `revised ${beatId}. ${receipt.message}`, compiled, receipt);
   };
 
-  // Auto judge-gate on commit (fix 2): after a build commits, a blind judge
-  // (text descriptions only — works for non-vision providers too) scores the
-  // changed beats. Fail → ONE builder revision round scoped to the changed
-  // beat(s); the committed work always stands if anything goes wrong.
-  const judgeGateCommitted = async (g: Generation, text: string, changedLayerIds: string[], mode: 'build' | 'patch', base: StreamOpenUIOutcome, system: string): Promise<void> => {
+  // The committed change always stands; each failing verdict gets at most two scoped revisions.
+  const judgeGateCommitted = async (g: Generation, text: string, changedLayerIds: string[], mode: 'build' | 'patch', base: StreamOpenUIOutcome, system: string, targetBeatId?: string): Promise<void> => {
     const fresh = state().activeProject;
-    if (!fresh || fresh.id !== g.project.id || !changedLayerIds.length) return;
-    const beatId = fresh.doc.beats.find((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id)))?.id ?? fresh.doc.beats[0]?.id;
+    if (!fresh || fresh.id !== g.project.id) return;
+    const beatId = targetBeatId ?? fresh.doc.beats.find((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id)))?.id ?? fresh.doc.beats[0]?.id;
     if (!beatId) return;
+    const beatIndex = fresh.doc.beats.findIndex((beat) => beat.id === beatId);
     let judgeDiag: Pick<AIFlightEntry, 'judgeRawText' | 'judgeOutcome' | 'judgeScore' | 'effectiveConfig'> | undefined;
+    let lastCompiled: OpenUICompileResult | undefined;
     const finish = (status: NonNullable<AIFlightEntry['execution']>['status'], message: string, compiled?: OpenUICompileResult) => {
       if (!current(g, false)) return;
       log(g, { ...base, requestId: `${base.requestId}:judge` }, system, mode, { status, message: `Judge gate: ${message}` }, compiled, undefined, false, judgeDiag);
     };
-    let verdict: Awaited<ReturnType<typeof runBlindJudge>>;
-    try {
-
-      const transport: JudgeTransport = async (sys, user) => {
-        const liveByok = state().byok;
-        const base = discovered?.id === liveByok.model ? discovered : { id: liveByok.model, label: liveByok.model, supportsStructuredOutput: discovered?.supportsStructuredOutput };
-        const enriched = enrichDiscoveredModel(liveByok.providerId, base);
-        const judgeBudget = computeMessageBudget({ systemChars: sys.length, userChars: user.length, contextLength: enriched.contextLength, modelMaxOutputTokens: enriched.maxOutputTokens });
-        const judgeMaxOutputTokens = resolveRequestMaxOutputTokens(judgeBudget, liveByok.providerId === 'anthropic' || liveByok.baseUrl.includes('api.anthropic.com'));
-        const wantStructured = enriched.supportsStructuredOutput === true && !structuredOutputRejected(liveByok.providerId, liveByok.model);
-        let outcome = await streamByokOpenUI({ byok: liveByok, system: sys, userPrompt: user, temperature: 0.2, maxOutputTokens: judgeMaxOutputTokens, signal: g.controller.signal, ...(wantStructured ? { structuredContract: JUDGE_VERDICT_CONTRACT } : {}) });
-        let modeUsed: 'structured' | 'prompted-fallback' | 'none' = wantStructured ? 'structured' : 'none';
-        if (wantStructured && !outcome.ok) {
-          // H8: one demotion + prompted retry — a capability guess must never
-          // cost the verdict (or the committed build) outright.
-          noteStructuredOutputRejected(liveByok.providerId, liveByok.model);
-          outcome = await streamByokOpenUI({ byok: liveByok, system: sys, userPrompt: user, temperature: 0.2, maxOutputTokens: judgeMaxOutputTokens, signal: g.controller.signal });
-          modeUsed = 'prompted-fallback';
-        }
-        judgeDiag = {
-          judgeRawText: outcome.rawText.slice(0, 8000),
-          effectiveConfig: { temperature: 0.2, ...(judgeMaxOutputTokens !== null ? { maxOutputTokens: judgeMaxOutputTokens } : {}), transport: /localhost|127\.0\.0\.1/.test(liveByok.baseUrl) ? 'local-direct' : 'proxy', structuredMode: modeUsed },
-          ...(outcome.finishReason && /length|max_tokens/i.test(outcome.finishReason) ? { judgeOutcome: 'truncated' as const } : {}),
-        };
-        if (!outcome.ok) judgeDiag.judgeOutcome = 'call-failed';
-        return outcome.rawText;
-      };
-      verdict = await runBlindJudge(transport, describeChangedBeatsForJudge(fresh.doc, changedLayerIds), fresh.creativeBrief);
-    } catch {
-      judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'call-failed' };
-      finish('failed', 'the judge did not answer, so the committed change stands.');
-      return;
+    const transport: JudgeTransport = async (sys, user, imageDataUrl) => {
+      const liveByok = state().byok;
+      const raw = discovered?.id === liveByok.model ? discovered : { id: liveByok.model, label: liveByok.model, supportsStructuredOutput: discovered?.supportsStructuredOutput };
+      const enriched = enrichDiscoveredModel(liveByok.providerId, raw);
+      const budget = computeMessageBudget({ systemChars: sys.length, userChars: user.length, contextLength: enriched.contextLength, modelMaxOutputTokens: enriched.maxOutputTokens });
+      const max = resolveRequestMaxOutputTokens(budget, liveByok.providerId === 'anthropic' || liveByok.baseUrl.includes('api.anthropic.com'));
+      const structured = enriched.supportsStructuredOutput === true && !structuredOutputRejected(liveByok.providerId, liveByok.model);
+      let outcome = await streamByokOpenUI({ byok: liveByok, system: sys, userPrompt: user, imageDataUrl, temperature: 0.1, maxOutputTokens: max, supportsReasoning: enriched.supportsReasoning, signal: g.controller.signal, ...(structured ? { structuredContract: JUDGE_VERDICT_CONTRACT } : {}) });
+      let used: 'structured' | 'prompted-fallback' | 'none' = structured ? 'structured' : 'none';
+      if (structured && !outcome.ok && outcome.httpStatus && [400, 404, 415, 422].includes(outcome.httpStatus)) {
+        noteStructuredOutputRejected(liveByok.providerId, liveByok.model);
+        outcome = await streamByokOpenUI({ byok: liveByok, system: sys, userPrompt: user, imageDataUrl, temperature: 0.1, maxOutputTokens: max, supportsReasoning: enriched.supportsReasoning, signal: g.controller.signal });
+        used = 'prompted-fallback';
+      }
+      judgeDiag = { judgeRawText: outcome.rawText.slice(0, 8000), effectiveConfig: { temperature: 0.1, ...(max !== null ? { maxOutputTokens: max } : {}), transport: /localhost|127\.0\.0\.1/.test(liveByok.baseUrl) ? 'local-direct' : 'proxy', structuredMode: used }, ...(outcome.finishReason && /length|max_tokens/i.test(outcome.finishReason) ? { judgeOutcome: 'truncated' as const } : {}) };
+      if (!outcome.ok) judgeDiag.judgeOutcome = 'call-failed';
+      return outcome.rawText;
+    };
+    for (let round = 0; round <= 2; round++) {
+      const project = state().activeProject;
+      if (!project || project.id !== g.project.id || !current(g, false)) return;
+      const skill = project.doc.tasteSkillId ? getSkillById(project.doc.tasteSkillId) : undefined;
+      let image: string | undefined;
+      if (vision()) { try { const { renderCanonicalBeatSnapshot } = await import('../export/videoExportEngine'); const frames = await Promise.all([renderCanonicalBeatSnapshot(project.doc, beatId, 0.15), renderCanonicalBeatSnapshot(project.doc, beatId, 0.55), renderCanonicalBeatSnapshot(project.doc, beatId, 0.88)]); image = frames[1].dataUrl; if (typeof document !== 'undefined') { const imgs = await Promise.all(frames.map((frame) => new Promise<HTMLImageElement>((resolve, reject) => { const el = new Image(); el.onload = () => resolve(el); el.onerror = reject; el.src = frame.dataUrl; }))); const width = Math.max(160, Math.min(360, imgs[1].width || 320)); const height = Math.max(90, Math.round(width * ((imgs[1].height || 180) / Math.max(1, imgs[1].width || 320)))); const sheet = document.createElement('canvas'); sheet.width = width * 3; sheet.height = height; const ctx = sheet.getContext('2d'); if (ctx) { imgs.forEach((img, index) => ctx.drawImage(img, index * width, 0, width, height)); image = sheet.toDataURL('image/jpeg', 0.86); } } } catch { /* Text descriptions still allow a blind verdict if a frame cannot render. */ } }
+      let verdict: Awaited<ReturnType<typeof runBlindJudge>> = null;
+      try { verdict = await runBlindJudge(transport, describeChangedBeatsForJudge(project.doc, [], beatId), project.creativeBrief, skill, image); }
+      catch { judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'call-failed' }; }
+      if (!verdict) { if (!judgeDiag?.judgeOutcome) judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'unparseable' }; finish('failed', 'no structured verdict, so the committed change stands.', lastCompiled); return; }
+      let audit: ReturnType<typeof auditBeatQuality>;
+      try { audit = auditBeatQuality(project.doc, beatId, project.creativeBrief); } catch { /* advisory */ }
+      const basePolicy = judgeFixPolicy(round, verdict, project.creativeBrief?.subjectKind ?? 'general');
+      const qaFloor = skill ? 85 : 80;
+      const policy = basePolicy === 'accept' && audit && audit.qa.score < qaFloor ? round >= 2 ? 'ask-owner' : 'revise' : basePolicy;
+      judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: policy === 'accept' ? 'parsed-pass' : 'parsed-fail', judgeScore: verdict.score };
+      if (policy === 'accept') { finish('reply', `passed (${verdict.score}/10, subject recognized).`, lastCompiled); return; }
+      if (policy === 'ask-owner') { finish('failed', `judge still scored ${verdict.score}/10 after two scoped revisions; the committed change stands. Review this beat or ask for an edit.`, lastCompiled); return; }
+      const revision = buildJudgeRevisionInstruction(verdict, beatId);
+      const auditRepair = audit && (!audit.pass || audit.qa.score < qaFloor) ? `\n\n${buildRepairInstruction(audit, { beatId, request: text })}${audit.qa.score < qaFloor ? `\nQA score ${audit.qa.score}/100; target ${qaFloor}/100.` : ''}` : '';
+      const planBeat = project.implementationPlan?.beats.find((beat) => beat.beatId === beatId) ?? project.implementationPlan?.beats.find((beat) => beat.n === beatIndex + 1 && !beat.beatId);
+      const revisionSystem = project.implementationPlan && planBeat ? buildStaticBuildContext(skill).map((block) => block.text).join('\n\n') : system;
+      const model = enrichDiscoveredModel(state().byok.providerId, state().byokProfiles[state().byok.providerId]?.discoveredModels.find((item) => item.id === state().byok.model) ?? { id: state().byok.model, label: state().byok.model });
+      const revisionContext = project.implementationPlan && planBeat ? buildBeatUserContext({ doc: project.doc, plan: project.implementationPlan, beat: planBeat, tier: contextTier(model), targetId: beatId, revision: true, inspection: `${revision.instruction}${auditRepair}` }) : `${revision.instruction}${auditRepair}`;
+      let outcome = await request(g, revisionSystem, `${revisionContext}\n\nOriginal request: ${text}`, image, true, undefined, undefined, 0.25);
+      if (!outcome.ok) { log(g, outcome, revisionSystem, 'judge', { status: 'failed', message: `Judge revision provider failure (${outcome.httpStatus ?? 'no HTTP status'}): ${outcome.error?.code ?? 'unknown'} ${outcome.error?.message ?? ''}` }); finish('failed', `judge scored ${verdict.score}/10 but the revision request failed (${outcome.error?.code ?? outcome.httpStatus ?? 'unknown'}); the committed change stands.`, lastCompiled); return; }
+      let parsed = parseCoDirectorStream(outcome.rawText);
+      if (!parsed.openUiCode && !extractNativeBeat(outcome.rawText)) { finish('reply', `judge scored ${verdict.score}/10; no revision returned, committed change stands.`, lastCompiled); return; }
+      const latest = state().activeProject;
+      if (!latest || latest.id !== g.project.id || !current(g)) return;
+      let compiled = compileNativeBeat(outcome.rawText, { baseDoc: latest.doc, targetId: beatId, beatIndex, assetLibrary: latest.assetLibrary, revision: true, planBeat }) ?? compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary, beatScope: { currentBeatId: beatId, allowCreateBeat: false, beatIndex } });
+      lastCompiled = compiled;
+      if (!compiled.ok && current(g, false)) {
+        const reason = compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable';
+        log(g, outcome, revisionSystem, 'judge', { status: 'rejected', message: `Judge revision schema failure: ${reason}; retrying once.` }, compiled);
+        outcome = await request(g, revisionSystem, `${revisionContext}\n\nPrevious revision was rejected: ${reason}. Return only the corrected native beat JSON for ${beatId}.`, image, true, undefined, undefined, 0.25);
+        if (!outcome.ok) { log(g, outcome, revisionSystem, 'judge', { status: 'failed', message: `Judge revision retry provider failure (${outcome.httpStatus ?? 'no HTTP status'}): ${outcome.error?.code ?? 'unknown'} ${outcome.error?.message ?? ''}` }); finish('failed', 'the revision retry failed; the committed change stands.', lastCompiled); return; }
+        parsed = parseCoDirectorStream(outcome.rawText);
+        compiled = compileNativeBeat(outcome.rawText, { baseDoc: latest.doc, targetId: beatId, beatIndex, assetLibrary: latest.assetLibrary, revision: true, planBeat }) ?? compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary, beatScope: { currentBeatId: beatId, allowCreateBeat: false, beatIndex } });
+        lastCompiled = compiled;
+      }
+      if (!compiled.ok || !compiled.doc) { finish('rejected', `the judge revision was rejected (${compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable'}). The committed change stands.`, compiled); return; }
+      const touchesOther = compiled.doc.beats.length !== latest.doc.beats.length || latest.doc.beats.some((beat) => beat.id !== beatId && JSON.stringify(beat) !== JSON.stringify(compiled.doc!.beats.find((item) => item.id === beat.id)));
+      if (touchesOther) { finish('rejected', 'the judge revision changed other beats, so it was not applied. The committed change stands.', compiled); return; }
+      const receipt = await apply(g, compiled.doc, `Judge revision: ${text}`, false, `Judge revision (was ${verdict.score}/10).`, beatId);
+      if (receipt.status !== 'committed') { finish(receipt.status, `judge revision was not applied; the committed change stands. ${receipt.message}`, compiled); return; }
+      const rebased = state().activeProject;
+      if (rebased && rebased.id === g.project.id) { g.project = rebased; g.transactionId = state().beginAgentStageStream() ?? g.transactionId; g.signature = JSON.stringify(rebased.doc); }
     }
-    if (!current(g, false)) return;
-    const intendedKind = fresh.creativeBrief?.subjectKind ?? 'general';
-    const policy = judgeFixPolicy(0, verdict, intendedKind);
-    if (policy === 'accept') { finish('reply', `passed (${verdict!.score}/10, subject recognized).`); return; }
-    if (!verdict) { if (!judgeDiag?.judgeOutcome) judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'unparseable' }; finish('failed', 'no structured verdict, so the committed change stands.'); return; }
-    judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: (policy as string) === 'accept' ? 'parsed-pass' : 'parsed-fail', judgeScore: verdict.score };
-    const revision = buildJudgeRevisionInstruction(verdict, beatId);
-    // Phase 1: when the deterministic audit also fails, hand the builder
-    // the measured repair lines alongside the judge's creative notes.
-    let auditRepair = '';
-    try {
-      const audit = auditDocQuality(fresh.doc, { brief: fresh.creativeBrief });
-      if (!audit.pass) auditRepair = `\n\n${buildRepairInstruction(audit, { beatId, request: text })}`;
-    } catch { /* advisory */ }
-
-    const outcome = await request(g, system, `${revision.instruction}${auditRepair}\n\nOriginal request: ${text}`, undefined, true);
-    if (!outcome.ok) { finish('failed', `judge scored ${verdict.score}/10 but the revision request failed; the committed change stands.`); return; }
-    const parsed = parseCoDirectorStream(outcome.rawText);
-    if (!parsed.openUiCode) { finish('reply', `judge scored ${verdict.score}/10; no revision batch returned, committed change stands.`); return; }
-    const latest = state().activeProject;
-    if (!latest || latest.id !== g.project.id || !current(g)) return;
-    const compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary });
-    if (!compiled.ok || !compiled.doc) { finish('rejected', `the judge revision was rejected (${compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable'}). The committed change stands.`, compiled); return; }
-    const allowed = new Set(describeChangedBeatsForJudge(latest.doc, changedLayerIds).length ? latest.doc.beats.filter((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id))).map((beat) => beat.id) : [beatId]);
-    const touchesOther = compiled.doc.beats.length !== latest.doc.beats.length
-      || latest.doc.beats.some((b) => !allowed.has(b.id) && JSON.stringify(b) !== JSON.stringify(compiled.doc!.beats.find((x) => x.id === b.id)));
-    if (touchesOther) { finish('rejected', 'the judge revision changed other beats, so it was not applied. The committed change stands.', compiled); return; }
-    const receipt = await apply(g, compiled.doc, `Judge revision: ${text}`, false, `Judge revision (was ${verdict.score}/10).`);
-    finish(receipt.status, `revised after judge ${verdict.score}/10. ${receipt.message}`, compiled);
   };
 
   const run = async (text: string, mode: 'conversation' | 'storyboard' | 'build' = 'conversation', blueprint?: { code: string; count: number }, referenceImage?: string) => {
@@ -802,7 +838,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     // (greetings, questions) never create a brief, plan, or title change.
     const projectNow = state().activeProject;
     if (projectNow && !projectNow.creativeBrief && (mode !== 'conversation' || isExplicitPlanIntent(text))) { try { state().setCreativeBrief(draftCreativeBrief(projectNow.doc, text, projectNow.id)); } catch { /* brief is advisory; never block a turn */ } }
-    const g = begin(text); let image: string | undefined = referenceImage; let snapshot: AIFlightEntry['snapshot'];
+    const g = begin(text); g.phase = mode === 'conversation' ? 'conversation' : mode; let image: string | undefined = referenceImage; let snapshot: AIFlightEntry['snapshot'];
     let truncationRetried = false; let chunksUsed = 0;
     // F8: the scoped first-part instruction applies to exactly ONE round.
     // Correction rounds must re-emit the complete corrected batch (export 9,
@@ -852,7 +888,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         const promptCacheBlocks = mode === 'storyboard'
           ? undefined
           : buildCoDirectorCacheBlocks({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
-        const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)) })
+        const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)), skillPack: g.project.doc.tasteSkillId && getSkillById(g.project.doc.tasteSkillId) ? buildSkillPromptPack(getSkillById(g.project.doc.tasteSkillId)!) : undefined })
           : promptCacheBlocks!.map((b) => b.text).join('\n\n');
         // Foundation audit §4.4: continuation rounds of a chunked build carry
         // the compact committed-beats summary, not the full rail history.
@@ -872,11 +908,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         // same model instead of dying silently after a single hiccup.
         for (let retryAttempt = 1; retryAttempt <= 2; retryAttempt++) {
           if (outcome.ok || outcome.aborted || !current(g)) break;
+          if (isProviderCapacityFailure(outcome) && retryAttempt > 1) break;
           const zeroOutputTransient =
             (outcome.retryable || outcome.error?.code === 'first_progress_timeout' || outcome.error?.code === 'idle_timeout') &&
             outcome.streamChunks === 0;
           if (!zeroOutputTransient) break;
-          const delayMs = Math.min(8000, computeRetryDelayMs(retryAttempt, outcome.retryAfterMs));
+          const delayMs = isProviderCapacityFailure(outcome) ? PROVIDER_CAPACITY_BACKOFF_MS : Math.min(8000, computeRetryDelayMs(retryAttempt, outcome.retryAfterMs));
           const delaySec = Math.max(1, Math.round(delayMs / 1000));
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', {
             status: 'failed',
@@ -1225,10 +1262,29 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       return live.providerId !== visualConfig.providerId || live.model !== visualConfig.model || live.baseUrl !== visualConfig.baseUrl || live.apiKey !== visualConfig.apiKey || (live.visionPreference === 'disabled') !== (visualConfig.visionPreference === 'disabled');
     };
     const projectNow = state().activeProject;
-    if (projectNow && !projectNow.creativeBrief) { try { state().setCreativeBrief(draftCreativeBrief(projectNow.doc, text, projectNow.id)); } catch { /* brief is advisory; never block a turn */ } }
+    if (!opts?.basePlan && !opts?.revisionNotes && !opts?.visualReference && projectNow) {
+      const requested = resolveNamedSkillRequest(text);
+      if (requested.skill && projectNow.doc.tasteSkillId !== requested.skill.id) {
+        if (projectNow.doc.tasteSkillId && projectNow.doc.beats.some((beat) => beat.layers.length)) {
+          state().appendRailMessage('user', text); state().appendRailMessage('agent', `This project already uses another Skill and has artwork. Open Skills / Taste to explicitly switch to ${requested.skill.name} before drafting.`); return null;
+        }
+        state().mutateDoc('apply_taste_skill', `Applied Taste Skill "${requested.skill.name}" from Plan`, (doc) => applyTasteSkillToDoc(doc, requested.skill!));
+      } else if (requested.name && !requested.skill) {
+        state().appendRailMessage('user', text); state().appendRailMessage('agent', `I could not find the Skill "${requested.name}" in My Library. Import it in Marketplace or choose a registered Skill before I draft; I will not substitute a generic style.`); return null;
+      }
+    }
+    if (!opts?.basePlan && projectNow && /\b(?:create|build|draft|plan|make|generate)\b[^.!?]{0,75}\b(?:film|video|project|explainer|reel|animation)\b/i.test(text)) { const aspect = aspectFromOrientationText(text); if (aspect) state().setProjectAspectRatio(aspect); }
+    const live = state().activeProject;
+    if (live) {
+      const active = live.doc.tasteSkillId ? getSkillById(live.doc.tasteSkillId) : undefined;
+      if (!live.creativeBrief || active && live.creativeBrief.skillPackId !== active.id) {
+        try { const fresh = draftCreativeBrief(live.doc, text, live.id); state().setCreativeBrief({ ...fresh, subject: live.creativeBrief?.subject ?? fresh.subject }); } catch { /* brief is advisory; never block a turn */ }
+      }
+    }
     const g = begin(opts?.displayPrompt ?? text);
+    g.phase = 'storyboard';
     try {
-      const system = buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)), previousSummary: opts?.basePlan ? formatPlanForPrompt(opts.basePlan, 0) : undefined });
+      const system = buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)), skillPack: g.project.doc.tasteSkillId && getSkillById(g.project.doc.tasteSkillId) ? buildSkillPromptPack(getSkillById(g.project.doc.tasteSkillId)!) : undefined, previousSummary: opts?.basePlan ? formatPlanForPrompt(opts.basePlan, 0) : undefined });
       const instruction = opts?.ownerPlanText
         ? buildPlanStructureInstruction(opts.ownerPlanText)
         : opts?.revisionNotes
@@ -1237,7 +1293,8 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
 
       let outcome = await request(g, system, instruction, opts?.image, true, visualOverride);
       // A provider that sends nothing within the first-progress budget gets one more attempt. The first attempt is logged.
-      if (!outcome.ok && outcome.error?.code === 'first_progress_timeout' && outcome.streamChunks === 0 && !outcome.aborted && current(g) && !visualConnectionChanged()) {
+      if (!outcome.ok && (outcome.error?.code === 'first_progress_timeout' && outcome.streamChunks === 0 || isProviderCapacityFailure(outcome)) && !outcome.aborted && current(g) && !visualConnectionChanged()) {
+        if (isProviderCapacityFailure(outcome)) { await new Promise<void>((resolve) => { const timer = window.setTimeout(resolve, PROVIDER_CAPACITY_BACKOFF_MS); g.controller.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true }); }); if (!current(g) || g.controller.signal.aborted) return null; }
         log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The provider sent nothing in time. Trying the plan once more.' });
 
         outcome = await request(g, system, instruction, opts?.image, true, visualOverride);
@@ -1268,7 +1325,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       const parsed = parseCoDirectorStream(outcome.rawText);
       let plan: ImplementationPlan;
       try {
-        plan = planFromStoryboardCode(parsed.openUiCode || outcome.rawText, { sourcePrompt: opts?.ownerPlanText ? 'Owner-pasted plan' : text, source: opts?.ownerPlanText ? 'owner-paste' : 'agent' });
+        plan = planFromStoryboardCode(parsed.openUiCode || outcome.rawText, { sourcePrompt: opts?.ownerPlanText ? 'Owner-pasted plan' : text, source: opts?.ownerPlanText ? 'owner-paste' : 'agent', skill: g.project.doc.tasteSkillId ? getSkillById(g.project.doc.tasteSkillId) : undefined });
       } catch (error) {
         log(g, outcome, system, 'storyboard', { status: 'rejected', message: error instanceof Error ? error.message : 'Invalid plan draft.' });
         fail(g, 'The plan draft did not come back complete, so nothing was saved and nothing was built. Try again.', opts?.visualReference ? '' : text);
@@ -1395,7 +1452,8 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     const beat = planAtStart.beats.find((item) => item.n === n)!;
     state().setImplementationPlan(markBeatBuilding(planAtStart, n), { summary: `Building beat ${n} of ${planAtStart.beats.length}: ${beat.title}.` });
     // Phase 2.5: truthful activity — the Build card reads beat N of M from here.
-    state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length });
+    state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length, label: `Preparing beat ${n}: ${beat.title}`, phase: 'checking' });
+    g.phase = 'build';
     buildBeatRef.current = n;
     const docBeatId = beat.beatId ?? state().activeProject!.doc.beats[n - 1]?.id;
     if (docBeatId) state().selectBeat(docBeatId);
@@ -1407,43 +1465,23 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       if (round > 0 && state().buildPauseRequested && consumePauseAtBoundary()) return 'halted';
       const freshProject = state().activeProject!;
       const livePlan = freshProject.implementationPlan ?? planAtStart;
-      // Keep the scene awareness window bounded on long 10-16 beat films so prompt tokens
-      // stay lean (~22k chars instead of 62k+ chars) and reasoning models never burn their
-      // output budget before emitting beat N. Earlier beats are already summarized below.
-      const windowBeats = freshProject.doc.beats.length > 3
-        ? freshProject.doc.beats.filter((b, idx) =>
-            b.id === docBeatId || idx >= freshProject.doc.beats.length - 2
-          )
-        : freshProject.doc.beats;
-      const scopedProject: ProjectRecord = windowBeats.length === freshProject.doc.beats.length
-        ? freshProject
-        : { ...freshProject, doc: { ...freshProject.doc, beats: windowBeats } };
-      const promptCacheBlocks = buildCoDirectorCacheBlocks({
-        project: scopedProject,
-        selectedBeatId: docBeatId ?? windowBeats[windowBeats.length - 1]?.id ?? null,
-        selectedLayerId: null,
-        userPrompt: livePlan.sourcePrompt,
-        hasVisionImageAttached: false,
-      });
-      const system = promptCacheBlocks.map((b) => b.text).join('\n\n');
-      const instruction = [
-        formatPlanForPrompt(livePlan, n),
-        n > 1 ? formatCommittedBeatsSummary(freshProject.doc) : '',
-        `Build ONLY beat ${n} ("${beat.title}") now${docBeatId ? ` — it is doc beat "${docBeatId}"; target patchBeat/createLayer/setRig/setMascot/setDeviceScene/motion ops at that beat and its layers` : ' — via createBeat with a fresh ID'}. patchProject setup (title, background, audio) is allowed. Do NOT create, delete or edit any other beat: the application applies only beat ${n} and sets ahead-work aside. Emit one EditBatch. Keep reasoning concise and output the EditBatch promptly. If this beat cannot be built as planned, reply with prose only (no EditBatch) and explain what must change in the plan.`,
-        queueNotes,
-        inspection,
-      ].filter(Boolean).join('\n\n');
+      const skill = freshProject.doc.tasteSkillId ? getSkillById(freshProject.doc.tasteSkillId) : undefined;
+      const promptCacheBlocks = buildStaticBuildContext(skill);
+      const system = promptCacheBlocks.map((block) => block.text).join('\n\n');
+      const model = enrichDiscoveredModel(state().byok.providerId, state().byokProfiles[state().byok.providerId]?.discoveredModels.find((item) => item.id === state().byok.model) ?? { id: state().byok.model, label: state().byok.model });
+      const instruction = buildBeatUserContext({ doc: freshProject.doc, plan: livePlan, beat, tier: contextTier(model), targetId: docBeatId, queueNotes, inspection });
       let outcome = await request(g, system, instruction, undefined, true, undefined, promptCacheBlocks);
       // OpenCode SessionRetry for plan beats: automatically retry transient 429/5xx/timeouts
       // AND zero-chunk reasoning-budget burns (finish: length, chunks: 0) before halting.
       for (let retryAttempt = 1; retryAttempt <= 2; retryAttempt++) {
         if (outcome.ok || outcome.aborted || !current(g)) break;
+        if (isProviderCapacityFailure(outcome) && retryAttempt > 1) break;
         const invisibleBurn = outcome.error?.code === 'output_truncated' && outcome.streamChunks === 0 && !(outcome.rawText ?? '').trim();
         const zeroOutputTransient =
           (outcome.retryable || outcome.error?.code === 'first_progress_timeout' || outcome.error?.code === 'idle_timeout') &&
           outcome.streamChunks === 0;
         if (!invisibleBurn && !zeroOutputTransient) break;
-        const delayMs = invisibleBurn ? 1200 : Math.min(8000, computeRetryDelayMs(retryAttempt, outcome.retryAfterMs));
+        const delayMs = isProviderCapacityFailure(outcome) ? PROVIDER_CAPACITY_BACKOFF_MS : invisibleBurn ? 1200 : Math.min(8000, computeRetryDelayMs(retryAttempt, outcome.retryAfterMs));
         const delaySec = Math.max(1, Math.round(delayMs / 1000));
         log(g, outcome, system, 'build', {
           status: 'failed',
@@ -1457,7 +1495,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         });
         if (!current(g) || g.controller.signal.aborted) break;
         const retryInstruction = invisibleBurn
-          ? `${instruction}\n\nIMPORTANT: Your previous attempt exhausted its token limit before printing any visible output. Keep internal reasoning very brief and immediately emit the EditBatch for beat ${n} only.`
+          ? `${instruction}\n\nIMPORTANT: Your previous attempt exhausted its token limit before printing any visible output. Keep internal reasoning very brief and immediately emit native beat JSON for beat ${n} only.`
           : instruction;
         outcome = await request(g, system, retryInstruction, undefined, true, undefined, promptCacheBlocks);
       }
@@ -1465,8 +1503,11 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       let salvagedNote = '';
       if (outcome.ok && current(g)) {
         const parsed = parseCoDirectorStream(outcome.rawText);
-        if (parsed.replyText.trim()) g.replyText = parsed.replyText;
-        if (!parsed.validationError && !parsed.inCodeBlock && (parsed.actionKind !== 'stage' || !parsed.openUiCode)) {
+        const native = extractNativeBeat(outcome.rawText);
+        if (parsed.replyText.trim() && !native) g.replyText = parsed.replyText;
+        if (native) {
+          compiled = compileNativeBeat(outcome.rawText, { baseDoc: freshProject.doc, targetId: docBeatId, beatIndex: n - 1, assetLibrary: freshProject.assetLibrary, planBeat: beat }) ?? undefined;
+        } else if (!parsed.validationError && !parsed.inCodeBlock && (parsed.actionKind !== 'stage' || !parsed.openUiCode)) {
           // Plan-change protocol: the model says this beat cannot be built as
           // planned. Halt in BOTH modes; only the owner can change the plan.
           log(g, outcome, system, 'build', { status: 'reply', message: `Beat ${n}: model reported the plan needs a change; halted for the owner.` });
@@ -1477,33 +1518,33 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
           state().setAgentActivity({ kind: 'needs-decision' });
           return 'halted';
         }
-        if (!parsed.validationError && !parsed.inCodeBlock && parsed.openUiCode) {
+        if (!native && !parsed.validationError && !parsed.inCodeBlock && parsed.openUiCode) {
           compiled = compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: freshProject.doc, isPatch: true, assetLibrary: freshProject.assetLibrary, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } });
-        } else if (round < 2) {
+        } else if (!native && !compiled && round < 2) {
           log(g, outcome, system, 'build', { status: 'rejected', message: `Beat ${n}: incomplete action block.` });
-          inspection = `Your previous response for beat ${n} was incomplete. Emit ONE complete EditBatch for beat ${n} only.`;
+          inspection = `Your previous response for beat ${n} was incomplete. Emit ONE complete native JSON beat object for beat ${n} only.`;
 
           continue;
         }
       } else if (!outcome.ok && !outcome.aborted && outcome.rawText && outcome.rawText.trim().length > 40 && current(g)) {
         // Truncated mid-beat: salvage whatever complete scoped work exists.
         const partial = parseCoDirectorStream(outcome.rawText);
-        if (partial.openUiCode) {
-          try { compiled = compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: freshProject.doc, isPatch: true, assetLibrary: freshProject.assetLibrary, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } }); } catch { compiled = undefined; }
+        if (partial.openUiCode || extractNativeBeat(outcome.rawText)) {
+          try { compiled = compileNativeBeat(outcome.rawText, { baseDoc: freshProject.doc, targetId: docBeatId, beatIndex: n - 1, assetLibrary: freshProject.assetLibrary, planBeat: beat }) ?? (partial.openUiCode ? compileOpenUILangToDoc({ rawModelOutput: partial.openUiCode, baseDoc: freshProject.doc, isPatch: true, assetLibrary: freshProject.assetLibrary, beatScope: { currentBeatId: docBeatId, allowCreateBeat: !docBeatId, beatIndex: n - 1 } }) : undefined); } catch { compiled = undefined; }
           if (compiled?.ok) salvagedNote = 'Part of that reply was cut off; I kept the finished part.';
         }
       }
       if (!outcome.ok && !compiled?.ok) {
         log(g, outcome, system, 'build', { status: outcome.aborted ? 'cancelled' : 'failed', message: `Plan beat ${n} failed at the provider.` });
         pausePlanForBeat(n, 'pending', `Beat ${n} build stopped (provider). Plan paused.`);
-        fail(g, outcome.aborted || g.controller.signal.aborted ? `Stopped during beat ${n}. The plan is paused — Retry resumes this beat with the same model.` : `The provider did not complete beat ${n}. Nothing was applied, and your provider/model was not changed. Retry uses the same model; switch providers only in provider settings if you want to.`, '', { buildBeatN: n });
+        fail(g, outcome.aborted || g.controller.signal.aborted ? `Stopped during beat ${n}. The plan is paused — Retry resumes this beat with the same model.` : isProviderCapacityFailure(outcome) ? `503: the provider is temporarily overloaded on beat ${n}. Nothing was applied. Use Switch provider & retry, or retry with the same model.` : `The provider did not complete beat ${n}. Nothing was applied, and your provider/model was not changed. Retry uses the same model; switch providers only in provider settings if you want to.`, '', { buildBeatN: n });
         return 'halted';
       }
       if (!compiled?.ok || !compiled.doc) {
         const reason = compiled?.telemetry.rejectedOps.join('; ') || compiled?.telemetry.syntaxWarnings.join('; ') || 'Invalid action.';
         log(g, outcome, system, 'build', { status: 'rejected', message: `Plan beat ${n} rejected: ${reason}` }, compiled);
         if (round < 2 && current(g)) {
-          inspection = `Your previous EditBatch for beat ${n} was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit ONLY beat ${n}, complete and valid: paints are objects {"kind":"solid","color":"#RRGGBB"}; widthPct 0.5..96; vertical size is heightScale 0.1..3 (multiplier of native height) — heightPct does NOT exist; convert any % height you planned via heightScale ≈ (heightPct/widthPct) x (stageH/stageW), clamped 0.1..3; beat role hook|premise|mechanism|rule|consequence|cta; target only beat ${n}${docBeatId ? ` ("${docBeatId}")` : ' via createBeat with a fresh ID'}.`;
+          inspection = `Your previous native beat JSON for beat ${n} was rejected and NOTHING was applied. Reason: ${reason}\nRe-emit ONLY beat ${n}, complete and valid: paints are objects {"kind":"solid","color":"#RRGGBB"}; widthPct 0.5..96; vertical size is heightScale 0.1..3 (multiplier of native height) — heightPct does NOT exist; convert any % height you planned via heightScale ≈ (heightPct/widthPct) x (stageH/stageW), clamped 0.1..3; beat role hook|premise|mechanism|rule|consequence|cta; target only beat ${n}${docBeatId ? ` ("${docBeatId}")` : ' via createBeat with a fresh ID'}.`;
 
           continue;
         }
@@ -1514,11 +1555,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       // Only send a beat back for refinement on ACTUAL measured overlaps (max 1 refinement
       // round). Advisory richness notes must never throw away a clean, 0-overlap beat and
       // waste 2+ minutes re-generating it.
-      const scopedBeat = compiled.doc.beats[n - 1] ?? compiled.doc.beats.find((candidate) => candidate.id === docBeatId);
+      const scopedBeat = (docBeatId ? compiled.doc.beats.find((candidate) => candidate.id === docBeatId) : undefined) ?? compiled.doc.beats[n - 1];
+      state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length, label: 'Checking layout and Skill rules…', detail: 'Validating the beat, checking overlaps and contrast before it is applied.', phase: 'checking' });
       const beatOverlaps = scopedBeat ? analyzeBeatOverlaps(compiled.doc, scopedBeat) : [];
       if (beatOverlaps.length > 0 && round < 1 && current(g)) {
         const facts = beatOverlaps.slice(0, 6).map((overlap) => `- ${overlap.message}`).join('\n');
-        inspection = `Your previous EditBatch for beat ${n} had layout overlaps:\n${facts}\nRe-emit ONLY beat ${n}, moving artwork or labels so nothing covers or crosses text. Do not rebuild other beats.`;
+        inspection = `Your previous native beat JSON for beat ${n} had layout overlaps:\n${facts}\nRe-emit ONLY beat ${n}, moving artwork or labels so nothing covers or crosses text. Do not rebuild other beats.`;
         log(g, outcome, system, 'build', { status: 'rejected', message: `Plan beat ${n} overlap correction requested: ${beatOverlaps.length} overlap(s).` }, compiled);
 
         continue;
@@ -1526,7 +1568,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       // Ahead-of-plan work is set aside by the beat-scope compile; the owner
       // hears only that this beat was built (the plan panel shows the rest).
       const repaired = repairLayoutOverlaps(compiled.doc);
-      const result = await apply(g, repaired.doc, `Plan beat ${n}: ${beat.title}`, true, salvagedNote);
+      const result = await apply(g, repaired.doc, `Plan beat ${n}: ${beat.title}`, true, salvagedNote, docBeatId ?? scopedBeat?.id);
       log(g, outcome, system, 'build', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled);
       if (result.status !== 'committed') {
         pausePlanForBeat(n, 'pending', `Beat ${n} was not committed (${result.status}). Plan paused.`);
@@ -1544,10 +1586,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         g.signature = JSON.stringify(committedProject.doc);
       }
       const fresh = state().activeProject!;
-      const docBeatNow = fresh.doc.beats[n - 1];
+      const docBeatNow = (docBeatId ? fresh.doc.beats.find((candidate) => candidate.id === docBeatId) : undefined) ?? fresh.doc.beats[n - 1];
       const progressed = Boolean(docBeatNow) && (result.changedLayerIds.length > 0 || (docBeatNow?.layers.length ?? 0) > 0);
       if (!progressed && round < 2 && current(g)) {
-        inspection = `Your edits produced no visible change on beat ${n} (everything landed outside this beat's scope or was empty). Emit operations that build beat ${n} itself: artwork layers, text and motion on ${docBeatId ? `beat "${docBeatId}"` : 'a fresh createBeat'}.`;
+        inspection = `Your edits produced no visible change on beat ${n} (everything landed outside this beat's scope or was empty). Emit native JSON that builds beat ${n} itself: artwork layers, text and motion on ${docBeatId ? `beat "${docBeatId}"` : 'a fresh createBeat'}.`;
 
         continue;
       }
@@ -1556,8 +1598,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         fail(g, `Beat ${n} came back empty, so the plan is paused rather than ticking off work that isn't there. Retry this beat, or revise the plan.`, '', { buildBeatN: n });
         return 'halted';
       }
-      if (vision()) await reviewCommitted(g, beat.title, result.changedLayerIds, 'build', outcome, system);
-      else await judgeGateCommitted(g, beat.title, result.changedLayerIds, 'build', outcome, system);
+      state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length, label: 'Judging the committed beat…', detail: 'Checking composition and Skill fidelity; a low score gets a focused revision.', phase: 'judging' });
+      g.phase = 'judge';
+      await judgeGateCommitted(g, beat.title, result.changedLayerIds, 'build', outcome, system, docBeatNow?.id);
+      g.phase = 'build';
       return 'committed';
     }
     pausePlanForBeat(n, 'pending', `Beat ${n} exceeded its correction budget. Plan paused.`);
@@ -1620,11 +1664,23 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         g.signature = JSON.stringify(committedProject.doc);
         const fresh = state().activeProject!;
         const livePlan = fresh.implementationPlan!;
-        const docBeatNow = fresh.doc.beats[n - 1];
+        const planTarget = livePlan.beats.find((beat) => beat.n === n);
+        const docBeatNow = (planTarget?.beatId ? fresh.doc.beats.find((beat) => beat.id === planTarget.beatId) : undefined) ?? fresh.doc.beats[n - 1];
         const advanced = advancePlanAfterCommit(livePlan, n, docBeatNow?.id);
         state().setImplementationPlan(advanced.plan, { summary: 'Beat ' + n + ' of ' + livePlan.beats.length + ' committed: ' + (livePlan.beats.find((beat) => beat.n === n)?.title ?? '') + '.' });
         if (advanced.outcome === 'complete') {
           const flagged = flagUnmetCloneContracts(advanced.plan, fresh.doc);
+          if (fresh.doc.tasteSkillId) {
+            const finalAudit = auditDocQuality(fresh.doc, { brief: fresh.creativeBrief });
+            if (finalAudit.qa.score < 85) {
+              const weakest = advanced.plan.beats.map((beat) => ({ beat, audit: (beat.beatId ? fresh.doc.beats.find((item) => item.id === beat.beatId) : fresh.doc.beats[beat.n - 1]) ? auditBeatQuality(fresh.doc, (beat.beatId ?? fresh.doc.beats[beat.n - 1]?.id)!, fresh.creativeBrief) : undefined })).filter((entry) => entry.audit && entry.audit.qa.score < 85).sort((a, b) => a.audit!.qa.score - b.audit!.qa.score)[0]?.beat;
+              const next = weakest ? { ...advanced.plan, status: 'paused' as const, beats: advanced.plan.beats.map((beat) => beat.n === weakest.n ? { ...beat, status: 'needs-change' as const } : beat) } : { ...advanced.plan, status: 'paused' as const };
+              state().setImplementationPlan(next, { summary: `Final Skill QA ${finalAudit.qa.score}/100${weakest ? `; beat ${weakest.n} needs a focused revision` : '; review the remaining quality findings'}.`, source: 'system' });
+              state().setLastStopReason(`Final Skill QA ${finalAudit.qa.score}/100${weakest ? `; beat ${weakest.n} needs a focused revision` : '; review the remaining quality findings'}.`);
+              state().appendRailMessage('agent', `The artwork is saved, but final Skill QA is ${finalAudit.qa.score}/100 (target 85). ${weakest ? `Beat ${weakest.n} needs a focused revision before completion; earlier work is preserved.` : 'Review the remaining quality findings before completing the film.'}`);
+              return;
+            }
+          }
           if (flagged.flagged.length) state().setImplementationPlan(flagged.plan, { summary: 'Clone contract check flagged beat(s) ' + flagged.flagged.join(', ') + '.', source: 'system' });
           state().appendRailMessage('agent', '✓ The film is built — all ' + advanced.plan.beats.length + ' beats, one at a time.\n\n' + formatPlanChecklist(flagged.flagged.length ? flagged.plan : advanced.plan) + '\n\nPlay it from the top, export it, or ask me for edits beat by beat.');
           return;
@@ -1652,15 +1708,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       const project = state().activeProject;
       const plan = project?.implementationPlan;
       if (plan && project?.id === g.project.id) {
-        state().setAgentActivity(
-          plan.status === 'complete' ? { kind: 'complete' }
-          : plan.status === 'paused' ? { kind: 'paused' }
-          : plan.status === 'rejected' ? { kind: 'needs-decision' }
-          : beatsNeedingRehandover(plan).length ? { kind: 'needs-decision' }
-          : { kind: 'idle' }
-        );
+        if (plan.status === 'complete') state().setAgentActivity({ kind: 'complete' });
+        else if (plan.status === 'paused' || plan.status === 'rejected' || beatsNeedingRehandover(plan).length) {
+          if (state().agentActivity.kind !== 'needs-decision' && state().agentActivity.kind !== 'paused') state().setAgentActivity({ kind: plan.status === 'rejected' || beatsNeedingRehandover(plan).length ? 'needs-decision' : 'paused' });
+        } else state().setAgentActivity({ kind: 'idle' });
       }
-      const target = project?.doc.beats[lastBuiltN - 1]?.id;
+      const target = project?.implementationPlan?.beats.find((beat) => beat.n === lastBuiltN)?.beatId ?? project?.doc.beats[lastBuiltN - 1]?.id;
       if (project && target) state().selectBeat(target);
     }
   };
@@ -1784,6 +1837,26 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     continuePlan();
   };
 
+  useEffect(() => {
+    const intent = providerRetryIntent;
+    const st = state();
+    if (!intent || intent.projectId !== st.activeProject?.id || !configuredForStreaming(st.byok) || intent.providerId === st.byok.providerId && intent.model === st.byok.model) return;
+    st.setProviderRetryIntent(null);
+    st.clearLastStopReason();
+    const old = generationRef.current;
+    if (old) { generationRef.current = null; old.controller.abort(); st.cancelAgentStageStream(old.transactionId); setIsStreaming(false); }
+    if (intent.beatN && st.activeProject?.implementationPlan) {
+      const plan = st.activeProject.implementationPlan;
+      if (plan.status === 'building') pausePlanForBeat(intent.beatN, 'pending', 'Provider switched by owner; retrying this beat.');
+      if (plan.beats.some((beat) => beat.n === intent.beatN && beat.status === 'needs-change')) st.setBuildRetryRequestedBeatN(intent.beatN);
+      st.setResumeRequestedAt(Date.now());
+    } else if (intent.prompt) {
+      if (intent.phase === 'storyboard') void draftPlan(intent.prompt);
+      else void run(intent.prompt, intent.phase === 'patch' ? 'conversation' : intent.phase === 'build' ? 'build' : 'conversation');
+    }
+    st.setProviderModalOpen(false);
+  }, [providerRetryIntent, byok.providerId, byok.model, byok.apiKey]);
+
   /**
    * Stop-from-Build with no live generation (fresh mount / already-aborted
    * driver): park the plan deterministically — building beat back to
@@ -1816,10 +1889,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       pending.setResumeRequestedAt(null);
       if (pending.activeProject?.id) preserveGenerationOnUnmountForProject = pending.activeProject.id;
       resumePausedBuild();
-      pending.setProjectStudioMode('build', { requestUi: true });
+      if (!driverOnly) pending.setProjectStudioMode('build', { requestUi: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [resumeRequestedAt, stopRequestedAt]);
 
   /**
    * Phase 2.5 Option D (Plan only, plan building): stop-words halt via the
@@ -1861,7 +1934,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       // everything else queues for the next beat boundary (Phase 3 consumes).
       const livePlan = state().activeProject?.implementationPlan;
       if (livePlan && livePlan.status === 'building') { void handleBuildingMessage(text); return; }
-      if (/\b(storyboard|blueprint)\b/i.test(text)) { await run(text, 'storyboard'); return; }
+      if (/\b(storyboard|blueprint)\b/i.test(text) && !/\b(?:build|plan|draft|create|make)\b[^.?!]{0,75}\b(?:project|film|video|explainer|reel|animation)\b/i.test(text)) { await run(text, 'storyboard'); return; }
       // Chat can never trigger handover: a short handover-intent message
       // only opens Agreements (no snapshot, no build, no mode switch, no
       // provider call). Longer messages with these words are normal chat.
@@ -1874,7 +1947,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       // Orientation is Plan setup: "make it vertical" applies immediately
       // (re-handover flagged automatically if a build was already handed over).
       const aspectAsk = aspectFromOrientationText(text);
-      if (aspectAsk && /\b(make|set|switch|change|vertical|widescreen|landscape|square|portrait|horizontal)\b/i.test(text)) {
+      if (aspectAsk && isStandaloneOrientationIntent(text)) {
         state().appendRailMessage('user', text);
         const before = state().activeProject?.doc.format.aspectRatio;
         applyOrientation(aspectAsk);
@@ -1882,6 +1955,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
         else if (!state().activeProject?.implementationPlan?.handoverSnapshot) state().appendRailMessage('agent', `Orientation set to ${aspectAsk}. Setup like this is finalized here in Plan and locks when you hand over to Build.`);
         return;
       }
+      if (/\b(?:build|plan|draft|create|make)\b[^.?!]{0,75}\b(?:project|film|video|explainer|reel|animation)\b/i.test(text) && /\b(?:skill|using|about|on|for)\b/i.test(text)) { await draftPlan(text); return; }
       const buildIntent = /\b(build|make|create|render|animate)(?:\s+\w+){0,6}\s+(film|beat|video|animation|movie|scene|it|this)\b/i.test(text) || /^(make|build|create)\b/i.test(text.trim());
       if (buildIntent) {
         if (isExplicitPlanIntent(text)) { await draftPlan(text); return; }
@@ -1928,6 +2002,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     // Plan/Editor routing: provider conversation, draft, revise, or build — no local canned replies.
     const projectNow = state().activeProject!;
     const plan = projectNow.implementationPlan;
+    if (/\b(?:build|plan|draft|create|make)\b[^.?!]{0,75}\b(?:project|film|video|explainer|reel|animation)\b/i.test(text) && /\b(?:skill|using|about|on|for)\b/i.test(text)) { await draftPlan(text); return; }
     const isQuestion = /\?\s*$/.test(text.trim()) || /^(why|what|how|when|who|can you|could you|should|is it|do you)\b/i.test(text.trim());
     // A draft plan is waiting for a decision: plain composer text revises it
     // (the panel says so); questions about it stay conversation.
@@ -2130,6 +2205,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     <button key={label} type="button" role="menuitem" className="m2m-btn" style={{ justifyContent: 'flex-start' }} title={title} onClick={() => { setMenuOpen(false); onPick(); }}>{label}</button>
   );
 
+  if (driverOnly) return null;
   return <div className="m2m-agent-rail">
     <input ref={videoRef} type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={referenceUpload} />
     <header className="m2m-agent-header"><span><BrandLogo alt="M2" style={{ height: 18 }} /> Director</span><span className="m2m-agent-header-actions">{planOnly && <button type="button" className="m2m-btn m2m-agreements-btn" onClick={() => state().setAgreementsOpen(true)} title="Review everything finalized in Plan, then hand over to Build"><ListChecks size={13} /> Agreements{(plan?.beats.some((b) => b.status === 'needs-change')) ? <span className="m2m-agreements-dot is-warn" aria-label="Beats need changes" /> : plan?.status === 'draft' && plan.beats.length > 0 ? <span className="m2m-agreements-dot is-ready" aria-label="Plan ready to hand over" /> : null}</button>}<button type="button" className="m2m-btn" title="Send a provider-agnostic handover context card to chat with Copy & Send buttons" onClick={() => { const project = state().activeProject; if (!project) return; const packet = buildHandoverPacket(project); state().appendRailCard({ role: 'card', text: 'Project Context Packet — copy to any provider or send straight into this chat:', openUiCode: '', cardKind: 'context_packet', cardState: 'pending', contextPayload: packet }); }}>Share Context</button></span></header>
@@ -2149,7 +2225,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     )}
     <div className={showGreeting ? 'm2m-plan-column m2m-plan-hero' : 'm2m-plan-column'}>
     {transaction?.pending && <div className="m2m-agent-confirm" role="status"><strong>Replacement preview, not applied</strong><p>{receipt ? plainCommitMessage(receipt) : 'A preview is waiting for your decision.'}</p><button type="button" className="m2m-btn m2m-btn-primary" onClick={() => { const result = state().confirmAgentStageStream(transaction.id); state().appendRailMessage('agent', result ? plainCommitMessage(result) : 'The proposal expired.'); }}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => { state().cancelAgentStageStream(transaction.id); state().appendRailMessage('agent', 'Proposal discarded. Your original document is unchanged.'); }}>Keep Current</button></div>}
-    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <RailEntryView key={entry.id} entry={entry} onAction={stableCardAction} onSendContext={(payload) => void run(payload)} />)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span></div>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void run(retryPrompt)}>Retry Provider Request</button>}</div>
+    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <RailEntryView key={entry.id} entry={entry} onAction={stableCardAction} onSendContext={(payload) => void run(payload)} />)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span></div>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void (planOnly ? runDirectorTurn(retryPrompt) : run(retryPrompt))}>Retry Provider Request</button>}{isProviderRecoveryReason(lastProviderReason) && <button type="button" className="m2m-btn" onClick={switchProvider}>Switch provider &amp; retry</button>}</div>
     {showGreeting && (
       <div className="m2m-agent-greeting m2m-hero-greeting"><span className="m2m-hero-logo"><BrandLogo alt="M2" style={{ height: '28px' }} /></span><span>{greetingText()}</span></div>
     )}
@@ -2186,3 +2262,6 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
     {planOnly && <AgreementsDrawer onHandover={handoverPlan} onApplyOrientation={applyOrientation} />}
   </div>;
 };
+
+/** Headless Build driver: same rail lifecycle and store flags, but no chat/inspector UI. */
+export const BuildDriverHost: React.FC = () => <AgentRailPanel driverOnly />;

@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.11.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.12.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -68,7 +68,7 @@ Companion files:
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
 | `camera3dPath` | object `{ points }` | Optional film-wide 3D camera path: `points` is 2–8 `{ x, y, z }` each −12…12. Overrides the per-beat `camera.splinePoints` and the orbit. Progress is film time over total beat duration. Optional `lookAt` (2–8 `{ x, y, z }`) spline companion and `focalMm` (2–8 numbers 16–200) focal ramp; both default to the static lookAt / beat focal length. |
 
-Taste Skills: `tasteSkillId` is a project reference, not a Marketplace listing. Discover shows only published Skills; imported Skills remain in My Library until deleted there. Deleting a library entry does not rewrite existing films; re-import the Skill if a film still needs its recipes. Legacy built-in IDs remain available for compatibility, even when not published in Discover.
+Taste Skills: `tasteSkillId` is a project reference, not a Marketplace listing. Discover shows only published Skills; imported Skills remain in My Library until deleted there. Deleting a library entry does not rewrite existing films; re-import the Skill if a film still needs its recipes. Legacy built-in IDs remain available for compatibility, even when not published in Discover. A Skill `docPatch` may set `dimensionProfile`, `motionSignature` and `tasteSkillId`; patch values take precedence over top-level Skill defaults. Beat defaults apply to existing beats when the Skill is applied and to new editor/AI beats; explicit AI beat fields win on creation.
 
 ### 1.1 `format`
 `aspectRatio`: `9:16` · `4:5` · `1:1` · `5:4` · `4:3` · `16:9` ·
@@ -115,6 +115,8 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 
 ### 1.5 `brandKit`
 `{ id: "custom", name, accent, secondary, inkDark, inkLight, paperWarm, stageDark, warningAmber }` — all colours are CSS hex like `#84CC16`. Text `colorTone` selects `primary` (theme ink), `accent`, `secondary` (muted ink), or `custom` (the layer's `customColor`). Explicit `colorTone: "custom"` preserves its authored `customColor` literally in live stage and Canvas export; the engine does not sample the local card/phone surface. Choose a custom hex with sufficient contrast against the actual local surface.
+
+Optional `variableModes: { activeMode: "light"|"dark", light?: { surface, card, ink, mutedInk?, border?, accent, secondary?, inkDark?, inkLight? }, dark?: { ... } }` stores project mode palettes. Skill stamps use the active Skill's own Light/Dark tokens; a project palette overrides only when the project is attached to that same Skill. `inkDark`/`inkLight` are the authored pair for contrast-checked filled controls.
 
 ---
 
@@ -198,8 +200,9 @@ Common fields (defaults in brackets):
 | `letterSpacingEm` | number −0.2–0.5 | Optional extra tracking (em) added to the archetype spacing in Stage and export; also a keyframeable `motionKeyframes` channel. |
 | `lineHeight` | number `0.7..2.4` | Optional exact em multiplier for `kind: "text"`; overrides legacy `lineHeightOverride` and the `heightScale` leading multiplier. Omit to retain archetype-based legacy leading (including its 1.25 Stage/Canvas floor). Used for `/` lines and wrapping in Stage, `measureTextBox`, auto-layout and MP4 Export. |
 | `locked` | boolean | Leave false. |
-| `componentRef` | string ≤120 | Optional Taste Skill recipe id. The hydrator expands this layer into editable grouped layers from the skill's components (text/headline overrides honoured). See art-director §3. Absent/unknown id = layer kept as-is. |
-| `componentSlots` / `slotValues` / `slots` | record<string,string> | Optional recipe-token overrides for `componentRef`. Precedence: `componentSlots` > `slotValues` > `slots`; values bind `{{slot}}` recursively. Semantic palette tokens such as `{{palette.accent}}` are separate from editable slots. Overrides apply only when the Skill hydration flow expands the reference (Inspector stamping or the AI workshop); raw project import/load preserves the reference without expanding it. |
+| `componentRef` | string ≤120 | Optional Taste Skill recipe id. The hydrator expands this layer into editable grouped layers from the skill's components (text/headline overrides honoured). Recipe `x`/`y` are local offsets around the stamp anchor; ascending `z` controls paint order. See art-director §3. Absent/unknown id = layer kept as-is. |
+| `colorMode` | enum | Optional on a `componentRef` stamp: `auto` · `light` · `dark`. `auto` follows an enabled beat background override, then the film ground; an explicit stamp mode overrides the global selection. |
+| `componentSlots` / `slotValues` / `slots` | record<string,string> | Optional recipe-token overrides for `componentRef`. Precedence: `componentSlots` > `slotValues` > `slots`; values bind `{{slot}}` recursively. Semantic palette tokens such as `{{palette.accent}}`, `token:accent`, and `var(--skill-accent)` are separate from editable slots. Overrides apply only when the Skill hydration flow expands the reference (Inspector stamping or the AI workshop); raw project import/load preserves the reference without expanding it. |
 | `vectorModifiers` | array | Optional on `kind:"vector"` layers. Exact schema in §3.3. |
 
 ### 3.1 `entrance` enum

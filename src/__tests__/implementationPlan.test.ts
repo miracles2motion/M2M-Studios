@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  advancePlanAfterCommit, applyRevisionPreservingProgress, isBuildRequest, nextPendingBeat,
+  advancePlanAfterCommit, applyRevisionPreservingProgress, enforceSkillPlanContract, isBuildRequest, nextPendingBeat, pacingForNarration,
   planFromStoryboardCode, summarizePlanDiff, tickAwaitingBeat,
 } from '../ai/implementationPlan';
 import { filterStudioEditsToBeatScope, type StudioEditRequest } from '../ai/studioEdits';
 import { compileOpenUILangToDoc } from '../openui/motionStageLibrary';
 import { motionDocSchema, type ImplementationPlan } from '../types/motionDoc';
+import { getSkillById } from '../marketplace/tasteSkillsRegistry';
 
 const blankDoc = () => motionDocSchema.parse({ title: 'Untitled Motion Film', format: { aspectRatio: '16:9' }, beats: [{ id: 'beat-1', role: 'hook', durationSec: 3, layers: [] }] });
 const builtDoc = () => motionDocSchema.parse({
@@ -231,5 +232,34 @@ describe('applyRevisionPreservingProgress — scoped beat guardrail', () => {
     expect(result.plan.beats[0].beatId).toBe('beat-1');
     // Beat 2 (scoped, changed) is needs-change
     expect(result.plan.beats[1].status).toBe('needs-change');
+  });
+});
+
+
+describe('Architecture v2 — Skill Plan contract', () => {
+  const skill = { ...getSkillById('swiss-brutalist-grid')!, id: 'obsidian-atelier-monograph', dimensionProfile: '2d+3d' as const };
+  const input = () => Array.from({ length: 6 }, (_, index) => ({ n: index + 1, role: 'premise' as const, title: `Beat ${index + 1}`, idea: '', headline: '', voiceoverLine: '', visualDirection: '', motionNotes: '', durationSec: 4, status: 'pending' as const }));
+
+  it('binds real component IDs, authored plates, hybrid cadence and deliberate polarity', () => {
+    const rows = input(); rows[0] = { ...rows[0], componentRefs: ['invented', skill.components[0].id, skill.components[1].id, skill.components[2].id, skill.components[3].id] } as typeof rows[number];
+    const plan = enforceSkillPlanContract(rows, skill, 'What is an API? Show a metric and widget.');
+    expect(plan[0].componentRefs).toEqual(skill.components.slice(0, 3).map((component) => component.id));
+    expect(plan.filter((beat) => beat.componentRefs?.length).length).toBeGreaterThanOrEqual(3);
+    expect(plan.filter((beat) => beat.heroMedium?.startsWith('3d-')).length).toBeGreaterThanOrEqual(2);
+    expect(plan.some((beat) => beat.heroMedium === 'metric')).toBe(true);
+    expect(plan.some((beat) => beat.heroMedium === 'widget')).toBe(true);
+    expect(new Set(plan.map((beat) => beat.colorMode))).toEqual(new Set(['dark', 'light', 'accent']));
+    expect(plan.every((beat) => skill.plates?.some((plate) => plate.id === beat.plateId))).toBe(true);
+    expect(plan[0].morphAnchors).toContain('meridian-rule'); expect(plan[1].morphAnchors).toContain('meridian-rule');
+  });
+
+  it('paces spoken copy and catches Skill-only revisions, including slots and anchors', () => {
+    expect(pacingForNarration('')).toBe(0); expect(pacingForNarration('Hi')).toBe(3.5);
+    expect(pacingForNarration(Array.from({ length: 23 }, () => 'word').join(' '))).toBe(11);
+    expect(pacingForNarration(Array.from({ length: 200 }, () => 'word').join(' '))).toBe(30);
+    const base = planFromStoryboardCode(PLAN_CODE, { sourcePrompt: 'api', source: 'agent' });
+    const changed = structuredClone(base); changed.beats[1].componentSlots = { 'swiss-card': { title: 'New' } }; changed.beats[1].morphAnchors = ['rule']; changed.beats[2].colorMode = 'light';
+    const result = applyRevisionPreservingProgress(base, changed, 2);
+    expect(result.plan.beats[1].status).toBe('needs-change'); expect(result.revertedCount).toBe(1); expect(result.plan.beats[2].colorMode).toBeUndefined();
   });
 });
