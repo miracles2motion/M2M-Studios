@@ -29,7 +29,7 @@ export const SkillArtworkPreview: React.FC<SkillArtworkPreviewProps> = ({
           mutedInk: skill.variableModes[mode].mutedInk ?? skill.palette.mutedInk,
           border: skill.variableModes[mode].border ?? skill.palette.border,
           accent: skill.variableModes[mode].accent,
-          secondary: skill.palette.secondary,
+          secondary: skill.variableModes[mode].secondary ?? skill.palette.secondary,
         }
       : skill.palette;
 

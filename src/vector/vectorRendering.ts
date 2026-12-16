@@ -3,7 +3,7 @@ import { compoundVectorPaths, createVectorGeometry, parseVectorViewBox, pointsTo
 import type { VectorPoint } from './pathEditing';
 import { MAX_VECTOR_NODES, MAX_VECTOR_PATH_LENGTH } from './pathValidation';
 import { cssToOklab, mixOklab, oklabToCss } from './oklab';
-import { applyVectorModifiers, liveBlendGhostFills, liveBlendGhosts } from './vectorModifiers';
+import { applyVectorModifiers, liveBlendGhostFills, liveBlendGhosts, liveBlendTargetColor } from './vectorModifiers';
 import {
   applyNodeKeys,
   maskRevealRect,
@@ -230,7 +230,7 @@ export function vectorBlendOverlay(
   if (ghosts.length === 0) return null;
   const fills = liveBlendGhostFills(
     resolveVectorColor(layer.vectorFill.color, fallbackColor),
-    blend.targetFill ? resolveVectorColor(blend.targetFill, fallbackColor) : undefined,
+    liveBlendTargetColor(blend.targetFill) ? resolveVectorColor(liveBlendTargetColor(blend.targetFill)!, fallbackColor) : undefined,
     ghosts.length
   );
   return { paths: ghosts, fills };

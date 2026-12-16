@@ -2712,7 +2712,7 @@ STARTER_TEMPLATES.push(
  * Creates a genuinely BLANK 1-beat empty canvas project for "+ New Motion Film"
  * (zero preset text, zero slop pills — ready for direct component adding, typing, or AI direction).
  */
-export const AUTHORING_TEMPLATES = STARTER_TEMPLATES.filter((template) => !template.doc.beats.some((beat) => beat.layers.some(isRetiredAsset)));
+export const AUTHORING_TEMPLATES = STARTER_TEMPLATES.filter((template) => !template.doc.beats.some((beat) => beat.layers.some((layer) => isRetiredAsset(layer, template.doc.thingDefinitions))));
 
 /**
  * The owner-facing template gallery: curated films only. Internal phase-lab

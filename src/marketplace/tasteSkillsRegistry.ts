@@ -1,13 +1,11 @@
 import {
-  layerEntranceSchema,
+  normalizeSolidGroundInput,
   stageLayerSchema,
-  transitionPresetSchema,
   type AspectRatio,
   type BackgroundFamily,
   type BackgroundPreset,
   type BeatStaggerMode,
   type BrandKit,
-  type CameraAnglePreset,
   type LayerEasing,
   type LayerEntrance,
   type LightingRig,
@@ -21,16 +19,21 @@ import {
 } from '../types/motionDoc';
 import type {
   DimensionProfile,
-  MotionDna,
   SkillComponentRecipe,
-  SkillVariableModes,
+  SkillRecipeLayer,
   TasteSkillSpec,
 } from './tasteSkillTypes';
 import { pickReadableInk, wcagContrastRatio } from './wcagContrast';
+import { dump } from 'js-yaml';
+import { compileTasteSkillImport, encodeSkillRecipes, getSkillChromeLayers } from './skillImport';
+import { remapSkillThingReferences, resolveSkillThingDefinitions } from './skillThingReferences';
+import { resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode } from '../stage/stageContrast';
+export { TasteSkillFrontmatterSchema, parseSkillFrontmatter, parseSkillFrontmatterWithDiagnostics, importMarkdownSkillWithDiagnostics, importSkillJson, exportSkillPackage, isSkillPackageJson, getSkillChromeLayers } from './skillImport';
 
 const LIBRARY_STORAGE_KEY = 'm2m_taste_skill_library_v1';
 
 const VALID_BACKGROUND_PRESETS = new Set<string>([
+  'solidColor',
   'swissHairlineGrid',
   'crosshairLedger',
   'dotMatrixMargin',
@@ -90,7 +93,8 @@ export const AI_COMPONENT_EXTENSIBILITY_RULE = [
 ].join('\n');
 
 export function renderSkillMarkdown(
-  spec: Omit<TasteSkillSpec, 'skillMarkdown'>
+  spec: Omit<TasteSkillSpec, 'skillMarkdown'>,
+  options?: { lean?: boolean }
 ): string {
   const modeSummary = spec.variableModes
     ? `Light(surface=${spec.variableModes.light.surface}, card=${spec.variableModes.light.card}, ink=${spec.variableModes.light.ink}, accent=${spec.variableModes.light.accent}) | Dark(surface=${spec.variableModes.dark.surface}, card=${spec.variableModes.dark.card}, ink=${spec.variableModes.dark.ink}, accent=${spec.variableModes.dark.accent})`
@@ -101,7 +105,26 @@ export function renderSkillMarkdown(
     return `- \`${c.id}\` (${c.category}): **${c.name}** — ${c.description}${slotText}`;
   });
 
+  const frontmatter = dump({
+    id: spec.id, ...(spec.skillId ? { skillId: spec.skillId } : {}), ...(spec.skillVersion ? { skillVersion: spec.skillVersion } : {}), name: spec.name,
+    dimensionProfile: spec.dimensionProfile, category: spec.category, autoinvoke: spec.autoinvoke, tagline: spec.tagline,
+    fontPairing: spec.fontPairing, motionSignature: spec.motionSignature, motionDna: spec.motionDna, tasteDials: spec.tasteDials,
+    ...(spec.radiusPx !== undefined ? { radiusPx: spec.radiusPx } : {}), ...(spec.cornerRadius !== undefined ? { cornerRadius: spec.cornerRadius } : {}), ...(spec.radii ? { radii: spec.radii } : {}),
+    palette: spec.palette, ...(spec.tokens ? { tokens: spec.tokens } : {}), ...(spec.variableModes ? { variableModes: spec.variableModes } : {}),
+    ...(spec.source !== 'builtin' ? { keywords: spec.keywords, antiSlopBans: spec.antiSlopBans, backgroundPreset: spec.backgroundPreset, stageMood: spec.stageMood } : {}),
+  }, { lineWidth: -1, noRefs: true, sortKeys: false }).trimEnd();
+  if (options?.lean) {
+    const compactLines = spec.components.map((c) => `- \`${c.id}\` (${c.category}): ${c.name}`);
+    return ['---', frontmatter, '---', '', `# Taste Skill: ${spec.name}`, '', '## Component Cheat-Sheet', ...compactLines, '', AI_COMPONENT_EXTENSIBILITY_RULE, '', '## Authored Skill v2 Recipes', '```json skill-components', JSON.stringify(encodeSkillRecipes(spec.components)), '```'].join('\n');
+  }
+
+  const embedded = spec.source === 'builtin' ? [] : [
+    '', '## Authored Skill v2 Recipes', '```json skill-components', JSON.stringify(spec.components, null, 2), '```',
+    ...(spec.docPatch || spec.beatDefaults || spec.chrome || spec.globalLayers || spec.grid || spec.plates || spec.rules || spec.copyRules || spec.goldenExemplar || spec.variationKnobs || spec.thingDefinitions ? ['', '## Authored Skill v2 Document Patch', '```json skill-doc-patch', JSON.stringify({ ...(spec.docPatch ? { docPatch: spec.docPatch } : {}), ...(spec.beatDefaults ? { beatDefaults: spec.beatDefaults } : {}), ...(spec.chrome ? { chrome: spec.chrome } : {}), ...(spec.globalLayers ? { globalLayers: spec.globalLayers } : {}), ...(spec.thingDefinitions ? { thingDefinitions: spec.thingDefinitions } : {}), ...(spec.grid ? { grid: spec.grid } : {}), ...(spec.plates ? { plates: spec.plates } : {}), ...(spec.rules ? { rules: spec.rules } : {}), ...(spec.copyRules ? { copyRules: spec.copyRules } : {}), ...(spec.goldenExemplar ? { goldenExemplar: spec.goldenExemplar } : {}), ...(spec.variationKnobs ? { variationKnobs: spec.variationKnobs } : {}) }, null, 2), '```'] : []),
+  ];
+
   return [
+    '---', frontmatter, '---', '',
     `# Taste Skill: ${spec.name}`,
     `id: ${spec.id} | profile: ${spec.dimensionProfile} | category: ${spec.category} | background: ${spec.backgroundPreset} (${spec.stageMood})`,
     `tagline: ${spec.tagline}`,
@@ -122,6 +145,7 @@ export function renderSkillMarkdown(
     ...componentLines,
     '',
     AI_COMPONENT_EXTENSIBILITY_RULE,
+    ...embedded,
   ].join('\n');
 }
 
@@ -133,7 +157,7 @@ interface RecipeSeed {
   radiusPx: number;
   slots: string[];
   accentFill?: boolean;
-  layers: Array<Partial<StageLayer>>;
+  layers: SkillRecipeLayer[];
 }
 
 function buildRecipes(
@@ -155,6 +179,7 @@ function buildRecipes(
       previewInk: inkOnBg,
       previewBorder: palette.border,
       previewRadiusPx: seed.radiusPx,
+      previewFillToken: seed.accentFill ? 'accent' : seed.category === 'text' ? 'surface' : 'card',
       slots: seed.slots,
       layers: seed.layers,
     };
@@ -180,230 +205,6 @@ const STANDARD_BANNED_COPY_PHRASES = [
   'supercharge',
   "in today's fast-paced world",
 ];
-
-function standard2dSeeds(
-  prefix: string,
-  entrance: StageLayer['entrance'],
-  radiusPx: number,
-  labels: {
-    heroTitle: string;
-    cardName: string;
-    calloutName: string;
-    metricName: string;
-    pillName: string;
-    buttonName: string;
-    bannerName: string;
-  },
-  opts?: {
-    cardFillMode?: 'solid' | 'outline' | 'glass';
-    pillRadiusPx?: number;
-  }
-): RecipeSeed[] {
-  const cardFillMode = opts?.cardFillMode ?? 'solid';
-  const pillRadiusPx = opts?.pillRadiusPx ?? Math.min(radiusPx, 16);
-  return [
-    {
-      id: `${prefix}-hero-title`,
-      name: labels.heroTitle,
-      category: 'text',
-      description: 'Primary typographic headline anchored to the skill grid.',
-      radiusPx,
-      slots: ['kicker', 'headline'],
-      layers: [
-        {
-          kind: 'text',
-          name: `${labels.heroTitle} Kicker`,
-          text: '{{kicker}}',
-          textRole: 'monoLabel',
-          fontSizeMu: 2.8,
-          fontWeight: 600,
-          widthPct: 50,
-          align: 'left',
-          entrance,
-        },
-        {
-          kind: 'text',
-          name: labels.heroTitle,
-          text: '{{headline}}',
-          textRole: 'hero',
-          fontSizeMu: 6.6,
-          fontWeight: 800,
-          widthPct: 82,
-          align: 'left',
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-feature-card`,
-      name: labels.cardName,
-      category: 'card',
-      description: 'Structured surface card with hairline border and crisp hierarchy.',
-      radiusPx,
-      slots: ['title', 'body', 'badge'],
-      layers: [
-        {
-          kind: 'shape',
-          name: `${labels.cardName} Frame`,
-          shapeKind: 'frameBox',
-          widthPct: 68,
-          fillMode: cardFillMode,
-          // 60-30-10: card frames stay neutral; only badges/CTAs carry accent.
-          colorTone: 'primary',
-          entrance,
-        },
-        {
-          kind: 'text',
-          name: `${labels.cardName} Badge`,
-          text: '{{badge}}',
-          textRole: 'monoLabel',
-          fontSizeMu: 2.8,
-          fontWeight: 600,
-          widthPct: 36,
-          align: 'left',
-          entrance,
-        },
-        {
-          kind: 'text',
-          name: `${labels.cardName} Title`,
-          text: '{{title}}',
-          textRole: 'title',
-          fontSizeMu: 4.2,
-          fontWeight: 700,
-          widthPct: 60,
-          align: 'left',
-          entrance,
-        },
-        {
-          kind: 'text',
-          name: `${labels.cardName} Body`,
-          text: '{{body}}',
-          textRole: 'caption',
-          fontSizeMu: 2.8,
-          fontWeight: 500,
-          widthPct: 60,
-          align: 'left',
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-callout-pill`,
-      name: labels.calloutName,
-      category: 'callout',
-      description: 'Compact editorial callout strip for annotations and chapter tags.',
-      radiusPx: pillRadiusPx,
-      slots: ['label'],
-      accentFill: true,
-      layers: [
-        {
-          kind: 'text',
-          name: labels.calloutName,
-          text: '{{label}}',
-          textRole: 'monoLabel',
-          fontSizeMu: 2.8,
-          fontWeight: 700,
-          widthPct: 44,
-          align: 'left',
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-metric-stat`,
-      name: labels.metricName,
-      category: 'hud',
-      description: 'High-contrast animated stat block with supporting caption.',
-      radiusPx,
-      slots: ['value', 'label'],
-      layers: [
-        {
-          kind: 'metric',
-          name: labels.metricName,
-          metricValue: '{{value}}',
-          metricLabel: '{{label}}',
-          fontSizeMu: 10.5,
-          widthPct: 62,
-          align: 'left',
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-status-chip`,
-      name: labels.pillName,
-      category: 'control',
-      description: 'Tactile badge for states, timestamps, or category tags.',
-      radiusPx: pillRadiusPx,
-      slots: ['label'],
-      layers: [
-        {
-          kind: 'text',
-          name: labels.pillName,
-          text: '{{label}}',
-          textRole: 'monoLabel',
-          fontSizeMu: 2.8,
-          fontWeight: 700,
-          widthPct: 34,
-          align: 'left',
-          boxStyle: {
-            radiusPx: pillRadiusPx,
-            paddingXMu: 1.4,
-            paddingYMu: 0.7,
-            hugContent: true,
-          },
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-action-button`,
-      name: labels.buttonName,
-      category: 'control',
-      description: 'Primary CTA or interactive control surface tuned to the skill accent.',
-      radiusPx,
-      slots: ['cta'],
-      accentFill: true,
-      layers: [
-        {
-          kind: 'text',
-          name: `${labels.buttonName} CTA`,
-          text: '{{cta}}',
-          textRole: 'title',
-          fontSizeMu: 4.2,
-          fontWeight: 700,
-          widthPct: 42,
-          align: 'left',
-          boxStyle: {
-            radiusPx,
-            paddingXMu: 1.6,
-            paddingYMu: 0.8,
-            hugContent: true,
-          },
-          entrance,
-        },
-      ],
-    },
-    {
-      id: `${prefix}-data-banner`,
-      name: labels.bannerName,
-      category: 'surface',
-      description: 'Wide comparative widget band for timelines, bars, or process steps.',
-      radiusPx,
-      slots: [],
-      layers: [
-        {
-          kind: 'widget',
-          name: labels.bannerName,
-          widgetKind: 'BarGrowth',
-          widgetCornerRadius: radiusPx,
-          widthPct: 78,
-          entrance,
-        },
-      ],
-    },
-  ];
-}
 
 // Phase F: hybrid3dSeeds() factory retired - all builtin skills now carry hand-authored seeds.
 export const BUILTIN_TASTE_SKILLS: TasteSkillSpec[] = [
@@ -4175,20 +3976,58 @@ export function listAllSkills(): TasteSkillSpec[] {
   return merged;
 }
 
-export function saveSkillToLibrary(skill: TasteSkillSpec): TasteSkillSpec {
+export function availableSkillId(id: string): string {
+  const occupied = new Set([...BUILTIN_TASTE_SKILLS, ...readLibraryStorage()].map((s) => s.id));
+  if (!occupied.has(id)) return id;
+  let suffix = 2;
+  while (occupied.has(`${id}-${suffix}`)) suffix++;
+  return `${id}-${suffix}`;
+}
+
+function copySkillMarkdownIdentity(markdown: string, oldId: string, id: string, skillId?: string): string {
+  if (!markdown) return markdown;
+  const match = markdown.match(/^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n---[ \t]*(?=\r?\n|$))/);
+  if (!match) return `---\nid: ${JSON.stringify(id)}${skillId ? `\nskillId: ${JSON.stringify(skillId)}` : ''}\n---\n${markdown}`;
+  const lines = match[2].split(/\r?\n/);
+  const replace = (key: string, value: string): boolean => {
+    const i = lines.findIndex((line) => new RegExp(`^${key}\\s*:`).test(line));
+    if (i < 0) return false;
+    lines[i] = `${key}: ${JSON.stringify(value)}`;
+    return true;
+  };
+  if (!replace('id', id) && oldId !== id) lines.unshift(`id: ${JSON.stringify(id)}`);
+  if (skillId && !replace('skillId', skillId) && skillId !== id) lines.push(`skillId: ${JSON.stringify(skillId)}`);
+  return `${match[1]}${lines.join('\n')}${match[3]}${markdown.slice(match[0].length)}`;
+}
+
+export function skillRevisionKey(skill?: TasteSkillSpec): string | undefined { return skill ? JSON.stringify(skill) : undefined; }
+
+export function saveSkillToLibrary(skill: TasteSkillSpec, options?: { collision?: 'copy' | 'update'; expectedRevision?: string }): TasteSkillSpec {
   const lib = readLibraryStorage();
+  if (options && 'expectedRevision' in options && skillRevisionKey(getSkillById(skill.id)) !== options.expectedRevision) throw new Error('The target Skill changed after the collision prompt. Re-import and choose again.');
+  const collision = Boolean(getBuiltinSkillById(skill.id) || lib.some((s) => s.id === skill.id));
+  const copy = collision && options?.collision !== 'update' && (options?.collision === 'copy' || Boolean(skill.diagnostics) || skill.source === 'imported-md' || skill.source === 'imported-openui' || skill.source === 'extracted');
+  const id = copy ? availableSkillId(skill.id) : skill.id;
+  const collisionMessage = id !== skill.id ? `ID collision: "${skill.id}" already exists; saved as "${id}".` : '';
+  const skillId = copy && (!skill.skillId || skill.skillId === skill.id) ? id : skill.skillId;
+  const diagnostics = skill.diagnostics && collisionMessage ? {
+    ...skill.diagnostics,
+    warnings: [...skill.diagnostics.warnings, collisionMessage],
+    collisions: [...skill.diagnostics.collisions, collisionMessage],
+    issues: [...skill.diagnostics.issues, { severity: 'warning' as const, code: 'id-collision', message: collisionMessage, path: 'id' }],
+  } : skill.diagnostics;
   const next: TasteSkillSpec = {
     ...skill,
+    id,
+    ...(skillId ? { skillId } : {}),
     starred: true,
     updatedAt: Date.now(),
-    skillMarkdown: skill.skillMarkdown || renderSkillMarkdown(skill),
+    skillMarkdown: copy ? copySkillMarkdownIdentity(skill.skillMarkdown, skill.id, id, skillId) || renderSkillMarkdown({ ...skill, id, skillId }) : skill.skillMarkdown || renderSkillMarkdown(skill),
+    ...(diagnostics ? { diagnostics } : {}),
   };
   const idx = lib.findIndex((s) => s.id === next.id);
-  if (idx >= 0) {
-    lib[idx] = next;
-  } else {
-    lib.unshift(next);
-  }
+  if (idx >= 0) lib[idx] = next;
+  else lib.unshift(next);
   writeLibraryStorage(lib);
   return next;
 }
@@ -4232,9 +4071,9 @@ export function appendComponentToLibrarySkill(
   const existing = getSkillById(skillId);
   if (!existing) return null;
 
-  const dedupedId = existing.components.some((c) => c.id === recipe.id)
-    ? `${recipe.id}-${Date.now().toString(36).slice(-4)}`
-    : recipe.id;
+  let dedupedId = recipe.id;
+  let suffix = 2;
+  while (existing.components.some((c) => c.id === dedupedId)) dedupedId = `${recipe.id}-${suffix++}`;
 
   const nextRecipe: SkillComponentRecipe = {
     ...recipe,
@@ -4257,187 +4096,12 @@ export function appendComponentToLibrarySkill(
     skillMarkdown: renderSkillMarkdown(updatedBase),
   };
 
-  return saveSkillToLibrary(updated);
+  return saveSkillToLibrary(updated, { collision: 'update' });
 }
 
-/**
- * Minimal tolerant parser for the `---` YAML frontmatter block that the
- * Create-Your-Own-Skill guide emits (flat keys + one nesting level for
- * fontPairing / motionSignature / motionDna / palette / variableModes).
- * Returns empty object when no frontmatter is present, so callers fall
- * back to the legacy hex-scrub heuristics.
- */
-export function parseSkillFrontmatter(markdown: string): Record<string, unknown> {
-  const match = markdown.match(/^\s*---\r?\n([\s\S]*?)\r?\n---/);
-  if (!match) return {};
-  const root: Record<string, unknown> = {};
-  let current: Record<string, unknown> | null = null;
-  for (const rawLine of match[1].split(/\r?\n/)) {
-    if (!rawLine.trim() || rawLine.trim().startsWith('#')) continue;
-    const keyMatch = rawLine.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
-    if (!keyMatch) continue;
-    const [, key, rawValue] = keyMatch;
-    const value = rawValue.trim().replace(/^["']|["']$/g, '');
-    if (!value) {
-      current = {};
-      root[key] = current;
-    } else if (current) {
-      current[key] = value;
-    } else {
-      root[key] = value;
-    }
-  }
-  return root;
-}
-
+/** Markdown import is a deterministic, diagnostics-first Skill v2 compiler. */
 export function importMarkdownSkill(markdown: string, filename?: string): TasteSkillSpec {
-  const trimmed = markdown.trim();
-  const front = parseSkillFrontmatter(trimmed);
-  const frontName = typeof front.name === 'string' ? front.name.trim() : '';
-  const frontId = typeof front.id === 'string' ? front.id.trim() : '';
-  const titleMatch = trimmed.match(/^#\s+(?:Taste Skill:\s*)?(.+)$/m);
-  const name =
-    frontName ||
-    titleMatch?.[1]?.trim() ||
-    (filename ? filename.replace(/\.(md|markdown|txt)$/i, '').replace(/[-_]+/g, ' ') : 'Imported Taste Skill');
-  const slug =
-    (frontId || name)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || `imported-${Date.now().toString(36)}`;
-
-  const is3d = /\b(2d\+3d|3d|three\.js|shader|pbr|mesh)\b/i.test(trimmed);
-  const hexes = Array.from(new Set(trimmed.match(/#[0-9a-fA-F]{6}\b/g) ?? []));
-  const frontPalette = (front.palette ?? {}) as Record<string, string>;
-  const hex = (key: string, index: number, fallback: string): string => {
-    const fromFront = frontPalette[key];
-    if (typeof fromFront === 'string' && /^#[0-9a-fA-F]{6}$/.test(fromFront)) return fromFront;
-    if (index >= 0) return hexes[index] ?? fallback;
-    return fallback;
-  };
-  const palette = {
-    surface: hex('surface', 0, '#0F111A'),
-    card: hex('card', 1, '#181C2A'),
-    ink: hex('ink', 2, '#F8FAFC'),
-    mutedInk: hex('mutedInk', -1, '#94A3B8'),
-    accent: hex('accent', 3, hexes[0] ?? '#6366F1'),
-    secondary: hex('secondary', 4, '#22D3EE'),
-    border: hex('border', -1, '#2B3245'),
-  };
-
-  const variableModes: SkillVariableModes = {
-    activeMode: 'dark',
-    light: {
-      surface: '#F7F8FC',
-      card: '#FFFFFF',
-      ink: '#0F172A',
-      mutedInk: '#64748B',
-      border: '#E2E8F0',
-      accent: palette.accent,
-    },
-    dark: {
-      surface: palette.surface,
-      card: palette.card,
-      ink: palette.ink,
-      mutedInk: palette.mutedInk,
-      border: palette.border,
-      accent: palette.accent,
-    },
-  };
-
-  // Honor the guide's frontmatter (motionSignature / motionDna / fontPairing /
-  // tagline / dimensionProfile) when present; fall back to safe defaults.
-  const LAYER_EASINGS = new Set(['auto', 'linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce']);
-  const layerEntrances = new Set<string>(layerEntranceSchema.options);
-  const transitionPresets = new Set<string>(transitionPresetSchema.options);
-  const frontMotion = (front.motionSignature ?? {}) as Record<string, string>;
-  const frontDna = (front.motionDna ?? {}) as Record<string, string>;
-  const frontFonts = (front.fontPairing ?? {}) as Record<string, string>;
-  const frontTagline = typeof front.tagline === 'string' ? front.tagline.trim() : '';
-  const frontProfile = typeof front.dimensionProfile === 'string' && /^(2d|2d\+3d|3d)$/i.test(front.dimensionProfile.trim()) ? front.dimensionProfile.trim() : '';
-
-  const importedEntrance =
-    typeof frontMotion.entrance === 'string' && layerEntrances.has(frontMotion.entrance) ? frontMotion.entrance : 'wordBlurRise';
-  const importedEasing =
-    typeof frontMotion.easing === 'string' && LAYER_EASINGS.has(frontMotion.easing) ? frontMotion.easing : 'springGentle';
-  const importedTransition =
-    typeof frontMotion.transitionOut === 'string' && transitionPresets.has(frontMotion.transitionOut) ? frontMotion.transitionOut : 'blurCrossfade';
-  const frontStagger = Number(frontMotion.staggerSec);
-
-  const motionDna: MotionDna = {
-    easingFamily: typeof frontDna.easingFamily === 'string' && frontDna.easingFamily ? frontDna.easingFamily : 'cubic-bezier(0.22, 1, 0.36, 1)',
-    staggerCadenceMs: Number.isFinite(Number(frontDna.staggerCadenceMs)) ? Math.min(200, Math.max(20, Number(frontDna.staggerCadenceMs))) : 70,
-    overshootRatio: Number.isFinite(Number(frontDna.overshootRatio)) ? Math.min(1, Math.max(0, Number(frontDna.overshootRatio))) : 0.06,
-    velocityPeak: Number.isFinite(Number(frontDna.velocityPeak)) ? Math.min(5, Math.max(0.5, Number(frontDna.velocityPeak))) : 1.65,
-    spatialAxes: is3d ? ['x', 'y', 'z'] : ['x', 'y'],
-  };
-
-  // Lift bullet-line prohibitions from the body so imported skills keep the
-  // author's actual Anti-Slop Bans instead of generic placeholders.
-  const banSection = trimmed.split(/##\s*Anti-Slop Bans/i)[1];
-  const banLines = banSection
-    ? [...banSection.matchAll(/^\s*-\s*(?:BAN:\s*)?(.+)$/gim)]
-        .map((m) => m[1].trim())
-        .filter((line) => line.length > 8 && !line.includes('{{') && !line.startsWith('#'))
-        .slice(0, 6)
-    : [];
-
-  const components = buildRecipes(
-    palette,
-    standard2dSeeds(slug, importedEntrance as StageLayer['entrance'], 10, {
-      heroTitle: `${name} Headline`,
-      cardName: `${name} Card`,
-      calloutName: `${name} Callout`,
-      metricName: `${name} Metric`,
-      pillName: `${name} Chip`,
-      buttonName: `${name} Button`,
-      bannerName: `${name} Chart`,
-    })
-  );
-
-  const base: Omit<TasteSkillSpec, 'skillMarkdown'> = {
-    id: `md-${slug}-${Date.now().toString(36).slice(-4)}`,
-    name,
-    tagline: frontTagline || 'Imported custom Taste Skill from Markdown specification.',
-    dimensionProfile: (frontProfile || (is3d ? '2d+3d' : '2d')) as TasteSkillSpec['dimensionProfile'],
-    category: 'custom',
-    autoinvoke: false,
-    keywords: [slug, 'imported', 'custom'],
-    fontPairing: {
-      display: frontFonts.display || 'Space Grotesk',
-      body: frontFonts.body || 'Inter',
-      mono: frontFonts.mono || 'JetBrains Mono',
-    },
-    motionSignature: {
-      entrance: importedEntrance,
-      easing: importedEasing,
-      transitionOut: importedTransition,
-      staggerSec: Number.isFinite(frontStagger) ? Math.min(0.3, Math.max(0.02, frontStagger)) : 0.07,
-    },
-    motionDna,
-    tasteDials: { motionIntensity: 68, visualDensity: 58, spatialVariance: 45 },
-    palette,
-    variableModes,
-    backgroundPreset: is3d ? 'flutedGlassRefraction' : 'swissHairlineGrid',
-    stageMood: 'obsidianInk',
-    antiSlopBans: banLines.length > 0
-      ? banLines
-      : ['Follow imported SKILL.md rules strictly', 'Maintain consistent typography and spacing rhythm'],
-    components,
-    source: 'imported-md',
-    starred: true,
-    updatedAt: Date.now(),
-  };
-
-  const hasExtensibility = /AI Component Extensibility Rule/i.test(trimmed);
-  const skillMarkdown = hasExtensibility
-    ? trimmed
-    : `${trimmed}\n\n${AI_COMPONENT_EXTENSIBILITY_RULE}`;
-
-  return {
-    ...base,
-    skillMarkdown,
-  };
+  return compileTasteSkillImport({ markdown, filename }).skill;
 }
 
 export function buildSkillPromptPack(
@@ -4488,13 +4152,15 @@ export function applySkillVariationSeed(
 
 function buildSkillGlobalLayers(
   existing: MotionDoc['globalLayers'],
-  chrome: TasteSkillSpec['chrome']
+  chrome: TasteSkillSpec['chrome'],
+  namespace = 'skill-chrome'
 ): MotionDoc['globalLayers'] {
-  if (!chrome?.length) return existing ?? [];
+  const layers = getSkillChromeLayers(chrome);
+  if (!layers.length) return existing ?? [];
   const next = [...(existing ?? [])];
-  for (let i = 0; i < chrome.length; i++) {
-    const raw = chrome[i];
-    const id = raw.id?.trim() || `skill-chrome-${i + 1}`;
+  for (let i = 0; i < layers.length; i++) {
+    const raw = layers[i];
+    const id = raw.id?.trim() || `${namespace}-${i + 1}`;
     const { placement = 'aboveBeat', beatRange, ...layerRest } = raw;
     const parsedLayer = stageLayerSchema.parse({
       ...layerRest,
@@ -4529,7 +4195,7 @@ export function applyTasteSkillToDoc(
   options?: ApplyTasteSkillOptions
 ): MotionDoc {
   const patch = skill.docPatch;
-  const patchBg = (patch?.background ?? {}) as Partial<MotionDoc['background']>;
+  const patchBg = (normalizeSolidGroundInput(patch?.background ?? {}) ?? {}) as Partial<MotionDoc['background']>;
   const patchTypo = (patch?.typography ?? {}) as Partial<MotionDoc['typography']>;
   const patchBrand = (patch?.brandKit ?? {}) as Partial<MotionDoc['brandKit']>;
   const patchAudio = (patch?.audio ?? {}) as Partial<MotionDoc['audio']>;
@@ -4550,29 +4216,23 @@ export function applyTasteSkillToDoc(
   const dark = skill.variableModes?.dark;
 
   const bd = skill.beatDefaults;
+  const { childEntrance, childExit, transitionOut, transitionDurationSec, transitionOverlapSec, transitionEasing, transitionBezier, staggerMode, staggerStepSec, camera, foregroundSplitZ, backgroundOverride } = bd ?? {};
+  const beatPatch = { ...(childExit ? { childExit } : {}), ...(transitionDurationSec !== undefined ? { transitionDurationSec } : {}), ...(transitionOverlapSec !== undefined ? { transitionOverlapSec } : {}), ...(transitionEasing ? { transitionEasing } : {}), ...(transitionBezier ? { transitionBezier } : {}), ...(foregroundSplitZ !== undefined ? { foregroundSplitZ } : {}), ...(backgroundOverride ? { backgroundOverride } : {}) };
   const nextBeats = bd
     ? doc.beats.map((beat) => ({
         ...beat,
-        ...(bd.childEntrance ? { childEntrance: bd.childEntrance as LayerEntrance } : {}),
-        ...(bd.transitionOut ? { transitionOut: bd.transitionOut as TransitionPreset } : {}),
-        ...(bd.staggerMode ? { staggerMode: bd.staggerMode as BeatStaggerMode } : {}),
-        ...(typeof bd.staggerStepSec === 'number' ? { staggerStepSec: bd.staggerStepSec } : {}),
-        ...(bd.camera
-          ? {
-              camera: {
-                ...beat.camera,
-                ...(bd.camera.preset ? { preset: bd.camera.preset as CameraAnglePreset } : {}),
-                ...(bd.camera.move
-                  ? { move: bd.camera.move as MotionDoc['beats'][number]['camera']['move'] }
-                  : {}),
-                ...(typeof bd.camera.moveAmount === 'number'
-                  ? { moveAmount: bd.camera.moveAmount }
-                  : {}),
-              },
-            }
-          : {}),
+        ...(beatPatch as Partial<MotionDoc['beats'][number]>),
+        ...(childEntrance ? { childEntrance: childEntrance as LayerEntrance } : {}),
+        ...(transitionOut ? { transitionOut: transitionOut as TransitionPreset } : {}),
+        ...(staggerMode ? { staggerMode: staggerMode as BeatStaggerMode } : {}),
+        ...(typeof staggerStepSec === 'number' ? { staggerStepSec } : {}),
+        ...(camera ? { camera: { ...beat.camera, ...camera } as MotionDoc['beats'][number]['camera'] } : {}),
       }))
     : doc.beats;
+
+  const skillDefinitions = skill.thingDefinitions ?? (Array.isArray(patch?.thingDefinitions) ? patch.thingDefinitions as MotionDoc['thingDefinitions'] : undefined);
+  const resolvedThings = resolveSkillThingDefinitions(doc.thingDefinitions, skillDefinitions, skill.id);
+  const thingDefinitions = resolvedThings.definitions;
 
   const effectiveAccent = keepBrandColors
     ? (userBrand?.accent ?? doc.brandKit.accent)
@@ -4587,13 +4247,14 @@ export function applyTasteSkillToDoc(
       ? { ...doc.format, aspectRatio: options.aspectRatio }
       : doc.format,
     tasteSkillId: skill.id,
+    thingDefinitions,
     dimensionProfile: skill.dimensionProfile,
     renderMode: (patch?.renderMode as RenderMode | undefined) ?? doc.renderMode,
     motionSignature: {
       entrance: skill.motionSignature.entrance,
       easing: skill.motionSignature.easing,
       transitionOut: skill.motionSignature.transitionOut,
-      staggerSec: skill.beatDefaults?.staggerStepSec ?? skill.motionSignature.staggerSec,
+      staggerSec: skill.motionSignature.staggerSec,
     },
     brandKit: {
       ...doc.brandKit,
@@ -4615,9 +4276,9 @@ export function applyTasteSkillToDoc(
         : ((patchBrand.stageDark as string | undefined) ?? dark?.surface ?? '#0B0D14'),
       variableModes: skill.variableModes
         ? {
-            activeMode: skill.variableModes.activeMode,
-            light: { ...skill.variableModes.light, accent: effectiveAccent },
-            dark: { ...skill.variableModes.dark, accent: effectiveAccent },
+            ...skill.variableModes,
+            light: { ...skill.variableModes.light, ...(keepBrandColors ? { accent: effectiveAccent, secondary: effectiveSecondary } : {}) },
+            dark: { ...skill.variableModes.dark, ...(keepBrandColors ? { accent: effectiveAccent, secondary: effectiveSecondary } : {}) },
           }
         : doc.brandKit.variableModes,
     },
@@ -4629,16 +4290,14 @@ export function applyTasteSkillToDoc(
     },
     typography: {
       ...doc.typography,
+      ...patchTypo,
       ...(patchTypo.archetype ? { archetype: patchTypo.archetype as TypographyArchetype } : {}),
-      ...(patchTypo.entranceMode
-        ? { entranceMode: patchTypo.entranceMode as MotionDoc['typography']['entranceMode'] }
-        : {}),
+      ...(patchTypo.entranceMode ? { entranceMode: patchTypo.entranceMode as MotionDoc['typography']['entranceMode'] } : {}),
+      displayFont: patchTypo.displayFont ?? skill.fontPairing.display,
+      bodyFont: patchTypo.bodyFont ?? skill.fontPairing.body,
     },
-    audio: {
-      ...doc.audio,
-      ...(patchAudio.soundPack ? { soundPack: patchAudio.soundPack as SoundPack } : {}),
-    },
-    globalLayers: buildSkillGlobalLayers(doc.globalLayers, skill.chrome),
+    audio: { ...doc.audio, ...patchAudio },
+    globalLayers: buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, remapSkillThingReferences(skill.chrome, resolvedThings.references)), remapSkillThingReferences(skill.globalLayers, resolvedThings.references), 'skill-global'),
     beats: nextBeats,
   };
 }
@@ -4673,7 +4332,7 @@ export function enforceSkillRulesOnDoc(
 
   let nextBg = doc.background;
   if (patch?.background) {
-    const patchBg = patch.background as Partial<MotionDoc['background']>;
+    const patchBg = normalizeSolidGroundInput(patch.background) as Partial<MotionDoc['background']>;
     const updatedBg = { ...nextBg };
     let bgChanged = false;
     if (patchBg.family && updatedBg.family !== patchBg.family) {
@@ -4686,6 +4345,10 @@ export function enforceSkillRulesOnDoc(
     }
     if (patchBg.stageMood && VALID_STAGE_MOODS.has(patchBg.stageMood) && updatedBg.stageMood !== patchBg.stageMood) {
       updatedBg.stageMood = patchBg.stageMood as StageMood;
+      bgChanged = true;
+    }
+    if (typeof patchBg.customBgColor === 'string' && updatedBg.customBgColor !== patchBg.customBgColor) {
+      updatedBg.customBgColor = patchBg.customBgColor;
       bgChanged = true;
     }
     if (patchBg.lightingRig && updatedBg.lightingRig !== patchBg.lightingRig) {
@@ -4849,7 +4512,10 @@ export function enforceSkillRulesOnDoc(
 
       // Phase 2c visual quality: contrast floor for custom-colored text/metric layers.
       if (rules?.minContrast && (updated.kind === 'text' || updated.kind === 'metric') && updated.colorTone === 'custom' && updated.customColor && /^#[0-9A-Fa-f]{6}$/.test(updated.customColor)) {
-        const baseHex = (skill.palette?.surface || '#FFFFFF');
+        const effectiveDoc = { ...doc, background: nextBg };
+        const mode = resolveStageMode(effectiveDoc, beat);
+        const palette = skill.variableModes?.[mode] ?? skill.palette;
+        const baseHex = resolveLayerBackingFill(updated, beat.layers, resolveAccessibleStagePalette(effectiveDoc, beat).bgBaseHex, effectiveDoc, beat, palette);
         const need = (updated.fontSizeMu ?? 5) >= 6 ? rules.minContrast.largeText : rules.minContrast.smallText;
         const ratioNow = wcagContrastRatio(updated.customColor, baseHex);
         if (ratioNow < need) {
@@ -4924,9 +4590,9 @@ export function enforceSkillRulesOnDoc(
     };
   });
 
-  const nextGlobalLayers = skill.chrome?.length
-    ? buildSkillGlobalLayers(doc.globalLayers, skill.chrome)
-    : doc.globalLayers;
+  const skillDefinitions = skill.thingDefinitions ?? (Array.isArray(patch?.thingDefinitions) ? patch.thingDefinitions as MotionDoc['thingDefinitions'] : undefined);
+  const resolvedThings = resolveSkillThingDefinitions(doc.thingDefinitions, skillDefinitions, skill.id);
+  const nextGlobalLayers = buildSkillGlobalLayers(buildSkillGlobalLayers(doc.globalLayers, remapSkillThingReferences(skill.chrome, resolvedThings.references)), remapSkillThingReferences(skill.globalLayers, resolvedThings.references), 'skill-global');
 
   const nextDoc: MotionDoc = {
     ...doc,
@@ -4935,6 +4601,7 @@ export function enforceSkillRulesOnDoc(
     typography: nextTypo,
     audio: nextAudio,
     globalLayers: nextGlobalLayers,
+    thingDefinitions: resolvedThings.definitions,
     beats: nextBeats,
   };
 

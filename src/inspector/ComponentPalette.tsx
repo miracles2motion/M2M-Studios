@@ -35,7 +35,10 @@ import {
   getSkillById,
 } from '../marketplace/tasteSkillsRegistry';
 import { useStudioStore } from '../store/studioStore';
-import { readUserGlb } from '../ops/creationPolicy';
+import { readUserGlb, validateEmbeddedSkillGlb } from '../ops/creationPolicy';
+import { allocateSkillStampBase, hydrateSkillComponentRef, skillRecipeSlotDefaults } from '../ops/hydrateSkillComponents';
+import { collectSkillSlotTokens } from '../marketplace/skillImport';
+import { resolveStageMode } from '../stage/stageContrast';
 import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
@@ -54,6 +57,7 @@ export const ComponentPalette: React.FC = () => {
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const glbInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadStatus, setUploadStatus] = useState('');
+  const [stampError, setStampError] = useState('');
   const [detailSkill, setDetailSkill] = useState<TasteSkillSpec | null>(null);
   const [skillRevision, setSkillRevision] = useState(0);
   const [slotPrompt, setSlotPrompt] = useState<{ recipe: SkillComponentRecipe; slots: string[]; values: Record<string, string> } | null>(null);
@@ -84,6 +88,8 @@ export const ComponentPalette: React.FC = () => {
   const currentBeat =
     activeProject.doc.beats.find((b) => b.id === selectedBeatId) ?? activeProject.doc.beats[0];
   const componentDefs = activeProject.doc.componentDefinitions ?? [];
+  const activeMode = resolveStageMode(activeProject.doc, currentBeat);
+  const activeSkillPalette = (activeProject.doc.tasteSkillId === activeSkill.id ? activeProject.doc.brandKit.variableModes?.[activeMode] : undefined) ?? activeSkill.variableModes?.[activeMode] ?? activeSkill.palette;
 
   const resolveSelectedGroupLayers = () => {
     const pickedIds = new Set<string>(selectedLayerIds);
@@ -99,54 +105,35 @@ export const ComponentPalette: React.FC = () => {
   };
   const savableComponentLayers = resolveSelectedGroupLayers();
 
-  const stampRecipeLayers = (recipe: SkillComponentRecipe, slotValues: Record<string, string>) => {
-    const fill = (value: unknown): unknown => {
-      if (typeof value === 'string') {
-        return value.replace(/\{\{\s*([a-zA-Z]+)\s*\}\}/g, (whole, slot: string) => slotValues[slot]?.trim() || whole);
-      }
-      if (Array.isArray(value)) return value.map(fill);
-      if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, fill(v)]));
-      }
-      return value;
-    };
-    for (const layerSpec of recipe.layers) {
-      const filled = fill(layerSpec) as Partial<typeof layerSpec>;
-      addLayerToSelectedBeat({
-        ...filled,
-        kind: filled.kind ?? 'text',
-        name: (filled.name as string) || recipe.name,
-      });
+  const stampRecipeLayers = (recipe: SkillComponentRecipe, slotValues: Record<string, string>): boolean => {
+    setStampError('');
+    try {
+    const occupied = new Set(currentBeat.layers.map((layer) => layer.id));
+    const base = allocateSkillStampBase(recipe.id, occupied);
+    const mode = resolveStageMode(activeProject.doc, currentBeat);
+    const groups = new Set(currentBeat.layers.map((layer) => layer.groupId).filter(Boolean));
+    let hash = 2166136261; for (const ch of base) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+    let groupId = `stamp-${(hash >>> 0).toString(36)}`; let groupSuffix = 2; while (groups.has(groupId)) groupId = `stamp-${(hash >>> 0).toString(36)}-${groupSuffix++}`;
+    const expanded = hydrateSkillComponentRef({ id: base, groupId, kind: 'shape', componentRef: recipe.id, x: 50, y: 50, slotValues }, [recipe], { skill: activeSkill, mode, occupiedIds: occupied, thingDefinitions: activeProject.doc.thingDefinitions, ...(mode && activeProject.doc.brandKit.variableModes?.[mode] ? { palette: activeProject.doc.brandKit.variableModes[mode] } : {}) });
+    if (expanded.length) {
+      for (const layer of expanded) if (layer.kind === 'model3d' && layer.glbDataUrl) validateEmbeddedSkillGlb(layer.glbDataUrl);
+      mutateDoc('skill_component_stamp', `Stamped ${recipe.name}`, (doc) => ({ ...doc, beats: doc.beats.map((beat) => beat.id === currentBeat.id ? { ...beat, layers: [...beat.layers, ...expanded] } : beat) }));
+      selectLayer(expanded[0].id);
     }
     setInspectorTab('properties');
+    return true;
+    } catch (error) { setStampError(error instanceof Error ? error.message : 'The component could not be stamped.'); return false; }
   };
 
   const handleStampSkillRecipe = (recipe: SkillComponentRecipe) => {
-    // Unresolved {{tokens}} on the stage read as slop (and the preview card
-    // shows styled sample text instead), so ask for slot values first when
-    // the recipe declares any.
-    const tokens = new Set<string>();
-    const scan = (value: unknown) => {
-      if (typeof value === 'string') for (const m of value.matchAll(/\{\{\s*([a-zA-Z]+)\s*\}\}/g)) tokens.add(m[1]);
-      else if (Array.isArray(value)) value.forEach(scan);
-      else if (value && typeof value === 'object') Object.values(value).forEach(scan);
-    };
-    recipe.layers.forEach(scan);
-    if (tokens.size === 0) {
-      stampRecipeLayers(recipe, {});
-      return;
-    }
-    setSlotPrompt({
-      recipe,
-      slots: [...tokens],
-      values: Object.fromEntries([...tokens].map((slot) => [slot, slot.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase())])),
-    });
+    const tokens = new Set<string>([...(recipe.slots ?? []), ...collectSkillSlotTokens(recipe.layers, recipe.slots ?? [])]);
+    if (tokens.size === 0) { stampRecipeLayers(recipe, {}); return; }
+    setSlotPrompt({ recipe, slots: [...tokens], values: skillRecipeSlotDefaults(recipe, activeSkillPalette) });
   };
 
   const confirmSlotPrompt = () => {
     if (!slotPrompt) return;
-    stampRecipeLayers(slotPrompt.recipe, slotPrompt.values);
-    setSlotPrompt(null);
+    if (stampRecipeLayers(slotPrompt.recipe, slotPrompt.values)) setSlotPrompt(null);
   };
 
   const handleSaveSelectedAsComponent = () => {
@@ -595,17 +582,19 @@ export const ComponentPalette: React.FC = () => {
             </div>
           </div>
 
+          {stampError && <p role="alert" className="m2m-vector-hint" style={{ color: 'var(--m2m-danger-text)' }}>{stampError}</p>}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
             {activeSkill.components.map((recipe) => (
               <SkillComponentPreviewCard
                 key={recipe.id}
                 recipe={recipe}
-                surfaceBg={activeSkill.palette.surface}
-                cardBg={activeSkill.palette.card}
-                ink={activeSkill.palette.ink}
-                mutedInk={activeSkill.palette.mutedInk}
-                border={activeSkill.palette.border}
-                accent={activeSkill.palette.accent}
+                surfaceBg={activeSkillPalette.surface}
+                cardBg={activeSkillPalette.card}
+                ink={activeSkillPalette.ink}
+                mutedInk={activeSkillPalette.mutedInk ?? activeSkill.palette.mutedInk}
+                border={activeSkillPalette.border ?? activeSkill.palette.border}
+                accent={activeSkillPalette.accent}
+                secondary={activeSkillPalette.secondary ?? activeSkill.palette.secondary}
                 compact
                 onClick={() => handleStampSkillRecipe(recipe)}
               />
@@ -1212,6 +1201,7 @@ export const ComponentPalette: React.FC = () => {
                 />
               </label>
             ))}
+            {stampError && <p role="alert" style={{ color: 'var(--m2m-danger-text)', fontSize: 11 }}>{stampError}</p>}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
               <button type="button" className="m2m-btn" onClick={() => setSlotPrompt(null)}>
                 Cancel

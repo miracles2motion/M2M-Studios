@@ -498,10 +498,7 @@ export function compileOpenUiDesignSystem(
     updatedAt: Date.now(),
   };
 
-  let skillMarkdown = renderSkillMarkdown(specBase);
-  if (skillMarkdown.length > 4400) {
-    skillMarkdown = `${skillMarkdown.slice(0, 4350)}\n`;
-  }
+  const skillMarkdown = renderSkillMarkdown(specBase, { lean: true });
 
   return {
     ...specBase,

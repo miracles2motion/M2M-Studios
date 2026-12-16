@@ -5,14 +5,18 @@ import { M2M_CREATE_SKILL_GUIDE_MD } from './skillAuthoringGuide';
 import { SkillArtworkPreview } from './SkillArtworkPreview';
 import { SkillDetailSheet } from './SkillDetailSheet';
 import { pickReadableInk } from './wcagContrast';
-import type { TasteSkillSpec } from './tasteSkillTypes';
+import type { SkillImportDiagnostics, TasteSkillSpec } from './tasteSkillTypes';
 import {
-  importMarkdownSkill,
+  availableSkillId,
+  getSkillById,
   listAllSkills,
   listLibrarySkills,
   saveSkillToLibrary,
   toggleStarSkill,
+  isSkillPackageJson,
+  skillRevisionKey,
 } from './tasteSkillsRegistry';
+import { compileTasteSkillImport } from './skillImport';
 
 export type MarketplaceFilterId = 'all' | '2d-editorial-ui' | '2d-3d-hybrid' | 'os-design-systems';
 
@@ -27,6 +31,10 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
   const [revision, setRevision] = useState(0);
   const [selectedSkill, setSelectedSkill] = useState<TasteSkillSpec | null>(null);
   const [importNotice, setImportNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [importDiagnostics, setImportDiagnostics] = useState<SkillImportDiagnostics | null>(null);
+  const [pendingImport, setPendingImport] = useState<TasteSkillSpec | null>(null);
+  const [pendingTargetRevision, setPendingTargetRevision] = useState<string | undefined>();
+  const importRequest = useRef(0);
 
   const allSkills = useMemo(() => listAllSkills(), [revision]);
   const librarySkills = useMemo(() => listLibrarySkills(), [revision]);
@@ -57,41 +65,55 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
     refresh();
   };
 
+  const finishImport = (compiled: TasteSkillSpec, collision?: 'copy' | 'update') => {
+    let saved: TasteSkillSpec;
+    try { saved = saveSkillToLibrary(compiled, collision === 'update' ? { collision, expectedRevision: pendingTargetRevision } : collision ? { collision } : undefined); }
+    catch (error) { setImportNotice({ kind: 'error', text: error instanceof Error ? error.message : 'The target Skill changed; re-import and choose again.' }); return; }
+    refresh();
+    setSubTab('library');
+    setPendingImport(null);
+    setSelectedSkill(saved);
+    setImportDiagnostics(saved.diagnostics ?? null);
+    setImportNotice({ kind: 'ok', text: `Imported "${saved.name}" (${saved.components.length} components) into My Library${saved.id !== compiled.id ? ` as ${saved.id}` : ''}.` });
+  };
+
   const handleImportFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
     if (files.length === 0) return;
-
+    const request = ++importRequest.current;
     try {
-      setImportNotice(null);
-      const primary = files[0];
-      const text = await primary.text();
-
+      setImportNotice(null); setImportDiagnostics(null); setPendingImport(null);
+      const read = await Promise.all(files.map(async (file) => ({ file, text: await file.text() })));
+      if (request !== importRequest.current) return;
+      const md = read.find(({ file }) => /\.(md|markdown|txt)$/i.test(file.name));
+      const json = read.filter(({ file }) => /\.json$/i.test(file.name)).map(({ file, text }) => ({ file, data: JSON.parse(text) as unknown }));
+      const isOpenUi = (entry: typeof json[number]) => Boolean(entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data) && (entry.data as Record<string, unknown>).openuiTheme);
+      const isKit = (entry: typeof json[number]) => Array.isArray(entry.data) || /components\.json$/i.test(entry.file.name) && !isOpenUi(entry);
+      const kit = json.find(isKit);
+      const full = json.find((entry) => entry !== kit && isSkillPackageJson(entry.data));
+      const openUiEntry = json.find(isOpenUi);
       let compiled: TasteSkillSpec;
-      if (primary.name.toLowerCase().endsWith('.json')) {
-        const parsedPrimary = JSON.parse(text);
-        let parsedFoundations: unknown = undefined;
-        if (files[1] && files[1].name.toLowerCase().endsWith('.json')) {
-          parsedFoundations = JSON.parse(await files[1].text());
-        }
-        compiled = compileOpenUiDesignSystem(parsedPrimary, parsedFoundations);
-      } else {
-        compiled = importMarkdownSkill(text, primary.name);
-      }
-
-      const saved = saveSkillToLibrary(compiled);
-      refresh();
-      setSubTab('library');
-      setSelectedSkill(saved);
-      setImportNotice({
-        kind: 'ok',
-        text: `Imported "${saved.name}" (${saved.components.length} components) into My Library.`,
-      });
+      if (md) compiled = compileTasteSkillImport({ markdown: md.text, filename: md.file.name, packageJson: full?.data, componentsJson: kit?.data }).skill;
+      else if (openUiEntry) { const openui = compileOpenUiDesignSystem(openUiEntry.data, json.find((entry) => entry !== openUiEntry)?.data); compiled = { ...openui, diagnostics: compileTasteSkillImport({ packageJson: openui }).diagnostics }; }
+      else if (full || kit) compiled = compileTasteSkillImport({ packageJson: full?.data ?? kit?.data, componentsJson: kit && kit !== full ? kit.data : undefined, filename: (full ?? kit)!.file.name }).skill;
+      else if (json.length) {
+        const openui = compileOpenUiDesignSystem(json[0].data, json[1]?.data);
+        compiled = { ...openui, diagnostics: compileTasteSkillImport({ packageJson: openui }).diagnostics };
+      } else compiled = compileTasteSkillImport({ markdown: read[0].text, filename: read[0].file.name }).skill;
+      setImportDiagnostics(compiled.diagnostics ?? null);
+      if (compiled.diagnostics?.errors.length) {
+        setPendingTargetRevision(skillRevisionKey(getSkillById(compiled.id)));
+        setPendingImport(compiled);
+        setImportNotice({ kind: 'error', text: 'Import contains errors. Review the diagnostics; explicitly save it only if you want to keep the incomplete result.' });
+      } else if (getSkillById(compiled.id)) {
+        setPendingTargetRevision(skillRevisionKey(getSkillById(compiled.id)));
+        setPendingImport(compiled);
+        setImportNotice({ kind: 'ok', text: `ID collision: "${compiled.id}" already exists. Update it explicitly or save a copy as "${availableSkillId(compiled.id)}".` });
+      } else finishImport(compiled);
     } catch (err) {
-      setImportNotice({
-        kind: 'error',
-        text: err instanceof Error ? err.message : 'Failed to import Skill or OpenUI JSON.',
-      });
+      if (request !== importRequest.current) return;
+      setImportNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to import Skill or OpenUI JSON.' });
     }
   };
 
@@ -108,6 +130,8 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
     >
       <input
         ref={fileInputRef}
+        data-testid="skill-import-input"
+        aria-label="Import Skill or Design System files"
         type="file"
         multiple
         accept=".md,.markdown,.txt,.json,application/json,text/markdown"
@@ -275,6 +299,30 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
             <X size={14} />
           </button>
         </div>
+      )}
+
+      {pendingImport && (
+        <div className="m2m-card" style={{ padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <strong>Choose how to save “{pendingImport.name}”</strong>
+          {getSkillById(pendingImport.id) ? <>
+            <button type="button" className="m2m-btn" onClick={() => finishImport(pendingImport, 'copy')}>Save copy as {availableSkillId(pendingImport.id)}</button>
+            <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => finishImport(pendingImport, 'update')}>Update existing {pendingImport.id}</button>
+          </> : <button type="button" className="m2m-btn m2m-btn-primary" onClick={() => finishImport(pendingImport)}>Save incomplete result</button>}
+        </div>
+      )}
+
+      {importDiagnostics && (
+        <details data-testid="skill-import-diagnostics" className="m2m-card" style={{ padding: '10px 14px' }} open={importDiagnostics.errors.length > 0 || importDiagnostics.warnings.length > 0}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Import diagnostics · {importDiagnostics.authoredJson} authored JSON · {importDiagnostics.synthesizedFromCheatSheet} synthesized from Cheat-Sheet · {importDiagnostics.warnings.length} notices</summary>
+          <div style={{ display: 'grid', gap: 8, marginTop: 10, fontSize: 12 }}>
+            {importDiagnostics.errors.length > 0 && <ul style={{ margin: 0, color: 'var(--m2m-danger-text)' }}>{importDiagnostics.errors.map((warning, i) => <li key={i}>{warning}</li>)}</ul>}
+            {importDiagnostics.warnings.length > 0 && <ul style={{ margin: 0 }}>{importDiagnostics.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+              {(['light', 'dark'] as const).map((mode) => <div key={mode}><strong>{mode.toUpperCase()} WCAG</strong><div>ink/surface: {importDiagnostics.contrast[mode].inkOnSurface.toFixed(2)}:1</div><div>ink/card: {importDiagnostics.contrast[mode].inkOnCard.toFixed(2)}:1</div><div>mutedInk/card: {importDiagnostics.contrast[mode].mutedInkOnCard.toFixed(2)}:1</div><div>CTA {importDiagnostics.contrast[mode].ctaInk}/accent: {importDiagnostics.contrast[mode].autoCtaInkOnAccent.toFixed(2)}:1</div><div>accent/surface: {importDiagnostics.contrast[mode].accentOnSurface.toFixed(2)}:1</div></div>)}
+            </div>
+            <details><summary style={{ cursor: 'pointer' }}>Exact parsed tokens</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(importDiagnostics.parsedTokens, null, 2)}</pre></details>
+          </div>
+        </details>
       )}
 
       {/* Skill Cards Grid */}

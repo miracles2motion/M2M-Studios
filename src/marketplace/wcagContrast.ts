@@ -50,27 +50,25 @@ export function wcagContrastRatio(hexA: string, hexB: string): number {
 
 /**
  * Pick the highest-contrast readable ink for a given background fill.
- * Always guarantees >= 4.5:1 by falling back to crisp near-black (#111111) or pure white (#FFFFFF).
+ * Selects the strictly highest contrast from the supplied candidates, or near-black
+ * (#090A0D) and pure white when no authored pair is supplied. Ties retain input order.
+ * The fixed pair is also a safety net when an authored pair cannot reach 4.5:1.
  */
 export function pickReadableInk(
   bgHex: string,
   preferredA?: string,
   preferredB?: string
 ): string {
-  const candidates = [preferredA, preferredB, '#111111', '#FFFFFF'].filter(
-    (c): c is string => Boolean(c && parseHexRgb(c))
-  );
-  let best = '#111111';
-  let bestRatio = 0;
+  const authored = [preferredA, preferredB].filter((c): c is string => Boolean(c && parseHexRgb(c)));
+  const candidates = authored.length >= 2 ? [...authored] : [...authored, '#090A0D', '#FFFFFF'];
+  if (authored.length >= 2 && !candidates.some((c) => wcagContrastRatio(bgHex, c) >= 4.5)) {
+    candidates.push('#090A0D', '#FFFFFF');
+  }
+  let best = candidates[0];
+  let bestRatio = -1;
   for (const c of candidates) {
     const r = wcagContrastRatio(bgHex, c);
-    if (r >= 4.5 && (c === preferredA || c === preferredB)) {
-      return c;
-    }
-    if (r > bestRatio) {
-      bestRatio = r;
-      best = c;
-    }
+    if (r > bestRatio) { bestRatio = r; best = c; }
   }
   return best;
 }

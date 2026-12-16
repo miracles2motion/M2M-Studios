@@ -913,7 +913,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return get().createBlankProject(opts);
     }
     const record = createStarterProjectRecord(templateId);
-    if (record.doc.beats.some((beat) => beat.layers.some(isRetiredAsset))) throw new Error('This archived template uses retired built-in 3D objects. Existing projects remain playable; choose a vector template or upload your own GLB.');
+    if (record.doc.beats.some((beat) => beat.layers.some((layer) => isRetiredAsset(layer, record.doc.thingDefinitions)))) throw new Error('This archived template uses retired built-in 3D objects. Existing projects remain playable; choose a vector template or upload your own GLB.');
     const request = ++navigationRequest;
     get().cancelAgentStageStream();
     const gb = get().globalBrand;
@@ -1482,7 +1482,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   addLayerToSelectedBeat: (layerInit) => {
     const proj = get().activeProject;
     if (!proj) return null;
-    if (isRetiredAsset(layerInit)) { set({ vectorError: 'Unsupported 3D assembly. Add a procedural primitive, voxel swarm, supported rig, or upload your own GLB.' }); return null; }
+    if (isRetiredAsset(layerInit, proj.doc.thingDefinitions)) { set({ vectorError: 'Unsupported 3D assembly. Add a procedural primitive, voxel swarm, supported rig, or upload your own GLB.' }); return null; }
     const beatId = get().selectedBeatId ?? proj.doc.beats[0]?.id;
     const beat = proj.doc.beats.find((b) => b.id === beatId);
     if (!beat) return null;
@@ -1543,7 +1543,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const layerId = get().selectedLayerId;
     if (!proj || !beatId || !layerId) return;
     const original = proj.doc.beats.find((beat) => beat.id === beatId)?.layers.find((layer) => layer.id === layerId);
-    if (original && isRetiredAsset({ ...original, ...patch }) && (patch.assembly3d !== undefined && patch.assembly3d !== original.assembly3d || patch.widgetKind !== undefined && patch.widgetKind !== original.widgetKind)) { set({ vectorError: 'Unsupported 3D assemblies cannot be selected for new artwork. Use a procedural primitive/swarm or an uploaded model.' }); return; }
+    if (original && isRetiredAsset({ ...original, ...patch }, proj.doc.thingDefinitions) && (patch.assembly3d !== undefined && patch.assembly3d !== original.assembly3d || patch.widgetKind !== undefined && patch.widgetKind !== original.widgetKind)) { set({ vectorError: 'Unsupported 3D assemblies cannot be selected for new artwork. Use a procedural primitive/swarm or an uploaded model.' }); return; }
 
     const multiIds = get().selectedLayerIds;
     const applyToMulti =
@@ -1723,7 +1723,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         ? [get().selectedLayerId as string]
         : [];
     const sources = beat.layers.filter((l) => idsToCopy.includes(l.id));
-    if (sources.some(isRetiredAsset)) { set({ vectorError: 'Retired built-in objects remain playable but cannot be duplicated into new artwork. User-uploaded models are still supported.' }); return; }
+    if (sources.some((layer) => isRetiredAsset(layer, proj.doc.thingDefinitions))) { set({ vectorError: 'Retired built-in objects remain playable but cannot be duplicated into new artwork. User-uploaded models are still supported.' }); return; }
     if (sources.length === 0) return;
 
     const nowTag = Date.now().toString(36);

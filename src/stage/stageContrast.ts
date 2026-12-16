@@ -1,4 +1,5 @@
 import { isDarkStageMood, isSolidBackground, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { measureLayerBox } from '../ops/layerBounds';
 
 export interface AccessibleStagePalette {
   isDarkStage: boolean;
@@ -17,7 +18,7 @@ export interface AccessibleStagePalette {
 
 function parseHexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '').trim();
-  if (clean.length === 3) {
+  if (clean.length === 3 || clean.length === 4) {
     return [
       parseInt(clean[0] + clean[0], 16) || 0,
       parseInt(clean[1] + clean[1], 16) || 0,
@@ -61,12 +62,18 @@ export function contrastRatio(hexA: string, hexB: string): number {
  * explicit custom hex stays exact, and local-surface contrast remains an authoring choice. */
 export function resolveTextLayerColor(
   layer: Pick<StageLayer, 'colorTone' | 'customColor'>,
-  palette: Pick<AccessibleStagePalette, 'fgPrimary' | 'fgSecondary' | 'fgAccent'>
+  palette: Pick<AccessibleStagePalette, 'fgPrimary' | 'fgSecondary' | 'fgAccent'> & Partial<AccessibleStagePalette>
 ): string {
   if (layer.colorTone === 'accent') return palette.fgAccent;
   if (layer.colorTone === 'secondary') return palette.fgSecondary;
-  if (layer.colorTone === 'custom' && layer.customColor) return layer.customColor;
+  if (layer.colorTone === 'custom' && layer.customColor) return resolveStageColorToken(layer.customColor, palette) ?? layer.customColor;
   return palette.fgPrimary;
+}
+
+function resolveStageColorToken(value: string, palette: Partial<AccessibleStagePalette>): string | undefined {
+  const token = value.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/)?.slice(1).find(Boolean);
+  const colors: Record<string, string | undefined> = { surface: palette.bgBaseHex, card: palette.cardBg, ink: palette.fgPrimary, mutedInk: palette.fgSecondary, border: palette.cardBorder, accent: palette.fgAccent, secondary: palette.fgAccent2 };
+  return token ? colors[token] : undefined;
 }
 
 /**
@@ -149,6 +156,95 @@ export function resolveBeatEffectiveDoc(doc: MotionDoc, beat?: BeatNode | null):
   };
 }
 
+export function resolveStageMode(doc: MotionDoc, beat?: BeatNode | null): 'light' | 'dark' {
+  const effective = resolveBeatEffectiveDoc(doc, beat);
+  const solid = isSolidBackground(effective.background) ? effective.background.customBgColor : undefined;
+  if (solid) return relativeLuminance(solid) < 0.179 ? 'dark' : 'light';
+  if (beat?.backgroundOverride?.enabled) return isDarkStageMood(beat.backgroundOverride.stageMood) ? 'dark' : 'light';
+  return doc.brandKit.variableModes?.activeMode ?? (isDarkStageMood(effective.background.stageMood) ? 'dark' : 'light');
+}
+
+export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly StageLayer[], fallback: string, doc?: MotionDoc, beat?: BeatNode | null, palette?: object): string {
+  const channels = (value: unknown): [number, number, number, number] | undefined => {
+    if (typeof value !== 'string') return undefined;
+    const hex = value.trim().match(/^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i);
+    if (hex) {
+      let clean = hex[1]; if (clean.length <= 4) clean = clean.split('').map((ch) => ch + ch).join('');
+      return [parseInt(clean.slice(0, 2), 16), parseInt(clean.slice(2, 4), 16), parseInt(clean.slice(4, 6), 16), clean.length === 8 ? parseInt(clean.slice(6, 8), 16) / 255 : 1];
+    }
+    if (/^transparent$/i.test(value.trim())) return [0, 0, 0, 0];
+    if (/^(black|white)$/i.test(value.trim())) return value.trim().toLowerCase() === 'black' ? [0, 0, 0, 1] : [255, 255, 255, 1];
+    const rgb = value.trim().match(/^rgba?\(\s*([^)]*)\s*\)$/i);
+    if (!rgb) return undefined;
+    const body = rgb[1].trim();
+    const parts = body.includes(',') ? body.split(',').map((part) => part.trim()) : body.split(/\s*\/\s*/);
+    const colors = body.includes(',') ? parts.slice(0, 3) : parts[0].trim().split(/\s+/);
+    const alpha = body.includes(',') ? parts[3] : parts[1]?.trim();
+    if (colors.length !== 3 || parts.length > (body.includes(',') ? 4 : 2)) return undefined;
+    const numeric = (entry: string, scale: number): number | undefined => { const match = entry.match(/^([+-]?(?:\d+\.?\d*|\.\d+))(%)?$/); return match ? Number(match[1]) * (match[2] ? scale / 100 : 1) : undefined; };
+    const rgbValues = colors.map((entry) => numeric(entry, 255));
+    const a = alpha === undefined ? 1 : numeric(alpha, 1);
+    if (rgbValues.some((entry) => entry === undefined) || a === undefined) return undefined;
+    return [Math.max(0, Math.min(255, rgbValues[0]!)), Math.max(0, Math.min(255, rgbValues[1]!)), Math.max(0, Math.min(255, rgbValues[2]!)), Math.max(0, Math.min(1, a))];
+  };
+  const semantic = (value: unknown): string | undefined => {
+    if (typeof value !== 'string') return undefined;
+    const token = value.match(/^(?:var\(--(?:skill|m2m)-([a-zA-Z]+)\)|\{\{\s*(?:(?:palette|skill|tokens)\.)?([A-Za-z]+)\s*\}\}|token:([A-Za-z]+)|([A-Za-z]+))$/)?.slice(1).find(Boolean);
+    if (!token) return undefined;
+    if (palette && token in palette) { const entry = (palette as Record<string, unknown>)[token]; if (channels(entry)) return entry as string; }
+    if (!doc) return undefined;
+    const mode = doc.brandKit.variableModes?.[resolveStageMode(doc, beat)];
+    if (mode && token in mode) { const entry = (mode as unknown as Record<string, unknown>)[token]; if (channels(entry)) return entry as string; }
+    if (token === 'accent' && channels(doc.brandKit.accent)) return doc.brandKit.accent;
+    if (token === 'secondary' && channels(doc.brandKit.secondary)) return doc.brandKit.secondary;
+    return undefined;
+  };
+  const color = (value: unknown): string | undefined => channels(value) ? value as string : semantic(value);
+  const composite = (foreground: string | undefined, backing: string, opacity = 1): string => {
+    const fg = channels(foreground), bg = channels(backing);
+    if (!fg || !bg || fg[3] * opacity <= 0) return backing;
+    const alpha = Math.min(1, fg[3] * opacity);
+    if (alpha >= 1 && /^#[\da-f]{3,8}$/i.test(foreground!)) return foreground!;
+    if (alpha >= 1) return rgbToHex(fg[0], fg[1], fg[2]);
+    if (bg[3] < 1) return backing;
+    return rgbToHex(fg[0] * alpha + bg[0] * (1 - alpha), fg[1] * alpha + bg[1] * (1 - alpha), fg[2] * alpha + bg[2] * (1 - alpha));
+  };
+  let backing = fallback;
+  if (layer.groupId) {
+    const aspect = doc?.format.aspectRatio ?? '16:9';
+    const target = measureLayerBox(layer, aspect);
+    const cx = (target.left + target.right) / 2, cy = (target.top + target.bottom) / 2;
+    const stagePalette = doc ? resolveAccessibleStagePalette(doc, beat) : undefined;
+    const tone = (other: StageLayer): string | undefined => {
+      if (other.colorTone === 'custom') return color(other.customColor);
+      if (other.colorTone === 'accent') return stagePalette?.fgAccent ?? color('accent');
+      if (other.colorTone === 'secondary') return stagePalette?.fgSecondary ?? color('mutedInk');
+      return stagePalette?.fgPrimary ?? color('ink');
+    };
+    const candidates = siblings.map((other, index) => ({ other, index })).filter(({ other }) => other.id !== layer.id && other.groupId === layer.groupId && other.z <= layer.z && other.opacity > 0 && (other.kind === 'vector' || other.kind === 'shape'));
+    candidates.sort((a, b) => a.other.z - b.other.z || a.index - b.index);
+    for (const { other } of candidates) {
+      const bounds = measureLayerBox(other, aspect);
+      if (cx < bounds.left - 0.5 || cx > bounds.right + 0.5 || cy < bounds.top - 0.5 || cy > bounds.bottom + 0.5) continue;
+      if (other.kind === 'vector') {
+        if (other.vectorPrimitive === 'line') continue;
+        const paints = other.vectorFills?.length ? other.vectorFills : [other.vectorFill];
+        for (const paint of paints) if (paint?.kind === 'solid' && paint.color !== 'none') backing = composite(color(paint.color), backing, other.opacity * (paint.opacity ?? 1));
+      } else {
+        const shape = other.shapeKind ?? 'pillLine';
+        if (shape === 'pillLine') backing = composite(tone(other), backing, other.opacity);
+        else if (shape === 'frameBox' || shape === 'highlightBlock') {
+          if (other.fillMode === 'outline') continue;
+          if (other.fillMode === 'glass') backing = composite(stagePalette?.cardBg ?? color('card'), backing, other.opacity);
+          else backing = composite(tone(other), backing, other.opacity * (0x22 / 255));
+        }
+      }
+    }
+  }
+  const box = color(layer.boxStyle?.fill);
+  return box ? composite(box, backing, layer.opacity) : backing;
+}
+
 export function resolveAccessibleStagePalette(
   doc: MotionDoc,
   beat?: BeatNode | null
@@ -157,7 +253,9 @@ export function resolveAccessibleStagePalette(
   const { stageMood, counterLightTone } = effectiveDoc.background;
   const { brandKit } = effectiveDoc;
   const solidColor = isSolidBackground(effectiveDoc.background) ? effectiveDoc.background.customBgColor : undefined;
-  const isDarkStage = solidColor ? relativeLuminance(solidColor) < 0.179 : isDarkStageMood(stageMood);
+  const modeName = resolveStageMode(doc, beat);
+  const mode = brandKit.variableModes?.[modeName];
+  const isDarkStage = solidColor ? relativeLuminance(solidColor) < 0.179 : mode ? modeName === 'dark' : isDarkStageMood(stageMood);
 
   let bgBaseHex = brandKit.paperWarm || '#F6F5F0';
   let bgGradient = bgBaseHex;
@@ -231,18 +329,19 @@ export function resolveAccessibleStagePalette(
   }
 
   if (solidColor) { bgBaseHex = solidColor; bgGradient = solidColor; }
+  else if (mode?.surface) { bgBaseHex = mode.surface; bgGradient = mode.surface; }
   else if (isSolidBackground(effectiveDoc.background)) bgGradient = bgBaseHex;
 
-  const rawPrimary = isDarkStage ? brandKit.inkLight || '#F5F6FA' : brandKit.inkDark || '#0B0D14';
-  const rawSecondary = isDarkStage ? '#B4BCD0' : '#3E4352';
+  const rawPrimary = mode?.ink ?? (isDarkStage ? brandKit.inkLight || '#F5F6FA' : brandKit.inkDark || '#0B0D14');
+  const rawSecondary = mode?.mutedInk ?? (isDarkStage ? '#B4BCD0' : '#3E4352');
 
   const fgPrimary = ensureMinContrast(rawPrimary, bgBaseHex, 7.0);
   const fgSecondary = ensureMinContrast(rawSecondary, bgBaseHex, 4.6);
-  const fgAccent = ensureMinContrast(brandKit.accent || '#6A3FD0', bgBaseHex, 4.6);
-  const fgAccent2 = ensureMinContrast(brandKit.secondary || '#2BB8E6', bgBaseHex, 4.5);
+  const fgAccent = ensureMinContrast(mode?.accent ?? brandKit.accent ?? '#6A3FD0', bgBaseHex, 4.6);
+  const fgAccent2 = ensureMinContrast(mode?.secondary ?? brandKit.secondary ?? '#2BB8E6', bgBaseHex, 4.5);
 
-  const cardBg = isDarkStage ? 'rgba(22, 26, 38, 0.84)' : 'rgba(255, 255, 255, 0.90)';
-  const cardBorder = isDarkStage ? 'rgba(255, 255, 255, 0.14)' : 'rgba(11, 13, 20, 0.11)';
+  const cardBg = mode?.card ?? (isDarkStage ? 'rgba(22, 26, 38, 0.84)' : 'rgba(255, 255, 255, 0.90)');
+  const cardBorder = mode?.border ?? (isDarkStage ? 'rgba(255, 255, 255, 0.14)' : 'rgba(11, 13, 20, 0.11)');
   const gridStroke = isDarkStage ? 'rgba(255, 255, 255, 0.08)' : 'rgba(11, 13, 20, 0.075)';
 
   return {

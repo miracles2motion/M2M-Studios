@@ -571,7 +571,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean }> = ({ planOnly = fa
       doc = dealMusicBed(doc, g.project.doc, brief).doc;
     }
     if (activeSkill?.components?.length) {
-      doc = hydrateDocSkillComponents(doc, activeSkill.components).doc;
+      doc = hydrateDocSkillComponents(doc, activeSkill.components, { skill: activeSkill }).doc;
     }
     if (activeSkill) {
       doc = enforceSkillRulesOnDoc(doc, activeSkill).doc;

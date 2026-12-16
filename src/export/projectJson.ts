@@ -227,7 +227,7 @@ function rejectRetiredBuiltIn3D(candidate: Record<string, unknown>): void {
     for (const layer of layers) {
       if (!layer || typeof layer !== 'object') continue;
       const value = layer as Record<string, unknown>;
-      if (!isRetiredAsset(value as Parameters<typeof isRetiredAsset>[0])) continue;
+      if (!isRetiredAsset(value as Parameters<typeof isRetiredAsset>[0], doc.thingDefinitions)) continue;
       const id = typeof value.id === 'string' ? value.id : 'unnamed layer';
       const preset = value.assembly3d ?? value.widgetKind ?? '3D preset';
       retired.push(`${id} (${String(preset)})`);

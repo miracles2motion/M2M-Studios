@@ -1,10 +1,12 @@
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
 
 export const RETIRED_WIDGETS = new Set(['ClayDominoChain', 'ExpressiveClayOrb', 'Text3DMonument']);
+const MAX_GLB_BYTES = 25 * 1024 * 1024;
 
-export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'>): boolean {
+export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'> & { thingInstance?: { thingId?: string } }, definitions?: unknown): boolean {
+  const validThing = !layer.assembly3d && typeof layer.thingInstance?.thingId === 'string' && Array.isArray(definitions) && definitions.some((def) => def && typeof def === 'object' && (def as { id?: unknown }).id === layer.thingInstance!.thingId);
   return layer.kind === 'model3d'
-    ? !['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D'].includes(layer.assembly3d ?? '')
+    ? !validThing && !['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D'].includes(layer.assembly3d ?? '')
     : layer.kind === 'widget' && RETIRED_WIDGETS.has(layer.widgetKind ?? '');
 }
 
@@ -12,7 +14,7 @@ export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUser
   if (next.beats.length > Math.max(128, base.beats.length)) throw new Error('Create at most 128 beats in a new film.');
   const uploads = new Set(base.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl));
   const preExistingRetired = new Set(
-    base.beats.flatMap((beat) => beat.layers).filter((layer) => isRetiredAsset(layer)).map((layer) => `${layer.id}:${layer.kind}:${layer.assembly3d ?? ''}:${layer.widgetKind ?? ''}`)
+    base.beats.flatMap((beat) => beat.layers).filter((layer) => isRetiredAsset(layer, base.thingDefinitions)).map((layer) => `${layer.id}:${layer.kind}:${layer.assembly3d ?? ''}:${layer.widgetKind ?? ''}`)
   );
   const beats = new Set<string>();
   for (const beat of next.beats) {
@@ -23,7 +25,7 @@ export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUser
       if (ids.has(layer.id)) throw new Error(`Duplicate layer ID: ${layer.id}`);
       ids.add(layer.id);
       const retiredKey = `${layer.id}:${layer.kind}:${layer.assembly3d ?? ''}:${layer.widgetKind ?? ''}`;
-      if (isRetiredAsset(layer) && !(allowUserUploads && preExistingRetired.has(retiredKey))) {
+      if (isRetiredAsset(layer, next.thingDefinitions) && !(allowUserUploads && preExistingRetired.has(retiredKey))) {
         throw new Error('Unsupported foreground 3D assembly. Use an approved procedural primitive, voxel swarm, parametric geometry (Extrude3D, Lathe3D, Tube3D), an existing rig, or a human-uploaded GLB.');
       }
       if (layer.kind === 'model3d' && layer.assembly3d === 'CustomGlb' && (!layer.glbDataUrl || !uploads.has(layer.glbDataUrl) && !(allowUserUploads && layer.glbDataUrl.startsWith('data:')))) throw new Error('A CustomGlb layer must reference a GLB already uploaded by the user. Upload a model in Add before asking the agent to use it.');
@@ -32,8 +34,40 @@ export function validateNewAuthoring(next: MotionDoc, base: MotionDoc, allowUser
   }
 }
 
+function validateGlbJson(json: Record<string, any>): void {
+  if (json.asset?.version !== '2.0') throw new Error('Use a GLB or self-contained glTF 2.0 model.');
+  for (const entry of [...(json.buffers ?? []), ...(json.images ?? [])]) if (entry.uri && !String(entry.uri).startsWith('data:')) throw new Error('Embed external buffers and textures before uploading the GLB.');
+}
+
+/** Validate an embedded Skill model without fetching any referenced asset. */
+export function validateEmbeddedSkillGlb(dataUrl: string): void {
+  if (!dataUrl.startsWith('data:')) throw new Error('Skill models must embed a self-contained GLB data URL.');
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) throw new Error('The embedded GLB data URL is invalid.');
+  const header = dataUrl.slice(0, comma), payload = dataUrl.slice(comma + 1);
+  const base64 = /;base64$/i.test(header);
+  const encodedLimit = base64 ? 4 * Math.ceil(MAX_GLB_BYTES / 3) : MAX_GLB_BYTES * 3;
+  if (payload.length > encodedLimit) throw new Error('GLB uploads are limited to 25 MB.');
+  let bytes: Uint8Array;
+  if (base64) {
+    try { const binary = atob(payload); bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0)); }
+    catch { throw new Error('The embedded GLB data URL has invalid base64.'); }
+  } else {
+    try { bytes = new TextEncoder().encode(decodeURIComponent(payload)); }
+    catch { throw new Error('The embedded GLB data URL is invalid.'); }
+  }
+  if (bytes.byteLength > MAX_GLB_BYTES) throw new Error('GLB uploads are limited to 25 MB.');
+  const leading = new TextDecoder().decode(bytes.subarray(0, 32)).trimStart();
+  if (leading.startsWith('{')) { validateGlbJson(JSON.parse(new TextDecoder().decode(bytes))); return; }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2 || view.getUint32(8, true) !== bytes.byteLength) throw new Error('Upload a valid, self-contained GLB 2.0 file.');
+  const jsonLength = view.getUint32(12, true);
+  if (view.getUint32(16, true) !== 0x4e4f534a || jsonLength > bytes.byteLength - 20) throw new Error('The GLB JSON chunk is invalid.');
+  validateGlbJson(JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)).trim()));
+}
+
 export async function readUserGlb(file: File): Promise<string> {
-  if (file.size > 25 * 1024 * 1024) throw new Error('GLB uploads are limited to 25 MB.');
+  if (file.size > MAX_GLB_BYTES) throw new Error('GLB uploads are limited to 25 MB.');
   const bytes = await file.arrayBuffer();
   const header = new DataView(bytes);
   let json: Record<string, any>;
@@ -44,8 +78,7 @@ export async function readUserGlb(file: File): Promise<string> {
     if (header.getUint32(16, true) !== 0x4e4f534a || jsonLength > bytes.byteLength - 20) throw new Error('The GLB JSON chunk is invalid.');
     json = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, jsonLength)).trim());
   }
-  if (json.asset?.version !== '2.0') throw new Error('Use a GLB or self-contained glTF 2.0 model.');
-  for (const entry of [...(json.buffers ?? []), ...(json.images ?? [])]) if (entry.uri && !String(entry.uri).startsWith('data:')) throw new Error('Embed external buffers and textures before uploading the GLB.');
+  validateGlbJson(json);
   return await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read the GLB.'));

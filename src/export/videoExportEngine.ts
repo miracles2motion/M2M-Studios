@@ -99,7 +99,7 @@ import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmPr
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
-import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
+import { getDefaultWidgetData, widgetBorderColorWithOpacity } from '../stage/widgets/MotionWidgets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
 import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
 import {
@@ -2586,12 +2586,12 @@ function paintWidgetLayerCanvas(
     ctx.restore();
 
     ctx.save();
-    ctx.strokeStyle =
+    ctx.strokeStyle = layer.widgetBorderColor ? widgetBorderColorWithOpacity(layer.widgetBorderColor, layer.widgetBorderOpacity) : (
       layer.widgetBorderOpacity !== undefined
         ? palette.isDarkStage
           ? `rgba(255,255,255,${clamp(layer.widgetBorderOpacity, 0, 1).toFixed(2)})`
           : `rgba(15,23,42,${clamp(layer.widgetBorderOpacity, 0, 1).toFixed(2)})`
-        : palette.cardBorder;
+        : palette.cardBorder);
     ctx.lineWidth = Math.max(1, mu * 0.14);
     drawRoundedRect(ctx, bx, by, bw, cardH, radius);
     ctx.stroke();
@@ -4220,9 +4220,10 @@ export function renderMotionDocSubframeToCtx(params: {
           }
         } else {
           drawRoundedRect(dst, -bw * 0.5, -bh * 0.5, bw, bh, mu * 2.4);
-          if (effectiveLayer.fillMode === 'solid') {
+          if (effectiveLayer.fillMode === 'solid' || effectiveLayer.fillMode === 'glass') {
             dst.save();
-            dst.globalAlpha *= 0.22;
+            if (effectiveLayer.fillMode === 'glass') dst.fillStyle = passPalette.cardBg;
+            else dst.globalAlpha *= 0x22 / 255;
             dst.fill();
             dst.restore();
             dst.stroke();

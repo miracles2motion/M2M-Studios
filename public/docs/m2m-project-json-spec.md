@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.11.13** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.11.17** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -197,6 +197,7 @@ Common fields (defaults in brackets):
 | `lineHeight` | number `0.7..2.4` | Optional exact em multiplier for `kind: "text"`; overrides legacy `lineHeightOverride` and the `heightScale` leading multiplier. Omit to retain archetype-based legacy leading (including its 1.25 Stage/Canvas floor). Used for `/` lines and wrapping in Stage, `measureTextBox`, auto-layout and MP4 Export. |
 | `locked` | boolean | Leave false. |
 | `componentRef` | string ≤120 | Optional Taste Skill recipe id. The hydrator expands this layer into editable grouped layers from the skill's components (text/headline overrides honoured). See art-director §3. Absent/unknown id = layer kept as-is. |
+| `componentSlots` / `slotValues` / `slots` | record<string,string> | Optional recipe-token overrides for `componentRef`. Precedence: `componentSlots` > `slotValues` > `slots`; values bind `{{slot}}` recursively. Semantic palette tokens such as `{{palette.accent}}` are separate from editable slots. Overrides apply only when the Skill hydration flow expands the reference (Inspector stamping or the AI workshop); raw project import/load preserves the reference without expanding it. |
 | `vectorModifiers` | array | Optional on `kind:"vector"` layers. Exact schema in §3.3. |
 
 ### 3.1 `entrance` enum
@@ -245,7 +246,7 @@ Kinds: `TimelineKeyframes` `DualRailEasing` `StaggerBars` `JitterGrid`
 `CodeDiffWindow` `BentoRevealGrid` `LayeredStackFan` `DeviceFrameCard`
 `DonutRingChart` (`values` = non-negative segment sizes, normalized to shares; `items` = segment labels; `primaryText` = centre value) `CandlestickChart` (`values` = flat OHLC groups `[open,high,low,close,…]`, up to 16 candles; impossible candles are skipped) `TabIndicator` (`items` = tabs; optional `values` = start seconds per tab) `NotificationToast` (`primaryText` title, `secondaryText` delta, `items[0]` caption)
 `PromptSearchBar` `CodeCollabWindow` `BrowserFrame` `ComposerPromptCard` (expanding composer prompt: attachment slot, typed prompt, thread items, mic + send; intrinsic hug height; see §5d)
-`none`. Optional style props: `widgetCornerRadius` (`0–48`), `widgetPadding` (`4–32`), `widgetBgColor` (`#hex`), `widgetBorderOpacity` (`0–1`), `widgetAreaFill` (bool for `SparklineTrend`), `widgetArcSpanDeg` (`90–360` for `DonutRingChart`). Legacy 3D widget presets are retired and rejected by import; do not author them.
+`none`. Optional style props: `widgetCornerRadius` (`0–48`), `widgetPadding` (`4–32`), `widgetBgColor` / `widgetBorderColor` (`#hex`), `widgetBorderOpacity` (`0–1`), `widgetAreaFill` (bool for `SparklineTrend`), `widgetArcSpanDeg` (`90–360` for `DonutRingChart`). Legacy 3D widget presets are retired and rejected by import; do not author them.
 Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 
 **`shape`** — `shapeKind`: `pillLine` `circleOrb` `frameBox` `arrowRight`
@@ -304,7 +305,7 @@ Ordered non-destructive stack on `kind:"vector"` layers. Discriminator field is 
 | `roundCorners` | `radius` 0..50 [4] (viewBox units) |
 | `offsetPath` | `distance` -100..100 [3] (viewBox units; negative = inward) |
 | `sketchBoil` | `boilFps` 1..24 [8]; `amount` 0..20 [1.2]; `seed` int 0..999999 [1] - deterministic stepped displacement |
-| `liveBlend` | `targetPathData`; `targetFill` (paint object, section 3.2); `steps` int 4..80 [12] ghost paths, OKLab fill ramp base to target |
+| `liveBlend` | `targetPathData`; `targetFill` (paint object, section 3.2, or a legacy hex string); `steps` int 4..80 [12] ghost paths, OKLab fill ramp base to target |
 | `copyToPoints` | `stamp`: `tick`/`arrow`/`dot`/`diamond` [`tick`]; `copyMode`: `curve`/`grid` [`curve`]; `count` int 2..256 [12]; `spacing` 0.25..4 [1]; `jitter` 0..1 [0.2] (seeded, deterministic) |
 | `envelopeWarp` | `warpMode`: `arc`/`flag`/`wave`/`perspectiveQuad` [`arc`]; `warpAmplitude` 0..1 [0.3]; `warpPeriods` int 1..8 [2] |
 
@@ -584,7 +585,7 @@ https://m2m-studios.vercel.app/docs/examples/point-cloud-storyboard.json
   - `radialArray` (`{ count: 2..48, radius: 0..3, phaseStep, yOffset, tiltOutDeg, jitterSeed }`) distributes `Primitive3D`, `Extrude3D`, `Sheet3D`, `Lathe3D`, `Tube3D`, `CSG3D`, and `Pivot3D` parts at true assembly radius without scaling `radius` down by `part.scale`.
   - Optional `pbr` overrides on `model3d` and `Group3D` parts: `{ roughness?: 0..1, metalness?: 0..1, clearcoat?: 0..1, clearcoatRoughness?: 0..1, sheen?: 0..1, sheenColor?: "#RRGGBB", sheenRoughness?: 0..1, iridescence?: 0..1, iridescenceIOR?: 1..2.33, envMapIntensity?: 0..2, specularIntensity?: 0..1 }`. Child parts with explicit colors/materials are strictly isolated from parent `materialGraph` bleed, and dark albedos (`< 6%` luma) preserve deep obsidian contrast.
 - **Artifact-Free Stage Ground Compositing (`background.floorMode`):** `"auto" | "none" | "shadowCatcher" | "reflectiveStudio"`. `"shadowCatcher"` uses a radial-alpha-faded shadow-only catcher with zero visible plane edge over shader or splat backdrops.
-- **Declarative Object Definitions (`thingDefinitions` & `thingInstance`):** Define reusable symmetric 3D objects at the document root (`thingDefinitions: [{ id, name, defaultSlots: { wing: "#FF7A18" }, parts: [{ ...Group3DPart, colorSlot?: "wing", symmetry?: { kind: "mirror"|"radial"|"grid", axis?: "x"|"y"|"z", count?, radius?, cols?, rows?, spacing? } }] }]`) and instantiate with one layer (`{ id: "hero", kind: "model3d", thingInstance: { thingId: "monarch", slots: { wing: "#22D3EE" } } }`).
+- **Declarative Object Definitions (`thingDefinitions` & `thingInstance`):** Define reusable symmetric 3D objects at the document root (`thingDefinitions: [{ id, name, defaultSlots: { wing: "#FF7A18" }, parts: [{ ...Group3DPart, colorSlot?: "wing", symmetry?: { kind: "mirror"|"radial"|"grid", axis?: "x"|"y"|"z", count?, radius?, cols?, rows?, spacing? } }] }]`) and instantiate with one layer (`{ id: "hero", kind: "model3d", thingInstance: { thingId: "monarch", slots: { wing: "#22D3EE" } } }`). A matching `thingInstance.thingId` is valid without `assembly3d`; a missing definition is rejected when no explicit approved assembly is supplied, and an unapproved explicit assembly is rejected.
 
 ```json
 {
