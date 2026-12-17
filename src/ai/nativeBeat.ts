@@ -9,6 +9,7 @@ import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { fallbackTransition, plannedMorphContinuity, sharedMorphAnchors, withTransitionDefaults } from './transitionContract';
 import { compileNativeSvgLayer, staleSvgContourIds } from '../vector/nativeSvgCompiler';
 import { effectiveDimensionProfile, inheritSkill3dDna, mediumForSubject, recipeUses3d, threeDForbidden } from './subject3d';
+import { globalChromeRole } from '../stage/globalLayers';
 
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
@@ -113,11 +114,13 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
   const authoredLine = typeof fields.voiceoverLine === 'string' ? sanitizeNarrationLine(fields.voiceoverLine) : '';
   const narration = !opts.revision && plannedLine && (fields.voiceoverLine === undefined || typeof fields.voiceoverLine === 'string' && !authoredLine) ? plannedLine : typeof fields.voiceoverLine === 'string' ? authoredLine : plannedLine || existing?.voiceoverLine;
   if (!opts.revision && plannedLine && (fields.voiceoverLine === undefined || typeof fields.voiceoverLine === 'string' && !authoredLine)) fields.voiceoverLine = plannedLine;
-  if (!opts.revision && narration && pacingForNarration(narration)) fields.durationSec = planned?.referenceShots?.length ? planned.durationSec : pacingForNarration(narration);
+  if (!opts.revision && planned?.durationSec !== undefined && !existing?.locked) { if (fields.durationSec !== undefined && fields.durationSec !== planned.durationSec) healed.push(`Auto-healed: preserved the approved plan duration of ${planned.durationSec}s for beat ${opts.beatIndex + 1}.`); fields.durationSec = planned.durationSec; }
+  else if (!opts.revision && narration && pacingForNarration(narration) && !existing?.durationSec && fields.durationSec === undefined) fields.durationSec = pacingForNarration(narration);
+  if (opts.revision && existing && fields.durationSec !== undefined && fields.durationSec !== existing.durationSec) { fields.durationSec = existing.durationSec; healed.push(`Auto-healed: Judge revision preserved the committed ${existing.durationSec}s beat duration.`); }
   if (planned && !opts.revision) {
     const skill = opts.baseDoc.tasteSkillId ? getSkillById(opts.baseDoc.tasteSkillId) : undefined;
     if (fields.role === undefined) fields.role = planned.role;
-    if (fields.durationSec === undefined) fields.durationSec = planned.durationSec;
+    if (fields.durationSec === undefined && !existing?.locked) fields.durationSec = planned.durationSec;
     if (fields.voiceoverLine === undefined && planned.voiceoverLine) fields.voiceoverLine = planned.voiceoverLine;
     if (fields.colorMode === undefined && planned.colorMode) fields.colorMode = planned.colorMode;
     if (fields.plateRef === undefined && planned.plateId) {
@@ -130,7 +133,8 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
     const existingRefs = new Set((replaceLayers === true ? [] : existing?.layers ?? []).flatMap((layer) => [layer.componentRef, layer.componentId, layer.groupId?.startsWith('skill:') ? skill?.components.find((recipe) => layer.groupId?.startsWith(`skill:${recipe.id}:`))?.id : undefined].filter((value): value is string => Boolean(value))));
     if (planned.componentRefs?.length && skill) for (const ref of planned.componentRefs) {
       const recipe = skill.components.find((item) => item.id === ref);
-      if (!recipe || recipeUses3d(recipe) || boundRefs.has(ref) || existingRefs.has(ref) || layers?.some((item) => item.componentRef === ref)) continue;
+      const globalChrome = opts.baseDoc.globalLayers?.some((layer) => globalChromeRole(layer) === 'brand') && opts.baseDoc.globalLayers?.some((layer) => globalChromeRole(layer) === 'counter');
+      if (!recipe || recipeUses3d(recipe) || boundRefs.has(ref) || existingRefs.has(ref) || layers?.some((item) => item.componentRef === ref) || globalChrome && /folio|chrome/i.test(ref)) continue;
       layers ??= [];
       const slots = planned.componentSlots?.[ref];
       layers.push({ id: `${id}-${ref}`, kind: 'shape', componentRef: ref, x: 50, y: 55, ...(slots ? { slots } : {}) });
@@ -155,6 +159,7 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
     }
     if (planned.morphAnchors?.length && layers) for (const anchor of planned.morphAnchors) {
       const prior = opts.baseDoc.beats.slice(0, opts.beatIndex).flatMap((beat) => beat.layers);
+      if (!anchor?.trim()) continue;
       const same = layers.find((layer) => layer.morphId === anchor) ?? (replaceLayers === true ? undefined : existing?.layers.find((layer) => layer.morphId === anchor));
       if (same) continue;
       const eligible = layers.filter((layer) => !layer.morphId && (prior.some((item) => item.morphId === anchor && item.id === layer.id) || layer.componentRef || layer.kind === 'model3d' || layer.kind === 'vector'));
@@ -173,7 +178,7 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
       seenIds.add(String(layer.id));
     }
     const seen = new Set<string>();
-    for (const layer of layers) { if (typeof layer.morphId !== 'string') continue; if (seen.has(layer.morphId)) { delete layer.morphId; healed.push(`Auto-healed: removed duplicate morphId "${layer.morphId}" within the beat.`); } else seen.add(layer.morphId); }
+    for (const layer of layers) { if (typeof layer.morphId !== 'string' || !layer.morphId.trim() || /^(?:undefined|null)$/i.test(layer.morphId.trim())) { if (layer.morphId !== undefined) delete layer.morphId; continue; } if (seen.has(layer.morphId)) { const duplicate = layer.morphId; delete layer.morphId; healed.push(`Auto-healed: removed duplicate morphId "${duplicate}" within the beat.`); } else seen.add(layer.morphId); }
   }
   const skill = opts.baseDoc.tasteSkillId ? getSkillById(opts.baseDoc.tasteSkillId) : undefined;
   if (!opts.revision) {

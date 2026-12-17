@@ -1,6 +1,6 @@
 import type { StageLayer, TextRangeOrigin, TextRangeShape, TextRangeUnit } from '../types/motionDoc';
 import { hashSeed } from '../ai/designDealers';
-import { splitStyledTextLines, styledCharLines, tokenizeStyledTextLine, type StyledCharKind } from './styledTextMarkup';
+import { splitStyledTextLines, stripStyledTextMarkup, styledCharLines, tokenizeStyledTextLine, type StyledCharKind } from './styledTextMarkup';
 
 /**
  * Milestone B (Phase 5 item 6): unified kinetic-type range animator.
@@ -140,7 +140,7 @@ export function splitTextRangeUnits(text: string, unit: TextRangeUnit): RangeUni
           unitIndex: -1,
         });
       }
-      pushUnit(line.trim(), { accent: false, underline: false, highlight: false, strikethrough: false, selection: false });
+      pushUnit(stripStyledTextMarkup(line.trim()), { accent: false, underline: false, highlight: false, strikethrough: false, selection: false });
     });
     return out;
   }
@@ -203,6 +203,28 @@ export function splitTextRangeUnits(text: string, unit: TextRangeUnit): RangeUni
     }
   });
   return out;
+}
+
+/** Keep words indivisible when character/line units are laid out; whitespace and authored breaks remain explicit. */
+export function groupRangeTokensByWord(tokens: readonly RangeUnitToken[]): RangeUnitToken[][] {
+  const groups: RangeUnitToken[][] = [];
+  let word: RangeUnitToken[] = [];
+  const flush = () => { if (word.length) { groups.push(word); word = []; } };
+  for (const token of tokens) {
+    if (token.lineBreak) { flush(); groups.push([token]); continue; }
+    if (token.space || /^\s+$/.test(token.text)) { flush(); groups.push([token]); continue; }
+    if (/\s/.test(token.text)) {
+      flush();
+      for (const part of token.text.split(/(\s+)/).filter(Boolean)) {
+        if (/^\s+$/.test(part)) { flush(); groups.push([{ ...token, text: part, space: true, unitIndex: -1 }]); }
+        else word.push({ ...token, text: part });
+      }
+      continue;
+    }
+    word.push(token);
+  }
+  flush();
+  return groups;
 }
 
 export interface TextRangeUnitPose {

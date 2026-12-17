@@ -2652,9 +2652,9 @@ function makeVectorShowcaseTemplate(opts: {
         },
         {
           id: `${opts.id}-t${i + 1}`, kind: 'text', name: 'Capability Title', text: title,
-          textRole: final ? 'hero' : i === 0 ? 'hero' : 'title', x: isVertical ? 50 : i % 2 ? 27 : 72,
-          y: isVertical ? 22 : 42, z: 24, widthPct: isVertical ? 82 : 39,
-          align: isVertical || final ? 'center' : 'left', fontSizeMu: final ? 6.8 : 4.8,
+          textRole: final ? 'hero' : i === 0 ? 'hero' : 'title', x: isVertical ? 50 : final && opts.family === 'data' ? 71 : i % 2 ? 27 : 72,
+          y: isVertical ? 22 : 42, z: 24, widthPct: isVertical ? 82 : final && opts.family === 'data' ? 42 : 39,
+          align: isVertical || final ? 'center' : 'left', fontSizeMu: final ? opts.family === 'data' ? 5.6 : 6.8 : 4.8,
           fontWeight: final ? 800 : 650, colorTone: 'primary', entrance: i % 2 ? 'wordStagger' : 'editorialMaskSlide',
         },
         {

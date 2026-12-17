@@ -628,8 +628,8 @@ function createNeonCartoon(): StarterTemplate {
     {
       id: 'nc-3', role: 'mechanism', name: 'Mechanism · The Word Breaks Cover', vo: 'The hero word steps through the matte. Step once, and the frame follows.', durationSec: 4.6, transitionOut: 'softScaleThrough', camera: cam('handheld'),
       layers: [
-        { id: 'nc-3-matte', kind: 'shape', name: 'Matte word', shapeKind: 'highlightBlock', x: 50, y: 30, z: 8, widthPct: 64, heightScale: 1.6, colorTone: 'accent', entrance: 'none' },
-        { id: 'nc-3-hero', kind: 'text', name: 'Matte hero', text: '==BREAKTHROUGH==', textRole: 'hero', x: 50, y: 34, z: 24, widthPct: 80, align: 'center', fontSizeMu: 8.8, fontWeight: 900, trackMatte: { sourceLayerId: 'nc-3-matte', mode: 'alpha' }, hideMatteSource: true, entrance: 'scaleSnapLock', delaySec: 0.1 },
+        { id: 'nc-3-matte', kind: 'shape', name: 'Matte word', shapeKind: 'highlightBlock', x: 50, y: 30, z: 8, widthPct: 64, heightScale: 1.6, colorTone: 'accent', hideMatteSource: true, entrance: 'none' },
+        { id: 'nc-3-hero', kind: 'text', name: 'Matte hero', text: '==BREAKTHROUGH==', textRole: 'hero', x: 50, y: 34, z: 24, widthPct: 80, align: 'center', fontSizeMu: 8.8, fontWeight: 900, trackMatte: { sourceLayerId: 'nc-3-matte', mode: 'alpha' }, entrance: 'scaleSnapLock', delaySec: 0.1 },
         { id: 'nc-3-sub', kind: 'text', name: 'Mechanism dek', text: 'Hidden matte, visible word. One stepped pop.', textRole: 'subtitle', x: 50, y: 62, z: 14, widthPct: 74, align: 'center', fontSizeMu: 3.4, fontWeight: 600, entrance: 'elasticPop', delaySec: 0.3 },
         burst('nc-3', 80, 24),
       ],

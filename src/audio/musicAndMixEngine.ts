@@ -25,6 +25,8 @@ export interface MasterMixOptions {
   customMusicSampleRate?: number;
   /** Optional decoded per-beat voiceover PCM clips */
   decodedVoiceovers?: Record<string, Float32Array>;
+  /** Approved plan beat IDs are hard timing boundaries, even when auto-sync is enabled. */
+  preserveBeatIds?: ReadonlySet<string>;
 }
 
 export interface MasterMixResult {
@@ -282,7 +284,7 @@ export function renderMasterMixBuffer(
     let cursor = 0;
     doc.beats.forEach((beat, bIdx) => {
       const clip = opts.decodedVoiceovers?.[beat.id];
-      if (clip && clip.length > 0) {
+      if (clip && clip.length > 0 && !opts.preserveBeatIds?.has(beat.id)) {
         const cadence = computeBeatVoiceCadence(beat, bIdx, totalBeats, breathPause);
         const tailPad = bIdx === totalBeats - 1 ? Math.max(0.85, cadence.breathAfterSec * 0.5) : 0.25;
         const clipEndSec = cursor + cadence.leadInSec + clip.length / sampleRate + tailPad;
@@ -314,7 +316,7 @@ export function renderMasterMixBuffer(
     if (decodedVo && decodedVo.length > 0 && (doc.audio.voiceoverVolume ?? 0.95) > 0.001) {
       const startSample = Math.round((beatStartCursor + cadence.leadInSec) * sampleRate);
       const beatEndSample = Math.round((beatStartCursor + beat.durationSec) * sampleRate);
-      const remainingInBeat = doc.audio.voiceAutoSyncEnabled === false
+      const remainingInBeat = doc.audio.voiceAutoSyncEnabled === false || opts.preserveBeatIds?.has(beat.id)
         ? Math.max(0, beatEndSample - startSample)
         : totalSamples - startSample;
       const maxLen = Math.max(0, Math.min(decodedVo.length, totalSamples - startSample, remainingInBeat));

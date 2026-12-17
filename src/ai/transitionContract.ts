@@ -6,7 +6,7 @@ export const DEFAULT_TRANSITION_TIMING = { transitionDurationSec: 0.45, transiti
 /** A morph anchor must occur once in each adjacent beat; duplicate IDs are not continuity. */
 export function uniqueMorphAnchors(layers: readonly { morphId?: string }[]): Set<string> {
   const counts = new Map<string, number>();
-  for (const layer of layers) { const id = layer.morphId?.trim(); if (id) counts.set(id, (counts.get(id) ?? 0) + 1); }
+  for (const layer of layers) { const id = layer.morphId?.trim(); if (id && !/^(?:undefined|null)$/i.test(id)) counts.set(id, (counts.get(id) ?? 0) + 1); }
   return new Set([...counts].filter(([, count]) => count === 1).map(([id]) => id));
 }
 

@@ -33,6 +33,12 @@
 - Phase 5 Motion Systems was implemented and verified in the same delivery sequence and documented in `PHASE 5 - MOTION SYSTEMS.md`. The current roadmap, not this historical request, controls any future implementation scope.
 - A deterministic motion evaluator and stable-ID user/agent operations are shipped. Treat their shared preview/export state, explicit keyframes and truthful speech-word timing as regression and R0.2 acceptance requirements.
 
+## v0.12.04 Release Bookkeeping
+
+- Weighted/nested auto-layout and recursive global/Stage/Canvas geometry share one layout model; typography QA heals short pills and indivisible-word overflow without splitting words.
+- Local contrast, hidden matte sources and native grouped matte previews share Stage/Canvas semantics. Approved plan beat durations are preserved through Build, voiceover and export; owner-selected silence is never auto-enabled.
+- Verification: `npm run check:all` (release metadata, typecheck, tokens, Skills, docs, motion QA, Vitest and Vite/PWA); tag `v0.12.04` matches package/lock `0.12.4`.
+
 ## Standing Auto-Release Rule
 
 - Whenever authorized code/schema/engine changes are completed, automatically update `public/docs/m2m-project-json-spec.md` and keep the in-app AI agent (`src/openui/motionStageLibrary.ts` / `src/ai/`) in sync with all studio features/settings (verified by `src/__tests__/agentPromptParity.test.ts`), run `npm run version:bump`, run `node scripts/build-llm-pack.mjs`, verify (`check:version`, `test:release`, `check:tokens`, `tsc --noEmit`, Vitest, `vite build`), commit, tag `vX.XX.XX`, and push `main` + tag to `origin` without requiring the user to repeat these steps.

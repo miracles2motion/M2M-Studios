@@ -9,6 +9,7 @@ import { sanitizeNarrationLine } from './narrationIntegrity';
 import { findThinHighlights } from './highlightFit';
 import { assertDocumentLocks } from '../ai/changeReceipt';
 import { getSkillById, skillGlassForbidden, skillPillRadiusExempt } from '../marketplace/tasteSkillsRegistry';
+import { typographyDiagnostics } from './typographyQa';
 
 export function estimateLayerBoxPct(layer: StageLayer, aspectRatio: AspectRatio, typography?: TextBoxTypography): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
   const { left, right, top, bottom, widthPct, heightPct } = measureLayerBox(layer, aspectRatio, typography);
@@ -267,7 +268,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
     const beatPalette = resolveAccessibleStagePalette(doc, beat);
     beat.layers.forEach((layer, lIdx) => {
       if (layer.opacity <= 0.005 || (layer.kind !== 'text' && layer.kind !== 'metric')) return;
-      const fgHex = normalizeHexColor(resolveTextLayerColor(layer, beatPalette));
+      const fgHex = normalizeHexColor(layer.kind === 'metric' && layer.colorTone === 'primary' ? beatPalette.fgAccent : resolveTextLayerColor(layer, beatPalette));
       if (!fgHex) return;
       const backingHex = resolveLayerBackingFill(layer, beat.layers, beatPalette.bgBaseHex, doc, beat) || estimateLocalBackingHex(layer, lIdx, beat, doc.format.aspectRatio, beatPalette.bgBaseHex, beatPalette.fgAccent);
       const ratio = contrastRatio(fgHex, backingHex);
@@ -413,6 +414,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
   }
 
   // 6. Skill v2 Rules Linter: enforce active Taste Skill rules (transitions, entrances, glass, radii, banned copy).
+  for (const diagnostic of typographyDiagnostics(doc)) { checks.push({ id: `${diagnostic.code}-${diagnostic.beatId}-${diagnostic.layerId}`, severity: diagnostic.code === 'mid_word_break' ? 'error' : 'warn', category: 'spatial', beatId: diagnostic.beatId, message: diagnostic.message }); penalty += diagnostic.code === 'mid_word_break' ? 12 : 5; }
   const activeSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
   const skillRules = activeSkill?.rules;
   if (activeSkill && (skillRules || activeSkill.copyRules?.bannedPhrases?.length)) {

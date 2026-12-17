@@ -100,7 +100,7 @@ export function enforceSkillPlanContract(beats: ImplementationPlanBeat[], skill:
     const component = chosen;
     const paced = pacingForNarration(beat.voiceoverLine);
     const heroMedium = mediumForSubject(beat, profile, mode);
-    return { ...beat, ...(heroMedium !== beat.heroMedium ? { heroMedium } : {}), ...(paced && !beat.referenceShots?.length ? { durationSec: paced, estimatedVoSec: beat.estimatedVoSec ?? Number((sanitizeNarrationLine(beat.voiceoverLine).split(/\s+/).filter(Boolean).length / 2.4).toFixed(2)) } : {}), ...(plate ? { plateId: plate } : {}), ...(component.length ? { componentRefs: component } : beat.componentRefs?.length ? { componentRefs: [] } : {}) };
+    return { ...beat, ...(heroMedium !== beat.heroMedium ? { heroMedium } : {}), ...(paced && beat.estimatedVoSec === undefined ? { estimatedVoSec: Number((sanitizeNarrationLine(beat.voiceoverLine).split(/\s+/).filter(Boolean).length / 2.4).toFixed(2)) } : {}), ...(plate ? { plateId: plate } : {}), ...(component.length ? { componentRefs: component } : beat.componentRefs?.length ? { componentRefs: [] } : {}) };
   });
   if (modeCount && out.length) {
     const primary = skill.variableModes?.activeMode ?? 'dark'; const inverse = primary === 'dark' ? 'light' : 'dark';
@@ -162,8 +162,8 @@ export function planFromStoryboardCode(code: string, meta: { sourcePrompt: strin
     const moves = String(p.whatMovesAndCamera ?? '').trim();
     const voice = sanitizeNarrationLine(String(p.voiceoverLine ?? ''));
     const estimated = Number.isFinite(p.estimatedVoSec) ? p.estimatedVoSec : voice ? Number((voice.split(/\s+/).length / 2.4).toFixed(2)) : undefined;
-    const minimum = voice ? pacingForNarration(voice) : 1;
-    const rawDuration = voice && meta.source !== 'owner-paste' ? pacingForNarration(voice) : typeof p.durationSec === 'number' ? p.durationSec : voice ? pacingForNarration(voice) : 4;
+    const minimum = typeof p.durationSec === 'number' ? 1 : voice ? pacingForNarration(voice) : 1;
+    const rawDuration = typeof p.durationSec === 'number' ? p.durationSec : voice ? pacingForNarration(voice) : 4;
     return {
       // The ordered shots list is authoritative. Model-supplied shotNumber can repeat or skip beats.
       n: index + 1,

@@ -13,6 +13,7 @@ import { synchronizeVectorSymbols } from '../vector/vectorScene';
 import {
   computeEffectivePlaybackDurationSec,
 } from '../audio/eventsBus';
+import { plannedTimingBeatIds } from '../audio/voiceoverState';
 import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { expandRigAnchors } from '../export/projectJson';
@@ -2236,7 +2237,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   stepPlayback: (deltaSec) => {
     const proj = get().activeProject;
     if (!proj || !get().isPlaying) return;
-    const total = computeEffectivePlaybackDurationSec(proj.doc);
+    const total = computeEffectivePlaybackDurationSec(proj.doc, plannedTimingBeatIds(proj.implementationPlan, proj.doc));
     if (total <= 0) return;
 
     let next = get().currentTimeSec + deltaSec;

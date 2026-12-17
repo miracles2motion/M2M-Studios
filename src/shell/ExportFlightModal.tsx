@@ -33,6 +33,7 @@ import {
 import { exportAnimatedGif } from '../export/gifExport';
 import { exportDocToLottie, downloadLottieJson, type LottieDiagnostic } from '../export/lottieExport';
 import { exportTransparentWebm } from '../export/webmExport';
+import { plannedTimingBeatIds } from '../audio/voiceoverState';
 
 type DeliverableFormatChoice = VideoExportFormat | 'gif' | 'lottie' | 'slides_png' | 'storyboard_png';
 import { useStudioStore } from '../store/studioStore';
@@ -268,6 +269,7 @@ export const ExportFlightModal: React.FC = () => {
       try {
         const gifOutcome = await exportAnimatedGif({
           doc,
+          preserveBeatIds: [...plannedTimingBeatIds(activeProject?.implementationPlan, doc)],
           resolutionTier: exportTier,
           signal: controller.signal,
           onProgress: (p) => setProgress(p),
@@ -386,6 +388,7 @@ export const ExportFlightModal: React.FC = () => {
       exportFormat === 'webm' && webmAlpha
         ? await exportTransparentWebm({
             doc,
+            preserveBeatIds: [...plannedTimingBeatIds(activeProject?.implementationPlan, doc)],
             resolutionTier: exportTier,
             alpha: true,
             shutterSamples,
@@ -399,6 +402,7 @@ export const ExportFlightModal: React.FC = () => {
       resolutionTier: exportTier,
       shutterSamples,
       includeAudio,
+      preserveBeatIds: [...plannedTimingBeatIds(activeProject?.implementationPlan, doc)],
       byok,
       onSyncedDoc: (syncedDoc) => {
         mutateDoc(

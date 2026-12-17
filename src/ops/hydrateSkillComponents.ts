@@ -2,9 +2,10 @@ import { isDarkStageMood, stageLayerSchema, type BeatNode, type MotionDoc, type 
 import type { SkillComponentRecipe, SkillVariableModePalette, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { collectSkillSlotTokens, fillSkillSlotTokens, skillRecipeLayerName } from '../marketplace/skillImport';
 import { remapSkillThingReferences, resolveSkillThingDefinitions } from '../marketplace/skillThingReferences';
-import { ensureReadableTextAccent, pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
-import { relativeLuminance, resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode, resolveTextLayerColor } from '../stage/stageContrast';
+import { pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
+import { readableInkPair, relativeLuminance, resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode, resolveTextLayerColor } from '../stage/stageContrast';
 import { resolveSkillPaletteTokens, skillHex, skillPaletteForMode, type SkillColorMode } from '../marketplace/skillPalette';
+import { globalChromeRole } from '../stage/globalLayers';
 import { expandVectorMacro } from '../vector/proceduralMacros';
 
 export type ComponentRefStampLayer = Partial<StageLayer> & {
@@ -272,7 +273,7 @@ export function hydrateDocSkillComponents(
   recipes: SkillComponentRecipe[],
   options?: HydrateSkillOptions | TasteSkillSpec
 ): { doc: MotionDoc; hydratedCount: number } {
-  if (!recipes.length) return { doc, hydratedCount: 0 };
+  if (!recipes.length) return { doc: pruneDuplicateSkillChrome(doc), hydratedCount: 0 };
 
   let hydratedCount = 0;
 
@@ -320,13 +321,26 @@ export function hydrateDocSkillComponents(
   });
 
   if (hydratedCount === 0) {
-    return { doc, hydratedCount: 0 };
+    return { doc: pruneDuplicateSkillChrome(doc), hydratedCount: 0 };
   }
 
   return {
-    doc: { ...doc, beats: nextBeats },
+    doc: pruneDuplicateSkillChrome({ ...doc, beats: nextBeats }),
     hydratedCount,
   };
+}
+
+
+/** Remove beat-level folio/chrome when equivalent global chrome already owns the same role. */
+export function pruneDuplicateSkillChrome(doc: MotionDoc): MotionDoc {
+  const globals = doc.globalLayers ?? [];
+  const hasBrand = globals.some((layer) => globalChromeRole(layer) === 'brand');
+  const hasCounter = globals.some((layer) => globalChromeRole(layer) === 'counter');
+  if (!hasBrand || !hasCounter) return doc;
+  const isChrome = (layer: StageLayer) => /folio|chrome/i.test(`${layer.componentRef ?? ''} ${layer.componentId ?? ''} ${layer.groupId ?? ''}`) && !layer.locked;
+  let changed = false;
+  const beats = doc.beats.map((beat) => { const layers = beat.layers.filter((layer) => !isChrome(layer)); if (layers.length !== beat.layers.length) changed = true; return layers.length === beat.layers.length ? beat : { ...beat, layers }; });
+  return changed ? { ...doc, beats } : doc;
 }
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -335,8 +349,8 @@ const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
  * Post-commit WCAG AA contrast auto-fix:
  * For any `text` or `metric` layer with an explicit hex `customColor` whose contrast ratio
  * against its backing surface (`boxStyle.fill` if hex, otherwise the beat's stage mood hex)
- * falls below `minRatio` (4.5:1), smoothly lifts `customColor` via `ensureReadableTextAccent`
- * (falling back to `pickReadableInk`) so Co-Director can never commit invisible dark-on-dark
+ * falls below `minRatio` (4.5:1), flips `customColor` to the stronger Studio ink
+ * so Co-Director can never commit invisible dark-on-dark
  * or washed-out light-on-light text.
  */
 export function autoFixLowContrastText(
@@ -346,19 +360,17 @@ export function autoFixLowContrastText(
   let fixedCount = 0;
 
   const fixLayer = (layer: StageLayer, bgBaseHex: string, siblings: readonly StageLayer[], beat: MotionDoc['beats'][number]): StageLayer => {
-    if (layer.kind !== 'text' && layer.kind !== 'metric') return layer;
+    if (layer.locked || layer.kind !== 'text' && layer.kind !== 'metric') return layer;
     const explicit = typeof layer.customColor === 'string' ? layer.customColor.trim() : '';
-    const rawColor = layer.colorTone === 'custom' && HEX_COLOR_RE.test(explicit) ? explicit : resolveTextLayerColor(layer, resolveAccessibleStagePalette(doc, beat));
+    const palette = resolveAccessibleStagePalette(doc, beat);
+    const rawColor = layer.colorTone === 'custom' && HEX_COLOR_RE.test(explicit) ? explicit : layer.kind === 'metric' && layer.colorTone === 'primary' ? palette.fgAccent : resolveTextLayerColor(layer, palette);
     if (!rawColor || !HEX_COLOR_RE.test(rawColor)) return layer;
 
     const surfaceHex = resolveLayerBackingFill(layer, siblings, bgBaseHex, doc, beat);
 
     if (wcagContrastRatio(rawColor, surfaceHex) >= minRatio) return layer;
 
-    let lifted = ensureReadableTextAccent(rawColor, surfaceHex, minRatio);
-    if (wcagContrastRatio(lifted, surfaceHex) < minRatio) {
-      lifted = pickReadableInk(surfaceHex);
-    }
+    const lifted = readableInkPair(surfaceHex);
     fixedCount += 1;
     return { ...layer, colorTone: 'custom', customColor: lifted };
   };

@@ -105,6 +105,8 @@ function addKeys(layer: StageLayer, channel: NonNullable<StageLayer['motionKeyfr
 function enrichHero(layer: StageLayer, beat: MotionDoc['beats'][number], doc: MotionDoc, skill: TasteSkillSpec | undefined): string | undefined {
   if (layer.locked || layer.layerRole === 'background') return undefined;
   const easing = easingFor(skill, layer.kind === 'model3d' ? 'expoInOut' : 'easeOut');
+  if (skill?.rules?.loopMotion !== 'none' && (layer.loopMotion === 'none' || !layer.loopMotion) && /card|icon|hero|badge/i.test(`${layer.name ?? ''} ${layer.id}`) && (layer.kind === 'vector' || layer.kind === 'shape' || layer.kind === 'widget')) { layer.loopMotion = 'floatIdle'; layer.loopSpeed = 0.45; }
+  if (layer.loopMotion && layer.loopMotion !== 'none' && (layer.loopSpeed === undefined || layer.loopSpeed === 1 && /card|icon|hero|badge/i.test(`${layer.name ?? ''} ${layer.id}`))) layer.loopSpeed = 0.45;
   const duration = beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2 ? beat.voiceoverDurationSec : beat.durationSec;
   const keys = new Set(layer.motionKeyframes.map((key) => key.channel));
   if (layer.kind === 'model3d') {
@@ -116,18 +118,18 @@ function enrichHero(layer: StageLayer, beat: MotionDoc['beats'][number], doc: Mo
     if (layer.motionKeyframes.length || layer.spinSpeed) return 'continuous 3D rotation/formation';
   } else if (layer.kind === 'vector' && (layer.vectorPrimitive === 'path' || layer.vectorPathData) && !keys.has('vectorTrimEnd') && !layer.vectorTrimAnimated) {
     addKeys(layer, 'vectorTrimEnd', [0, 1], duration, easing); layer.vectorTrimAnimated = true; return 'vector trim';
-  } else if (layer.kind === 'vector' && !hasMotion(layer)) {
+  } else if (layer.kind === 'vector' && (!hasMotion(layer) || layer.loopMotion === 'floatIdle' && !layer.motionKeyframes.length)) {
     addKeys(layer, 'scale', [0.97, 1.025, 1], duration, easing);
     return 'subtle vector motion';
   } else if (layer.kind === 'metric') {
     if (doc.audio.voiceoverEnabled || doc.audio.musicEnabled) layer.audioReactive ??= { amount: 0.12, band: 'transient', targetChannel: 'scale' };
     if (!keys.has('scale') && !layer.motionModifiers.length) addKeys(layer, 'scale', [0.92, 1.04, 1], duration, easing);
     return 'metric motion/audio';
-  } else if (layer.kind === 'widget' && !hasMotion(layer)) {
+  } else if (layer.kind === 'widget' && (!hasMotion(layer) || layer.loopMotion === 'floatIdle' && !layer.motionKeyframes.length)) {
     if (skill?.rules?.loopMotion !== 'none') layer.loopMotion = 'floatIdle';
     addKeys(layer, 'y', [layer.y, Math.max(8, layer.y - 1.5), layer.y], duration, easing);
     return 'UI idle';
-  } else if (layer.kind === 'shape' && !hasMotion(layer)) {
+  } else if (layer.kind === 'shape' && (!hasMotion(layer) || layer.loopMotion === 'floatIdle' && !layer.motionKeyframes.length)) {
     addKeys(layer, 'scale', [0.96, 1.02, 1], duration, easing);
     return 'subtle shape motion';
   } else if (layer.kind === 'text' && !hasMotion(layer)) {
@@ -147,7 +149,7 @@ function staggerEntrances(beat: MotionDoc['beats'][number], skill: TasteSkillSpe
   const window = Math.max(0.4, Math.min(beat.durationSec * 0.65, vo * 0.55));
   const authoredStep = beat.staggerStepSec ?? skill?.beatDefaults?.staggerStepSec ?? skill?.motionSignature.staggerSec;
   const step = authoredStep !== undefined ? Math.min(authoredStep, window / (groups.size - 1)) : window / (groups.size - 1);
-  [...groups.values()].sort((a, b) => (a[0].z ?? 0) - (b[0].z ?? 0)).forEach((group, index) => {
+  [...groups.values()].sort((a, b) => { const sa = a[0], sb = b[0]; const dy = sa.y - sb.y; return Math.abs(dy) > 6 ? dy : sa.x - sb.x || beat.layers.indexOf(sa) - beat.layers.indexOf(sb); }).forEach((group, index) => {
     const start = Number((index * step).toFixed(3));
     for (const layer of group) { if (layer.entrance === 'none' && skill?.motionSignature.entrance) continue; layer.delaySec = start; }
   });
@@ -175,12 +177,13 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
 
   next.beats.forEach((beat, index) => {
     const art = mainArtLayer(beat);
-    if (art && !hasMotion(art) && !(preserveSignature && hasDeliberateStaggers(beat))) {
+    const preserveAuthoredStagger = preserveSignature && hasDeliberateStaggers(beat);
+    if (art && !preserveAuthoredStagger && (!hasMotion(art) || art.loopMotion === 'floatIdle' && !art.motionKeyframes.length)) {
       const enriched = enrichHero(art, beat, next, skill);
       if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`);
       else if (brief && !preserveSignature && !beat.layers.some(hasMotion)) result.momentsApplied.push(`${beat.displayName || beat.role}: ${applyMoment(art, brief, beat.role, index, beat.durationSec)}`);
     }
-    if (!beat.layers.some(hasMotion) && !(preserveSignature && hasDeliberateStaggers(beat)) && beat.layers.some((layer) => layer.kind === 'text' && !layer.locked && layer.layerRole !== 'background')) {
+    if (!preserveAuthoredStagger && !beat.layers.some(hasMotion) && beat.layers.some((layer) => layer.kind === 'text' && !layer.locked && layer.layerRole !== 'background')) {
       const type = beat.layers.filter((layer) => layer.kind === 'text' && !layer.locked && layer.layerRole !== 'background').sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
       const enriched = enrichHero(type, beat, next, skill);
       if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`);
@@ -189,7 +192,8 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
       if (layer.layerRole === 'background' || layer.locked) continue;
       if (layer.easing === 'auto') layer.easing = easingFor(skill, layer.kind === 'model3d' ? 'expoInOut' : layer.kind === 'text' ? 'easeOut' : 'springGentle');
       if (layer.motionKeyframes?.length) layer.motionKeyframes = layer.motionKeyframes.map((key) => String(key.easing) === 'auto' ? { ...key, easing: easingFor(skill, layer.easing) as typeof key.easing } : key);
-      if (layer.kind === 'model3d' && layer !== art && !hasMotion(layer)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
+      if (!preserveAuthoredStagger && layer.kind === 'model3d' && layer !== art && !hasMotion(layer)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
+      if (!preserveAuthoredStagger && layer !== art && (layer.kind === 'vector' || layer.kind === 'widget' || layer.kind === 'shape') && /hero|card|icon|badge/i.test(`${layer.name ?? ''} ${layer.id}`) && !hasMotion(layer) && !(layer.parentLayerId || layer.layoutParentId)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
     }
     if (preserveSignature) staggerEntrances(beat, skill);
     if (beat.transitionOut === 'magicMoveMorph' && index < next.beats.length - 1 && next.beats[index + 1].layers.length && !sharedMorphAnchors(beat.layers, next.beats[index + 1].layers).length) beat.transitionOut = fallbackTransition(skill);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyModelBrief, briefCopyIssues, draftCreativeBrief, enforceBriefTokens, formatCreativeBrief } from '../ai/creativeBrief';
 import { CREATIVE_SKILLS, dealBackground, dealCompositionShell, dealIllustration, dealMoment, scoreDesign, tokenConformance } from '../ai/designDealers';
-import { buildBlindJudgeRequest, judgeFixPolicy, parseJudgeVerdict, runBlindJudge } from '../ai/designJudge';
+import { buildBlindJudgeRequest, judgeFixPolicy, judgePasses, parseJudgeVerdict, runBlindJudge } from '../ai/designJudge';
 import { lintCopy } from '../ai/copyLint';
 import { createCreativeLabFixture } from '../stage/creativeLabFixture';
 import { buildTruncationRetryPrompt } from '../rail/AgentRailPanel';
@@ -197,6 +197,8 @@ describe('Phase 6 — Blind judging (F20)', () => {
     const verdict = await runBlindJudge(async () => '{"score": 9, "subjectGuess": "ceramics studio", "issues": []}', ['frame'], draftCreativeBrief(docFor('ceramics'), 'ceramics pottery'));
     expect(verdict?.score).toBe(9);
     expect(judgeFixPolicy(0, verdict, 'craft')).toBe('accept');
+    expect(judgePasses({ score: 7.5, subjectGuess: 'pottery studio', issues: [] }, 'craft')).toBe(true);
+    expect(judgePasses({ score: 7.4, subjectGuess: 'pottery studio', issues: [] }, 'craft')).toBe(false);
     const wrongSubject = parseJudgeVerdict('{"score": 9.5, "subjectGuess": "tech startup", "issues": ["generic"]}');
     expect(judgeFixPolicy(0, wrongSubject, 'craft')).toBe('revise');
     expect(judgeFixPolicy(2, wrongSubject, 'craft')).toBe('ask-owner');

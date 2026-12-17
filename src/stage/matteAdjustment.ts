@@ -1,5 +1,8 @@
 import type { AdjustmentParams, StageLayer, TrackMatteMode } from '../types/motionDoc';
-import { splitStyledTextLines } from '../text/styledTextMarkup';
+import { splitStyledTextLines, stripStyledTextMarkup } from '../text/styledTextMarkup';
+import { vectorSvgMarkup } from '../vector/vectorRendering';
+import { resolveVectorSymbol } from '../vector/vectorScene';
+import type { MotionDoc } from '../types/motionDoc';
 
 /**
  * Phase 6 (C2a) — shared track-matte + adjustment-layer helpers.
@@ -12,11 +15,10 @@ import { splitStyledTextLines } from '../text/styledTextMarkup';
  * - Canvas pooling (`getPooledCanvas` / `releasePooledCanvases`) backs the
  *   export `destination-in` matte pass: one offscreen canvas per matte pair
  *   per frame size, recreated only when the frame size changes.
- * - `trackMatteCssMask` is the Stage DOM approximation for TEXT matte sources
- *   (the kinetic-typography mask case). Non-text sources have no cheap CSS
- *   equivalent, so Stage renders them unmasked (matte ignored) while export
- *   still applies the exact canvas composite. Approximation documented here
- *   and in the C2a report; export is the source of truth for final pixels.
+ * - `trackMatteCssMask` rasterizes text and native vector/shape matte sources
+ *   to an SVG mask; grouped sources include their native descendants. Media,
+ *   widgets and 3D have no deterministic CSS raster equivalent. Canvas remains
+ *   the source of truth for those and for animated source transforms.
  *
  * No raw hex literals; no new dependencies.
  */
@@ -201,85 +203,88 @@ export interface MatteCssMask {
 const escapeXml = (value: string): string =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const INVERT_MATRIX = '-1 0 0 0 1 0 -1 0 0 1 0 0 -1 0 1 0 0 0 1 0';
+const ALPHA_MATRIX = '0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0';
+const INVERT_ALPHA_MATRIX = '0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 -1 1';
+const LUMA_MATRIX = '0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.2126 0.7152 0.0722 0 0';
+const INVERT_LUMA_MATRIX = '0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 -0.2126 -0.7152 -0.0722 0 1';
 
-/**
- * Stage DOM approximation of a track matte for TEXT matte sources.
- *
- * Builds an SVG data-URL mask aligned to the source layer's box relative to
- * the content layer's box (mask-size / mask-position in % of the content box,
- * no-repeat). All four modes are exact for fully-opaque glyph sources:
- * - alpha: white glyphs on transparent (luminance 1 where glyphs are).
- * - alphaInverted: black glyphs on an opaque white card.
- * - luma: source-coloured glyphs on black (true luminance mask).
- * - lumaInverted: source-coloured glyphs on black, RGB-inverted via
- *   feColorMatrix (1-L per pixel, alpha preserved).
- *
- * Approximations (documented): glyph raster uses the passed font stack at an
- * estimated size with forced line-fit (`textLength`), so wrapping/kerning may
- * differ from laid-out DOM text; source rotation/scale animation is ignored
- * (mask tracks the untransformed box); non-text sources return undefined
- * (matte ignored in Stage preview, still exact in export).
- */
+export interface MatteSourceOptions {
+  fontFamily: string;
+  fontWeight: number;
+  color: string;
+  frameWidthPx?: number;
+  frameHeightPx?: number;
+  mu?: number;
+  surfaceColor?: string;
+  progress?: number;
+  timeSec?: number;
+  doc?: MotionDoc;
+  align?: 'left' | 'center' | 'right';
+}
+export interface MatteSourceEntry { layer: StageLayer; box: PctBox; options?: MatteSourceOptions }
+
+const nativeShape = (layer: StageLayer): boolean => layer.kind === 'shape' && ['highlightBlock', 'frameBox', 'pillLine', 'circleOrb', 'arrowRight', 'crosshair'].includes(layer.shapeKind ?? '');
+
+function sourceMarkup(layer: StageLayer, opts: MatteSourceOptions): { viewBox: string; markup: string } | undefined {
+  if (layer.kind === 'text' || layer.kind === 'metric') {
+    const rawText = (layer.kind === 'metric' ? layer.metricValue : layer.text) ?? '';
+    const lines = splitStyledTextLines(rawText).map((line) => stripStyledTextMarkup(line).trim()).filter(Boolean);
+    if (!lines.length) return undefined;
+    const count = Math.min(8, lines.length);
+    const fontSize = opts.frameHeightPx && opts.mu ? Math.min(180, layer.fontSizeMu * opts.mu / opts.frameHeightPx * 200) : 200 / (count * 1.25);
+    const x = opts.align === 'left' ? 6 : opts.align === 'right' ? 194 : 100;
+    const anchor = opts.align === 'left' ? 'start' : opts.align === 'right' ? 'end' : 'middle';
+    const text = lines.slice(0, count).map((line, index) => {
+      const cy = (200 / count) * (index + 0.5) + fontSize * 0.35;
+      return `<text x="${x}" y="${cy.toFixed(1)}" text-anchor="${anchor}" font-family="${escapeXml(opts.fontFamily || 'sans-serif')}" font-weight="${opts.fontWeight}" font-size="${fontSize.toFixed(1)}"${opts.frameWidthPx ? '' : ' textLength="188" lengthAdjust="spacingAndGlyphs"'} fill="${escapeXml(opts.color || '#FFFFFF')}">${escapeXml(line)}</text>`;
+    }).join('');
+    return { viewBox: '0 0 200 200', markup: text };
+  }
+  if (layer.kind === 'vector' || layer.kind === 'rig_part') {
+    const vector = opts.doc ? resolveVectorSymbol(opts.doc, layer) : layer;
+    const markup = vectorSvgMarkup(vector, opts.progress ?? 1, 'm2m-matte-vector', opts.color, opts.timeSec ?? 0);
+    return markup ? { viewBox: vector.vectorViewBox, markup } : undefined;
+  }
+  if (!nativeShape(layer)) return undefined;
+  const color = escapeXml(opts.color || '#FFFFFF');
+  const frameW = opts.frameWidthPx ?? 200, frameH = opts.frameHeightPx ?? 200;
+  const rx = opts.mu ? opts.mu * 2.4 / frameW * 200 : 12;
+  const ry = opts.mu ? opts.mu * 2.4 / frameH * 200 : 12;
+  const stroke = Math.max(2, (opts.mu ?? 6) * 0.35) / Math.max(1, frameW) * 200;
+  const shape = layer.shapeKind;
+  if (shape === 'highlightBlock' || shape === 'frameBox') {
+    const fill = layer.fillMode === 'outline' ? 'none' : layer.fillMode === 'glass' ? escapeXml(opts.surfaceColor || color) : color;
+    return { viewBox: '0 0 200 200', markup: `<rect x="${stroke / 2}" y="${stroke / 2}" width="${200 - stroke}" height="${200 - stroke}" rx="${rx}" ry="${ry}" fill="${fill}" fill-opacity="${layer.fillMode === 'solid' ? 0x22 / 255 : 1}" stroke="${color}" stroke-width="${stroke}"/>` };
+  }
+  if (shape === 'pillLine') return { viewBox: '0 0 200 200', markup: `<rect x="0" y="0" width="200" height="200" rx="100" ry="100" fill="${color}"/>` };
+  if (shape === 'circleOrb') return { viewBox: '0 0 200 200', markup: `<defs><radialGradient id="m2m-matte-orb" cx="32%" cy="28%" r="72%"><stop offset="0" stop-color="${color}" stop-opacity="0.33"/><stop offset="0.68" stop-color="${color}" stop-opacity="0.08"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient></defs><circle cx="100" cy="100" r="98" fill="${layer.fillMode === 'outline' ? 'none' : 'url(#m2m-matte-orb)'}" stroke="${color}" stroke-opacity="0.6" stroke-width="4"/>` };
+  if (shape === 'arrowRight') return { viewBox: '0 0 120 36', markup: `<path d="M 4 18 L 104 18 M 90 6 L 108 18 L 90 30" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>` };
+  return { viewBox: '0 0 40 40', markup: `<circle cx="20" cy="20" r="14" fill="none" stroke="${color}" stroke-width="2"/><path d="M 20 2 V 38 M 2 20 H 38" stroke="${color}" stroke-width="2"/>` };
+}
+
+/** Stage CSS approximation for text/native geometry. The outer SVG is in content-box coordinates so percentages align exactly. */
 export function trackMatteCssMask(
   contentBox: PctBox,
   sourceBox: PctBox,
   source: StageLayer,
   mode: TrackMatteMode,
-  opts: { fontFamily: string; fontWeight: number; color: string }
+  opts: MatteSourceOptions,
+  entries?: readonly MatteSourceEntry[]
 ): MatteCssMask | undefined {
-  if (source.kind !== 'text') return undefined;
-  const rawText = (source.text ?? '').trim();
-  if (!rawText) return undefined;
-  if (!Number.isFinite(contentBox.widthPct) || contentBox.widthPct <= 0) return undefined;
-  if (!Number.isFinite(contentBox.heightPct) || contentBox.heightPct <= 0) return undefined;
-  return buildTextMatteMask(contentBox, sourceBox, rawText, opts, mode);
-}
-
-function buildTextMatteMask(
-  contentBox: PctBox,
-  srcBox: PctBox,
-  rawText: string,
-  opts: { fontFamily: string; fontWeight: number; color: string },
-  mode: TrackMatteMode
-): MatteCssMask | undefined {
-  const relW = (srcBox.widthPct / contentBox.widthPct) * 100;
-  const relH = (srcBox.heightPct / contentBox.heightPct) * 100;
-  if (!Number.isFinite(relW) || !Number.isFinite(relH) || relW <= 0 || relH <= 0) return undefined;
-  const posX = ((srcBox.left - contentBox.left) / contentBox.widthPct) * 100;
-  const posY = ((srcBox.top - contentBox.top) / contentBox.heightPct) * 100;
-
-  const lines = splitStyledTextLines(rawText)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-  if (!lines.length) return undefined;
-  const lineCount = Math.min(8, lines.length);
-  const fontSize = 200 / (lineCount * 1.25);
-  const fontFamily = escapeXml(opts.fontFamily || 'sans-serif');
-  const lumaColor = escapeXml(opts.color || '#FFFFFF');
-
-  const bgRect =
-    mode === 'alpha'
-      ? ''
-      : mode === 'alphaInverted'
-        ? '<rect x="0" y="0" width="200" height="200" fill="#FFFFFF"/>'
-        : mode === 'luma'
-          ? '<rect x="0" y="0" width="200" height="200" fill="#000000"/>'
-          : '<rect x="0" y="0" width="200" height="200" fill="#000000"/>';
-  const glyphFill = mode === 'alpha' ? '#FFFFFF' : mode === 'alphaInverted' ? '#000000' : lumaColor;
-  const texts = lines.slice(0, lineCount).map((line, li) => {
-    const cy = (200 / lineCount) * (li + 0.5) + fontSize * 0.35;
-    return `<text x="100" y="${cy.toFixed(1)}" text-anchor="middle" font-family="${fontFamily}" font-weight="${opts.fontWeight}" font-size="${fontSize.toFixed(1)}" textLength="188" lengthAdjust="spacingAndGlyphs" fill="${glyphFill}">${escapeXml(line)}</text>`;
+  if (!Number.isFinite(contentBox.widthPct) || contentBox.widthPct <= 0 || !Number.isFinite(contentBox.heightPct) || contentBox.heightPct <= 0) return undefined;
+  const sources = entries ?? [{ layer: source, box: sourceBox, options: opts }];
+  const visuals = sources.map((entry) => {
+    const layer = entry.layer;
+    const visual = sourceMarkup(layer, entry.options ?? opts);
+    if (!visual || !Number.isFinite(entry.box.widthPct) || !Number.isFinite(entry.box.heightPct) || entry.box.widthPct <= 0 || entry.box.heightPct <= 0) return '';
+    const x = (entry.box.left - contentBox.left) / contentBox.widthPct * 200;
+    const y = (entry.box.top - contentBox.top) / contentBox.heightPct * 200;
+    const w = entry.box.widthPct / contentBox.widthPct * 200;
+    const h = entry.box.heightPct / contentBox.heightPct * 200;
+    return `<svg x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" viewBox="${escapeXml(visual.viewBox)}" preserveAspectRatio="none" overflow="visible"><g opacity="${Math.max(0, Math.min(1, layer.opacity))}">${visual.markup}</g></svg>`;
   }).join('');
-  const group = mode === 'lumaInverted'
-    ? `<filter id="c2ainv"><feColorMatrix type="matrix" values="${INVERT_MATRIX}"/></filter><g filter="url(#c2ainv)">${bgRect}${texts}</g>`
-    : `${bgRect}${texts}`;
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" preserveAspectRatio="none" width="200" height="200">${group}</svg>`;
-  const url = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-  return {
-    maskImage: url,
-    maskSize: `${relW.toFixed(3)}% ${relH.toFixed(3)}%`,
-    maskPosition: `${posX.toFixed(3)}% ${posY.toFixed(3)}%`,
-  };
+  if (!visuals) return undefined;
+  const matrix = mode === 'alpha' ? ALPHA_MATRIX : mode === 'alphaInverted' ? INVERT_ALPHA_MATRIX : mode === 'luma' ? LUMA_MATRIX : INVERT_LUMA_MATRIX;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" preserveAspectRatio="none" width="200" height="200"><defs><filter id="m2m-matte" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${matrix}"/></filter></defs><g filter="url(#m2m-matte)"><rect width="200" height="200" fill="transparent"/>${visuals}</g></svg>`;
+  return { maskImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`, maskSize: '100% 100%', maskPosition: '0% 0%' };
 }

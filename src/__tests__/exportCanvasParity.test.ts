@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { renderMotionDocSubframeToCtx } from '../export/videoExportEngine';
 import { resolveAccessibleStagePalette } from '../stage/stageContrast';
+import { PassiveStageLayerView } from '../stage/StageViewport';
+import * as matteAdjustment from '../stage/matteAdjustment';
 import { MotionWidgetCard } from '../stage/widgets/MotionWidgets';
 import { barGrowthProgress } from '../stage/widgets/chartModel';
 import { motionDocSchema, type MotionDoc } from '../types/motionDoc';
@@ -15,6 +17,8 @@ function recordingContext() {
   const transforms: number[][] = [];
   const arcs: number[][] = [];
   const roundRects: Array<{ x: number; y: number; width: number; height: number; radius: number; color: string; alpha: number }> = [];
+  const images: Array<{ source: unknown; composite: string }> = [];
+  let imageWrites = 0;
   let depth = 0;
   let underflow = 0;
   const state: Record<string, unknown> = {
@@ -30,6 +34,10 @@ function recordingContext() {
       if (prop === 'translate') return (x: number, y: number) => { translations.push([x, y]); };
       if (prop === 'transform') return (...args: number[]) => { transforms.push(args); };
       if (prop === 'arc') return (...args: number[]) => { arcs.push(args); };
+      if (prop === 'drawImage') return (source: unknown) => { images.push({ source, composite: String(target.globalCompositeOperation) }); };
+      if (prop === 'getImageData') return (_x: number, _y: number, width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) });
+      if (prop === 'createImageData') return (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) });
+      if (prop === 'putImageData') return () => { imageWrites++; };
       if (prop === 'roundRect') return (x: number, y: number, width: number, height: number, radius: number) => { roundRects.push({ x, y, width, height, radius, color: String(target.fillStyle), alpha: Number(target.globalAlpha) }); };
       if (prop === 'fillText') return (text: string, x: number, y: number, maxWidth?: number) => {
         texts.push({ text, x, y, maxWidth, font: String(target.font), align: String(target.textAlign) });
@@ -44,7 +52,7 @@ function recordingContext() {
     },
     set(target, prop, value) { target[prop as string] = value; return true; },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, texts, translations, transforms, arcs, roundRects, depth: () => depth, underflow: () => underflow };
+  return { ctx, texts, translations, transforms, arcs, roundRects, images, imageWrites: () => imageWrites, depth: () => depth, underflow: () => underflow };
 }
 
 function docWith(layers: unknown[]): MotionDoc {
@@ -149,6 +157,77 @@ describe('export canvas layer parity', () => {
     expect(key.x).toBeGreaterThan(label.x + textWidth(label));
     expect(key.y).toBeCloseTo(label.y, 1);
     expect(rec.depth()).toBe(0);
+  });
+
+  it('composites a hidden grouped matte source and keeps nested Canvas/Stage stacking in parent order', () => {
+    const pools = new Map<string, ReturnType<typeof recordingContext>>();
+    const spy = vi.spyOn(matteAdjustment, 'getPooledCanvas').mockImplementation((tag, width, height) => {
+      let record = pools.get(tag);
+      if (!record) { record = recordingContext(); (record.ctx.canvas as HTMLCanvasElement).width = width; (record.ctx.canvas as HTMLCanvasElement).height = height; pools.set(tag, record); }
+      const rec = record;
+      return { width, height, getContext: () => rec.ctx } as unknown as HTMLCanvasElement;
+    });
+    try {
+      const parent = { id: 'parent', kind: 'text', text: 'PARENT', x: 50, y: 50, widthPct: 60, z: 1, entrance: 'none' };
+      const source = { id: 'source', kind: 'text', text: 'SOURCE', parentLayerId: 'parent', containerCoordinates: 'local', x: 50, y: 50, widthPct: 50, z: 2, hideMatteSource: true, entrance: 'none' };
+      const grandchild = { id: 'grand', kind: 'text', text: 'GRAND', parentLayerId: 'source', containerCoordinates: 'local', x: 50, y: 50, widthPct: 50, z: 3, entrance: 'none' };
+      const content = { id: 'content', kind: 'text', text: 'CONTENT', parentLayerId: 'parent', containerCoordinates: 'local', x: 50, y: 50, widthPct: 50, z: 4, entrance: 'none', trackMatte: { sourceLayerId: 'source', mode: 'alpha' } };
+      const doc = docWith([parent, source, grandchild, content]);
+      const main = render(doc);
+      expect(pools.has('container-parent')).toBe(true);
+      expect(pools.has('container-source')).toBe(true);
+      expect(pools.has('c2a-matte-content:content:source')).toBe(true);
+      expect(pools.has('c2a-matte-source:content:source')).toBe(true);
+      expect(pools.has('c2a-matte-mask:content:source')).toBe(true);
+      expect(pools.get('c2a-matte-content:content:source')?.texts.map((call) => call.text)).toContain('CONTENT');
+      expect(pools.get('container-source')?.texts.map((call) => call.text)).toEqual(expect.arrayContaining(['SOURCE', 'GRAND']));
+      expect(pools.get('c2a-matte-mask:content:source')?.imageWrites()).toBe(1);
+      expect(pools.get('c2a-matte-content:content:source')?.images.some((image) => image.composite === 'destination-in')).toBe(true);
+      expect(main.texts.map((call) => call.text)).not.toContain('SOURCE');
+      expect(main.depth()).toBe(0);
+      expect(main.underflow()).toBe(0);
+      const markup = renderToStaticMarkup(createElement(PassiveStageLayerView, { layer: doc.beats[0].layers[0], beat: doc.beats[0], doc, siblings: doc.beats[0].layers, palette: resolveAccessibleStagePalette(doc, doc.beats[0]), mu: 3.6, localTimeSec: 2, localProgress: 0.5, isPlaying: false, audioLevel: 0 }));
+      expect(markup.indexOf('PARENT')).toBeGreaterThanOrEqual(0);
+      expect(markup.indexOf('PARENT')).toBeLessThan(markup.indexOf('CONTENT'));
+      expect(markup).not.toContain('>SOURCE</div>');
+      expect(markup).toContain('SOURCE%3C%2Ftext');
+      expect(markup).not.toContain('>GRAND</div>');
+      expect(markup).toContain('GRAND%3C%2Ftext');
+    } finally { spy.mockRestore(); }
+  });
+
+  it('resolves a matte source outside the foreground split and hides it only in the normal pass', () => {
+    const pools = new Map<string, ReturnType<typeof recordingContext>>();
+    const spy = vi.spyOn(matteAdjustment, 'getPooledCanvas').mockImplementation((tag, width, height) => {
+      let rec = pools.get(tag); if (!rec) { rec = recordingContext(); (rec.ctx.canvas as HTMLCanvasElement).width = width; (rec.ctx.canvas as HTMLCanvasElement).height = height; pools.set(tag, rec); } const current = rec; return { width, height, getContext: () => current.ctx } as unknown as HTMLCanvasElement;
+    });
+    try {
+      const doc = docWith([
+        { id: 'source', kind: 'text', text: 'MASK', x: 50, y: 50, widthPct: 30, z: 1, hideMatteSource: true, entrance: 'none' },
+        { id: 'content', kind: 'text', text: 'INK', x: 50, y: 50, widthPct: 40, z: 15, entrance: 'none', trackMatte: { sourceLayerId: 'source', mode: 'luma' } },
+      ]);
+      const main = render(doc);
+      expect(pools.get('c2a-matte-source:content:source')?.texts.map((call) => call.text)).toContain('MASK');
+      expect(pools.get('c2a-matte-content:content:source')?.texts.map((call) => call.text)).toContain('INK');
+      expect(main.texts.map((call) => call.text)).not.toContain('MASK');
+    } finally { spy.mockRestore(); }
+  });
+
+  it('wraps rich and character-animated text by words without breaking a token mid-word', () => {
+    const doc = docWith([
+      { id: 'rich', kind: 'text', text: '*ALPHA* BETA GAMMA', x: 50, y: 35, widthPct: 14, fontSizeMu: 7, entrance: 'none' },
+      { id: 'range', kind: 'text', text: 'ALPHA BETA GAMMA', x: 50, y: 75, widthPct: 14, fontSizeMu: 7, entrance: 'none', textRangeAnimator: { unit: 'character' } },
+    ]);
+    const rec = render(doc);
+    const rich = rec.texts.filter((call) => call.text === 'ALPHA' || call.text === 'BETA' || call.text === 'GAMMA');
+    expect(rich.map((call) => call.text)).toEqual(['ALPHA', 'BETA', 'GAMMA']);
+    const animated = rec.texts.filter((call) => call.text.length === 1 && call.text !== ' ');
+    expect(animated.map((call) => call.text).join('')).toBe('ALPHABETAGAMMA');
+    expect(new Set(animated.slice(0, 5).map((call) => call.y)).size).toBe(1);
+    expect(new Set(animated.slice(5, 9).map((call) => call.y)).size).toBe(1);
+    expect(new Set(animated.slice(9).map((call) => call.y)).size).toBe(1);
+    expect(animated[5].y).toBeGreaterThan(animated[0].y);
+    expect(animated[9].y).toBeGreaterThan(animated[5].y);
   });
 
   it('matches the Stage cursor glyph anchor inside the authored width', () => {

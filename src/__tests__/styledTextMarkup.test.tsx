@@ -101,6 +101,7 @@ describe('animated rich-text parity (Stage and Canvas share these helpers)', () 
       <>{renderStyledCharRuns(line, 0, '#ffd166', '#111318', (c, idx, style) => <span key={idx} style={style}>{c.ch}</span>)}</>
     );
     expect(html.match(/background-color:#ffd166/g)).toHaveLength(1);
+    expect(html.match(/display:inline-block;white-space:nowrap/g)).toHaveLength(2);
     expect(html.replace(/<[^>]+>/g, '')).toBe('go fast');
     expect(styledCharStyle('underline', '#00ff00', '#111318')).toMatchObject({ textDecoration: 'underline' });
     expect(styledCharStyle('accent', '#00ff00', '#111318')).toMatchObject({ color: '#00ff00' });

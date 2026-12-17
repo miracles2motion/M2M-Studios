@@ -124,14 +124,17 @@ describe('Phase 6 C2a track mattes + adjustment layers', () => {
     const luma = trackMatteCssMask(contentBox, sourceBox, source, 'luma', font);
     const lumaInv = trackMatteCssMask(contentBox, sourceBox, source, 'lumaInverted', font);
     for (const mask of [alpha, alphaInv, luma, lumaInv]) {
-      expect(mask?.maskSize).toBe('50.000% 50.000%');
-      expect(mask?.maskPosition).toBe('25.000% 25.000%');
+      expect(mask?.maskSize).toBe('100% 100%');
+      expect(mask?.maskPosition).toBe('0% 0%');
+      expect(decodeURIComponent(mask!.maskImage)).toContain('x="50.000" y="50.000" width="100.000" height="100.000"');
       expect(mask?.maskImage.startsWith('url("data:image/svg+xml,')).toBe(true);
     }
     const images = new Set([alpha, alphaInv, luma, lumaInv].map((m) => m?.maskImage));
     expect(images.size).toBe(4);
     expect(luma?.maskImage).toContain('%23FF0000');
     expect(lumaInv?.maskImage).toContain('feColorMatrix');
+    expect(decodeURIComponent(alphaInv!.maskImage)).toContain('0 0 0 -1 1');
+    expect(decodeURIComponent(lumaInv!.maskImage)).toContain('-0.2126 -0.7152 -0.0722 0 1');
     expect(trackMatteCssMask(contentBox, sourceBox, source, 'alpha', font)).toEqual(alpha);
   });
 
@@ -145,6 +148,21 @@ describe('Phase 6 C2a track mattes + adjustment layers', () => {
     expect(trackMatteCssMask(contentBox, sourceBox, empty, 'alpha', font)).toBeUndefined();
     const text = layer({ id: 't', kind: 'text', text: 'Hi' });
     expect(trackMatteCssMask({ ...contentBox, widthPct: 0 }, sourceBox, text, 'alpha', font)).toBeUndefined();
+  });
+
+  it('supports native vector and explicit shape matte sources with alpha-preserving SVG', () => {
+    const content = { left: 10, top: 20, widthPct: 60, heightPct: 50 };
+    const source = { left: 20, top: 30, widthPct: 40, heightPct: 25 };
+    const opts = { fontFamily: 'Inter', fontWeight: 700, color: '#FF2E88', mu: 10 };
+    const shape = layer({ id: 'shape', kind: 'shape', shapeKind: 'highlightBlock', fillMode: 'solid' });
+    const vector = layer({ id: 'vector', kind: 'vector', vectorPrimitive: 'ellipse', vectorFill: { kind: 'solid', color: '#FF2E88' } });
+    const shapeMask = trackMatteCssMask(content, source, shape, 'alpha', opts)!;
+    const vectorMask = trackMatteCssMask(content, source, vector, 'luma', opts)!;
+    expect(decodeURIComponent(shapeMask.maskImage)).toContain('<rect');
+    expect(decodeURIComponent(shapeMask.maskImage)).toContain('fill-opacity="0.13333333333333333"');
+    expect(decodeURIComponent(vectorMask.maskImage)).toContain('<path');
+    expect(decodeURIComponent(vectorMask.maskImage)).toContain('#FF2E88');
+    expect(decodeURIComponent(vectorMask.maskImage)).toContain('0.2126 0.7152 0.0722 0 0');
   });
 
   it('parses docs with matte + adjustment layers; old docs are unchanged', () => {

@@ -1,6 +1,9 @@
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
 import { layersOverlapInTime, measureLayerBox } from './layerBounds';
 import { foregroundSplitZ, model3dHasRenderableSource, model3dRenderPlane } from '../stage/three/renderPlanes3d';
+import { healTypography } from './typographyQa';
+import { containerParent, containerStagePosition } from '../stage/containerGeometry';
+import { resolvePixelDimensions } from '../types/motionDoc';
 
 /**
  * Layout Guard — deterministic reading-area protection for agent and human edits.
@@ -33,7 +36,7 @@ const overlap1d = (aMin: number, aMax: number, bMin: number, bMax: number) => Ma
 
 function placedLayers(doc: MotionDoc, beat: MotionDoc['beats'][number]): Placed[] {
   return beat.layers
-    .map((layer, index) => ({ layer, index, box: measureLayerBox(layer, doc.format.aspectRatio) }))
+    .map((layer, index) => ({ layer, index, box: authoredBox(doc, layer, true) }))
     .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && (layer.kind !== 'model3d' || model3dHasRenderableSource(layer)));
 }
 
@@ -148,15 +151,13 @@ function boxCenter(box: Box): { x: number; y: number } {
  * targets are deliberately excluded — a pill that only splits from its label
  * at an animation endpoint is a motion problem, while this guard judges the
  * composed component the author actually placed. */
-function authoredBox(doc: MotionDoc, layer: StageLayer): Box {
-  const measured = measureLayerBox({ ...layer, motionTarget: undefined }, doc.format.aspectRatio);
-  return {
-    ...measured,
-    left: layer.x - measured.widthPct / 2,
-    right: layer.x + measured.widthPct / 2,
-    top: layer.y - measured.heightPct / 2,
-    bottom: layer.y + measured.heightPct / 2,
-  };
+function authoredBox(doc: MotionDoc, layer: StageLayer, includeMotion = false): Box {
+  const beat = doc.beats.find((entry) => entry.layers.some((item) => item.id === layer.id));
+  const dims = resolvePixelDimensions(doc.format.aspectRatio, '1080p');
+  const point = layer.containerCoordinates === 'local' && beat ? containerStagePosition(layer, beat.layers, dims.width, dims.height, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }) : undefined;
+  const x = point ? point.x / dims.width * 100 : layer.x, y = point ? point.y / dims.height * 100 : layer.y;
+  const measured = measureLayerBox({ ...layer, ...(point ? { widthPct: point.width / dims.width * 100 } : {}), ...(includeMotion ? {} : { motionTarget: undefined }) }, doc.format.aspectRatio, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
+  return { ...measured, left: x - measured.widthPct / 2, right: x + measured.widthPct / 2, top: y - measured.heightPct / 2, bottom: y + measured.heightPct / 2 };
 }
 
 function sharedNameToken(a: string | undefined, b: string | undefined): boolean {
@@ -210,8 +211,8 @@ export function analyzeComponentAlignment(
         .filter(({ layer }) => layer.groupId === candidate.layer.groupId && layer.id !== candidate.layer.id)
         .map((container) => {
           const distance =
-            Math.abs(center.x - container.layer.x) / Math.max(12, container.box.widthPct) +
-            Math.abs(center.y - container.layer.y) / Math.max(12, container.box.heightPct);
+            Math.abs(center.x - boxCenter(container.box).x) / Math.max(12, container.box.widthPct) +
+            Math.abs(center.y - boxCenter(container.box).y) / Math.max(12, container.box.heightPct);
           return { container, distance };
         })
         .filter(({ distance }) => distance <= 2.25)
@@ -587,19 +588,23 @@ export function analyzeDesignRichness(doc: MotionDoc): DesignRichnessFacts {
 
 /** Build-only geometry contract. Group members move as one composition; global chrome lives outside beat layers. */
 export function guardAgentBeatGeometry(doc: MotionDoc, beatId?: string): { doc: MotionDoc; adjustedLayerIds: string[] } {
-  const next = structuredClone(doc);
-  const adjusted = new Set<string>();
+  const typography = healTypography(doc, beatId);
+  const next = structuredClone(typography.doc);
+  const adjusted = new Set<string>(typography.adjustedLayerIds);
   const portrait = doc.format.aspectRatio === '9:16' || doc.format.aspectRatio === '4:5';
   const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
   for (const beat of next.beats) {
     if (beatId && beat.id !== beatId) continue;
     for (const layer of beat.layers) {
       if (layer.locked || layer.layerRole === 'background' || layer.layerRole === 'decoration') continue;
-      if (layer.widthPct > 88) { layer.widthPct = 88; adjusted.add(layer.id); }
+      if (layer.widthPct > 88 && layer.containerCoordinates !== 'local') { layer.widthPct = 88; adjusted.add(layer.id); }
+      if (layer.kind === 'metric' && !layer.parentLayerId && !layer.layoutParentId) { if (layer.widthPct > 87) { layer.widthPct = 87; adjusted.add(layer.id); } if (layer.x + layer.widthPct / 2 > 95) { layer.x = Math.max(8 + layer.widthPct / 2, 95 - layer.widthPct / 2); adjusted.add(layer.id); } }
     }
     const groups = new Map<string, StageLayer[]>();
     for (const layer of beat.layers) {
-      const key = layer.groupId ? `group:${layer.groupId}` : `layer:${layer.id}`;
+      let root = layer; const seen = new Set<string>([layer.id]); let parent = containerParent(root, beat.layers); while (parent && !seen.has(parent.id)) { seen.add(parent.id); root = parent; parent = containerParent(root, beat.layers); }
+      const ownsChildren = beat.layers.some((item) => item.id !== layer.id && containerParent(item, beat.layers)?.id === layer.id);
+      const key = root.id !== layer.id || ownsChildren ? `parent:${root.id}` : layer.groupId ? `group:${layer.groupId}` : `layer:${layer.id}`;
       const members = groups.get(key) ?? []; members.push(layer); groups.set(key, members);
     }
     for (const members of groups.values()) {
@@ -612,6 +617,7 @@ export function guardAgentBeatGeometry(doc: MotionDoc, beatId?: string): { doc: 
       const yMin = text ? 9 : 8, yMax = text ? 91 : 92;
       if (maxX - minX <= 88) { if (minX < 6) dx = 6 - minX; else if (maxX > 94) dx = 94 - maxX; }
       if (maxY - minY <= yMax - yMin) { if (minY < yMin) dy = yMin - minY; else if (maxY > yMax) dy = yMax - maxY; }
+      if (portrait && members.length > 1 && members.every((member) => /folio|beat[-_ ]?number|page[-_ ]?number/i.test(`${member.name ?? ''} ${member.id}`))) { const cy = members.reduce((sum, member) => sum + member.y, 0) / members.length; const desired = clamp(cy, 5, 7); if (Math.abs(desired - cy) > 0.05) dy += desired - cy; }
       if (portrait && members.length === 1) {
         const member = members[0]; const box = boxes[0]; const label = `${member.name ?? ''} ${member.id}`;
         const folio = /folio|beat[-_ ]?number|page[-_ ]?number/i.test(label);
@@ -624,7 +630,7 @@ export function guardAgentBeatGeometry(doc: MotionDoc, beatId?: string): { doc: 
         if (caption && box.heightPct <= 11) dy = clamp(member.y + dy, 78 + box.heightPct / 2, 89 - box.heightPct / 2) - member.y;
       }
       if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue;
-      for (const member of members) { member.x = Number((member.x + dx).toFixed(3)); member.y = Number((member.y + dy).toFixed(3)); adjusted.add(member.id); }
+      for (const member of members) { if (member.containerCoordinates === 'local') continue; member.x = Number((member.x + dx).toFixed(3)); member.y = Number((member.y + dy).toFixed(3)); adjusted.add(member.id); }
     }
   }
   return { doc: adjusted.size ? next : doc, adjustedLayerIds: [...adjusted] };

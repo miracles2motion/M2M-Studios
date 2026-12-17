@@ -26,6 +26,7 @@
 import { computeEffectivePlaybackDurationSec } from '../audio/eventsBus';
 import { ensureCustomFontLoaded } from '../fonts/fontRegistry';
 import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
+import { releasePooledCanvases } from '../stage/matteAdjustment';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
@@ -196,6 +197,7 @@ export function planWebmAlphaFrames(args: {
 
 export interface TransparentWebmOptions {
   doc: MotionDoc;
+  preserveBeatIds?: readonly string[];
   resolutionTier?: ResolutionTier;
   /** Default true: skip the opaque background so empty areas stay transparent. */
   alpha?: boolean;
@@ -232,7 +234,7 @@ export async function exportTransparentWebm(
   const tier = options.resolutionTier ?? doc.format.resolutionTier;
   const dims = resolvePixelDimensions(doc.format.aspectRatio, tier);
   const alpha = options.alpha ?? true;
-  const durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc));
+  const durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc, options.preserveBeatIds ? new Set(options.preserveBeatIds) : undefined));
   const plan = planWebmAlphaFrames({
     durationSec,
     fps: doc.format.fps,
@@ -316,7 +318,7 @@ export async function exportTransparentWebm(
 
   try {
     const includeAudio = options.includeAudio ?? false;
-    const masterMix = includeAudio ? await prepareExportMasterAudio(doc) : null;
+    const masterMix = includeAudio ? await prepareExportMasterAudio(doc, options.preserveBeatIds ? new Set(options.preserveBeatIds) : undefined) : null;
 
     await ensureCustomFontLoaded(doc.brandKit.customFontName, doc.brandKit.customFontDataUrl);
     if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -514,6 +516,7 @@ export async function exportTransparentWebm(
       };
     } finally {
       threeRig?.dispose();
+      releasePooledCanvases();
     }
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err), 'WebM Export Failed');
