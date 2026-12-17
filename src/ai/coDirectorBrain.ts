@@ -212,7 +212,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   vector: new Set([
     'vectorPrimitive', 'vectorPathData', 'vectorClipPathData', 'vectorFillRule', 'vectorNodeTypes', 'vectorNodeKeys', 'vectorMaskMode',
     'vectorMaskOpacity', 'vectorMaskPaint', 'vectorSymbolId', 'vectorSymbolSourceId', 'vectorSourceIds', 'vectorViewBox',
-    'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'vectorStrokeLinecap', 'vectorStrokeLinejoin', 'vectorMiterLimit',
+    'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'vectorNonScalingStroke', 'vectorStrokeLinecap', 'vectorStrokeLinejoin', 'vectorMiterLimit',
     'vectorDashOffset', 'vectorDashOffsetTo', 'vectorDashArray', 'vectorMaskReveal', 'vectorMaskRevealStart', 'vectorMaskRevealEnd', 'vectorTrimStart', 'vectorTrimEnd', 'vectorTrimAnimated', 'vectorPoints',
     'vectorInnerRadius', 'vectorCornerRadius', 'vectorOuterRadius', 'vectorArcStart', 'vectorArcEnd', 'vectorTurns',
     'vectorWaves', 'vectorAmplitude', 'vectorMacro', 'vectorMacroParams', 'vectorRepeaterCopies', 'vectorRepeaterRotation', 'vectorRepeaterScale',
@@ -227,7 +227,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   connector: new Set(['connectorFromLayerId', 'connectorToLayerId', 'connectorPulse', 'connectorWidthPx', 'colorTone', 'customColor']),
   rig_anchor: new Set(['colorTone', 'customColor']),
   rig_joint: new Set(['colorTone', 'customColor']),
-  rig_part: new Set(['vectorPrimitive', 'vectorPathData', 'vectorViewBox', 'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'colorTone', 'customColor']),
+  rig_part: new Set(['vectorPrimitive', 'vectorPathData', 'vectorViewBox', 'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'vectorNonScalingStroke', 'colorTone', 'customColor']),
   model3d: new Set([
     'assembly3d', 'thingInstance', 'partTemplates3d', 'parts3d', 'shaderPreset', 'customVertexShader', 'customFragmentShader',
     'shaderIntensity', 'shaderSpeed', 'scene', 'asset', 'params', 'material3d', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'spinSpeed', 'castShadow3d', 'explode3d', 'exposure3d', 'keyLightIntensity3d', 'shadowSoftness3d',

@@ -28,8 +28,7 @@ import {
   resolveSndSpriteUrls,
   type DecodedStereoClip,
 } from '../audio/openverseAudioClient';
-import { computeVoiceClipSignature } from '../audio/voiceCatalog';
-import { mergeAutoVoiceoverClips } from '../audio/voiceoverState';
+import { isBeatTimingFixed, mergeAutoVoiceoverClips, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
 import type { ByokConfig } from '../store/studioStore';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { canvasFontShorthand, canvasFontStretch, resolveFontAxes } from '../fonts/fontAxes';
@@ -141,7 +140,7 @@ export interface VideoExportOptions {
   resolutionTier?: ResolutionTier;
   shutterSamples?: ShutterBlurSamples;
   includeAudio?: boolean;
-  /** Approved Implementation Plan beats whose timing must not change during voice synthesis. */
+  /** Explicit beat IDs whose timing must not change during voice synthesis; plan estimates are not locks. */
   preserveBeatIds?: readonly string[];
   byok?: ByokConfig;
   onSyncedDoc?: (syncedDoc: MotionDoc) => void;
@@ -4732,7 +4731,7 @@ export async function exportStudioDeliverable(
   options: VideoExportOptions
 ): Promise<VideoExportOutcome> {
   const startedAt = Date.now();
-  let doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc)).doc;
+  let doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc, { preserveLocks: true })).doc;
   const tier = options.resolutionTier ?? doc.format.resolutionTier;
   const dims = resolvePixelDimensions(doc.format.aspectRatio, tier);
   // Enforce strict even pixel dimensions for H.264 / YUV420p compatibility
@@ -4762,21 +4761,7 @@ export async function exportStudioDeliverable(
       typeof window !== 'undefined' && !/jsdom/i.test(navigator.userAgent || '');
 
     if (includeAudio && doc.audio.voiceoverEnabled && isRealBrowser) {
-      const needsNeuralVoSynthesis = doc.beats.some((b) => {
-        const line = b.voiceoverLine?.trim() || '';
-        if (!line) return false;
-        if (!b.voiceoverAudioDataUrl) return true;
-        // If user recorded/uploaded a custom mic clip (no `voiceoverClipSig`), preserve their mic recording!
-        if (!b.voiceoverClipSig) return false;
-        const expectedSig = computeVoiceClipSignature({
-          voice: b.beatVoice || doc.audio.ttsVoice || 'onyx',
-          rate: doc.audio.voiceRate ?? 1.0,
-          pitch: doc.audio.voicePitch ?? 0,
-          style: doc.audio.voiceStyle ?? 'natural',
-          text: line,
-        });
-        return b.voiceoverClipSig !== expectedSig;
-      });
+      const needsNeuralVoSynthesis = remainingVoiceoverBeatIds(doc).length > 0;
 
       if (needsNeuralVoSynthesis) {
         options.onProgress?.({
@@ -4790,7 +4775,8 @@ export async function exportStudioDeliverable(
         const batch = await requestAllBeatsTtsVoiceover({
           doc,
           byok: options.byok ?? FALLBACK_EXPORT_BYOK,
-          autoSyncTiming: !fixedTiming.size && doc.audio.voiceAutoSyncEnabled !== false,
+          autoSyncTiming: doc.audio.voiceAutoSyncEnabled !== false && !doc.constraints,
+          fixedBeatIds: fixedTiming,
           allowBrowserFallback: false,
           onProgress: (done, total) => {
             options.onProgress?.({
@@ -4804,21 +4790,23 @@ export async function exportStudioDeliverable(
         });
 
         if (batch.synthesizedCount > 0) {
-          const merged = fixedTiming.size ? mergeAutoVoiceoverClips(doc, batch.doc, fixedTiming) : undefined;
-          if (merged?.overflowedIndices.length) warnings.push(`Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; approved timing was preserved and those clips were not applied.`);
-          doc = normalizeMotionDoc(merged?.doc ?? batch.doc);
-          if (!merged || merged.appliedCount) options.onSyncedDoc?.(doc);
+          const merged = mergeAutoVoiceoverClips(doc, batch.doc, fixedTiming);
+          if (merged.overflowedIndices.length) warnings.push(`Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; explicit timing was preserved and those clips were not applied.`);
+          doc = normalizeMotionDoc(merged.doc, { preserveLocks: true });
+          if (merged.appliedCount) options.onSyncedDoc?.(doc);
         } else {
           warnings.push(
             'Could not synthesize neural voiceover clips online; check network connection for voice export.'
           );
         }
-      } else if (!fixedTiming.size && doc.audio.voiceAutoSyncEnabled !== false) {
-        doc = normalizeMotionDoc(computeVoiceoverAutoSyncDoc(doc));
+      } else if (doc.audio.voiceAutoSyncEnabled !== false && !doc.constraints) {
+        const before = doc;
+        doc = normalizeMotionDoc(computeVoiceoverAutoSyncDoc(doc, fixedTiming), { preserveLocks: true });
+        if (doc.beats.some((beat, index) => beat.durationSec !== before.beats[index]?.durationSec)) options.onSyncedDoc?.(doc);
       }
     }
 
-    for (const [index, beat] of doc.beats.entries()) if (fixedTiming.has(beat.id) && (beat.voiceoverDurationSec ?? 0) + 0.1 > beat.durationSec) warnings.push(`Voiceover exceeds fixed beat ${index + 1} duration; approved timing was preserved.`);
+    for (const [index, beat] of doc.beats.entries()) if (isBeatTimingFixed(doc, beat, fixedTiming) && (beat.voiceoverDurationSec ?? 0) + 0.1 > beat.durationSec) warnings.push(`Voiceover exceeds fixed beat ${index + 1} duration; explicit timing was preserved.`);
     durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc, fixedTiming));
     totalFrames = Math.max(1, Math.round(durationSec * fps));
 
@@ -5334,6 +5322,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
       }
       return await exportViaMediaRecorderFallback({
         doc,
+        format: requestedFormat,
         slug,
         width,
         height,
@@ -5361,8 +5350,8 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
     return {
       ok: false,
       blob: null,
-      filename: `${slug}.mp4`,
-      mimeType: 'video/mp4',
+      filename: `${slug}.${requestedFormat === 'webm' ? 'webm' : 'mp4'}`,
+      mimeType: requestedFormat === 'webm' ? 'video/webm' : 'video/mp4',
       width,
       height,
       fps,
@@ -5383,8 +5372,16 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
   }
 }
 
+/** Explicit WebM never silently becomes MP4; MP4 may fall back to WebM on older browsers. */
+export function selectMediaRecorderMime(format: 'mp4' | 'webm', isSupported: (mime: string) => boolean): string | undefined {
+  const webm = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm'];
+  const candidates = format === 'webm' ? webm : ['video/mp4;codecs=avc1', 'video/mp4', ...webm];
+  return candidates.find((mime) => { try { return isSupported(mime); } catch { return false; } });
+}
+
 async function exportViaMediaRecorderFallback(params: {
   doc: MotionDoc;
+  format: 'mp4' | 'webm';
   slug: string;
   width: number;
   height: number;
@@ -5404,6 +5401,7 @@ async function exportViaMediaRecorderFallback(params: {
 }): Promise<VideoExportOutcome> {
   const {
     doc,
+    format,
     slug,
     width,
     height,
@@ -5441,21 +5439,8 @@ async function exportViaMediaRecorderFallback(params: {
   }
   const scratchCtx = scratchCanvas ? scratchCanvas.getContext('2d') : null;
 
-  const mimeCandidates = [
-    'video/mp4;codecs=avc1',
-    'video/mp4',
-    'video/webm;codecs=vp9,opus',
-    'video/webm;codecs=vp8,opus',
-    'video/webm',
-  ];
-  const chosenMime =
-    mimeCandidates.find((m) => {
-      try {
-        return MediaRecorder.isTypeSupported(m);
-      } catch {
-        return false;
-      }
-    }) || 'video/webm';
+  const chosenMime = selectMediaRecorderMime(format, (mime) => MediaRecorder.isTypeSupported(mime)) ?? (format === 'mp4' ? 'video/webm' : undefined);
+  if (!chosenMime) throw new Error('WebM recording is unavailable in this browser. Use MP4 or PNG Sequence + WAV (.zip) export.');
 
   const isMp4Container = chosenMime.startsWith('video/mp4');
   const ext = isMp4Container ? 'mp4' : 'webm';

@@ -134,9 +134,6 @@ export function enforceSkillPlanContract(beats: ImplementationPlanBeat[], skill:
       out[i] = { ...out[i], plateId: next?.id ?? 'split' };
     }
   }
-  if (skill.id.includes('monograph') && out.length >= 2 && !out.some((beat, index) => index > 0 && beat.morphAnchors?.includes('meridian-rule') && out[index - 1].morphAnchors?.includes('meridian-rule'))) {
-    for (let index = 0; index < Math.min(2, out.length); index++) out[index] = { ...out[index], morphAnchors: [...new Set([...(out[index].morphAnchors ?? []), 'meridian-rule'])] };
-  }
   return out;
 }
 

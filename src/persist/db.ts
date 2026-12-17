@@ -16,6 +16,7 @@ import {
   type AIFlightEntry,
 } from '../types/motionDoc';
 import { redactSecrets } from './redactSecrets';
+import { migrateLegacyVectorMacros } from '../export/legacyVectorMacros';
 
 const DB_NAME = 'm2m-studio-db';
 const DB_VERSION = 1;
@@ -57,7 +58,8 @@ export interface RecoverOptions {
 }
 
 export function recoverProjectRecord(raw: unknown, opts?: RecoverOptions): ProjectRecord | null {
-  const strict = projectRecordSchema.safeParse(raw);
+  const migrated = migrateLegacyVectorMacros(raw);
+  const strict = projectRecordSchema.safeParse(migrated);
   if (strict.success) {
     return migrateLoadedProjectRecord({
       ...strict.data,
@@ -65,8 +67,8 @@ export function recoverProjectRecord(raw: unknown, opts?: RecoverOptions): Proje
     });
   }
 
-  if (!raw || typeof raw !== 'object') return null;
-  const candidate = raw as Record<string, unknown>;
+  if (!migrated || typeof migrated !== 'object') return null;
+  const candidate = migrated as Record<string, unknown>;
   const id = typeof candidate.id === 'string' && candidate.id.length > 0 ? candidate.id : `proj_${Date.now()}`;
   const docResult = motionDocSchema.safeParse(candidate.doc);
   if (!docResult.success) return null;

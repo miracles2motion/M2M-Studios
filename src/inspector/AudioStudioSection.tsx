@@ -52,12 +52,12 @@ import {
 import {
   STUDIO_VOICE_CATALOG,
   STUDIO_VOICE_GROUPS,
-  computeVoiceClipSignature,
   recommendStudioVoiceForDoc,
   resolveStudioVoiceProfile,
 } from '../audio/voiceCatalog';
 import { countCleanWords } from '../ops/lintMotionDoc';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
+import { mergeAutoVoiceoverClips, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
 import { useStudioStore } from '../store/studioStore';
 import {
   type LayerSoundCue,
@@ -397,6 +397,7 @@ export const AudioStudioSection: React.FC = () => {
 
   const syncMissingOrStaleNeuralVoicesInBackground = async () => {
     const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+    const projectId = useStudioStore.getState().activeProject?.id;
     const latestDoc = useStudioStore.getState().activeProject?.doc ?? doc;
     if (
       isJsdom ||
@@ -407,44 +408,25 @@ export const AudioStudioSection: React.FC = () => {
       return;
     }
 
-    const needsSynthesis = latestDoc.beats.some((b) => {
-      const line = sanitizeNarrationLine(b.voiceoverLine);
-      if (!line) return false;
-      if (!b.voiceoverAudioDataUrl) return true;
-      if (!b.voiceoverClipSig) return false; // user mic/file recording
-      const expected = computeVoiceClipSignature({
-        voice: b.beatVoice || latestDoc.audio.ttsVoice || 'onyx',
-        rate: latestDoc.audio.voiceRate ?? 1.0,
-        pitch: latestDoc.audio.voicePitch ?? 0,
-        style: latestDoc.audio.voiceStyle ?? 'natural',
-        text: line,
-      });
-      return b.voiceoverClipSig !== expected;
-    });
-
-    if (!needsSynthesis) return;
+    if (!remainingVoiceoverBeatIds(latestDoc).length) return;
 
     setIsGeneratingAllTts(true);
     const batch = await requestAllBeatsTtsVoiceover({
       doc: latestDoc,
       byok,
-      autoSyncTiming: latestDoc.audio.voiceAutoSyncEnabled !== false,
+      autoSyncTiming: latestDoc.audio.voiceAutoSyncEnabled !== false && !latestDoc.constraints,
       allowBrowserFallback: false,
       onProgress: (done, total) => setTtsBatchProgress(`${done}/${total}`),
     });
     setIsGeneratingAllTts(false);
     setTtsBatchProgress(null);
 
-    const stillEnabled = useStudioStore.getState().activeProject?.doc.audio.voiceoverEnabled;
-    if (stillEnabled && batch.synthesizedCount > 0) {
-      mutateDoc(
-        'auto_prepare_neural_vo',
-        `Synthesized ${batch.synthesizedCount} Studio Neural voice clip(s) & synced beat breathing`,
-        () => batch.doc
-      );
-      setStatusMessage(
-        `Voiceover ready · ${batch.synthesizedCount} Studio Neural clip(s) synced with natural breathing pauses & export-ready 48kHz audio.`
-      );
+    const currentProject = useStudioStore.getState().activeProject;
+    const current = currentProject?.doc;
+    if (currentProject?.id === projectId && current?.audio.voiceoverEnabled && batch.synthesizedCount > 0) {
+      const merged = mergeAutoVoiceoverClips(current, batch.doc);
+      if (merged.appliedCount) mutateDoc('auto_prepare_neural_vo', `Synthesized ${merged.appliedCount} Studio Neural voice clip(s) & synced beat breathing`, (d) => mergeAutoVoiceoverClips(d, batch.doc).doc, 'system');
+      setStatusMessage(merged.overflowedIndices.length ? `Voiceover exceeded fixed timing on Beat(s) ${merged.overflowedIndices.join(', ')}; those clips were not applied.` : merged.appliedCount ? `Voiceover ready · ${merged.appliedCount} Studio Neural clip(s) synced with natural breathing pauses & export-ready 48kHz audio.` : 'Voiceover clips were not applied; the script or owner timing changed.');
     }
   };
 
@@ -566,6 +548,7 @@ export const AudioStudioSection: React.FC = () => {
 
   const handleGenerateBeatTts = async () => {
     if (!activeBeat) return;
+    const projectId = useStudioStore.getState().activeProject?.id;
     setIsGeneratingTts(true);
     const chosenVoice = activeBeat.beatVoice || doc.audio.ttsVoice || 'onyx';
     const profile = resolveStudioVoiceProfile(chosenVoice);
@@ -583,46 +566,17 @@ export const AudioStudioSection: React.FC = () => {
     setIsGeneratingTts(false);
 
     if (result.ok) {
-      mutateDoc(
-        'generate_byok_tts',
-        `Synthesized ${profile.name} voiceover for Beat ${activeBeatIdx + 1}`,
-        (d) => ({
-          ...d,
-          audio: { ...d.audio, voiceoverEnabled: true },
-          beats: d.beats.map((b, idx) => {
-            if (idx !== activeBeatIdx) return b;
-            const preservedVisual =
-              typeof b.visualDurationSec === 'number' ? b.visualDurationSec : b.durationSec;
-            const updatedBeat = {
-              ...b,
-              visualDurationSec: preservedVisual,
-              voiceoverAudioDataUrl: result.dataUrl,
-              voiceoverDurationSec: result.durationSec,
-              voiceoverClipSig: result.clipSig,
-            };
-            if (b.locked || d.audio.voiceAutoSyncEnabled === false) return updatedBeat;
-            const minRequired = estimateVoiceoverDurationSec(updatedBeat, {
-              isFinalBeat: idx === d.beats.length - 1,
-              isFinalCta: idx === d.beats.length - 1 && b.role === 'cta',
-              voiceRate: d.audio.voiceRate ?? 1.0,
-              beatIndex: idx,
-              totalBeats: d.beats.length,
-              breathPause: d.audio.voiceBreathPause ?? 0.45,
-            });
-            return {
-              ...updatedBeat,
-              durationSec: b.visualDurationLocked ? Math.max(b.visualDurationSec ?? b.durationSec, minRequired) : minRequired,
-            };
-          }),
-        })
-      );
+      const currentProject = useStudioStore.getState().activeProject;
+      const latest = currentProject?.doc;
+      if (currentProject?.id !== projectId) return;
+      if (!latest || doc.audio.voiceoverEnabled && !latest.audio.voiceoverEnabled) { setStatusMessage('Voiceover was turned off; no clip was applied.'); return; }
+      const generated = { ...latest, beats: latest.beats.map((beat) => beat.id === activeBeat.id ? { ...beat, voiceoverLine: activeBeat.voiceoverLine, voiceoverAudioDataUrl: result.dataUrl, voiceoverDurationSec: result.durationSec, voiceoverClipSig: result.clipSig } : beat) };
+      const merged = mergeAutoVoiceoverClips(latest, generated);
+      if (!merged.appliedCount) { setStatusMessage(merged.overflowedIndices.length ? `Voiceover exceeded fixed timing on Beat ${activeBeatIdx + 1}; the clip was not applied.` : 'Voiceover was not applied; the script changed or an owner recording is already attached.'); return; }
+      mutateDoc('generate_byok_tts', `Synthesized ${profile.name} voiceover for Beat ${activeBeatIdx + 1}`, (d) => ({ ...mergeAutoVoiceoverClips(d, generated).doc, audio: { ...d.audio, voiceoverEnabled: true } }));
       setPlayingClipKey(`beat_vo_${activeBeat.id}`);
-      void playDataUrlPreview(result.dataUrl, doc.audio.voiceoverVolume ?? 0.95, () =>
-        setPlayingClipKey(null)
-      );
-      setStatusMessage(
-        `Synthesized Beat ${activeBeatIdx + 1} with ${profile.label} (${result.durationSec}s · ${result.engineUsed}).`
-      );
+      void playDataUrlPreview(result.dataUrl, latest.audio.voiceoverVolume ?? 0.95, () => setPlayingClipKey(null));
+      setStatusMessage(`Synthesized Beat ${activeBeatIdx + 1} with ${profile.label} (${result.durationSec}s · ${result.engineUsed}).`);
     } else {
       if (result.usedBrowserPreview) {
         mutateDoc(
@@ -636,6 +590,7 @@ export const AudioStudioSection: React.FC = () => {
   };
 
   const handleGenerateAllBeatsTts = async () => {
+    const projectId = useStudioStore.getState().activeProject?.id;
     setIsGeneratingAllTts(true);
     const profile = resolveStudioVoiceProfile(doc.audio.ttsVoice || 'onyx');
     setTtsBatchProgress(`0/${scriptedBeatCount}`);
@@ -644,7 +599,7 @@ export const AudioStudioSection: React.FC = () => {
     const batch = await requestAllBeatsTtsVoiceover({
       doc,
       byok,
-      autoSyncTiming: doc.audio.voiceAutoSyncEnabled !== false,
+      autoSyncTiming: doc.audio.voiceAutoSyncEnabled !== false && !doc.constraints,
       forceRegenerate: true,
       onProgress: (done, total) => setTtsBatchProgress(`${done}/${total}`),
     });
@@ -652,17 +607,13 @@ export const AudioStudioSection: React.FC = () => {
     setIsGeneratingAllTts(false);
     setTtsBatchProgress(null);
 
-    mutateDoc(
-      'generate_all_beats_tts',
-      `Synthesized ${batch.synthesizedCount} beat voiceover(s) with ${profile.name} & auto-synced timing`,
-      () => batch.doc
-    );
-
-    setStatusMessage(
-      batch.synthesizedCount > 0
-        ? `Synthesized ${batch.synthesizedCount}/${scriptedBeatCount} beat(s) with ${profile.label} & locked natural breathing pauses + final hold.`
-        : `Enabled ${profile.label} live narration & auto-synced ${scriptedBeatCount} beat(s).`
-    );
+    const currentProject = useStudioStore.getState().activeProject;
+    const latest = currentProject?.doc;
+    if (currentProject?.id !== projectId) return;
+    if (!latest || doc.audio.voiceoverEnabled && !latest.audio.voiceoverEnabled) { setStatusMessage('Voiceover was turned off; no clips were applied.'); return; }
+    const merged = mergeAutoVoiceoverClips(latest, batch.doc);
+    if (merged.appliedCount) mutateDoc('generate_all_beats_tts', `Synthesized ${merged.appliedCount} beat voiceover(s) with ${profile.name} & auto-synced timing`, (d) => ({ ...mergeAutoVoiceoverClips(d, batch.doc).doc, audio: { ...d.audio, voiceoverEnabled: true } }));
+    setStatusMessage(merged.overflowedIndices.length ? `Voiceover exceeded fixed timing on Beat(s) ${merged.overflowedIndices.join(', ')}; ${merged.appliedCount} fitting clip(s) applied.` : merged.appliedCount ? `Synthesized ${merged.appliedCount}/${scriptedBeatCount} beat(s) with ${profile.label} & matched unlocked timing.` : 'No new voiceover clips were applied; owner recordings or changed scripts were preserved.');
   };
 
   const handleAutoSyncVoiceTiming = async () => {
@@ -674,6 +625,7 @@ export const AudioStudioSection: React.FC = () => {
     );
 
     const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+    const projectId = useStudioStore.getState().activeProject?.id;
     const latestDoc = useStudioStore.getState().activeProject?.doc ?? doc;
     const missingClips = latestDoc.beats.some(
       (b) => Boolean(sanitizeNarrationLine(b.voiceoverLine)) && !b.voiceoverAudioDataUrl
@@ -692,20 +644,18 @@ export const AudioStudioSection: React.FC = () => {
       const batch = await requestAllBeatsTtsVoiceover({
         doc: latestDoc,
         byok,
-        autoSyncTiming: true,
+        autoSyncTiming: latestDoc.audio.voiceAutoSyncEnabled !== false && !latestDoc.constraints,
         onProgress: (done, total) => setTtsBatchProgress(`${done}/${total}`),
       });
       setIsGeneratingAllTts(false);
       setTtsBatchProgress(null);
       if (batch.synthesizedCount > 0) {
-        mutateDoc(
-          'auto_sync_vo_exact_clips',
-          `Locked exact neural voiceover durations across ${batch.synthesizedCount} beat(s)`,
-          () => batch.doc
-        );
-        setStatusMessage(
-          `Synced & locked ${batch.synthesizedCount} neural voice clip(s) — final beat holds cleanly after last word (0.0ms cutoff).`
-        );
+        const currentProject = useStudioStore.getState().activeProject;
+        const current = currentProject?.doc;
+        if (currentProject?.id !== projectId || !current?.audio.voiceoverEnabled) return;
+        const merged = mergeAutoVoiceoverClips(current, batch.doc);
+        if (merged.appliedCount) mutateDoc('auto_sync_vo_exact_clips', `Matched measured neural voiceover durations across ${merged.appliedCount} beat(s)`, (d) => mergeAutoVoiceoverClips(d, batch.doc).doc, 'system');
+        setStatusMessage(merged.overflowedIndices.length ? `Voiceover exceeded fixed timing on Beat(s) ${merged.overflowedIndices.join(', ')}; ${merged.appliedCount} fitting clip(s) applied.` : `Synced ${merged.appliedCount} neural voice clip(s); explicit timing was preserved.`);
         return;
       }
     }

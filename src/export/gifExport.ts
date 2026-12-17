@@ -153,7 +153,7 @@ function slugify(title: string): string {
  */
 export async function exportAnimatedGif(options: GifExportOptions): Promise<VideoExportOutcome> {
   const startedAt = Date.now();
-  const doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc)).doc;
+  const doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc, { preserveLocks: true })).doc;
   const tier = options.resolutionTier ?? doc.format.resolutionTier;
   const profileDims = resolvePixelDimensions(doc.format.aspectRatio, tier);
   const { width, height } = clampGifDimensions(profileDims.width, profileDims.height, options.maxEdgePx);

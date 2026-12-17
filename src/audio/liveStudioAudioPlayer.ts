@@ -936,6 +936,7 @@ export async function requestAllBeatsTtsVoiceover(opts: {
   allowBrowserFallback?: boolean;
   onProgress?: (completed: number, total: number, beatIndex: number) => void;
   beatIds?: readonly string[];
+  fixedBeatIds?: ReadonlySet<string> | readonly string[];
 }): Promise<{
   doc: MotionDoc;
   synthesizedCount: number;
@@ -951,6 +952,7 @@ export async function requestAllBeatsTtsVoiceover(opts: {
     allowBrowserFallback = true,
     onProgress,
     beatIds,
+    fixedBeatIds,
   } = opts;
   // Speech boundary: even a legacy/imported doc that still stores production
   // notes in narration fields must never send those words to a TTS engine.
@@ -1041,8 +1043,9 @@ export async function requestAllBeatsTtsVoiceover(opts: {
     beats: nextBeats,
   };
 
-  if (autoSyncTiming && doc.audio.voiceAutoSyncEnabled !== false) {
-    updatedDoc = computeVoiceoverAutoSyncDoc(updatedDoc);
+  if (autoSyncTiming && doc.audio.voiceAutoSyncEnabled !== false && !doc.constraints) {
+    const fixed = fixedBeatIds && (Array.isArray(fixedBeatIds) ? new Set(fixedBeatIds) : fixedBeatIds as ReadonlySet<string>);
+    updatedDoc = computeVoiceoverAutoSyncDoc(updatedDoc, fixed);
   }
 
   return {

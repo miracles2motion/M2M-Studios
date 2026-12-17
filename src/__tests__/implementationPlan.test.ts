@@ -250,7 +250,9 @@ describe('Architecture v2 — Skill Plan contract', () => {
     expect(plan.some((beat) => beat.heroMedium === 'widget')).toBe(true);
     expect(new Set(plan.map((beat) => beat.colorMode))).toEqual(new Set(['dark', 'light', 'accent']));
     expect(plan[0].plateId).toBe(skill.plates?.[0]?.id); expect(plan.slice(1).every((beat) => beat.plateId === undefined)).toBe(true);
-    expect(plan[0].morphAnchors).toContain('meridian-rule'); expect(plan[1].morphAnchors).toContain('meridian-rule');
+    expect(plan[0].morphAnchors).toBeUndefined(); expect(plan[1].morphAnchors).toBeUndefined();
+    const authored = input(); authored[0] = { ...authored[0], morphAnchors: ['shared-rule'] }; authored[1] = { ...authored[1], morphAnchors: ['shared-rule'] };
+    expect(enforceSkillPlanContract(authored, skill).slice(0, 2).map((beat) => beat.morphAnchors)).toEqual([['shared-rule'], ['shared-rule']]);
     const conceptual = enforceSkillPlanContract(input(), skill, 'What’s an API? Explain the request and response with data and software.');
     expect(conceptual.every((beat) => !beat.componentRefs?.length && !beat.heroMedium?.startsWith('3d-') && beat.heroMedium !== 'metric' && beat.heroMedium !== 'widget')).toBe(true);
   });

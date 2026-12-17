@@ -41,7 +41,7 @@ import {
   stopPreviewAudioUrl,
   useLiveStudioAudioSync,
 } from '../audio/liveStudioAudioPlayer';
-import { mergeAutoVoiceoverClips, plannedTimingBeatIds, remainingVoiceoverBeatIds, voiceoverClipSignature, voiceoverNeedsSynthesis } from '../audio/voiceoverState';
+import { mergeAutoVoiceoverClips, plannedTimingBeatIds, remainingVoiceoverBeatIds, syncMeasuredVoiceoverTiming, voiceoverClipSignature, voiceoverNeedsSynthesis } from '../audio/voiceoverState';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { HEIGHT_SCALE_RANGE, SHAPE_NATIVE_MU } from '../types/layerBoxModel';
 import { pickReadableInk } from '../marketplace/wcagContrast';
@@ -2142,7 +2142,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, motionPreview, stepPlayback]);
 
-  const doc = agentPreviewDoc ?? activeProject?.doc;
+  const sourceDoc = agentPreviewDoc ?? activeProject?.doc;
+  const doc = useMemo(() => sourceDoc ? syncMeasuredVoiceoverTiming(sourceDoc) : undefined, [sourceDoc]);
   const dims = useMemo(
     () => (doc ? resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier) : { width: 1080, height: 1920 }),
     [doc]
@@ -2204,7 +2205,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     if (!latest || !latest.audio.voiceoverEnabled) return;
 
     const remaining = remainingVoiceoverBeatIds(latest);
-    if (!remaining.length) { voRetryRef.current = { key: '', attempts: 0 }; return; }
+    if (!remaining.length) {
+      voRetryRef.current = { key: '', attempts: 0 };
+      const timed = syncMeasuredVoiceoverTiming(latest);
+      if (timed !== latest) useStudioStore.getState().mutateDoc('stage_sync_measured_vo_timing', 'Matched measured voiceover timing to unlocked beats', () => timed, 'system');
+      return;
+    }
     const remainingKey = JSON.stringify([activeProject?.id, voiceProviderId, voiceModel, latest.audio.ttsEngine, latest.audio.ttsVoice, latest.audio.voiceRate, latest.audio.voicePitch, latest.audio.voiceStyle, remaining.map((id) => { const beat = latest.beats.find((item) => item.id === id)!; return [id, voiceoverClipSignature(latest, beat)]; })]);
     if (voRetryRef.current.key !== remainingKey) voRetryRef.current = { key: remainingKey, attempts: 0 };
     if (voAutoSynthBusyRef.current) { voQueuedRef.current = true; return; }
@@ -2228,18 +2234,19 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
         const batch = await requestAllBeatsTtsVoiceover({
           doc: curDoc,
           byok: curByok,
-          autoSyncTiming: !fixed.size && curDoc.audio.voiceAutoSyncEnabled !== false,
+          autoSyncTiming: curDoc.audio.voiceAutoSyncEnabled !== false && !curDoc.constraints,
+          fixedBeatIds: fixed,
           allowBrowserFallback: false,
           beatIds: targets,
         });
         const postDoc = useStudioStore.getState().activeProject?.doc;
         if (projectId === useStudioStore.getState().activeProject?.id && voGenerationRef.current === generation && postDoc?.audio.voiceoverEnabled) {
           if (batch.synthesizedCount > 0) {
-            const merged = mergeAutoVoiceoverClips(postDoc, batch.doc, fixed);
+            const merged = mergeAutoVoiceoverClips(postDoc, batch.doc);
             if (merged.overflowedIndices.length) {
               useStudioStore.getState().appendRailMessage('system', `Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; kept other fitting clips.`);
             }
-            if (merged.appliedCount > 0) useStudioStore.getState().mutateDoc('stage_auto_neural_vo', `Auto-synthesized ${merged.appliedCount} Studio Neural voiceover clip(s)`, () => merged.doc);
+            if (merged.appliedCount > 0) useStudioStore.getState().mutateDoc('stage_auto_neural_vo', `Auto-synthesized ${merged.appliedCount} Studio Neural voiceover clip(s)`, () => merged.doc, 'system');
           }
           if (remainingVoiceoverBeatIds(useStudioStore.getState().activeProject?.doc).some((id) => targets.includes(id))) voQueuedRef.current = true;
         }

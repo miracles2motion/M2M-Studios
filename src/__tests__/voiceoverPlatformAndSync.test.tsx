@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 // @ts-expect-error — plain ESM module shared with serverless proxy
 import { generateSecMsGecV2, STUDIO_VOICE_SERVER_MAP } from '../../api/ai/edgeNeuralTts.js';
 import { runKeylessCoDirectorTurn } from '../ai/coDirectorBrain';
@@ -10,6 +10,8 @@ import {
   estimateVoiceoverDurationSec,
 } from '../audio/eventsBus';
 import { renderMasterMixBuffer } from '../audio/musicAndMixEngine';
+import * as liveAudio from '../audio/liveStudioAudioPlayer';
+import { voiceoverClipSignature } from '../audio/voiceoverState';
 import {
   STUDIO_VOICE_CATALOG,
   formatEdgeSsmlProsody,
@@ -214,6 +216,28 @@ describe('Multi-Voice AI TTS Platform, Co-Director Voice Casting, ON/OFF Switch 
     expect(afterOn.audio.ttsVoice).toBe('ezinne');
     expect(afterOn.audio.voiceRate).toBe(0.85);
     expect(afterOn.audio.voicePitch).toBe(-2);
+  });
+
+  it('does not apply a single-beat AI clip if the owner edits the narration while it is generating', async () => {
+    const proj = createStarterProjectRecord('saas-launch-16x9');
+    const beat = { ...proj.doc.beats[0], voiceoverLine: 'The original narration.', voiceoverAudioDataUrl: undefined, voiceoverDurationSec: undefined, voiceoverClipSig: undefined };
+    const doc = { ...proj.doc, audio: { ...proj.doc.audio, voiceoverEnabled: true, ttsEngine: 'studioNeural' as const }, beats: [beat] };
+    useStudioStore.setState({ activeProject: { ...proj, doc }, selectedBeatId: beat.id });
+    let finish!: (result: liveAudio.TtsSynthesisResult) => void;
+    const pending = new Promise<liveAudio.TtsSynthesisResult>((resolve) => { finish = resolve; });
+    const synth = vi.spyOn(liveAudio, 'requestBeatTtsVoiceover').mockReturnValue(pending);
+    const play = vi.spyOn(liveAudio, 'playDataUrlPreview').mockResolvedValue(false);
+    const ui = render(<AudioStudioSection />);
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'AI Voice (Beat 1)' }));
+      expect(synth).toHaveBeenCalledWith(expect.objectContaining({ text: 'The original narration.' }));
+      fireEvent.change(screen.getByPlaceholderText('Spoken narration for this beat (ducks music -8 dB automatically)...'), { target: { value: 'The owner changed this narration.' } });
+      await act(async () => { finish({ ok: true, dataUrl: 'data:audio/wav;base64,stale', durationSec: 3, clipSig: voiceoverClipSignature(doc, beat), engineUsed: 'studio-neural', voiceLabel: 'Onyx' }); await pending; });
+      await waitFor(() => expect(screen.getByText(/script changed or an owner recording/i)).toBeTruthy());
+      expect(useStudioStore.getState().activeProject?.doc.beats[0]).toMatchObject({ voiceoverLine: 'The owner changed this narration.' });
+      expect(useStudioStore.getState().activeProject?.doc.beats[0].voiceoverAudioDataUrl).toBeUndefined();
+      expect(play).not.toHaveBeenCalled();
+    } finally { ui.unmount(); synth.mockRestore(); play.mockRestore(); }
   });
 
   it('4. prevents final-beat voiceover cutoff across Auto-Sync, non-CTA endings, slow rates, numbers & master mix', () => {

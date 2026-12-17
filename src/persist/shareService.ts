@@ -1,4 +1,5 @@
 import { motionDocSchema, normalizeMotionDoc, type MotionDoc } from '../types/motionDoc';
+import { migrateLegacyVectorMacros } from '../export/legacyVectorMacros';
 
 const SHARE_API_STORAGE_KEY = 'm2m_share_api_url';
 
@@ -64,11 +65,11 @@ export async function decodeCompressedShareToken(token: string): Promise<MotionD
       const compressed = base64UrlToBytes(token.slice(2));
       const stream = new Blob([compressed as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
       const json = await new Response(stream).text();
-      return normalizeMotionDoc(motionDocSchema.parse(JSON.parse(json)));
+      return normalizeMotionDoc(motionDocSchema.parse(migrateLegacyVectorMacros(JSON.parse(json))));
     }
     const raw = token.startsWith('b:') ? token.slice(2) : token;
     const json = new TextDecoder().decode(base64UrlToBytes(raw));
-    return normalizeMotionDoc(motionDocSchema.parse(JSON.parse(json)));
+    return normalizeMotionDoc(motionDocSchema.parse(migrateLegacyVectorMacros(JSON.parse(json))));
   } catch {
     return null;
   }
@@ -187,7 +188,7 @@ export async function fetchSharedDocByShortId(shortId: string): Promise<MotionDo
     const res = await fetch(`${api}/share/${encodeURIComponent(shortId)}`);
     if (!res.ok) return null;
     const raw = await res.json();
-    return normalizeMotionDoc(motionDocSchema.parse(raw));
+    return normalizeMotionDoc(motionDocSchema.parse(migrateLegacyVectorMacros(raw)));
   } catch {
     return null;
   }

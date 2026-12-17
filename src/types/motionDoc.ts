@@ -1,5 +1,6 @@
 import { z } from 'zod/v3';
 import { isSafeVectorColor, vectorPathError, geometryPathError } from '../vector/pathValidation';
+import { VECTOR_MACROS } from '../vector/proceduralMacros';
 import { estimateLayoutHeightPct, layoutItemsInBox, resolveLayoutPadding, type LayoutOptions } from './layoutContainers';
 import type { TextBoxTypography } from './layerBoxModel';
 import { expandComponentInstances } from './componentInstances';
@@ -826,7 +827,7 @@ export const motionKeyframeSchema = z.object({
   id: z.string().min(1).max(120),
   timeSec: z.number().min(0).max(30),
   channel: motionChannelSchema,
-  value: z.number().min(-10000).max(10000),
+  value: z.number().min(-10000).max(1000000),
   easing: motionEasingSchema.default('easeInOut'),
   bezier: easingBezierSchema.optional(),
   spring: springSpecSchema.optional(),
@@ -1436,7 +1437,8 @@ export const stageLayerSchema = z.object({
   vectorViewBox: z.string().max(80).refine((value) => { const n = value.trim().split(/[\s,]+/).map(Number); return n.length === 4 && n.every((v) => Number.isFinite(v) && Math.abs(v) <= 1e6) && n[2] > 0 && n[3] > 0; }, 'Use minX minY width height with positive dimensions.').default('0 0 100 100'),
   vectorFill: vectorPaintSchema.default({}),
   vectorStroke: vectorPaintSchema.default({ kind: 'none' }),
-  vectorStrokeWidth: z.number().min(0).max(24).default(2),
+  vectorStrokeWidth: z.number().min(0).max(1000000).default(2),
+  vectorNonScalingStroke: z.boolean().optional(),
   vectorStrokeLinecap: z.enum(['butt', 'round', 'square']).default('round'),
   vectorStrokeLinejoin: z.enum(['miter', 'round', 'bevel']).default('round'),
   vectorMiterLimit: z.number().min(1).max(100).default(10),
@@ -1736,7 +1738,7 @@ export const stageLayerSchema = z.object({
   componentSlots: z.record(z.string(), z.string()).optional(),
   slotValues: z.record(z.string(), z.string()).optional(),
   overrides: z.record(z.string(), z.unknown()).optional(),
-  vectorMacro: z.enum(['exactRoundedCard', 'radialTicks', 'precisionGear', 'nodeConnectorArc', 'deviceFrame']).optional(),
+  vectorMacro: z.enum(VECTOR_MACROS).optional(),
   vectorMacroParams: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
   slots: z.record(z.string(), z.string()).optional(),
 
@@ -2639,7 +2641,7 @@ function promoteMisclassifiedShapeVectors<T extends StageLayer>(layer: T): T {
 // imported/template/agent-compiled doc passes through, so clearing locks
 // here guarantees externally-authored content opens fully editable.
 // Explicit in-editor padlock toggles mutate afterwards and still work.
-/** Returns a copy with every lock cleared: layer/beat/camera locks and doc.locks. Pure; idempotent. */
+/** Clears editable layer/beat/camera/doc locks; explicit visual timing locks survive. Pure; idempotent. */
 export function strippedLocksDoc(doc: MotionDoc): MotionDoc {
   return {
     ...doc,

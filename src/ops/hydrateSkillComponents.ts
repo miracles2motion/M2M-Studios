@@ -331,13 +331,16 @@ export function hydrateDocSkillComponents(
 }
 
 
-/** Remove beat-level folio/chrome when equivalent global chrome already owns the same role. */
+/** Remove beat-level chrome only when an equivalent global layer owns the same semantic role. */
 export function pruneDuplicateSkillChrome(doc: MotionDoc): MotionDoc {
-  const globals = doc.globalLayers ?? [];
-  const hasBrand = globals.some((layer) => globalChromeRole(layer) === 'brand');
-  const hasCounter = globals.some((layer) => globalChromeRole(layer) === 'counter');
-  if (!hasBrand || !hasCounter) return doc;
-  const isChrome = (layer: StageLayer) => /folio|chrome/i.test(`${layer.componentRef ?? ''} ${layer.componentId ?? ''} ${layer.groupId ?? ''}`) && !layer.locked;
+  const globals = new Set((doc.globalLayers ?? []).map(globalChromeRole).filter((role): role is 'brand' | 'counter' => Boolean(role)));
+  if (!globals.size) return doc;
+  const isChrome = (layer: StageLayer) => {
+    if (layer.locked) return false;
+    const semantic = layer.kind === 'text' || layer.kind === 'metric' ? layer : layer.componentRef || layer.componentId || layer.groupId ? { kind: 'text', componentRef: layer.componentRef, componentId: layer.componentId, groupId: layer.groupId } : undefined;
+    const role = semantic ? globalChromeRole(semantic) : undefined;
+    return Boolean(role && globals.has(role));
+  };
   let changed = false;
   const beats = doc.beats.map((beat) => { const layers = beat.layers.filter((layer) => !isChrome(layer)); if (layers.length !== beat.layers.length) changed = true; return layers.length === beat.layers.length ? beat : { ...beat, layers }; });
   return changed ? { ...doc, beats } : doc;

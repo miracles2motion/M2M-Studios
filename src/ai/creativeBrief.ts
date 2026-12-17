@@ -13,7 +13,7 @@ import { lintCopy } from './copyLint';
  */
 
 function skillIllustration(skill: TasteSkillSpec): string {
-  return skill.dimensionProfile === '2d+3d' ? skill.id.includes('monograph') ? 'hybrid-2d-3d-monograph' : 'hybrid-2d-3d' : skill.dimensionProfile === '3d' ? '3d-procedural' : '2d-editorial';
+  return skill.dimensionProfile === '2d+3d' ? 'hybrid-2d-3d' : skill.dimensionProfile === '3d' ? '3d-procedural' : '2d-editorial';
 }
 
 const DEFAULT_BAN_LIST = ['buckle up', "let's dive in", 'game-changer', "in today's fast-paced world", 'unlock the power', 'revolutionize', 'stay tuned', 'amazing new features'];

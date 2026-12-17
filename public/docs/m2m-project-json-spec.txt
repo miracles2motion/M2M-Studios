@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.12.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.12.05** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -109,7 +109,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 - `ttsVoice`: `onyx` `nova` `alloy` `sage` `echo` `coral` `ash` `fable` `shimmer` `aria` `brian` `emma` `ryan` `sonia` `william` `ezinne`
 - `ttsEngine`: `auto` · `studioNeural` · `browserSystem` · `byokCloud`
 - `voiceStyle`: `natural` · `cinematic` · `energetic` · `calm` · `documentary`
-- `voiceRate` 0.65–1.45, `voicePitch` −6…6, `voiceBreathPause` 0.4–1.8 (pause between narrated beats), `voiceAutoSyncEnabled` bool (when true, beat timing may be adjusted to fit narration; false preserves the authored beat durations as hard playback/export caps).
+- `voiceRate` 0.65–1.45, `voicePitch` −6…6, `voiceBreathPause` 0.4–1.8 (pause between narrated beats), `voiceAutoSyncEnabled` bool (default true: measured speech is authoritative for unlocked beats; false preserves authored beat durations as hard playback/export caps).
 - With auto-sync off, decoded voice clips are clipped at their beat boundary and browser speech is stopped at the boundary; an overlong line may be cut short. Fit each line to its authored beat or enable auto-sync when a complete line matters more than exact runtime.
 - Music direction: `musicVolume` 0–1, `musicFadeInSec`/`musicFadeOutSec` 0–8, `musicFadeCurve`: `sCurve` `linear` `cinematicSwell`, `beatTransitionStyle`: `none` `subtleDip` `riserSwell`, `transitionSfxEnabled`/`autoLayerSfxEnabled`/`elementSfxEnabled` bools, `sfxVolume` 0–1, `metronomeEnabled` bool.
 - Intent & human-finished fields: `musicSearchQuery` / `sfxSearchQuery` (≤120 chars — describe the track you want; the human picks it in Audio Studio), `openverseMusicUrl` + `openverseMusicTitle` (**only** when the human hands you the exact CC0 URL — never invent one), `customTransitionSfxUrl`/`customTransitionSfxTitle` (same rule). `customMusicDataUrl` is upload-only — never emit it.
@@ -128,14 +128,14 @@ Optional `variableModes: { activeMode: "light"|"dark", light?: { surface, card, 
 | `id` | string, required | Unique. |
 | `role` | enum | `hook` · `premise` · `mechanism` · `rule` · `consequence` · `cta` |
 | `displayName` | string | Editor-only label. Never rendered. |
-| `durationSec` | number 1–30 | Default 3.2. An approved Implementation Plan duration is authoritative and is preserved through Build, Judge revision, voice synthesis and export; for unplanned narration, ≈ words ÷ 2.5 is a starting point. |
+| `durationSec` | number 1–30 | Default 3.2. An approved Implementation Plan duration is a pre-voice estimate. With auto-sync on, no document constraints and no beat lock, synthesized speech sets duration to `ceil((voiceoverDurationSec + 0.55) × 10) / 10` (2.8–30s); a valid clip is never discarded because it exceeds the estimate. For unplanned narration, ≈ words ÷ 2.5 is a starting point. |
 | `layers` | array | See §3. Reading order = composition order. |
 | `layout` | enum | `autoReflow` · `solo` · `stack` · `split` · `warning` · `cta` (hint only; layers rule) |
 | `isHero` | boolean | Mark the hook/CTA hero beats. |
 | `transitionOut` | enum | §2.1 |
 | `voiceoverLine` | string ≤320 | **Spoken words only** (see design rules). Empty if music-only. |
-| `visualDurationSec` | number 0.8–30 | Optional: hold visuals this long even if narration is shorter. |
-| `visualDurationLocked` | boolean | Optional: a manual visual-duration lock; auto-sync may extend playback for narration but never shortens this visual hold. |
+| `visualDurationSec` | number 0.8–30 | Optional: visual baseline restored when voiceover is turned off; a measured clip can tighten an unlocked beat. |
+| `visualDurationLocked` | boolean | Optional: explicitly fixes the authored beat duration; auto-sync neither tightens nor extends it. |
 | `foregroundSplitZ` | number −240..240 | Optional beat override of the document 3D/2D stacking split. |
 | `voiceoverDeliveryNote` | string ≤120 | Optional delivery hint; not spoken. |
 | `beatVoice` | ttsVoice enum | Optional per-beat voice override. |
@@ -274,13 +274,13 @@ Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 `pie` `capsule` `diamond` `trapezoid` `parallelogram` `chevron` `cross`
 `cloud` `superellipse` `arrow`.
 Paint: `vectorFill` / `vectorStroke` = `{ kind: "none"|"solid"|"linearGradient"|"radialGradient", color, secondaryColor, angleDeg, opacity, stops: [{offset, color, opacity}] }` — colours are CSS colours (hex), never URLs.
-Geometry: `vectorViewBox` `"0 0 100 100"`, `vectorPathData` (for `path`, valid SVG path ≤24000 chars), `vectorCornerRadius` (schema accepts 0–50; rounded-rectangle path uses viewBox units and caps at 35, while `capsule` uses its fixed 35-unit radius), `vectorPoints` (star/polygon), `vectorInnerRadius`, `vectorArcStart/End`, `vectorTurns`, `vectorWaves`, `vectorAmplitude`, `vectorStrokeWidth`, `vectorDashArray`, `vectorTrimStart/End` + `vectorTrimAnimated` (draw-on; explicit dashes are retained when the trim reveals only part of a path), `vectorRepeaterCopies` (+ rotation/scale/opacity-end), `vectorRoughness`, `vectorSeed`.
+Geometry: `vectorViewBox` `"0 0 100 100"`, `vectorPathData` (for `path`, valid SVG path ≤24000 chars), `vectorCornerRadius` (schema accepts 0–50; rounded-rectangle path uses viewBox units and caps at 35, while `capsule` uses its fixed 35-unit radius), `vectorPoints` (star/polygon), `vectorInnerRadius`, `vectorArcStart/End`, `vectorTurns`, `vectorWaves`, `vectorAmplitude`, `vectorStrokeWidth` (0 hides stroke; 0–24 is typical, up to 1,000,000 for transformed SVG), `vectorNonScalingStroke` (optional boolean; preserves authored stroke width), `vectorDashArray`, `vectorTrimStart/End` + `vectorTrimAnimated` (draw-on; explicit dashes are retained when the trim reveals only part of a path), `vectorRepeaterCopies` (+ rotation/scale/opacity-end), `vectorRoughness`, `vectorSeed`.
 
 Vector sizing and corner radius:
 - For Canvas export, the vector's untransformed width comes from `widthPct` of stage width. Its height is approximately `widthPx × (viewBoxHeight / viewBoxWidth) × heightScale`, before layer scale/rotation. Other layer kinds use their own sizing rules; `heightScale` is not a universal width-to-height formula. Keep it within the schema range 0.1–3 and check the actual aspect ratio and export.
 - `vectorCornerRadius` is geometry/viewBox space, **not** a percentage of the rendered pixel box or its shorter side. A non-1 `heightScale` can stretch rounded corners vertically. Use a modest value for device frames; values near 30–35 make a strongly rounded rectangle, and values above 35 do not enlarge the rounded-rectangle path. For pills, use `capsule` or a rounded rectangle at its effective maximum, then preview it with the final `heightScale`.
 
-Native `svg` input is bounded and compiled into editable grouped vector layers (paths/rect/circle/ellipse/line/polyline/polygon and `g` transforms); styles, paint, opacity and group transforms are preserved. The root retains its stable ID; additional contours receive IDs prefixed with it. Editing that root prunes only stale generated same-group children; other artwork and locked contours are protected. An owner-approved replacement may replace artwork, but a nonempty complete set is required when saved artwork exists.
+Native `svg` input is bounded and compiled into editable grouped vector layers (paths/rect/circle/ellipse/line/polyline/polygon and `g` transforms); styles, paint, opacity and group transforms are preserved. Nested transforms accumulate for stroke width (geometric mean for nonuniform scale); `vector-effect="non-scaling-stroke"` preserves the authored width in Stage and export. The public `vectorMacro` set is `exactRoundedCard` (`w`, `h`, `radius`), `radialTicks` (`count`, `majorEvery`, `innerR`, `outerR`, optional `viewBoxSize`), and `nodeConnectorArc` (`fromX`, `fromY`, `toX`, `toY`, `curveHeight`). Tick radii are ordered and fitted inside the viewBox; minor ticks stay visible even when radii coincide. The root retains its stable ID; additional contours receive IDs prefixed with it. Editing that root prunes only stale generated same-group children; other artwork and locked contours are protected. An owner-approved replacement may replace artwork, but a nonempty complete set is required when saved artwork exists.
 
 Pills/badges: use `roundedRectangle` or `capsule` + a centred text layer, same `groupId`; do not treat `vectorCornerRadius: 50` as a radius equal to 50% of the rendered box.
 Advanced vector fields: `vectorFillRule`: `evenodd` `nonzero` (holes in paths);
@@ -453,7 +453,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 - `heightScale` multiplies the layer kind's own native height. It is not "relative to stage height". Size a wide button with `widthPct` 16–28 and `heightScale` 0.4, and for a sleek device frame use `vectorCornerRadius` 8–10 (viewBox space, not a percent of the rendered box).
 - Accessories (hats, bouquets, badges) must be aligned to the rendered bounds of the character they sit on. Do not place them at guessed coordinates.
 - A `particleBurst` that starts at 0.35 s with a short duration leaves the stage empty during the hold. Use `startSec: 0.1` with `durationSec: 2.2`, or longer, so the burst is visible.
-- `voiceAutoSyncEnabled: false` keeps authored beat durations exactly: playback and the mix clip overlong narration at each beat's end and add no tail time. Approved Implementation Plan beat IDs are also fixed timing boundaries, even when auto-sync is true; Build/export keep fitting clips and disclose overflow without extending the cut.
+- `voiceAutoSyncEnabled: false` keeps authored beat durations exactly: playback and the mix clip overlong narration at each beat's end and add no tail time. Document `constraints`, beat `locked: true` and `visualDurationLocked: true` are explicit timing boundaries. Ordinary Implementation Plan beats are pre-voice estimates, not locks; auto-sync tightens or expands them to measured speech plus 0.55s, rounded up to 0.1s. Fixed beats may reject overflow and disclose it without extending the cut.
 
 ## 5d. Layout, components, audio and effects (v0.08.35)
 

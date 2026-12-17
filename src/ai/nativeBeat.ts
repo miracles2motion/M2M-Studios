@@ -10,6 +10,7 @@ import { fallbackTransition, plannedMorphContinuity, sharedMorphAnchors, withTra
 import { compileNativeSvgLayer, staleSvgContourIds } from '../vector/nativeSvgCompiler';
 import { effectiveDimensionProfile, inheritSkill3dDna, mediumForSubject, recipeUses3d, threeDForbidden } from './subject3d';
 import { globalChromeRole } from '../stage/globalLayers';
+import { isBeatTimingFixed, synthesizedBeatDuration } from '../audio/voiceoverState';
 
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
@@ -114,13 +115,27 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
   const authoredLine = typeof fields.voiceoverLine === 'string' ? sanitizeNarrationLine(fields.voiceoverLine) : '';
   const narration = !opts.revision && plannedLine && (fields.voiceoverLine === undefined || typeof fields.voiceoverLine === 'string' && !authoredLine) ? plannedLine : typeof fields.voiceoverLine === 'string' ? authoredLine : plannedLine || existing?.voiceoverLine;
   if (!opts.revision && plannedLine && (fields.voiceoverLine === undefined || typeof fields.voiceoverLine === 'string' && !authoredLine)) fields.voiceoverLine = plannedLine;
-  if (!opts.revision && planned?.durationSec !== undefined && !existing?.locked) { if (fields.durationSec !== undefined && fields.durationSec !== planned.durationSec) healed.push(`Auto-healed: preserved the approved plan duration of ${planned.durationSec}s for beat ${opts.beatIndex + 1}.`); fields.durationSec = planned.durationSec; }
-  else if (!opts.revision && narration && pacingForNarration(narration) && !existing?.durationSec && fields.durationSec === undefined) fields.durationSec = pacingForNarration(narration);
-  if (opts.revision && existing && fields.durationSec !== undefined && fields.durationSec !== existing.durationSec) { fields.durationSec = existing.durationSec; healed.push(`Auto-healed: Judge revision preserved the committed ${existing.durationSec}s beat duration.`); }
+  const fixedTiming = isBeatTimingFixed(opts.baseDoc, existing ?? { id, locked: false, visualDurationLocked: false });
+  const measuredTarget = existing?.voiceoverDurationSec && existing.voiceoverDurationSec > 0.2 && opts.baseDoc.audio.voiceoverEnabled ? synthesizedBeatDuration(existing.voiceoverDurationSec) : undefined;
+  const committedFixed = existing && (existing.locked || existing.visualDurationLocked || existing.layers.length > 0 || existing.voiceoverLine.trim()) ? existing.durationSec : undefined;
+  if (!opts.revision && planned?.durationSec !== undefined) {
+    if (fixedTiming) {
+      const baseline = committedFixed ?? planned.durationSec;
+      if (fields.durationSec !== undefined && fields.durationSec !== baseline) healed.push(`Auto-healed: preserved the explicitly fixed ${committedFixed !== undefined ? 'beat' : 'plan'} duration of ${baseline}s for beat ${opts.beatIndex + 1}.`);
+      if (fields.durationSec === undefined || fields.durationSec !== baseline) fields.durationSec = baseline;
+    } else if (fields.durationSec === undefined) fields.durationSec = measuredTarget ?? planned.durationSec;
+  } else if (!opts.revision && existing && (existing.locked || existing.visualDurationLocked) && fields.durationSec !== undefined && fields.durationSec !== existing.durationSec) {
+    fields.durationSec = existing.durationSec; healed.push(`Auto-healed: preserved the explicitly fixed beat duration of ${existing.durationSec}s.`);
+  } else if (!opts.revision && narration && pacingForNarration(narration) && !existing?.durationSec && fields.durationSec === undefined) fields.durationSec = pacingForNarration(narration);
+  if (opts.revision && existing) {
+    if (fields.durationSec !== undefined && fields.durationSec !== existing.durationSec) {
+      if (fixedTiming || measuredTarget === undefined || typeof fields.durationSec !== 'number' || Math.abs(fields.durationSec - measuredTarget) > 0.01) { fields.durationSec = existing.durationSec; healed.push(`Auto-healed: Judge revision preserved the committed ${existing.durationSec}s beat duration.`); }
+    }
+  }
   if (planned && !opts.revision) {
     const skill = opts.baseDoc.tasteSkillId ? getSkillById(opts.baseDoc.tasteSkillId) : undefined;
     if (fields.role === undefined) fields.role = planned.role;
-    if (fields.durationSec === undefined && !existing?.locked) fields.durationSec = planned.durationSec;
+    if (fields.durationSec === undefined && !existing?.locked && !existing?.visualDurationLocked && (measuredTarget === undefined || fixedTiming)) fields.durationSec = committedFixed ?? planned.durationSec;
     if (fields.voiceoverLine === undefined && planned.voiceoverLine) fields.voiceoverLine = planned.voiceoverLine;
     if (fields.colorMode === undefined && planned.colorMode) fields.colorMode = planned.colorMode;
     if (fields.plateRef === undefined && planned.plateId) {
@@ -133,14 +148,15 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
     const existingRefs = new Set((replaceLayers === true ? [] : existing?.layers ?? []).flatMap((layer) => [layer.componentRef, layer.componentId, layer.groupId?.startsWith('skill:') ? skill?.components.find((recipe) => layer.groupId?.startsWith(`skill:${recipe.id}:`))?.id : undefined].filter((value): value is string => Boolean(value))));
     if (planned.componentRefs?.length && skill) for (const ref of planned.componentRefs) {
       const recipe = skill.components.find((item) => item.id === ref);
-      const globalChrome = opts.baseDoc.globalLayers?.some((layer) => globalChromeRole(layer) === 'brand') && opts.baseDoc.globalLayers?.some((layer) => globalChromeRole(layer) === 'counter');
-      if (!recipe || recipeUses3d(recipe) || boundRefs.has(ref) || existingRefs.has(ref) || layers?.some((item) => item.componentRef === ref) || globalChrome && /folio|chrome/i.test(ref)) continue;
+      const role = globalChromeRole({ kind: 'text', id: ref, name: recipe?.name });
+      const globalChrome = role && opts.baseDoc.globalLayers?.some((layer) => globalChromeRole(layer) === role);
+      if (!recipe || recipeUses3d(recipe) || boundRefs.has(ref) || existingRefs.has(ref) || layers?.some((item) => item.componentRef === ref) || globalChrome) continue;
       layers ??= [];
       const slots = planned.componentSlots?.[ref];
       layers.push({ id: `${id}-${ref}`, kind: 'shape', componentRef: ref, x: 50, y: 55, ...(slots ? { slots } : {}) });
     }
     const recipeFor = (ref: unknown) => typeof ref === 'string' ? skill?.components.find((recipe) => recipe.id === ref) : undefined;
-    const renderable3d = (layer: Record<string, unknown>) => { const nested = object(layer.assembly3d); const assembly = typeof layer.assembly3d === 'string' ? layer.assembly3d : nested?.kind; const nestedParts = nested?.parts3d; return Boolean(assembly && assembly !== 'CustomGlb' && (assembly !== 'Group3D' || Array.isArray(layer.parts3d) && layer.parts3d.length > 0 || Array.isArray(nestedParts) && nestedParts.length > 0) || layer.thingInstance || layer.glbDataUrl || layer.assetRef || layer.vectorMacro === 'precisionGear'); };
+    const renderable3d = (layer: Record<string, unknown>) => { const nested = object(layer.assembly3d); const assembly = typeof layer.assembly3d === 'string' ? layer.assembly3d : nested?.kind; const nestedParts = nested?.parts3d; return Boolean(assembly && assembly !== 'CustomGlb' && (assembly !== 'Group3D' || Array.isArray(layer.parts3d) && layer.parts3d.length > 0 || Array.isArray(nestedParts) && nestedParts.length > 0) || layer.thingInstance || layer.glbDataUrl || layer.assetRef); };
     const recipeHas = (ref: unknown, kind: string) => recipeFor(ref)?.layers.some((part) => part.kind === kind && (kind !== 'model3d' || renderable3d(part as Record<string, unknown>))) ?? false;
     const combined = [...(replaceLayers === true ? [] : existing?.layers ?? []), ...(layers ?? [])];
     const plateHas = (kind: string) => Object.entries(bindings).some(([slot, value]) => {
@@ -165,7 +181,7 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
       const eligible = layers.filter((layer) => !layer.morphId && (prior.some((item) => item.morphId === anchor && item.id === layer.id) || layer.componentRef || layer.kind === 'model3d' || layer.kind === 'vector'));
       const tokens = anchor.toLowerCase().split(/[-_ ]+/).filter((token) => token.length > 2);
       const priorAnchor = prior.some((item) => item.morphId === anchor);
-      const candidate = eligible.find((layer) => prior.some((item) => item.morphId === anchor && item.id === layer.id)) ?? eligible.find((layer) => tokens.some((token) => `${layer.id} ${layer.name ?? ''}`.toLowerCase().includes(token))) ?? eligible.find((layer) => /rule|line|meridian/.test(anchor) && layer.kind === 'vector') ?? eligible.find((layer) => /ring|hero|specimen/.test(anchor) && layer.kind === 'model3d') ?? (priorAnchor || !/meridian|rule/.test(anchor) ? eligible[0] : undefined);
+      const candidate = eligible.find((layer) => prior.some((item) => item.morphId === anchor && item.id === layer.id)) ?? eligible.find((layer) => tokens.some((token) => `${layer.id} ${layer.name ?? ''}`.toLowerCase().includes(token))) ?? eligible.find((layer) => /rule|line/.test(anchor) && layer.kind === 'vector') ?? eligible.find((layer) => /ring|hero|specimen/.test(anchor) && layer.kind === 'model3d') ?? (priorAnchor || !/rule/.test(anchor) ? eligible[0] : undefined);
       if (candidate) candidate.morphId = anchor;
     }
   }

@@ -24,10 +24,10 @@ export const GLOBAL_LAYER_ID_PREFIX = 'global:';
 const EXCLUDED_KINDS = new Set<StageLayer['kind']>(['model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'cursor', 'connector']);
 
 /** Semantic global chrome roles are mutually exclusive (a folio containing beat tokens is a counter). */
-export function globalChromeRole(layer: { id?: string; name?: string; text?: string; kind?: string }): 'brand' | 'counter' | undefined {
+export function globalChromeRole(layer: { id?: string; name?: string; text?: string; kind?: string; componentRef?: string; componentId?: string; groupId?: string; metricLabel?: string; metricValue?: string }): 'brand' | 'counter' | undefined {
   if (layer.kind !== 'text' && layer.kind !== 'metric') return undefined;
-  const key = `${layer.id ?? ''} ${layer.name ?? ''} ${layer.text ?? ''}`;
-  if (/counter|chapter|beat[-_ ]?number|telemetry|fps|beat\.index/i.test(key)) return 'counter';
+  const key = `${layer.id ?? ''} ${layer.name ?? ''} ${layer.text ?? ''} ${layer.metricLabel ?? ''} ${layer.metricValue ?? ''} ${layer.componentRef ?? ''} ${layer.componentId ?? ''} ${layer.groupId ?? ''}`;
+  if (/counter|chapter|beat[-_ ]?number|telemetry|fps|beat\.(?:index|total|sectionLabel)/i.test(key)) return 'counter';
   if (/brand|folio|series|masthead/i.test(key)) return 'brand';
   return undefined;
 }

@@ -230,7 +230,7 @@ export async function exportTransparentWebm(
   options: TransparentWebmOptions
 ): Promise<VideoExportOutcome> {
   const startedAt = Date.now();
-  const doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc)).doc;
+  const doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc, { preserveLocks: true })).doc;
   const tier = options.resolutionTier ?? doc.format.resolutionTier;
   const dims = resolvePixelDimensions(doc.format.aspectRatio, tier);
   const alpha = options.alpha ?? true;

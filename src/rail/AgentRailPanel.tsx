@@ -26,7 +26,7 @@ import { applyStudioEdits } from '../ai/studioEdits';
 import { analyzeBeatOverlaps, analyzeDesignRichness, analyzeLayoutOverlaps, guardAgentBeatGeometry, repairLayoutOverlaps } from '../ops/layoutGuard';
 import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicLoop } from '../audio/openverseAudioClient';
 import { requestAllBeatsTtsVoiceover } from '../audio/liveStudioAudioPlayer';
-import { completeRemainingVoiceover, plannedTimingBeatIds, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
+import { completeRemainingVoiceover, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
 import { markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
@@ -1570,7 +1570,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       // round). Advisory richness notes must never throw away a clean, 0-overlap beat and
       // waste 2+ minutes re-generating it.
       const scopedBeat = (docBeatId ? compiled.doc.beats.find((candidate) => candidate.id === docBeatId) : undefined) ?? compiled.doc.beats[n - 1];
-      const timedDoc = scopedBeat && !scopedBeat.locked && scopedBeat.durationSec !== beat.durationSec ? { ...compiled.doc, beats: compiled.doc.beats.map((candidate) => candidate.id === scopedBeat.id ? { ...candidate, durationSec: beat.durationSec } : candidate) } : compiled.doc;
+      const timedDoc = compiled.doc;
       state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length, label: 'Checking layout and Skill rules…', detail: 'Validating the beat, checking overlaps and contrast before it is applied.', phase: 'checking' });
       const geometry = guardAgentBeatGeometry(timedDoc, scopedBeat?.id);
       const guardedDoc = geometry.doc;
@@ -1633,7 +1633,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     const pending = remainingVoiceoverBeatIds(project.doc); if (!pending.length) return true;
     state().appendRailMessage('agent', 'The film is built. I’m generating the remaining voiceover before it is ready to export.');
     try {
-      const merged = await completeRemainingVoiceover({ doc: project.doc, fixedBeatIds: plannedTimingBeatIds(project.implementationPlan, project.doc), request: async (ids, fixed) => (await requestAllBeatsTtsVoiceover({ doc: project.doc, byok: state().byok, autoSyncTiming: !fixed.size && project.doc.audio.voiceAutoSyncEnabled !== false, allowBrowserFallback: false, beatIds: [...ids] })).doc, latest: () => { const latest = state().activeProject; return latest?.id === project.id ? latest.doc : undefined; } });
+      const merged = await completeRemainingVoiceover({ doc: project.doc, request: async (ids, fixed) => (await requestAllBeatsTtsVoiceover({ doc: project.doc, byok: state().byok, autoSyncTiming: project.doc.audio.voiceAutoSyncEnabled !== false && !project.doc.constraints, fixedBeatIds: fixed, allowBrowserFallback: false, beatIds: [...ids] })).doc, latest: () => { const latest = state().activeProject; return latest?.id === project.id ? latest.doc : undefined; } });
       if (!merged) return false;
       if (merged.appliedCount) state().mutateDoc('build_complete_voiceover', `Generated ${merged.appliedCount} voiceover clip(s) at Build completion`, () => merged.doc, 'system');
       if (merged.overflowedIndices.length) state().appendRailMessage('agent', `Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; kept other fitting clips.`);
